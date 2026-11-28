@@ -1149,7 +1149,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               </span>
               <Link
                 href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
-                className="flex items-center gap-1 rounded px-1.5 py-1 font-medium hover:bg-warning-border/40"
+                className="flex items-center gap-1 rounded px-1.5 py-1 font-medium hover:bg-warning-border/40 touch:min-h-ds-touch touch:min-w-ds-touch touch:justify-center"
               >
                 {ta('viewConnectionSettings')}
               </Link>
