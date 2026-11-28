@@ -1,5 +1,7 @@
 """story 5041 (PO 11-28, B3 follow-up · the «C» step) — the approval card of an agent's project / organisation deletion says what REALLY happens, and the test measures it after the press.
 
+story 5055 (PO 11-28): the PROJECT card now says the project's stories · tasks · documents · sprints · settings are DELETED (they used to stay behind as invisible orphans — which the first version of this test pinned as «out of sight, the data stays»); activity · audit · run records and the rooms stay. The ORGANISATION card is unchanged (an organisation is only CLOSED).
+
 Measured (see `test_5041_current_project_after_delete_realdb`): the delete road removes the `projects` row itself; the rows that hang on the project without a delete cascade (stories, their tasks) stay behind as invisible orphans;
 conversations stay (their project becomes NULL — the room outlives its project); an organisation delete CLOSES the organisation (access · keys · public links · channel tokens end; the organisation row goes) and leaves the data.
 So the card must not say «gone with it»: it says «out of sight (the data stays)», «the conversations stay», «the organization is closed». Real database; the card text is compared with the state AFTER the press.
@@ -48,7 +50,7 @@ def _n(title, *patterns):
 
 
 @pytest.mark.anyio
-async def test_the_project_card_says_out_of_sight_and_the_data_stays_and_the_conversations_stay_and_the_state_after_the_press_agrees():
+async def test_the_project_card_says_what_is_deleted_and_what_stays_and_the_state_after_the_press_agrees():
     from app.main import app
     from app.models.conversation import Conversation
 
@@ -62,28 +64,25 @@ async def test_the_project_card_says_out_of_sight_and_the_data_stays_and_the_con
         assert r.status_code == 202, r.text
         card = (await _requests(Session, d["org_id"]))[0]
         title = card.title
-        stories = _n(title, r"스토리 (\d+)개", r"(\d+) stories")
+        stories = _n(title, r"스토리 (\d+)개", r"deletes its (\d+) stories")
         tasks = _n(title, r"할 일 (\d+)개", r"(\d+) tasks")
         rooms = _n(title, r"대화 (\d+)개", r"(\d+) conversations")
         assert (stories, tasks, rooms) == (2, 1, 2), title
-        # what the card says about them: out of sight, the data stays; the rooms stay — and NOT «gone with it»
-        assert re.search(r"목록에서 사라져요|out of sight", title) and re.search(r"자료는 지워지지 않아요|the data stays", title), title
-        assert re.search(r"대화 \d+개는 남아요|conversations stay", title), title
-        assert not re.search(r"함께 사라|gone with it|go with it", title), title
+        # what the card says: deleted with the project (stories · tasks · documents · sprints · settings); activity · audit · run records and the rooms stay
+        assert re.search(r"모두 지워요|deletes its", title), title
+        assert re.search(r"활동 · 감사 · 실행 기록과 대화 \d+개는 남아요|activity, audit and run records and \d+ conversations stay", title), title
+        assert not re.search(r"자료는 지워지지 않아요|목록에서 사라져요|out of sight|함께 사라", title), title
 
         await _act_as(app, Session, d["admin_user"], d["org_id"])
         async with _client_for(app) as c:
             ok = await c.post(f"/api/v2/agent-actions/{card.id}/decision", json={"decision": "approve"})
             assert ok.status_code == 200 and ok.json()["state"] == "executed", ok.text
-            # out of sight: the person can no longer read them
-            seen = await c.get(f"/api/v2/stories/{d['story_id']}")
-            assert seen.status_code in (403, 404), seen.text
-        # the data stays — exactly the number the card gave
-        assert await _count(Session, "SELECT count(*) FROM stories WHERE project_id = :p", p=d["project_id"]) == stories
-        assert await _count(Session, "SELECT count(*) FROM tasks t JOIN stories s ON s.id = t.story_id WHERE s.project_id = :p", p=d["project_id"]) == tasks
+        # deleted: exactly what the card counted is gone — nothing of the project's stories and tasks is left
+        assert await _count(Session, "SELECT count(*) FROM stories WHERE project_id = :p", p=d["project_id"]) == 0
+        assert await _count(Session, "SELECT count(*) FROM tasks WHERE id = :t", t=d["task_id"]) == 0
+        assert await _count(Session, "SELECT count(*) FROM projects WHERE id = :p", p=d["project_id"]) == 0, "the project itself is gone"
         # the rooms stay, with no project — exactly the number the card gave
         assert await _count(Session, "SELECT count(*) FROM conversations WHERE org_id = :o AND project_id IS NULL AND title LIKE 'Room %'", o=d["org_id"]) == rooms
-        assert await _count(Session, "SELECT count(*) FROM projects WHERE id = :p", p=d["project_id"]) == 0, "the project itself is gone"
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()

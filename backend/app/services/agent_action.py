@@ -183,9 +183,12 @@ async def deletion_card_label(session: AsyncSession, *, org_id: uuid.UUID, proje
         stories = (await session.execute(select(func.count()).select_from(Story).where(Story.org_id == org_id))).scalar_one()
         conversations = (await session.execute(select(func.count()).select_from(Conversation).where(Conversation.org_id == org_id))).scalar_one()
         return lambda locale: t("agent_action.deletion_counts_org", locale, name=card_text(name, "—", 40), projects=projects, stories=stories, conversations=conversations)
-    stories = (await session.execute(select(func.count()).select_from(Story).where(Story.project_id == project_id))).scalar_one()
-    tasks = (await session.execute(select(func.count()).select_from(Task).join(Story, Story.id == Task.story_id).where(Story.project_id == project_id))).scalar_one()
-    conversations = (await session.execute(select(func.count()).select_from(Conversation).where(Conversation.project_id == project_id))).scalar_one()
+    # story 5055 — the numbers come from the SAME plan the delete runs (services/project_purge.py): what the card says goes is what goes; the rooms stay
+    from app.services import project_purge
+
+    planned = await project_purge.plan(session, project_id)
+    stories, tasks = planned.get("stories", 0), planned.get("tasks", 0)
+    conversations = await project_purge.kept_conversations(session, project_id)
     return lambda locale: t("agent_action.deletion_counts_project", locale, name=card_text(name, "—", 40), stories=stories, tasks=tasks, conversations=conversations)
 
 

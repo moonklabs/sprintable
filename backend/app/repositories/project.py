@@ -39,4 +39,8 @@ class ProjectRepository(BaseRepository[Project]):
         from app.services.project_channel import empty_project_channel
 
         await empty_project_channel(self.session, project_id=id)
+        # story 5055 — the project's own rows go in THIS transaction (what has no foreign key used to stay behind as invisible orphans): `services/project_purge.py` classifies every table that carries a project_id
+        from app.services.project_purge import purge
+
+        await purge(self.session, id)
         return await super().delete(id)

@@ -113,7 +113,7 @@ async def test_with_no_other_project_the_next_session_names_none_never_the_delet
 @pytest.mark.anyio
 async def test_the_project_delete_road_removes_the_project_row_for_real_and_the_persons_pointer_goes_null():
     """the FACT the verdict states (measured, then pinned): the delete road removes the `projects` ROW itself (no soft mark) — `users.last_project_id` is set NULL by its foreign key (so a refresh that writes the OLD id back is what broke) —
-    while the rows that hang on the project WITHOUT a delete cascade (its stories, an agent's ask) stay behind as invisible orphans (the design `test_project_delete_realdb` guards: an orphan is never listed)."""
+    (story 5055: and the rows that hang on the project WITHOUT a delete cascade — its stories, an agent's ask — are removed in the same transaction by `services/project_purge.py`; they used to stay behind as invisible orphans)."""
     from sqlalchemy import text
 
     from app.main import app
@@ -131,7 +131,7 @@ async def test_the_project_delete_road_removes_the_project_row_for_real_and_the_
             q = lambda sql: s.execute(text(sql), {"p": d["project_id"], "u": d["admin_user"]})  # noqa: E731
             assert (await q("SELECT count(*) FROM projects WHERE id = :p")).scalar_one() == 0, "the project row is deleted for real (not marked)"
             assert (await q("SELECT last_project_id FROM users WHERE id = :u")).scalar_one() is None, "the person's pointer was set NULL by its foreign key"
-            assert (await q("SELECT count(*) FROM agent_hitl_requests WHERE project_id = :p")).scalar_one() == 1, "an agent's ask on the project is left behind (no cascade) — and unreachable: the card's access check says 404"
+            assert (await q("SELECT count(*) FROM agent_hitl_requests WHERE project_id = :p")).scalar_one() == 0, "an agent's ask on the project goes with it (story 5055) — it can no longer be left behind as a card nobody can press"
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()
