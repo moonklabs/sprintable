@@ -50,6 +50,7 @@ async function build() {
         import { Icon } from './src/components/ds/icon';
         import { StatusLabel } from './src/components/ds/status-label';
         import { Avatar } from './src/components/shared/avatar';
+        import { Pencil } from 'lucide-react';
         const intl = (child) => React.createElement(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' }, child);
         const chip = (id, name, status) => ({ id, who: <><Avatar name={name} label={name} avatarUrl={null} actorType={status ? 'agent' : 'human'} size={18} className="flex-shrink-0" runtimeType={status ? 'claude-code' : null} /><span className="min-w-0 truncate">{name}</span></>, state: status ? <StatusLabel status={status} label={{ online: '연결됨', idle: '자리 비움', offline: '오프라인' }[status]} /> : undefined });
         window.__mount = (title, h, channel, titleBtn) => {
@@ -59,7 +60,7 @@ async function build() {
               <div id="screen" style={{ display: 'flex', flexDirection: 'column', height: h + 'px', width: '100%' }} className="bg-background text-foreground">
                 <TopBar />
                 <TopBarSlot
-                  title={<RoomBarTitle backLabel="대화" onBack={() => {}} title={titleBtn ? <button type="button" data-testid="room-title-btn" aria-label="방 이름 편집" className={${JSON.stringify(TITLE_BTN_CLASS)}}><span className="min-w-0 truncate">{title}</span></button> : title} tag="프로젝트 방" subline="AC4 project · 3명" peopleLabel="참여자 보기" peopleCount={3} peopleParts={channel ? { people: 2, agents: 1, spoken: '사람 2 · 부를 수 있는 에이전트 1' } : undefined} chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online'), chip('a2', '검수 에이전트', 'idle')]} addLabel="참여자 추가" onAdd={() => {}} />}
+                  title={<RoomBarTitle backLabel="대화" onBack={() => {}} title={titleBtn ? <button type="button" data-testid="room-title-btn" aria-label="방 이름 편집" className={${JSON.stringify(TITLE_BTN_CLASS)}}><span className="min-w-0 truncate">{title}</span><Pencil className="size-ds-icon-sm flex-shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100" aria-hidden /></button> : title} tag="프로젝트 방" subline="AC4 project · 3명" peopleLabel="참여자 보기" peopleCount={3} peopleParts={channel ? { people: 2, agents: 1, spoken: '사람 2 · 부를 수 있는 에이전트 1' } : undefined} chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online'), chip('a2', '검수 에이전트', 'idle')]} addLabel="참여자 추가" onAdd={() => {}} />}
                   actions={<button type="button" aria-label="방 더보기" data-testid="room-head-menu" className={${JSON.stringify(TRIGGER_CLASS)}}><Icon name="more_horiz" size={16} /></button>}
                 />
                 <div id="col" className="flex min-h-0 flex-1 flex-col overflow-hidden">
