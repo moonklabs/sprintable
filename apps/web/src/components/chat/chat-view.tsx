@@ -5,7 +5,8 @@ import { throwForFailedResponse } from '@/lib/chat-attachment-error';
 import { LAYER } from '@/components/ds/layers';
 import { ComposeMovedNotice } from './compose-moved-notice';
 import { useSendAttempts } from './use-send-attempts';
-import { ChevronLeft, RefreshCw, UserX } from 'lucide-react';
+import { ChevronLeft, RefreshCw } from 'lucide-react';
+import { UnconnectedAgentBand } from './unconnected-agent-band';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -1140,20 +1141,13 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               participants의 verified가 갱신돼 이 배너는 조건이 저절로 꺼진다(자연 소멸,
               별도 dismiss 상태 불요). */}
           {unconnectedAgentParticipants.length > 0 && (
-            <div className="flex flex-shrink-0 items-center gap-2 border-b border-warning-border bg-warning-tint px-3 py-2 text-xs text-foreground">
-              <UserX className="size-ds-icon-sm flex-shrink-0" />
-              <span className="flex-1">
-                {unconnectedAgentParticipants.length === 1
-                  ? agentNotConnectedBannerText(unconnectedAgentParticipants[0]!, t, tc)
-                  : t('agentNotConnectedBannerMulti', { count: unconnectedAgentParticipants.length })}
-              </span>
-              <Link
-                href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
-                className="flex items-center gap-1 rounded px-1.5 py-1 font-medium hover:bg-warning-border/40"
-              >
-                {ta('viewConnectionSettings')}
-              </Link>
-            </div>
+            <UnconnectedAgentBand
+              text={unconnectedAgentParticipants.length === 1
+                ? agentNotConnectedBannerText(unconnectedAgentParticipants[0]!, t, tc)
+                : t('agentNotConnectedBannerMulti', { count: unconnectedAgentParticipants.length })}
+              href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
+              linkLabel={ta('viewConnectionSettings')}
+            />
           )}
           {/* Messages */}
           <div
