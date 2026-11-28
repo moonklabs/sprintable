@@ -478,7 +478,8 @@ export default function ConversationPage() {
       ref={titleButtonRef}
       type="button"
       onClick={startRename}
-      className="group/title flex min-w-0 items-center gap-1"
+      // story 5048 T0 AC4 — a button is as wide as its text (shrink-to-fit), not as wide as the h1 it sits in: a long name made the box run under the people button beside it and the press (read at the box's middle) landed on the people button (phone: box 131 wide, the h1 had 36). `max-w-full` ends the box at the h1's edge (the name truncates inside it), and the row is a 44 press on touch.
+      className="group/title flex min-w-0 max-w-full items-center gap-1 touch:min-h-ds-touch"
       aria-label={t('editRoomName')}
     >
       <span className="min-w-0 truncate">{headerTitle}</span>

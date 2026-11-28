@@ -17,6 +17,9 @@ const APP = path.join(WEB, 'src', 'app');
 // the REAL room-menu trigger's classes, read from the page source (a stand-in button passed the «every press ≥ 44» rule while the real trigger was a 28 px raw button — codex round 1)
 const TRIGGER_CLASS = (() => { const src = readFileSync(path.join(APP, '(authenticated)', 'chats', '[conversation_id]', 'page.tsx'), 'utf8'); const m = /data-testid="room-head-menu"\s*\n\s*className="([^"]+)"/.exec(src); if (!m) throw new Error('the room menu trigger classes were not found in page.tsx'); return m[1]!; })();
 
+// the REAL name button's classes (a group room's title, the phone's bar) — read from the page source, like the trigger above
+const TITLE_BTN_CLASS = (() => { const src = readFileSync(path.join(APP, '(authenticated)', 'chats', '[conversation_id]', 'page.tsx'), 'utf8'); const m = /ref=\{titleButtonRef\}[\s\S]*?className="([^"]+)"/.exec(src); if (!m) throw new Error('the room title button was not found in page.tsx'); return m[1]!; })();
+
 let built: { js: string; css: string } | null = null;
 async function build() {
   if (built) return built;
@@ -49,14 +52,14 @@ async function build() {
         import { Avatar } from './src/components/shared/avatar';
         const intl = (child) => React.createElement(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' }, child);
         const chip = (id, name, status) => ({ id, who: <><Avatar name={name} label={name} avatarUrl={null} actorType={status ? 'agent' : 'human'} size={18} className="flex-shrink-0" runtimeType={status ? 'claude-code' : null} /><span className="min-w-0 truncate">{name}</span></>, state: status ? <StatusLabel status={status} label={{ online: '연결됨', idle: '자리 비움', offline: '오프라인' }[status]} /> : undefined });
-        window.__mount = (title, h, channel) => {
+        window.__mount = (title, h, channel, titleBtn) => {
           const root = createRoot(document.getElementById('root'));
           root.render(intl(
             <ToastProvider><TopBarProvider><SidebarProvider><TeamPresenceToggleProvider value={{ toggle() {}, workingCount: 4, open: false }}>
               <div id="screen" style={{ display: 'flex', flexDirection: 'column', height: h + 'px', width: '100%' }} className="bg-background text-foreground">
                 <TopBar />
                 <TopBarSlot
-                  title={<RoomBarTitle backLabel="대화" onBack={() => {}} title={title} tag="프로젝트 방" subline="AC4 project · 3명" peopleLabel="참여자 보기" peopleCount={3} peopleParts={channel ? { people: 2, agents: 1, spoken: '사람 2 · 부를 수 있는 에이전트 1' } : undefined} chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online'), chip('a2', '검수 에이전트', 'idle')]} addLabel="참여자 추가" onAdd={() => {}} />}
+                  title={<RoomBarTitle backLabel="대화" onBack={() => {}} title={titleBtn ? <button type="button" data-testid="room-title-btn" aria-label="방 이름 편집" className={${JSON.stringify(TITLE_BTN_CLASS)}}><span className="min-w-0 truncate">{title}</span></button> : title} tag="프로젝트 방" subline="AC4 project · 3명" peopleLabel="참여자 보기" peopleCount={3} peopleParts={channel ? { people: 2, agents: 1, spoken: '사람 2 · 부를 수 있는 에이전트 1' } : undefined} chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online'), chip('a2', '검수 에이전트', 'idle')]} addLabel="참여자 추가" onAdd={() => {}} />}
                   actions={<button type="button" aria-label="방 더보기" data-testid="room-head-menu" className={${JSON.stringify(TRIGGER_CLASS)}}><Icon name="more_horiz" size={16} /></button>}
                 />
                 <div id="col" className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -93,7 +96,7 @@ async function build() {
   return built;
 }
 
-async function open(page: Page, w: number, h: number, title: string, channel = false) {
+async function open(page: Page, w: number, h: number, title: string, channel = false, titleBtn = false) {
   const { js, css } = await build();
   await page.setViewportSize({ width: w, height: h });
   await page.unrouteAll();
@@ -109,7 +112,7 @@ async function open(page: Page, w: number, h: number, title: string, channel = f
   await page.goto('about:blank');
   await page.goto('http://preview.test/');
   await page.addScriptTag({ content: js });
-  await page.evaluate(([t, hh, ch]) => (window as unknown as { __mount: (t: string, h: number, channel: boolean) => void }).__mount(t as string, hh as number, ch as boolean), [title, h, channel] as const);
+  await page.evaluate(([t, hh, ch, tb]) => (window as unknown as { __mount: (t: string, h: number, channel: boolean, tb: boolean) => void }).__mount(t as string, hh as number, ch as boolean, tb as boolean), [title, h, channel, titleBtn] as const);
   await page.waitForTimeout(1200);
   if (await page.locator('[data-testid="room-bar"]').count() === 0) throw new Error(`the room bar was not drawn — page errors: ${thrown.join(' | ') || 'none'}`);
 }
@@ -157,6 +160,23 @@ test.describe('the room head on a touch phone', () => {
     expect(m.timeline!.h, `the reading column is ${m.timeline!.h}px (floor 619 — 4906 PO 11-14, was 635 before 5612; on dev after 5612: 482). Any less is RED.`).toBeGreaterThanOrEqual(619);
     expect(m.taH!, `the field is ${m.taH}px — one line of text, the hint not wrapped (before 5612 the whole region was 104; below 640 px the buttons are a second row now, see 4906)`).toBeLessThanOrEqual(40);
   });
+
+  // story 5048 T0 AC4 (PO phone run po-ac4-ios6): the group room's name button on the phone — «방 이름 편집» was a 131 x 20 box at x 56 under the people button at x 96 (94 wide, drawn above): nine sample points, none answered, and a press at the box's middle opened the participants
+  for (const [w, h] of [[390, 844], [320, 640]] as const) {
+    test(`[SID:5048] ${w} × ${h}: the name button ends before the people button (no overlap) and its middle answers as itself, a 44-tall press on touch`, async ({ page }) => {
+      await open(page, w, h, '결제 연동 · 오늘 할 일 점검 — 아주 긴 방 이름이 이어져요', true, true);
+      const r = await page.evaluate(() => {
+        const t = document.querySelector('[data-testid="room-title-btn"]') as HTMLElement; const p = document.querySelector('[data-testid="room-bar-people"]') as HTMLElement;
+        const tb = t.getBoundingClientRect(); const pb = p.getBoundingClientRect();
+        const hits = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.2], [0.5, 0.8]].map(([fx, fy]) => { const el = document.elementFromPoint(tb.left + tb.width * fx!, tb.top + tb.height * fy!); return !!el && (el === t || t.contains(el)); });
+        return { t: { x: Math.round(tb.left), w: Math.round(tb.width), h: Math.round(tb.height), r: Math.round(tb.right) }, p: { x: Math.round(pb.left), w: Math.round(pb.width) }, hits };
+      });
+      console.log(`name button ${w}`, JSON.stringify(r));
+      expect(r.t.r, `the name button ends at ${r.t.r}, the people button starts at ${r.p.x}`).toBeLessThanOrEqual(r.p.x + 0.5); // reverted (no max-w-full) → the box runs to ~187 under the people button
+      expect(r.hits, 'five points inside the name box all answer as the name button (the middle one included)').toEqual([true, true, true, true, true]);
+      expect(r.t.h, 'a 44-tall press on touch').toBeGreaterThanOrEqual(43.5);
+    });
+  }
 
   // story 5032 (C2 · PO 11-27, the second look at 390): a CHANNEL's people button draws the two counts apart — a person glyph + 2 and an agent glyph + 1 — instead of one number «3»; both sit on the screen, the press stays 44 px
   test('[SID:5032] 390 × 844: a channel shows people and agents as two counts on the people button, on the screen, a 44 px press', async ({ page }) => {
