@@ -453,11 +453,15 @@ describe('ActivationChecklistBanner — 자리 표시 크기 = 배너 상태(sto
     expect(container.querySelector('[data-testid="activation-skeleton-expanded"]')).toBeNull();
     const boxOf = (el: Element | null) => (el?.getAttribute('class') ?? '').split(/\s+/).sort().join(' ');
     const skeletonBox = boxOf(skeleton);
+    const skeletonMargin = (skeleton!.parentElement as HTMLElement).className; // read before the placeholder is replaced
     release();
     await flush();
     const chip = container.querySelector('button[aria-expanded="false"]');
     expect(chip).toBeTruthy();
     expect(boxOf(chip)).toBe(skeletonBox);
+    // …and the margin around them is the same too (the placeholder keeps the chip's touch margin: the chip arriving moves nothing)
+    expect(skeletonMargin).toBe('touch:mb-2');
+    expect(((chip as HTMLElement).parentElement as HTMLElement).className).toContain('touch:mb-2');
   });
 
   it('펼친 사용자 → 조회 중 자리 표시는 펼친 배너 스켈레톤(기존 #4032)', async () => {
@@ -663,7 +667,7 @@ describe('[SID:4832] ActivationChecklistBanner — the local server\'s two count
     const bandCls = band.className.split(/\s+/);
     expect(bandCls).toEqual(expect.arrayContaining(['absolute', 'inset-x-0', '-inset-y-2', 'hidden', 'touch:block']));
     expect(bandCls).not.toContain('block'); // touch-only: a mouse gets no invisible band
-    expect((chip.parentElement as HTMLElement).className).toBe('relative'); // the band is placed against the chip's own box
+    expect((chip.parentElement as HTMLElement).className).toBe('relative touch:mb-2'); // the band is placed against the chip's own box; on touch the 8px below it are the chip's own margin (the list under the chip no longer takes them — story 5048 AC4)
     // a press on the band reaches the chip's handler
     await act(async () => { band.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush();

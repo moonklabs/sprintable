@@ -235,14 +235,17 @@ export function ActivationChecklistBanner({ placement = 'shell' }: { placement?:
     // 흔들림 0).
     if (collapsed) {
       return (
-        <div
-          aria-busy="true"
-          data-testid="activation-skeleton-collapsed"
-          // 접힌 칩(아래 button)과 **같은 className** — 박스가 정의상 같다(CLS 0).
-          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-ds-surface-sunk px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-        >
-          <Skeleton variant="text" className="h-4 w-40" />
-          <Skeleton variant="circle" className="size-3.5 shrink-0" />
+        // the chip's wrapper keeps 8px of its own on touch (`touch:mb-2`, below): the placeholder keeps the same margin so the chip arriving moves nothing (CLS 0)
+        <div className="touch:mb-2">
+          <div
+            aria-busy="true"
+            data-testid="activation-skeleton-collapsed"
+            // 접힌 칩(아래 button)과 **같은 className** — 박스가 정의상 같다(CLS 0).
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-ds-surface-sunk px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+          >
+            <Skeleton variant="text" className="h-4 w-40" />
+            <Skeleton variant="circle" className="size-3.5 shrink-0" />
+          </div>
         </div>
       );
     }
@@ -329,7 +332,8 @@ export function ActivationChecklistBanner({ placement = 'shell' }: { placement?:
       // story #4888 — the visible chip stays 30px tall (AC3 §4-5 «40 이하»; the placeholder above is the SAME box — its className is the chip's, byte for byte, so the two never differ).
       // On touch the PRESS area is 46: the `relative` wrapper (the chip's own box) holds a transparent band (inside the button, so a press on it IS a press on the chip) that reaches 8px above and below it.
       // The band is hidden for a mouse. It must sit on no other pressable — measured on the real browser (dev: elementsFromPoint on the band), see the PR; jsdom has no layout.
-      <div className="relative">
+      // story 5048 T0 AC4 (PO dev run po-ac4-web4): the band reaches 8px BELOW the chip; what sits right under it (the settings list starts at the chip's bottom edge) is drawn after it and takes those 8px — the press read 30 + 8 = ~38, not 46. On touch the chip keeps those 8px for itself (`touch:mb-2`: the band lies in the margin, over no other pressable).
+      <div className="relative touch:mb-2">
         <button
           type="button"
           onClick={toggleCollapse}
