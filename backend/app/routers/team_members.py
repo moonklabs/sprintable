@@ -604,6 +604,7 @@ async def _assert_can_manage_human(
 
 @router.patch("/{id}", response_model=TeamMemberResponse)
 async def update_team_member(
+    request: Request,
     id: uuid.UUID,
     body: TeamMemberUpdate,
     session: AsyncSession = Depends(get_db),
@@ -613,6 +614,17 @@ async def update_team_member(
     """S19(#2 MUST): human 경로에 caller-ownership 확인이 아예 없어 org 내 임의 멤버가 타 human의
     role/color/name 등을 수정할 수 있었다. self-or-org-admin 게이트 추가 — self는 프로필 필드만."""
     repo = TeamMemberRepository(session, org_id)
+    if body.model_dump(exclude_unset=True).get("is_active") is True:
+        # story 5055 ③ (PO 11-28 Q2): a RETIRED agent (its keys · access · profiles · devices are gone — services/agent_retire.py; it is no longer in the `team_members` view, so the lookup below would answer a bare 404) is
+        # not turned back on: it would be an agent with nothing in it. Asked BEFORE the lookup; only for a retired agent of THIS organisation. The words are for a person who sees them for the first time (the app's
+        # own catalog, in the reader's language).
+        from app.models.member import Member
+        from app.services.agent_onboarding_config import resolve_locale_from_request
+        from app.services.i18n_catalog import t
+
+        retired = (await session.execute(select(Member.id).where(Member.id == id, Member.org_id == org_id, Member.type == "agent", Member.deleted_at.is_not(None)))).scalar_one_or_none()
+        if retired is not None:
+            raise HTTPException(status_code=409, detail={"code": "AGENT_RETIRED", "message": t("agent_retire.reactivate_refused", resolve_locale_from_request(None, request.headers.get("accept-language")))})
     member = await repo.get(id)
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")

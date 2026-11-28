@@ -244,7 +244,9 @@ async def test_lookup_members_orphan_name_is_none():
     session = AsyncMock()
     empty_tm = MagicMock(); empty_tm.scalars.return_value.all.return_value = []
     empty_om = MagicMock(); empty_om.scalars.return_value.all.return_value = []
-    session.execute = AsyncMock(side_effect=[empty_tm, empty_om])  # user 쿼리는 om이 비어 skip
+    # story 5055 ③: an id nobody resolved is also looked up as a RETIRED agent's name shell (one more read, no rows here) before it is called an orphan
+    empty_retired = MagicMock(); empty_retired.all.return_value = []
+    session.execute = AsyncMock(side_effect=[empty_tm, empty_om, empty_retired])  # user 쿼리는 om이 비어 skip
 
     result = await lookup_members_by_ids({orphan_id}, session)
     assert orphan_id in result
