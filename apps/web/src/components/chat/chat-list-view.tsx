@@ -783,6 +783,10 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   // 기대지 않고 값으로 직접 고른다.
   useEffect(() => {
     if (!composeParam || loading || needsProject || consumedComposeRef.current) return; // with the «pick a project» line up there is no list to route to yet
+    // story 5043 (C10): a hand-over belongs to the LIST page (`/chats?compose=…`, where nobody has chosen a room). When the address is already a ROOM that carries `compose=` (a shared compose link; the desktop app's picked-element
+    // draft; a room that took the line before) this list — drawn beside the room — must not hand the line over AGAIN once its own data comes in: the second hand-over put a fresh note id in the address, the room's key changed with it,
+    // the room was made anew (the sent draft seeded into the box again, the send token forgotten: pressing Send again made a second copy — the live walk, dev, 2026-11-28). The room reads its own `compose=` (the chats page). (The path is read from the window, not from a hook: the flat-link hook's own note says why — hundreds of tests partly mock next/navigation.)
+    if (typeof window !== 'undefined' && /\/chats\/[^/?#]+/.test(window.location.pathname)) return;
     // story 4847 — the instruction line came from the current project's «오늘»: it goes to that project's latest room (the list now holds every project's)
     const pool = projectId ? conversations.filter((c) => c.project_id === undefined || c.project_id === projectId) : conversations;
     // no room to route to and no window that can make one (no project of one's own, on a server not known to allow a room without one — e.g. the read failed): keep the line, a later answer may allow it
