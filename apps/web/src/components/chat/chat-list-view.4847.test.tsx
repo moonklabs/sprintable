@@ -621,6 +621,26 @@ describe('ChatListView — 옛 서버(422)에서는 지금 화면과 같다 (sto
     expect(replaceMock).toHaveBeenCalledWith(expect.stringMatching(new RegExp('^/chats/conv-dm\\?compose=' + encodeURIComponent('지시') + '&composeNote=[0-9a-z]+&p=proj-a$'))); // 4906 — the hand-over marks the arrival so the room can say the line was moved here, not sent
   });
 
+  it('story 5043: a list drawn beside a ROOM that already carries compose= does not hand the line over again (a second hand-over remade the room: the sent draft came back and the send token was forgotten)', async () => {
+    searchParamsValueRef.current = 'compose=' + encodeURIComponent('지시'); // the desktop app's address: a room with compose= and NO composeNote
+    window.history.pushState({}, '', '/chats/conv-dm?compose=' + encodeURIComponent('지시'));
+    try {
+      oldServer(); ctx();
+      await mount({ projectId: 'proj-a' });
+      expect(replaceMock).not.toHaveBeenCalled();
+    } finally { window.history.pushState({}, '', '/'); }
+  });
+
+  it('story 5043: …and the list page itself (/chats?compose=…) still hands it over — once', async () => {
+    searchParamsValueRef.current = 'compose=' + encodeURIComponent('지시');
+    window.history.pushState({}, '', '/chats?compose=' + encodeURIComponent('지시'));
+    try {
+      oldServer(); ctx();
+      await mount({ projectId: 'proj-a' });
+      expect(replaceMock).toHaveBeenCalledTimes(1);
+    } finally { window.history.pushState({}, '', '/'); }
+  });
+
   it('⭐ the «pick a project» fallback still carries the rail\'s name (the overlay rail is labelled by #chat-rail-heading) — an h2 when it sits beside a room', async () => {
     oldServer(); ctx({ projectId: undefined });
     await mount({ projectId: null, headingLevel: 2 });
