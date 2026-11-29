@@ -486,6 +486,25 @@ async def _reserved_publisher_members(
     }
 
 
+async def _retired_agent_members(session: AsyncSession, ids: set[uuid.UUID], org_id: uuid.UUID | None = None) -> dict[uuid.UUID, ResolvedMember]:
+    """story 5055 ③ — an agent that was RETIRED (`members.deleted_at` filled; its profile rows are gone, so the `team_members` view no longer shows it) still has records: a story's assignee, a message's sender,
+    an audit line. Its `members` row stays as a name shell, and this is what reads it — the name and «agent», nothing else (no avatar · runtime · project). Like the view lookup above it takes the ids it is
+    given as they are (the caller holds them from rows it may read); a retired agent has no keys, so nothing here can act as it."""
+    from app.models.member import Member
+
+    stmt = select(Member.id, Member.org_id, Member.name).where(Member.id.in_(ids), Member.type == "agent", Member.deleted_at.is_not(None),
+        # a RETIRED shell has no runtime (the retirement empties it); a deleted reserved row — the system publisher — keeps its own and stays unresolved (story 4868: «a deleted publisher is not supplemented»)
+        Member.runtime_type.is_(None),
+    )
+    if org_id is not None:
+        stmt = stmt.where(Member.org_id == org_id)
+    rows = (await session.execute(stmt)).all()
+    return {
+        mid: ResolvedMember(id=mid, user_id=None, name=nm, type="agent", role="member", org_id=oid, project_id=None)
+        for mid, oid, nm in rows
+    }
+
+
 async def _lookup_members_by_ids_legacy(
     ids: set[uuid.UUID],
     session: AsyncSession,
@@ -541,6 +560,11 @@ async def _lookup_members_by_ids_legacy(
                 project_id=None,
                 departed=bool(om.user_id) and om.user_id in departed_users,
             )
+
+    # story 5055 ③ — what is still missing after the view and the people may be a RETIRED agent's name shell (an id taken only for a genuine orphan: nothing extra is read on the usual paths)
+    still_missing = ids - set(result.keys())
+    if still_missing:
+        result.update(await _retired_agent_members(session, still_missing, org_id))
 
     # orphan/삭제 멤버: TM도 OrgMember도 아닌 ID → fallback(크래시 방지). story #3203 —
     # name=None(예전엔 str(mid)[:8] — uuid 노출 표시결함 원인지 중 하나, ResolvedMember
@@ -861,6 +885,9 @@ async def resolve_member_display_name(
     )).scalars().first()
     if tm is not None:
         return tm.name
+    retired = await _retired_agent_members(session, {member_id}, org_id)   # story 5055 ③: a retired agent's name shell (this organisation's)
+    if member_id in retired:
+        return retired[member_id].name
 
     om = (await session.execute(
         select(OrgMember).where(

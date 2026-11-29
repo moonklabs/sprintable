@@ -210,6 +210,11 @@
 "kind": "unknown"
 },
 {
+"method": "POST",
+"path": "/api/v2/agent-retire",
+"kind": "unknown"
+},
+{
 "method": "DELETE",
 "path": "/api/v2/agent-routing-rules",
 "kind": "unknown"
