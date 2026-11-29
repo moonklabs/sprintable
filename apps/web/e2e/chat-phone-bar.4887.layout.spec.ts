@@ -211,4 +211,27 @@ test.describe('the room head on a touch phone', () => {
     await expect(popup).toHaveCount(0);
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid'))).toBe('room-bar-people');
   });
+
+  // story 5031 (C1 · PO 11-28, the phone room bar): the NAME keeps the width that is left. The people button on the phone is the counts alone (its word «참여자 보기» is the aria-label; a channel's two counts keep their own glyphs and drop the «groups» glyph), the press stays 44 × 44.
+  // Before (dev, after 5048's name-button fix): the name had 76 px at 390 and 6 px at 320. At 320 the fixed controls of the shell row — back 44 · «⋯» 44 · search 44 · bell 44 · the row's padding and gaps = 224 px — leave 96 px for the name AND the people button together: a 320 floor of 100 for the name alone cannot be met without taking a control out of the row (the search entry of the shell row is the shell's to decide — PO 11-28: left as it is). 375, the common small iPhone, is MEASURED and logged, not a target (its floor of 50 is only a sanity). The floors carry the font's width: a channel's two counts are digits in the mono font, 2.8 px wider on the CI's Linux than on a Mac (the people button 63.7 → 66.5; the name at 390: 102.3 on the Mac, 99.5 on CI) — so the channel floors are 95 (390) and 25 (320), set from BOTH machines' values with a margin; reverted, the name is 76 at 390 and 6 at 320 — far below either.
+  for (const [w, h, floor, channel] of [[390, 844, 95, true], [390, 844, 100, false], [375, 667, 50, true], [375, 667, 50, false], [320, 640, 25, true], [320, 640, 45, false]] as const) {
+    test(`[SID:5031] ${w} × ${h}${channel ? ' (a channel)' : ' (a group room)'}: the room name has at least ${floor}px of its own, and back · people · «⋯» · bell are 44 px presses`, async ({ page }) => {
+      await open(page, w, h, '결제 연동 · 오늘 할 일 점검 — 아주 긴 방 이름이 이어져요', channel);
+      const r = await page.evaluate(() => {
+        const box = (e: Element | null) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.left), w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, r: Math.round(b.right) }; };
+        return {
+          name: box(document.querySelector('[data-testid="room-bar"] h1')), // the name's own box: what is left between the back button and the people button
+          back: box(document.querySelector('[data-testid="room-bar-back"]')), people: box(document.querySelector('[data-testid="room-bar-people"]')),
+          more: box(document.querySelector('[data-testid="room-head-menu"]')), bell: box(document.querySelector('[data-testid="top-bar"] button[aria-label*="알림"]')),
+        };
+      });
+      console.log(`room bar ${w} ${channel ? 'channel' : 'group'}`, JSON.stringify(r));
+      expect(r.name!.w, `the name has ${r.name!.w}px (floor ${floor}) — reverted (the word button + the groups glyph back) → about 76 at 390, 6 at 320`).toBeGreaterThanOrEqual(floor);
+      for (const [k, b] of Object.entries({ back: r.back, people: r.people, more: r.more, bell: r.bell })) {
+        expect(b, `${k} is drawn`).not.toBeNull();
+        expect(b!.w >= 43.5 && b!.h >= 43.5, `${k} is ${b!.w} × ${b!.h} — a 44 press`).toBe(true);
+        expect(b!.r <= w, `${k} ends at ${b!.r} — on the screen`).toBe(true);
+      }
+    });
+  }
 });

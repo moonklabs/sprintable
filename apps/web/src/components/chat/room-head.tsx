@@ -96,18 +96,20 @@ interface RoomPeoplePopoverProps {
   /** a line above the people (the phone puts the room's tag and facts here; the desktop head already shows them) */
   header?: ReactNode;
   className?: string;
+  /** the phone's bar (story 5031): the button keeps only what a press needs — the counts (the «people» glyph is left out when the two counts draw their own glyphs); the word is the aria-label, the press stays 44 × 44 */
+  compact?: boolean;
 }
 
 /**
  * The «people N» button and its popover (the participants with their words · the «+»): ONE part for the phone's room bar and for the desktop head in a SHORT window (story 4946 — the chip row folds into this when the window is under 600 px high:
  * nothing is lost, the people are one press away). No people yet (the room is still loading) → nothing is drawn.
  */
-export function RoomPeoplePopover({ peopleLabel, peopleCount, peopleParts, chips, moreCount = 0, addLabel, onAdd, header, className }: RoomPeoplePopoverProps) {
+export function RoomPeoplePopover({ peopleLabel, peopleCount, peopleParts, chips, moreCount = 0, addLabel, onAdd, header, className, compact = false }: RoomPeoplePopoverProps) {
   const [open, setOpen] = useState(false); // controlled: the «+» must close the popover BEFORE the add dialog opens (two layers stacked = two Escape presses)
   if (peopleCount <= 0) return null;
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="quiet" title={peopleLabel} data-testid="room-bar-people" iconStart={<Icon name="groups" size="sm" />} className={`shrink-0 px-2 ${className ?? ''}`} />}>
+      <PopoverTrigger render={<Button variant="quiet" title={peopleLabel} data-testid="room-bar-people" iconStart={compact && peopleParts ? undefined : <Icon name="groups" size="sm" />} className={`shrink-0 ${compact ? 'px-1.5' : 'px-2'} ${className ?? ''}`} />}>
         {/* the name the reader hears is «참여자 보기 3»: the fixed label (sr-only) + the number (visible) */}
         <span className="sr-only">{peopleLabel} </span>
         {peopleParts ? (
@@ -175,6 +177,7 @@ export function RoomBarTitle({ backLabel, onBack, title, tag, subline, peopleLab
         moreCount={moreCount}
         addLabel={addLabel}
         onAdd={onAdd}
+        compact
         header={tag || subline ? (
           <p className="flex min-w-0 items-center gap-2 text-ds-small text-ds-ink-3">
             {tag ? <Chip data-testid="room-head-tag">{tag}</Chip> : null}
