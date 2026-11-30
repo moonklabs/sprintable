@@ -305,6 +305,12 @@ describe('W3b — the blocks a person answers (choices · actions)', () => {
     const prim = validateModel(withRows('actions', [{ label: 'a', value: 'a', style: 'primary' }, { label: 'b', value: 'b', style: 'primary' }]), { isNew: true });
     expect(prim.filter((i) => i.code === 'onlyOne').map((i) => `${i.rowIndex}:${i.rowField}`)).toEqual(['1:style']);
   });
+  it('⭐the value problems are shown even while the number of answers is out of range (both at once)', () => {
+    const one = validateModel(withRows('choices', [{ label: 'a', value: ' yes' }]), { isNew: true });
+    expect(one.map((i) => i.code).sort()).toEqual(['listEmpty', 'valueSpaces']);
+    const seven = validateModel(withRows('choices', Array.from({ length: 7 }, (_, k) => ({ label: `l${k}`, value: k < 2 ? 'dup' : `v${k}` }))), { isNew: true });
+    expect(seven.map((i) => i.code).sort()).toEqual(['listTooLong', 'valueTwice']);
+  });
   it('a good block passes · explicit false recommended counts as none · a variable value is not judged', () => {
     expect(validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: false }, { label: 'b', value: 'b', recommended: true }]), { isNew: true })).toEqual([]);
     const m = withRows('actions', [{ label: 'a', value: '{{v}}' }, { label: 'b', value: '{{v}}' }]);

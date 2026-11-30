@@ -441,7 +441,7 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
         });
         // a person's answer: the machine value is the answer (no spaces at its ends · never twice), and at most one entry is the recommended / primary one
         const { uniqueKey, atMostOne } = f.item!;
-        if (uniqueKey && lv.mode === 'rows' && lv.rows.length >= f.item!.min && lv.rows.length <= f.item!.max) {
+        if (uniqueKey && lv.mode === 'rows') { // (also while the count is out of range: both problems are shown at once, not one after the other)
           const seenValues = new Set<string>();
           lv.rows.forEach((row, rowIndex) => {
             const x = row[uniqueKey];

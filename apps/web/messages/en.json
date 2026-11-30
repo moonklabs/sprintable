@@ -9189,7 +9189,7 @@
     "wordDanger": "Danger",
     "issueValueTwice": "Block {n} ({block}): the {field} of item {row} is the same as an earlier item",
     "issueValueSpaces": "Block {n} ({block}): the {field} of item {row} has spaces at its ends",
-    "issueOnlyOne": "Block {n} ({block}): only one {field} can be set — item {row} sets it again",
+    "issueOnlyOne": "Block {n} ({block}): only one {field} can be set — see item {row}",
     "blockRef": "Linked item",
     "blockRefHint": "A story, doc or task card",
     "fieldTarget": "What it points at",
