@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from sprintable_mcp.tools import chat as chat_mod
-from sprintable_mcp.tools.chat import ListChatPresetsInput, SendChatInput, UpdateChatMessageInput, list_chat_presets, send_chat_message
+from sprintable_mcp.tools.chat import ListChatPresetsInput, SendChatInput, UpdateChatMessageInput, list_chat_presets, send_chat_message, update_chat_message
 
 
 @pytest.fixture
@@ -36,7 +36,18 @@ async def test_the_list_answer_keeps_the_organisation_forms_and_their_broken_mar
     raw = [{"name": "progress_report", "source": "builtin"}, {"name": "org.release_note", "source": "org", "broken": True, "broken_reason": "block 3 (map) is no longer supported"}]
     with patch.object(chat_mod.client, "get", new=AsyncMock(return_value=raw)):
         out = json.loads((await list_chat_presets(ListChatPresetsInput()))[0].text)
-    assert out[1]["name"] == "org.release_note" and out[1]["broken"] is True and out[1]["broken_reason"]
+    assert out[0]["source"] == "builtin"
+    assert out[1]["name"] == "org.release_note" and out[1]["source"] == "org" and out[1]["broken"] is True and out[1]["broken_reason"]
+
+
+@pytest.mark.anyio
+async def test_an_update_hears_preset_degraded_too():
+    args = UpdateChatMessageInput(conversation_id="conv-1", message_id="m1", preset="org.release_note", values={"title": "v2"})
+    body = {"id": "m1", "blocks": [{"type": "header", "text": "v2"}], "preset": "org.release_note", "preset_degraded": {"reason": "block 3 (map) is no longer supported"}}
+    with patch.object(chat_mod.client, "patch", new=AsyncMock(return_value=body)):
+        out = json.loads((await update_chat_message(args))[0].text)
+    assert out["preset_degraded"] == {"reason": "block 3 (map) is no longer supported"}
+    assert out["blocks_drawn"] == 1
 
 
 def test_the_tool_texts_tell_an_agent_that_organisation_forms_exist_and_what_a_broken_one_does():
