@@ -266,3 +266,90 @@ describe('W3a — the blocks with a list field', () => {
   });
 });
 
+describe('W3b — the blocks a person answers (choices · actions)', () => {
+  const CHOICES = { type: 'choices', question: '어디로 배포할까요?', options: [{ label: '스테이징', value: 'staging', recommended: true }, { label: '운영', value: 'prod', hint: '되돌리기 어려워요' }] };
+  const ACTIONS = { type: 'actions', actions: [{ label: '승인', value: 'approve', style: 'primary' }, { label: '거절', value: 'reject', style: 'danger', confirm: '정말 거절할까요?' }] };
+  const withRows = (kind: 'choices' | 'actions', rows: Record<string, unknown>[]) => {
+    const key = kind === 'choices' ? 'options' : 'actions';
+    let m = { ...addBlock(emptyModel(), kind), title: 't', name: 'abc' };
+    const b = m.blocks[0]!;
+    if (b.kind === 'raw') throw new Error('raw');
+    m = fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots: [], blocks: [{ type: kind, ...(kind === 'choices' ? { question: 'q' } : {}), [key]: rows }] } as never, 'abc');
+    return m;
+  };
+  it('⭐both are edited (not raw) and write back exactly what the server stored — including the keys that are absent', () => {
+    for (const json of [CHOICES, ACTIONS]) {
+      const b = recipeToBlock(json);
+      expect(b.kind).toBe(json.type);
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('an entry with a key the spec does not know keeps the block RAW (nothing lost)', () => {
+    expect(recipeToBlock({ type: 'actions', actions: [{ label: 'a', value: 'a', icon: 'x' }] }).kind).toBe('raw');
+    expect(recipeToBlock({ type: 'choices', question: 'q', options: [{ label: 'a', value: 'a', extra: 1 }, { label: 'b', value: 'b' }] }).kind).toBe('raw');
+  });
+  it('specs match the server: choices 2..6 · actions 1..4 · one value is one answer · one recommended · one primary', () => {
+    expect([SPECS.choices.fields[2]!.item!.min, SPECS.choices.fields[2]!.item!.max]).toEqual([2, 6]);
+    expect([SPECS.actions.fields[0]!.item!.min, SPECS.actions.fields[0]!.item!.max]).toEqual([1, 4]);
+    expect(SPECS.actions.fields[0]!.item!.fields.find((f) => f.key === 'style')!.words).toEqual(['primary', 'danger']);
+    expect(SPECS.choices.group).toBe('decision');
+    expect(BLOCK_ORDER).toEqual(expect.arrayContaining(['choices', 'actions']));
+  });
+  it('⭐a value used twice · a value with spaces at its ends · two recommended · two primary are each named with block, row and field', () => {
+    const twice = validateModel(withRows('actions', [{ label: 'a', value: 'x' }, { label: 'b', value: 'x' }]), { isNew: true });
+    expect(twice.filter((i) => i.code === 'valueTwice').map((i) => `${i.blockIndex}:${i.rowIndex}:${i.rowField}`)).toEqual(['0:1:value']);
+    const spaces = validateModel(withRows('actions', [{ label: 'a', value: ' x' }]), { isNew: true });
+    expect(spaces.filter((i) => i.code === 'valueSpaces').map((i) => i.rowIndex)).toEqual([0]);
+    const rec = validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: true }, { label: 'b', value: 'b', recommended: true }]), { isNew: true });
+    expect(rec.filter((i) => i.code === 'onlyOne').map((i) => `${i.rowIndex}:${i.rowField}`)).toEqual(['1:recommended']); // (the second one is too many — named with its row)
+    const prim = validateModel(withRows('actions', [{ label: 'a', value: 'a', style: 'primary' }, { label: 'b', value: 'b', style: 'primary' }]), { isNew: true });
+    expect(prim.filter((i) => i.code === 'onlyOne').map((i) => `${i.rowIndex}:${i.rowField}`)).toEqual(['1:style']);
+  });
+  it('⭐the value problems are shown even while the number of answers is out of range (both at once)', () => {
+    const one = validateModel(withRows('choices', [{ label: 'a', value: ' yes' }]), { isNew: true });
+    expect(one.map((i) => i.code).sort()).toEqual(['listEmpty', 'valueSpaces']);
+    const seven = validateModel(withRows('choices', Array.from({ length: 7 }, (_, k) => ({ label: `l${k}`, value: k < 2 ? 'dup' : `v${k}` }))), { isNew: true });
+    expect(seven.map((i) => i.code).sort()).toEqual(['listTooLong', 'valueTwice']);
+  });
+  it('a good block passes · explicit false recommended counts as none · a variable value is not judged', () => {
+    expect(validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: false }, { label: 'b', value: 'b', recommended: true }]), { isNew: true })).toEqual([]);
+    const m = withRows('actions', [{ label: 'a', value: '{{v}}' }, { label: 'b', value: '{{v}}' }]);
+    expect(validateModel({ ...m, slots: [{ name: 'v', kind: 'text', required: true }] }, { isNew: true }).some((i) => i.code === 'valueTwice')).toBe(false);
+  });
+});
+
+describe('W3b — the linked item (ref) block and the ref variable', () => {
+  const REF = { type: 'ref', kind: '{{target.kind}}', ref: '{{target.ref}}' };
+  it('⭐one ref variable fills both keys: edited, and written back as `{{x.kind}}` + `{{x.ref}}`', () => {
+    const b = recipeToBlock(REF);
+    expect(b.kind).toBe('ref');
+    expect((b as { values: Record<string, unknown> }).values.target).toBe('target');
+    expect(blockToRecipe(b)).toEqual(REF);
+  });
+  it('⭐a fixed kind / id, two different variables, or an extra key keeps the block RAW (nothing lost)', () => {
+    for (const json of [{ type: 'ref', kind: 'story', ref: '11111111-1111-4111-8111-111111111111' }, { type: 'ref', kind: '{{a.kind}}', ref: '{{b.ref}}' }, { ...REF, extra: 1 }, { type: 'ref', kind: '{{a.kind}}', ref: '{{a.kind}}' }]) {
+      const b = recipeToBlock(json);
+      expect(b.kind).toBe('raw');
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('the variable it points at counts as used · rename reaches it · a ref variable is editable', () => {
+    const m = fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots: [{ name: 'target', kind: 'ref', required: true }], blocks: [REF] } as never, 'abc');
+    expect([...usedVariables(m)]).toEqual(['target']);
+    const r = renameSlot(m, 'target', 'linked');
+    expect(toDefinition(r).blocks[0]).toEqual({ type: 'ref', kind: '{{linked.kind}}', ref: '{{linked.ref}}' });
+    expect(toDefinition(r).slots[0]).toMatchObject({ name: 'linked', kind: 'ref' });
+    expect(isEditableSlot({ name: 'x', kind: 'ref', required: true })).toBe(true);
+  });
+  it('⭐no variable chosen · a variable that is not a ref · a missing variable are each named', () => {
+    const base = { ...addBlock(emptyModel(), 'ref'), title: 't', name: 'abc' };
+    expect(validateModel(base, { isNew: true }).map((i) => i.code)).toEqual(['fieldEmpty']);
+    const id = base.blocks[0]!.id;
+    const text = { ...setField(base, id, 'target', 'why' as never), slots: [{ name: 'why', kind: 'text', required: true } as never] };
+    expect(validateModel(text, { isNew: true }).filter((i) => i.code === 'targetInvalid').map((i) => i.variable)).toEqual(['why']);
+    const good = { ...setField(base, id, 'target', 'target' as never), slots: [{ name: 'target', kind: 'ref', required: true } as never] };
+    expect(validateModel(good, { isNew: true })).toEqual([]);
+    expect(BLOCK_ORDER).toContain('ref');
+  });
+});
+

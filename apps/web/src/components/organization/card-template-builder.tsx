@@ -39,6 +39,9 @@ function blockLabel(t: T, kind: BlockKind): string {
     case 'progress': return t('blockProgress');
     case 'steps': return t('blockSteps');
     case 'checklist': return t('blockChecklist');
+    case 'choices': return t('blockChoices');
+    case 'actions': return t('blockActions');
+    case 'ref': return t('blockRef');
   }
 }
 function blockHint(t: T, kind: BlockKind): string {
@@ -56,6 +59,9 @@ function blockHint(t: T, kind: BlockKind): string {
     case 'progress': return t('blockProgressHint');
     case 'steps': return t('blockStepsHint');
     case 'checklist': return t('blockChecklistHint');
+    case 'choices': return t('blockChoicesHint');
+    case 'actions': return t('blockActionsHint');
+    case 'ref': return t('blockRefHint');
   }
 }
 function fieldLabel(t: T, f: FieldSpec): string {
@@ -83,6 +89,19 @@ function fieldLabel(t: T, f: FieldSpec): string {
     case 'itemState': return t('itemState');
     case 'itemTime': return t('itemTime');
     case 'itemNote': return t('itemNote');
+    case 'fieldQuestion': return t('fieldQuestion');
+    case 'fieldQuestionContext': return t('fieldQuestionContext');
+    case 'fieldChoices': return t('fieldChoices');
+    case 'fieldActions': return t('fieldActions');
+    case 'choiceLabel': return t('choiceLabel');
+    case 'choiceValue': return t('choiceValue');
+    case 'choiceHint': return t('choiceHint');
+    case 'choiceRecommended': return t('choiceRecommended');
+    case 'actionLabel': return t('actionLabel');
+    case 'actionValue': return t('actionValue');
+    case 'actionStyle': return t('actionStyle');
+    case 'actionConfirm': return t('actionConfirm');
+    case 'fieldTarget': return t('fieldTarget');
     default: return t('fieldNextWho');
   }
 }
@@ -93,6 +112,8 @@ function stateLabel(t: T, w: string): string {
     case 'done': return t('blockStateDone');
     case 'blocked': return t('blockStateBlocked');
     case 'pass': return t('wordPass');
+    case 'primary': return t('wordPrimary');
+    case 'danger': return t('wordDanger');
     default: return t('blockStateFailed'); // (failed · fail)
   }
 }
@@ -129,6 +150,16 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
     case 'enumNoOptions': return t('issueEnumNoOptions', { name: i.variable ?? '' });
     case 'variableUnknown': return t('issueVariableUnknown', { name: i.variable ?? '' });
     case 'listNoItemKeys': return t('issueListNoItemKeys', { name: i.variable ?? '' });
+    case 'targetInvalid': return t('issueTargetInvalid', { n: (i.blockIndex ?? 0) + 1, name: i.variable ?? '' });
+    case 'valueTwice': case 'valueSpaces': case 'onlyOne': {
+      const b = m.blocks[i.blockIndex ?? 0];
+      const n = (i.blockIndex ?? 0) + 1;
+      const block = b && b.kind !== 'raw' ? blockLabel(t, b.kind) : '';
+      const spec = b && b.kind !== 'raw' ? BLOCK_SPECS[b.kind].fields.find((x) => x.key === i.field)?.item?.fields.find((x) => x.key === i.rowField) : undefined;
+      const field = spec ? fieldLabel(t, spec) : '';
+      if (i.code === 'onlyOne') return t('issueOnlyOne', { n, block, field, row: (i.rowIndex ?? 0) + 1 });
+      return t(i.code === 'valueTwice' ? 'issueValueTwice' : 'issueValueSpaces', { n, block, row: (i.rowIndex ?? 0) + 1, field });
+    }
     case 'listEmpty': case 'listTooLong': case 'listVariableInvalid': case 'rowFieldEmpty': {
       const b = m.blocks[i.blockIndex ?? 0];
       const n = (i.blockIndex ?? 0) + 1;
@@ -228,7 +259,7 @@ function ListEditor({ label, item, value, onChange, m, blockNo }: { label: strin
                 const lbl = t('rowFieldLabel', { n: ri + 1, field: fl });
                 const x = row[f.key];
                 const set = (v: Leaf | boolean | number | undefined) => setRows(rows.map((r, j) => (j === ri ? { ...r, [f.key]: v } : r)));
-                if (f.kind === 'yesno') return <Checkbox key={f.key} label={fl} aria-label={lbl} checked={x === true} onCheckedChange={(c) => set(c === true)} />;
+                if (f.kind === 'yesno') return <Checkbox key={f.key} label={fl} aria-label={lbl} checked={x === true} onCheckedChange={(c) => set(c === true ? true : undefined)} />;
                 if (f.kind === 'int') return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}{f.required ? '' : ` · ${t('optional')}`}</span><Input aria-label={lbl} type="number" className="w-28" min={f.range?.[0]} max={f.range?.[1]} value={typeof x === 'number' ? x : ''} onChange={(e) => set(e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)))} /></div>;
                 if (f.kind === 'word') return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}</span><WordField label={lbl} words={f.words ?? []} leaf={Array.isArray(x) ? x : []} onChange={set} enumSlots={enumSlots} /></div>;
                 return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}{f.required ? '' : ` · ${t('optional')}`}</span><LeafEditor leaf={Array.isArray(x) ? x : []} onChange={set} variables={scalar} label={lbl} /></div>;
@@ -268,6 +299,21 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
         const v = known.values[f.key];
         if (f.kind === 'yesno') return <Checkbox key={f.key} label={label} checked={v === true} onCheckedChange={(c) => onEdit(f.key, c === true)} />;
         const leaf = Array.isArray(v) ? v : [];
+        if (f.kind === 'object') {
+          const refSlots = m.slots.filter((x) => x.kind === 'ref').map((x) => x.name);
+          const cur = typeof v === 'string' ? v : '';
+          return (
+            <div key={f.key} className="flex min-w-0 flex-col gap-1">
+              <span className="text-ds-small text-ds-ink-3">{label}</span>
+              {refSlots.length > 0 ? (
+                <NativeSelect aria-label={label} className="w-auto" value={cur} onChange={(e) => onEdit(f.key, e.target.value)}>
+                  {cur === '' || !refSlots.includes(cur) ? <option value={cur}>{t('pickWord')}</option> : null}
+                  {refSlots.map((n) => <option key={n} value={n}>{n}</option>)}
+                </NativeSelect>
+              ) : <p className="m-0 text-ds-small text-ds-ink-3">{t('targetNone')}</p>}
+            </div>
+          );
+        }
         if (f.kind === 'list') {
           const lv: ListValue = isListValue(v) ? v : { mode: 'rows', rows: [] };
           return (
@@ -435,7 +481,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
   const pseudo = { name: `org.${m.name || 'name'}`, title: { ko: m.title, en: m.title }, about: m.about, slots: m.slots, source: 'org' } as CardTemplate;
   const byGroup: Record<string, BlockKind[]> = {};
   for (const k of BLOCK_ORDER) (byGroup[BLOCK_SPECS[k].group] ??= []).push(k);
-  const groupLabel = (g: string) => (g === 'text' ? t('groupText') : g === 'info' ? t('groupInfo') : t('groupProgress'));
+  const groupLabel = (g: string) => (g === 'text' ? t('groupText') : g === 'info' ? t('groupInfo') : g === 'decision' ? t('groupDecision') : t('groupProgress'));
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="card-template-builder">
