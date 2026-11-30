@@ -3185,7 +3185,7 @@ async def update_message(
     - **counted atomically**: the row is locked, `msg_metadata.updated = {n, at}` goes up by one (the card says «updated · when · n-th»).
     - **no wake, no bell**: nothing but this row changes — no event, no notification, no delivery, no activity row; the room's PEOPLE hear `conversation.message_updated` (ids and moments only) and read the message again; agents are not woken.
     """
-    await _authorize_message_read(conversation_id, db, auth, org_id)
+    room_project_id = await _authorize_message_read(conversation_id, db, auth, org_id)  # (the room's project — the scope a bare «#N» of the new words is read in, as in a send)
     member = await _resolve_room_member(auth, org_id, db, conversation_id)
 
     msg = (await db.execute(
@@ -3224,25 +3224,20 @@ async def update_message(
     # the words (when they are the server's summary) are rewritten from the new blocks — and a message's REFERENCES are read off its words (`entity:` tokens: a head or a first text block may carry one), so what the words point
     # at is settled again in the same transaction: the same bare «#N» promotion a send does, then a FULL reconcile (`known_new` is off on a road that edits: a reference the new words no longer carry is deleted, never left
     # behind), then the object shown under the words (5059) is chosen again from what now stands. The agent's own words are not touched — the reconcile still runs (it only confirms what is there; `origin` is kept).
-    from app.models.reference import Reference
-    from app.services.mention_parser import extract_chat_entity_mentions, fetch_stored_references, reconcile_chat_mentions
+    from app.services.mention_parser import auto_story_ids_of_chat_message, extract_chat_entity_mentions, fetch_stored_references, reconcile_chat_mentions
     from app.services.reference_registry import WRITE_TARGET_TYPES_WITH_TARGET_ONLY
 
     new_words = summary_text(new_blocks, locale) if server_words else old_words
     auto_ids: set[uuid.UUID] = set()
     if server_words:
         explicit_before = {eid for etype, eid in extract_chat_entity_mentions(new_words) if etype == "story"}
-        project_id = (await db.execute(select(Conversation.project_id).where(Conversation.id == conversation_id))).scalar_one_or_none()
-        if project_id is not None:
+        if room_project_id is not None:  # (a room without a project has no number space: nothing is promoted — as in a send)
             from app.services.story_ref_promoter import promote_bare_story_refs
 
-            new_words, auto_ids = await promote_bare_story_refs(db, org_id=org_id, project_id=project_id, content=new_words)
+            new_words, auto_ids = await promote_bare_story_refs(db, org_id=org_id, project_id=room_project_id, content=new_words)
         auto_ids -= explicit_before
     else:  # (the words stay: a story the SEND promoted from a bare number stays 'auto', not turned 'explicit' by this update)
-        auto_ids = set((await db.execute(select(Reference.target_id).where(
-            Reference.org_id == org_id, Reference.source_type == "chat_message", Reference.source_field == "body",
-            Reference.source_id == msg.id, Reference.target_type == "story", Reference.origin == "auto",
-        ))).scalars().all())
+        auto_ids = await auto_story_ids_of_chat_message(db, org_id=org_id, message_id=msg.id)
     await reconcile_chat_mentions(
         db, org_id=org_id, message_id=msg.id, content=new_words, created_by=msg.sender_id,
         auto_story_ids=frozenset(auto_ids), target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY,

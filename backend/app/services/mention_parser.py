@@ -717,6 +717,14 @@ async def reconcile_chat_mentions(
     )
 
 
+async def auto_story_ids_of_chat_message(db: AsyncSession, *, org_id: uuid.UUID, message_id: uuid.UUID) -> set[uuid.UUID]:
+    """the stories a message already points at with origin 'auto' (a bare «#N» the server turned into a token at send) — an edit that leaves the words alone hands these back to `reconcile_chat_mentions`, so the origin of a token is not flipped by an update."""
+    return set((await db.execute(select(Reference.target_id).where(
+        Reference.org_id == org_id, Reference.source_type == "chat_message", Reference.source_field == "body",
+        Reference.source_id == message_id, Reference.target_type == "story", Reference.origin == "auto",
+    ))).scalars().all())
+
+
 async def _chat_mentions(
     db: AsyncSession,
     *,
