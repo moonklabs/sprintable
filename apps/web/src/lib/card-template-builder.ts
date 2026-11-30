@@ -452,8 +452,9 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
             seenValues.add(s);
           });
         }
-        if (atMostOne && lv.mode === 'rows' && lv.rows.filter((row) => (atMostOne.is === true ? row[atMostOne.key] === true : Array.isArray(row[atMostOne.key]) && leafToString(row[atMostOne.key] as Leaf) === atMostOne.is)).length > 1) {
-          issues.push({ code: 'onlyOne', ...at, rowField: atMostOne.key });
+        if (atMostOne && lv.mode === 'rows') {
+          const hits = lv.rows.flatMap((row, rowIndex) => ((atMostOne.is === true ? row[atMostOne.key] === true : Array.isArray(row[atMostOne.key]) && leafToString(row[atMostOne.key] as Leaf) === atMostOne.is) ? [rowIndex] : []));
+          if (hits.length > 1) issues.push({ code: 'onlyOne', ...at, rowIndex: hits[1], rowField: atMostOne.key }); // (the SECOND one is the one that is too many)
         }
         continue;
       }

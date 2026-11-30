@@ -9189,7 +9189,7 @@
     "wordDanger": "위험",
     "issueValueTwice": "{n}번째 블록({block}): {row}번 항목 · {field} — 앞의 항목과 같아요",
     "issueValueSpaces": "{n}번째 블록({block}): {row}번 항목의 {field} 앞뒤에 빈칸이 있어요",
-    "issueOnlyOne": "{n}번째 블록({block}): 하나에만 정할 수 있어요 — {field}",
+    "issueOnlyOne": "{n}번째 블록({block}): {field} 하나에만 정할 수 있어요 — {row}번 항목에도 정해져 있어요",
     "blockRef": "연결된 글",
     "blockRefHint": "이야기 · 문서 · 작업 카드",
     "fieldTarget": "가리킬 것",

@@ -157,7 +157,7 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
       const block = b && b.kind !== 'raw' ? blockLabel(t, b.kind) : '';
       const spec = b && b.kind !== 'raw' ? BLOCK_SPECS[b.kind].fields.find((x) => x.key === i.field)?.item?.fields.find((x) => x.key === i.rowField) : undefined;
       const field = spec ? fieldLabel(t, spec) : '';
-      if (i.code === 'onlyOne') return t('issueOnlyOne', { n, block, field });
+      if (i.code === 'onlyOne') return t('issueOnlyOne', { n, block, field, row: (i.rowIndex ?? 0) + 1 });
       return t(i.code === 'valueTwice' ? 'issueValueTwice' : 'issueValueSpaces', { n, block, row: (i.rowIndex ?? 0) + 1, field });
     }
     case 'listEmpty': case 'listTooLong': case 'listVariableInvalid': case 'rowFieldEmpty': {

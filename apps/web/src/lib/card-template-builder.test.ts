@@ -301,9 +301,9 @@ describe('W3b — the blocks a person answers (choices · actions)', () => {
     const spaces = validateModel(withRows('actions', [{ label: 'a', value: ' x' }]), { isNew: true });
     expect(spaces.filter((i) => i.code === 'valueSpaces').map((i) => i.rowIndex)).toEqual([0]);
     const rec = validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: true }, { label: 'b', value: 'b', recommended: true }]), { isNew: true });
-    expect(rec.filter((i) => i.code === 'onlyOne').map((i) => i.rowField)).toEqual(['recommended']);
+    expect(rec.filter((i) => i.code === 'onlyOne').map((i) => `${i.rowIndex}:${i.rowField}`)).toEqual(['1:recommended']); // (the second one is too many — named with its row)
     const prim = validateModel(withRows('actions', [{ label: 'a', value: 'a', style: 'primary' }, { label: 'b', value: 'b', style: 'primary' }]), { isNew: true });
-    expect(prim.filter((i) => i.code === 'onlyOne').map((i) => i.rowField)).toEqual(['style']);
+    expect(prim.filter((i) => i.code === 'onlyOne').map((i) => `${i.rowIndex}:${i.rowField}`)).toEqual(['1:style']);
   });
   it('a good block passes · explicit false recommended counts as none · a variable value is not judged', () => {
     expect(validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: false }, { label: 'b', value: 'b', recommended: true }]), { isNew: true })).toEqual([]);
