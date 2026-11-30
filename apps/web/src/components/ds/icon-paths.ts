@@ -59,6 +59,7 @@ import {
   File,
   FileCheck2,
   FileCode,
+  FileSearch,
   FileText,
   Film,
   Flag,
@@ -248,6 +249,7 @@ export const ICON_GLYPHS = {
   fact_check: FileCheck2,
   file_download: Import,
   filter_list: ListFilter,
+  find_in_page: FileSearch, // story 5060 — «find a word in this room» (the shell bar already has a magnifier: the global search)
   flag: Flag,
   flash_off: ZapOff,
   folder: Folder,

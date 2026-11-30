@@ -142,6 +142,8 @@ export default function ConversationPage() {
   // the ref follows the route in an effect (declared before the effect that reads the room, so it is current when that one runs)
   useEffect(() => { conversationIdRef.current = conversation_id; }, [conversation_id]);
   const [showAddParticipant, setShowAddParticipant] = useState(false);
+  // story 5060 — «find in this room»: each press of the header's magnifier grows this number; the room (ChatView) opens its search bar on the change (⌘F opens it from inside the room)
+  const [roomSearchAsk, setRoomSearchAsk] = useState<{ room: string; n: number }>({ room: '', n: 0 }); // per room: this page component is reused between rooms, an ask made in one must not open the search in the next
   const [showDeliveryContract, setShowDeliveryContract] = useState(false);
   const [showChannelSettings, setShowChannelSettings] = useState(false); // story 5032 (C2) — the channel head's cog
   const channelCogRef = useRef<HTMLButtonElement>(null); // story 5032 (C2): the channel head's cog — where focus returns when the cog opened the settings dialog
@@ -490,6 +492,8 @@ export default function ConversationPage() {
   );
   const headTrailing = meta ? (
     <>
+      {/* story 5060: find a word in this room — a «find in page» button (not a second magnifier: the shell bar's magnifier is the global search) in the header row, the desktop's button beside «⋯» (⌘F does the same from inside the room) */}
+      <IconButton icon="find_in_page" label={t('roomSearchOpen')} data-testid="room-head-search" onClick={() => setRoomSearchAsk((a) => ({ room: conversation_id, n: a.room === conversation_id ? a.n + 1 : 1 }))} />
       {/* story 5032 (C2): the channel's settings cog — the channel's delivery settings (who gets every word) are the same dialog the «⋯» menu opens for any room */}
       {meta.isProjectChannel ? (
         <IconButton ref={channelCogRef} icon="settings" label={t('roomChannelSettings')} data-testid="room-head-channel-settings" onClick={() => setShowChannelSettings(true)} />
@@ -634,6 +638,7 @@ export default function ConversationPage() {
             initialComposeText={composeText ?? undefined}
             composeNotice={composeMoved && meta ? t('composeMovedNotice', { room: formatHeaderTitle(meta, currentTeamMemberId, t, tc) }) : undefined}
             composeNoticeId={composeMoved ? composeNoteId ?? undefined : undefined}
+            searchSignal={roomSearchAsk.room === conversation_id ? roomSearchAsk.n : 0}
           />
           </>
         )}

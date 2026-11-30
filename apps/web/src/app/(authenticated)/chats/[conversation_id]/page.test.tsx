@@ -33,7 +33,7 @@ vi.mock('next/navigation', () => ({
 
 // ChatView 자체는 SSE(EventSource, jsdom 미구현)를 물어 이 테스트 스코프 밖 — 얇은 스텁으로 대체.
 vi.mock('@/components/chat/chat-view', () => ({
-  ChatView: () => <div data-testid="chat-view-stub" />,
+  ChatView: (p: { searchSignal?: number }) => <div data-testid="chat-view-stub" data-search-signal={p.searchSignal ?? 0} />, // story 5060: the stub shows what the page hands the room
 }));
 
 vi.mock('@/hooks/use-synthetic-parent-tab-history', () => ({
@@ -261,12 +261,25 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
     return { ok: true, json: async () => ({ data: [] }) };
   }));
 
-  it('a DESKTOP (lg up): the in-column head has no button of its own — the «+» of the chip row, the «⋯» menu and the group name\'s edit; no back arrow, and the phone bar is not drawn', async () => {
+  it('⭐[SID:5060] the head\'s «find in this room» button hands the room a growing number (each press asks the room to open its search bar)', async () => {
+    groupRoom();
+    await mount();
+    const stub = () => container.querySelector('[data-testid="chat-view-stub"]') as HTMLElement;
+    expect(stub().getAttribute('data-search-signal')).toBe('0');
+    const btn = container.querySelector('[data-testid="room-head-search"]') as HTMLButtonElement;
+    expect(btn, 'the button is in the head').not.toBeNull();
+    await act(async () => { btn.click(); });
+    expect(stub().getAttribute('data-search-signal')).toBe('1'); // reverted (button wired to nothing) → 0
+    await act(async () => { btn.click(); });
+    expect(stub().getAttribute('data-search-signal')).toBe('2');
+  });
+
+  it('a DESKTOP (lg up): the in-column head has no button of its own — the «+» of the chip row, the «⋯» menu, the room search button and the group name\'s edit; no back arrow, and the phone bar is not drawn', async () => {
     groupRoom();
     await mount();
     const head = container.querySelector('[data-testid="room-head"]') as HTMLElement;
     const names = [...head.querySelectorAll('button')].map((b) => b.getAttribute('data-testid') ?? b.getAttribute('aria-label'));
-    expect([...names].sort(), `the head's buttons: ${JSON.stringify(names)}`).toEqual(['room-head-add', 'room-head-menu', koMessages.chats.editRoomName].sort());
+    expect([...names].sort(), `the head's buttons: ${JSON.stringify(names)}`).toEqual(['room-head-add', 'room-head-menu', 'room-head-search', koMessages.chats.editRoomName].sort()); // story 5060: + the «find in this room» button beside «⋯»
     expect(container.querySelector('[data-testid="room-bar"]')).toBeNull();
   });
 

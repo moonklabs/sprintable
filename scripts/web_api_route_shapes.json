@@ -830,6 +830,11 @@
 "kind": "unknown"
 },
 {
+"method": "GET",
+"path": "/api/v2/conversations/{}/messages/search",
+"kind": "envelope"
+},
+{
 "method": "DELETE",
 "path": "/api/v2/conversations/{}/messages/{}",
 "kind": "unknown"
