@@ -110,9 +110,9 @@ describe('[SID:5037] C7 — nothing is dropped: the old addresses and the organi
     const where = new Map<string, string>();
     for (const grp of groups) for (const i of grp.items) if (i.kind === 'link' && i.navId) where.set(i.navId, grp.id);
     const inSettings = allNavItems().filter((c) => c.kind === 'static' && c.path.startsWith('/organization/') && ROUTE_PLACEMENT[navItemRoute(c)]?.slot === 'settings');
-    expect(inSettings.map((c) => c.id).sort()).toEqual(['org-channels', 'org-content-rules', 'org-events', 'org-generation-connectors', 'org-members', 'org-roles']);
+    expect(inSettings.map((c) => c.id).sort()).toEqual(['org-card-templates', 'org-channels', 'org-content-rules', 'org-events', 'org-generation-connectors', 'org-members', 'org-roles']);
     for (const c of inSettings) expect(where.has(c.id), `${c.id} has no door in settings`).toBe(true);
-    expect(Object.fromEntries(where)).toEqual({ 'org-members': 'people', 'org-roles': 'people', 'org-channels': 'connections', 'org-generation-connectors': 'connections', 'org-events': 'connections', 'org-content-rules': 'content-rules' });
+    expect(Object.fromEntries(where)).toEqual({ 'org-members': 'people', 'org-roles': 'people', 'org-channels': 'connections', 'org-generation-connectors': 'connections', 'org-events': 'connections', 'org-card-templates': 'connections', 'org-content-rules': 'content-rules' });
   });
 
   it('a link row that names a catalog screen is named by that screen\'s own label (one thing, one word) — the settings list never invents a second name', () => {

@@ -700,6 +700,15 @@
     "flow"
    ],
    "why": "로그인 흐름"
+  },
+  "/organization/card-templates": {
+   "slot": "settings",
+   "doors": [
+    "in-page",
+    "cmdk"
+   ],
+   "why": "카드 템플릿 — 설정 · story 5064 (K4): 조직의 카드 템플릿 목록 — 설정 › 연결 안 링크 줄(⌘K에도 실림)",
+   "from": "/settings"
   }
  }
 }

@@ -44,8 +44,9 @@ describe('NAV_GROUPS scope — story #9c5e82dc(IA·S3 AC1)', () => {
   // 형제 화면)로 21→22.
   // story #4183(2026-09-23, 유나 확認) — «준비 중» 화면뿐이던 org-memory를 nav에서 걷어 22→21.
   // story #4885 — 새 구조 25(NAV_GROUPS 23 + 그 밖 2). story 5031(C1) — 그 밖에 «지금 개입할 것»(/loop-queue)이 더해 26(애매: 사람이 한 번 봐야 하는 큐라 project/org 어느 쪽도 아님).
-  it('항목 26개 전부가 scope 분류 대상이다(회귀 시 이 수부터 어긋난다)', () => {
-    expect(allItems()).toHaveLength(26);
+  // story 5064 (K4) — org-card-templates(조직 스코프) 신설 26→27.
+  it('항목 27개 전부가 scope 분류 대상이다(회귀 시 이 수부터 어긋난다)', () => {
+    expect(allItems()).toHaveLength(27);
   });
 
   it('project 스코프 7항목이 정확히 이 집합이다(story #3845로 9→7, retro·standup 제외)', () => {
@@ -56,14 +57,14 @@ describe('NAV_GROUPS scope — story #9c5e82dc(IA·S3 AC1)', () => {
   // story #3743 — org-connectors 걷힘으로 13→11→10(이 스토리에서 -1).
   // story #4116 — org-generation-connectors 신설로 10→11.
   // story #4183 — org-memory 걷힘으로 11→10.
-  it('org 스코프 10항목 — project·애매를 뺀 나머지 전부(카디르 QA 재감사로 13→11·#3743으로 11→10·#4116으로 10→11·#4183으로 11→10)', () => {
+  it('org 스코프 11항목 — project·애매를 뺀 나머지 전부(카디르 QA 재감사로 13→11·#3743으로 11→10·#4116으로 10→11·#4183으로 11→10·story 5064 카드 템플릿으로 10→11)', () => {
     const orgIds = allItems().filter((i) => i.scope === 'org').map((i) => i.id).sort();
     const expected = allItems()
       .map((i) => i.id)
       .filter((id) => !PROJECT_SCOPED_IDS.includes(id) && !AMBIGUOUS_IDS.includes(id))
       .sort();
     expect(orgIds).toEqual(expected);
-    expect(orgIds).toHaveLength(10);
+    expect(orgIds).toHaveLength(11);
   });
 
   it('애매 9항목(inbox·settings·org-briefing·org-workforce + 감사 전 새 입구 4)은 scope 필드 자체가 없다(undefined — org로 기본값 안 깖)', () => {

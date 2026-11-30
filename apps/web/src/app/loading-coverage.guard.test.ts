@@ -159,14 +159,14 @@ function announcesStatus(loadingFile: string): boolean {
 // story #4885(UI-2 AC4 PR 1) — 새 사이드바는 플래그 없이 하나라 두 판의 차이는 탭바의 v3 목적지(/today · /chat · work-list)뿐이다(/connect-rules는 꺼진 시안으로 더는 메뉴 목적지가 아니다).
 const EXPECTED_OFF = [
   '/activity', '/channel', '/chats', '/content', '/content/channel-posts', '/inbox', '/loop-queue', '/more', '/org-briefing', '/organization/channels',
-  '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
+  '/organization/card-templates', '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
   '/organization/members', '/organization/roles', '/organization/trust', '/organization/workforce', '/organization/workforce/api-keys',
   '/organization/workforce/runs', '/rewards', '/settings', 'resource:artifacts', 'resource:docs', 'resource:flow', 'resource:goals',
   'resource:loops', 'resource:storage',
 ].sort();
 const EXPECTED_ON = [
   '/activity', '/channel', '/chats', '/content', '/content/channel-posts', '/inbox', '/loop-queue', '/more', '/org-briefing', '/organization/channels',
-  '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
+  '/organization/card-templates', '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
   '/organization/members', '/organization/roles', '/organization/trust', '/organization/workforce', '/organization/workforce/api-keys',
   '/organization/workforce/runs', '/rewards', '/settings', 'resource:artifacts', 'resource:docs', 'resource:flow', 'resource:goals',
   'resource:loops', 'resource:storage', '/chat', '/today', 'resource:work-list',
@@ -190,6 +190,7 @@ const NO_CONTAINER: Record<string, string> = {
   '/organization/workforce': '에이전트 화면 전폭',
   '/organization/channels': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/organization/events': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
+  '/organization/card-templates': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/content': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/organization/insights-board': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/content/channel-posts': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',

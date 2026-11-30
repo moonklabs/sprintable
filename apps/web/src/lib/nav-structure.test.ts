@@ -44,7 +44,7 @@ describe('정보 구조 한 벌 — 구역 · 순서 · 이름', () => {
     expect(ids(g, 'team')).toEqual(['org-members', 'org-workforce', 'org-workforce-runs', 'org-workforce-api-keys']);
     expect(ids(g, 'knowledge')).toEqual(['docs', 'artifacts', 'storage']);
     expect(ids(g, 'org')).toEqual([
-      'org-insights-board', 'org-channels', 'org-generation-connectors', 'org-content-rules', 'org-events', 'org-trust', 'org-roles', 'activity', 'content', 'channel-posts',
+      'org-insights-board', 'org-channels', 'org-generation-connectors', 'org-content-rules', 'org-events', 'org-card-templates', 'org-trust', 'org-roles', 'activity', 'content', 'channel-posts',
     ]);
     expect(ids(g, 'settings')).toEqual(['settings']);
   });

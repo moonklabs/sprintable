@@ -217,3 +217,17 @@ def test_a_deeply_nested_recipe_is_measured_without_recursion_and_refused():
     with pytest.raises(oc.InvalidOrgPresetError) as e:
         oc.check_definition(slots, [{"type": "text", "text": "{{title}}", "x": node}])
     assert "nested" in str(e.value)
+
+
+def test_the_listing_says_when_and_by_whom_a_form_was_last_saved():
+    import datetime as dt
+    import types
+    import uuid
+
+    who = uuid.UUID("11111111-1111-4111-8111-111111111111")
+    row = types.SimpleNamespace(name="release_note", title="Release", about="", slots=[{"name": "title", "kind": "text", "required": True}], blocks=[{"type": "header", "text": "{{title}}"}], version=3,
+                                updated_at=dt.datetime(2026, 11, 30, 16, 20, tzinfo=dt.timezone.utc), updated_by=who)
+    out = oc.listing(row)
+    assert out["updated_at"] == "2026-11-30T16:20:00+00:00" and out["updated_by"] == str(who)
+    bare = types.SimpleNamespace(name="release_note", title="Release", about="", slots=row.slots, blocks=row.blocks, version=1, updated_at=None, updated_by=None)
+    assert "updated_at" not in oc.listing(bare) and "updated_by" not in oc.listing(bare)  # (no value → no key; nothing invented)

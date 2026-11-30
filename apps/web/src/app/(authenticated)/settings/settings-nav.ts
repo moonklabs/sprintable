@@ -87,6 +87,7 @@ export function settingsNavGroups(g: SettingsNavGates): SettingsNavGroup[] {
       { kind: 'link', id: 'org-channels', navId: 'org-channels', ns: 'nav', labelKey: 'orgChannels', icon: 'share' },
       { kind: 'link', id: 'org-generation-connectors', navId: 'org-generation-connectors', ns: 'nav', labelKey: 'orgGenerationConnectors', icon: 'memory' },
       { kind: 'link', id: 'org-events', navId: 'org-events', ns: 'nav', labelKey: 'orgEvents', icon: 'bolt' },
+      { kind: 'link', id: 'org-card-templates', navId: 'org-card-templates', ns: 'nav', labelKey: 'orgCardTemplates', icon: 'view_agenda' },
     ],
     pending: 0,
   });
