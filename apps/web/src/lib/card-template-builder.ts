@@ -49,7 +49,7 @@ export function mergeText(leaf: Leaf): Leaf {
 export const leafVariables = (leaf: Leaf): string[] => leaf.filter(isVar).map((p) => p.v);
 
 // ── block specs ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type FieldKind = 'text' | 'word' | 'yesno';
+export type FieldKind = 'text' | 'word' | 'yesno' | 'int' | 'list';
 export interface FieldSpec {
   key: string;
   /** the words for the field's name (an i18n key under `cardTemplates`) */
@@ -60,8 +60,14 @@ export interface FieldSpec {
   max?: number;
   /** a word field: the words the server takes */
   words?: readonly string[];
+  /** a number field: the range the server takes */
+  range?: readonly [number, number];
+  /** a list field: what one entry has (the server's item shape) and how many entries it takes */
+  item?: ItemSpec;
 }
-export type BlockKind = 'header' | 'text' | 'context' | 'code' | 'details' | 'divider' | 'status' | 'next';
+/** one entry of a list field: its fields (text · word · yes/no · number — never a list inside a list) and the number of entries */
+export interface ItemSpec { fields: readonly FieldSpec[]; min: number; max: number }
+export type BlockKind = 'header' | 'text' | 'context' | 'code' | 'details' | 'divider' | 'status' | 'next' | 'fields' | 'stat' | 'progress' | 'steps' | 'checklist';
 export interface BlockSpec {
   kind: BlockKind;
   group: 'text' | 'info' | 'progress' | 'decision';
@@ -71,8 +77,11 @@ export interface BlockSpec {
   fields: readonly FieldSpec[];
 }
 
-/** the words of a `status` block (STATE_WORDS in chat_blocks.py) */
+/** the words of the blocks (chat_blocks.py: STATE_WORDS · PROGRESS_STATUSES · STEP_STATES · CHECK_STATES) */
 export const STATE_WORDS = ['working', 'waiting', 'done', 'blocked', 'failed'] as const;
+export const PROGRESS_WORDS = ['pending', 'active', 'done', 'blocked'] as const;
+export const STEP_WORDS = ['done', 'active', 'pending', 'failed'] as const;
+export const CHECK_WORDS = ['pass', 'fail', 'wait'] as const;
 
 export const BLOCK_SPECS: Record<BlockKind, BlockSpec> = {
   header: { kind: 'header', group: 'text', icon: 'title', labelKey: 'blockHeader', hintKey: 'blockHeaderHint', fields: [{ key: 'text', labelKey: 'fieldTitle', kind: 'text', required: true, max: 120 }] },
@@ -83,13 +92,29 @@ export const BLOCK_SPECS: Record<BlockKind, BlockSpec> = {
   divider: { kind: 'divider', group: 'info', icon: 'remove', labelKey: 'blockDivider', hintKey: 'blockDividerHint', fields: [] },
   status: { kind: 'status', group: 'progress', icon: 'tune', labelKey: 'blockStatus', hintKey: 'blockStatusHint', fields: [{ key: 'state', labelKey: 'fieldState', kind: 'word', required: true, words: STATE_WORDS }, { key: 'text', labelKey: 'fieldStatusText', kind: 'text', required: false, max: 80 }] },
   next: { kind: 'next', group: 'progress', icon: 'arrow_forward', labelKey: 'blockNext', hintKey: 'blockNextHint', fields: [{ key: 'text', labelKey: 'fieldNextText', kind: 'text', required: true, max: 160 }, { key: 'who', labelKey: 'fieldNextWho', kind: 'text', required: false, max: 40 }] },
+  // ── the blocks with a LIST field (W3a): the entries are typed in rows, or taken whole from a list variable ──
+  fields: { kind: 'fields', group: 'info', icon: 'view_list', labelKey: 'blockFields', hintKey: 'blockFieldsHint', fields: [{ key: 'fields', labelKey: 'fieldPairs', kind: 'list', required: true, item: { min: 1, max: 10, fields: [
+    { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 40 }, { key: 'value', labelKey: 'itemValue', kind: 'text', required: true, max: 200 }, { key: 'strike', labelKey: 'itemStrike', kind: 'yesno', required: false }] } }] },
+  stat: { kind: 'stat', group: 'info', icon: 'bar_chart', labelKey: 'blockStat', hintKey: 'blockStatHint', fields: [{ key: 'items', labelKey: 'fieldStats', kind: 'list', required: true, item: { min: 1, max: 6, fields: [
+    { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 40 }, { key: 'value', labelKey: 'itemValue', kind: 'text', required: true, max: 24 }, { key: 'unit', labelKey: 'itemUnit', kind: 'text', required: false, max: 12 }] } }] },
+  progress: { kind: 'progress', group: 'progress', icon: 'checklist', labelKey: 'blockProgress', hintKey: 'blockProgressHint', fields: [{ key: 'title', labelKey: 'fieldProgressTitle', kind: 'text', required: false, max: 80 }, { key: 'items', labelKey: 'fieldItems', kind: 'list', required: true, item: { min: 1, max: 20, fields: [
+    { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 120 }, { key: 'status', labelKey: 'itemStatus', kind: 'word', required: true, words: PROGRESS_WORDS }, { key: 'detail', labelKey: 'itemDetail', kind: 'text', required: false, max: 160 }, { key: 'percent', labelKey: 'itemPercent', kind: 'int', required: false, range: [0, 100] }] } }] },
+  steps: { kind: 'steps', group: 'progress', icon: 'play_arrow', labelKey: 'blockSteps', hintKey: 'blockStepsHint', fields: [{ key: 'items', labelKey: 'fieldItems', kind: 'list', required: true, item: { min: 1, max: 12, fields: [
+    { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 80 }, { key: 'state', labelKey: 'itemState', kind: 'word', required: true, words: STEP_WORDS }, { key: 'time', labelKey: 'itemTime', kind: 'text', required: false, max: 24 }] } }] },
+  checklist: { kind: 'checklist', group: 'progress', icon: 'check_box', labelKey: 'blockChecklist', hintKey: 'blockChecklistHint', fields: [{ key: 'items', labelKey: 'fieldItems', kind: 'list', required: true, item: { min: 1, max: 20, fields: [
+    { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 120 }, { key: 'state', labelKey: 'itemState', kind: 'word', required: true, words: CHECK_WORDS }, { key: 'note', labelKey: 'itemNote', kind: 'text', required: false, max: 160 }] } }] },
 };
-export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', 'code', 'details', 'divider', 'status', 'next'];
+export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', 'code', 'details', 'fields', 'stat', 'divider', 'progress', 'steps', 'checklist', 'status', 'next'];
 export const isKnownKind = (t: unknown): t is BlockKind => typeof t === 'string' && Object.prototype.hasOwnProperty.call(BLOCK_SPECS, t);
 
 // ── the model ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-/** a field's value: a leaf (text · word — a word may be a variable chip) · a yes/no (fixed; `undefined` = the key is absent, which is not the same text as an explicit `false`) */
-export type FieldValue = Leaf | boolean | undefined;
+/** one entry of a list field: its fields' values (a leaf for text · word · a yes/no · a whole number; `undefined` = absent) */
+export type ListRow = Record<string, Leaf | boolean | number | undefined>;
+/** a list field: the entries typed here, or the whole list taken from a LIST VARIABLE (`"{{items}}"` on the wire) */
+export type ListValue = { mode: 'var'; name: string } | { mode: 'rows'; rows: ListRow[] };
+/** a field's value: a leaf (text · word — a word may be a variable chip) · a yes/no (`undefined` = the key is absent, which is not the same text as an explicit `false`) · a whole number · a list */
+export type FieldValue = Leaf | boolean | number | ListValue | undefined;
+export const isListValue = (v: unknown): v is ListValue => !!v && typeof v === 'object' && !Array.isArray(v) && 'mode' in v;
 export interface KnownBlock { id: string; kind: BlockKind; values: Record<string, FieldValue> }
 /** a block this screen cannot edit: kept as it is (`json` is the recipe block exactly as stored) */
 export interface RawBlock { id: string; kind: 'raw'; json: Record<string, unknown> }
@@ -116,7 +141,8 @@ export function newBlock(kind: BlockKind, id: string = newId()): KnownBlock {
   for (const f of BLOCK_SPECS[kind].fields) {
     if (f.kind === 'text') values[f.key] = [];
     else if (f.kind === 'word') values[f.key] = [];
-    else values[f.key] = undefined;
+    else if (f.kind === 'list') values[f.key] = { mode: 'rows', rows: [] };
+    else values[f.key] = undefined; // (yes/no · number: the key is absent until it is set)
   }
   return { id, kind, values };
 }
@@ -132,6 +158,29 @@ export function blockToRecipe(b: BuilderBlock): Record<string, unknown> {
       if (typeof v === 'boolean') out[f.key] = v; // (an explicit false stays — only an absent key stays absent)
       continue;
     }
+    if (f.kind === 'int') {
+      if (typeof v === 'number') out[f.key] = v;
+      continue;
+    }
+    if (f.kind === 'list') {
+      const lv: ListValue = isListValue(v) ? v : { mode: 'rows', rows: [] };
+      out[f.key] = lv.mode === 'var' ? (lv.name ? `{{${lv.name}}}` : '') : lv.rows.map((row) => rowToRecipe(f.item!, row));
+      continue;
+    }
+    const s = Array.isArray(v) ? leafToString(v) : null;
+    if (s !== null) out[f.key] = s;
+    else if (f.required) out[f.key] = '';
+  }
+  return out;
+}
+
+/** one entry of a list field as the recipe carries it (the same rules as a block: an empty optional key is left out · an empty required one is `""`) */
+export function rowToRecipe(item: ItemSpec, row: ListRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of item.fields) {
+    const v = row[f.key];
+    if (f.kind === 'yesno') { if (typeof v === 'boolean') out[f.key] = v; continue; }
+    if (f.kind === 'int') { if (typeof v === 'number') out[f.key] = v; continue; }
     const s = Array.isArray(v) ? leafToString(v) : null;
     if (s !== null) out[f.key] = s;
     else if (f.required) out[f.key] = '';
@@ -161,6 +210,17 @@ export function recipeToBlock(json: Record<string, unknown>, id: string = newId(
       values[f.key] = v;
       continue;
     }
+    if (f.kind === 'int') {
+      if (v !== undefined && !(typeof v === 'number' && Number.isInteger(v))) return raw();
+      values[f.key] = v;
+      continue;
+    }
+    if (f.kind === 'list') {
+      const lv = recipeToList(f.item!, v);
+      if (lv === null) return raw();
+      values[f.key] = lv;
+      continue;
+    }
     if (v === undefined) { values[f.key] = []; continue; }
     if (typeof v !== 'string') return raw();
     const leaf = stringToLeaf(v);
@@ -168,6 +228,36 @@ export function recipeToBlock(json: Record<string, unknown>, id: string = newId(
     values[f.key] = leaf;
   }
   return { id, kind: type, values };
+}
+
+/** a list field of the recipe → its value: `"{{name}}"` (a list variable taken whole) · entries whose every key the spec knows and whose values this screen can show — anything else is `null` (the whole block stays raw) */
+function recipeToList(item: ItemSpec, v: unknown): ListValue | null {
+  if (v === undefined) return { mode: 'rows', rows: [] };
+  if (typeof v === 'string') {
+    const m = /^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$/.exec(v);
+    return m ? { mode: 'var', name: m[1]! } : null;
+  }
+  if (!Array.isArray(v)) return null;
+  const known = new Set(item.fields.map((f) => f.key));
+  const rows: ListRow[] = [];
+  for (const e of v) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+    const entry = e as Record<string, unknown>;
+    if (Object.keys(entry).some((k) => !known.has(k))) return null;
+    const row: ListRow = {};
+    for (const f of item.fields) {
+      const x = entry[f.key];
+      if (f.kind === 'yesno') { if (x !== undefined && typeof x !== 'boolean') return null; row[f.key] = x as boolean | undefined; continue; }
+      if (f.kind === 'int') { if (x !== undefined && !(typeof x === 'number' && Number.isInteger(x))) return null; row[f.key] = x as number | undefined; continue; }
+      if (x === undefined) { row[f.key] = []; continue; }
+      if (typeof x !== 'string') return null;
+      const leaf = stringToLeaf(x);
+      if (leaf === null) return null;
+      row[f.key] = leaf;
+    }
+    rows.push(row);
+  }
+  return { mode: 'rows', rows };
 }
 
 export function fromTemplate(t: Pick<CardTemplate, 'name' | 'title' | 'about' | 'slots' | 'blocks'>, short: string): BuilderModel {
@@ -195,6 +285,28 @@ export function setField(m: BuilderModel, id: string, key: string, value: FieldV
   return { ...m, blocks: m.blocks.map((b) => (b.id === id && b.kind !== 'raw' ? { ...b, values: { ...b.values, [key]: value } } : b)) };
 }
 
+/** a list field's value changed by `fn` (add · remove · move an entry · switch to a list variable · edit one entry's field) — a new model */
+export function updateList(m: BuilderModel, blockId: string, key: string, fn: (lv: ListValue) => ListValue): BuilderModel {
+  return { ...m, blocks: m.blocks.map((b) => {
+    if (b.id !== blockId || b.kind === 'raw') return b;
+    const cur = b.values[key];
+    return { ...b, values: { ...b.values, [key]: fn(isListValue(cur) ? cur : { mode: 'rows', rows: [] }) } };
+  }) };
+}
+/** a new, empty entry of a list field (every key absent / empty) */
+export function emptyRow(item: ItemSpec): ListRow {
+  const row: ListRow = {};
+  for (const f of item.fields) row[f.key] = f.kind === 'yesno' || f.kind === 'int' ? undefined : [];
+  return row;
+}
+export function moveRow(rows: ListRow[], i: number, by: -1 | 1): ListRow[] {
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= rows.length) return rows;
+  const out = [...rows];
+  [out[i], out[j]] = [out[j]!, out[i]!];
+  return out;
+}
+
 /** every variable name the blocks use (a raw block's placeholders count too — they are theirs) */
 export function usedVariables(m: BuilderModel): Set<string> {
   const used = new Set<string>();
@@ -205,7 +317,15 @@ export function usedVariables(m: BuilderModel): Set<string> {
   };
   for (const b of m.blocks) {
     if (b.kind === 'raw') scan(b.json);
-    else for (const v of Object.values(b.values)) if (Array.isArray(v)) leafVariables(v).forEach((n) => used.add(n));
+    else {
+      for (const v of Object.values(b.values)) {
+        if (Array.isArray(v)) leafVariables(v).forEach((n) => used.add(n));
+        else if (isListValue(v)) {
+          if (v.mode === 'var') { if (v.name) used.add(v.name); }
+          else for (const row of v.rows) for (const x of Object.values(row)) if (Array.isArray(x)) leafVariables(x).forEach((n) => used.add(n));
+        }
+      }
+    }
   }
   return used;
 }
@@ -222,8 +342,18 @@ export function renameSlot(m: BuilderModel, from: string, to: string): BuilderMo
   return {
     ...m,
     slots: m.slots.map((s) => (s.name === from ? { ...s, name: to } : s)),
-    blocks: m.blocks.map((b) => (b.kind === 'raw' ? { ...b, json: swap(b.json) as Record<string, unknown> } : { ...b, values: Object.fromEntries(Object.entries(b.values).map(([k, v]) => [k, Array.isArray(v) ? v.map((p) => (isVar(p) && p.v === from ? { v: to } : p)) : v])) })),
+    blocks: m.blocks.map((b) => (b.kind === 'raw' ? { ...b, json: swap(b.json) as Record<string, unknown> } : { ...b, values: Object.fromEntries(Object.entries(b.values).map(([k, v]) => [k, renameInValue(v, from, to)])) })),
   };
+}
+
+function renameLeaf(l: Leaf, from: string, to: string): Leaf { return l.map((p) => (isVar(p) && p.v === from ? { v: to } : p)); }
+function renameInValue(v: FieldValue, from: string, to: string): FieldValue {
+  if (Array.isArray(v)) return renameLeaf(v, from, to);
+  if (isListValue(v)) {
+    if (v.mode === 'var') return v.name === from ? { mode: 'var', name: to } : v;
+    return { mode: 'rows', rows: v.rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, x]) => [k, Array.isArray(x) ? renameLeaf(x, from, to) : x])) as ListRow) };
+  }
+  return v;
 }
 
 /** delete a variable: refused (the model is returned unchanged · `blocked` says so) while a block still uses it — the admin takes the chip out first */
@@ -238,8 +368,8 @@ export function appendVariable(leaf: Leaf, name: string, replace = false): Leaf 
 }
 
 // ── checks before saving (the server checks again — these say it in the screen's own words, next to the block) ─────────────────────────
-export type IssueCode = 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
-export interface Issue { code: IssueCode; blockId?: string; blockIndex?: number; field?: string; variable?: string }
+export type IssueCode = 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
+export interface Issue { code: IssueCode; blockId?: string; blockIndex?: number; field?: string; variable?: string; rowIndex?: number; rowField?: string }
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,39}$/;
 const SLOT_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -257,8 +387,25 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
   m.blocks.forEach((b, blockIndex) => {
     if (b.kind === 'raw') return;
     for (const f of BLOCK_SPECS[b.kind].fields) {
-      if (!f.required) continue;
       const v = b.values[f.key];
+      if (f.kind === 'list') {
+        const lv: ListValue = isListValue(v) ? v : { mode: 'rows', rows: [] };
+        const at = { blockId: b.id, blockIndex, field: f.key };
+        if (lv.mode === 'var') {
+          const slot = m.slots.find((x) => x.name === lv.name);
+          if (!slot || slot.kind !== 'list') issues.push({ code: 'listVariableInvalid', ...at, variable: lv.name });
+        } else if (lv.rows.length < f.item!.min) issues.push({ code: 'listEmpty', ...at });
+        else if (lv.rows.length > f.item!.max) issues.push({ code: 'listTooLong', ...at });
+        else lv.rows.forEach((row, rowIndex) => {
+          for (const rf of f.item!.fields) {
+            if (!rf.required) continue;
+            const x = row[rf.key];
+            if (!Array.isArray(x) || leafToString(x) === null) issues.push({ code: 'rowFieldEmpty', ...at, rowIndex, rowField: rf.key });
+          }
+        });
+        continue;
+      }
+      if (!f.required) continue;
       if (!Array.isArray(v) || leafToString(v) === null) issues.push({ code: 'fieldEmpty', blockId: b.id, blockIndex, field: f.key });
     }
   });
@@ -271,6 +418,7 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
     else if (seen.has(s.name)) issues.push({ code: 'variableNameTaken', variable: s.name });
     seen.add(s.name);
     if (s.kind === 'enum' && (!s.options || s.options.length === 0)) issues.push({ code: 'enumNoOptions', variable: s.name });
+    if (s.kind === 'list' && (!s.item || s.item.length === 0)) issues.push({ code: 'listNoItemKeys', variable: s.name });
     if (!used.has(s.name)) issues.push({ code: 'variableUnused', variable: s.name });
   }
   return issues;
@@ -295,5 +443,13 @@ export function refusalSlotIndex(detail: string): number | null {
 export const builderKey = (name: string | null): string => (name === null ? 'template:new' : `template:edit:${name}`);
 
 /** the variable kinds the screen can edit now (the rest are kept as they are — W3) */
-export const EDITABLE_SLOT_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool'];
-export const isEditableSlot = (s: CardTemplateSlot): boolean => (EDITABLE_SLOT_KINDS as readonly string[]).includes(s.kind);
+export const EDITABLE_SLOT_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool', 'list'];
+/** the kinds one KEY of a list variable's entry may have (the server: ITEM_KINDS minus ref — a list inside a list is not allowed) */
+export const ITEM_KEY_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool'];
+export const MAX_ITEM_KEYS = 8;
+/** a variable this screen edits: a plain kind, or a list whose entry keys are all of the plain kinds (a list with a ref key is kept as it is) */
+export const isEditableSlot = (s: CardTemplateSlot): boolean => (EDITABLE_SLOT_KINDS as readonly string[]).includes(s.kind) && (s.kind !== 'list' || (s.item ?? []).every((k) => (ITEM_KEY_KINDS as readonly string[]).includes(k.kind)));
+/** the first key of a new list variable's entries */
+export const defaultItemKeys = (): CardTemplateSlot[] => [{ name: 'label', kind: 'text', required: true }];
+/** an entry key's edits (add · patch · remove): the slot's `item` list, as a new slot */
+export function withItemKeys(slot: CardTemplateSlot, fn: (keys: CardTemplateSlot[]) => CardTemplateSlot[]): CardTemplateSlot { return { ...slot, item: fn([...(slot.item ?? [])]) }; }

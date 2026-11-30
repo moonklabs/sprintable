@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLOCK_ORDER, BLOCK_SPECS, addBlock, appendVariable, blockToRecipe, emptyModel, fromTemplate, leafToString, moveBlock, newBlock, recipeToBlock, refusalBlockIndex, refusalSlotIndex,
-  builderKey, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
+  builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
 } from './card-template-builder';
 
 const SLOTS = [
@@ -62,7 +62,7 @@ describe('model → recipe', () => {
   it('⭐the whole model round-trips: the recipe a known block gave comes back the same', () => {
     const m = fromTemplate(TEMPLATE, 'release_note');
     expect(m.name).toBe('release_note');
-    expect(m.blocks.map((b) => b.kind)).toEqual(['header', 'status', 'text', 'raw']); // (progress has a list field: kept, not edited)
+    expect(m.blocks.map((b) => b.kind)).toEqual(['header', 'status', 'text', 'progress']); // (W3a: a progress block is edited — here its list is taken whole from a variable)
     expect(toDefinition(m).blocks).toEqual(RECIPE);
     expect(toDefinition(m).slots).toEqual(SLOTS);
   });
@@ -74,7 +74,7 @@ describe('recipe → model: what cannot be edited is kept EXACTLY', () => {
     ['a key the spec does not know', { type: 'header', text: 'a', extra: 1 }],
     ['a value that is not text', { type: 'text', text: 5 }],
     ['an object placeholder', { type: 'text', text: '{{target.ref}}' }],
-    ['a list-field block', { type: 'progress', items: [{ label: 'a', status: 'done' }] }],
+    ['a block kind this screen cannot edit yet (a table)', { type: 'table', columns: ['a'], rows: [['1']] }],
   ])('%s → raw · back out unchanged (and a copy, never the same object)', (_n, json) => {
     const b = recipeToBlock(json as Record<string, unknown>, 'r');
     expect(b.kind).toBe('raw');
@@ -106,8 +106,9 @@ describe('edits return new models', () => {
     const header = base.blocks[0]!;
     const m = setField(base, header.id, 'text', [{ t: 'v1 ' }, { v: 'title' }]);
     expect(toDefinition(m).blocks[0]).toEqual({ type: 'header', text: 'v1 {{title}}' });
-    const raw = base.blocks[3]!;
-    expect(setField(base, raw.id, 'items', [])).toEqual(base);
+    const withRaw = fromTemplate({ ...TEMPLATE, blocks: [{ type: 'table', columns: ['a'], rows: [['1']] }] } as never, 'release_note');
+    expect(withRaw.blocks[0]!.kind).toBe('raw');
+    expect(setField(withRaw, withRaw.blocks[0]!.id, 'items', [])).toEqual(withRaw);
   });
   it('⭐usedVariables counts chips AND the placeholders inside a raw block', () => {
     expect([...usedVariables(base)].sort()).toEqual(['items', 'state', 'title', 'why']);
@@ -186,3 +187,82 @@ describe('the server refusal → where it points', () => {
     expect(refusalReason('name: a lowercase word')).toBe('name: a lowercase word');
   });
 });
+
+describe('W3a — the blocks with a list field', () => {
+  const PROGRESS_JSON = { type: 'progress', title: '진행', items: [{ label: 'API 정리', status: 'done', percent: 100 }, { label: '{{todo}} 연결', status: 'active', detail: '60%' }] };
+  it('⭐a progress block comes in as rows and goes out EXACTLY the same (text · word · number · chips)', () => {
+    const b = recipeToBlock(PROGRESS_JSON, 'p');
+    expect(b.kind).toBe('progress');
+    expect(blockToRecipe(b)).toEqual(PROGRESS_JSON);
+  });
+  it('⭐a list taken whole from a variable is `{{name}}` on the wire and a variable mode in the model', () => {
+    const b = recipeToBlock({ type: 'progress', items: '{{items}}' }, 'p');
+    expect(b.kind).toBe('progress');
+    expect((b as KnownBlock).values.items).toEqual({ mode: 'var', name: 'items' });
+    expect(blockToRecipe(b)).toEqual({ type: 'progress', items: '{{items}}' });
+  });
+  it.each([
+    ['an entry with a key the spec does not know (an item ref)', { type: 'progress', items: [{ label: 'a', status: 'done', ref: { kind: 'story', ref: 'x' } }] }],
+    ['a delta on a stat entry', { type: 'stat', items: [{ label: 'a', value: '1', delta: { dir: 'up', text: '+1' } }] }],
+    ['a percent that is not a whole number', { type: 'progress', items: [{ label: 'a', status: 'done', percent: 1.5 }] }],
+    ['a list that is a literal sentence', { type: 'steps', items: 'a sentence' }],
+    ['an object placeholder inside an entry', { type: 'checklist', items: [{ label: '{{x.ref}}', state: 'pass' }] }],
+  ])('%s → the whole block stays raw (kept exactly)', (_n, json) => {
+    const b = recipeToBlock(json as Record<string, unknown>, 'r');
+    expect(b.kind).toBe('raw');
+    expect(blockToRecipe(b)).toEqual(json);
+  });
+  it('every list block has a spec whose entry fields the server takes (words · limits)', () => {
+    expect(SPECS.fields.fields[0]!.item!.max).toBe(10);
+    expect(SPECS.progress.fields[1]!.item!.fields.map((f) => f.key)).toEqual(['label', 'status', 'detail', 'percent']);
+    expect(SPECS.steps.fields[0]!.item!.fields[1]!.words).toEqual(['done', 'active', 'pending', 'failed']);
+    expect(SPECS.checklist.fields[0]!.item!.fields[1]!.words).toEqual(['pass', 'fail', 'wait']);
+    expect(SPECS.stat.fields[0]!.item!.max).toBe(6);
+  });
+  it('⭐rows: add · edit · move · remove, each a new model; an empty required entry field is named with its row', () => {
+    let m = addBlock(emptyModel(), 'steps');
+    const id = m.blocks[0]!.id;
+    const item = SPECS.steps.fields[0]!.item!;
+    m = updateList(m, id, 'items', (lv) => (lv.mode === 'rows' ? { mode: 'rows', rows: [...lv.rows, emptyRow(item), emptyRow(item)] } : lv));
+    m = { ...m, title: 't', name: 'abc' };
+    const issues = validateModel(m, { isNew: true });
+    expect(issues.filter((i) => i.code === 'rowFieldEmpty').map((i) => `${i.rowIndex}:${i.rowField}`)).toEqual(['0:label', '0:state', '1:label', '1:state']);
+    const moved = updateList(m, id, 'items', (lv) => (lv.mode === 'rows' ? { mode: 'rows', rows: moveRow(lv.rows, 1, -1) } : lv));
+    expect(isListValue((moved.blocks[0] as KnownBlock).values.items)).toBe(true);
+    expect(moveRow([{ a: [] }], 0, -1)).toEqual([{ a: [] }]);
+  });
+  it('⭐an empty list · a list variable that does not exist or is not a list are named', () => {
+    const base = { ...addBlock(emptyModel(), 'checklist'), title: 't', name: 'abc' };
+    expect(validateModel(base, { isNew: true }).map((i) => i.code)).toContain('listEmpty');
+    const id = base.blocks[0]!.id;
+    const ghost = updateList(base, id, 'items', () => ({ mode: 'var', name: 'ghost' }));
+    expect(validateModel(ghost, { isNew: true }).map((i) => `${i.code}:${i.variable ?? ''}`)).toContain('listVariableInvalid:ghost');
+    const textVar = { ...ghost, slots: [{ name: 'ghost', kind: 'text', required: false } as never] };
+    expect(validateModel(textVar, { isNew: true }).map((i) => i.code)).toContain('listVariableInvalid');
+    const okVar = { ...ghost, slots: [{ name: 'ghost', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: true, options: ['pass'] }] } as never] };
+    expect(validateModel(okVar, { isNew: true })).toEqual([]);
+  });
+  it('⭐usedVariables / renameSlot reach the list variable and the chips inside entries', () => {
+    let m = addBlock(emptyModel(), 'progress');
+    const id = m.blocks[0]!.id;
+    m = updateList(m, id, 'items', () => ({ mode: 'rows', rows: [{ label: [{ v: 'who' }, { t: ' 일' }], status: [{ t: 'done' }] }] }));
+    expect([...usedVariables(m)]).toEqual(['who']);
+    const renamed = renameSlot({ ...m, slots: [{ name: 'who', kind: 'text', required: false }] }, 'who', 'owner');
+    expect(toDefinition(renamed).blocks[0]).toEqual({ type: 'progress', items: [{ label: '{{owner}} 일', status: 'done' }] });
+    const viaVar = updateList(m, id, 'items', () => ({ mode: 'var', name: 'steps' }));
+    expect([...usedVariables(viaVar)]).toEqual(['steps']);
+    expect(toDefinition(renameSlot({ ...viaVar, slots: [{ name: 'steps', kind: 'list', required: false, item: [] }] }, 'steps', 'todo')).blocks[0]).toEqual({ type: 'progress', items: '{{todo}}' });
+  });
+  it('list variables: editable when every entry key is a plain kind (text · enum · number · yes/no) · a ref key keeps the variable as it is · keys edit as a list', () => {
+    expect(isEditableSlot({ name: 'l', kind: 'list', required: false, item: [{ name: 'a', kind: 'text', required: true }] })).toBe(true);
+    expect(isEditableSlot({ name: 'l', kind: 'list', required: false, item: [{ name: 'a', kind: 'ref', required: true }] })).toBe(false);
+    expect(isEditableSlot({ name: 'g', kind: 'grid', required: false })).toBe(false);
+    const s = withItemKeys({ name: 'l', kind: 'list', required: false, item: [] }, (k) => [...k, { name: 'a', kind: 'text', required: true }]);
+    expect(s.item).toEqual([{ name: 'a', kind: 'text', required: true }]);
+  });
+  it('a list variable with no entry keys is named', () => {
+    const m = { ...emptyModel(), title: 't', name: 'abc', slots: [{ name: 'l', kind: 'list', required: false, item: [] } as never], blocks: [{ ...addBlock(emptyModel(), 'text').blocks[0]! }] };
+    expect(validateModel(m as BuilderModel, { isNew: true }).map((i) => i.code)).toContain('listNoItemKeys');
+  });
+});
+
