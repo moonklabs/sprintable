@@ -41,12 +41,14 @@ export interface CardTemplateListProps {
   isAdmin: boolean;
   onDelete: (short: string) => Promise<void>;
   onDuplicate: (from: CardTemplate, newShort: string) => Promise<void>;
+  /** the full name of the template whose detail starts open (a deep link · a still picture of the open state) */
+  defaultExpanded?: string | null;
 }
 
 /** the organisation's templates as rows: open (expand) · double-click / Enter · «⋯» and right-click menu (열기 · 복제 · 삭제) — the writes are the admin's only; a member only reads */
-export function CardTemplateList({ templates, builtinCount, isAdmin, onDelete, onDuplicate }: CardTemplateListProps) {
+export function CardTemplateList({ templates, builtinCount, isAdmin, onDelete, onDuplicate, defaultExpanded = null }: CardTemplateListProps) {
   const t = useTranslations('cardTemplates');
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(defaultExpanded);
   const [deleteTarget, setDeleteTarget] = useState<CardTemplate | null>(null);
   const [copyTarget, setCopyTarget] = useState<CardTemplate | null>(null);
 
@@ -124,7 +126,7 @@ function TemplateDetail({ tpl }: { tpl: CardTemplate }) {
       {tpl.broken ? (
         <Banner tone="failed">
           {t('brokenBody')}
-          {tpl.broken_reason ? <> <DataText>{tpl.broken_reason}</DataText></> : null}
+          {tpl.broken_reason ? <> {t('brokenDetail')} <DataText>{tpl.broken_reason}</DataText></> : null}
         </Banner>
       ) : null}
       {tpl.about ? <p className="m-0 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">{tpl.about}</p> : null}
