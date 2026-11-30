@@ -82,6 +82,8 @@ export interface ChatMessage {
   /** story 5034 (C4) — the SERVER wrote «a kind + a reference» on this message (`msg_metadata.card`, the closed vocabulary of components/chat/cards/card-kinds.ts; a client's own value is refused 422).
    * Kept as it came (`unknown`): the card catalogue reads it with `parseCardRef`, and a kind this build does not know is drawn as its «cannot show it» card — never dropped here. Absent = `null`. */
   card?: unknown;
+  /** story 5059 (A) — the object the SERVER chose to show UNDER an agent's words (`msg_metadata.unfurl`: `{kind, ref}` of the same closed vocabulary as `card`; the words stay — a `card` is drawn INSTEAD of them). Kept whole like `card`; absent = `null`. */
+  unfurl?: unknown;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -300,6 +302,8 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     approval_target: (raw.approval_target ?? null) as ChatMessage['approval_target'],
     // story 5034 (C4) — the server's card word pair, kept whole (approval_target's rule: absent = null).
     card: raw.card ?? null,
+    // story 5059 (A) — same rule as `card`: kept whole, absent = null.
+    unfurl: raw.unfurl ?? null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.

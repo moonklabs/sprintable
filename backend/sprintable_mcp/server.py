@@ -521,7 +521,11 @@ mcp = SprintableMCPServer(
         # detail(BE 원문 보존)을 참고할 것 — 1행 텍스트만 파싱해도 무방(회귀 없음).
         "Tool error responses: line 1 is 'Error: {code}: {message}' (back-compat), "
         "followed by a JSON block {code, message, hint?, detail?} — branch on code or "
-        "read detail (raw BE body) if needed; parsing line 1 alone still works."
+        "read detail (raw BE body) if needed; parsing line 1 alone still works. "
+        # story 5059 (D) — said once, to every client at connect time (this server cannot push a changed tool list to a session already open): to show a story / doc / artifact to the people in a chat room,
+        # put its `reference_token` (as get_story · get_doc · the list tools return it) in the message as it is — the room draws it as a card under your words.
+        "To show a story, doc or artifact to the people in a chat room, put its `reference_token` "
+        "(as the read tools return it) in your message as it is — the room draws it as a card under your words; do not retype its text."
     ),
 )
 
@@ -1020,7 +1024,8 @@ _TOOL_DEFS: list[tuple] = [
      " 텍스트는 본문으로 나온다. 크기가 크거나 읽을 수 없는 첨부는 메타(이름·형식·크기·이유)만. 첨부를 읽을 때는 이 도구를 쓴다.",
      GetChatAttachmentInput, get_chat_attachment),
     ("sprintable_show_in_chat",
-     "[조직] 이 대화방에 장 · 문서 · 스프린트 보드 같은 «카드»를 꽂기(story 5034). conversation_id + kind(story · epic · task · sprint · doc · artifact · hypothesis · evidence · kanban · deploy) + ref(그 객체의 id ·"
+     "[조직] 이 대화방에 장 · 문서 · 스프린트 보드 같은 «카드»를 꽂기(story 5034). 사람에게 장 · 문서를 보여 줄 땐 보통 이 도구가 필요 없다 — 내 메시지에 그 객체의 reference_token을 그대로 넣으면 서버가 글 아래에 카드로 보인다(story 5059)."
+     " 이 도구는 글 없이 카드만 꽂을 때 · 스프린트 보드(kanban) · 에이전트 배치(deploy)에 쓴다. conversation_id + kind(story · epic · task · sprint · doc · artifact · hypothesis · evidence · kanban · deploy) + ref(그 객체의 id ·"
      " kanban은 스프린트 id · deploy는 에이전트 멤버 id — 그 방 프로젝트에 이 에이전트가 들어 있는지 보여 주고 권한 있는 사람이 넣고 뺄 수 있는 카드)만 말한다 — 카드의 모양 · 제목은 서버와 보는 사람 몫. 내가 그 객체를 볼 수 있을 때만(deploy는 내가 그 방의 프로젝트를 볼 수 있고 대상이 조직 안 에이전트일 때만) 내 메시지로 올라가고, 볼 수 없거나 없는 객체는 둘 다 같은 404 «Target not found»(누가 볼 수 있다는 힌트 없음).",
      ShowInChatInput, show_in_chat),
     ("sprintable_get_chat_message",
@@ -1267,8 +1272,11 @@ _TOOL_DEFS: list[tuple] = [
      GetContentRulesInput, get_content_rules),
 ]
 
+# story 5059 (D): a tool the client should have in hand from the start of a session, not only after it searches for it (Claude Code reads `anthropic/alwaysLoad`; a client that does not know the key ignores it)
+_TOOL_META: dict[str, dict] = {"sprintable_show_in_chat": {"anthropic/alwaysLoad": True}}
+
 for _name, _doc, _cls, _fn in _TOOL_DEFS:
-    mcp.tool()(_flat(_name, _doc, _cls, _fn))
+    mcp.tool(meta=_TOOL_META.get(_name))(_flat(_name, _doc, _cls, _fn))
 
 
 # ── E-MCP S3: 부팅 시 허용 toolset만 노출 (schema/list 컨텍스트 절감) ─────────────

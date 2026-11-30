@@ -706,7 +706,7 @@ def _msg_payload(
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
     if msg.deleted_at is None:
         payload.update(_delivery_timing_payload(msg, viewer_member_id))
-    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload)
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -946,6 +946,15 @@ def _card_payload(msg: "ConversationMessage") -> dict:
 
     meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
     return {"card": normalize_card(meta.get("card")) if isinstance(meta, dict) else None}
+
+
+def _unfurl_payload(msg: "ConversationMessage") -> dict:
+    """story 5059 (A): msg_metadata['unfurl'] → payload top-level `unfurl` ({kind, ref} or None) — the object an AGENT's words are shown with, under them (the words stay; `card` is the other way: the card instead of the words).
+    Read back through `normalize_unfurl` (a stored value that does not fit is served as none); additive · `__dict__`-only read like the card payloads."""
+    from app.services.chat_card import normalize_unfurl
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {"unfurl": normalize_unfurl(meta.get("unfurl")) if isinstance(meta, dict) else None}
 
 
 def _server_command_payload(msg: "ConversationMessage") -> dict:
@@ -3717,6 +3726,21 @@ async def send_message_core(
     msg_references = (
         await fetch_stored_references(db, org_id=org_id, source_type="chat_message", source_ids=[msg.id])
     ).get(msg.id, [])
+
+    # story 5059 (A): an AGENT's words that point at an object are shown WITH it — the server chooses the object (the first reference it resolved that the agent itself may see), nobody has to ask for a card. Written next to
+    # the words in the same transaction (the message is not yet serialized: the answer · the live frames · every later read carry it). Any failure of the CHOICE leaves the message as it was (no unfurl), never fails the send.
+    if body.event_context is None and msg_references and getattr(sender, "type", None) == "agent":
+        try:
+            from app.services.chat_card import choose_unfurl
+
+            async with db.begin_nested():  # (reads only — a savepoint so that a failed read cannot poison the send's own transaction)
+                _unfurl = await choose_unfurl(
+                    db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, auto_story_ids=frozenset(_auto_story_ids),
+                )
+            if _unfurl is not None:
+                msg.msg_metadata = {**(msg.msg_metadata or {}), "unfurl": _unfurl}  # (the merge onto the SAME line — the shape the metadata ratchet of story 5032 allows)
+        except Exception:  # noqa: BLE001 — best effort: the words are sent without the object
+            logger.warning("unfurl choice failed (non-blocking) message=%s", msg.id, exc_info=True)
 
     # story #2747(2026-08-25, PO 판정) — 이 메시지가 draft 상태 doc을 mention했으면 작성자에게
     # 1회성 넛지(결재 상신 여부를 묻는다). msg_references가 이미 이 메시지의 stored doc

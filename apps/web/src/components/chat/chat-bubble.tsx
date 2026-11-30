@@ -41,6 +41,7 @@ import { DeliveryTimingLine } from './delivery-timing';
 import { HitlApprovalCard, type HitlAnswer } from './hitl-approval-card';
 import { ApprovalRequestCard, type CardState } from './approval-request-card';
 import { ChatCard } from './cards/card-catalog';
+import { parseCardRef } from './cards/card-kinds';
 import { EVENT_CARD_SHELL, EventBlockCard, isMachineEventContent } from './event-block-card';
 import { EventTextFallback } from './event-text-fallback';
 import { parseBlockTemplate, type EventDefinitionSummary } from '@/lib/block-template';
@@ -516,6 +517,8 @@ export function ChatBubble({
   const approvalTarget = !isDeleted ? message.approval_target ?? null : null;
   // story 5034 (C4): a card the SERVER put on this message («kind + reference») — drawn by the catalogue, for the viewer
   const chatCard = !isDeleted ? message.card ?? null : null; // (an approval_target outranks it in the chain below — one order, in one place)
+  // story 5059 (A): the object the server chose to show UNDER an agent's words (the words stay — `card` above is the card INSTEAD of them). Only an ordinary text bubble of an agent carries it (the other shapes are drawn whole by their own branch).
+  const unfurlRef = !isDeleted && isAgent && !chatCard ? parseCardRef(message.unfurl) : null;
   // story #2637 AC0-a — approval_target과 동일 규율(구조화 필드 존재만으로 판별).
   const eventTarget = !isDeleted ? message.event ?? null : null;
   // story #2637 AC2/PO 리뷰(head 80319636c ①) — block_template이 실제로 파싱 가능할 때만
@@ -946,6 +949,13 @@ export function ChatBubble({
               ) : (
                 <ChatMarkdown content={displayContent} isMine={isMine} references={message.references} entityStatusByKey={entityStatusByKey} onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey} />
               )}
+            </div>
+          )}
+
+          {/* story 5059 (A) — the object the agent's words point at, drawn as the card the viewer's own rights allow (ChatCard reads it for the viewer). Not for the other shapes (approval · event · command · hitl): they are drawn whole above. */}
+          {unfurlRef && !approvalTarget && !serverCommand && !hitlRequest && !isCmd && !(eventTarget && eventBlockTemplate) && !eventTextFallback && (
+            <div data-testid="chat-bubble-unfurl" className="min-w-0 max-w-full">
+              <ChatCard card={message.unfurl} />
             </div>
           )}
 
