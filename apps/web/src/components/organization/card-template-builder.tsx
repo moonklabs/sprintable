@@ -15,7 +15,7 @@ import { NativeSelect } from '@/components/ds/select';
 import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
-  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, defaultItemKeys, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
+  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
   refusalReason, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
   type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue,
 } from '@/lib/card-template-builder';
@@ -160,6 +160,7 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
       if (i.code === 'onlyOne') return t('issueOnlyOne', { n, block, field, row: (i.rowIndex ?? 0) + 1 });
       return t(i.code === 'valueTwice' ? 'issueValueTwice' : 'issueValueSpaces', { n, block, row: (i.rowIndex ?? 0) + 1, field });
     }
+    case 'maxEntriesInvalid': return t('issueMaxEntriesInvalid', { name: i.variable ?? '' });
     case 'listEmpty': case 'listTooLong': case 'listVariableInvalid': case 'rowFieldEmpty': {
       const b = m.blocks[i.blockIndex ?? 0];
       const n = (i.blockIndex ?? 0) + 1;
@@ -354,7 +355,7 @@ function ItemKeys({ slot, onChange }: { slot: CardTemplateSlot; onChange: (s: Ca
       {keys.map((k, i) => (
         <div key={`${i}:${k.kind}`} className="flex min-w-0 flex-wrap items-center gap-2">
           <Input aria-label={t('itemKeyName', { name: `${slot.name}.${k.name}` })} className="w-28 font-mono" defaultValue={k.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== k.name && !keys.some((x) => x.name === v)) edit(i, { name: v }); else e.target.value = k.name; }} />
-          <NativeSelect aria-label={t('itemKeyKind', { name: `${slot.name}.${k.name}` })} className="w-auto" value={k.kind} onChange={(e) => { const kind = e.target.value as SlotKind; const base: CardTemplateSlot = { name: k.name, kind, required: k.required }; if (kind === 'enum') base.options = ['option_1', 'option_2']; if (kind === 'int') base.range = [0, 100]; onChange(withItemKeys(slot, (kk) => kk.map((x, j) => (j === i ? base : x)))); }}>
+          <NativeSelect aria-label={t('itemKeyKind', { name: `${slot.name}.${k.name}` })} className="w-auto" value={k.kind} onChange={(e) => onChange(withItemKeys(slot, (kk) => kk.map((x, j) => (j === i ? convertSlotKind(x, e.target.value as SlotKind) : x))))}>
             {ITEM_KEY_KINDS.map((kd) => <option key={kd} value={kd}>{kindLabel(t, kd)}</option>)}
           </NativeSelect>
           <Checkbox label={t('requiredCheck')} aria-label={t('itemKeyRequired', { name: `${slot.name}.${k.name}` })} checked={k.required} onCheckedChange={(c) => edit(i, { required: c === true })} />
@@ -376,11 +377,7 @@ function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: Buil
     onChange(addSlot(m, { name: `value_${n}`, kind: 'text', required: false }));
   };
   const setKind = (s: CardTemplateSlot, kind: SlotKind) => {
-    const base: CardTemplateSlot = { name: s.name, kind, required: s.required, ...(s.hint ? { hint: s.hint } : {}) };
-    if (kind === 'enum') base.options = ['option_1', 'option_2'];
-    if (kind === 'int') base.range = [0, 100];
-    if (kind === 'list') base.item = defaultItemKeys();
-    onChange({ ...m, slots: m.slots.map((x) => (x.name === s.name ? base : x)) });
+    onChange({ ...m, slots: m.slots.map((x) => (x.name === s.name ? convertSlotKind(s, kind) : x)) });
   };
   return (
     <section className="flex min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3" aria-label={t('slotsTitle')}>
@@ -403,6 +400,12 @@ function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: Buil
               {editable && s.kind === 'enum' ? <Input aria-label={t('varOptionsFor', { name: s.name })} className="min-w-40 flex-1" defaultValue={(s.options ?? []).join(', ')} placeholder={t('varOptions')} onBlur={(e) => onChange(updateSlot(m, s.name, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) }))} /> : null}
               {editable && s.kind === 'int' ? (
                 <span className="inline-flex items-center gap-1"><Input aria-label={t('varRangeLowFor', { name: s.name })} type="number" className="w-20" defaultValue={s.range?.[0] ?? 0} onBlur={(e) => onChange(updateSlot(m, s.name, { range: [Number(e.target.value), s.range?.[1] ?? 100] }))} /><span>~</span><Input aria-label={t('varRangeHighFor', { name: s.name })} type="number" className="w-20" defaultValue={s.range?.[1] ?? 100} onBlur={(e) => onChange(updateSlot(m, s.name, { range: [s.range?.[0] ?? 0, Number(e.target.value)] }))} /></span>
+              ) : null}
+              {editable && (LIST_SLOT_KINDS as readonly string[]).includes(s.kind) ? (
+                <div className="flex basis-full min-w-0 flex-col gap-0.5">
+                  <span className="text-ds-small text-ds-ink-3">{t('maxEntriesLabel')}</span>
+                  <Input aria-label={t('maxEntriesFor', { name: s.name })} type="number" min={1} max={MAX_ENTRIES} className="w-28" value={typeof s.max_entries === 'number' ? s.max_entries : ''} onChange={(e) => onChange(updateSlot(m, s.name, { max_entries: e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)) }))} />
+                </div>
               ) : null}
               {editable && s.kind === 'list' ? <ItemKeys slot={s} onChange={(next) => onChange({ ...m, slots: m.slots.map((x) => (x.name === s.name ? next : x)) })} /> : null}
               <IconButton variant="quiet" icon="delete" label={t('varRemove', { name: s.name })} disabled={inUse} aria-describedby={inUse ? `var-inuse-${s.name}` : undefined} onClick={() => onChange(removeSlot(m, s.name).model)} />

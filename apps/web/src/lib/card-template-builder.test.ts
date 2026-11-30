@@ -1,15 +1,17 @@
 // story 5064 (K4 · W2) — the builder's model: leaves ↔ the recipe's `{{variable}}` strings · a block this screen cannot edit is kept EXACTLY · edits return new models · the checks name the block they are about.
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   BLOCK_ORDER, BLOCK_SPECS, addBlock, appendVariable, blockToRecipe, emptyModel, fromTemplate, leafToString, moveBlock, newBlock, recipeToBlock, refusalBlockIndex, refusalSlotIndex,
-  builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
+  convertSlotKind, LIST_SLOT_KINDS, isValidMaxEntries, builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
 } from './card-template-builder';
 
 const SLOTS = [
   { name: 'title', kind: 'text', required: true, hint: '릴리스 이름 한 줄' },
   { name: 'state', kind: 'enum', required: false, options: ['working', 'done'] },
   { name: 'why', kind: 'text', required: false },
-  { name: 'items', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }] },
+  { name: 'items', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }], max_entries: 10 },
 ] as const;
 const RECIPE = [
   { type: 'header', text: '{{title}}' },
@@ -239,7 +241,7 @@ describe('W3a — the blocks with a list field', () => {
     expect(validateModel(ghost, { isNew: true }).map((i) => `${i.code}:${i.variable ?? ''}`)).toContain('listVariableInvalid:ghost');
     const textVar = { ...ghost, slots: [{ name: 'ghost', kind: 'text', required: false } as never] };
     expect(validateModel(textVar, { isNew: true }).map((i) => i.code)).toContain('listVariableInvalid');
-    const okVar = { ...ghost, slots: [{ name: 'ghost', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: true, options: ['pass'] }] } as never] };
+    const okVar = { ...ghost, slots: [{ name: 'ghost', kind: 'list', required: false, max_entries: 10, item: [{ name: 'label', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: true, options: ['pass'] }] } as never] };
     expect(validateModel(okVar, { isNew: true })).toEqual([]);
   });
   it('⭐usedVariables / renameSlot reach the list variable and the chips inside entries', () => {
@@ -261,7 +263,7 @@ describe('W3a — the blocks with a list field', () => {
     expect(s.item).toEqual([{ name: 'a', kind: 'text', required: true }]);
   });
   it('a list variable with no entry keys is named', () => {
-    const m = { ...emptyModel(), title: 't', name: 'abc', slots: [{ name: 'l', kind: 'list', required: false, item: [] } as never], blocks: [{ ...addBlock(emptyModel(), 'text').blocks[0]! }] };
+    const m = { ...emptyModel(), title: 't', name: 'abc', slots: [{ name: 'l', kind: 'list', required: false, max_entries: 10, item: [] } as never], blocks: [{ ...addBlock(emptyModel(), 'text').blocks[0]! }] };
     expect(validateModel(m as BuilderModel, { isNew: true }).map((i) => i.code)).toContain('listNoItemKeys');
   });
 });
@@ -350,6 +352,35 @@ describe('W3b — the linked item (ref) block and the ref variable', () => {
     const good = { ...setField(base, id, 'target', 'target' as never), slots: [{ name: 'target', kind: 'ref', required: true } as never] };
     expect(validateModel(good, { isNew: true })).toEqual([]);
     expect(BLOCK_ORDER).toContain('ref');
+  });
+});
+
+describe('K4 fix — the variable shapes the builder writes are the ones the SERVER takes (contracts/card-template-slot-shapes.json)', () => {
+  // the same file the backend test feeds to the server's own parser (slot_from_json) — the web tests stub the server, so this is the only tie
+  const SHAPES = JSON.parse(readFileSync(join(__dirname, '../../../../contracts/card-template-slot-shapes.json'), 'utf8')) as { slots: Record<string, unknown>[]; itemKeys: Record<string, unknown>[]; refused: { why: string; slot: Record<string, unknown> }[] };
+  const fresh = (name: string) => ({ name, kind: 'text' as const, required: false });
+  it('⭐every kind the server has is converted to exactly the shape in the file (a list-like kind gets max_entries 10)', () => {
+    expect(SHAPES.slots.map((x) => x.kind)).toEqual(['text', 'enum', 'list', 'ref', 'int', 'bool', 'strings', 'grid', 'numbers']);
+    for (const shape of SHAPES.slots) expect(convertSlotKind(fresh('v'), shape.kind as never)).toEqual(shape);
+  });
+  it('the entry keys the screen offers are converted to exactly the shapes in the file', () => {
+    for (const shape of SHAPES.itemKeys) expect(convertSlotKind(fresh('k'), shape.kind as never)).toEqual(shape);
+  });
+  it('⭐a list-like variable without a valid max_entries is refused before saving (what the server would answer with 422) — and each shape the server refuses is flagged', () => {
+    const base = { ...addBlock(emptyModel(), 'header'), title: 't', name: 'abc' };
+    for (const c of SHAPES.refused) {
+      const m = { ...base, slots: [c.slot as never] };
+      expect(validateModel(m, { isNew: true }).some((i) => i.code === 'maxEntriesInvalid' && i.variable === 'v'), c.why).toBe(true);
+    }
+    expect(LIST_SLOT_KINDS).toEqual(['list', 'strings', 'grid', 'numbers']);
+    expect([0, 31, 1.5, undefined, '10'].map(isValidMaxEntries)).toEqual([false, false, false, false, false]);
+    expect([1, 10, 30].map(isValidMaxEntries)).toEqual([true, true, true]);
+  });
+  it('converting between list-like kinds keeps a valid max_entries · a plain kind drops it', () => {
+    const list = { ...fresh('v'), kind: 'list' as const, max_entries: 25 };
+    expect(convertSlotKind(list, 'strings').max_entries).toBe(25);
+    expect(convertSlotKind(list, 'text')).toEqual({ name: 'v', kind: 'text', required: false });
+    expect(convertSlotKind({ ...list, max_entries: 99 }, 'grid').max_entries).toBe(10);
   });
 });
 

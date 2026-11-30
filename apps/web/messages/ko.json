@@ -9194,6 +9194,9 @@
     "blockRefHint": "스토리 · 문서 · 작업 카드",
     "fieldTarget": "가리킬 것",
     "targetNone": "연결된 항목 종류의 변수가 아직 없어요 — 아래 변수 목록에서 «연결된 항목» 종류를 추가해 주세요",
-    "issueTargetInvalid": "{n}번째 블록: 고른 변수가 없거나 가리킬 수 있는 종류가 아니에요: {name}"
+    "issueTargetInvalid": "{n}번째 블록: 고른 변수가 없거나 가리킬 수 있는 종류가 아니에요: {name}",
+    "maxEntriesLabel": "항목 수 상한",
+    "maxEntriesFor": "변수 {name} 항목 수 상한",
+    "issueMaxEntriesInvalid": "1에서 30 사이의 정수로 정해 주세요: {name}"
   }
 }

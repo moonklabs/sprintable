@@ -217,7 +217,27 @@ describe('카드 템플릿 만들기', () => {
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
     const body = JSON.parse((post[1] as RequestInit).body as string);
     expect(body.blocks).toEqual([{ type: 'checklist', items: '{{value_1}}' }]);
-    expect(body.slots).toEqual([{ name: 'value_1', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }, { name: 'key_2', kind: 'text', required: false }] }]);
+    expect(body.slots).toEqual([{ name: 'value_1', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }, { name: 'key_2', kind: 'text', required: false }], max_entries: 10 }]); // (the server takes no list variable without max_entries 1..30)
+  });
+
+  it('⭐목록 변수의 «항목 수 상한»: 기본 10이 칸에 보이고 · 0으로 바꾸면 저장 前에 막히고(아무것도 안 보냄) · 25로 바꾸면 그 값이 저장에 실림', async () => {
+    await draw();
+    await fillNames();
+    await click(btn(T.varAdd));
+    await type(container.querySelector('[data-testid="builder-var-value_1"] select[aria-label="변수 value_1 종류"]')!, 'list');
+    const input = () => container.querySelector('[data-testid="builder-var-value_1"] input[aria-label="변수 value_1 항목 수 상한"]') as HTMLInputElement;
+    expect(input().value).toBe('10');
+    await type(input(), '0');
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockProgress}`)!);
+    await click(container.querySelector('[aria-label="항목들: 목록 변수로 받기"]')!);
+    await click(btn(T.save));
+    expect(container.textContent).toContain('1에서 30 사이의 정수로 정해 주세요: value_1');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+    await type(input(), '25');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse((post[1] as RequestInit).body as string).slots[0].max_entries).toBe(25);
   });
 
   it('⭐선택지 블록: 질문 · 답 둘(값 · 글자 · 추천) → 저장 = options가 그대로 · 추천 안 한 답엔 recommended 키가 없음', async () => {
