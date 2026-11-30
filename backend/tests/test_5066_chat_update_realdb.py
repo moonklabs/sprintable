@@ -353,3 +353,93 @@ async def test_an_agents_own_words_that_read_like_a_summary_are_not_taken_for_on
         assert row["updated"]["n"] == 999999  # (still served)
     finally:
         await engine.dispose()
+
+
+_K2_CHOICES = {
+    "type": "choices", "question": "Which way?", "context": "the build is red",
+    "options": [{"value": "a", "label": "Roll back"}, {"value": "b", "label": "Fix forward", "recommended": True}, {"value": "c", "label": "Wait"}],
+}
+_K2_ACTIONS = {"type": "actions", "actions": [{"value": "go", "label": "Deploy", "style": "primary"}, {"value": "stop", "label": "Cancel", "style": "danger"}]}
+
+
+async def test_after_a_person_really_presses_a_button_an_update_cannot_change_that_block_but_can_change_the_rest():
+    """the REAL road (story 5062 K2's answer endpoint, not a hand-planted `block_answers`): a person presses → the card is updated by its agent: the answered block must stay (409), the others may change (200),
+    and a press on the UPDATED card is checked against the NEW stored block."""
+    engine, Session, w = await _world()
+    try:
+        card = [{"type": "header", "text": "Decision"}, _K2_CHOICES, _K2_ACTIONS]
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": card}))["id"]
+        press = await _as(Session, w, "participant", "POST", f"/api/v2/conversations/{w.r_human}/messages/{mid}/blocks/1/answer", {"value": "b"})
+        assert press.status_code == 200, press.text
+        standing = _data(press)["answer"]
+        before = (await _stored(Session, mid))[1]
+        assert list(before["block_answers"]) == ["1"]  # (the key the guard reads: the block NUMBER)
+
+        # the answered block changed (its options) → 409 · the same block moved by a block put before it → 409 · nothing is stored
+        changed = [card[0], {**_K2_CHOICES, "options": [*_K2_CHOICES["options"][:2], {"value": "d", "label": "Give up"}]}, _K2_ACTIONS]
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": changed})).status_code == 409
+        pushed = [{"type": "text", "text": "new first line"}, *card]
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": pushed})).status_code == 409
+        assert (await _stored(Session, mid))[1] == before
+
+        # the answered block kept exactly, the OTHER blocks changed (the header and the buttons) → 200 · the person's answer still stands where it stood
+        new_actions = {"type": "actions", "actions": [{"value": "ship", "label": "Ship it", "style": "primary"}, {"value": "stop", "label": "Cancel", "style": "danger"}]}
+        ok = await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "header", "text": "Decision (updated)"}, _K2_CHOICES, new_actions]})
+        assert ok.status_code == 200, ok.text
+        meta = (await _stored(Session, mid))[1]
+        assert meta["block_answers"] == before["block_answers"] and meta["updated"]["n"] == 1
+        rows = _data(await _as(Session, w, "participant", "GET", f"/api/v2/conversations/{w.r_human}/messages"))
+        served = next(m for m in rows if m["id"] == mid)
+        assert served["block_answers"] == {"1": standing} and served["updated"]["n"] == 1 and served["blocks"][0]["text"] == "Decision (updated)"
+
+        # a press on the UPDATED card is read against the NEW stored block: the new value is taken, the removed one is not
+        assert (await _as(Session, w, "participant", "POST", f"/api/v2/conversations/{w.r_human}/messages/{mid}/blocks/2/answer", {"value": "go"})).status_code == 422
+        assert (await _as(Session, w, "participant", "POST", f"/api/v2/conversations/{w.r_human}/messages/{mid}/blocks/2/answer", {"value": "ship"})).status_code == 200
+        # and now that block is answered too: the very same update (its buttons changed back) is refused
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [card[0], _K2_CHOICES, _K2_ACTIONS]})).status_code == 409
+    finally:
+        await engine.dispose()
+
+
+async def _refs(Session, mid):
+    async with Session() as s:
+        rows = (await s.execute(text("SELECT target_type, target_id::text, origin FROM entity_references WHERE source_type = 'chat_message' AND source_field = 'body' AND source_id = :m ORDER BY target_id::text"), {"m": mid})).all()
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+async def test_an_update_reconciles_the_messages_references_fully_what_the_new_words_no_longer_carry_is_deleted():
+    """a message's references are read off its WORDS (`entity:` tokens). The server's summary of a card is its words: when an update rewrites the summary, the references (and the object shown under the words) follow —
+    a reference the new words do not carry is DELETED (the chat send is insert-only because a message was never edited; an edit road is not)."""
+    engine, Session, w = await _world()
+    try:
+        first = await _story(Session, w, w.p1, title="first")
+        second = await _story(Session, w, w.p1, title="second")
+
+        def head(title, sid):
+            return {"type": "header", "text": f"Look at [{title}](entity:story:{sid})"}
+
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [head("first", first), A]}))["id"]
+        assert [(t, i) for t, i, _ in await _refs(Session, mid)] == [("story", str(first))]
+        assert (await _stored(Session, mid))[1]["unfurl"] == {"kind": "story", "ref": str(first)}  # (the object shown under the words — chosen from the reference)
+
+        # the new head points at ANOTHER story: the old reference is gone, the new one stands, the object under the words follows
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [head("second", second), A]})).status_code == 200
+        assert [(t, i) for t, i, _ in await _refs(Session, mid)] == [("story", str(second))]
+        assert (await _stored(Session, mid))[1]["unfurl"] == {"kind": "story", "ref": str(second)}
+
+        # the new blocks carry no reference at all: every reference of the message is deleted · no object is shown under the words
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "header", "text": "no pointer any more"}, A]})).status_code == 200
+        assert await _refs(Session, mid) == []
+        assert (await _stored(Session, mid))[1].get("unfurl") is None
+        listed = _data(await _as(Session, w, "participant", "GET", f"/api/v2/conversations/{w.r_human}/messages"))
+        assert [m for m in listed if m["id"] == mid][0]["unfurl"] is None
+
+        # the agent's OWN words are not rewritten: their references stay (the reconcile only confirms what is there)
+        own = f"see [first](entity:story:{first})"
+        mid2 = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}, content=own))["id"]
+        before = await _refs(Session, mid2)
+        assert [(t, i) for t, i, _ in before] == [("story", str(first))]
+        assert (await _patch(Session, w, "agent_participant", mid2, {"blocks": [A, B, C]})).status_code == 200
+        assert (await _stored(Session, mid2))[0] == own and await _refs(Session, mid2) == before  # (origin included)
+    finally:
+        await engine.dispose()

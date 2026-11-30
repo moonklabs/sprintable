@@ -3220,9 +3220,49 @@ async def update_message(
     prev_n = prev.get("n") if isinstance(prev, dict) else None
     n = min((prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1, _UPDATED_N_MAX)  # (stops at the largest number the read serves — it never wraps back to 1)
     updated_at = datetime.now(timezone.utc).isoformat()
-    msg.msg_metadata = {**(msg.msg_metadata or {}), "blocks": new_blocks, "preset": body.preset, "updated": {"n": n, "at": updated_at}, **({"summary_filled": True} if server_words else {})}
+
+    # the words (when they are the server's summary) are rewritten from the new blocks — and a message's REFERENCES are read off its words (`entity:` tokens: a head or a first text block may carry one), so what the words point
+    # at is settled again in the same transaction: the same bare «#N» promotion a send does, then a FULL reconcile (`known_new` is off on a road that edits: a reference the new words no longer carry is deleted, never left
+    # behind), then the object shown under the words (5059) is chosen again from what now stands. The agent's own words are not touched — the reconcile still runs (it only confirms what is there; `origin` is kept).
+    from app.models.reference import Reference
+    from app.services.mention_parser import extract_chat_entity_mentions, fetch_stored_references, reconcile_chat_mentions
+    from app.services.reference_registry import WRITE_TARGET_TYPES_WITH_TARGET_ONLY
+
+    new_words = summary_text(new_blocks, locale) if server_words else old_words
+    auto_ids: set[uuid.UUID] = set()
     if server_words:
-        msg.content = summary_text(new_blocks, locale)
+        explicit_before = {eid for etype, eid in extract_chat_entity_mentions(new_words) if etype == "story"}
+        project_id = (await db.execute(select(Conversation.project_id).where(Conversation.id == conversation_id))).scalar_one_or_none()
+        if project_id is not None:
+            from app.services.story_ref_promoter import promote_bare_story_refs
+
+            new_words, auto_ids = await promote_bare_story_refs(db, org_id=org_id, project_id=project_id, content=new_words)
+        auto_ids -= explicit_before
+    else:  # (the words stay: a story the SEND promoted from a bare number stays 'auto', not turned 'explicit' by this update)
+        auto_ids = set((await db.execute(select(Reference.target_id).where(
+            Reference.org_id == org_id, Reference.source_type == "chat_message", Reference.source_field == "body",
+            Reference.source_id == msg.id, Reference.target_type == "story", Reference.origin == "auto",
+        ))).scalars().all())
+    await reconcile_chat_mentions(
+        db, org_id=org_id, message_id=msg.id, content=new_words, created_by=msg.sender_id,
+        auto_story_ids=frozenset(auto_ids), target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY,
+    )
+    unfurl_write: dict = {}
+    if server_words:
+        stored_refs = (await fetch_stored_references(db, org_id=org_id, source_type="chat_message", source_ids=[msg.id])).get(msg.id, [])
+        unfurl = None
+        if stored_refs:
+            try:
+                from app.services.chat_card import choose_unfurl
+
+                async with db.begin_nested():  # (reads only — a failed choice leaves the card without an object, never fails the update)
+                    unfurl = await choose_unfurl(db, org_id=org_id, sender=member, content=new_words, resolved_refs=stored_refs, auto_story_ids=frozenset(auto_ids))
+            except Exception:  # noqa: BLE001 — best effort, as in a send
+                logger.warning("unfurl choice failed on update (non-blocking) message=%s", msg.id, exc_info=True)
+        unfurl_write = {"unfurl": unfurl}
+    msg.msg_metadata = {**(msg.msg_metadata or {}), "blocks": new_blocks, "preset": body.preset, "updated": {"n": n, "at": updated_at}, **({"summary_filled": True, **unfurl_write} if server_words else {})}
+    if server_words:
+        msg.content = new_words
     await db.commit()
     await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, updated_at=updated_at)
     return {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}}

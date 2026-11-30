@@ -168,7 +168,8 @@ def test_a_request_with_a_preset_is_checked_early_and_spread_later_the_stored_me
     r.blocks = cp.expand("progress_report", PROGRESS)  # (what `send_message_core` does after the 403 check)
     meta = _combined_msg_metadata(r)
     assert meta["blocks"] == r.blocks and meta["preset"] == "progress_report"
-    assert _combined_msg_metadata(_req(blocks=[{"type": "text", "text": "x"}])) == {"blocks": [{"type": "text", "text": "x"}]}  # (hand-sent blocks name no form)
+    # (hand-sent blocks name no form · and carry `summary_filled: False` — the words are the AGENT's own: an update never takes them for the server's summary, whatever they read like)
+    assert _combined_msg_metadata(_req(blocks=[{"type": "text", "text": "x"}])) == {"blocks": [{"type": "text", "text": "x"}], "summary_filled": False}
     served = _blocks_payload(SimpleNamespace(msg_metadata=meta))
     assert served["preset"] == "progress_report" and served["blocks"] == r.blocks
     assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": [{"type": "html"}], "preset": "progress_report"})) == {"blocks": None, "preset": None}  # (a form is named only beside blocks that still fit)
