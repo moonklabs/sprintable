@@ -12,7 +12,7 @@ import { useToast } from '@/components/ds/toast';
 import { CardTemplateBuilder } from '@/components/organization/card-template-builder';
 import { OrgScreenTitle } from '@/components/organization/org-screen-title';
 import { useFlatHref } from '@/hooks/use-flat-href';
-import { emptyModel, fromTemplate, type BuilderModel } from '@/lib/card-template-builder';
+import { builderKey, emptyModel, fromTemplate, type BuilderModel } from '@/lib/card-template-builder';
 import { fetchCardTemplates } from '@/lib/card-templates';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; model: BuilderModel; isNew: boolean } | { kind: 'missing' } | { kind: 'failed' };
@@ -31,7 +31,7 @@ function BuilderScreen() {
     <>
       <OrgScreenTitle>{t('title')}</OrgScreenTitle>
       <PageFrame width="wide">
-        {isAdmin ? <BuilderLoader key={name ?? 'new'} name={name} back={back} /> : (
+        {isAdmin ? <BuilderLoader key={builderKey(name)} name={name} back={back} /> : (
           <div className="flex flex-col gap-3"><Banner tone="info">{t('notAdmin')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>
         )}
       </PageFrame>

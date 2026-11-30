@@ -291,6 +291,9 @@ export function refusalSlotIndex(detail: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** the key that starts the builder fresh: «no name» (a new template) and `?name=new` (a template NAMED new — the server's name rule takes it) must never share a key */
+export const builderKey = (name: string | null): string => (name === null ? 'template:new' : `template:edit:${name}`);
+
 /** the variable kinds the screen can edit now (the rest are kept as they are — W3) */
 export const EDITABLE_SLOT_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool'];
 export const isEditableSlot = (s: CardTemplateSlot): boolean => (EDITABLE_SLOT_KINDS as readonly string[]).includes(s.kind);

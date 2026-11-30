@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLOCK_ORDER, BLOCK_SPECS, addBlock, appendVariable, blockToRecipe, emptyModel, fromTemplate, leafToString, moveBlock, newBlock, recipeToBlock, refusalBlockIndex, refusalSlotIndex,
-  refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
+  builderKey, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
 } from './card-template-builder';
 
 const SLOTS = [
@@ -162,6 +162,14 @@ describe('checks before saving', () => {
   it('a variable name used twice is named', () => {
     const m = { ...ok, slots: [...ok.slots, { name: 'why', kind: 'text', required: false }] } as BuilderModel;
     expect(validateModel(m, { isNew: false }).map((i) => i.code)).toContain('variableNameTaken');
+  });
+});
+
+describe('the builder key', () => {
+  it('⭐a new template and a template NAMED «new» never share a key (the loader starts fresh for each)', () => {
+    expect(builderKey(null)).not.toBe(builderKey('new'));
+    expect(builderKey('a')).not.toBe(builderKey('b'));
+    expect(builderKey('release_note')).toBe(builderKey('release_note'));
   });
 });
 
