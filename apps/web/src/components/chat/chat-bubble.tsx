@@ -828,7 +828,9 @@ export function ChatBubble({
                 tabIndex={isMine ? undefined : 0}
                 onClick={isMine ? undefined : handleOpenProfilePopover}
                 onKeyDown={isMine ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpenProfilePopover(e); } }}
-                className={`text-editorial-meta font-medium text-muted-foreground ${isMine ? '' : 'cursor-pointer hover:underline'}`}
+                // story 5070 — on a touch screen the NAME is no separate press: it is drawn 16 px high and there is no room around it for a 44 px band (the row above ends in its «⋯» · reply buttons' zones and the bubble's own words begin 2 px below — a band
+                // would take presses from them), and the avatar beside it opens the SAME profile with its 44 px band (story 5048). `pointer-events-none` on touch leaves the name to a mouse, a keyboard and a screen reader (role · tabIndex stay).
+                className={`text-editorial-meta font-medium text-muted-foreground touch:pointer-events-none ${isMine ? '' : 'cursor-pointer hover:underline'}`}
               >
                 {displayName}
               </span>
@@ -1153,7 +1155,8 @@ export function ChatBubble({
               type="button"
               onClick={handleOpenThread}
               data-chat-meta=""
-              className="mt-0.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-ds-action-soft"
+              // story 5070 — «N개의 답글» is a real 44 px target on a touch screen (a taller button, not a band: a band here would lie over the «⋯» · reply buttons of the time line above — the row is only as tall as it needs, 20 px more on a row that has replies)
+              className="mt-0.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-ds-action-soft touch:min-h-ds-touch"
             >
               <MessageSquare className="h-3 w-3" />
               {t('replyCount', { count: replyCount })}
