@@ -36,6 +36,7 @@ import {
   shouldAcceptEntityPickerSelection, shouldHighlightEntityCandidate, type EntityResult,
 } from './chat-input-entity-tokens';
 import { useEntityPicker } from '@/hooks/use-entity-picker';
+import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-show-as-card';
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
 import { participantDisplayLabel } from '@/lib/member-display';
@@ -453,6 +454,33 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     });
   };
 
+  // story 5059 (B1) — «카드로 보이기»: the picked object is sent AS a message of its reference token alone (the room draws a paragraph that is one reference as a card); the draft stays, minus the «#query» the picker was opened by.
+  // The send is the one every message takes — a failure is the ordinary «전송 실패».
+  const showEntityAsCard = async (entity: EntityResult) => {
+    if (sending || sendingRef.current || disabled || !canShowAsCard(entity)) return;
+    const textarea = textareaRef.current;
+    const cursorPos = textarea?.selectionStart ?? text.length;
+    sendingRef.current = true;
+    setSending(true);
+    setSendFailed(false);
+    entityPicker.close();
+    try {
+      await onSend(cardMessageText(entity));
+    } catch {
+      setSendFailed(true);
+      return;
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+    const { text: nextText, caretPos } = dropEntityTrigger(text, cursorPos);
+    setText(nextText);
+    requestAnimationFrame(() => {
+      textarea?.focus();
+      textarea?.setSelectionRange(caretPos, caretPos);
+    });
+  };
+
   // S6: 자산 선택 → caret 위치에 토큰 삽입 + 피커 닫고 textarea 리포커스(selectEntity 미러).
   const selectAsset = (asset: Asset) => {
     const textarea = textareaRef.current;
@@ -613,6 +641,11 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       // story d6f8e025 — shouldAcceptEntityPickerSelection: 화살표로 능동 탐색한 적 없이
       // Enter를 누르면(전송 키를 겸함) 수락하지 않는다 — preventDefault 없이 통과시켜
       // 아래 일반 Enter=전송 분기가 받게 한다. Tab은 늘 수락(전송 키가 아니라 위험 없음).
+      // story 5059 (B1) — Shift+Enter on a candidate the person walked to with the arrows = «카드로 보이기» (the same gate as accepting it: a person who never walked to one gets the ordinary newline)
+      if (e.key === 'Enter' && e.shiftKey && entityPicker.hasNavigated) {
+        const ent = entityPicker.entityResults[entityPicker.entityIndex] ?? entityPicker.entityResults[0];
+        if (ent && canShowAsCard(ent)) { e.preventDefault(); void showEntityAsCard(ent); return; }
+      }
       if (e.key === 'Enter' || e.key === 'Tab') {
         if (shouldAcceptEntityPickerSelection(e.key, entityPicker.hasNavigated)) {
           // §5.2 select 가드: async 윈도우서 index가 범위 밖이면 undefined select 방지(클램프+존재 체크).
@@ -970,6 +1003,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                     {domainLabels.entityTypeLabel(entity.entity_type) ?? entityTypeLabel(entity.entity_type)}
                   </div>
                 )}
+                <div className="flex items-stretch">
                 <button
                   type="button"
                   id={`entity-opt-${idx}`}
@@ -980,7 +1014,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                      "선택 안 됨" 상태라야 Enter=전송이 놀라움 없다. */
                   aria-selected={shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated)}
                   onMouseDown={(e) => { e.preventDefault(); selectEntity(entity); }}
-                  className={`flex w-full items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                  className={`flex min-w-0 flex-1 items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                 >
                   {/* ㉠: 종류는 위 머리글의 «글자»가 1차 신호 — 이 아이콘은 어디까지나 보조. */}
                   <EntityIcon className="mr-1.5 size-ds-icon-sm shrink-0" aria-hidden />
@@ -989,6 +1023,19 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                     <span className="ml-2 rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground">{statusLabel}</span>
                   ) : null}
                 </button>
+                {canShowAsCard(entity) && (
+                  <DsButton
+                    variant="quiet"
+                    data-testid="entity-show-as-card"
+                    aria-label={t('entityShowAsCardFor', { title: entity.title })}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => { void showEntityAsCard(entity); }}
+                    className="shrink-0 whitespace-nowrap rounded-none px-3 text-ds-small"
+                  >
+                    {t('entityShowAsCard')}
+                  </DsButton>
+                )}
+                </div>
               </li>
               );
             })}
