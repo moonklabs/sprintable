@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { Chip } from '@/components/ds/chip';
 import { Icon, type IconName } from '@/components/ds/icon';
-import { ProgressBar } from '@/components/ds/progress-bar';
+import { MeasureBar } from './status-bars';
 import { cn } from '@/lib/utils';
 
 export type ThingTone = 'neutral' | 'info' | 'done' | 'needs-hand' | 'failed';
@@ -39,7 +39,7 @@ export function ThingCardFace({ data, onOpen }: { data: ThingCardData; onOpen?: 
         </span>
         <span className="line-clamp-2 min-w-0 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{data.title}</span>
         {data.excerpt ? <span className="line-clamp-2 min-w-0 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">{data.excerpt}</span> : null}
-        {data.measure ? <ProgressBar value={data.measure.done} max={data.measure.total} aria-label={data.measure.label} valueText={`${data.measure.done}/${data.measure.total}`} /> : null}
+        {data.measure ? <MeasureBar value={data.measure.done} max={data.measure.total} fill="bg-ds-info" label={data.measure.label} valueText={`${data.measure.done}/${data.measure.total}`} /> : null}
         {data.meta ? <span className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{data.meta}</span> : null}
       </span>
       {onOpen ? <span className="flex shrink-0 items-center gap-0.5 self-center text-ds-small font-semibold text-ds-action-text"><span className="sr-only sm:not-sr-only">{t('blockOpen')}</span><Icon name="chevron_right" /></span> : null}

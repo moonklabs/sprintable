@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { Chip } from '@/components/ds/chip';
 import { Icon, type IconName } from '@/components/ds/icon';
-import { ProgressBar } from '@/components/ds/progress-bar';
+import { MeasureBar, SplitBar, STATUS_FILL } from './status-bars';
 import { cn } from '@/lib/utils';
 import type { ProgressBlock as ProgressBlockData, ProgressStatus } from './block-types';
 
@@ -25,7 +25,7 @@ export function ProgressBlockFace({ block, onOpen }: { block: ProgressBlockData;
     <section aria-label={block.title} data-block="progress" className="flex min-w-0 flex-col gap-2.5">
       {total > 0 ? (
         <div className="flex min-w-0 flex-col gap-1.5">
-          <ProgressBar value={done} max={total} aria-label={block.title ?? t('blockProgressLabel')} valueText={t('blockProgressSummary', { done, total })} />
+          <SplitBar counts={{ pending: count('pending'), active: count('active'), done, blocked: count('blocked') }} label={block.title ?? t('blockProgressLabel')} valueText={t('blockProgressSummary', { done, total })} ariaValueText={t('blockProgressSummary', { done, total })} />
           <div className="flex flex-wrap gap-1.5">
             {(['blocked', 'active', 'pending'] as const).filter((s) => count(s) > 0).map((s) => (
               <Chip key={s} tone={LOOK[s].tone} dot>{t(LOOK[s].key, { count: count(s) })} {count(s)}</Chip>
@@ -42,7 +42,7 @@ export function ProgressBlockFace({ block, onOpen }: { block: ProgressBlockData;
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className={cn('min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]', item.status === 'done' && 'text-ds-ink-2')}>{item.label}</span>
                 {item.detail ? <span className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{item.detail}</span> : null}
-                {typeof item.percent === 'number' ? <ProgressBar value={item.percent} max={100} aria-label={item.label} valueText={`${item.percent}%`} className="mt-1" /> : null}
+                {typeof item.percent === 'number' ? <MeasureBar value={item.percent} max={100} fill={STATUS_FILL[item.status === 'pending' ? 'active' : item.status]} label={item.label} valueText={`${item.percent}%`} className="mt-1" /> : null}
               </span>
               <span className={cn('mt-0.5 shrink-0 text-ds-small font-semibold', look.text)}>{t(look.key, { count: 1 })}</span>
               {item.ref && onOpen ? <Icon name="chevron_right" className="mt-0.5 shrink-0 text-ds-ink-3" /> : null}

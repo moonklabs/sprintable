@@ -18,7 +18,7 @@ export function BlockCard({ blocks, renderRef, onOpenItem }: { blocks: ChatBlock
   return (
     <Card data-block-card className="min-w-0 max-w-xl overflow-hidden">
       {head ? (
-        <header className="flex min-w-0 items-center gap-2.5 border-b border-ds-line bg-ds-surface-high px-3 py-2.5">
+        <header className="flex min-w-0 items-center gap-2.5 border-b border-ds-line px-3 py-2.5">
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text"><Icon name="monitoring" /></span>
           <h3 className="m-0 min-w-0 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{head.text}</h3>
         </header>

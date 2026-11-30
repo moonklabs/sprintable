@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
 import { Card } from '@/components/ds/card';
+import { Chip } from '@/components/ds/chip';
 import { Icon } from '@/components/ds/icon';
 import { cn } from '@/lib/utils';
 
@@ -37,18 +38,19 @@ export function ChoicesCardFace({ data, onChoose }: { data: ChoicesCardData; onC
               <li key={i}>
                 <Button
                   type="button"
-                  variant={o.recommended && !resolved ? 'primary' : 'secondary'}
+                  variant="secondary"
                   disabled={resolved && !mine}
                   aria-pressed={resolved ? mine : undefined}
                   onClick={onChoose ? () => onChoose(i) : undefined}
-                  className={cn('h-auto min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal py-2 text-left', mine && 'border-ds-done ring-1 ring-ds-done')}
+                  // every option is the SAME face (one step above the card, one hairline) — «추천» is a chip and a thin line, never a filled button (a filled one reads as already chosen); the strong emphasis comes only on hover / press
+                  className={cn('h-auto min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border border-ds-line bg-ds-surface-high py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft', o.recommended && !resolved && 'border-l-2 border-l-ds-action', mine && 'border-ds-done ring-1 ring-ds-done')}
                 >
                   {resolved && mine ? <Icon name="check_circle" className="shrink-0 text-ds-done" /> : <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-current text-ds-small">{i + 1}</span>}
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{o.label}</span>
                     {o.hint ? <span className="min-w-0 text-ds-small font-normal opacity-80 [overflow-wrap:anywhere]">{o.hint}</span> : null}
                   </span>
-                  {o.recommended && !resolved ? <span className="shrink-0 rounded-ds-tag bg-ds-surface/20 px-2 text-ds-small">{t('blockChoicesRecommended')}</span> : null}
+                  {o.recommended && !resolved ? <Chip tone="action" className="shrink-0">{t('blockChoicesRecommended')}</Chip> : null}
                 </Button>
               </li>
             );
