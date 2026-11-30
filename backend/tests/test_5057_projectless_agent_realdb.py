@@ -268,3 +268,20 @@ async def test_a_retired_name_shell_and_a_person_without_a_project_are_never_lis
         assert r.status_code == 409, r.text  # (5055: a retired agent is never turned back on — unchanged)
     finally:
         await engine.dispose()
+
+
+async def test_a_field_that_belongs_to_a_project_cannot_be_written_on_a_projectless_agent():
+    """role · colour · manage-members · agent config / role live on the project's lines — this agent has none: refused (422), not dropped and never written against a NULL project"""
+    engine, Session, w = await _world()
+    try:
+        orphan = await _projectless_agent(Session, w.org)
+        for body in ({"role": "admin"}, {"color": "#ff0000"}, {"can_manage_members": True}, {"agent_role": "reviewer"}, {"agent_config": {"x": 1}}, {"name": "ok", "role": "admin"}):
+            r = await _as(Session, w, "org_owner", "PATCH", f"/api/v2/team-members/{orphan}", body)
+            assert r.status_code == 422, (body, r.status_code, r.text)
+        async with Session() as s:
+            assert (await s.execute(text("SELECT name FROM members WHERE id = :m"), {"m": orphan})).scalar_one().startswith("orphan-")  # nothing of the refused bodies was applied
+        r = await _as(Session, w, "org_owner", "PATCH", f"/api/v2/team-members/{orphan}", {"name": "renamed"})
+        assert r.status_code == 200, r.text  # its own member fields are fine
+        assert (r.json().get("data") or r.json())["name"] == "renamed"
+    finally:
+        await engine.dispose()

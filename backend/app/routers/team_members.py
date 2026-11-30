@@ -636,6 +636,13 @@ async def update_team_member(
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")
     data = body.model_dump(exclude_unset=True)
+    if projectless:
+        # story 5057 — an agent with no project has no project access line and no project profile to write: only its own member fields (name · avatar · on/off · runtime) can change. A role · colour ·
+        # manage-members · agent config / role has no place to go — refused, not silently dropped (and never written against a NULL project)
+        from app.repositories.team_member import _ACCESS_FIELDS, _PROFILE_FIELDS
+
+        if set(data) & (_ACCESS_FIELDS | _PROFILE_FIELDS):
+            raise HTTPException(status_code=422, detail="This agent holds no project — only its name, avatar, runtime and on/off can be changed")
     if member.type == "agent":
         await assert_agent_owner_mutable(id, session, org_id, uuid.UUID(auth.user_id))
     else:
