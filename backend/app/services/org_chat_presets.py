@@ -41,6 +41,7 @@ MAX_TITLE = 40
 MAX_ABOUT = 300
 MAX_ENTRIES = 30
 MAX_TEMPLATE_BYTES = 16 * 1024
+MAX_DEPTH = 8  # (how deep a recipe may nest: a K1 block is at most a few levels — a block · its list · an entry · an object inside it)
 MAX_RANGE = 1_000_000
 _COMMON_NAMES = frozenset(s.name for s in COMMON)
 _SAMPLE_UUID = "00000000-0000-4000-8000-000000000001"
@@ -253,11 +254,30 @@ def sample_values(slots: tuple[Slot, ...], *, only_required: bool) -> dict[str, 
     return {s.name: _sample(s) for s in slots if s.required or not only_required}
 
 
+def too_deep(node: Any, limit: int = MAX_DEPTH) -> bool:
+    """is the JSON `node` nested more than `limit` levels? Walked with a stack, never by recursion — a deeply nested body is refused here, before anything recursive (`json.dumps` · `placeholders` · `_fill`) touches it"""
+    stack: list[tuple[Any, int]] = [(node, 1)]
+    while stack:
+        cur, depth = stack.pop()
+        if isinstance(cur, dict):
+            children = list(cur.values())
+        elif isinstance(cur, list):
+            children = cur
+        else:
+            continue
+        if depth > limit:
+            return True
+        stack.extend((c, depth + 1) for c in children)
+    return False
+
+
 def check_template_shape(slots: tuple[Slot, ...], blocks: Any) -> list[dict[str, Any]]:
     import json
 
     if not isinstance(blocks, list) or not 1 <= len(blocks) <= cb.MAX_BLOCKS:
         raise InvalidOrgPresetError(f"blocks must be a list of 1..{cb.MAX_BLOCKS} blocks", "blocks")
+    if too_deep(blocks):
+        raise InvalidOrgPresetError(f"is nested more than {MAX_DEPTH} levels deep", "blocks")
     try:
         size = len(json.dumps(blocks, ensure_ascii=False))
     except (TypeError, ValueError) as e:

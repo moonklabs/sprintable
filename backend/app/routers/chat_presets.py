@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,6 +64,8 @@ def _checked(title_name: str | None, slots_raw: Any, blocks_raw: Any) -> tuple[A
         template = ocp.check_definition(slots, blocks_raw)
     except ocp.InvalidOrgPresetError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    except RecursionError as e:  # (belt and braces: the depth check above refuses a deep body first)
+        raise HTTPException(status_code=422, detail="blocks: nested too deeply") from e
     return slots, template
 
 
@@ -105,6 +107,8 @@ async def create_chat_preset(
     if not ocp.NAME_RE.fullmatch(body.name):
         raise HTTPException(status_code=422, detail="name: a lowercase word (a-z, 0-9, _), 2..40 characters, starting with a letter")
     slots, template = _checked(body.name, body.slots, body.blocks)
+    # the 30-form cap is counted under a per-organisation lock held to the commit: two saves at once cannot both see «29» and both go in
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(CAST(:k AS text), 0))"), {"k": f"org_chat_presets:{org_id}"})
     count = (await db.execute(select(func.count()).select_from(OrgChatPreset).where(OrgChatPreset.org_id == org_id))).scalar_one()
     if count >= ocp.MAX_PRESETS_PER_ORG:
         raise HTTPException(status_code=422, detail=f"an organisation keeps at most {ocp.MAX_PRESETS_PER_ORG} forms")

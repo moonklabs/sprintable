@@ -204,3 +204,16 @@ def test_a_broken_form_is_named_broken_with_the_reason_and_the_card_still_goes_o
 
 def test_the_listing_marks_each_form_by_its_source():
     assert {p["source"] for p in cp.list_presets()} == {"builtin"}
+
+
+def test_a_deeply_nested_recipe_is_measured_without_recursion_and_refused():
+    node: object = "x"
+    for _ in range(5000):
+        node = [node]  # (far deeper than the interpreter would recurse)
+    assert oc.too_deep(node) is True
+    assert oc.too_deep([{"type": "progress", "items": [{"label": "a", "ref": {"kind": "story", "ref": "x"}}]}]) is False
+    assert oc.too_deep([[[[[[[["x"]]]]]]]], limit=8) is False and oc.too_deep([[[[[[[[["x"]]]]]]]]], limit=8) is True
+    slots = oc.slots_from_json([{"name": "title", "kind": "text", "required": True}])
+    with pytest.raises(oc.InvalidOrgPresetError) as e:
+        oc.check_definition(slots, [{"type": "text", "text": "{{title}}", "x": node}])
+    assert "nested" in str(e.value)

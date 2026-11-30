@@ -295,3 +295,26 @@ async def test_the_builders_preview_spreads_a_recipe_without_writing_a_row_and_r
         assert await _rows(Session, w.org) == 0
     finally:
         await engine.dispose()
+
+
+async def test_the_30_form_cap_holds_when_saves_come_at_once_and_a_deeply_nested_recipe_is_a_422_not_a_500():
+    engine, Session, w = await _world()
+    try:
+        for i in range(28):
+            assert (await _save(Session, w, _body(f"form_{i:02d}"))).status_code == 201, i
+        # 28 saved: three saves at once — exactly TWO more fit (the cap is 30), never more
+        r = await asyncio.gather(*[_save(Session, w, _body(f"racer_{i}")) for i in range(4)])
+        assert sorted(x.status_code for x in r) == [201, 201, 422, 422], [x.status_code for x in r]
+        assert await _rows(Session, w.org) == 30
+        # a recipe nested far deeper than any block is refused at the save (422 naming where), never a server error
+        deep: dict = {"type": "text", "text": "{{title}}"}
+        node: object = []
+        for _ in range(200):
+            node = [node]
+        deep["extra"] = node
+        before = await _rows(Session, w.org)
+        r2 = await _as(Session, w, "org_owner", "POST", "/api/v2/chat-presets/preview", {"slots": [{"name": "title", "kind": "text", "required": True}], "blocks": [deep]})
+        assert r2.status_code == 422 and "nested" in r2.text, (r2.status_code, r2.text[:200])
+        assert await _rows(Session, w.org) == before
+    finally:
+        await engine.dispose()
