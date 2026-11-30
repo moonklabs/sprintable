@@ -63,10 +63,17 @@ def test_the_keys_are_deleted_last_and_every_strip_table_has_a_step():
     assert set(order) == {t for t, d in ar.AGENT_TABLE_POLICY.items() if d == "strip"}
 
 
-def test_the_agent_has_to_be_switched_off_quiet_for_n_days_and_have_no_live_key():
+def test_the_agent_has_to_be_off_for_more_than_n_days_with_no_key_made_or_used_inside_them_a_live_key_alone_does_not_stop_it():
     q = ar._CANDIDATES
     assert "is_active = false" in q and "deleted_at IS NULL" in q and "make_interval(days => :d)" in q
-    assert "revoked_at IS NULL" in q and "NOT EXISTS" in q
+    assert "m.updated_at < now()" in q, "«off since» is `updated_at` — the LAST CHANGE of the row (module note): a later change only moves the window forward, the safe direction"
+    assert "created_at >=" in ar._RECENT_KEY and "last_used_at >=" in ar._RECENT_KEY and "AND NOT {_RECENT_KEY}".replace("{_RECENT_KEY}", "EXISTS (") in q, "a key made or used inside the window stops the retirement"
+    assert "revoked_at" not in q and "expires_at" not in q, "(PO 11-30 B) whether a key is live is NOT the test: a switched-off agent's keys stay live on purpose (story 4739)"
+
+
+def test_every_key_of_a_retired_agent_goes_not_only_the_dead_ones():
+    keys = next(s for s in ar.steps() if s.table == "agent_api_keys")
+    assert "revoked_at" not in keys.where and "expires_at" not in keys.where, keys.where   # (PO 11-30 B, condition 1: no live key is left behind)
 
 
 def test_a_lock_timeout_or_a_deadlock_is_told_apart_from_any_other_database_error():
