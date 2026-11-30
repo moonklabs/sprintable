@@ -23,18 +23,32 @@ function BuilderScreen() {
   const currentRole = orgMemberships.find((o) => o.orgId === orgId)?.role ?? 'member';
   const isAdmin = currentRole === 'admin' || currentRole === 'owner';
   const t = useTranslations('cardTemplates');
-  const tc = useTranslations('common');
   const router = useRouter();
   const flatHref = useFlatHref();
-  const { addToast } = useToast();
   const name = useSearchParams().get('name');
-  const [load, setLoad] = useState<Load>(name ? { kind: 'loading' } : { kind: 'ready', model: emptyModel(), isNew: true });
   const back = () => router.push(flatHref('/organization/card-templates'));
+  return (
+    <>
+      <OrgScreenTitle>{t('title')}</OrgScreenTitle>
+      <PageFrame width="wide">
+        {isAdmin ? <BuilderLoader key={name ?? 'new'} name={name} back={back} /> : (
+          <div className="flex flex-col gap-3"><Banner tone="info">{t('notAdmin')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>
+        )}
+      </PageFrame>
+    </>
+  );
+}
+
+/** the template to edit is read once per name (the parent keys this by the name, so a new name is a fresh start — no state is set inside the effect's body, only when the answer arrives) */
+function BuilderLoader({ name, back }: { name: string | null; back: () => void }) {
+  const t = useTranslations('cardTemplates');
+  const tc = useTranslations('common');
+  const { addToast } = useToast();
+  const [load, setLoad] = useState<Load>(name ? { kind: 'loading' } : { kind: 'ready', model: emptyModel(), isNew: true });
 
   useEffect(() => {
-    if (!name) { setLoad({ kind: 'ready', model: emptyModel(), isNew: true }); return; }
+    if (!name) return;
     let live = true;
-    setLoad({ kind: 'loading' });
     void fetchCardTemplates().then((list) => {
       if (!live) return;
       const found = list.org.find((x) => x.name === `org.${name}`);
@@ -43,22 +57,9 @@ function BuilderScreen() {
     return () => { live = false; };
   }, [name]);
 
-  return (
-    <>
-      <OrgScreenTitle>{t('title')}</OrgScreenTitle>
-      <PageFrame width="wide">
-        {!isAdmin ? (
-          <div className="flex flex-col gap-3"><Banner tone="info">{t('notAdmin')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>
-        ) : load.kind === 'loading' ? (
-          <div role="status" aria-busy="true" className="space-y-3"><span className="sr-only">{tc('loading')}</span>{[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
-        ) : load.kind === 'ready' ? (
-          <CardTemplateBuilder key={name ?? 'new'} initial={load.model} isNew={load.isNew} onCancel={back} onSaved={() => { addToast({ type: 'success', title: t('saved') }); back(); }} />
-        ) : (
-          <div className="flex flex-col gap-3"><Banner tone="failed">{load.kind === 'missing' ? t('templateMissing') : t('errorGeneric')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>
-        )}
-      </PageFrame>
-    </>
-  );
+  if (load.kind === 'loading') return <div role="status" aria-busy="true" className="space-y-3"><span className="sr-only">{tc('loading')}</span>{[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>;
+  if (load.kind === 'ready') return <CardTemplateBuilder initial={load.model} isNew={load.isNew} onCancel={back} onSaved={() => { addToast({ type: 'success', title: t('saved') }); back(); }} />;
+  return <div className="flex flex-col gap-3"><Banner tone="failed">{load.kind === 'missing' ? t('templateMissing') : t('errorGeneric')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>;
 }
 
 export default function OrganizationCardTemplateBuilderPage() {
