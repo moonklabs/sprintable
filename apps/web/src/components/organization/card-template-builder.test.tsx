@@ -157,7 +157,10 @@ describe('카드 템플릿 만들기', () => {
     const withEnum = { ...EXISTING, slots: [{ name: 'title', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: false, options: ['a', 'b'] }], blocks: [{ type: 'header', text: '{{title}} {{state}}' }] };
     await draw(fromTemplate(withEnum as never, 'release_note'), false);
     expect(container.querySelector('[data-testid="builder-var-state"] input[aria-label="변수 state 보기(쉼표로 나눠요)"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="builder-var-state"] [aria-label="변수 state: 꼭 채워야 해요"]')).not.toBeNull();
+    // the checkbox's NAME (what a screen reader · getByRole gets) carries the variable — not only its aria-label attribute (the ds Checkbox used to hide that behind the visible words: every row was just «꼭 채워야 해요»)
+    const nameOf = (v: string) => { const cb = container.querySelector(`[data-testid="builder-var-${v}"] [role="checkbox"]`)!; return document.getElementById(cb.getAttribute('aria-labelledby')!)!.querySelector('.sr-only')?.textContent; };
+    expect(nameOf('state')).toBe('변수 state: 꼭 채워야 해요');
+    expect(nameOf('title')).toBe('변수 title: 꼭 채워야 해요');
     await type(container.querySelector('[data-testid="builder-var-state"] select[aria-label="변수 state 종류"]')!, 'int');
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });

@@ -9160,7 +9160,7 @@
     "itemKeyAdd": "Add item field",
     "itemKeyName": "Item field {name} name",
     "itemKeyKind": "Item field {name} type",
-    "itemKeyRequired": "Item field {name}: required",
+    "itemKeyRequired": "Item field {name}: must be filled",
     "itemKeyOptions": "Choices for item field {name} (comma-separated)",
     "itemKeyRemove": "Delete item field {name}",
     "issueListEmpty": "Block {n} ({block}): there are no items",

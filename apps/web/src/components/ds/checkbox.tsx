@@ -34,7 +34,11 @@ export function Checkbox({ label, className, onKeyDown, ...props }: CheckboxProp
       >
         <CheckboxPrimitive.Indicator data-slot="ds-checkbox-indicator" className="flex items-center justify-center" render={(p, state) => <span {...p}>{state.indeterminate ? <Icon name="remove" size={12} /> : <Icon name="check" size={12} />}</span>} />
       </CheckboxPrimitive.Root>
-      <span id={labelId}>{label}</span>
+      {/* 호출자가 `aria-label`을 주면(같은 보이는 글이 줄마다 있는 표 — «꼭 채워야 해요») 그 글이 이름이다: 뿌리의 aria-labelledby(우리 이름 span이든 Base UI가 스스로 가리키는 바깥 <label>이든)가 aria-label을 이름 계산에서 가리므로(5064 W2~W3a: 변수마다 이름이 «꼭 채워야 해요» 하나였다), 이름 span 안에서 보이는 글을 보조기술에서 숨기고 aria-label을 sr-only로 둔다 — 어느 쪽이 가리켜도 이름은 같다. 이름은 보이는 글을 품어야 한다(WCAG 2.5.3). */}
+      <span id={labelId}>
+        <span aria-hidden={props['aria-label'] ? true : undefined}>{label}</span>
+        {props['aria-label'] ? <span className="sr-only">{props['aria-label']}</span> : null}
+      </span>
     </label>
   );
 }
