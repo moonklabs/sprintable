@@ -9194,6 +9194,9 @@
     "blockRefHint": "A story, doc or task card",
     "fieldTarget": "What it points at",
     "targetNone": "There is no linked-item variable yet — add a «Linked item» one in the variables below",
-    "issueTargetInvalid": "Block {n}: the chosen variable is missing or not a linked item: {name}"
+    "issueTargetInvalid": "Block {n}: the chosen variable is missing or not a linked item: {name}",
+    "maxEntriesLabel": "Item limit",
+    "maxEntriesFor": "Variable {name} item limit",
+    "issueMaxEntriesInvalid": "Set a whole number from 1 to 30: {name}"
   }
 }

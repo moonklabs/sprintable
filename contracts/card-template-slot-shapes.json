@@ -1,0 +1,137 @@
+{
+  "_about": "story 5064 (K4 · fix): the variable shapes the card-template BUILDER (apps/web/src/lib/card-template-builder.ts · convertSlotKind) writes for each kind, and the server's own parser (backend/app/services/org_chat_presets.py · slot_from_json) must accept every one. Two sides, one file: backend/tests/test_5064_builder_slot_shapes_contract.py feeds every shape to the real parser; apps/web card-template-builder.test.ts checks the builder still produces exactly these. `refused` are shapes the server rejects (the first is what the builder wrote before this fix: a list variable with no `max_entries` — every list-like kind needs it, 1..30, no default). A server change that makes a shape here invalid fails the backend test; a builder change that drifts from a shape fails the web test.",
+  "slots": [
+    {
+      "name": "v",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "name": "v",
+      "kind": "enum",
+      "required": false,
+      "options": [
+        "option_1",
+        "option_2"
+      ]
+    },
+    {
+      "name": "v",
+      "kind": "list",
+      "required": false,
+      "item": [
+        {
+          "name": "label",
+          "kind": "text",
+          "required": true
+        }
+      ],
+      "max_entries": 10
+    },
+    {
+      "name": "v",
+      "kind": "ref",
+      "required": false
+    },
+    {
+      "name": "v",
+      "kind": "int",
+      "required": false,
+      "range": [
+        0,
+        100
+      ]
+    },
+    {
+      "name": "v",
+      "kind": "bool",
+      "required": false
+    },
+    {
+      "name": "v",
+      "kind": "strings",
+      "required": false,
+      "max_entries": 10
+    },
+    {
+      "name": "v",
+      "kind": "grid",
+      "required": false,
+      "max_entries": 10
+    },
+    {
+      "name": "v",
+      "kind": "numbers",
+      "required": false,
+      "max_entries": 10
+    }
+  ],
+  "itemKeys": [
+    {
+      "name": "k",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "name": "k",
+      "kind": "enum",
+      "required": false,
+      "options": [
+        "option_1",
+        "option_2"
+      ]
+    },
+    {
+      "name": "k",
+      "kind": "int",
+      "required": false,
+      "range": [
+        0,
+        100
+      ]
+    },
+    {
+      "name": "k",
+      "kind": "bool",
+      "required": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "a list variable with no max_entries (what the builder wrote before this fix)",
+      "slot": {
+        "name": "v",
+        "kind": "list",
+        "required": false,
+        "item": [
+          {
+            "name": "label",
+            "kind": "text",
+            "required": true
+          }
+        ]
+      },
+      "field": "slots[0].max_entries"
+    },
+    {
+      "why": "max_entries 0",
+      "slot": {
+        "name": "v",
+        "kind": "strings",
+        "required": false,
+        "max_entries": 0
+      },
+      "field": "slots[0].max_entries"
+    },
+    {
+      "why": "max_entries 31",
+      "slot": {
+        "name": "v",
+        "kind": "numbers",
+        "required": false,
+        "max_entries": 31
+      },
+      "field": "slots[0].max_entries"
+    }
+  ]
+}

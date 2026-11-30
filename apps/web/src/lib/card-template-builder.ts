@@ -398,7 +398,7 @@ export function appendVariable(leaf: Leaf, name: string, replace = false): Leaf 
 }
 
 // ── checks before saving (the server checks again — these say it in the screen's own words, next to the block) ─────────────────────────
-export type IssueCode = 'targetInvalid' | 'valueTwice' | 'valueSpaces' | 'onlyOne' | 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
+export type IssueCode = 'maxEntriesInvalid' | 'targetInvalid' | 'valueTwice' | 'valueSpaces' | 'onlyOne' | 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
 export interface Issue { code: IssueCode; blockId?: string; blockIndex?: number; field?: string; variable?: string; rowIndex?: number; rowField?: string }
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -472,6 +472,7 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
     seen.add(s.name);
     if (s.kind === 'enum' && (!s.options || s.options.length === 0)) issues.push({ code: 'enumNoOptions', variable: s.name });
     if (s.kind === 'list' && (!s.item || s.item.length === 0)) issues.push({ code: 'listNoItemKeys', variable: s.name });
+    if ((LIST_SLOT_KINDS as readonly string[]).includes(s.kind) && !isValidMaxEntries(s.max_entries)) issues.push({ code: 'maxEntriesInvalid', variable: s.name });
     if (!used.has(s.name)) issues.push({ code: 'variableUnused', variable: s.name });
   }
   return issues;
@@ -502,6 +503,20 @@ export const ITEM_KEY_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool
 export const MAX_ITEM_KEYS = 8;
 /** a variable this screen edits: a plain kind, or a list whose entry keys are all of the plain kinds (a list with a ref key is kept as it is) */
 export const isEditableSlot = (s: CardTemplateSlot): boolean => (EDITABLE_SLOT_KINDS as readonly string[]).includes(s.kind) && (s.kind !== 'list' || (s.item ?? []).every((k) => (ITEM_KEY_KINDS as readonly string[]).includes(k.kind)));
+/** the variable kinds that carry a list (the server: LIST_KINDS) — each needs `max_entries`, a whole number 1..30, with NO default on the server side (a saved variable without it is refused: «max_entries must be a whole number 1..30») */
+export const LIST_SLOT_KINDS: readonly SlotKind[] = ['list', 'strings', 'grid', 'numbers'];
+export const MAX_ENTRIES = 30;
+export const DEFAULT_MAX_ENTRIES = 10;
+export const isValidMaxEntries = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_ENTRIES;
+/** a variable turned into another KIND: the attributes that kind needs are filled in (the server refuses a variable without them) and the others are dropped — the one place that knows every kind's required attributes (a shared fixture `contracts/card-template-slot-shapes.json` ties it to the server's own parser) */
+export function convertSlotKind(s: CardTemplateSlot, kind: SlotKind): CardTemplateSlot {
+  const base: CardTemplateSlot = { name: s.name, kind, required: s.required, ...(s.hint ? { hint: s.hint } : {}) };
+  if (kind === 'enum') base.options = ['option_1', 'option_2'];
+  if (kind === 'int') base.range = [0, 100];
+  if (kind === 'list') base.item = defaultItemKeys();
+  if ((LIST_SLOT_KINDS as readonly string[]).includes(kind)) base.max_entries = isValidMaxEntries(s.max_entries) ? s.max_entries : DEFAULT_MAX_ENTRIES;
+  return base;
+}
 /** the first key of a new list variable's entries */
 export const defaultItemKeys = (): CardTemplateSlot[] => [{ name: 'label', kind: 'text', required: true }];
 /** an entry key's edits (add · patch · remove): the slot's `item` list, as a new slot */
