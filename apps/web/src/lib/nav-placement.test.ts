@@ -42,7 +42,10 @@ const SETTINGS_INSIDE: Array<[string, string]> = [
 ];
 
 // PO 11-30 — screens nobody uses any more: no row in the list column (no depth1 door), still a real page (the table's row + route stay) and still in ⌘K
-const RETIRED_FROM_LIST = ['/organization/trust', '/rewards'];
+// (30일 쓰임 0 · PO 11-30: dev moonklabs 조직 — 마지막 쓰임 /content 09-10 · /content/channel-posts 09-22 · loops 07-13 · insights-board 09-29; trust · rewards는 선생님 물음)
+const RETIRED_FROM_LIST = ['/organization/trust', '/rewards', '/content', '/content/channel-posts', '/[ws]/[proj]/loops', '/organization/insights-board'];
+// the place each one keeps (the list column loses the row, the place does not change — the rail still lights the same icon)
+const RETIRED_SLOT: Record<string, string> = { '/organization/trust': 'agents', '/rewards': 'agents', '/content': 'chat', '/content/channel-posts': 'chat', '/[ws]/[proj]/loops': 'chat', '/organization/insights-board': 'home' };
 
 describe('⭐ ① 모든 화면이 한 줄씩(빠짐 0 · 남는 줄 0)', () => {
   it('디스크의 page.tsx 집합 = 표의 키 집합(89쪽)', () => {
@@ -117,7 +120,7 @@ describe('⭐ ③ 줄이 말한 입구는 실제로 있다', () => {
       expect(ROUTE_PLACEMENT[route]?.doors, `${route} 표에 cmdk 없음`).toContain('cmdk');
     }
     // story 5035 (C5): the agents' «실행 기록» · «API 키» are in ⌘K and in the place's «전체 보기» strip, not rows of the list column
-    // + PO 11-30: the trust center and rewards are unused (선생님 11-30 물음) — they leave the list column, the screens · routes · ⌘K door stay (RETIRED_FROM_LIST below pins the two rows)
+    // + PO 11-30: the trust center and rewards are unused (선생님 11-30 물음) — they leave the list column, the screens · routes · ⌘K door stay (RETIRED_FROM_LIST below pins the rows; the 30-day-use-0 rows of PO 11-30 joined it)
     const paletteOnly = new Set(['/loop-queue', '/organization/workforce/runs', '/organization/workforce/api-keys', ...RETIRED_FROM_LIST]);
     // story 5032 (PO 11-27): the settings place's sub-screens are NOT list rows — the settings page draws them as its own link rows (they overlapped), so the table holds them in-page (from /settings) + ⌘K
     const settingsInside = new Set(SETTINGS_INSIDE.map(([route]) => route));
@@ -201,10 +204,10 @@ describe('⭐ 설정 하위 줄(story 5032 · PO 11-27) — 목록 칸에서 빠
 });
 
 describe('⭐ 안 쓰는 화면(PO 11-30) — 목록 칸에서 내림, 화면 · 길 · ⌘K 문은 그대로', () => {
-  it.each(RETIRED_FROM_LIST)('%s — 표는 cmdk만(depth1 없음) · 자리는 에이전트 그대로 · 실제 화면이 있다 · ⌘K에 실린다', (route) => {
+  it.each(RETIRED_FROM_LIST)('%s — 표는 cmdk만(depth1 없음) · 자리는 그대로 · 실제 화면이 있다 · ⌘K에 실린다', (route) => {
     const row = ROUTE_PLACEMENT[route]!;
     expect(row.doors).toEqual(['cmdk']); // reverted (depth1 back) → the list column draws it again
-    expect(row.slot).toBe('agents');
+    expect(row.slot).toBe(RETIRED_SLOT[route]);
     expect(routes).toContain(route); // nothing is deleted: the page is still there
     expect(paletteRoutes.has(route), `${route}가 ⌘K에서 빠짐`).toBe(true);
     expect(catalogRoutes.has(route), `${route}가 카탈로그(전체 · /more)에서 빠짐`).toBe(true);

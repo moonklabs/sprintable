@@ -82,18 +82,18 @@ const hrefOf = (id: string) => container.querySelector(`[data-nav-id="${id}"]`)?
 const current = () => [...container.querySelectorAll('[data-nav-id][aria-current="page"]')].map((el) => el.getAttribute('data-nav-id'));
 
 describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () => {
-  it('홈: 홈 → 결재 → 성과 보드 → 활동 로그 (데스크톱 앱 플래그가 꺼져도 같다)', async () => {
+  it('홈: 홈 → 결재 → 활동 로그 (데스크톱 앱 플래그가 꺼져도 같다) — 성과 보드는 30일 쓰임 0이라 목록 칸에서 내림(PO 11-30 · ⌘K 문은 그대로)', async () => {
     pathnameRef.current = '/org-briefing';
     await mount(OFF);
-    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'org-insights-board', 'activity']);
-    expect(rowLabels()).toEqual(['홈', '결재', '성과 보드', '활동 로그']);
+    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'activity']); // reverted (insights-board depth1 door back) → [..., 'org-insights-board', 'activity']
+    expect(rowLabels()).toEqual(['홈', '결재', '활동 로그']);
     expect(container.querySelector('[data-testid="depth1-list"]')?.getAttribute('data-depth1-slot')).toBe('home');
   });
 
   it('채팅: 대화가 맨 위 → 일감 → 목표 → 실행 → 문서 → 산출물 → 스토리지 → 콘텐츠 → 채널 포스트 → 채널 채팅', async () => {
     pathnameRef.current = '/chats';
     await mount(OFF);
-    expect(rowIds()).toEqual(['chats', 'board', 'goals', 'loops', 'docs', 'artifacts', 'storage', 'content', 'channel-posts', 'channel-chat']);
+    expect(rowIds()).toEqual(['chats', 'board', 'goals', 'docs', 'artifacts', 'storage', 'channel-chat']); // loops · content · channel-posts: 30일 쓰임 0 → 목록 칸에서 내림(PO 11-30)
     expect(container.querySelector('[data-testid="depth1-list"]')?.getAttribute('data-depth1-slot')).toBe('chat');
   });
 
@@ -119,7 +119,7 @@ describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () 
   it('길이 아무 자리에도 안 닿거나 셸 밖이면 홈의 줄을 그린다(빈 칸으로 두지 않는다)', async () => {
     pathnameRef.current = '/no/such/screen/at/all';
     await mount(OFF);
-    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'org-insights-board', 'activity']);
+    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'activity']);
   });
 
   it('옛 구역 머리 · 접기 · «전체» 줄 · 대화 카드는 없다', async () => {
