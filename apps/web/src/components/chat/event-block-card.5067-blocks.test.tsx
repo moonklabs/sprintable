@@ -81,6 +81,17 @@ describe('EventBlockCard — drawn by the chat blocks\' card (story 5067)', () =
     expect(card.querySelectorAll('h3')).toHaveLength(1);
   });
 
+  it('⭐the words keep their emphasis (PO 11-30): a bold run is bold (700 — the card body is Medium 500, a 600 run is not seen) and an inline code run is code (mono class · its own ground)', async () => {
+    await draw({ currentMemberType: 'human', role: 'admin' }, { blocks: [{ type: 'text', text: '넘길까요? **검토 단계** 와 `rule-7`' }] });
+    const strong = container.querySelector('[data-block-card] p strong')!;
+    const code = container.querySelector('[data-block-card] p code')!;
+    expect(strong.textContent).toBe('검토 단계');
+    expect(strong.className).toContain('font-bold');
+    expect(code.textContent).toBe('rule-7');
+    expect(code.className).toContain('font-mono');
+    expect(code.className).toContain('bg-muted');
+  });
+
   it('⭐a long unbroken field label may wrap (codex 11-30: it was clipped at phone width)', async () => {
     await draw({ currentMemberType: 'human', role: 'admin' }, { blocks: [{ type: 'fields', fields: [{ label: 'A'.repeat(80), value: 'v' }] }] });
     expect(container.querySelector('[data-block-card] dt')!.className).toContain('[overflow-wrap:anywhere]');

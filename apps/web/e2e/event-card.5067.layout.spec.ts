@@ -33,7 +33,7 @@ async function build() {
         const LONG = '결제 수단 목록 화면을 한 곳으로 모으고 환불 안내 문구를 고객 센터 기준으로 통일하면서 접근성 점검까지 이어서 한 번에 끝내는 작업으로 올리기';
         const template = { blocks: [
           { type: 'header', text: '가입 승인 요청 — {{payload.name}}' },
-          { type: 'text', text: '새 가입이 들어왔어요. **검토 단계**로 넘길까요?' },
+          { type: 'text', text: '새 가입이 들어왔어요. **검토 단계**로 넘길까요? 규칙 \`rule-7\`도 봐 주세요.' },
           { type: 'fields', fields: [ { label: '대상', value: '{{payload.name}}' }, { label: '메모', value: '{{payload.note}}' }, { label: '단계', value: '검토' }, { label: '아주긴라벨'.repeat(18), value: '값' } ] },
           { type: 'actions', actions: [ { label: '승인으로 올리기', definition_key: 'org.acme.approve' }, { label: LONG, definition_key: 'org.acme.long' }, { label: '사람만 반려', definition_key: 'org.acme.reject', auth: { human_only: true } }, { label: '관리자만', definition_key: 'org.acme.admin', auth: { role: ['admin'] } } ] },
         ] };
@@ -111,6 +111,16 @@ for (const width of [390, 1440]) {
         expect(buttons.filter((b) => b.disabled).length, 'the people-only and the role-only are shut for this viewer').toBe(2);
         const spilling = await page.evaluate(() => Array.from(document.querySelectorAll('#col button')).filter((b) => (b as HTMLElement).scrollHeight > (b as HTMLElement).clientHeight + 1).map((b) => (b.textContent || '').slice(0, 24)));
         expect(spilling, `labels spilling out of their button: ${JSON.stringify(spilling)}`).toEqual([]);
+        // the words keep their emphasis (PO 11-30: «검토 단계» was bold in the old card and plain in the first new one): the bold run is HEAVIER than the body it sits in, the code run reads as code (mono · its own ground)
+        const emphasis = await page.evaluate(() => {
+          const p = document.querySelector('[data-case="template"] [data-block-card] p') as HTMLElement;
+          const strong = p.querySelector('strong') as HTMLElement; const code = p.querySelector('code') as HTMLElement;
+          const w = (el: Element) => Number(getComputedStyle(el).fontWeight);
+          return { body: w(p), strong: w(strong), codeFamily: getComputedStyle(code).fontFamily, codeBg: getComputedStyle(code).backgroundColor, bodyBg: getComputedStyle(p).backgroundColor };
+        });
+        // (the card's words are the ds body at Medium 500: a bold run must be at least 200 heavier — the old card was 600 on 400 — or it is not SEEN as bold. The mono font stack comes from the app's font loader, which this page does not have: the code run is pinned by its class in the unit test, and here by its own ground)
+        expect(emphasis.strong - emphasis.body, `bold run ${emphasis.strong} on a body of ${emphasis.body}: at least 200 heavier`).toBeGreaterThanOrEqual(200);
+        expect(emphasis.codeBg, 'the code run has its own ground').not.toBe(emphasis.bodyBg);
         if (width === 390) expect(buttons.filter((b) => b.h < 44), `pressable parts under 44: ${JSON.stringify(buttons.filter((b) => b.h < 44))}`).toEqual([]);
         await page.screenshot({ path: path.join(SHOTS, `event-all-${tag}.png`), fullPage: true });
         for (const c of ['template', 'text']) await page.locator(`[data-case="${c}"]`).screenshot({ path: path.join(SHOTS, `event-${c}-${tag}.png`) });

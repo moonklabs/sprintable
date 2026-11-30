@@ -6041,7 +6041,7 @@
     "approvalRequestDiscussionRequestedBanner": "논의 요청됨 — {reason}",
     "approvalRequestDiscussionRequestedBy": "{name}님이 논의를 요청했어요 — {reason}",
     "approvalRequestDiscussionRequestedByFallback": "{name}{josa} 논의를 요청했어요 — {reason}",
-    "eventActionUnauthorized": "이 작업을 수행할 권한이 없어요.",
+    "eventActionUnauthorized": "누를 권한이 없어요.",
     "eventActionPublished": "완료했어요",
     "eventActionPublishFailed": "전송에 실패했어요. 다시 시도해 주세요.",
     "sendFailed": "메시지 전송에 실패했어요. 다시 시도해 주세요.",

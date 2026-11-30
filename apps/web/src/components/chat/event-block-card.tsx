@@ -171,7 +171,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
   const parts = text.split(INLINE_MD_RE).filter((p) => p !== '');
   return parts.map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+      return <strong key={i} className="font-bold text-foreground">{part.slice(2, -2)}</strong>; // (bold = 700: the card's words are the ds body at Medium 500, so a semibold 600 run was no longer SEEN as bold — PO 11-30)
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-editorial-ui text-foreground">{part.slice(1, -1)}</code>;

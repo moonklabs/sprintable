@@ -1480,7 +1480,7 @@ describe('ChatBubble — story #2637 event_definitions block_template 카드', (
     expect(container.textContent).not.toContain('`in-progress`');
     const strongEl = Array.from(container.querySelectorAll('strong')).find((e) => e.textContent === 'story');
     expect(strongEl).not.toBeUndefined();
-    expect(strongEl!.className).toContain('font-semibold');
+    expect(strongEl!.className).toContain('font-bold'); // (story 5067: 700 — the card's body is the ds Medium 500, so the old 600 was no longer SEEN as bold; the layout spec pins the gap)
     const codeEls = Array.from(container.querySelectorAll('code')).map((e) => e.textContent);
     expect(codeEls).toEqual(expect.arrayContaining(['in-progress', 'in-review']));
   });
