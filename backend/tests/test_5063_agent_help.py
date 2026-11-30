@@ -120,24 +120,77 @@ async def test_a_person_is_refused_before_anything_is_read():
     assert await choose_under_refs(None, org_id=uuid.uuid4(), sender=SimpleNamespace(type="human", id=uuid.uuid4()), content=content, resolved_refs=refs) is None
 
 
-def test_the_promoter_does_work_that_is_bounded_per_number_not_per_message():
-    """codex 11-30 (HIGH): the look-back walked the whole text before every «#N» — a thousand «#1 · #2 · …» took ~18 s. Now the work per number is bounded (a window · a step cap · no copy of the text before it)."""
-    import time
+def _promoter_work(content: str) -> tuple[int, int]:
+    """(Python lines the promoter's own code executed, characters it handed to its look-back regexes) for ONE call of `extract_bare_story_ref_candidates` — a count of WORK, not of seconds: the same on a fast machine and a slow one."""
+    import sys
 
-    chain = " · ".join(f"#{i}" for i in range(1, 4001))
-    t0 = time.perf_counter()
-    found = extract_bare_story_ref_candidates(chain)
-    chain_s = time.perf_counter() - t0
-    assert len(found) == 4000 and chain_s < 2.0, (len(found), chain_s)
-    table = "| 번호 | 제목 |\n|---|---|\n" + "\n".join(f"| #{i} | a |" for i in range(1, 3001))
-    t0 = time.perf_counter()
-    extract_bare_story_ref_candidates(table)
-    table_s = time.perf_counter() - t0
-    assert table_s < 3.0, table_s
-    long_line = "| " + "x" * 5000 + " | #5 |"
-    t0 = time.perf_counter()
-    assert [n for _, _, n in extract_bare_story_ref_candidates(long_line)] == [5]  # a row longer than the cap is no table row: lifted as before
-    assert time.perf_counter() - t0 < 1.0
+    from app.services import story_ref_promoter as sp
+
+    class Counting:
+        def __init__(self, rx):
+            self.rx, self.chars = rx, 0
+
+        def search(self, text, *a):
+            self.chars += len(text)
+            return self.rx.search(text, *a)
+
+        def match(self, text, *a):
+            self.chars += len(text)
+            return self.rx.match(text, *a)
+
+    pr, chain = Counting(sp._PR_PREFIX_RE), Counting(sp._NUMBER_CHAIN_RE)
+    lines = [0]
+    target = sp.__file__
+
+    def tracer(frame, event, arg):
+        if frame.f_code.co_filename != target:
+            return None
+        def local(frame, event, arg):
+            if event == "line":
+                lines[0] += 1
+            return local
+        return local
+
+    saved = (sp._PR_PREFIX_RE, sp._NUMBER_CHAIN_RE)
+    sp._PR_PREFIX_RE, sp._NUMBER_CHAIN_RE = pr, chain
+    sys.settrace(tracer)
+    try:
+        extract_bare_story_ref_candidates(content)
+    finally:
+        sys.settrace(None)
+        sp._PR_PREFIX_RE, sp._NUMBER_CHAIN_RE = saved
+    return lines[0], pr.chars + chain.chars
+
+
+def _linear(work: dict[int, int], per_item_max: int) -> None:
+    """work(n) ≤ per_item_max · n, and doubling n doubles the work (about 2×, never the 4× of a quadratic)"""
+    ns = sorted(work)
+    for n in ns:
+        assert work[n] <= per_item_max * n, (n, work)
+    for small, big in zip(ns, ns[1:]):
+        ratio = work[big] / work[small]
+        assert 1.6 <= ratio <= 2.5, (small, big, ratio, work)
+
+
+def test_the_promoters_work_grows_linearly_with_the_number_of_numbers_not_with_their_square():
+    """codex 11-30 (HIGH): the look-back walked the whole text before every «#N» — a thousand «#1 · #2 · …» took ~18 s. The work per number is bounded now (a window · a step cap · no copy of the text before it). Judged by the amount of WORK the
+    promoter does — lines of its own code run · characters handed to its regexes — never by the clock (a wall-clock limit flaked on the CI machine, 11-30)."""
+    chain_lines: dict[int, int] = {}
+    chain_chars: dict[int, int] = {}
+    for n in (500, 1000, 2000):
+        chain_lines[n], chain_chars[n] = _promoter_work(" · ".join(f"#{i}" for i in range(1, n + 1)))
+    _linear(chain_lines, 120)
+    _linear(chain_chars, 5000)
+    table_lines: dict[int, int] = {}
+    for rows in (500, 1000, 2000):
+        table_lines[rows], _ = _promoter_work("| 번호 | 제목 |\n|---|---|\n" + "\n".join(f"| #{i} | a |" for i in range(1, rows + 1)))
+    _linear(table_lines, 2500)
+
+
+def test_a_row_longer_than_the_cap_is_no_table_row_and_costs_a_constant_amount():
+    lines, _ = _promoter_work("| " + "x" * 5000 + " | #5 |")
+    assert lines < 80, lines  # no walk up a table
+    assert [n for _, _, n in extract_bare_story_ref_candidates("| " + "x" * 5000 + " | #5 |")] == [5]  # lifted as before
 
 
 def test_a_chain_still_holds_back_a_row_list_within_the_window():
