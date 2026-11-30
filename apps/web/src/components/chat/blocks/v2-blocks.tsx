@@ -6,7 +6,7 @@ import { Button } from '@/components/ds/button';
 import { Chip } from '@/components/ds/chip';
 import { Icon, type IconName } from '@/components/ds/icon';
 import { cn } from '@/lib/utils';
-import type { ActionsBlock, ChartBlock, ChecklistBlock, ChoiceListBlock, CodeBlock, DetailsBlock, ImageBlock, InputBlock, LinksBlock, NextBlock, StatBlock, StateWord, StatusBlock, StepsBlock } from './block-types';
+import type { MockActionsBlock, ChartBlock, ChecklistBlock, MockChoiceListBlock, CodeBlock, DetailsBlock, ImageBlock, InputBlock, LinksBlock, NextBlock, StatBlock, StateWord, StatusBlock, StepsBlock } from './block-types';
 
 /**
  * story 5066 (K5) — the faces of the v2 blocks. A block says only MEANING (a state · a number · a step); the look is the design system's. Every state is colour + WORD + icon (never colour alone), every pressable part is
@@ -242,7 +242,7 @@ export function ChartBlockFace({ block }: { block: ChartBlock }) {
 }
 
 // ── the K2 pictures: where the buttons · choices · fields STAND (the answer round-trip is K2; input comes after it) ──
-export function ActionsBlockFace({ block }: { block: ActionsBlock }) {
+export function ActionsBlockFace({ block }: { block: MockActionsBlock }) {
   return (
     <div data-block="actions" className="flex min-w-0 flex-wrap gap-2">
       {block.items.map((a, i) => <Button key={i} type="button" variant={a.tone === 'primary' ? 'primary' : a.tone === 'danger' ? 'danger' : 'secondary'} className="min-h-ds-touch">{a.label}</Button>)}
@@ -250,7 +250,7 @@ export function ActionsBlockFace({ block }: { block: ActionsBlock }) {
   );
 }
 
-export function ChoiceListFace({ block }: { block: ChoiceListBlock }) {
+export function ChoiceListFace({ block }: { block: MockChoiceListBlock }) {
   const t = useTranslations('chats');
   return (
     <ul data-block="choices" className="m-0 flex min-w-0 list-none flex-col gap-2 p-0">

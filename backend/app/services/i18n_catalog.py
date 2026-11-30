@@ -1327,6 +1327,13 @@ _CATALOG: dict[str, dict[str, str]] = {
     "chat_presets.col_blocker": {"ko": "막힘", "en": "Blocked"},
     "chat_presets.col_mutant": {"ko": "변이", "en": "Mutant"},
     "chat_presets.col_result": {"ko": "결과", "en": "Result"},
+    # story 5062 (K2) — the line a PERSON's press on a card leaves in the room (what the agent that sent the card receives: who · which · among what)
+    "chat_blocks.answered_choice": {"ko": "{name}님의 선택: {label} (선택지: {options})", "en": "{name} chose: {label} (options: {options})"},
+    "chat_blocks.answered_action": {"ko": "{name}님이 단추를 눌렀어요: {label} (단추: {options})", "en": "{name} pressed: {label} (buttons: {options})"},
+    "chat_blocks.someone": {"ko": "누군가", "en": "Someone"},  # (a person whose display name is not known: the line still says it was a person)
+    "chat_blocks.answered_decision": {"ko": "'{question}' — {name}님의 선택: {label}", "en": "'{question}' — {name} chose: {label}"},
+    "chat_blocks.answered_decision_note": {"ko": "덧붙인 말: {note}", "en": "Note: {note}"},
+    "chat_blocks.answered_question": {"ko": "질문: {question}", "en": "Question: {question}"},
     "chat_card.text_shown": {"ko": "{kind} 카드", "en": "A {kind} card"},
     "chat_card.text_refused": {"ko": "볼 수 없는 {kind} 카드", "en": "A {kind} card that could not be shown"},
     "chat_card.kind.story": {"ko": "장", "en": "story"},

@@ -18,6 +18,7 @@ import type { EventDefinitionSummary } from '@/lib/block-template';
 
 import { fetchWithAuth } from '@/lib/db/client';
 import { useToast } from '@/components/ui/toast';
+import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
 import { announceChatMessageDeleted, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { actorRowLabels } from '@/lib/member-display';
 import { LAYER } from '@/components/ds/layers';
@@ -210,6 +211,12 @@ export function ThreadPanel({
   // (The thread's original is the room's copy: the room tombstones it and hands the panel the new copy.)
   // a replies fetch that was already in flight (or the replies a closed panel kept while it was closed) must not bring the text back: re-applied after every change, before paint
   useLayoutEffect(() => { setMessages((prev) => tombstoneKnownDeleted(prev, conversationId)); }, [messages, conversationId]);
+  // story 5062 (K2) — a card among the replies was ANSWERED: it turns into its answer at once (the room's own listener does the same for the room's list)
+  useLayoutEffect(() => { setMessages((prev) => applyKnownBlockAnswers(prev, conversationId)); }, [messages, conversationId]);
+  useEffect(() => onChatBlockAnswered((d) => {
+    if (d.conversationId !== conversationId) return;
+    setMessages((prev) => withBlockAnswer(prev, d.messageId, d.blockIndex, d.answer));
+  }), [conversationId]);
   useEffect(() => onChatMessageDeleted((d) => {
     if (d.conversationId !== conversationId || !d.messageId) return;
     setMessages((prev) => withMessageTombstoned(prev, d.messageId!, d.deletedAt));

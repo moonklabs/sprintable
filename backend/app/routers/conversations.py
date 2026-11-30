@@ -706,7 +706,7 @@ def _msg_payload(
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
     if msg.deleted_at is None:
         payload.update(_delivery_timing_payload(msg, viewer_member_id))
-    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload)
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload, _block_answers_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -965,6 +965,18 @@ def _blocks_payload(msg: "ConversationMessage") -> dict:
     # (story 5066 K5: the form name — only beside blocks that still fit, and only a NAME: a short lowercase word with underscores, never a stored string of another shape served raw)
     preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", raw_preset) else None
     return {"blocks": blocks, "preset": preset}
+
+
+def _block_answers_payload(msg: "ConversationMessage") -> dict:
+    """story 5062 (K2): `block_answers` — the press that stands for each answered `choices` / `actions` block of a card (None when none) — and `block_answer` on the LINE a press leaves in the room (what it answers: message ·
+    block · value · label · the options; the screen draws it as a small line, not a bubble). A SEPARATE payload piece from `_blocks_payload` (that one's shape is pinned by the K5 tests); additive · `__dict__`-only read."""
+    from app.services.chat_block_answers import served_answers
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {
+        "block_answers": served_answers(meta),
+        "block_answer": meta.get("block_answer") if isinstance(meta, dict) and isinstance(meta.get("block_answer"), dict) else None,
+    }
 
 
 def _unfurl_payload(msg: "ConversationMessage") -> dict:
@@ -2971,6 +2983,76 @@ async def delete_message(
         await _announce_message_deleted(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, deleted_at=msg.deleted_at)
 
     return {"id": str(msg.id), "deleted_at": msg.deleted_at.isoformat() if msg.deleted_at else None}
+
+
+BLOCK_ANSWERED_EVENT = "conversation.block_answered"
+
+
+class BlockAnswerBody(BaseModel):
+    """story 5062 (K2) — the press: the stored option's `value` (the label is read from the STORED block, never from here)."""
+
+    model_config = ConfigDict(extra="forbid")
+    value: str = Field(min_length=1, max_length=64)
+
+
+async def _announce_block_answered(
+    db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, message_id: uuid.UUID, block_index: int, answer: dict, presser_id: uuid.UUID,
+) -> None:
+    """story 5062 (K2) — tell the room's people that a card was answered, so another open screen (another tab · another person) turns the card into «○○님이 B를 골랐어요» without a reload.
+    Who: the people in the room NOW, as `_announce_message_deleted` finds them (the org's own members · humans only) — except those who blocked the presser (the line the press leaves is said in
+    their name, which a blocker never receives). What: the card's id · the block's index · the answer that stands (value · label · who · when) — the words the card already showed. After the commit;
+    a failure here never fails the press (the answer is stored: a reload shows it)."""
+    try:
+        from app.services.member_resolver import conversation_member_ids_in_org
+
+        async with db.begin_nested():
+            people = await conversation_member_ids_in_org(db, conversation_id, org_id, humans_only=True)
+            blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == presser_id))).scalars().all())
+        frame = {
+            "event_type": BLOCK_ANSWERED_EVENT, "conversation_id": str(conversation_id), "id": str(message_id),
+            "block_index": block_index, "answer": answer,
+        }
+        for pid in sorted(people - blockers, key=str):
+            _push_to_agent(str(pid), {**frame, "recipient_id": str(pid)})
+    except Exception:
+        logger.warning("conversation.block_answered announce failed conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
+
+
+@router.post("/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer", status_code=200)
+async def answer_message_block(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    block_index: int,
+    body: BlockAnswerBody,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+) -> dict:
+    """POST /api/v2/conversations/{id}/messages/{message_id}/blocks/{index}/answer — story 5062 (K2): a person presses a button of a card (a `choices` / `actions` block).
+
+    The room is read FIRST (`_authorize_message_read`: 404 no room · 403 not a participant — before the message or the value is looked at), then `services/chat_block_answers.answer_block`
+    takes the press ONCE (403 an agent · 404 a deleted message / not a button block · 422 a value the stored block does not have · 409 already answered, with the answer that stands). The press
+    also leaves one line in the room in the presser's name, addressed to the agent that sent the card (what the agent receives); the open screens of the room hear `conversation.block_answered`."""
+    from app.services.chat_block_answers import BlockAnswerError, answer_block
+
+    await _authorize_message_read(conversation_id, db, auth, org_id)
+    member = await _resolve_room_member(auth, org_id, db, conversation_id)
+    try:
+        answer, msg, conv, line = await answer_block(
+            db, org_id=org_id, conversation_id=conversation_id, message_id=message_id, block_index=block_index, value=body.value, member=member,
+        )
+    except BlockAnswerError as e:
+        await db.rollback()
+        if e.status == 409:
+            raise HTTPException(status_code=409, detail={"code": "BLOCK_ALREADY_ANSWERED", "message": e.detail, "answer": e.answer}) from e
+        raise HTTPException(status_code=e.status, detail=e.detail) from e
+    # the line reaches the agent by the road an approval's result line takes (the Event rows now · the live frames to the room's people after the commit)
+    # whoever BLOCKED the presser does not receive the line said in their name (as a blocked sender's message never reaches the blocker — and the `block_answered` frame leaves them out too)
+    blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == member.id))).scalars().all())
+    await dispatch_conversation_event_live(db, conv, line, org_id, member, exclude_ids=blockers)
+    await db.commit()
+    await _announce_block_answered(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, block_index=block_index, answer=answer, presser_id=member.id)
+    return {"id": str(msg.id), "block_index": block_index, "answer": answer, "line_id": str(line.id)}
 
 
 @router.get("/{conversation_id}/messages/{message_id}/replies")

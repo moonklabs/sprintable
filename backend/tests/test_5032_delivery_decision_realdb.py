@@ -668,7 +668,7 @@ def test_20_no_code_path_dumps_or_copies_the_whole_metadata_column():
 
     root = Path(app_pkg.__file__).parent
     bad: list[str] = []
-    merge_files = {"routers/conversations.py", "services/approval_delivery.py"}  # `{**(msg.msg_metadata or {}), K: v}` onto the SAME line / `**existing_root.msg_metadata` back onto the SAME row
+    merge_files = {"routers/conversations.py", "services/approval_delivery.py", "services/chat_block_answers.py"}  # (story 5062: a press merges `block_answers` onto the SAME row)  # `{**(msg.msg_metadata or {}), K: v}` onto the SAME line / `**existing_root.msg_metadata` back onto the SAME row
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root).as_posix()
         src = path.read_text()

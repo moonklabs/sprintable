@@ -88,6 +88,10 @@ export interface ChatMessage {
   blocks?: unknown;
   /** story 5066 (K5) — which PRESET (form) the server spread `blocks` from (`msg_metadata.preset`; absent for blocks an agent built by hand). The card's kind icon is chosen by it. */
   preset?: string | null;
+  /** story 5062 (K2) — the press that stands for each answered `choices` / `actions` block of this message: `{ "<block index>": {value, label, by: {id, name}, at} }` (server `block_answers`). Kept whole; `parseBlockAnswers` reads it. */
+  block_answers?: unknown;
+  /** story 5062 (K2) — set on the LINE a press leaves in the room (what it answers: message · block · value · label · the options); the room draws it as a small line, not a bubble. */
+  block_answer?: unknown;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -312,6 +316,8 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     blocks: raw.blocks ?? null,
     // story 5066 (K5): the name of the form only (a string) — anything else is none.
     preset: typeof raw.preset === 'string' ? raw.preset : null,
+    block_answers: raw.block_answers ?? null,
+    block_answer: raw.block_answer ?? null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.

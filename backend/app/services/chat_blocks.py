@@ -16,7 +16,9 @@ import uuid
 from typing import Any
 
 BLOCK_TYPES: tuple[str, ...] = ("header", "text", "fields", "divider", "context", "ref", "progress", "table",
-                                "status", "stat", "steps", "checklist", "code", "details", "next", "chart")
+                                "status", "stat", "steps", "checklist", "code", "details", "next", "chart", "choices", "actions")
+ANSWER_BLOCK_TYPES: tuple[str, ...] = ("choices", "actions")  # (story 5062 K2: the blocks a PERSON answers by pressing)
+ACTION_STYLES: tuple[str, ...] = ("primary", "danger")
 PROGRESS_STATUSES: tuple[str, ...] = ("pending", "active", "done", "blocked")
 # story 5066 (K5) — the words of the v2 blocks (meaning only; colour · icon · look are the design system's). `image` and `links` are not here yet: what an address in a block may be is the PO's call (K5 note).
 STATE_WORDS: tuple[str, ...] = ("working", "waiting", "done", "blocked", "failed")
@@ -62,6 +64,16 @@ MAX_CHART_LABELS = 12
 MAX_CHART_LABEL = 20
 MAX_CHART_SERIES = 4
 MAX_SERIES_NAME = 24
+MAX_CHOICE_QUESTION = 200
+MAX_CHOICE_CONTEXT = 300
+MIN_CHOICE_OPTIONS = 2
+MAX_CHOICE_OPTIONS = 6
+MAX_ANSWER_VALUE = 64
+MAX_ANSWER_LABEL = 80
+MAX_ANSWER_HINT = 120
+MAX_ACTIONS = 4
+MAX_ACTION_LABEL = 40
+MAX_ACTION_CONFIRM = 120
 MAX_SUMMARY = 500  # (the words that stand for the blocks in `content`)
 
 
@@ -125,6 +137,80 @@ def _object_ref(raw: Any, *, index: int, what: str) -> dict[str, str]:
     return {"kind": kind, "ref": ref}
 
 
+def _answer_value(v: Any, *, index: int, what: str) -> str:
+    """the machine value of a button (what the agent receives back): a short non-empty string without spaces at its ends."""
+    if not isinstance(v, str) or not v.strip() or v != v.strip():
+        raise InvalidBlocksError(index, f"{what} must be a non-empty string without spaces at its ends")
+    if len(v) > MAX_ANSWER_VALUE:
+        raise InvalidBlocksError(index, f"{what} is longer than {MAX_ANSWER_VALUE} characters")
+    return v
+
+
+def _normalize_answer_block(i: int, t: str, raw: dict[str, Any]) -> dict[str, Any]:
+    """story 5062 (K2) — `choices` (a question + 2..6 options, ONE is chosen) and `actions` (1..4 buttons, ONE is pressed). Both are answered by a PERSON pressing: the value that comes back is one of the stored
+    `value`s (the server checks it against the stored block, never against what the screen sends)."""
+    if t == "choices":
+        options = raw.get("options")
+        if not isinstance(options, list) or not MIN_CHOICE_OPTIONS <= len(options) <= MAX_CHOICE_OPTIONS:
+            raise InvalidBlocksError(i, f"options must be a list of {MIN_CHOICE_OPTIONS}..{MAX_CHOICE_OPTIONS} entries")
+        out_opts: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for j, o in enumerate(options):
+            if not isinstance(o, dict):
+                raise InvalidBlocksError(i, f"options[{j}] must be {{value, label}}")
+            value = _answer_value(o.get("value"), index=i, what=f"options[{j}].value")
+            if value in seen:
+                raise InvalidBlocksError(i, f"options[{j}].value {value!r} is used twice")
+            seen.add(value)
+            opt: dict[str, Any] = {"value": value, "label": _text(o.get("label"), MAX_ANSWER_LABEL, f"options[{j}].label", index=i)}
+            hint = _text(o.get("hint"), MAX_ANSWER_HINT, f"options[{j}].hint", index=i, required=False)
+            if hint is not None:
+                opt["hint"] = hint
+            if o.get("recommended") is not None:
+                if not isinstance(o["recommended"], bool):
+                    raise InvalidBlocksError(i, f"options[{j}].recommended must be true or false")
+                if o["recommended"]:
+                    opt["recommended"] = True
+            out_opts.append(opt)
+        if sum(1 for o in out_opts if o.get("recommended")) > 1:
+            raise InvalidBlocksError(i, "at most one option may be recommended")
+        out_c: dict[str, Any] = {"type": t, "question": _text(raw.get("question"), MAX_CHOICE_QUESTION, "question", index=i), "options": out_opts}
+        context = _text(raw.get("context"), MAX_CHOICE_CONTEXT, "context", index=i, required=False)
+        if context is not None:
+            out_c["context"] = context
+        return out_c
+    actions = raw.get("actions")
+    if not isinstance(actions, list) or not 1 <= len(actions) <= MAX_ACTIONS:
+        raise InvalidBlocksError(i, f"actions must be a list of 1..{MAX_ACTIONS} entries")
+    out_a: list[dict[str, Any]] = []
+    seen_a: set[str] = set()
+    for j, a in enumerate(actions):
+        if not isinstance(a, dict):
+            raise InvalidBlocksError(i, f"actions[{j}] must be {{value, label}}")
+        value = _answer_value(a.get("value"), index=i, what=f"actions[{j}].value")
+        if value in seen_a:
+            raise InvalidBlocksError(i, f"actions[{j}].value {value!r} is used twice")
+        seen_a.add(value)
+        act: dict[str, Any] = {"value": value, "label": _text(a.get("label"), MAX_ACTION_LABEL, f"actions[{j}].label", index=i)}
+        style = a.get("style")
+        if style is not None:
+            if style not in ACTION_STYLES:
+                raise InvalidBlocksError(i, f"actions[{j}].style must be one of {list(ACTION_STYLES)}")
+            act["style"] = style
+        confirm = _text(a.get("confirm"), MAX_ACTION_CONFIRM, f"actions[{j}].confirm", index=i, required=False)
+        if confirm is not None:
+            act["confirm"] = confirm
+        out_a.append(act)
+    if sum(1 for a in out_a if a.get("style") == "primary") > 1:
+        raise InvalidBlocksError(i, "at most one action may be primary")
+    return {"type": t, "actions": out_a}
+
+
+def answer_options(block: dict[str, Any]) -> list[dict[str, Any]]:
+    """the pressable entries of a stored `choices` / `actions` block (each carries `value` · `label`)."""
+    return list(block.get("options") or block.get("actions") or [])
+
+
 def _normalize_block(i: int, raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise InvalidBlocksError(i, "a block must be an object")
@@ -140,6 +226,8 @@ def _normalize_block(i: int, raw: Any) -> dict[str, Any]:
         return {"type": t, "text": _text(raw.get("text"), MAX_CONTEXT, "text", index=i)}
     if t == "divider":
         return {"type": t}
+    if t in ANSWER_BLOCK_TYPES:
+        return _normalize_answer_block(i, t, raw)
     if t == "fields":
         fields = raw.get("fields")
         if not isinstance(fields, list) or not fields:
@@ -362,5 +450,9 @@ def summary_text(blocks: list[dict[str, Any]], locale: str) -> str:
     head = next((b["text"] for b in blocks if b["type"] == "header"), "")
     body = next((b["text"] for b in blocks if b["type"] == "text"), "")
     lines = [s for s in (head, body) if s]
+    # (story 5062 K2: a card that asks says WHAT it asks and among what — an older web · an agent reading through MCP see the question, not only a count)
+    ask = next((b for b in blocks if b["type"] == "choices"), None)
+    if ask is not None:
+        lines.append(f"{ask['question']}: " + " · ".join(o["label"] for o in ask["options"]))
     lines.append(t("chat_blocks.summary_count", locale, n=len(blocks)))
     return "\n".join(lines)[:MAX_SUMMARY]

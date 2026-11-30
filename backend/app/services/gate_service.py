@@ -2512,6 +2512,8 @@ async def _notify_doc_gate_requester(session: AsyncSession, gate: Gate, new_stat
                 requester_id=requester_id, resolver_id=gate.resolver_id,
                 decision=new_status, resolution_note=gate.resolution_note,
                 event_type="agent_decision_resolved",
+                # story 5062 (K2): the option pressed as a button (approve only — `_transition_gate_endpoint` checked it against the stored options)
+                chosen_option=(facts.get("chosen_option") if new_status == "approved" and isinstance(facts.get("chosen_option"), str) else None),
             )
         elif gate.gate_type == MERGE_GATE_TYPE:
             # story #1715(PO 판정 2026-08-24) — merge gate(work_item_type="story")도 상신자

@@ -47,6 +47,7 @@ import { StoryPickerDialog } from '@/components/canvas/story-picker-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ds/error-state';
 import { useToast } from '@/components/ui/toast';
+import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
@@ -923,6 +924,13 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       return at === undefined ? prev : { ...prev, content: '', deleted_at: at ?? new Date().toISOString() };
     });
   }, [messages, activeThread, threadId]);
+  // story 5062 (K2) — a card of this room was ANSWERED (this screen's own press, or another tab · person: the server's `conversation.block_answered` frame): the card turns into its answer at once,
+  // and a fetch that was already in flight when it was answered must not bring the open card back (re-applied after every change of the list, before paint — the same list when nothing changes)
+  useLayoutEffect(() => { setMessages((prev) => applyKnownBlockAnswers(prev, threadId)); }, [messages, threadId]);
+  useEffect(() => onChatBlockAnswered((d) => {
+    if (d.conversationId !== threadId) return;
+    setMessages((prev) => withBlockAnswer(prev, d.messageId, d.blockIndex, d.answer));
+  }), [threadId]);
   useEffect(() => onChatMessageDeleted((d) => {
     if (d.conversationId !== threadId || !d.messageId) return;
     setMessages((prev) => withMessageTombstoned(prev, d.messageId!, d.deletedAt));

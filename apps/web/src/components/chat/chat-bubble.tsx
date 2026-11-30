@@ -8,6 +8,7 @@ import { hasNoVisibleText, remarkStripHtmlComments, stripHtmlCommentsFromPlainTe
 import { Check, Copy, MessageSquare, MessageSquareReply, MoreHorizontal } from 'lucide-react';
 import { Card } from '@/components/ds/card';
 import { Chip } from '@/components/ds/chip';
+import { Icon } from '@/components/ds/icon';
 import { useTranslations } from 'next-intl';
 import { ConfirmDialog } from '@/components/ds/dialog';
 import { ViewerDate } from '@/components/viewer-time-zone';
@@ -43,6 +44,7 @@ import { ApprovalRequestCard, type CardState } from './approval-request-card';
 import { ChatCard } from './cards/card-catalog';
 import { ChatBlocks } from './blocks/chat-blocks';
 import { parseBlocks } from './blocks/parse-blocks';
+import { parseBlockAnswers } from '@/lib/chat-block-answers';
 import { parseCardRef } from './cards/card-kinds';
 import { EVENT_CARD_SHELL, EventBlockCard, isMachineEventContent } from './event-block-card';
 import { EventTextFallback } from './event-text-fallback';
@@ -134,6 +136,13 @@ interface ContextMenuState {
 // hast 노드를 항상 건네준다(옵션 켤 필요 없음) — 그 `node.children`(렌더된 React가 아닌
 // 원본 AST)으로만 "링크 하나뿐"을 정확히 잰다(렌더된 children으로는 이미 자식 컴포넌트
 // 타입이 뭉개져 있어 못 잰다).
+/** story 5062 (K2) — the LINE a press leaves in the room carries `block_answer` (message · block · value · label · options); null when the value is not that */
+function parseBlockAnswerLine(raw: unknown): { label: string } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  return typeof r.label === 'string' && r.label.length > 0 && typeof r.message_id === 'string' ? { label: r.label } : null;
+}
+
 type HastTextLike = { type?: string; value?: string; children?: HastTextLike[] };
 type HastElementLike = { type?: string; tagName?: string; properties?: { href?: unknown }; children?: HastTextLike[] };
 
@@ -526,6 +535,9 @@ export function ChatBubble({
   const chatBlocks = !isDeleted && isAgent && !chatCard ? parseBlocks(message.blocks) : null;
   // story 5066 (K5): a card of blocks is a wide thing (progress rows · a table · a fixed-height item card) — on a TOUCH screen its column takes the row's width minus the 36 px avatar gutter instead of 72 % (a phone showed it ~200 px wide, an item card's title cut to two letters a line, PO 11-30). Under a mouse the usual 72 % / reply-button cap (story 4887) stays: the hover reply button sits outside this column and needs its room. The unusual case (a narrow desktop window) keeps the old rule.
   const blocksCardShown = chatBlocks !== null && !message.event;
+  // story 5062 (K2): the press that stands for each answered block of this card, and — on the LINE a press leaves in the room — what that line answers (drawn as a small line, not a bubble)
+  const blockAnswers = !isDeleted ? parseBlockAnswers(message.block_answers) : null;
+  const blockAnswerLine = !isDeleted ? parseBlockAnswerLine(message.block_answer) : null;
   // story #2637 AC0-a — approval_target과 동일 규율(구조화 필드 존재만으로 판별).
   const eventTarget = !isDeleted ? message.event ?? null : null;
   // story #2637 AC2/PO 리뷰(head 80319636c ①) — block_template이 실제로 파싱 가능할 때만
@@ -863,8 +875,14 @@ export function ChatBubble({
             />
           ) : chatCard ? (
             <ChatCard card={chatCard} />
+          ) : blockAnswerLine && !isAgent ? (
+            // story 5062 (K2): a person's press on a card, said in their name — one quiet line (the words the server wrote stay in `content`: an older web and the agent read those)
+            <p data-testid="chat-block-answer-line" className="m-0 flex min-w-0 max-w-full items-center gap-1.5 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">
+              <Icon name="check_circle" className="shrink-0 text-ds-done" />
+              <span className="min-w-0">{t('blockChoicesBy', { name: displayName, label: blockAnswerLine.label })}</span>
+            </p>
           ) : chatBlocks && !eventTarget ? (
-            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} preset={message.preset ?? null} /></div>
+            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} conversationId={message.conversation_id ?? message.memo_id} messageId={message.id} answers={blockAnswers} preset={message.preset ?? null} /></div>
           ) : eventTarget && eventBlockTemplate ? (
             <EventBlockCard
               template={eventBlockTemplate}

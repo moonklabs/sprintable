@@ -856,6 +856,11 @@
 },
 {
 "method": "POST",
+"path": "/api/v2/conversations/{}/messages/{}/blocks/{}/answer",
+"kind": "unknown"
+},
+{
+"method": "POST",
 "path": "/api/v2/conversations/{}/messages/{}/delivery",
 "kind": "unknown"
 },

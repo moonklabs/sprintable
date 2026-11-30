@@ -1,4 +1,4 @@
-import { BLOCK_TYPES, CHART_KINDS, CHECK_STATES, DELTA_DIRS, PROGRESS_STATUSES, STATE_WORDS, STEP_STATES, type CheckState, type ChatBlock, type Delta, type ProgressItem, type StateWord, type StepState } from './block-types';
+import { BLOCK_TYPES, CHART_KINDS, CHECK_STATES, DELTA_DIRS, PROGRESS_STATUSES, STATE_WORDS, STEP_STATES, type ActionItem, type CheckState, type ChoiceOption, type ChatBlock, type Delta, type ProgressItem, type StateWord, type StepState } from './block-types';
 
 /**
  * story 5061 (K1) — a message's `blocks` (whatever the server sent) → the blocks THIS build can draw, or null (the message then shows its own words).
@@ -21,7 +21,7 @@ function parseItem(raw: unknown): ProgressItem | null {
   return item;
 }
 
-function parseBlock(raw: unknown): ChatBlock | null {
+function parseBlock(raw: unknown, index: number): ChatBlock | null {
   if (!isObj(raw) || !(BLOCK_TYPES as readonly unknown[]).includes(raw.type)) return null;
   switch (raw.type) {
     case 'header': case 'text': case 'context':
@@ -94,13 +94,34 @@ function parseBlock(raw: unknown): ChatBlock | null {
         return [{ name: sr.name, points: pts as number[] }];
       }) : [];
       return labels.length > 0 && series.length > 0 ? { type: 'chart', kind: raw.kind, labels, series } : null;
+
     }
+    case 'choices': {
+      // (a press is answered by the STORED value — an option without one cannot be pressed, so it is not drawn; fewer than two left = not a question)
+      const options = Array.isArray(raw.options)
+        ? raw.options.filter(isObj).filter((o) => isStr(o.value) && isStr(o.label)).map((o): ChoiceOption => ({
+          value: o.value as string, label: o.label as string,
+          ...(isStr(o.hint) ? { hint: o.hint } : {}), ...(o.recommended === true ? { recommended: true } : {}),
+        }))
+        : [];
+      if (!isStr(raw.question) || options.length < 2) return null;
+      return { type: 'choices', index, question: raw.question, ...(isStr(raw.context) ? { context: raw.context } : {}), options };
+    }
+    case 'actions': {
+      const actions = Array.isArray(raw.actions)
+        ? raw.actions.filter(isObj).filter((a) => isStr(a.value) && isStr(a.label)).map((a): ActionItem => ({
+          value: a.value as string, label: a.label as string,
+          ...(a.style === 'primary' || a.style === 'danger' ? { style: a.style } : {}), ...(isStr(a.confirm) ? { confirm: a.confirm } : {}),
+        }))
+        : [];
+      return actions.length > 0 ? { type: 'actions', index, actions } : null;    }
     default: return null;
   }
 }
 
 export function parseBlocks(raw: unknown): ChatBlock[] | null {
   if (!Array.isArray(raw)) return null;
-  const blocks = raw.slice(0, MAX_PARSED_BLOCKS).map(parseBlock).filter((b): b is ChatBlock => b !== null);
+  // (the cap cuts the drawn list only; a block's `index` is its place in the STORED list — what a press names to the server)
+  const blocks = raw.slice(0, MAX_PARSED_BLOCKS).map((b, i) => parseBlock(b, i)).filter((b): b is ChatBlock => b !== null);
   return blocks.length > 0 ? blocks : null;
 }
