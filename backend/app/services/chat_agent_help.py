@@ -102,7 +102,8 @@ async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content:
 # ── hints ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # two or more lines that are numbered / lettered options: «1. a» · «2) b» · «① c» · «A. d» · «- 1. e»
 _OPTION_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\(?\d{1,2}[.)]|[①-⑳]|\(?[A-Da-d][.)])\s+\S", re.MULTILINE)
-_ASKING_RE = re.compile(r"[?\uff1f]|\uace0\ub974|\uc120\ud0dd|\uc5b4\ub290|\uc911\uc5d0|\uc5b4\ub5bb\uac8c|\uacb0\uc815|which|choose|pick|option", re.IGNORECASE)  # (Korean words as \\u escapes — the BE Korean-strings guard reads a Hangul literal as a user sentence)
+# (asking = a question mark, or a word that ASKS: «고르» · «어느» · «중에» · «어떻게» · «선택해/선택하» · «결정해/결정하/결정 바라/결정 부탁» · which · choose · pick. The bare noun «선택(지)» · «결정» · «option» is not asking: an instruction list that merely NAMES them is no question — 5063 AC7 note, PO 11-30)
+_ASKING_RE = re.compile(r"[?\uff1f]|\uace0\ub974|\uc5b4\ub290|\uc911\uc5d0|\uc5b4\ub5bb\uac8c|\uc120\ud0dd(?:\ud574|\ud558)|\uacb0\uc815\s*(?:\ud574|\ud558|\ubc14|\ubd80)|\uae4c\uc694|\uac00\uc694|\ub098\uc694|\uc5b4\ub5a4|\ubb34\uc5c7|\b(?:what|which|how|should|choose|pick)\b", re.IGNORECASE)  # (Korean words as \\u escapes — the BE Korean-strings guard reads a Hangul literal as a user sentence)
 
 
 def numbered_options_hint(content: str) -> dict[str, str] | None:

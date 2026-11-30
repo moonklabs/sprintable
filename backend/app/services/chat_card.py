@@ -89,13 +89,14 @@ def _after_pr_words(content: str, kind: str, ref: uuid.UUID) -> bool:
 
 
 async def choose_unfurl(
-    db: Any, *, org_id: uuid.UUID, sender: Any, content: str, resolved_refs: list[dict[str, Any]], auto_story_ids: frozenset[uuid.UUID] = frozenset(),
+    db: Any, *, org_id: uuid.UUID, sender: Any, content: str, resolved_refs: list[dict[str, Any]], auto_story_ids: frozenset[uuid.UUID] = frozenset(), extra_story_ids: tuple[uuid.UUID, ...] = (),
 ) -> dict[str, str] | None:
     """story 5059 (A): the ONE object an agent's message is shown with — the FIRST reference of its words that the server resolved (`resolved_refs` = the rows `insert_chat_mentions` kept), of a kind of UNFURL_KINDS, that the
     SENDING agent may itself see (the same question `show_card` asks: the object's project, the agent's access to it). None when: the sender is not an agent (a person who wants a card asks for one — story 5059 B) · the words
     already carry a card of their own (a paragraph that is one reference) · nothing in them qualifies. An object the agent cannot see makes NO unfurl (not a refused one): the chip is all there is, as before. A story the SERVER lifted
     out of a bare «#123» (`auto_story_ids`) counts like one the agent wrote — a first-time agent writes «#123», not a token — except right after the words of a pull request (`_PR_WORDS_BEFORE_RE`). The viewer's own rights are
-    decided later, by the part that draws it (per viewer)."""
+    decided later, by the part that draws it (per viewer). story 5063 AC7: `extra_story_ids` = the stories the GitHub PR addresses of the words are linked to — the address stays as written, so its story comes here (tried AFTER the words' own
+    references, with the same sight rule)."""
     from app.services.mention_parser import extract_chat_entity_mentions
     from app.services.project_auth import has_project_access
     from app.services.reference_registry import PROJECT_ID_RESOLVERS
@@ -115,6 +116,13 @@ async def choose_unfurl(
         pid = await PROJECT_ID_RESOLVERS[resolver_kind(kind)](db, org_id, ref)
         if pid is not None and await has_project_access(db, sender.id, pid, org_id):
             return {"kind": kind, "ref": str(ref)}
+    for story_id in extra_story_ids:
+        tries += 1
+        if tries > _UNFURL_MAX_TRIES:
+            break
+        pid = await PROJECT_ID_RESOLVERS["story"](db, org_id, story_id)
+        if pid is not None and await has_project_access(db, sender.id, pid, org_id):
+            return {"kind": "story", "ref": str(story_id)}
     return None
 
 

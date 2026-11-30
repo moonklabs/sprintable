@@ -19,7 +19,7 @@ from tests.test_4846_org_chat_rooms_realdb import (  # noqa: F401 — fixtures u
     _dispose_global_engine_after_test,
     _world,
 )
-from tests.test_5059_agent_refs_unfurl_realdb import _story
+from tests.test_5059_agent_refs_unfurl_realdb import _pr_link, _story
 
 pytestmark = [
     pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요"),
@@ -474,5 +474,44 @@ async def test_the_sending_agent_that_lost_its_project_can_no_longer_update_its_
         again = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
         assert again.status_code == 200, again.text
         assert (await _stored(Session, mid))[1]["updated"]["n"] == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_an_update_keeps_the_story_of_a_pr_address_as_a_reference_and_the_card_story_5068():
+    """the address in the words stays as written; the story its pull request is linked to is a reference of the message — an update (the full reconcile) hands it in again, so it neither disappears nor is the address rewritten"""
+    engine, Session, w = await _world()
+    try:
+        sid = await _story(Session, w, w.p1, title="linked")
+        number = 6000 + int(uuid.uuid4().int % 900)
+        await _pr_link(Session, w, sid, number=number)
+        url = f"https://github.com/moonklabs/sprintable/pull/{number}#issuecomment-1"
+        # the server's summary carries the address (its words come from the head)
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [{"type": "header", "text": f"see {url}"}, A]}))["id"]
+        assert [(t, i) for t, i, _ in await _refs(Session, mid)] == [("story", str(sid))]
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "header", "text": f"now see {url}"}, A, B]})).status_code == 200
+        assert [(t, i) for t, i, _ in await _refs(Session, mid)] == [("story", str(sid))]  # kept through the update
+        assert url in (await _stored(Session, mid))[0] and (await _stored(Session, mid))[1]["unfurl"] == {"kind": "story", "ref": str(sid)}
+        # the agent's OWN words (kept by the update) carry the address too
+        mid2 = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}, content=f"see {url}"))["id"]
+        assert (await _patch(Session, w, "agent_participant", mid2, {"blocks": [A, B, C]})).status_code == 200
+        assert (await _stored(Session, mid2))[0] == f"see {url}"
+        assert [(t, i) for t, i, _ in await _refs(Session, mid2)] == [("story", str(sid))]
+    finally:
+        await engine.dispose()
+
+
+async def test_an_update_never_adds_the_reference_of_a_pr_address_to_a_story_the_agent_cannot_see_story_5068():
+    engine, Session, w = await _world()
+    try:
+        hidden = await _story(Session, w, w.p2, title="hidden")  # the agent has no access to P2
+        number = 6000 + int(uuid.uuid4().int % 900)
+        await _pr_link(Session, w, hidden, number=number)
+        url = f"https://github.com/moonklabs/sprintable/pull/{number}#issuecomment-1"
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [{"type": "header", "text": f"see {url}"}, A]}))["id"]
+        assert await _refs(Session, mid) == []
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "header", "text": f"again {url}"}, A, B]})).status_code == 200
+        assert await _refs(Session, mid) == []  # (the update road asks the same sight question)
+        assert url in (await _stored(Session, mid))[0] and (await _stored(Session, mid))[1].get("unfurl") is None
     finally:
         await engine.dispose()

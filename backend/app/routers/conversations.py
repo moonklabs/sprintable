@@ -3292,9 +3292,18 @@ async def update_message(
         auto_ids -= explicit_before
     else:  # (the words stay: a story the SEND promoted from a bare number stays 'auto', not turned 'explicit' by this update)
         auto_ids = await auto_story_ids_of_chat_message(db, org_id=org_id, message_id=msg.id)
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    try:
+        async with db.begin_nested():  # (reads only — a savepoint, so a failed read cannot poison the update's own transaction)
+            pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=new_words, sender_id=msg.sender_id))
+    except Exception:  # noqa: BLE001 — best effort, as in a send
+        logger.warning("pr address story read failed on update (non-blocking) message=%s", msg.id, exc_info=True)
+        pr_story_ids = ()
+    # story 5068: the stories of the GitHub PR addresses stay references of the message (the address itself is never rewritten)
     await reconcile_chat_mentions(
         db, org_id=org_id, message_id=msg.id, content=new_words, created_by=msg.sender_id,
-        auto_story_ids=frozenset(auto_ids), target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY,
+        auto_story_ids=frozenset(auto_ids), target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY, extra_story_ids=pr_story_ids,
     )
     unfurl_write: dict = {}
     if server_words:
@@ -3305,7 +3314,7 @@ async def update_message(
                 from app.services.chat_card import choose_unfurl
 
                 async with db.begin_nested():  # (reads only — a failed choice leaves the card without an object, never fails the update)
-                    unfurl = await choose_unfurl(db, org_id=org_id, sender=member, content=new_words, resolved_refs=stored_refs, auto_story_ids=frozenset(auto_ids))
+                    unfurl = await choose_unfurl(db, org_id=org_id, sender=member, content=new_words, resolved_refs=stored_refs, auto_story_ids=frozenset(auto_ids), extra_story_ids=pr_story_ids)
             except Exception:  # noqa: BLE001 — best effort, as in a send
                 logger.warning("unfurl choice failed on update (non-blocking) message=%s", msg.id, exc_info=True)
         unfurl_write = {"unfurl": unfurl}
@@ -4368,10 +4377,21 @@ async def send_message_core(
     # 별도 경로로만 채팅 메시지를 인용한다). story #4141 — evidence.py write-path(게이트 핀)도
     # 같은 조합이 필요해져 `WRITE_TARGET_TYPES_WITH_TARGET_ONLY`로 합쳤다(literal 재타이핑 0).
     from app.services.reference_registry import WRITE_TARGET_TYPES_WITH_TARGET_ONLY
+    # story 5068: a GitHub PR address in the words stays EXACTLY as written (the promoter no longer swaps it for the story's link) — the story its pull request is linked to (story 3652) is stored as a reference of the
+    # message (origin 'auto') and, for an agent's words, shown as the card under them. No address → no read.
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    try:
+        async with db.begin_nested():  # (reads only — a savepoint, so a failed read cannot poison the send's own transaction)
+            _pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=msg.content or "", sender_id=sender.id))
+    except Exception:  # noqa: BLE001 — best effort: the words are sent without the address's story
+        logger.warning("pr address story read failed (non-blocking) message=%s", msg.id, exc_info=True)
+        _pr_story_ids = ()
     mention_result = await insert_chat_mentions(
         db, org_id=org_id, message_id=msg.id, content=msg.content, created_by=sender.id,
         auto_story_ids=frozenset(_auto_story_ids),
         target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY,
+        extra_story_ids=_pr_story_ids,
     )
 
     # story #2889(S2h): #2263 AC6이 남긴 갭(SSE/POST 응답엔 읽기 경로의 references[] 키가
@@ -4396,7 +4416,7 @@ async def send_message_core(
                 # when the screen draws it. Then no single `unfurl` (the card holds those objects).
                 _under = await choose_under_refs(db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references) if not body.blocks and not getattr(body, "preset", None) else None
                 _unfurl = None if _under is not None else await choose_unfurl(
-                    db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, auto_story_ids=frozenset(_auto_story_ids),
+                    db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, auto_story_ids=frozenset(_auto_story_ids), extra_story_ids=_pr_story_ids,
                 )
             if _under is not None:
                 msg.msg_metadata = {**(msg.msg_metadata or {}), "under_refs": _under}

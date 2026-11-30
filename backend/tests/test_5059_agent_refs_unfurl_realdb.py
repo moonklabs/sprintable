@@ -177,3 +177,97 @@ async def test_a_client_cannot_write_the_key_and_a_deleted_message_serves_none()
         assert [m["unfurl"] for m in rows if m["id"] == mid] == [None]
     finally:
         await engine.dispose()
+
+
+# ── story 5063 AC7 (PO 11-30): an ADDRESS in an agent's words is never rewritten; the story its pull request is linked to (story 3652) is the card under the words
+async def _pr_link(Session, w, story_id, *, number, repo="moonklabs/sprintable"):
+    from app.models.pull_request_story_link import PullRequestStoryLink
+
+    async with Session() as s:
+        s.add(PullRequestStoryLink(id=uuid.uuid4(), org_id=w.org, story_id=story_id, repo_full_name=repo, pr_number=number, link_source="explicit", confidence="high"))
+        await s.commit()
+
+
+async def test_a_pr_address_stays_as_written_and_its_story_is_the_card():
+    engine, Session, w = await _world()
+    try:
+        sid = await _story(Session, w, w.p1, title="the linked story")
+        number = 6000 + int(uuid.uuid4().int % 900)
+        await _pr_link(Session, w, sid, number=number)
+        for tail in ("", "#issuecomment-4821", "/files", "?w=1"):
+            words = f"see https://github.com/moonklabs/sprintable/pull/{number}{tail} merged"
+            r = await _send(Session, w, "agent_participant", words)
+            assert r.status_code == 201, r.text
+            body = r.json().get("data") or r.json()
+            assert body["content"] == words, (tail, body["content"])  # not one character of the address changed
+            assert body["unfurl"] == {"kind": "story", "ref": str(sid)}, (tail, body)  # the card under the words
+            stored, meta = await _stored(Session, w, body["id"])
+            assert stored == words and meta.get("unfurl") == {"kind": "story", "ref": str(sid)}
+            async with Session() as s:  # … and the story is a stored REFERENCE of the message (origin auto) though no token in the words points at it
+                refs = (await s.execute(text("SELECT target_id, origin FROM entity_references WHERE source_type = 'chat_message' AND source_id = :m AND target_type = 'story'"), {"m": body["id"]})).all()
+            assert [(str(r_[0]), r_[1]) for r_ in refs] == [(str(sid), "auto")], (tail, refs)
+        r = await _send(Session, w, "participant", f"see https://github.com/moonklabs/sprintable/pull/{number}#issuecomment-1")
+        body = r.json().get("data") or r.json()
+        assert body["content"].endswith("#issuecomment-1") and body["unfurl"] is None  # a person's words carry no card (a person who wants one asks)
+        async with Session() as s:  # (the reference is kept for a person's words too — story 3652's value; only the card is the agent's)
+            refs = (await s.execute(text("SELECT target_id FROM entity_references WHERE source_type = 'chat_message' AND source_id = :m AND target_type = 'story'"), {"m": body["id"]})).all()
+        assert [str(r_[0]) for r_ in refs] == [str(sid)]
+    finally:
+        await engine.dispose()
+
+
+async def test_the_card_of_a_pr_address_follows_the_same_sight_rule_deleted_and_hidden_stories_make_none():
+    engine, Session, w = await _world()
+    try:
+        number = 6000 + int(uuid.uuid4().int % 900)
+        hidden = await _story(Session, w, w.p2)  # the agent has no access to P2
+        await _pr_link(Session, w, hidden, number=number)
+        words = f"see https://github.com/moonklabs/sprintable/pull/{number}#issuecomment-1"
+        r = await _send(Session, w, "agent_participant", words)
+        body = r.json().get("data") or r.json()
+        assert body["content"] == words and body["unfurl"] is None
+        async with Session() as s:  # codex 11-30: the story of a project the SENDER has no access to is no reference of the message either (an address must not hand its id to the room's readers)
+            refs = (await s.execute(text("SELECT count(*) FROM entity_references WHERE source_type = 'chat_message' AND source_id = :m AND target_type = 'story'"), {"m": body["id"]})).scalar()
+        assert refs == 0, refs
+        assert not (body.get("references") or [])
+        gone = await _story(Session, w, w.p1)
+        await _pr_link(Session, w, gone, number=number + 1)
+        async with Session() as s:
+            await s.execute(text("UPDATE stories SET deleted_at = now() WHERE id = :i"), {"i": gone})
+            await s.commit()
+        r = await _send(Session, w, "agent_participant", f"see https://github.com/moonklabs/sprintable/pull/{number + 1}")
+        assert (r.json().get("data") or r.json())["unfurl"] is None
+        mine = await _story(Session, w, w.p1)
+        await _pr_link(Session, w, mine, number=number + 2)
+        r = await _send(Session, w, "agent_participant", f"https://github.com/moonklabs/sprintable/pull/{number} then https://github.com/moonklabs/sprintable/pull/{number + 2}")
+        assert (r.json().get("data") or r.json())["unfurl"] == {"kind": "story", "ref": str(mine)}  # the first the agent may see
+    finally:
+        await engine.dispose()
+
+
+async def test_an_edit_keeps_the_reference_of_a_pr_address_the_words_do_not_carry_as_a_token():
+    """the full reconcile of an edit deletes a reference the words no longer carry — the story of a PR address is carried by the ADDRESS (kept as written), so the edit road hands it in again (`extra_story_ids`)"""
+    from app.services.mention_parser import reconcile_chat_mentions
+    from app.services.reference_registry import WRITE_TARGET_TYPES_WITH_TARGET_ONLY
+
+    engine, Session, w = await _world()
+    try:
+        sid = await _story(Session, w, w.p1)
+        number = 6000 + int(uuid.uuid4().int % 900)
+        await _pr_link(Session, w, sid, number=number)
+        words = f"see https://github.com/moonklabs/sprintable/pull/{number}#issuecomment-1"
+        r = await _send(Session, w, "agent_participant", words)
+        body = r.json().get("data") or r.json()
+        mid = uuid.UUID(body["id"])
+        count = "SELECT count(*) FROM entity_references WHERE source_type = 'chat_message' AND source_id = :m AND target_type = 'story'"
+        async with Session() as s:
+            assert (await s.execute(text(count), {"m": mid})).scalar() == 1
+            sender = (await s.execute(text("SELECT sender_id FROM conversation_messages WHERE id = :m"), {"m": mid})).scalar()
+            await reconcile_chat_mentions(s, org_id=w.org, message_id=mid, content=words, created_by=sender, target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY, extra_story_ids=(sid,))
+            await s.commit()
+            assert (await s.execute(text(count), {"m": mid})).scalar() == 1  # kept
+            await reconcile_chat_mentions(s, org_id=w.org, message_id=mid, content=words, created_by=sender, target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY)
+            await s.commit()
+            assert (await s.execute(text(count), {"m": mid})).scalar() == 0  # (what the words no longer carry goes — the reason the edit road hands the story in)
+    finally:
+        await engine.dispose()
