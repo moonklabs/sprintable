@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { Send } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ds/button';
+import { Icon } from '@/components/ds/icon';
+import { BlockCard, FieldsFace, TextFace } from '@/components/chat/blocks/block-card';
+import type { ChatBlockV2, MockActionsBlock } from '@/components/chat/blocks/block-types';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
 import { renderBlockTemplate, type BlockTemplate, type BlockTemplateBlock, type EventDefinitionSummary } from '@/lib/block-template';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
@@ -169,7 +171,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
   const parts = text.split(INLINE_MD_RE).filter((p) => p !== '');
   return parts.map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+      return <strong key={i} className="font-bold text-foreground">{part.slice(2, -2)}</strong>; // (bold = 700: the card's words are the ds body at Medium 500, so a semibold 600 run was no longer SEEN as bold — PO 11-30)
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-editorial-ui text-foreground">{part.slice(1, -1)}</code>;
@@ -207,18 +209,6 @@ function renderTextWithMissingMarkers(text: string, withProject: (href: string) 
  * admin/owner — team_members.role, `/api/me`가 내려주는 그 값)이다. 직무 템플릿 slug(예:
  * "backend-engineer")가 아니다 — 이름이 비슷해 헷갈리기 쉬운 축이라 명시한다.
  */
-/**
- * story 4906 (PO 11-14) — the ONE shell of an event card: its face (the ds panel layer `bg-ds-surface`) · its hairline (`border-ds-line`) · its corners (the message tail at the top left) · its padding. The template card (`EventBlockCard`) and the template-less
- * event drawn as text (chat-bubble.tsx) both use it, so two events in one room are the same shape; the old `bg-card` / `border-border` names resolve to the same colours — only the names moved to the ds tokens. A message a PERSON wrote keeps its bubble (`LAYER.rowOthers`).
- * Tailwind reads the whole string, so it stays a literal.
- */
-export const EVENT_CARD_SHELL = 'min-w-0 max-w-full rounded-xl rounded-tl-sm border border-ds-line bg-ds-surface px-3.5 py-3';
-
-/**
- * story 4906 (PO 11-14) — the ONE type of an event card's head (an org-defined name may be one long unbroken word, so it wraps anywhere — the v3 room's card is capped at 78 %): the template card's `header` block and the head line of a template-less event (its definition's name, `EventTextFallback`) are set the same, so two cards in one room do not read as two heads.
- */
-export const EVENT_CARD_HEADER = 'text-base font-semibold text-foreground [overflow-wrap:anywhere]';
-
 export function EventBlockCard({ template, payload, refs, definition }: EventBlockCardProps) {
   const t = useTranslations('chats');
   const tBoard = useTranslations('board');
@@ -466,24 +456,59 @@ export function EventBlockCard({ template, payload, refs, definition }: EventBlo
     : null;
   const storyHref = storyPath ? pickProject(storyPath) : null;
 
+  // story 5067 (K1b): the card is the chat blocks' own card (`BlockCard` · the design system's Card) — the template's header · text · fields become the same blocks a message carries; the «publish» buttons are
+  // the one thing the chat's blocks do not know (a press PUBLISHES a new event, it does not answer this card), so they are handed in through `renderBlock`.
+  const publishActions = new Map<ChatBlockV2, Extract<BlockTemplateBlock, { type: 'actions' }>>();
+  const cardBlocks: ChatBlockV2[] = [];
+  // (the card has ONE head — the FIRST header block of the template, wherever it stands (the chat blocks' card promotes it the same way); a later header keeps its place as a bold line)
+  const headAt = blocks.findIndex((b) => b.type === 'header');
+  const headBlock = headAt >= 0 ? blocks[headAt] : undefined;
+  if (headBlock && headBlock.type === 'header') cardBlocks.push({ type: 'header', text: headBlock.text });
+  blocks.forEach((block, i) => {
+    if (block.type === 'header') {
+      if (i !== headAt) cardBlocks.push({ type: 'text', text: `**${block.text}**` });
+    } else if (block.type === 'text') {
+      cardBlocks.push({ type: 'text', text: block.text });
+    } else if (block.type === 'fields') {
+      cardBlocks.push({ type: 'fields', fields: block.fields.map((f) => ({ label: f.label, value: f.value })) });
+    } else {
+      const slot: MockActionsBlock = { type: 'actions', items: block.actions.map((a) => ({ label: a.label })) };
+      publishActions.set(slot, block);
+      cardBlocks.push(slot);
+    }
+  });
+  // 대상-프로젝트: 이벤트 본문 엔티티 토큰은 type · id뿐이라 대상 프로젝트를 모른다(승인 카드처럼 게이트 프로젝트를 아는 호출처는 자기 래퍼를 넘긴다).
+  const renderWords = (text: string) => renderTextWithMissingMarkers(text, flatHref);
   return (
-    <div className={`${EVENT_CARD_SHELL} space-y-3`}>
-      {blocks.map((block, i) => (
-        <EventBlockRow
-          key={i}
-          block={block}
-          payload={payload}
-          currentMemberType={currentMemberType}
-          currentRole={role}
-          t={t}
-        />
-      ))}
-      {storyHref ? (
-        <Link href={storyHref} className="inline-block text-xs font-medium text-primary hover:underline" data-testid="event-card-view-story">
-          {tEventCard('viewStory')}
-        </Link>
-      ) : null}
-    </div>
+    <BlockCard
+      blocks={cardBlocks}
+      renderText={renderWords}
+      renderBlock={(block) => {
+        const actions = publishActions.get(block);
+        if (!actions) return undefined;
+        return (
+          <div className="flex flex-wrap items-start gap-2">
+            {actions.actions.map((a, i) => (
+              <EventPublishActionButton
+                key={i}
+                label={a.label}
+                definitionKey={a.definition_key}
+                payload={payload}
+                authorized={isActionAuthorized(a.auth, currentMemberType, role)}
+                t={t}
+              />
+            ))}
+          </div>
+        );
+      }}
+      frame={storyHref ? {
+        foot: (
+          <Link href={storyHref} className="text-ds-small font-medium text-ds-action-text hover:underline" data-testid="event-card-view-story">
+            {tEventCard('viewStory')}
+          </Link>
+        ),
+      } : undefined}
+    />
   );
 }
 
@@ -499,70 +524,19 @@ function isActionAuthorized(
 }
 
 /**
- * story #2637 AC4 — header/text/fields 3종(비-action)만 그린다. approval-request-card.tsx가
- * preset.gate.verdict 템플릿을 「부분 소비」할 때 재사용한다(actions는 그쪽 카드가 자기 고유의
- * 서명/버튼 분기를 유지하므로 여기서 다루지 않는다 — null 반환, 호출부가 filter로 걸러도 되고
- * 안 걸러도 안전). EventBlockCard와 approval-request-card 둘 다 이 함수로 동일한 시각 어휘를
- * 공유한다(DS 원칙 "동일 개념=동일 어휘" — 사본 분화 금지).
+ * story #2637 AC4 — the text / fields of a block template, drawn WITHOUT a card of their own (the approval card consumes the verdict template's static blocks inside its own card). Same faces as the chat
+ * blocks' card (story 5067): `TextFace` · `FieldsFace`. A header or an actions block is not drawn here (null).
+ * withProject — carries the project to the body's entity chips (story #4231 3차 · required): the caller passes its own wrapper.
  */
-/** withProject — 본문 엔티티 칩(문서 · flat)에 프로젝트를 싣는 함수(story #4231 3차 · 필수). 호출처 컴포넌트는 useFlatHref()를 넘긴다. */
 export function renderStaticEventBlock(block: BlockTemplateBlock, key: number, withProject: (href: string) => string): React.ReactNode {
-  // story #2637 — 유나 design 스티어: 4블록 시각 위계(header 최상위 > fields 구조데이터 >
-  // text 본문 > actions 하단 액션열) — 렌더 «순서»는 템플릿 저자가 선언한 그대로 따르되
-  // (임의 재배열 안 함), 각 블록 타입의 폰트 크기/굵기로 위계만 표현한다.
-  if (block.type === 'header') {
-    return <p key={key} className={EVENT_CARD_HEADER}>{renderTextWithMissingMarkers(block.text, withProject)}</p>;
-  }
-  if (block.type === 'text') {
-    return <p key={key} className="text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{renderTextWithMissingMarkers(block.text, withProject)}</p>;
-  }
-  if (block.type === 'fields') {
-    return (
-      <dl key={key} className="space-y-1.5 rounded-lg bg-ds-surface-sunk px-2.5 py-2">
-        {block.fields.map((f, i) => (
-          <div key={i} className="flex gap-2 text-xs">
-            <dt className="shrink-0 font-medium text-muted-foreground">{f.label}</dt>
-            <dd className="min-w-0 text-foreground [overflow-wrap:anywhere]">{renderTextWithMissingMarkers(f.value, withProject)}</dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
+  const renderWords = (text: string) => renderTextWithMissingMarkers(text, withProject);
+  if (block.type === 'text') return <TextFace key={key} text={block.text} renderText={renderWords} />;
+  if (block.type === 'fields') return <FieldsFace key={key} fields={block.fields} renderText={renderWords} />;
   return null;
 }
 
-function EventBlockRow({
-  block, payload, currentMemberType, currentRole, t,
-}: {
-  block: BlockTemplateBlock;
-  payload: Record<string, unknown>;
-  currentMemberType: 'human' | 'agent' | undefined;
-  currentRole: string | undefined;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  const flatHref = useFlatHref(); // story #4231 3차 — 본문 엔티티 칩(문서 · flat)은 현재 프로젝트를 싣는다
-  if (block.type !== 'actions') {
-    // 대상-프로젝트: 이벤트 본문 엔티티 토큰은 type · id뿐이라 대상 프로젝트를 모른다(승인 카드처럼 게이트 프로젝트를 아는 호출처는 자기 래퍼를 넘긴다).
-    return renderStaticEventBlock(block, 0, flatHref);
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-      {block.actions.map((a, i) => {
-        const authorized = isActionAuthorized(a.auth, currentMemberType, currentRole);
-        return (
-          <EventPublishActionButton
-            key={i}
-            label={a.label}
-            definitionKey={a.definition_key}
-            payload={payload}
-            authorized={authorized}
-            t={t}
-          />
-        );
-      })}
-    </div>
-  );
-}
+/** (same long-label rule as the chat blocks' buttons: the label wraps inside the button, never past the card) */
+const PUBLISH_BUTTON = 'h-auto min-h-ds-control-sm whitespace-normal py-2 text-left [overflow-wrap:anywhere]';
 
 function EventPublishActionButton({
   label, definitionKey, payload, authorized, t,
@@ -576,6 +550,7 @@ function EventPublishActionButton({
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reasonId = useId(); // (the reason a shut button is shut: tied to the button for a screen reader — a `title` alone is not read on touch)
 
   if (!authorized) {
     // story #2637 유나 design 스티어 — "무음 회색 버튼만 두지 말 것": 비활성 상태를 실제
@@ -583,18 +558,17 @@ function EventPublishActionButton({
     // 보조문구를 둔다(호버 전제인 툴팁 단독 대신 — 터치 기기에서도 항상 보임).
     return (
       <div className="flex items-center gap-2">
-        <Button type="button" size="sm" disabled title={t('eventActionUnauthorized')}>
-          <Send className="size-ds-icon-sm" aria-hidden />
+        <Button type="button" variant="primary" disabled title={t('eventActionUnauthorized')} aria-describedby={reasonId} iconStart={<Icon name="send" size="md" />} className={PUBLISH_BUTTON}>
           {label}
         </Button>
-        <p className="text-editorial-meta text-muted-foreground">{t('eventActionUnauthorized')}</p>
+        <p id={reasonId} className="m-0 text-ds-small text-ds-ink-3">{t('eventActionUnauthorized')}</p>
       </div>
     );
   }
   if (published) {
     return (
-      <p className="flex items-center gap-1 text-editorial-meta font-medium text-foreground">
-        <Send className="h-3 w-3" aria-hidden />
+      <p className="m-0 flex items-center gap-1.5 text-ds-small font-medium text-ds-ink-2">
+        <Icon name="check_circle" className="shrink-0 text-ds-done" />
         {t('eventActionPublished')}
       </p>
     );
@@ -628,12 +602,11 @@ function EventPublishActionButton({
 
   return (
     <div className="flex flex-col gap-1">
-      <Button type="button" size="sm" onClick={() => void handleClick()} disabled={publishing}>
-        <Send className="size-ds-icon-sm" aria-hidden />
+      <Button type="button" variant="primary" onClick={() => void handleClick()} disabled={publishing} iconStart={<Icon name="send" size="md" />} className={PUBLISH_BUTTON}>
         {label}
       </Button>
       {error && (
-        <p role="alert" aria-live="assertive" className="text-editorial-meta text-destructive">
+        <p role="alert" aria-live="assertive" className="m-0 text-ds-small text-ds-failed">
           {error}
         </p>
       )}

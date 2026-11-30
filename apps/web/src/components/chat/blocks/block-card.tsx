@@ -16,7 +16,7 @@ import type { IconName } from '@/components/ds/icon';
 /** the card's own frame parts (K5): the KIND icon of the head tile · a chip on the head's right (the card's state) · a small foot line (who · when · «갱신됨») · a notice band on top («고쳐짐 · 새 판 보기») */
 export interface BlockFrame { icon?: IconName; chip?: React.ReactNode; foot?: React.ReactNode; notice?: React.ReactNode; /** story 5062: the word of «a person's hand is needed» — the card then wears the needs-hand bar WITH its word (never the colour alone); absent = a plain card */ needsHand?: string }
 
-export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: { blocks: ChatBlockV2[]; /** story 5062: draws a PRESSABLE block (`choices` · `actions`) inside this one card — without it such a block is not drawn (nothing to answer to) */ answerSlot?: (block: AnswerBlock) => React.ReactNode; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void; frame?: BlockFrame }) {
+export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot, renderText, renderBlock }: { blocks: ChatBlockV2[]; /** story 5067: how the card's WORDS are drawn (head · text · field values) — the event card gives its own (entity chips · «missing» marks · bold/code); without it the words are plain text */ renderText?: (text: string) => React.ReactNode; /** story 5067: draws a block itself in the body — return `undefined` to leave it to the card (the event card hands its pressable «publish» buttons this way: not an answer block, so no `answerSlot`) */ renderBlock?: (block: ChatBlockV2) => React.ReactNode | undefined; /** story 5062: draws a PRESSABLE block (`choices` · `actions`) inside this one card — without it such a block is not drawn (nothing to answer to) */ answerSlot?: (block: AnswerBlock) => React.ReactNode; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void; frame?: BlockFrame }) {
   const head = blocks[0]?.type === 'header' ? blocks[0] : null;
   const rest = head ? blocks.slice(1) : blocks;
   const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlockV2, { type: 'context' }>) : null;
@@ -31,23 +31,19 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: 
       {head ? (
         <header className={cn('flex min-w-0 items-center gap-2.5 px-3 py-2.5', hasBelow && 'border-b border-ds-line')}>
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text"><Icon name={frame?.icon ?? 'monitoring'} /></span>
-          <h3 className="m-0 min-w-0 flex-1 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{head.text}</h3>
+          <h3 className="m-0 min-w-0 flex-1 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{renderText ? renderText(head.text) : head.text}</h3>
           {frame?.chip ? <span className="shrink-0">{frame.chip}</span> : null}
         </header>
       ) : null}
       {body.length > 0 || !head ? <div className="flex min-w-0 flex-col gap-3 p-3">
         {body.map((b, i) => {
+          const own = renderBlock?.(b);
+          if (own !== undefined) return <div key={i} className="min-w-0">{own}</div>;
           switch (b.type) {
-            case 'text': return <p key={i} className="m-0 min-w-0 whitespace-pre-wrap text-ds-body text-ds-ink [overflow-wrap:anywhere]">{b.text}</p>;
+            case 'text': return <TextFace key={i} text={b.text} renderText={renderText} />;
             case 'context': return <p key={i} className="m-0 min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{b.text}</p>;
             case 'divider': return <hr key={i} className="m-0 border-0 border-t border-ds-line" />;
-            case 'fields': return (
-              <dl key={i} className="m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
-                {b.fields.map((f, j) => (
-                  <div key={j} className="min-w-0"><dt className="text-ds-small text-ds-ink-3">{f.label}</dt><dd className={cn('m-0 min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]', f.strike && 'text-ds-ink-3 line-through')}>{f.value}</dd></div>
-                ))}
-              </dl>
-            );
+            case 'fields': return <FieldsFace key={i} fields={b.fields} renderText={renderText} />;
             case 'progress': return <ProgressBlockFace key={i} block={b} onOpen={onOpenItem} />;
             case 'ref': return <div key={i}>{renderRef?.(b.kind, b.ref) ?? null}</div>;
             case 'table': return (
@@ -77,5 +73,21 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: 
       </div> : null}
       {foot || frame?.foot ? <footer className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-ds-line px-3 py-2 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{foot ? <span className="min-w-0">{foot.text}</span> : null}{frame?.foot}</footer> : null}
     </Card>
+  );
+}
+
+/** the card's paragraph — also drawn on its own by a card that holds a block template's text (the approval card's resolved note) */
+export function TextFace({ text, renderText }: { text: string; renderText?: (text: string) => React.ReactNode }) {
+  return <p className="m-0 min-w-0 whitespace-pre-wrap text-ds-body text-ds-ink [overflow-wrap:anywhere]">{renderText ? renderText(text) : text}</p>;
+}
+
+/** the card's label/value grid */
+export function FieldsFace({ fields, renderText }: { fields: Array<{ label: string; value: string; strike?: boolean }>; renderText?: (text: string) => React.ReactNode }) {
+  return (
+    <dl className="m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+      {fields.map((f, j) => (
+        <div key={j} className="min-w-0"><dt className="text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{f.label}</dt><dd className={cn('m-0 min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]', f.strike && 'text-ds-ink-3 line-through')}>{renderText ? renderText(f.value) : f.value}</dd></div>
+      ))}
+    </dl>
   );
 }

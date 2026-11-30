@@ -6043,7 +6043,7 @@
     "approvalRequestDiscussionRequestedBanner": "Discussion requested — {reason}",
     "approvalRequestDiscussionRequestedBy": "{name} requested a discussion — {reason}",
     "approvalRequestDiscussionRequestedByFallback": "{name} requested a discussion — {reason}",
-    "eventActionUnauthorized": "You don't have permission to do this.",
+    "eventActionUnauthorized": "You don't have permission to press this.",
     "eventActionPublished": "Done",
     "eventActionPublishFailed": "Failed to send. Please try again.",
     "sendFailed": "Failed to send message. Please try again.",

@@ -580,9 +580,11 @@ describe('ChatV3Messages — an event message in words (story 4921)', () => {
     ] } });
     await mount(createRef<ChatV3MessagesHandle>());
     const box = container.querySelector('[data-testid="event-text-fallback"]')!;
-    expect(box.querySelector('p')!.textContent).toBe('이벤트');
+    // story 5067 (K1b): the fallback is the blocks' own card — its head is the card's <h3>, its list the card's label/value grid
+    expect(box.querySelector('h3')!.textContent).toBe('이벤트');
+    expect(box.className).toContain('text-left'); // (codex 11-30: the card's contents read left to right even inside the person's own right-aligned column)
     expect(box.textContent).toContain('새 가입');
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual(['plan name: team']);
+    expect(Array.from(box.querySelectorAll('dl > div')).map((row) => `${row.querySelector('dt')?.textContent}: ${row.querySelector('dd')?.textContent}`)).toEqual(['plan name: team']);
     expect(container.textContent).not.toMatch(/\[이벤트\]|org\.acme|plan_name/);
     expect(container.textContent).toContain('그냥 글입니다.');
   });

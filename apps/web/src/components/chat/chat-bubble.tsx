@@ -48,7 +48,7 @@ import { parseBlocks } from './blocks/parse-blocks';
 import { parseUnderRefs, UnderRefsCard } from './blocks/under-refs-card';
 import { parseBlockAnswers } from '@/lib/chat-block-answers';
 import { parseCardRef } from './cards/card-kinds';
-import { EVENT_CARD_SHELL, EventBlockCard, isMachineEventContent } from './event-block-card';
+import { EventBlockCard, isMachineEventContent } from './event-block-card';
 import { EventTextFallback } from './event-text-fallback';
 import { parseBlockTemplate, type EventDefinitionSummary } from '@/lib/block-template';
 import { segmentMessageContent } from './message-segments';
@@ -936,8 +936,8 @@ export function ChatBubble({
               )}
             </Card>
           ) : eventTextFallback ? (
-            // story 4906 (PO 11-14, «이벤트는 카드 · 사람이 한 말은 말풍선»): an event message with no card template is drawn in the SAME shell as the template card (EVENT_CARD_SHELL: one face · one line · one corner) — its head · words · list are the card's own structure; the gray bubble reads as something a person said
-            <div data-testid="chat-bubble-text" data-event-card="text" className={`${EVENT_CARD_SHELL} text-sm leading-normal text-foreground [overflow-wrap:anywhere]`}>
+            // story 5067 (K1b · from 4906): an event message with no card template is drawn as the SAME card as the template card (the blocks' own `BlockCard`) — its head · words · list are the card's own parts; a person's own words stay a bubble
+            <div data-testid="chat-bubble-text" data-event-card="text" className="min-w-0 max-w-full">
               <EventTextFallback
                 content={message.content} eventKey={eventTarget?.event_key} payload={eventTarget?.payload}
                 refs={eventTarget?.refs as Record<string, unknown> | undefined}
