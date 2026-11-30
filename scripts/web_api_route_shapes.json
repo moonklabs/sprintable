@@ -850,6 +850,11 @@
 "kind": "unknown"
 },
 {
+"method": "PATCH",
+"path": "/api/v2/conversations/{}/messages/{}",
+"kind": "unknown"
+},
+{
 "method": "GET",
 "path": "/api/v2/conversations/{}/messages/{}/attachments/{}/content",
 "kind": "unknown"

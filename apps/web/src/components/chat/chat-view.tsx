@@ -51,6 +51,7 @@ import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
+import { onChatMessageUpdated, withMessageRefreshed } from '@/lib/chat-message-updated';
 import { actorRowLabels } from '@/lib/member-display';
 import { useChatRail } from '@/app/(authenticated)/chats/chat-rail-context';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -935,6 +936,22 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     if (d.conversationId !== threadId || !d.messageId) return;
     setMessages((prev) => withMessageTombstoned(prev, d.messageId!, d.deletedAt));
     setActiveThread((prev) => (prev && prev.id === d.messageId && !prev.deleted_at ? { ...prev, content: '', deleted_at: d.deletedAt ?? new Date().toISOString() } : prev));
+  }), [threadId]);
+
+  // story 5066 (K5c-2) — an agent UPDATED a card of this room in place: the server's frame (`useChatMessageUpdatedSse`, mounted by the chats layout) carries ids only; this screen reads THAT message again — with its own rights, so what this viewer may
+  // see is never decided by a frame — and puts the fresh blocks · form · «updated n-th» · words in the row. A read that fails changes nothing (the next load shows it).
+  useEffect(() => onChatMessageUpdated((d) => {
+    if (d.conversationId !== threadId) return;
+    void (async () => {
+      try {
+        const res = await fetchWithAuth(`/api/conversations/${threadId}/messages/${d.messageId}`);
+        if (!res.ok) return;
+        // the ONE shape the backend sends for a single message: the message itself (no `data` envelope — the BFF passes it through as is). Anything else is not a message: nothing is changed.
+        const body = await res.json() as Parameters<typeof normalizeToMessage>[0] & { id?: unknown };
+        if (typeof body?.id !== 'string' || body.id !== d.messageId) return;
+        setMessages((prev) => withMessageRefreshed(prev, normalizeToMessage(body)));
+      } catch { /* a screen that cannot read it keeps what it has */ }
+    })();
   }), [threadId]);
 
   // story #2349 — 사용자 차단. 낙관적 오버레이(blockedMemberIds)는 이미 로드된 메시지 목록을

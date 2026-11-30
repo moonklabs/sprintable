@@ -99,4 +99,19 @@ describe('ChatBubble — story 5061 (K1) the blocks of an agent', () => {
     expect(normalizeToMessage({ ...raw, preset: 5 }).preset).toBeNull();
     expect(normalizeToMessage(raw).preset).toBeNull();
   });
+  it('⭐(story 5066 K5c-2) a card that was updated says «updated · when · n-th» on its foot — and not before; normalizeToMessage keeps only the shape the server writes', async () => {
+    await render(msg({ blocks: BLOCKS, content: '요약', updated: { n: 3, at: '2026-11-30T02:00:00+00:00' } }));
+    const foot = blocksNode()!.querySelector('footer')!;
+    expect(foot.textContent).toContain('업데이트됨');
+    expect(foot.textContent).toContain('3번째');
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    await render(msg({ blocks: BLOCKS, content: '요약', updated: null }));
+    expect(blocksNode()!.textContent).not.toContain('업데이트됨');
+    const raw = { id: 'm1', conversation_id: 'c1', sender_id: 's1', content: 'x', created_at: '2026-11-30T00:00:00Z' };
+    expect(normalizeToMessage({ ...raw, blocks: BLOCKS, updated: { n: 2, at: '2026-11-30T02:00:00+00:00', extra: 'dropped' } }).updated).toEqual({ n: 2, at: '2026-11-30T02:00:00+00:00' });
+    for (const odd of [null, 'x', { n: 0, at: '2026-11-30T02:00:00+00:00' }, { n: 1.5, at: '2026-11-30T02:00:00+00:00' }, { n: true, at: '2026-11-30T02:00:00+00:00' }, { n: 1, at: 'not a moment' }, { n: 1, at: '2026-11-30' }, { n: 1, at: '2026-11-30T02:00:00' }, { n: 1, at: '2026-11-30T24:00+00:00' }, { n: 1, at: '2026-11-30T23:60:00Z' }, { n: 1, at: '2026-02-30T00:00:00+00:00' }, { n: 1, at: '2026-11-30T02:00:00+24:00' }, { n: 1, at: '2026-13-01T00:00:00Z' }, { n: 1, at: 5 }, { n: 1_000_000, at: '2026-11-30T02:00:00+00:00' }, { n: 1 }]) {
+      expect(normalizeToMessage({ ...raw, updated: odd as never }).updated, JSON.stringify(odd)).toBeNull();
+    }
+    expect(normalizeToMessage(raw).updated).toBeNull();
+  });
 });

@@ -64,3 +64,13 @@ export function ViewerDate({ value, options }: { value: string | number | Date; 
 
 // the held place of a clock time: fixed text of about its width («오전 7:18» · «7:18 AM»)
 const CLOCK_SAMPLE = '00:00 AM';
+
+/** The same rule as `ViewerDate` for a place that needs the time as TEXT (a sentence of the locale table with a `{time}` in it): the viewer's zone and locale, and null — never a UTC time, never an ICU-dependent one — until the browser has mounted and the zone is known.
+ *  The caller draws the held sample (`CLOCK_SAMPLE_TEXT`, invisible) while it is null. */
+export function useViewerClockText(value: string | number | Date, options: Intl.DateTimeFormatOptions): string | null {
+  const locale = useLocale();
+  const tz = useViewerTimeZone();
+  const mounted = useSyncExternalStore(noSubscription, () => true, () => false);
+  return mounted ? formatViewerDate(value, locale, tz, options) : null;
+}
+export const CLOCK_SAMPLE_TEXT = CLOCK_SAMPLE;

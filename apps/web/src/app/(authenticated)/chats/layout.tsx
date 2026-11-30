@@ -10,6 +10,7 @@ import { useDashboardContext } from '../../dashboard/dashboard-shell';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { useChatBlockAnsweredSse } from '@/hooks/use-chat-block-answered-sse';
 import { useChatMessageDeletedSse } from '@/hooks/use-chat-message-deleted-sse';
+import { useChatMessageUpdatedSse } from '@/hooks/use-chat-message-updated-sse';
 import { ChatRailProvider, useChatRail } from './chat-rail-context';
 import { isNoProjectAtAll } from './no-project';
 
@@ -40,6 +41,7 @@ function ChatsLayoutBody({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   useChatBlockAnsweredSse(); // story 5062 (K2) — a press on a card (another tab · another person) turns the open card into its answer (mounted once, here)
   useChatMessageDeletedSse(); // story 4903 AC3 — another person's delete reaches the open room · thread · list (mounted once, here)
+  useChatMessageUpdatedSse(); // story 5066 (K5c-2) — an agent's update of a card in place reaches the open room (mounted once, here)
   const dashboardCtx = useDashboardContext();
   const { currentTeamMemberId, projectId } = dashboardCtx;
   const [showModal, setShowModal] = useState(false);

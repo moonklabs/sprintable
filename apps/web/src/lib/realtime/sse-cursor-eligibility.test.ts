@@ -34,3 +34,9 @@ describe('story 4903 AC3 — conversation.message_deleted is a transient (no DB 
     expect(isCursorEligibleEventName('conversation.message_created')).toBe(true); // a DB-backed event stays eligible
   });
 });
+
+describe('story 5066 (K5c-2) — conversation.message_updated is a transient (no DB Event row) frame too', () => {
+  it('its native SSE id is never promoted to the resume cursor', () => {
+    expect(isCursorEligibleEventName('conversation.message_updated')).toBe(false);
+  });
+});

@@ -397,6 +397,48 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         return err(exc)
 
 
+class UpdateChatMessageInput(SprintableInput):
+    """story 5066 (K5c-2) — update a card of blocks you already sent, IN PLACE: the new blocks as `blocks` OR as a form + values (`preset` + `values`) — exactly one of the two."""
+
+    conversation_id: str
+    message_id: str = Field(description="보낸 카드(블록이 든 글)의 id — send_chat_message의 응답 id.")
+    blocks: list[dict] | None = Field(
+        default=None,
+        description="새 블록 목록 — send_chat_message의 blocks와 같은 어휘 · 한도 · 규칙(못 보는 객체를 가리키는 ref는 422). 글 전체가 아니라 «통째로» 바뀐다.",
+    )
+    preset: str | None = Field(default=None, description="틀 이름 — `sprintable_list_chat_presets`의 틀. `values`와 같이 준다(blocks와는 둘 중 하나).")
+    values: dict | None = Field(default=None, description="`preset`의 칸 값 — send_chat_message의 values와 같다.")
+
+    @model_validator(mode="after")
+    def _exactly_one_way(self) -> "UpdateChatMessageInput":
+        if self.preset and self.blocks:
+            raise ValueError("blocks와 preset은 같이 보낼 수 없습니다(둘 중 하나).")
+        if not self.preset and not self.blocks:
+            raise ValueError("blocks 또는 preset(+values) 중 하나는 있어야 합니다.")
+        if self.values is not None and not self.preset:
+            raise ValueError("values는 preset과 함께 줍니다.")
+        return self
+
+
+async def update_chat_message(args: UpdateChatMessageInput) -> list[TextContent]:
+    """내가 보낸 블록 카드를 같은 자리에서 갱신(진행 보고 · PR처럼 이어지는 카드) — 새 글을 쌓지 않고, 깨움 · 알림도 다시 내지 않는다. 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다.
+    사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409). 글을 비워 보낸 카드의 요약 글은 새 블록 따라 서버가 다시 채운다."""
+    try:
+        payload: dict = {}
+        if args.blocks:
+            payload["blocks"] = args.blocks
+        if args.preset:
+            payload["preset"] = args.preset
+            if args.values is not None:
+                payload["values"] = args.values
+        result = await client.patch(f"/api/v2/conversations/{args.conversation_id}/messages/{args.message_id}", json=payload)
+        if isinstance(result, dict) and result.get("blocks"):
+            result["blocks_drawn"] = len(result["blocks"])  # how many blocks the room draws now
+        return ok(result)
+    except Exception as exc:
+        return err(exc)
+
+
 class ListChatPresetsInput(SprintableInput):
     """story 5066 (K5) — no arguments: the list is the product's (the same for every caller until the organisation's own forms, K4)."""
 

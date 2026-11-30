@@ -882,7 +882,7 @@ export function ChatBubble({
               <span className="min-w-0">{t('blockChoicesBy', { name: displayName, label: blockAnswerLine.label })}</span>
             </p>
           ) : chatBlocks && !eventTarget ? (
-            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} conversationId={message.conversation_id ?? message.memo_id} messageId={message.id} answers={blockAnswers} preset={message.preset ?? null} /></div>
+            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} conversationId={message.conversation_id ?? message.memo_id} messageId={message.id} answers={blockAnswers} preset={message.preset ?? null} updated={message.updated ?? null} /></div>
           ) : eventTarget && eventBlockTemplate ? (
             <EventBlockCard
               template={eventBlockTemplate}

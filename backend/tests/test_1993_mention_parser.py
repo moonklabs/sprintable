@@ -448,20 +448,64 @@ async def test_insert_chat_mentions_no_tokens_passes_empty_refs_to_core():
     assert result.dropped == []
 
 
-def test_chat_message_body_immutability_premise_still_holds():
-    """`insert_chat_mentions`가 코어에 넘기는 `known_new=True`는 "채팅 메시지 본문은 편집
-    되지 않는다"는 전제에 기댄다(오르테가 지적, 2026-07-29) — 그 전제가 사라지면 stale
-    참조 삭제가 조용히 안 도는 날이 오는데, 주석은 안 잡히니(다음 사람이 안 읽는다) 이
-    테스트로 묶는다: `conversations.py`에 메시지 «본문» 편집 라우트(messages/{id}의
-    PATCH/PUT)가 생기면 RED.
+def _message_edit_routes(text: str) -> list[tuple[str, str, "ast.AST"]]:
+    """`conversations.py`의 메시지 «본문/블록» 편집 라우트(messages/{id} 형태의 PATCH/PUT)와 그 함수 노드(AST) — (method, path, node). 소스 글자가 아니라 구문 트리로 본다(주석 · 문자열 속 이름에 속지 않게)."""
+    import ast
 
-    ⛔이 전제가 깨지면 할 일(실패 메시지에도 명시): `insert_chat_mentions`이 코어를 부를 때
-    `known_new=True`를 걷고(기본값 False로 되돌려) 완전 reconcile로 전환할 것 — doc/story와
-    동형으로 편집-가능 콘텐츠는 항상 stale-delete를 돈다.
+    out = []
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for d in node.decorator_list:
+            if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in ("patch", "put") and d.args and isinstance(d.args[0], ast.Constant) and isinstance(d.args[0].value, str)):
+                continue
+            path = d.args[0].value
+            if "messages/" in path or path.rstrip("/").endswith("messages"):
+                out.append((d.func.attr, path, node))
+    return out
 
-    양성대조: 이 스캐너가 실재하는 PATCH 라우트 3개(mute·status·conversation 본체)는 실제로
-    집는지 확인한다 — 안 그러면 "메시지 편집 라우트 0건"이 "정말 없다"인지 "스캐너가 안
-    본다"인지 구분이 안 된다."""
+
+def _called_names(fn) -> set[str]:
+    """the names of the functions a function body REALLY calls (call nodes — a comment or a string that spells a name is not a call)"""
+    import ast
+
+    names = set()
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name):
+                names.add(f.id)
+            elif isinstance(f, ast.Attribute):
+                names.add(f.attr)
+    return names
+
+
+def _edit_routes_without_full_reconcile(text: str) -> list[tuple[str, str]]:
+    """편집 라우트 중 «완전 reconcile(`reconcile_chat_mentions`)»을 실제로 부르지 않거나, 보내기 길의 insert-only(`insert_chat_mentions`)를 부르는 것."""
+    bad = []
+    for method, path, node in _message_edit_routes(text):
+        called = _called_names(node)
+        if "reconcile_chat_mentions" not in called or "insert_chat_mentions" in called:
+            bad.append((method, path))
+    return bad
+
+
+def test_every_chat_message_edit_route_runs_a_full_reconcile_of_the_messages_references():
+    """`insert_chat_mentions`가 코어에 넘기는 `known_new=True`는 "채팅 메시지 본문은 편집되지
+    않는다"는 전제에 기댄다(오르테가 지적, 2026-07-29) — 전제가 사라지면 stale 참조 삭제가
+    조용히 안 도는 날이 오는데, 주석은 안 잡히니 이 테스트로 묶는다.
+
+    story 5066(K5c-2, 2026-11-30): 메시지 편집 라우트(`PATCH /{conversation_id}/messages/{message_id}`
+    — 보낸 에이전트가 같은 카드의 블록을 제자리에서 바꾼다 · 서버가 채운 요약글이 새 블록 따라 다시 쓰임)가
+    **생겼다.** 전제가 «편집 라우트 0건»이던 가드를 «메시지 편집 라우트는 **모두** `known_new`를 걷은 완전
+    reconcile(`reconcile_chat_mentions`)을 부른다 — 보내기 길의 insert-only(`insert_chat_mentions`)는 안
+    부른다»로 새 사실에 다시 묶는다(가드를 느슨하게 한 것이 아니라 전제를 새로 쓴 것).
+
+    ⛔앞으로 메시지 «본문» 편집 라우트가 또 생기면: 그 몸통이 `reconcile_chat_mentions(`를 불러야 한다(아니면 RED).
+
+    양성대조 셋: ① 이 스캐너가 실재하는 PATCH 라우트 3개(mute·status·conversation 본체)를 집는다 ② 메시지 편집
+    라우트 스캔이 **실제로 하나를 찾는다**(0건이면 아래 검사가 공허통과) ③ 음성대조 — 같은 검사에 «reconcile 호출을
+    insert-only로 바꾼 본문»과 «호출을 지운 본문»을 먹이면 그 라우트를 **잡는다**."""
     import re
     from pathlib import Path
 
@@ -469,19 +513,52 @@ def test_chat_message_body_immutability_premise_still_holds():
     text = src.read_text()
     routes = re.findall(r'@router\.(patch|put)\(\s*"([^"]+)"', text)
 
-    # 양성대조 — 스캐너가 실재하는 3건은 실제로 잡는다(안 그러면 아래 진짜 시험이 공허통과).
+    # ① 양성대조 — 스캐너가 실재하는 3건은 실제로 잡는다.
     assert ("patch", "/{conversation_id}/mute") in routes, "스캐너가 실재 라우트를 못 잡는다"
     assert ("patch", "/{conversation_id}/status") in routes, "스캐너가 실재 라우트를 못 잡는다"
     assert ("patch", "/{conversation_id}") in routes, "스캐너가 실재 라우트를 못 잡는다"
 
-    # 진짜 시험 — 메시지 본문 편집 라우트(messages/{id} 형태의 PATCH/PUT)는 아직 없어야 한다.
-    message_edit_routes = [
-        (method, path) for method, path in routes
-        if "messages/" in path or path.rstrip("/").endswith("messages")
-    ]
-    assert message_edit_routes == [], (
-        f"메시지 편집 라우트가 생겼다({message_edit_routes}) — insert_chat_mentions의 "
-        "known_new=True 전제(채팅 메시지는 편집되지 않는다)가 깨졌다. mention_parser.py의 "
-        "insert_chat_mentions에서 known_new=True를 걷고 완전 reconcile(기본값 False)로 "
-        "되돌릴 것."
+    # ② 메시지 편집 라우트가 실재한다 — 이 가드가 비어 있지 않다는 것.
+    edit_routes = [(m, p) for m, p, _ in _message_edit_routes(text)]
+    assert ("patch", "/{conversation_id}/messages/{message_id}") in edit_routes, f"메시지 편집 라우트 스캔이 아무것도 못 찾는다: {edit_routes}"
+
+    # 진짜 시험 — 모든 메시지 편집 라우트가 완전 reconcile을 부른다.
+    assert _edit_routes_without_full_reconcile(text) == [], (
+        "메시지 편집 라우트가 `reconcile_chat_mentions`(known_new를 걷은 완전 reconcile)를 안 부른다 — 낡은 참조가 조용히 남는다. "
+        "mention_parser.py의 insert_chat_mentions(보내기 길 · insert-only)를 편집 길에서 쓰지 말 것."
     )
+
+    # ③ 음성대조 — 가드가 실제로 무는지(이름을 insert-only로 바꾼 본문 · 호출을 지운 본문).
+    route = ("patch", "/{conversation_id}/messages/{message_id}")
+    assert route in _edit_routes_without_full_reconcile(text.replace("reconcile_chat_mentions(", "insert_chat_mentions("))
+    assert route in _edit_routes_without_full_reconcile(text.replace("await reconcile_chat_mentions(", "await _no_reconcile_here("))
+
+    # ④ 음성대조 — 주석 · 문자열에 이름만 적은 본문은 «부른다»로 치지 않는다(글자 포함 검사에 속지 않는 것).
+    fake = (
+        "from fastapi import APIRouter\nrouter = APIRouter()\n\n"
+        "@router.patch(\"/{conversation_id}/messages/{message_id}\")\n"
+        "async def edit(db):\n"
+        "    # await reconcile_chat_mentions(db)\n"
+        "    note = \"reconcile_chat_mentions(db)\"\n"
+        "    return note\n"
+    )
+    assert _edit_routes_without_full_reconcile(fake) == [route]
+    ok = fake.replace("    # await reconcile_chat_mentions(db)\n", "    await reconcile_chat_mentions(db)\n")
+    assert _edit_routes_without_full_reconcile(ok) == []  # (and a real call passes — the check is not simply always red)
+
+
+def test_the_send_road_stays_insert_only_and_the_edit_road_drops_known_new():
+    """보내기 길(`insert_chat_mentions`)은 `known_new=True`(새 메시지 — 고속 insert-only) · 편집 길(`reconcile_chat_mentions`)은 `known_new=False`(완전 reconcile) — 둘이 한 몸통(`_chat_mentions`)을 쓰되 이 한 값만 다르다."""
+    import ast
+    import inspect
+    import textwrap
+
+    from app.services import mention_parser as mp
+
+    def known_new_passed(fn) -> list:
+        """the constant each call inside `fn` hands to `known_new=` (code only — the words of a docstring are not looked at)"""
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+        return [kw.value.value for n in ast.walk(tree) if isinstance(n, ast.Call) for kw in n.keywords if kw.arg == "known_new" and isinstance(kw.value, ast.Constant)]
+
+    assert known_new_passed(mp.insert_chat_mentions) == [True]
+    assert known_new_passed(mp.reconcile_chat_mentions) == [False]

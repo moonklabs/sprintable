@@ -92,6 +92,8 @@ export interface ChatMessage {
   block_answers?: unknown;
   /** story 5062 (K2) — set on the LINE a press leaves in the room (what it answers: message · block · value · label · the options); the room draws it as a small line, not a bubble. */
   block_answer?: unknown;
+  /** story 5066 (K5c-2) — `{n, at}`: this card was updated in place, the n-th time at `at` (`msg_metadata.updated`, served beside blocks). Absent = never updated = `null`. */
+  updated?: { n: number; at: string } | null;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -271,6 +273,22 @@ export function sentMessageFromAnswer(raw: Record<string, unknown>): ChatMessage
 }
 
 // Normalize backend _to_chat_message format → ChatMessage
+/** a moment with a time AND a zone, every part in its range, on a day that exists — the SAME judgement the server makes before it serves `updated.at` (a bare date · `T24:00` · February 30th are none) */
+function isRealIsoMoment(at: string): boolean {
+  if (at.length > 40) return false;
+  const m = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/.exec(at);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d && !Number.isNaN(Date.parse(at));
+}
+
+function isUpdatedStamp(v: unknown): v is { n: number; at: string } {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as { n?: unknown; at?: unknown };
+  // a moment with a time AND a zone, as the server writes it — never a bare date or a time without a zone
+  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && isRealIsoMoment(o.at);
+}
+
 export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
   const sender = raw.sender as { id?: string; name?: string; type?: string; avatar_url?: string | null; runtime_type?: string | null } | undefined;
   // conversation:message uses conversation_id; chat:message uses thread_id or memo_id
@@ -318,6 +336,8 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     preset: typeof raw.preset === 'string' ? raw.preset : null,
     block_answers: raw.block_answers ?? null,
     block_answer: raw.block_answer ?? null,
+    // story 5066 (K5c-2): only the shape the server writes ({n: a positive whole number, at: a moment}) — anything else is none
+    updated: isUpdatedStamp(raw.updated) ? { n: raw.updated.n, at: raw.updated.at } : null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.

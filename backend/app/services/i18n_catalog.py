@@ -1336,7 +1336,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     "chat_blocks.answered_question": {"ko": "질문: {question}", "en": "Question: {question}"},
     "chat_card.text_shown": {"ko": "{kind} 카드", "en": "A {kind} card"},
     "chat_card.text_refused": {"ko": "볼 수 없는 {kind} 카드", "en": "A {kind} card that could not be shown"},
-    "chat_card.kind.story": {"ko": "장", "en": "story"},
+    "chat_card.kind.story": {"ko": "스토리", "en": "story"},  # (the vocabulary table: 장 → 스토리 — this word reaches a room list preview and a notification)
     "chat_card.kind.epic": {"ko": "에픽", "en": "epic"},
     "chat_card.kind.task": {"ko": "태스크", "en": "task"},
     "chat_card.kind.sprint": {"ko": "스프린트", "en": "sprint"},
