@@ -109,7 +109,7 @@ describe('ChatBubble — story 5061 (K1) the blocks of an agent', () => {
     expect(blocksNode()!.textContent).not.toContain('업데이트됨');
     const raw = { id: 'm1', conversation_id: 'c1', sender_id: 's1', content: 'x', created_at: '2026-11-30T00:00:00Z' };
     expect(normalizeToMessage({ ...raw, blocks: BLOCKS, updated: { n: 2, at: '2026-11-30T02:00:00+00:00', extra: 'dropped' } }).updated).toEqual({ n: 2, at: '2026-11-30T02:00:00+00:00' });
-    for (const odd of [null, 'x', { n: 0, at: '2026-11-30T02:00:00+00:00' }, { n: 1.5, at: '2026-11-30T02:00:00+00:00' }, { n: true, at: '2026-11-30T02:00:00+00:00' }, { n: 1, at: 'not a moment' }, { n: 1, at: 5 }, { n: 1_000_000, at: '2026-11-30T02:00:00+00:00' }, { n: 1 }]) {
+    for (const odd of [null, 'x', { n: 0, at: '2026-11-30T02:00:00+00:00' }, { n: 1.5, at: '2026-11-30T02:00:00+00:00' }, { n: true, at: '2026-11-30T02:00:00+00:00' }, { n: 1, at: 'not a moment' }, { n: 1, at: '2026-11-30' }, { n: 1, at: '2026-11-30T02:00:00' }, { n: 1, at: 5 }, { n: 1_000_000, at: '2026-11-30T02:00:00+00:00' }, { n: 1 }]) {
       expect(normalizeToMessage({ ...raw, updated: odd as never }).updated, JSON.stringify(odd)).toBeNull();
     }
     expect(normalizeToMessage(raw).updated).toBeNull();

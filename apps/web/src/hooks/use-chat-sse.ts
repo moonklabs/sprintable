@@ -276,7 +276,8 @@ export function sentMessageFromAnswer(raw: Record<string, unknown>): ChatMessage
 function isUpdatedStamp(v: unknown): v is { n: number; at: string } {
   if (!v || typeof v !== 'object') return false;
   const o = v as { n?: unknown; at?: unknown };
-  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && o.at.length <= 40 && !Number.isNaN(Date.parse(o.at));
+  // a moment with a time AND a zone, as the server writes it — never a bare date or a time without a zone
+  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && o.at.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(o.at) && !Number.isNaN(Date.parse(o.at));
 }
 
 export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {

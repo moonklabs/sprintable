@@ -842,8 +842,9 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
         merged["blocks"] = req.blocks
         if getattr(req, "preset", None):  # story 5066 (K5): which form the blocks were spread from (blocks sent by hand carry none)
             merged["preset"] = req.preset
-        if getattr(req, "_summary_filled", False):  # story 5066 (K5c): the words are the server's summary of the blocks (an update rewrites them with the new blocks)
-            merged["summary_filled"] = True
+        # story 5066 (K5c): whose words are they? `True` = the server's summary of the blocks (an update rewrites them with the new blocks) · `False` = the agent's OWN words (never rewritten — not even when they happen to read like a summary).
+        # A row without the key is from before this marker existed: only THEN does an update compare the words with the summary.
+        merged["summary_filled"] = bool(getattr(req, "_summary_filled", False))
     return merged or None
 
 
@@ -963,10 +964,12 @@ def _updated_payload(msg: "ConversationMessage") -> dict:
     if not isinstance(raw, dict):
         return {"updated": None}
     n, at = raw.get("n"), raw.get("at")
-    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n < 1_000_000 or not isinstance(at, str) or len(at) > 40:
+    import re
+
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n < 1_000_000 or not isinstance(at, str) or len(at) > 40 or not re.fullmatch(_ISO_MOMENT, at):
         return {"updated": None}
     try:
-        datetime.fromisoformat(at)
+        datetime.fromisoformat(at.replace("Z", "+00:00"))
     except ValueError:
         return {"updated": None}
     return {"updated": {"n": n, "at": at}}
@@ -3142,6 +3145,10 @@ class UpdateMessageRequest(BaseModel):
         return self
 
 
+_UPDATED_N_MAX = 999_999  # (the read serves `updated` only below 1_000_000 — the counter stops here)
+_ISO_MOMENT = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})"  # (a moment with a time AND a zone — never a bare date, never a time without a zone)
+
+
 def _answered_block_indexes(answers: object) -> list[int] | None:
     """the block numbers a person has already answered (`msg_metadata.block_answers`, story 5062 K2: keyed by block NUMBER), or None when the stored value is not a shape we understand — which is read as «cannot be sure»: the caller then refuses to change the message."""
     if answers is None:
@@ -3206,10 +3213,11 @@ async def update_message(
         raise HTTPException(status_code=409, detail="A block that has been answered must stay where it is, exactly as it is")
 
     old_words = msg.content or ""
-    server_words = (msg.msg_metadata or {}).get("summary_filled") is True or old_words in (summary_text(old_blocks, "ko"), summary_text(old_blocks, "en"))
+    marker = (msg.msg_metadata or {}).get("summary_filled")
+    server_words = marker is True or (marker is None and old_words in (summary_text(old_blocks, "ko"), summary_text(old_blocks, "en")))  # (an agent's own words carry `False`: they are never mistaken for the summary)
     prev = (msg.msg_metadata or {}).get("updated")
     prev_n = prev.get("n") if isinstance(prev, dict) else None
-    n = (prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1
+    n = min((prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1, _UPDATED_N_MAX)  # (stops at the largest number the read serves — it never wraps back to 1)
     updated_at = datetime.now(timezone.utc).isoformat()
     msg.msg_metadata = {**(msg.msg_metadata or {}), "blocks": new_blocks, "preset": body.preset, "updated": {"n": n, "at": updated_at}, **({"summary_filled": True} if server_words else {})}
     if server_words:

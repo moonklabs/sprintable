@@ -112,7 +112,7 @@ async def test_the_servers_own_summary_is_rewritten_with_the_new_blocks_an_agent
         own = _data(await _send(Session, w, "agent_participant", {"blocks": [A]}, content="내가 쓴 글이에요"))["id"]
         up = await _patch(Session, w, "agent_participant", own, {"blocks": [A, B, C]})
         words, meta, _ = await _stored(Session, own)
-        assert up.status_code == 200 and words == "내가 쓴 글이에요" and "summary_filled" not in meta
+        assert up.status_code == 200 and words == "내가 쓴 글이에요" and meta["summary_filled"] is False
     finally:
         await engine.dispose()
 
@@ -269,7 +269,7 @@ async def test_updated_is_served_only_beside_blocks_that_still_fit_and_only_in_t
             return [m for m in (listed.json().get("data") or listed.json()) if m["id"] == mid][0]
 
         assert (await served())["updated"]["n"] == 1
-        for odd in ('{"n": true, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 0, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 1, "at": "not a moment"}', '{"n": 1, "at": 5}', '"x"', '{"n": 1000000, "at": "2026-11-30T00:00:00+00:00"}'):
+        for odd in ('{"n": 1, "at": "2026-11-30"}', '{"n": 1, "at": "2026-11-30T00:00:00"}', '{"n": true, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 0, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 1, "at": "not a moment"}', '{"n": 1, "at": 5}', '"x"', '{"n": 1000000, "at": "2026-11-30T00:00:00+00:00"}'):
             async with Session() as s:
                 await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{updated}', CAST(:u AS jsonb)) WHERE id = :m"), {"u": odd, "m": mid})
                 await s.commit()
@@ -312,5 +312,36 @@ async def test_another_agent_of_the_room_and_a_persons_own_message_are_each_refu
         r = await _as(Session, w, "participant", "PATCH", f"/api/v2/conversations/{w.r_human}/messages/{hid}", {"blocks": [C]})
         assert r.status_code == 403 and "agents only" in r.text, (r.status_code, r.text)
         assert await _stored(Session, hid) == before
+    finally:
+        await engine.dispose()
+
+
+async def test_an_agents_own_words_that_read_like_a_summary_are_not_taken_for_one_and_the_counter_never_wraps():
+    engine, Session, w = await _world()
+    try:
+        # the agent's OWN words happen to be exactly the server's summary of its blocks (ko and en): they carry `summary_filled: false` and are kept
+        for words in ("카드 블록 2개", "2 blocks"):
+            mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}, content=words))["id"]
+            _, meta, _ = await _stored(Session, mid)
+            assert meta["summary_filled"] is False
+            up = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
+            assert up.status_code == 200 and (await _stored(Session, mid))[0] == words, words
+        # a row from BEFORE the marker existed (no key): the words are compared with the summary, as before
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = metadata - 'summary_filled' WHERE id = :m"), {"m": mid})
+            await s.commit()
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [A]})).status_code == 200
+        assert (await _stored(Session, mid))[0].splitlines()[-1] in ("1 blocks", "카드 블록 1개")
+        # the counter stops at the largest number the read serves — it does not pass it and does not start again at 1
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{updated}', '{\"n\": 999999, \"at\": \"2026-11-30T00:00:00+00:00\"}'::jsonb) WHERE id = :m"), {"m": mid})
+            await s.commit()
+        for _ in range(2):
+            assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [B]})).status_code == 200
+            assert (await _stored(Session, mid))[1]["updated"]["n"] == 999999
+        listed = await _as(Session, w, "participant", "GET", f"/api/v2/conversations/{w.r_human}/messages")
+        row = [m for m in (listed.json().get("data") or listed.json()) if m["id"] == mid][0]
+        assert row["updated"]["n"] == 999999  # (still served)
     finally:
         await engine.dispose()
