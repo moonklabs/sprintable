@@ -32,17 +32,24 @@ describe('BlockCard — no empty band', () => {
     expect(bodyBand()!.textContent).toContain('이유');
     expect(headRule()).toBe(true);
   });
-  it('a head with only a foot line (the last `context`) has no body band but keeps the rule above its foot', async () => {
+  it('a head with only a foot line (the last `context`) has no body band and ONE rule between head and foot (the foot\'s own — not doubled)', async () => {
     await draw([HEAD, { type: 'context', text: '작은 글' } as ChatBlockV2]);
     expect(bodyBand()).toBeNull();
-    expect(headRule()).toBe(true);
+    expect(headRule()).toBe(false);
+    expect(container.querySelector('footer')!.className).toContain('border-t');
     expect(container.querySelector('footer')!.textContent).toContain('작은 글');
   });
-  it('a head with only the frame foot (who · when) has no body band but keeps the rule', async () => {
+  it('a head with only the frame foot (who · when) is the same: no band, one rule (the foot\'s)', async () => {
     await draw([HEAD], { foot: <span>수정됨</span> });
     expect(bodyBand()).toBeNull();
-    expect(headRule()).toBe(true);
+    expect(headRule()).toBe(false);
+    expect(container.querySelector('footer')!.className).toContain('border-t');
     expect(container.querySelector('footer')!.textContent).toContain('수정됨');
+  });
+  it('unchanged behaviour, pinned: a card with no blocks at all still draws its (empty) body band — only a HEAD standing alone skips it', async () => {
+    await draw([]);
+    expect(container.querySelector('header')).toBeNull();
+    expect(bodyBand()).not.toBeNull();
   });
   it('a card with no head still draws its body (the body band is only skipped when a head stands alone)', async () => {
     await draw([{ type: 'text', text: '머리 없는 글' } as ChatBlockV2]);

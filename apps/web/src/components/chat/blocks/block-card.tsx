@@ -21,8 +21,8 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: 
   const rest = head ? blocks.slice(1) : blocks;
   const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlockV2, { type: 'context' }>) : null;
   const body = foot ? rest.slice(0, -1) : rest;
-  // (no empty strip: a head with nothing under it is the head alone — no body band, no rule under the head)
-  const hasBelow = body.length > 0 || !!foot || !!frame?.foot;
+  // (no empty strip: a head with nothing under it is the head alone — no body band, no rule under the head. The foot carries its OWN top rule, so a head with only a foot gets one line, not two)
+  const hasBelow = body.length > 0;
   // (the card takes a tone ONLY together with its word — two plain shapes, never a half of one)
   const tone = frame?.needsHand ? ({ tone: 'needs-hand', toneLabel: frame.needsHand } as const) : ({} as const);
   return (
