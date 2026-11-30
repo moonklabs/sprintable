@@ -21,19 +21,21 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: 
   const rest = head ? blocks.slice(1) : blocks;
   const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlockV2, { type: 'context' }>) : null;
   const body = foot ? rest.slice(0, -1) : rest;
+  // (no empty strip: a head with nothing under it is the head alone — no body band, no rule under the head. The foot carries its OWN top rule, so a head with only a foot gets one line, not two)
+  const hasBelow = body.length > 0;
   // (the card takes a tone ONLY together with its word — two plain shapes, never a half of one)
   const tone = frame?.needsHand ? ({ tone: 'needs-hand', toneLabel: frame.needsHand } as const) : ({} as const);
   return (
     <Card {...tone} data-block-card className="min-w-0 max-w-xl overflow-hidden">
       {frame?.notice ? <div className="border-b border-ds-line bg-ds-needs-hand-soft px-3 py-2 text-ds-small font-semibold text-ds-needs-hand">{frame.notice}</div> : null}
       {head ? (
-        <header className="flex min-w-0 items-center gap-2.5 border-b border-ds-line px-3 py-2.5">
+        <header className={cn('flex min-w-0 items-center gap-2.5 px-3 py-2.5', hasBelow && 'border-b border-ds-line')}>
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text"><Icon name={frame?.icon ?? 'monitoring'} /></span>
           <h3 className="m-0 min-w-0 flex-1 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{head.text}</h3>
           {frame?.chip ? <span className="shrink-0">{frame.chip}</span> : null}
         </header>
       ) : null}
-      <div className="flex min-w-0 flex-col gap-3 p-3">
+      {body.length > 0 || !head ? <div className="flex min-w-0 flex-col gap-3 p-3">
         {body.map((b, i) => {
           switch (b.type) {
             case 'text': return <p key={i} className="m-0 min-w-0 whitespace-pre-wrap text-ds-body text-ds-ink [overflow-wrap:anywhere]">{b.text}</p>;
@@ -72,7 +74,7 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: 
             default: return null; // header (past the first) · an unknown type: not drawn
           }
         })}
-      </div>
+      </div> : null}
       {foot || frame?.foot ? <footer className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-ds-line px-3 py-2 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{foot ? <span className="min-w-0">{foot.text}</span> : null}{frame?.foot}</footer> : null}
     </Card>
   );
