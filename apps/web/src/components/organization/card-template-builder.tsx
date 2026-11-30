@@ -229,7 +229,7 @@ function ListEditor({ label, item, value, onChange, m, blockNo }: { label: strin
                 const x = row[f.key];
                 const set = (v: Leaf | boolean | number | undefined) => setRows(rows.map((r, j) => (j === ri ? { ...r, [f.key]: v } : r)));
                 if (f.kind === 'yesno') return <Checkbox key={f.key} label={fl} aria-label={lbl} checked={x === true} onCheckedChange={(c) => set(c === true)} />;
-                if (f.kind === 'int') return <Input key={f.key} aria-label={lbl} type="number" className="w-28" placeholder={fl} min={f.range?.[0]} max={f.range?.[1]} value={typeof x === 'number' ? x : ''} onChange={(e) => set(e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)))} />;
+                if (f.kind === 'int') return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}{f.required ? '' : ` · ${t('optional')}`}</span><Input aria-label={lbl} type="number" className="w-28" min={f.range?.[0]} max={f.range?.[1]} value={typeof x === 'number' ? x : ''} onChange={(e) => set(e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)))} /></div>;
                 if (f.kind === 'word') return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}</span><WordField label={lbl} words={f.words ?? []} leaf={Array.isArray(x) ? x : []} onChange={set} enumSlots={enumSlots} /></div>;
                 return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}{f.required ? '' : ` · ${t('optional')}`}</span><LeafEditor leaf={Array.isArray(x) ? x : []} onChange={set} variables={scalar} label={lbl} /></div>;
               })}
