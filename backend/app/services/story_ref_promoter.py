@@ -63,10 +63,19 @@ _URL_WINDOW = 300
 _SPACE_RE = re.compile(r"\s")
 
 
+_URL_CLOSERS = ")]>\"'`\u00bb\u300d\u300f"
+
+
 def _inside_url(content: str, start: int) -> bool:
-    head = content[max(0, start - _URL_WINDOW):start]
-    run = _SPACE_RE.split(head)[-1]
-    return "://" in run
+    lo = max(0, start - _URL_WINDOW)
+    head = content[lo:start]
+    parts = _SPACE_RE.split(head)
+    run = parts[-1]
+    if lo > 0 and len(parts) == 1:
+        return True  # (a run of more than the window with no space in it: the address may have begun before the window — the number is left alone, never rewritten inside one)
+    at = run.rfind("://")
+    # the address ends at a closing mark («(https://x.com/a)#12»: the number follows the address, it is not its fragment)
+    return at >= 0 and not any(c in run[at + 3:] for c in _URL_CLOSERS)
 
 
 # story 5063 AC7 (PO 11-30) — an ADDRESS in the words is never rewritten: the person who reads the line has to be able to go to it. The GitHub PR address that is linked to a story (story 3652) used to be swapped for the story's
@@ -471,7 +480,7 @@ async def promote_bare_story_refs(
     return result, promoted_ids
 
 
-async def linked_pr_url_story_ids(db: AsyncSession, *, org_id: uuid.UUID, content: str, limit: int = 5) -> list[uuid.UUID]:
+async def linked_pr_url_story_ids(db: AsyncSession, *, org_id: uuid.UUID, content: str, limit: int = 5, sender_id: uuid.UUID | None = None) -> list[uuid.UUID]:
     """story 5063 AC7 — the stories that the GitHub PR addresses in `content` are linked to (story 3652's ledger `pull_request_story_link`), in the order of the addresses, each once. The words are NOT touched: these are what
     the card under the words may show (`choose_unfurl(extra_story_ids=…)`). No address → no database read. Addresses inside code · quotes · quoted lines are not «new references» (the same protection a promotion has)."""
     if not content or _GITHUB_PR_URL_RE.search(content) is None:
@@ -507,4 +516,15 @@ async def linked_pr_url_story_ids(db: AsyncSession, *, org_id: uuid.UUID, conten
     for sid in ids:
         if sid in alive and sid not in out:
             out.append(sid)
+    if sender_id is not None and out:
+        # story 5068 (codex 11-30): only a story the SENDER may see becomes a reference of the message — an address must not hand the id of a story of a project the sender has no access to to the room's readers
+        from app.services.project_auth import has_project_access
+        from app.services.reference_registry import PROJECT_ID_RESOLVERS
+
+        seen: list[uuid.UUID] = []
+        for sid in out:
+            pid = await PROJECT_ID_RESOLVERS["story"](db, org_id, sid)
+            if pid is not None and await has_project_access(db, sender_id, pid, org_id):
+                seen.append(sid)
+        out = seen
     return out

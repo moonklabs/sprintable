@@ -212,6 +212,14 @@ def test_a_number_inside_an_address_is_not_a_story_candidate():
     assert _numbers("https://example.com/a is old — look at #15") == [15]
 
 
+def test_a_number_after_a_closed_address_is_a_candidate_and_one_inside_a_very_long_address_is_left_alone():
+    """codex 11-30: «(https://x.com/a)#12» — the number FOLLOWS the closed address; and an address longer than the look-back window must not let its fragment be taken for a story"""
+    assert _numbers("see (https://x.com/a)#12 now") == [12]
+    assert _numbers("see [the page](https://x.com/a)#12") == [12]
+    assert _numbers("see [the page](https://x.com/a#15) now") == []  # (inside the address's own brackets: the fragment)
+    assert _numbers("https://example.com/?q=" + "a" * 400 + "#12") == []  # (the scheme is far behind the window — the number is left alone, never rewritten inside the address)
+
+
 def test_an_address_far_back_does_not_hide_a_number_after_a_space():
     assert _numbers("https://example.com/" + "a" * 400 + " then #9") == [9]
     assert _numbers("https://example.com/a \u2014 and #9") == [9]
@@ -227,5 +235,5 @@ def test_an_instruction_list_that_only_names_choices_is_not_a_question():
     circled = "다음을 해 주세요:\n\u2460 대본 고침 \u2014 \u00ab선택\u00bb 낱말은 선택지가 아니라 뜻을 말하는 자리\n\u2461 시험에 이 꼴도 넣기\n고칠지는 군 판단."
     assert numbered_options_hint(circled) is None
     assert numbered_options_hint("\u2460 a\n\u2461 b\n어느 쪽이 좋을까요") is not None  # (the same circled list WITH a question is still a question)
-    for asking in ("어느 쪽으로 갈까요\n1. a\n2. b", "하나 고르세요\n1. a\n2. b", "방향을 선택해 주세요\n1. a\n2. b", "Which one?\n1. a\n2. b", "A or B?\n1. a\n2. b", "결정 부탁드립니다\n1. a\n2. b"):
+    for asking in ("What are the options\n1. A\n2. B", "결정이 필요한가요\n1. A\n2. B", "어느 쪽으로 갈까요\n1. a\n2. b", "하나 고르세요\n1. a\n2. b", "방향을 선택해 주세요\n1. a\n2. b", "Which one?\n1. a\n2. b", "A or B?\n1. a\n2. b", "결정 부탁드립니다\n1. a\n2. b"):
         assert numbered_options_hint(asking) is not None, asking

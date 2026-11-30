@@ -499,3 +499,19 @@ async def test_an_update_keeps_the_story_of_a_pr_address_as_a_reference_and_the_
         assert [(t, i) for t, i, _ in await _refs(Session, mid2)] == [("story", str(sid))]
     finally:
         await engine.dispose()
+
+
+async def test_an_update_never_adds_the_reference_of_a_pr_address_to_a_story_the_agent_cannot_see_story_5068():
+    engine, Session, w = await _world()
+    try:
+        hidden = await _story(Session, w, w.p2, title="hidden")  # the agent has no access to P2
+        number = 6000 + int(uuid.uuid4().int % 900)
+        await _pr_link(Session, w, hidden, number=number)
+        url = f"https://github.com/moonklabs/sprintable/pull/{number}#issuecomment-1"
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [{"type": "header", "text": f"see {url}"}, A]}))["id"]
+        assert await _refs(Session, mid) == []
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "header", "text": f"again {url}"}, A, B]})).status_code == 200
+        assert await _refs(Session, mid) == []  # (the update road asks the same sight question)
+        assert url in (await _stored(Session, mid))[0] and (await _stored(Session, mid))[1].get("unfurl") is None
+    finally:
+        await engine.dispose()

@@ -226,6 +226,10 @@ async def test_the_card_of_a_pr_address_follows_the_same_sight_rule_deleted_and_
         r = await _send(Session, w, "agent_participant", words)
         body = r.json().get("data") or r.json()
         assert body["content"] == words and body["unfurl"] is None
+        async with Session() as s:  # codex 11-30: the story of a project the SENDER has no access to is no reference of the message either (an address must not hand its id to the room's readers)
+            refs = (await s.execute(text("SELECT count(*) FROM entity_references WHERE source_type = 'chat_message' AND source_id = :m AND target_type = 'story'"), {"m": body["id"]})).scalar()
+        assert refs == 0, refs
+        assert not (body.get("references") or [])
         gone = await _story(Session, w, w.p1)
         await _pr_link(Session, w, gone, number=number + 1)
         async with Session() as s:

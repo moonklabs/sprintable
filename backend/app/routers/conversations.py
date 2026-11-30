@@ -3294,7 +3294,13 @@ async def update_message(
         auto_ids = await auto_story_ids_of_chat_message(db, org_id=org_id, message_id=msg.id)
     from app.services.story_ref_promoter import linked_pr_url_story_ids
 
-    pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=new_words))  # story 5068: the stories of the GitHub PR addresses stay references of the message (the address itself is never rewritten)
+    try:
+        async with db.begin_nested():  # (reads only — a savepoint, so a failed read cannot poison the update's own transaction)
+            pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=new_words, sender_id=msg.sender_id))
+    except Exception:  # noqa: BLE001 — best effort, as in a send
+        logger.warning("pr address story read failed on update (non-blocking) message=%s", msg.id, exc_info=True)
+        pr_story_ids = ()
+    # story 5068: the stories of the GitHub PR addresses stay references of the message (the address itself is never rewritten)
     await reconcile_chat_mentions(
         db, org_id=org_id, message_id=msg.id, content=new_words, created_by=msg.sender_id,
         auto_story_ids=frozenset(auto_ids), target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY, extra_story_ids=pr_story_ids,
@@ -4375,7 +4381,12 @@ async def send_message_core(
     # message (origin 'auto') and, for an agent's words, shown as the card under them. No address → no read.
     from app.services.story_ref_promoter import linked_pr_url_story_ids
 
-    _pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=msg.content or ""))
+    try:
+        async with db.begin_nested():  # (reads only — a savepoint, so a failed read cannot poison the send's own transaction)
+            _pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=msg.content or "", sender_id=sender.id))
+    except Exception:  # noqa: BLE001 — best effort: the words are sent without the address's story
+        logger.warning("pr address story read failed (non-blocking) message=%s", msg.id, exc_info=True)
+        _pr_story_ids = ()
     mention_result = await insert_chat_mentions(
         db, org_id=org_id, message_id=msg.id, content=msg.content, created_by=sender.id,
         auto_story_ids=frozenset(_auto_story_ids),
