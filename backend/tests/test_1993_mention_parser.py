@@ -448,27 +448,46 @@ async def test_insert_chat_mentions_no_tokens_passes_empty_refs_to_core():
     assert result.dropped == []
 
 
-def _message_edit_routes(text: str) -> list[tuple[str, str, str]]:
-    """`conversations.py`의 메시지 «본문/블록» 편집 라우트(messages/{id} 형태의 PATCH/PUT)와 그 함수 몸통(다음 `@router.`까지) — (method, path, source)."""
-    import re
+def _message_edit_routes(text: str) -> list[tuple[str, str, "ast.AST"]]:
+    """`conversations.py`의 메시지 «본문/블록» 편집 라우트(messages/{id} 형태의 PATCH/PUT)와 그 함수 노드(AST) — (method, path, node). 소스 글자가 아니라 구문 트리로 본다(주석 · 문자열 속 이름에 속지 않게)."""
+    import ast
 
     out = []
-    starts = [m for m in re.finditer(r'@router\.(patch|put)\(\s*"([^"]+)"', text)]
-    for m in starts:
-        method, path = m.group(1), m.group(2)
-        if not ("messages/" in path or path.rstrip("/").endswith("messages")):
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        nxt = text.find("\n@router.", m.end())
-        out.append((method, path, text[m.start(): nxt if nxt != -1 else len(text)]))
+        for d in node.decorator_list:
+            if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in ("patch", "put") and d.args and isinstance(d.args[0], ast.Constant) and isinstance(d.args[0].value, str)):
+                continue
+            path = d.args[0].value
+            if "messages/" in path or path.rstrip("/").endswith("messages"):
+                out.append((d.func.attr, path, node))
     return out
 
 
+def _called_names(fn) -> set[str]:
+    """the names of the functions a function body REALLY calls (call nodes — a comment or a string that spells a name is not a call)"""
+    import ast
+
+    names = set()
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name):
+                names.add(f.id)
+            elif isinstance(f, ast.Attribute):
+                names.add(f.attr)
+    return names
+
+
 def _edit_routes_without_full_reconcile(text: str) -> list[tuple[str, str]]:
-    """편집 라우트 중 «완전 reconcile(`reconcile_chat_mentions`)»을 안 부르거나, 보내기 길의 insert-only(`insert_chat_mentions`)를 부르는 것."""
-    return [
-        (method, path) for method, path, src in _message_edit_routes(text)
-        if "reconcile_chat_mentions(" not in src or "insert_chat_mentions(" in src
-    ]
+    """편집 라우트 중 «완전 reconcile(`reconcile_chat_mentions`)»을 실제로 부르지 않거나, 보내기 길의 insert-only(`insert_chat_mentions`)를 부르는 것."""
+    bad = []
+    for method, path, node in _message_edit_routes(text):
+        called = _called_names(node)
+        if "reconcile_chat_mentions" not in called or "insert_chat_mentions" in called:
+            bad.append((method, path))
+    return bad
 
 
 def test_every_chat_message_edit_route_runs_a_full_reconcile_of_the_messages_references():
@@ -509,11 +528,23 @@ def test_every_chat_message_edit_route_runs_a_full_reconcile_of_the_messages_ref
         "mention_parser.py의 insert_chat_mentions(보내기 길 · insert-only)를 편집 길에서 쓰지 말 것."
     )
 
-    # ③ 음성대조 — 가드가 실제로 무는지.
-    swapped = text.replace("reconcile_chat_mentions(", "insert_chat_mentions(")
-    assert ("patch", "/{conversation_id}/messages/{message_id}") in _edit_routes_without_full_reconcile(swapped)
-    removed = text.replace("await reconcile_chat_mentions(", "await asyncio_sleep_placeholder(")
-    assert ("patch", "/{conversation_id}/messages/{message_id}") in _edit_routes_without_full_reconcile(removed)
+    # ③ 음성대조 — 가드가 실제로 무는지(이름을 insert-only로 바꾼 본문 · 호출을 지운 본문).
+    route = ("patch", "/{conversation_id}/messages/{message_id}")
+    assert route in _edit_routes_without_full_reconcile(text.replace("reconcile_chat_mentions(", "insert_chat_mentions("))
+    assert route in _edit_routes_without_full_reconcile(text.replace("await reconcile_chat_mentions(", "await _no_reconcile_here("))
+
+    # ④ 음성대조 — 주석 · 문자열에 이름만 적은 본문은 «부른다»로 치지 않는다(글자 포함 검사에 속지 않는 것).
+    fake = (
+        "from fastapi import APIRouter\nrouter = APIRouter()\n\n"
+        "@router.patch(\"/{conversation_id}/messages/{message_id}\")\n"
+        "async def edit(db):\n"
+        "    # await reconcile_chat_mentions(db)\n"
+        "    note = \"reconcile_chat_mentions(db)\"\n"
+        "    return note\n"
+    )
+    assert _edit_routes_without_full_reconcile(fake) == [route]
+    ok = fake.replace("    # await reconcile_chat_mentions(db)\n", "    await reconcile_chat_mentions(db)\n")
+    assert _edit_routes_without_full_reconcile(ok) == []  # (and a real call passes — the check is not simply always red)
 
 
 def test_the_send_road_stays_insert_only_and_the_edit_road_drops_known_new():
