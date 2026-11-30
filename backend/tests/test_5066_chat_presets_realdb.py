@@ -142,3 +142,26 @@ async def test_the_form_list_route_serves_what_the_send_path_spreads_to_any_call
             assert {"progress_report", "pull_request", "decision_request"} <= {p["name"] for p in _data(r)}
     finally:
         await engine.dispose()
+
+
+async def test_a_refusal_raised_while_a_form_is_built_is_a_422_naming_the_slot_never_a_500():
+    """the builders check what the slot check cannot (a half-given change · a table row of another width · a chart series of another count): over real HTTP those are 422 with the slot named, and nothing is stored"""
+    engine, Session, w = await _world()
+    try:
+        for extra, needle in (
+            ({"preset": "metrics", "values": {"title": "t", "stats": [{"label": "a", "value": "1", "delta_dir": "up"}]}}, "values.stats: delta_dir and delta_text go together"),
+            ({"preset": "metrics", "values": {"title": "t", "stats": [{"label": "a", "value": "1", "delta_text": "+1"}]}}, "values.stats: delta_dir and delta_text go together"),
+            ({"preset": "comparison_table", "values": {"title": "t", "columns": ["a", "b"], "rows": [["1", "2"], ["only"]]}}, "values.rows: [1] must have exactly 2 cells"),
+            ({"preset": "chart", "values": {"title": "t", "kind": "bar", "labels": ["a", "b"], "series": [{"name": "n", "points": [1]}]}}, "values.series: [0].points must have exactly 2 numbers"),
+            ({"preset": "standup", "values": {"title": "t", "rows": [{"today": "x"}]}}, "values.rows: [0].person is required"),
+            ({"preset": "progress_report", "values": {"title": "t", "state": "working", "state_text": "s" * 81, "items": [{"label": "a", "status": "done"}]}}, "values.state_text"),
+        ):
+            r = await _send(Session, w, "agent_participant", extra)
+            assert r.status_code == 422 and needle in r.text, (extra["preset"], r.status_code, r.text)
+        ok = await _send(Session, w, "agent_participant", {"preset": "metrics", "values": {"title": "t", "stats": [{"label": "a", "value": "1", "delta_dir": "up", "delta_text": "+1", "delta_good": True}]}})
+        assert ok.status_code == 201 and _data(ok)["blocks"][1]["items"][0]["delta"] == {"dir": "up", "text": "+1", "good": True}, ok.text
+        async with Session() as s:
+            n = (await s.execute(text("SELECT count(*) FROM conversation_messages WHERE conversation_id = :c AND metadata ? 'preset'"), {"c": w.r_human})).scalar_one()
+        assert n == 1  # only the one that fit
+    finally:
+        await engine.dispose()
