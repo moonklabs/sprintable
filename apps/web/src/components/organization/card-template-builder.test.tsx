@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
 
-const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }, { name: 'items', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }] }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'progress', items: '{{items}}' }] };
+const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'table', columns: ['항목'], rows: [['a']] }] };
 
 describe('카드 템플릿 만들기', () => {
   it('⭐블록 추가 → 변수 추가 → 칩 끼움 → 저장 = POST {이름 · 제목 · 용도 · 변수 · 블록}', async () => {
@@ -74,7 +74,7 @@ describe('카드 템플릿 만들기', () => {
     await click(btn(T.varAdd));
     await click(btn(T.save));
     const text = container.textContent!;
-    expect(text).toContain('1번째 블록(다음 단계): 무엇을 칸이 비어 있어요');
+    expect(text).toContain('1번째 블록(다음 단계): 무엇을 입력이 비어 있어요');
     expect(text).toContain('쓰는 블록이 없는 변수가 있어요: value_1');
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
@@ -95,7 +95,7 @@ describe('카드 템플릿 만들기', () => {
     const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!;
     expect(put[0]).toBe('/api/chat-presets/release_note');
     const body = JSON.parse((put[1] as RequestInit).body as string);
-    expect(body.blocks[1]).toEqual({ type: 'progress', items: '{{items}}' }); // (the list-field block, untouched)
+    expect(body.blocks[1]).toEqual({ type: 'table', columns: ['항목'], rows: [['a']] }); // (the block this screen cannot edit yet, untouched)
     expect(body.blocks[0].text).toContain('{{title}}');
     expect(container.querySelector('input.font-mono[disabled]')).not.toBeNull();
   });
@@ -168,4 +168,53 @@ describe('카드 템플릿 만들기', () => {
     expect(state.range).toEqual([0, 100]);
     expect('options' in state).toBe(false); // (the server refuses `options` on a number: the old keys must not follow the kind)
   });
+
+  const fillNames = async () => {
+    await type([...container.querySelectorAll('input')].find((i) => i.className.includes('font-mono') && !i.disabled)!, 'steps_card');
+    await type([...container.querySelectorAll('input')].find((i) => i.closest('label, div')?.textContent?.includes(T.nameLabel) && !i.className.includes('font-mono'))!, '단계 카드');
+  };
+  it('⭐진행 상황 블록: 항목 추가 → 이름 · 상태(낱말) · 진행률 → 저장 = 항목이 그대로 {label · status · percent}', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockProgress}`)!);
+    await click(btn(T.rowAdd));
+    await type(block(0).querySelector('input[aria-label="항목 1: 이름"]')!, 'API 정리');
+    await type(block(0).querySelector('select[aria-label="항목 1: 상태"]')!, 'done');
+    await type(block(0).querySelector('input[aria-label="항목 1: 진행률(%)"]')!, '60');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse((post[1] as RequestInit).body as string).blocks).toEqual([{ type: 'progress', items: [{ label: 'API 정리', status: 'done', percent: 60 }] }]);
+  });
+
+  it('⭐항목이 없거나 · 항목의 필수 칸이 비면 저장 前에 «n번째 블록(이름) 항목 n: 칸»으로 알림 · 아무것도 안 보냄', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockSteps}`)!);
+    await click(btn(T.save));
+    expect(container.textContent).toContain('1번째 블록(단계): 항목이 하나도 없어요');
+    await click(btn(T.rowAdd));
+    await click(btn(T.save));
+    expect(container.textContent).toContain('1번째 블록(단계): 1번 항목의 이름 입력이 비어 있어요');
+    expect(container.textContent).toContain('1번째 블록(단계): 1번 항목의 상태 입력이 비어 있어요');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('⭐목록 변수로 받기: 목록 변수를 만들고(항목 칸 기본 «label») 블록이 그 변수를 통째로 씀 = `{{변수}}` · 항목 칸을 더하면 변수 JSON에 실림', async () => {
+    await draw();
+    await fillNames();
+    await click(btn(T.varAdd));
+    await type(container.querySelector('[data-testid="builder-var-value_1"] select[aria-label="변수 value_1 종류"]')!, 'list');
+    expect(container.querySelector('[data-testid="builder-itemkeys-value_1"]')).not.toBeNull();
+    await click(container.querySelector('[data-testid="builder-itemkeys-value_1"]')!.querySelector('button:not([aria-label])') as HTMLButtonElement);
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockChecklist}`)!);
+    await click(container.querySelector('[aria-label="항목들: 목록 변수로 받기"]')!);
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    const body = JSON.parse((post[1] as RequestInit).body as string);
+    expect(body.blocks).toEqual([{ type: 'checklist', items: '{{value_1}}' }]);
+    expect(body.slots).toEqual([{ name: 'value_1', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }, { name: 'key_2', kind: 'text', required: false }] }]);
+  });
 });
+
