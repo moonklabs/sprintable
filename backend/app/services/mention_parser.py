@@ -688,11 +688,12 @@ async def insert_chat_mentions(
     created_by: uuid.UUID,
     target_types: frozenset[str] = frozenset(ENTITY_RESOLVERS),
     auto_story_ids: frozenset[uuid.UUID] = frozenset(),
+    extra_story_ids: tuple[uuid.UUID, ...] = (),
 ) -> ChatMentionResult:
     """채팅 «보내기» 길: 새 메시지의 참조를 넣는다(insert-only — `known_new=True`). 한 줄이라도 «이미 있던 메시지의 본문이 바뀌는» 길이면 이 함수가 아니라 `reconcile_chat_mentions`를 부른다."""
     return await _chat_mentions(
         db, org_id=org_id, message_id=message_id, content=content, created_by=created_by,
-        target_types=target_types, auto_story_ids=auto_story_ids, known_new=True,
+        target_types=target_types, auto_story_ids=auto_story_ids, known_new=True, extra_story_ids=extra_story_ids,
     )
 
 
@@ -705,6 +706,7 @@ async def reconcile_chat_mentions(
     created_by: uuid.UUID,
     target_types: frozenset[str] = frozenset(ENTITY_RESOLVERS),
     auto_story_ids: frozenset[uuid.UUID] = frozenset(),
+    extra_story_ids: tuple[uuid.UUID, ...] = (),
 ) -> ChatMentionResult:
     """story 5066 (K5c-2) — 채팅 «편집» 길(이미 있던 메시지의 본문 / 블록이 바뀌는 `PATCH /{conversation_id}/messages/{message_id}`): `known_new=True`를 걷은 **완전 reconcile**.
     «채팅 메시지는 안 바뀐다»는 전제(`insert_chat_mentions`의 insert-only)가 이 길에서는 깨져 있다 — 새 글에서 빠진 토큰의 참조는 지워야(`removed`) 낡은 참조가 조용히 남지 않는다
@@ -713,7 +715,7 @@ async def reconcile_chat_mentions(
     «이 메시지에 이미 auto로 저장돼 있던 것»(글을 그대로 둔 경우)을 넘겨, 같은 토큰의 origin이 갱신 한 번에 뒤바뀌지 않게 한다."""
     return await _chat_mentions(
         db, org_id=org_id, message_id=message_id, content=content, created_by=created_by,
-        target_types=target_types, auto_story_ids=auto_story_ids, known_new=False,
+        target_types=target_types, auto_story_ids=auto_story_ids, known_new=False, extra_story_ids=extra_story_ids,
     )
 
 
@@ -735,6 +737,7 @@ async def _chat_mentions(
     target_types: frozenset[str],
     auto_story_ids: frozenset[uuid.UUID],
     known_new: bool,
+    extra_story_ids: tuple[uuid.UUID, ...] = (),
 ) -> ChatMentionResult:
     """채팅 write-path: insert-only(메시지 불변 전제 — 재조정 불필요). 같은 트랜잭션(caller 의
     세션 그대로 사용·별도 커밋 없음) — 실패 시 예외가 그대로 propagate 되어 caller(메시지 전송
@@ -790,6 +793,10 @@ async def _chat_mentions(
         (etype, eid, "mention", "auto" if (etype == "story" and eid in auto_story_ids) else "explicit")
         for etype, eid in all_pairs
     ]
+    # story 5063/5068: the stories the GitHub PR addresses of the words are linked to are references of the message too (origin 'auto') although the address stays as written — no token in the words points at them
+    for sid in extra_story_ids:
+        if not any(e == "story" and i == sid for e, i, _, _ in extracted_refs):
+            extracted_refs.append(("story", sid, "mention", "auto"))
     result = await reconcile_entity_references(
         db, org_id=org_id, source_type="chat_message", source_field="body",
         source_id=message_id, extracted_refs=extracted_refs, created_by=created_by,

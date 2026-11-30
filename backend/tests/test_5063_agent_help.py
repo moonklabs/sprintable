@@ -196,3 +196,32 @@ def test_a_row_longer_than_the_cap_is_no_table_row_and_costs_a_constant_amount()
 def test_a_chain_still_holds_back_a_row_list_within_the_window():
     assert extract_bare_story_ref_candidates("표 줄 #9 · #13 · #21") == []
     assert [n for _, _, n in extract_bare_story_ref_candidates("마감 #9 · #13")] == [9, 13]
+
+
+# ── AC7 (PO 11-30): a «#N» inside an ADDRESS is the address's own fragment, never a story
+def _numbers(content: str) -> list[int]:
+    return [n for _, _, n in extract_bare_story_ref_candidates(content)]
+
+
+def test_a_number_inside_an_address_is_not_a_story_candidate():
+    assert _numbers("see https://github.com/o/r/issues/5#12 for it") == []
+    assert _numbers("see [the page](https://example.com/a#15) for it") == []
+    assert _numbers("http://host/p#3") == []
+    # (not inside one: the very same digits on their own are still candidates)
+    assert _numbers("see #12 for it") == [12]
+    assert _numbers("https://example.com/a is old — look at #15") == [15]
+
+
+def test_an_address_far_back_does_not_hide_a_number_after_a_space():
+    assert _numbers("https://example.com/" + "a" * 400 + " then #9") == [9]
+    assert _numbers("https://example.com/a \u2014 and #9") == [9]
+
+
+# ── AC7 note (PO 11-30): a list that merely NAMES «선택지» is no question — no `use_choices` hint without something that asks
+def test_an_instruction_list_that_only_names_choices_is_not_a_question():
+    from app.services.chat_agent_help import numbered_options_hint
+
+    instruction = "다음 지시:\n1. 대본 고침 후 선택지 블록 확인\n2. 결정 요청 카드 시험\n3. option 이름 정리\n끝."
+    assert numbered_options_hint(instruction) is None
+    for asking in ("어느 쪽으로 갈까요\n1. a\n2. b", "하나 고르세요\n1. a\n2. b", "방향을 선택해 주세요\n1. a\n2. b", "Which one?\n1. a\n2. b", "A or B?\n1. a\n2. b", "결정 부탁드립니다\n1. a\n2. b"):
+        assert numbered_options_hint(asking) is not None, asking
