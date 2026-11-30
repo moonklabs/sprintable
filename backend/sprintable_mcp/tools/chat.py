@@ -176,7 +176,7 @@ class SendChatInput(ConversationScopedInput):
             "{type:\"checklist\",items:[{label≤120,state:\"pass\"|\"fail\"|\"wait\",note?≤160}]≤20} · "
             "{type:\"code\",text≤2000,title?≤40} · {type:\"details\",text≤2000,summary?≤80,open?:bool}(긴 내용을 접어 둠) · "
             "{type:\"next\",text≤160,who?≤40}(다음 단계 — 누가 · 무엇을) · "
-            "{type:\"chart\",kind:\"bar\"|\"line\",labels:[≤20]≤12,series:[{name≤24,points:[숫자 — labels와 같은 개수]}]≤4}. "
+            "{type:\"chart\",kind:\"bar\"|\"line\",labels:[≤20]≤12,series:[{name≤24,points:[0 이상의 숫자 — labels와 같은 개수]}]≤4}. "
             "fields의 값에 strike:true를 주면 정정 전 값이 취소선으로 보인다. 목록 밖 type·한도 초과·내가 못 보는 객체를 가리키는 ref는 글 전체가 422(몇 번째 블록인지 알려 준다). "
             "응답의 blocks_drawn이 방이 그린 블록 수다. "
             "글은 처음 보는 사람이 바로 알아듣는 흔한 제품 말로 쓴다 — 장→스토리 · 시험→테스트 · 가름→결정 · 넘김→인계 · 검수→검토 · 판→버전 · 가지·머리→브랜치·커밋 · 올림·서빙→배포·서비스 반영 · "

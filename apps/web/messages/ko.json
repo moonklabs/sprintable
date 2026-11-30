@@ -6242,6 +6242,7 @@
     "blockDetails": "자세히 보기",
     "blockNextLabel": "다음 단계",
     "blockCopy": "복사",
+    "blockCopied": "복사됨",
     "blockChartTable": "차트 값",
     "blockUpdatedAt": "업데이트됨 · {time} · {n}번째",
     "blockCorrected": "수정됨",

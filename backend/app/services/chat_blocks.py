@@ -278,8 +278,8 @@ def _normalize_block(i: int, raw: Any) -> dict[str, Any]:
             if not isinstance(points, list) or len(points) != len(norm_labels):
                 raise InvalidBlocksError(i, f"series[{j}].points must be a list of exactly {len(norm_labels)} numbers")
             for k, pt in enumerate(points):
-                if isinstance(pt, bool) or not isinstance(pt, (int, float)) or pt != pt or pt in (float("inf"), float("-inf")):
-                    raise InvalidBlocksError(i, f"series[{j}].points[{k}] must be a finite number")
+                if isinstance(pt, bool) or not isinstance(pt, (int, float)) or pt != pt or pt in (float("inf"), float("-inf")) or pt < 0:
+                    raise InvalidBlocksError(i, f"series[{j}].points[{k}] must be a finite number, 0 or more")  # (a negative value has no bar in this chart — the face draws from a zero line)
             norm_series.append({"name": _text(sr.get("name"), MAX_SERIES_NAME, f"series[{j}].name", index=i), "points": list(points)})
         return {"type": t, "kind": kind, "labels": norm_labels, "series": norm_series}
     # table

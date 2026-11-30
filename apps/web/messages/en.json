@@ -6242,6 +6242,7 @@
     "blockDetails": "Details",
     "blockNextLabel": "Next step",
     "blockCopy": "Copy",
+    "blockCopied": "Copied",
     "blockChartTable": "Chart values",
     "blockUpdatedAt": "Updated · {time} · #{n}",
     "blockCorrected": "Corrected",

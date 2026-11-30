@@ -131,6 +131,8 @@ def test_v2_blocks_keep_only_their_own_words():
     ({"type": "chart", "kind": "bar", "labels": ["a"], "series": [{"name": "n", "points": ["1"]}]}, "finite number"),
     ({"type": "chart", "kind": "bar", "labels": ["a"], "series": [{"name": "n", "points": [True]}]}, "finite number"),
     ({"type": "chart", "kind": "bar", "labels": ["a"], "series": [{"name": "n", "points": [float("nan")]}]}, "finite number"),
+    ({"type": "chart", "kind": "bar", "labels": ["a"], "series": [{"name": "n", "points": [float("inf")]}]}, "finite number"),
+    ({"type": "chart", "kind": "line", "labels": ["a", "b"], "series": [{"name": "n", "points": [1, -0.5]}]}, "0 or more"),
     ({"type": "chart", "kind": "bar", "labels": ["a"], "series": [{"name": "n", "points": [1]}] * 5}, "more than 4"),
     ({"type": "chart", "kind": "bar", "labels": ["a"], "series": [{"name": "n" * 25, "points": [1]}]}, "longer than 24"),
     ({"type": "fields", "fields": [{"label": "a", "value": "b", "strike": "yes"}]}, "true or false"),

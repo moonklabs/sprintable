@@ -46,7 +46,13 @@ describe('parseBlocks', () => {
     ];
     expect(parseBlocks([...bad, { type: 'text', text: 'ok' }])).toEqual([{ type: 'text', text: 'ok' }]);
   });
-  it('a chart series is as wide as its labels (a missing or odd point is 0)', () => {
-    expect(parseBlocks([{ type: 'chart', kind: 'bar', labels: ['a', 'b', 'c'], series: [{ name: 'n', points: [1, 'x'] }] }])).toEqual([{ type: 'chart', kind: 'bar', labels: ['a', 'b', 'c'], series: [{ name: 'n', points: [1, 0, 0] }] }]);
+  it('⭐a chart series that does not fit its labels is NOT drawn — never filled with zeros · a negative or odd point drops the series · none left = no chart', () => {
+    const chart = (points: unknown[]) => parseBlocks([{ type: 'chart', kind: 'bar', labels: ['a', 'b', 'c'], series: [{ name: 'n', points }, { name: 'ok', points: [1, 2, 3] }] }]) as Array<{ series: Array<{ name: string }> }> | null;
+    for (const bad of [[1, 'x', 3], [1, 2], [1, -2, 3], [1, null, 3], [1, Infinity, 3]]) expect(chart(bad)![0]!.series.map((s) => s.name)).toEqual(['ok']);
+    expect(parseBlocks([{ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 'n', points: [-1] }] }])).toBeNull();
+  });
+  it('a list longer than the server ever serves is cut (no unbounded work)', () => {
+    const raw = Array.from({ length: 500 }, () => ({ type: 'text', text: 't' }));
+    expect(parseBlocks(raw)).toHaveLength(20);
   });
 });

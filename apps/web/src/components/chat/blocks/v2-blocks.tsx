@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
 import { Chip } from '@/components/ds/chip';
@@ -42,9 +43,9 @@ export function StatBlockFace({ block }: { block: StatBlock }) {
       {block.items.map((it, i) => (
         <div key={i} className="flex min-w-0 flex-col gap-0.5 rounded-ds-control bg-ds-surface-sunk px-3 py-2">
           <dt className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{it.label}</dt>
-          <dd className="m-0 flex min-w-0 items-baseline gap-1">
-            <span className="font-mono text-ds-card-title font-semibold tabular-nums text-ds-ink">{it.value}</span>
-            {it.unit ? <span className="text-ds-small text-ds-ink-3">{it.unit}</span> : null}
+          <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1">
+            <span className="min-w-0 font-mono text-ds-card-title font-semibold tabular-nums text-ds-ink [overflow-wrap:anywhere]">{it.value}</span>
+            {it.unit ? <span className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{it.unit}</span> : null}
           </dd>
           {it.delta ? (
             <dd className={cn('m-0 flex min-w-0 items-center gap-1 text-ds-small', it.delta.good === true ? 'text-ds-done' : it.delta.good === false ? 'text-ds-needs-hand' : 'text-ds-ink-3')}>
@@ -115,11 +116,26 @@ export function ChecklistBlockFace({ block }: { block: ChecklistBlock }) {
 
 export function CodeBlockFace({ block }: { block: CodeBlock }) {
   const t = useTranslations('chats');
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  // copies the block's text — exactly as sent, plain text — and says so for a moment (colour is not the only sign: the icon changes and a status line is read out); a browser that refuses (no permission · no clipboard) just leaves the button as it was
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(block.text);
+    } catch {
+      return;
+    }
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1500);
+  };
   return (
     <figure data-block="code" className="m-0 flex min-w-0 flex-col overflow-hidden rounded-ds-control border border-ds-line bg-ds-surface-sunk">
       <figcaption className="flex min-w-0 items-center justify-between gap-2 border-b border-ds-line pl-3 text-ds-small text-ds-ink-3">
         <span className="min-w-0 [overflow-wrap:anywhere]">{block.title ?? ''}</span>
-        <Button type="button" variant="quiet" aria-label={t('blockCopy')} className="size-ds-touch shrink-0 p-0"><Icon name="content_copy" /></Button>
+        <Button type="button" variant="quiet" aria-label={t('blockCopy')} onClick={onCopy} className="size-ds-touch shrink-0 p-0"><Icon name={copied ? 'check' : 'content_copy'} /></Button>
+        <span role="status" className="sr-only">{copied ? t('blockCopied') : ''}</span>
       </figcaption>
       <pre className="m-0 whitespace-pre-wrap p-3 font-mono text-ds-mono-md text-ds-ink [overflow-wrap:anywhere]">{block.text}</pre>
     </figure>

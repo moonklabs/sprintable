@@ -5,6 +5,8 @@ import { BLOCK_TYPES, CHART_KINDS, CHECK_STATES, DELTA_DIRS, PROGRESS_STATUSES, 
  * The server (services/chat_blocks.py) already refuses what does not fit its closed list, so this is the other side of the same rule: a stored line that no longer fits is none, and a block of a type this build
  * does not know (an older web meeting a newer server) is SKIPPED — never drawn as something else. A known type with the wrong shape is skipped too (the card must not crash on it).
  */
+/** the server never serves more (services/chat_blocks.py MAX_BLOCKS) — a list longer than that is cut here, so an odd value can never make this part do unbounded work */
+const MAX_PARSED_BLOCKS = 20;
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);
@@ -87,8 +89,9 @@ function parseBlock(raw: unknown): ChatBlock | null {
       const series = Array.isArray(raw.series) ? raw.series.flatMap((sr) => {
         if (!isObj(sr) || !isStr(sr.name) || !Array.isArray(sr.points)) return [];
         const pts: unknown[] = sr.points;
-        // (a missing or odd point is 0 — the series is as wide as the labels, so a bar never has no place)
-        return [{ name: sr.name, points: labels.map((_, k) => { const v = pts[k]; return typeof v === 'number' && Number.isFinite(v) ? v : 0; }) }];
+        // a series that does not fit its labels (a different count · a point that is not a finite number ≥ 0) is NOT drawn — never filled with zeros (a zero is a value; the card would say something nobody sent)
+        if (pts.length !== labels.length || !pts.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return [];
+        return [{ name: sr.name, points: pts as number[] }];
       }) : [];
       return labels.length > 0 && series.length > 0 ? { type: 'chart', kind: raw.kind, labels, series } : null;
     }
@@ -98,6 +101,6 @@ function parseBlock(raw: unknown): ChatBlock | null {
 
 export function parseBlocks(raw: unknown): ChatBlock[] | null {
   if (!Array.isArray(raw)) return null;
-  const blocks = raw.map(parseBlock).filter((b): b is ChatBlock => b !== null);
+  const blocks = raw.slice(0, MAX_PARSED_BLOCKS).map(parseBlock).filter((b): b is ChatBlock => b !== null);
   return blocks.length > 0 ? blocks : null;
 }
