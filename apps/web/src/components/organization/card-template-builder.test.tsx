@@ -216,5 +216,36 @@ describe('카드 템플릿 만들기', () => {
     expect(body.blocks).toEqual([{ type: 'checklist', items: '{{value_1}}' }]);
     expect(body.slots).toEqual([{ name: 'value_1', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }, { name: 'key_2', kind: 'text', required: false }] }]);
   });
+
+  it('⭐선택지 블록: 질문 · 답 둘(값 · 글자 · 추천) → 저장 = options가 그대로 · 추천 안 한 답엔 recommended 키가 없음', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockChoices}`)!);
+    await type(block(0).querySelector('input[aria-label="질문"]')!, '어디로 배포할까요?');
+    await click(btn(T.rowAdd)); await click(btn(T.rowAdd));
+    await type(block(0).querySelector('input[aria-label="항목 1: 사람에게 보이는 글"]')!, '스테이징');
+    await type(block(0).querySelector('input[aria-label="항목 1: 에이전트가 돌려받는 값"]')!, 'staging');
+    await click(block(0).querySelector('[aria-label="항목 1: 추천하는 답"]')!);
+    await type(block(0).querySelector('input[aria-label="항목 2: 사람에게 보이는 글"]')!, '운영');
+    await type(block(0).querySelector('input[aria-label="항목 2: 에이전트가 돌려받는 값"]')!, 'prod');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse((post[1] as RequestInit).body as string).blocks).toEqual([{ type: 'choices', question: '어디로 배포할까요?', options: [{ label: '스테이징', value: 'staging', recommended: true }, { label: '운영', value: 'prod' }] }]);
+  });
+
+  it('⭐단추 블록: 같은 값 두 개 → 저장 前에 «n번 항목의 값이 앞의 항목과 같아요» · 아무것도 안 보냄', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockActions}`)!);
+    await click(btn(T.rowAdd)); await click(btn(T.rowAdd));
+    for (const n of [1, 2]) {
+      await type(block(0).querySelector(`input[aria-label="항목 ${n}: 단추 글자"]`)!, `단추${n}`);
+      await type(block(0).querySelector(`input[aria-label="항목 ${n}: 누르면 돌려받는 값"]`)!, 'same');
+    }
+    await click(btn(T.save));
+    expect(container.textContent).toContain('1번째 블록(단추): 2번 항목 · 누르면 돌려받는 값 — 앞의 항목과 같아요');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
 });
 

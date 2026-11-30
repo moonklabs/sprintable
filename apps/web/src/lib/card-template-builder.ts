@@ -66,8 +66,13 @@ export interface FieldSpec {
   item?: ItemSpec;
 }
 /** one entry of a list field: its fields (text · word · yes/no · number — never a list inside a list) and the number of entries */
-export interface ItemSpec { fields: readonly FieldSpec[]; min: number; max: number }
-export type BlockKind = 'header' | 'text' | 'context' | 'code' | 'details' | 'divider' | 'status' | 'next' | 'fields' | 'stat' | 'progress' | 'steps' | 'checklist';
+export interface ItemSpec {
+  fields: readonly FieldSpec[]; min: number; max: number;
+  /** the key whose (fixed) values must differ between entries · and the key whose `is` value at most ONE entry may have (the server's rules for a person's answer: one value is one answer · one recommended · one primary) */
+  uniqueKey?: string;
+  atMostOne?: { key: string; is: true | string };
+}
+export type BlockKind = 'header' | 'text' | 'context' | 'code' | 'details' | 'divider' | 'status' | 'next' | 'fields' | 'stat' | 'progress' | 'steps' | 'checklist' | 'choices' | 'actions';
 export interface BlockSpec {
   kind: BlockKind;
   group: 'text' | 'info' | 'progress' | 'decision';
@@ -82,6 +87,7 @@ export const STATE_WORDS = ['working', 'waiting', 'done', 'blocked', 'failed'] a
 export const PROGRESS_WORDS = ['pending', 'active', 'done', 'blocked'] as const;
 export const STEP_WORDS = ['done', 'active', 'pending', 'failed'] as const;
 export const CHECK_WORDS = ['pass', 'fail', 'wait'] as const;
+export const ACTION_WORDS = ['primary', 'danger'] as const;
 
 export const BLOCK_SPECS: Record<BlockKind, BlockSpec> = {
   header: { kind: 'header', group: 'text', icon: 'title', labelKey: 'blockHeader', hintKey: 'blockHeaderHint', fields: [{ key: 'text', labelKey: 'fieldTitle', kind: 'text', required: true, max: 120 }] },
@@ -103,8 +109,18 @@ export const BLOCK_SPECS: Record<BlockKind, BlockSpec> = {
     { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 80 }, { key: 'state', labelKey: 'itemState', kind: 'word', required: true, words: STEP_WORDS }, { key: 'time', labelKey: 'itemTime', kind: 'text', required: false, max: 24 }] } }] },
   checklist: { kind: 'checklist', group: 'progress', icon: 'check_box', labelKey: 'blockChecklist', hintKey: 'blockChecklistHint', fields: [{ key: 'items', labelKey: 'fieldItems', kind: 'list', required: true, item: { min: 1, max: 20, fields: [
     { key: 'label', labelKey: 'itemLabel', kind: 'text', required: true, max: 120 }, { key: 'state', labelKey: 'itemState', kind: 'word', required: true, words: CHECK_WORDS }, { key: 'note', labelKey: 'itemNote', kind: 'text', required: false, max: 160 }] } }] },
+  // ── the blocks a PERSON answers by pressing (W3b · chat_blocks.py `choices` / `actions`) ──
+  choices: { kind: 'choices', group: 'decision', icon: 'checklist', labelKey: 'blockChoices', hintKey: 'blockChoicesHint', fields: [
+    { key: 'question', labelKey: 'fieldQuestion', kind: 'text', required: true, max: 200 }, { key: 'context', labelKey: 'fieldQuestionContext', kind: 'text', required: false, max: 300 },
+    { key: 'options', labelKey: 'fieldChoices', kind: 'list', required: true, item: { min: 2, max: 6, uniqueKey: 'value', atMostOne: { key: 'recommended', is: true }, fields: [
+      { key: 'label', labelKey: 'choiceLabel', kind: 'text', required: true, max: 80 }, { key: 'value', labelKey: 'choiceValue', kind: 'text', required: true, max: 64 },
+      { key: 'hint', labelKey: 'choiceHint', kind: 'text', required: false, max: 120 }, { key: 'recommended', labelKey: 'choiceRecommended', kind: 'yesno', required: false }] } }] },
+  actions: { kind: 'actions', group: 'decision', icon: 'play_arrow', labelKey: 'blockActions', hintKey: 'blockActionsHint', fields: [
+    { key: 'actions', labelKey: 'fieldActions', kind: 'list', required: true, item: { min: 1, max: 4, uniqueKey: 'value', atMostOne: { key: 'style', is: 'primary' }, fields: [
+      { key: 'label', labelKey: 'actionLabel', kind: 'text', required: true, max: 40 }, { key: 'value', labelKey: 'actionValue', kind: 'text', required: true, max: 64 },
+      { key: 'style', labelKey: 'actionStyle', kind: 'word', required: false, words: ACTION_WORDS }, { key: 'confirm', labelKey: 'actionConfirm', kind: 'text', required: false, max: 120 }] } }] },
 };
-export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', 'code', 'details', 'fields', 'stat', 'divider', 'progress', 'steps', 'checklist', 'status', 'next'];
+export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', 'code', 'details', 'fields', 'stat', 'divider', 'progress', 'steps', 'checklist', 'status', 'next', 'choices', 'actions'];
 export const isKnownKind = (t: unknown): t is BlockKind => typeof t === 'string' && Object.prototype.hasOwnProperty.call(BLOCK_SPECS, t);
 
 // ── the model ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -368,7 +384,7 @@ export function appendVariable(leaf: Leaf, name: string, replace = false): Leaf 
 }
 
 // ── checks before saving (the server checks again — these say it in the screen's own words, next to the block) ─────────────────────────
-export type IssueCode = 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
+export type IssueCode = 'valueTwice' | 'valueSpaces' | 'onlyOne' | 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
 export interface Issue { code: IssueCode; blockId?: string; blockIndex?: number; field?: string; variable?: string; rowIndex?: number; rowField?: string }
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -403,6 +419,22 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
             if (!Array.isArray(x) || leafToString(x) === null) issues.push({ code: 'rowFieldEmpty', ...at, rowIndex, rowField: rf.key });
           }
         });
+        // a person's answer: the machine value is the answer (no spaces at its ends · never twice), and at most one entry is the recommended / primary one
+        const { uniqueKey, atMostOne } = f.item!;
+        if (uniqueKey && lv.mode === 'rows' && lv.rows.length >= f.item!.min && lv.rows.length <= f.item!.max) {
+          const seenValues = new Set<string>();
+          lv.rows.forEach((row, rowIndex) => {
+            const x = row[uniqueKey];
+            const s = Array.isArray(x) ? leafToString(x) : null;
+            if (s === null || s.includes('{{')) return; // (empty: said above · a variable: only known when the agent sends it)
+            if (s !== s.trim()) issues.push({ code: 'valueSpaces', ...at, rowIndex, rowField: uniqueKey });
+            else if (seenValues.has(s)) issues.push({ code: 'valueTwice', ...at, rowIndex, rowField: uniqueKey });
+            seenValues.add(s);
+          });
+        }
+        if (atMostOne && lv.mode === 'rows' && lv.rows.filter((row) => (atMostOne.is === true ? row[atMostOne.key] === true : Array.isArray(row[atMostOne.key]) && leafToString(row[atMostOne.key] as Leaf) === atMostOne.is)).length > 1) {
+          issues.push({ code: 'onlyOne', ...at, rowField: atMostOne.key });
+        }
         continue;
       }
       if (!f.required) continue;

@@ -266,3 +266,49 @@ describe('W3a — the blocks with a list field', () => {
   });
 });
 
+describe('W3b — the blocks a person answers (choices · actions)', () => {
+  const CHOICES = { type: 'choices', question: '어디로 배포할까요?', options: [{ label: '스테이징', value: 'staging', recommended: true }, { label: '운영', value: 'prod', hint: '되돌리기 어려워요' }] };
+  const ACTIONS = { type: 'actions', actions: [{ label: '승인', value: 'approve', style: 'primary' }, { label: '거절', value: 'reject', style: 'danger', confirm: '정말 거절할까요?' }] };
+  const withRows = (kind: 'choices' | 'actions', rows: Record<string, unknown>[]) => {
+    const key = kind === 'choices' ? 'options' : 'actions';
+    let m = { ...addBlock(emptyModel(), kind), title: 't', name: 'abc' };
+    const b = m.blocks[0]!;
+    if (b.kind === 'raw') throw new Error('raw');
+    m = fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots: [], blocks: [{ type: kind, ...(kind === 'choices' ? { question: 'q' } : {}), [key]: rows }] } as never, 'abc');
+    return m;
+  };
+  it('⭐both are edited (not raw) and write back exactly what the server stored — including the keys that are absent', () => {
+    for (const json of [CHOICES, ACTIONS]) {
+      const b = recipeToBlock(json);
+      expect(b.kind).toBe(json.type);
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('an entry with a key the spec does not know keeps the block RAW (nothing lost)', () => {
+    expect(recipeToBlock({ type: 'actions', actions: [{ label: 'a', value: 'a', icon: 'x' }] }).kind).toBe('raw');
+    expect(recipeToBlock({ type: 'choices', question: 'q', options: [{ label: 'a', value: 'a', extra: 1 }, { label: 'b', value: 'b' }] }).kind).toBe('raw');
+  });
+  it('specs match the server: choices 2..6 · actions 1..4 · one value is one answer · one recommended · one primary', () => {
+    expect([SPECS.choices.fields[2]!.item!.min, SPECS.choices.fields[2]!.item!.max]).toEqual([2, 6]);
+    expect([SPECS.actions.fields[0]!.item!.min, SPECS.actions.fields[0]!.item!.max]).toEqual([1, 4]);
+    expect(SPECS.actions.fields[0]!.item!.fields.find((f) => f.key === 'style')!.words).toEqual(['primary', 'danger']);
+    expect(SPECS.choices.group).toBe('decision');
+    expect(BLOCK_ORDER).toEqual(expect.arrayContaining(['choices', 'actions']));
+  });
+  it('⭐a value used twice · a value with spaces at its ends · two recommended · two primary are each named with block, row and field', () => {
+    const twice = validateModel(withRows('actions', [{ label: 'a', value: 'x' }, { label: 'b', value: 'x' }]), { isNew: true });
+    expect(twice.filter((i) => i.code === 'valueTwice').map((i) => `${i.blockIndex}:${i.rowIndex}:${i.rowField}`)).toEqual(['0:1:value']);
+    const spaces = validateModel(withRows('actions', [{ label: 'a', value: ' x' }]), { isNew: true });
+    expect(spaces.filter((i) => i.code === 'valueSpaces').map((i) => i.rowIndex)).toEqual([0]);
+    const rec = validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: true }, { label: 'b', value: 'b', recommended: true }]), { isNew: true });
+    expect(rec.filter((i) => i.code === 'onlyOne').map((i) => i.rowField)).toEqual(['recommended']);
+    const prim = validateModel(withRows('actions', [{ label: 'a', value: 'a', style: 'primary' }, { label: 'b', value: 'b', style: 'primary' }]), { isNew: true });
+    expect(prim.filter((i) => i.code === 'onlyOne').map((i) => i.rowField)).toEqual(['style']);
+  });
+  it('a good block passes · explicit false recommended counts as none · a variable value is not judged', () => {
+    expect(validateModel(withRows('choices', [{ label: 'a', value: 'a', recommended: false }, { label: 'b', value: 'b', recommended: true }]), { isNew: true })).toEqual([]);
+    const m = withRows('actions', [{ label: 'a', value: '{{v}}' }, { label: 'b', value: '{{v}}' }]);
+    expect(validateModel({ ...m, slots: [{ name: 'v', kind: 'text', required: true }] }, { isNew: true }).some((i) => i.code === 'valueTwice')).toBe(false);
+  });
+});
+
