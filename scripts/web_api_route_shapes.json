@@ -760,6 +760,26 @@
 "kind": "envelope"
 },
 {
+"method": "POST",
+"path": "/api/v2/chat-presets",
+"kind": "envelope"
+},
+{
+"method": "POST",
+"path": "/api/v2/chat-presets/preview",
+"kind": "envelope"
+},
+{
+"method": "DELETE",
+"path": "/api/v2/chat-presets/{}",
+"kind": "envelope"
+},
+{
+"method": "PUT",
+"path": "/api/v2/chat-presets/{}",
+"kind": "envelope"
+},
+{
 "method": "GET",
 "path": "/api/v2/command-center/my-actions",
 "kind": "unknown"

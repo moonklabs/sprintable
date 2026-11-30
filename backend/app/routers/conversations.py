@@ -988,7 +988,7 @@ def _blocks_payload(msg: "ConversationMessage") -> dict:
 
     raw_preset = meta.get("preset") if blocks is not None and isinstance(meta, dict) else None
     # (story 5066 K5: the form name — only beside blocks that still fit, and only a NAME: a short lowercase word with underscores, never a stored string of another shape served raw)
-    preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", raw_preset) else None
+    preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"(?:org\.)?[a-z][a-z0-9_]{0,63}", raw_preset) else None
     return {"blocks": blocks, "preset": preset}
 
 
@@ -1867,6 +1867,7 @@ class SendMessageRequest(BaseModel):
     # `send_message_core`); a message that is not the sender's own, is in another room, is deleted or does not exist is ONE answer (422 — no way to tell them apart). The server stamps `corrected_by` on the earlier message.
     corrects: uuid.UUID | None = None
     _summary_filled: bool = PrivateAttr(default=False)  # (story 5066 K5c: set by the send path when the SERVER wrote the words of a card of blocks — stored as `summary_filled`, so an update knows the words are the server's to rewrite)
+    _preset_degraded: str | None = PrivateAttr(default=None)  # (story 5064 K4: set when an organisation's form could no longer be spread and the card went out as words — the reason, told to the sender in the answer)
     _preset_origin: list[str] | None = PrivateAttr(default=None)  # (set by the send path when it spreads the form: for each block, the slot that made it — so a later refusal at a block position can name the slot instead)
 
     @model_validator(mode="after")
@@ -3259,7 +3260,8 @@ async def update_message(
     if old_blocks is None:
         raise HTTPException(status_code=422, detail="This message carries no blocks to update")
     locale = await resolve_org_locale(db, org_id)
-    new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=body.blocks, preset=body.preset, values=body.values, locale=locale)
+    _degraded: list[str] = []
+    new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=body.blocks, preset=body.preset, values=body.values, locale=locale, degraded=_degraded)
 
     answered = _answered_block_indexes((msg.msg_metadata or {}).get("block_answers"))
     if answered is None or any(i < 0 or i >= len(old_blocks) or i >= len(new_blocks) or new_blocks[i] != old_blocks[i] for i in answered):
@@ -3312,7 +3314,10 @@ async def update_message(
         msg.content = new_words
     await db.commit()
     await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, updated_at=updated_at)
-    return {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}}
+    out: dict = {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}}
+    if _degraded:  # story 5064 K4: the organisation's form could not be spread — the card is now words; the sender hears why
+        out["preset_degraded"] = {"reason": _degraded[0]}
+    return out
 
 
 @router.get("/{conversation_id}/messages/{message_id}/replies")
@@ -3898,7 +3903,7 @@ async def _replay_of_nonce(db: AsyncSession, conversation_id: uuid.UUID, org_id:
 
 
 async def _resolve_agent_blocks(
-    db: AsyncSession, *, org_id: uuid.UUID, sender: Any, blocks: list[dict] | None, preset: str | None, values: dict | None, locale: str,
+    db: AsyncSession, *, org_id: uuid.UUID, sender: Any, blocks: list[dict] | None, preset: str | None, values: dict | None, locale: str, degraded: list[str] | None = None,
 ) -> tuple[list[dict], list[str] | None]:
     """story 5061 (K1) · 5066 (K5/K5c) — the ONE place an AGENT's words «blocks» or «a form + values» become the blocks that are stored: the form is spread in the organisation's language (a refusal names the VALUE), and every object a block points at
     is checked against the SENDER's own rights (a refusal at a block position is reported as the value that made it when a form was sent). Used by the send path AND by an update (PATCH) — one rule, so the two can never drift apart.
@@ -3909,10 +3914,29 @@ async def _resolve_agent_blocks(
     if preset:
         from app.services.chat_presets import InvalidPresetError, expand_with_origin
 
+        # story 5064 (K4): `org.<name>` is the CALLER's organisation's own form — read from the database (this organisation's rows only: another organisation's name is simply not found), then spread by the SAME road as a built-in
+        org_form = None
+        org_presets = None
+        if preset.startswith("org."):
+            from app.services import org_chat_presets as ocp
+
+            org_form = await ocp.get_form(db, org_id=org_id, called=preset)
+            if org_form is not None:
+                org_presets = {preset: ocp.row_to_preset(org_form)}
         try:
-            blocks, origin = expand_with_origin(preset, values, locale)
+            blocks, origin = expand_with_origin(preset, values, locale, org_presets)
         except InvalidPresetError as e:
-            raise HTTPException(status_code=422, detail=str(e)) from e
+            reason = ocp.broken_reason(org_form.slots, org_form.blocks) if org_form is not None else None
+            if reason is None:  # (the values do not fit — or the name is unknown: the sender is told, naming the value)
+                raise HTTPException(status_code=422, detail=str(e)) from e
+            # the FORM itself no longer spreads (the vocabulary moved under it): the card is still sent — as words — and the sender is told; the admin sees the form marked broken in the listing
+            try:
+                blocks = ocp.degraded_form_blocks(org_form, values)
+            except InvalidPresetError as e2:
+                raise HTTPException(status_code=422, detail=str(e2)) from e2
+            origin = None
+            if degraded is not None:
+                degraded.append(reason)
     if not blocks:
         raise HTTPException(status_code=422, detail="blocks or a preset with values is required")
     try:
@@ -4135,7 +4159,9 @@ async def send_message_core(
         if sender.type != "agent":
             raise HTTPException(status_code=403, detail="Blocks are written by agents only")
         _blocks_locale = await resolve_org_locale(db, org_id)
-        body.blocks, body._preset_origin = await _resolve_agent_blocks(db, org_id=org_id, sender=sender, blocks=body.blocks, preset=body.preset, values=body.values, locale=_blocks_locale)
+        _degraded: list[str] = []
+        body.blocks, body._preset_origin = await _resolve_agent_blocks(db, org_id=org_id, sender=sender, blocks=body.blocks, preset=body.preset, values=body.values, locale=_blocks_locale, degraded=_degraded)
+        body._preset_degraded = _degraded[0] if _degraded else None
         if not (body.content or "").strip():
             body.content = summary_text(body.blocks, _blocks_locale)
             body._summary_filled = True
@@ -5051,6 +5077,8 @@ async def send_message_core(
         )
 
     response: dict = {"data": _msg_payload(msg, sender, references=msg_references)}
+    if body._preset_degraded:  # story 5064 K4: the organisation's form could not be spread — the card went out as words; the sender hears why
+        response["preset_degraded"] = {"reason": body._preset_degraded}
     if fork_info:
         response["forked"] = True
         response["forked_conversation_id"] = fork_info["forked_conversation_id"]
