@@ -345,10 +345,24 @@ def _standup(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
     return [b_header(v, "title"), b_table([w("col_person"), w("col_yesterday"), w("col_today"), w("col_blocker")], rows, "rows"), *b_common_tail(v)]
 
 
+def b_choices(v: dict[str, Any]) -> Made:
+    """K2's `choices` block (story 5062): the question of the card and its 2..6 options — one is chosen by a PERSON pressing; the count and the values are K2's own checks (a refusal names `options`)"""
+    if "options" not in v:
+        return (None, ("options",))
+    return ({"type": "choices", "question": v["question"], "options": v["options"]}, ("options",))
+
+
+def b_actions(v: dict[str, Any]) -> Made:
+    """K2's `actions` block: 1..4 buttons, one is pressed by a PERSON (a refusal names `actions`)"""
+    return ({"type": "actions", "actions": v["actions"]} if "actions" in v else None, ("actions",))
+
+
 def _decision_request(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
-    # the OPTIONS and the answer buttons are K2's blocks (`choices` · `actions`, story 5062) — they are added at the END of the vocabulary after K2 lands; this form leaves their place empty (no slot for them yet), so nothing
-    # built on it has to change when they arrive: the question · the state · the reason · what goes on meanwhile are here already
-    return [b_header(v, "question"), b_status(v), b_text(v, "reason", w("reason_prefix")), b_fields(v, [(w("meanwhile"), "meanwhile")]), *b_common_tail(v)]
+    # story 5066 AC6 — the options and the answer buttons are K2's blocks (`choices` · `actions`, story 5062). With options the QUESTION is the `choices` block's own line, so the head of the card is the form's name (the question
+    # would be said twice); without options the head is the question, as it always was (a card of buttons only, or of the question alone, does not change)
+    head: Made = ({"type": "header", "text": w("title.decision_request")}, ("question",)) if "options" in v else b_header(v, "question")
+    # the order a person reads: why it is asked (the reason) BEFORE the options and the buttons — the buttons are not the first thing seen (PO, 11-30: the room's one-card capture reads question → background → options)
+    return [head, b_status(v), b_text(v, "reason", w("reason_prefix")), b_choices(v), b_actions(v), b_fields(v, [(w("meanwhile"), "meanwhile")]), *b_common_tail(v)]
 
 
 def _decision_made(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
@@ -426,6 +440,18 @@ def _title(hint: str = "Card title (≤120)") -> Slot:
     return text("title", required=True, hint=hint)
 
 
+_DECISION_OPTION = (
+    text("value", required=True, hint="What comes back when it is chosen (≤64, unique among the options)"),
+    text("label", required=True, hint="The option's words"),
+    text("hint", hint="A small line under it"),
+    flag("recommended", hint="true on at most one option"),
+)
+_DECISION_ACTION = (
+    text("value", required=True, hint="What comes back when it is pressed (≤64, unique among the buttons)"),
+    text("label", required=True, hint="The button's words"),
+    enum("style", cb.ACTION_STYLES, hint="primary (the one to press) | danger"),
+    text("confirm", hint="A line asking «are you sure» before it is sent"),
+)
 _STATE = (enum("state", cb.STATE_WORDS, hint="The state of the whole card"), text("state_text", hint="A line beside the state (≤80)"))
 _NOTE = text("state_text", hint="A line beside the state (≤80); the state itself is this form's own meaning")
 
@@ -448,8 +474,11 @@ PRESETS: dict[str, Preset] = {p.name: p for p in (
            (_title(), text("from_who", hint="Who hands over (≤200)"), text("to_who", hint="Who takes over (≤200)"), text("content", hint="What is handed over"), text("note")), _handoff),
     Preset("standup", "A standup: one row per person — yesterday · today · blocked",
            (_title(), items("rows", (text("person", required=True), text("yesterday"), text("today"), text("blocker")), limit=cb.MAX_TABLE_ROWS, required=True, hint="People (≤20)")), _standup),
-    Preset("decision_request", "Ask a person to decide: the question · a state · the reason · what goes on meanwhile (the options and the answer buttons come with K2's blocks, in this place)",
-           (text("question", required=True, hint="The question, one line (≤120)"), *_STATE, text("reason", hint="The reason (≤2000)"), text("meanwhile", hint="What goes on meanwhile")), _decision_request),
+    Preset("decision_request", "Ask a person to decide: the question · a state · the options and/or answer buttons a person presses · the reason · what goes on meanwhile. The answer comes back to you as the pressed option's `value`",
+           (text("question", required=True, hint="The question, one line (≤120)"), *_STATE,
+            items("options", _DECISION_OPTION, limit=6, hint="The options (2..6) — ONE is chosen by a person pressing it; each {value (what you get back, ≤64, unique), label, hint (a small line), recommended (true for at most one)}"),
+            items("actions", _DECISION_ACTION, limit=4, hint="Answer buttons (1..4) — ONE is pressed by a person; each {value (what you get back, unique), label, style (primary | danger), confirm (a «Really?» line shown before it is sent)}"),
+            text("reason", hint="The reason (≤2000)"), text("meanwhile", hint="What goes on meanwhile")), _decision_request),
     Preset("decision_made", "A decision that was made: the question and the choice, the reason, the condition and what is out of scope",
            (_title(), text("question"), text("choice"), text("reason"), text("condition"), text("out_of_scope")), _decision_made),
     Preset("pull_request", "One pull request: its stages in order (CI · review · QA · merge · deploy) and the size of the change",
