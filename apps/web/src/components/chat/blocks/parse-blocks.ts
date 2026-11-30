@@ -1,4 +1,4 @@
-import { BLOCK_TYPES, PROGRESS_STATUSES, type ChatBlock, type ProgressItem } from './block-types';
+import { BLOCK_TYPES, CHART_KINDS, CHECK_STATES, DELTA_DIRS, PROGRESS_STATUSES, STATE_WORDS, STEP_STATES, type CheckState, type ChatBlock, type Delta, type ProgressItem, type StateWord, type StepState } from './block-types';
 
 /**
  * story 5061 (K1) — a message's `blocks` (whatever the server sent) → the blocks THIS build can draw, or null (the message then shows its own words).
@@ -7,6 +7,7 @@ import { BLOCK_TYPES, PROGRESS_STATUSES, type ChatBlock, type ProgressItem } fro
  */
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);
 const isRef = (v: unknown): v is { kind: string; ref: string } => isObj(v) && isStr(v.kind) && isStr(v.ref);
 
 function parseItem(raw: unknown): ProgressItem | null {
@@ -25,7 +26,7 @@ function parseBlock(raw: unknown): ChatBlock | null {
       return isStr(raw.text) ? { type: raw.type, text: raw.text } : null;
     case 'divider': return { type: 'divider' };
     case 'fields': {
-      const fields = Array.isArray(raw.fields) ? raw.fields.filter((f): f is { label: string; value: string } => isObj(f) && isStr(f.label) && isStr(f.value)).map((f) => ({ label: f.label, value: f.value })) : [];
+      const fields = Array.isArray(raw.fields) ? raw.fields.filter((f): f is { label: string; value: string; strike?: unknown } => isObj(f) && isStr(f.label) && isStr(f.value)).map((f) => (f.strike === true ? { label: f.label, value: f.value, strike: true } : { label: f.label, value: f.value })) : [];
       return fields.length > 0 ? { type: 'fields', fields } : null;
     }
     case 'ref': return isStr(raw.kind) && isStr(raw.ref) ? { type: 'ref', kind: raw.kind, ref: raw.ref } : null;
@@ -39,6 +40,57 @@ function parseBlock(raw: unknown): ChatBlock | null {
       if (columns.length === 0 || !Array.isArray(raw.rows)) return null;
       const rows = raw.rows.filter((r): r is unknown[] => Array.isArray(r)).map((r) => columns.map((_, i) => (typeof r[i] === 'string' ? (r[i] as string) : '')));
       return { type: 'table', columns, rows };
+    }
+    case 'status': {
+      if (!oneOf(STATE_WORDS, raw.state)) return null;
+      const state: StateWord = raw.state;
+      return isStr(raw.text) ? { type: 'status', state, text: raw.text } : { type: 'status', state };
+    }
+    case 'stat': {
+      const items = Array.isArray(raw.items) ? raw.items.flatMap((it) => {
+        if (!isObj(it) || !isStr(it.label) || !isStr(it.value)) return [];
+        const one: { label: string; value: string; unit?: string; delta?: Delta } = { label: it.label, value: it.value };
+        if (isStr(it.unit)) one.unit = it.unit;
+        if (isObj(it.delta) && oneOf(DELTA_DIRS, it.delta.dir) && isStr(it.delta.text)) one.delta = typeof it.delta.good === 'boolean' ? { dir: it.delta.dir, text: it.delta.text, good: it.delta.good } : { dir: it.delta.dir, text: it.delta.text };
+        return [one];
+      }) : [];
+      return items.length > 0 ? { type: 'stat', items } : null;
+    }
+    case 'steps': {
+      const items = Array.isArray(raw.items) ? raw.items.flatMap((it) => {
+        if (!isObj(it) || !isStr(it.label) || !oneOf(STEP_STATES, it.state)) return [];
+        const state: StepState = it.state;
+        return [isStr(it.time) ? { label: it.label, state, time: it.time } : { label: it.label, state }];
+      }) : [];
+      return items.length > 0 ? { type: 'steps', items } : null;
+    }
+    case 'checklist': {
+      const items = Array.isArray(raw.items) ? raw.items.flatMap((it) => {
+        if (!isObj(it) || !isStr(it.label) || !oneOf(CHECK_STATES, it.state)) return [];
+        const state: CheckState = it.state;
+        return [isStr(it.note) ? { label: it.label, state, note: it.note } : { label: it.label, state }];
+      }) : [];
+      return items.length > 0 ? { type: 'checklist', items } : null;
+    }
+    case 'code': return isStr(raw.text) ? (isStr(raw.title) ? { type: 'code', text: raw.text, title: raw.title } : { type: 'code', text: raw.text }) : null;
+    case 'details': {
+      if (!isStr(raw.text)) return null;
+      const out: ChatBlock = { type: 'details', text: raw.text };
+      if (isStr(raw.summary)) out.summary = raw.summary;
+      if (typeof raw.open === 'boolean') out.open = raw.open;
+      return out;
+    }
+    case 'next': return isStr(raw.text) ? (isStr(raw.who) ? { type: 'next', text: raw.text, who: raw.who } : { type: 'next', text: raw.text }) : null;
+    case 'chart': {
+      if (!oneOf(CHART_KINDS, raw.kind)) return null;
+      const labels = Array.isArray(raw.labels) ? raw.labels.filter(isStr) : [];
+      const series = Array.isArray(raw.series) ? raw.series.flatMap((sr) => {
+        if (!isObj(sr) || !isStr(sr.name) || !Array.isArray(sr.points)) return [];
+        const pts: unknown[] = sr.points;
+        // (a missing or odd point is 0 — the series is as wide as the labels, so a bar never has no place)
+        return [{ name: sr.name, points: labels.map((_, k) => { const v = pts[k]; return typeof v === 'number' && Number.isFinite(v) ? v : 0; }) }];
+      }) : [];
+      return labels.length > 0 && series.length > 0 ? { type: 'chart', kind: raw.kind, labels, series } : null;
     }
     default: return null;
   }

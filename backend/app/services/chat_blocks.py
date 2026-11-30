@@ -1,4 +1,4 @@
-"""story 5061 (K1) — the chat BLOCK vocabulary v1: an agent sends a LIST of blocks in one message and the room draws a design-system card out of them. The list is CLOSED and says only MEANING (a status · a primary
+"""story 5061 (K1) + 5066 (K5) — the chat BLOCK vocabulary (v1 + the v2 blocks of K5): an agent sends a LIST of blocks in one message and the room draws a design-system card out of them. The list is CLOSED and says only MEANING (a status · a primary
 choice · a table); the look is the design system's (apps/web/src/components/chat/blocks/ keeps the same list — `tests/test_5061_chat_blocks_vocabulary.py` holds the two equal). There is no HTML, no URL, no colour and no
 style in any block: only words, numbers and `{kind, ref}` pairs of the card catalogue.
 
@@ -15,8 +15,15 @@ import json
 import uuid
 from typing import Any
 
-BLOCK_TYPES: tuple[str, ...] = ("header", "text", "fields", "divider", "context", "ref", "progress", "table")
+BLOCK_TYPES: tuple[str, ...] = ("header", "text", "fields", "divider", "context", "ref", "progress", "table",
+                                "status", "stat", "steps", "checklist", "code", "details", "next", "chart")
 PROGRESS_STATUSES: tuple[str, ...] = ("pending", "active", "done", "blocked")
+# story 5066 (K5) — the words of the v2 blocks (meaning only; colour · icon · look are the design system's). `image` and `links` are not here yet: what an address in a block may be is the PO's call (K5 note).
+STATE_WORDS: tuple[str, ...] = ("working", "waiting", "done", "blocked", "failed")
+STEP_STATES: tuple[str, ...] = ("done", "active", "pending", "failed")
+CHECK_STATES: tuple[str, ...] = ("pass", "fail", "wait")
+DELTA_DIRS: tuple[str, ...] = ("up", "down", "flat")
+CHART_KINDS: tuple[str, ...] = ("bar", "line")
 
 MAX_BLOCKS = 20
 MAX_BYTES = 16 * 1024  # (the whole list, as the JSON that is stored)
@@ -34,6 +41,27 @@ MAX_TABLE_COLUMNS = 6
 MAX_TABLE_ROWS = 20
 MAX_COLUMN = 40
 MAX_CELL = 120
+MAX_STATUS_TEXT = 80
+MAX_STAT_ITEMS = 6
+MAX_STAT_LABEL = 40
+MAX_STAT_VALUE = 24
+MAX_STAT_UNIT = 12
+MAX_DELTA_TEXT = 40
+MAX_STEP_ITEMS = 12
+MAX_STEP_LABEL = 80
+MAX_STEP_TIME = 24
+MAX_CHECK_ITEMS = 20
+MAX_CHECK_LABEL = 120
+MAX_CHECK_NOTE = 160
+MAX_CODE = 2000
+MAX_CODE_TITLE = 40
+MAX_DETAILS_SUMMARY = 80
+MAX_NEXT_TEXT = 160
+MAX_NEXT_WHO = 40
+MAX_CHART_LABELS = 12
+MAX_CHART_LABEL = 20
+MAX_CHART_SERIES = 4
+MAX_SERIES_NAME = 24
 MAX_SUMMARY = 500  # (the words that stand for the blocks in `content`)
 
 
@@ -54,6 +82,23 @@ def _text(v: Any, limit: int, what: str, *, index: int, required: bool = True) -
     if len(v) > limit:
         raise InvalidBlocksError(index, f"{what} is longer than {limit} characters")
     return v
+
+
+def _word(v: Any, allowed: tuple[str, ...], what: str, *, index: int) -> str:
+    if v not in allowed:
+        raise InvalidBlocksError(index, f"{what} must be one of {list(allowed)}")
+    return v  # type: ignore[return-value]
+
+
+def _items(raw: Any, limit: int, what: str, *, index: int) -> list[dict]:
+    if not isinstance(raw, list) or not raw:
+        raise InvalidBlocksError(index, f"{what} must be a non-empty list")
+    if len(raw) > limit:
+        raise InvalidBlocksError(index, f"{what} has more than {limit} entries")
+    for j, it in enumerate(raw):
+        if not isinstance(it, dict):
+            raise InvalidBlocksError(index, f"{what}[{j}] must be an object")
+    return raw
 
 
 def _plain_uuid(v: Any) -> str | None:
@@ -105,10 +150,15 @@ def _normalize_block(i: int, raw: Any) -> dict[str, Any]:
         for j, f in enumerate(fields):
             if not isinstance(f, dict):
                 raise InvalidBlocksError(i, f"fields[{j}] must be {{label, value}}")
-            out.append({
+            pair: dict[str, Any] = {
                 "label": _text(f.get("label"), MAX_FIELD_LABEL, f"fields[{j}].label", index=i),
                 "value": _text(f.get("value"), MAX_FIELD_VALUE, f"fields[{j}].value", index=i),
-            })
+            }
+            if f.get("strike") is not None:  # (story 5066 K5: a corrected value shows the old one struck through)
+                if not isinstance(f["strike"], bool):
+                    raise InvalidBlocksError(i, f"fields[{j}].strike must be true or false")
+                pair["strike"] = f["strike"]
+            out.append(pair)
         return {"type": t, "fields": out}
     if t == "ref":
         return {"type": t, **_object_ref(raw, index=i, what="ref")}
@@ -142,6 +192,96 @@ def _normalize_block(i: int, raw: Any) -> dict[str, Any]:
         if title is not None:
             out_p["title"] = title
         return out_p
+    if t == "status":
+        out_s: dict[str, Any] = {"type": t, "state": _word(raw.get("state"), STATE_WORDS, "state", index=i)}
+        text = _text(raw.get("text"), MAX_STATUS_TEXT, "text", index=i, required=False)
+        if text is not None:
+            out_s["text"] = text
+        return out_s
+    if t == "stat":
+        stat_items = []
+        for j, it in enumerate(_items(raw.get("items"), MAX_STAT_ITEMS, "items", index=i)):
+            one: dict[str, Any] = {"label": _text(it.get("label"), MAX_STAT_LABEL, f"items[{j}].label", index=i), "value": _text(it.get("value"), MAX_STAT_VALUE, f"items[{j}].value", index=i)}
+            unit = _text(it.get("unit"), MAX_STAT_UNIT, f"items[{j}].unit", index=i, required=False)
+            if unit is not None:
+                one["unit"] = unit
+            if it.get("delta") is not None:
+                d = it["delta"]
+                if not isinstance(d, dict):
+                    raise InvalidBlocksError(i, f"items[{j}].delta must be {{dir, text}}")
+                delta: dict[str, Any] = {"dir": _word(d.get("dir"), DELTA_DIRS, f"items[{j}].delta.dir", index=i), "text": _text(d.get("text"), MAX_DELTA_TEXT, f"items[{j}].delta.text", index=i)}
+                if d.get("good") is not None:
+                    if not isinstance(d["good"], bool):
+                        raise InvalidBlocksError(i, f"items[{j}].delta.good must be true or false")
+                    delta["good"] = d["good"]
+                one["delta"] = delta
+            stat_items.append(one)
+        return {"type": t, "items": stat_items}
+    if t == "steps":
+        step_items = []
+        for j, it in enumerate(_items(raw.get("items"), MAX_STEP_ITEMS, "items", index=i)):
+            one = {"label": _text(it.get("label"), MAX_STEP_LABEL, f"items[{j}].label", index=i), "state": _word(it.get("state"), STEP_STATES, f"items[{j}].state", index=i)}
+            when = _text(it.get("time"), MAX_STEP_TIME, f"items[{j}].time", index=i, required=False)
+            if when is not None:
+                one["time"] = when
+            step_items.append(one)
+        return {"type": t, "items": step_items}
+    if t == "checklist":
+        check_items = []
+        for j, it in enumerate(_items(raw.get("items"), MAX_CHECK_ITEMS, "items", index=i)):
+            one = {"label": _text(it.get("label"), MAX_CHECK_LABEL, f"items[{j}].label", index=i), "state": _word(it.get("state"), CHECK_STATES, f"items[{j}].state", index=i)}
+            note = _text(it.get("note"), MAX_CHECK_NOTE, f"items[{j}].note", index=i, required=False)
+            if note is not None:
+                one["note"] = note
+            check_items.append(one)
+        return {"type": t, "items": check_items}
+    if t == "code":
+        out_c: dict[str, Any] = {"type": t, "text": _text(raw.get("text"), MAX_CODE, "text", index=i)}
+        title = _text(raw.get("title"), MAX_CODE_TITLE, "title", index=i, required=False)
+        if title is not None:
+            out_c["title"] = title
+        return out_c
+    if t == "details":
+        out_d: dict[str, Any] = {"type": t, "text": _text(raw.get("text"), MAX_TEXT, "text", index=i)}
+        summary = _text(raw.get("summary"), MAX_DETAILS_SUMMARY, "summary", index=i, required=False)
+        if summary is not None:
+            out_d["summary"] = summary
+        if raw.get("open") is not None:
+            if not isinstance(raw["open"], bool):
+                raise InvalidBlocksError(i, "open must be true or false")
+            out_d["open"] = raw["open"]
+        return out_d
+    if t == "next":
+        out_n: dict[str, Any] = {"type": t, "text": _text(raw.get("text"), MAX_NEXT_TEXT, "text", index=i)}
+        who = _text(raw.get("who"), MAX_NEXT_WHO, "who", index=i, required=False)
+        if who is not None:
+            out_n["who"] = who
+        return out_n
+    if t == "chart":
+        kind = _word(raw.get("kind"), CHART_KINDS, "kind", index=i)
+        labels = raw.get("labels")
+        if not isinstance(labels, list) or not labels:
+            raise InvalidBlocksError(i, "labels must be a non-empty list")
+        if len(labels) > MAX_CHART_LABELS:
+            raise InvalidBlocksError(i, f"labels has more than {MAX_CHART_LABELS} entries")
+        norm_labels = [_text(lb, MAX_CHART_LABEL, f"labels[{k}]", index=i) for k, lb in enumerate(labels)]
+        series_raw = raw.get("series")
+        if not isinstance(series_raw, list) or not series_raw:
+            raise InvalidBlocksError(i, "series must be a non-empty list")
+        if len(series_raw) > MAX_CHART_SERIES:
+            raise InvalidBlocksError(i, f"series has more than {MAX_CHART_SERIES} entries")
+        norm_series = []
+        for j, sr in enumerate(series_raw):
+            if not isinstance(sr, dict):
+                raise InvalidBlocksError(i, f"series[{j}] must be {{name, points}}")
+            points = sr.get("points")
+            if not isinstance(points, list) or len(points) != len(norm_labels):
+                raise InvalidBlocksError(i, f"series[{j}].points must be a list of exactly {len(norm_labels)} numbers")
+            for k, pt in enumerate(points):
+                if isinstance(pt, bool) or not isinstance(pt, (int, float)) or pt != pt or pt in (float("inf"), float("-inf")):
+                    raise InvalidBlocksError(i, f"series[{j}].points[{k}] must be a finite number")
+            norm_series.append({"name": _text(sr.get("name"), MAX_SERIES_NAME, f"series[{j}].name", index=i), "points": list(points)})
+        return {"type": t, "kind": kind, "labels": norm_labels, "series": norm_series}
     # table
     columns = raw.get("columns")
     rows = raw.get("rows")
@@ -215,7 +355,7 @@ async def assert_refs_visible(db: Any, *, org_id: uuid.UUID, sender: Any, blocks
 
 
 def summary_text(blocks: list[dict[str, Any]], locale: str) -> str:
-    """The words that stand for the blocks when the agent gave none: the head (the first `header`), the first `text` block, and a count line («N blocks»). It is what an agent reading the room through MCP, a notification
+    """The words that stand for the blocks when the agent gave none: the head (the first `header`), the first `text` block, and a count line («N blocks» — the number of BLOCKS of the card, not of the items inside one block). It is what an agent reading the room through MCP, a notification
     and an older web see; the web draws the BLOCKS, not this line."""
     from app.services.i18n_catalog import t
 

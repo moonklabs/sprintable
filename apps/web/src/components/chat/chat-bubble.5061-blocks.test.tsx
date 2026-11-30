@@ -74,4 +74,11 @@ describe('ChatBubble — story 5061 (K1) the blocks of an agent', () => {
     expect(blocksNode()).toBeNull();
     expect(container.querySelector('[data-testid="chat-bubble-text"]')).not.toBeNull();
   });
+  it('⭐(story 5066 K5) a card of blocks takes the row\'s width minus the avatar gutter on touch — a plain text bubble keeps the 72 % column', async () => {
+    await render(msg({ blocks: BLOCKS, content: '요약' }));
+    expect(container.querySelector('[data-chat-content]')!.className).toContain('touch:!max-w-[calc(100%-36px)]');
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    await render(msg({ content: '그냥 글이에요' }));
+    expect(container.querySelector('[data-chat-content]')!.className).not.toContain('touch:!max-w-');
+  });
 });

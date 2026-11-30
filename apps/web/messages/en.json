@@ -6246,7 +6246,6 @@
     "blockUpdatedAt": "Updated · {time} · #{n}",
     "blockCorrected": "Corrected",
     "blockCorrectedOpen": "See the corrected version",
-    "blockCorrectionOf": "Earlier message",
     "blockChoicesNeedsHand": "Decision needed",
     "blockChoicesAnswered": "Answered",
     "blockChoicesRecommended": "Recommended",

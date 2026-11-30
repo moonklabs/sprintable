@@ -1258,7 +1258,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # story 5034 (C4) — the text a card message carries (the web draws the CARD; this line is what an agent reading the room through MCP, or a notification, sees). `{kind}` is the kind's own word below.
     # story 5061 (K1) — the last line of the words that stand for a blocks message (the web draws the BLOCKS; this is what an agent reading the room through MCP, a notification and an older web see)
-    "chat_blocks.summary_count": {"ko": "항목 {n}개", "en": "{n} items"},
+    "chat_blocks.summary_count": {"ko": "카드 블록 {n}개", "en": "{n} blocks"},
     "chat_card.text_shown": {"ko": "{kind} 카드", "en": "A {kind} card"},
     "chat_card.text_refused": {"ko": "볼 수 없는 {kind} 카드", "en": "A {kind} card that could not be shown"},
     "chat_card.kind.story": {"ko": "장", "en": "story"},
