@@ -17,7 +17,11 @@ import { IconButton } from '@/components/ds/icon-button';
  * signAttachment 참고) — 소비부(FileViewer 본체)는 동일.
  */
 export type ReadingPanelTarget =
-  | { kind: 'entity'; entityType: string; entityId: string; title: string | null; status: string | null; href: string | null }
+  | {
+      kind: 'entity'; entityType: string; entityId: string; title: string | null; status: string | null; href: string | null;
+      /** story 5065 — the chat line the click came from: an object that has its own screen (an artifact) is opened THERE, and the screen's «← 채팅으로» returns to this line */
+      fromMessageId?: string;
+    }
   | {
       kind: 'attachment';
       label: string;

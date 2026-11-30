@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 import { pickIGaJosa } from '@/lib/korean-particle';
 import { ChatBubble } from './chat-bubble';
+import { getEntityHref } from './embed-card';
 import { continuesRun } from './timeline-grouping';
 import { ConnectionLostBanner } from './connection-lost-banner';
 import type { PresenceStatus } from './presence-dot';
@@ -27,7 +28,8 @@ import { useRoomFileDrop } from './use-room-file-drop';
 import { ThreadPanel } from './thread-panel';
 import { ReadingPanel, type ReadingPanelTarget } from './reading-panel';
 import { useReadingPanelStack } from './use-reading-panel-stack';
-import { ReadingPanelProvider } from './reading-panel-context';
+import { ReadingPanelOrigin, ReadingPanelProvider } from './reading-panel-context';
+import { buildChatReturnToken, withChatReturn } from '@/lib/chat-return-href';
 import { readingPanelLayout } from './reading-panel-layout';
 import type { ChatMessage, DeliveryMode, SendAttachment } from '@/hooks/use-chat-sse';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -395,10 +397,17 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // 임베드), 닫혀 있었으면 새 1단 스택으로 시작(정확한 truncation·history 정책은
   // use-reading-panel-stack.ts#open 참고).
   const openReadingPanel = useCallback((target: ReadingPanelTarget) => {
+    // story 5065 (선생님 11-30 «시안도 클릭하면 바로 보이는 화면…»): an artifact is not read in the side panel — one press opens ITS OWN screen (zoom · comments · versions). The address carries the way back to this line (`from=` → «← 채팅으로»).
+    // The ONE place every chat press lands in (a card · a chip in the words · a server card), so all of them follow.
+    const ownScreen = target.kind === 'entity' && target.entityType === 'artifact' ? getEntityHref('artifact', target.entityId, (h) => h) : null;
+    if (target.kind === 'entity' && ownScreen) {
+      router.push(withChatReturn(ownScreen, buildChatReturnToken(threadId, target.fromMessageId)));
+      return;
+    }
     activeThreadRef.current = false;
     setActiveThread(null);
     openReadingPanelStack(target);
-  }, [openReadingPanelStack]);
+  }, [openReadingPanelStack, router, threadId]);
 
   const closeReadingPanel = closeReadingPanelStack;
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1416,6 +1425,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                               <div className="h-px flex-1 bg-info/50" />
                             </div>
                           )}
+                          <ReadingPanelOrigin messageId={msg.id}>
                           <ChatBubble
                             message={
                               blockedMemberIds.has(msg.created_by) && msg.is_blocked_sender !== true
@@ -1427,7 +1437,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                             senderLabel={senderLabels.get(msg.created_by)}
                             deliveryNameOf={deliveryNameOf}
                             onOpenThread={openThread}
-                            onOpenReadingPanel={openReadingPanel}
+                            onOpenReadingPanel={(target) => openReadingPanel(target.kind === 'entity' ? { ...target, fromMessageId: msg.id } : target)}
                             onDelete={handleDeleteMessage}
                             onBlockUser={
                               msg.created_by !== currentTeamMemberId
@@ -1454,6 +1464,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                                   : { kind: 'start', onSelect: () => citeSelection.startSelection(msg.id) }
                             }
                           />
+                          </ReadingPanelOrigin>
                           {/* story #4761 (D3): 내가 방금 보낸 메시지가 스스로는 못 닿는 에이전트(맨 호스팅 MCP)로 갈 때 — «입력 중» 대신
                               사실과 할 일. 그 에이전트가 이 뒤로 한 마디라도 하면 줄이 사라진다. */}
                           {msg.created_by === currentTeamMemberId && (msg.agent_wake ?? recalledAgentWake(msg.id)) && (
