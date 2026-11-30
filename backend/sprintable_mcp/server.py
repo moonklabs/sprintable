@@ -123,8 +123,8 @@ from .tools.meetings import (
 from .tools.chat_attachment import GetChatAttachmentInput, get_chat_attachment  # story 4646
 from .tools.chat_card import ShowInChatInput, show_in_chat  # story 5034
 from .tools.chat import (
-    CreateConversationInput, GetChatMessageInput, ListChatMessagesInput, ListConversationsInput,
-    SendChatInput, create_conversation, get_chat_message, list_chat_messages,
+    CreateConversationInput, GetChatMessageInput, ListChatMessagesInput, ListChatPresetsInput, ListConversationsInput,
+    SendChatInput, create_conversation, get_chat_message, list_chat_messages, list_chat_presets,
     list_conversations, send_chat_message,
 )
 from .tools.notifications import (
@@ -998,9 +998,14 @@ _TOOL_DEFS: list[tuple] = [
      " 새 방을 만드는 도구다(dedup 없음) — 기존 방이 있는지 확인할 땐 이걸 먼저 쓸 것,"
      " create_conversation을 조회 우회로 쓰면 빈 방만 하나 더 생긴다.",
      ListConversationsInput, list_conversations),
+    ("sprintable_list_chat_presets",
+     "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다."
+     " 각 틀의 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키)을 준다. 보낼 땐 `sprintable_send_chat_message`에"
+     " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
+     ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
      "[조직] conversation thread에 채팅 메시지 발송 — 글만이 아니라 blocks로 진행 · 표 · 필드 · 물건 카드를 방에 한 장의"
-     " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로). conversation_id로 대화를 지정(thread_id는"
+     " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로 — 또는 틀 이름 + 값(preset · values)으로 서버가 펼치게, 목록은 sprintable_list_chat_presets). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
      "[{type:\"doc\"|\"story\"|\"epic\", id, title?}]로 human `#`-검색 mention과 동형인"

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from sqlalchemy import and_, func, or_, select, text, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -840,6 +840,8 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
         merged.update(dl)
     if getattr(req, "blocks", None):  # story 5061 (K1): already normalized by the request model
         merged["blocks"] = req.blocks
+        if getattr(req, "preset", None):  # story 5066 (K5): which form the blocks were spread from (blocks sent by hand carry none)
+            merged["preset"] = req.preset
     return merged or None
 
 
@@ -956,7 +958,9 @@ def _blocks_payload(msg: "ConversationMessage") -> dict:
     from app.services.chat_blocks import read_blocks
 
     meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
-    return {"blocks": read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None}
+    blocks = read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None
+    preset = meta.get("preset") if blocks is not None and isinstance(meta, dict) and isinstance(meta.get("preset"), str) else None  # (story 5066 K5: the form name — only beside blocks that still fit)
+    return {"blocks": blocks, "preset": preset}
 
 
 def _unfurl_payload(msg: "ConversationMessage") -> dict:
@@ -1779,6 +1783,29 @@ class SendMessageRequest(BaseModel):
             return normalize_blocks(v)
         except InvalidBlocksError as e:
             raise ValueError(str(e)) from e
+
+    # story 5066 (K5) — a PRESET: «a form name + values», spread by the SERVER into `blocks` (services/chat_presets.py). An agent says «progress_report» and gives the title and the items instead of building twenty blocks;
+    # the stored message carries the spread blocks AND `preset` (which form it is). A person is refused like for blocks (the spread IS blocks — `send_message_core`). A preset together with blocks, values without a preset,
+    # an unknown name · a slot the form does not have · a wrong kind · a required slot missing → 422 naming the slot.
+    preset: str | None = None
+    values: dict | None = None
+    _preset_origin: list[str] | None = PrivateAttr(default=None)  # (for each spread block, the slot that made it — so a later refusal at a block position can name the slot instead)
+
+    @model_validator(mode="after")
+    def _spread_the_preset(self) -> "SendMessageRequest":
+        if self.preset is None:
+            if self.values is not None:
+                raise ValueError("values needs a preset (the form name)")
+            return self
+        if self.blocks:
+            raise ValueError("send either blocks or a preset with values — not both")
+        from app.services.chat_presets import InvalidPresetError, expand_with_origin
+
+        try:
+            self.blocks, self._preset_origin = expand_with_origin(self.preset, self.values)
+        except InvalidPresetError as e:
+            raise ValueError(str(e)) from e
+        return self
 
     @field_validator("attachments")
     @classmethod
@@ -3713,6 +3740,9 @@ async def send_message_core(
         try:
             await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=body.blocks)
         except InvalidBlocksError as e:
+            origin = getattr(body, "_preset_origin", None)
+            if origin and e.index is not None and e.index < len(origin):  # (story 5066 K5: the agent sent a preset's values, not blocks — name the value)
+                raise HTTPException(status_code=422, detail=f"values.{origin[e.index]}: {e.reason}") from e
             raise HTTPException(status_code=422, detail=str(e)) from e
         if not (body.content or "").strip():
             from app.services.org_locale import resolve_org_locale

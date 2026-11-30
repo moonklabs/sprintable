@@ -81,4 +81,22 @@ describe('ChatBubble — story 5061 (K1) the blocks of an agent', () => {
     await render(msg({ content: '그냥 글이에요' }));
     expect(container.querySelector('[data-chat-content]')!.className).not.toContain('touch:!max-w-');
   });
+  it('⭐(story 5066 K5) the card\'s kind icon follows the PRESET the server spread it from — none / an unknown form = the default tile; normalizeToMessage keeps the name only as a string', async () => {
+    const head = () => blocksNode()!.querySelector('header [data-icon]')!.getAttribute('data-icon');
+    await render(msg({ blocks: BLOCKS, preset: 'pull_request', content: '요약' }));
+    expect(head()).toBe('merge');
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    await render(msg({ blocks: BLOCKS, preset: 'decision_request', content: '요약' }));
+    expect(head()).toBe('touch_app');
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    await render(msg({ blocks: BLOCKS, preset: 'a_form_of_a_newer_server', content: '요약' }));
+    expect(head()).toBe('monitoring'); // the default tile
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    await render(msg({ blocks: BLOCKS, content: '요약' }));
+    expect(head()).toBe('monitoring');
+    const raw = { id: 'm1', conversation_id: 'c1', sender_id: 's1', content: 'x', created_at: '2026-11-30T00:00:00Z' };
+    expect(normalizeToMessage({ ...raw, blocks: BLOCKS, preset: 'progress_report' }).preset).toBe('progress_report');
+    expect(normalizeToMessage({ ...raw, preset: 5 }).preset).toBeNull();
+    expect(normalizeToMessage(raw).preset).toBeNull();
+  });
 });

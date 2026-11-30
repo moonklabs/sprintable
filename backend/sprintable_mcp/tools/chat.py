@@ -183,6 +183,18 @@ class SendChatInput(ConversationScopedInput):
             "바퀴→확인 절차 · 대본→절차 · 탐침→점검 · 게이트→검사 · 사실←출처·짐작→근거·추정 · 잰·안 잼→측정함·미측정 · 죽은 변이→검출한 변이."
         ),
     )
+    # story 5066 (K5) — a PRESET: «a form name + values», the server spreads it into blocks (so an agent does not build twenty blocks by hand). The forms and their slots come from `sprintable_list_chat_presets`.
+    preset: str | None = Field(
+        default=None,
+        description=(
+            "틀 이름(예: progress_report · pull_request · decision_request) — 틀 목록과 칸은 `sprintable_list_chat_presets`로 본다. `values`에 칸 값을 주면 서버가 블록으로 펼쳐 방이 한 장의 카드로 그린다"
+            "(빈 칸은 그 줄이 빠진다 · 필수 칸이 빠지거나 모르는 칸 · 낱말 밖 값은 글 전체가 422로 칸 이름을 알려 준다). `blocks`와 같이 못 쓴다(둘 중 하나). 응답의 blocks_drawn이 방이 그린 블록 수다."
+        ),
+    )
+    values: dict | None = Field(
+        default=None,
+        description="`preset`의 칸 값 — {칸이름: 값}. 칸 종류: 글(문자열) · 낱말(정해진 낱말 중 하나) · 목록([{키:값}]) · 객체 가리킴({kind, ref}) · 숫자 · true/false. 모든 틀이 공통으로 가진 칸: next(다음 단계 한 줄) · next_who · details(긴 내용 접기) · details_title · footnote.",
+    )
     # story #4329 — `message_type` · `review_type` · `metadata`는 뺐다: MCP가 `metadata`로 묶어 보냈지만 BE `SendMessageRequest`에
     # 그 필드가 없어 조용히 버려졌다(저장 · 표시된 적 없음). 저장이 필요한 쓰임이 생기면 별도 카드(PO 결정 · API 표면 넓히지 않음).
     # story #5c29454b(③ 구조화 회신, AC1 발신 계약) — BE `SendMessageRequest.message_kind`
@@ -324,12 +336,18 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     """
     uploaded_urls: list[str] = []
     try:
-        if not args.content and not args.blocks:
-            raise ValueError("content 또는 blocks 중 하나는 있어야 합니다.")
+        if not args.content and not args.blocks and not args.preset:
+            raise ValueError("content, blocks, preset 중 하나는 있어야 합니다.")
+        if args.preset and args.blocks:
+            raise ValueError("blocks와 preset은 같이 보낼 수 없습니다(둘 중 하나).")
         content = await _resolve_mention_content(args) if args.mentions else args.content
         payload: dict = {"content": content}
         if args.blocks:
             payload["blocks"] = args.blocks
+        if args.preset:  # story 5066 (K5): the SERVER spreads the form into blocks (and names which form on the message)
+            payload["preset"] = args.preset
+            if args.values is not None:
+                payload["values"] = args.values
         if args.reply_thread_id:
             payload["thread_id"] = args.reply_thread_id
         if args.mentioned_ids:
@@ -374,6 +392,19 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
                 "send_chat_message: message create failed after %d attachment upload(s) — "
                 "orphaned object(s): %s", len(uploaded_urls), uploaded_urls,
             )
+        return err(exc)
+
+
+class ListChatPresetsInput(SprintableInput):
+    """story 5066 (K5) — no arguments: the list is the product's (the same for every caller until the organisation's own forms, K4)."""
+
+
+async def list_chat_presets(args: ListChatPresetsInput) -> list[TextContent]:
+    """보낼 수 있는 틀(preset) 목록 — 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키). `sprintable_send_chat_message`의 `preset` + `values`로 보낸다."""
+    try:
+        raw = await client.get("/api/v2/chat-presets")
+        return ok(raw)
+    except Exception as exc:
         return err(exc)
 
 
