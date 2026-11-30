@@ -7,6 +7,7 @@ import type { ChatMessage } from '@/hooks/use-chat-sse';
 import { normalizeToMessage, sentMessageFromAnswer } from '@/hooks/use-chat-sse';
 import { useSendAttempts } from './use-send-attempts';
 import { ChatBubble } from './chat-bubble';
+import { ReadingPanelOrigin } from './reading-panel-context';
 import { ChatInput } from './chat-input';
 import { SupportLauncherClearance } from '@/components/support-widget/support-launcher-clearance';
 import type { EntityStatusFetchState } from '@/components/chat/entity-status-labels';
@@ -256,19 +257,22 @@ export function ThreadPanel({
 
       {/* story 4887 (UI-4 screen PR · the approved thread) — the original message sits at the top as the thread's subject: no «원본 메시지» label, no rail — a card (approval · event) already draws itself as a card */}
       <div className="flex-shrink-0 border-b border-ds-line px-4 py-3" data-testid="thread-original">
-        <ChatBubble
-          message={parentMessage}
-          isMine={parentMessage.created_by === currentTeamMemberId}
-          plainRow
-          isGrouped={false}
-          onMenuReply={focusReply}
-          onDelete={onDeleteParent}
-          senderLabel={senderLabels.get(parentMessage.created_by)}
-          projectId={projectId}
-          entityStatusByKey={entityStatusByKey}
-          eventDefinitionsByKey={eventDefinitionsByKey}
-          gateByKey={gateByKey}
-        />
+        {/* story 5065: what is pressed inside this message (an artifact chip · a server card) knows its message — the way back from the artifact's own screen lands on this line (a reply: the room reads the window around its parent) */}
+        <ReadingPanelOrigin messageId={parentMessage.id}>
+          <ChatBubble
+            message={parentMessage}
+            isMine={parentMessage.created_by === currentTeamMemberId}
+            plainRow
+            isGrouped={false}
+            onMenuReply={focusReply}
+            onDelete={onDeleteParent}
+            senderLabel={senderLabels.get(parentMessage.created_by)}
+            projectId={projectId}
+            entityStatusByKey={entityStatusByKey}
+            eventDefinitionsByKey={eventDefinitionsByKey}
+            gateByKey={gateByKey}
+          />
+        </ReadingPanelOrigin>
       </div>
 
       {/* Thread messages — 유나양 design 반려 fix(2026-08-21, 로컬 렌더 실측): 이전
@@ -286,20 +290,21 @@ export function ThreadPanel({
               const prev = messages[idx - 1];
               const isGrouped = Boolean(prev && prev.created_by === msg.created_by);
               return (
-                <ChatBubble
-                  key={msg.id}
-                  message={msg}
-                  isMine={msg.created_by === currentTeamMemberId}
-                  plainRow
-                  isGrouped={isGrouped}
-                  onMenuReply={focusReply}
-                  onDelete={handleDeleteReply}
-                  senderLabel={senderLabels.get(msg.created_by)}
-                  projectId={projectId}
-                  entityStatusByKey={entityStatusByKey}
-                  eventDefinitionsByKey={eventDefinitionsByKey}
-                  gateByKey={gateByKey}
-                />
+                <ReadingPanelOrigin key={msg.id} messageId={msg.id}>
+                  <ChatBubble
+                    message={msg}
+                    isMine={msg.created_by === currentTeamMemberId}
+                    plainRow
+                    isGrouped={isGrouped}
+                    onMenuReply={focusReply}
+                    onDelete={handleDeleteReply}
+                    senderLabel={senderLabels.get(msg.created_by)}
+                    projectId={projectId}
+                    entityStatusByKey={entityStatusByKey}
+                    eventDefinitionsByKey={eventDefinitionsByKey}
+                    gateByKey={gateByKey}
+                  />
+                </ReadingPanelOrigin>
               );
             })}
             <div ref={bottomRef} />

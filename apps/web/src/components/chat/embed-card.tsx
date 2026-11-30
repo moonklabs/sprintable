@@ -57,7 +57,10 @@ export function getEntityHref(entityType: string, entityId: string, withProject:
     case 'sprint': return withProject(`/sprints?id=${entityId}`);
     case 'asset': return withProject(`/storage?asset=${entityId}`);
     case 'task': return null; // ② — 부모 story_id는 EntityPreviewModal이 fetch 후 판정.
-    case 'artifact': return null; // 레코드마다 ②/③ — 위 함수 doc 참고.
+    // story 5065 (PO · 선생님 11-30 «시안도 클릭하면 바로 보이는 화면…»): 산출물은 자기 화면이 있다 — 프로젝트 없는 `/artifacts/{id}`(proxy.ts가 그 산출물의 실제 프로젝트 주소로 다시 보냄 · 접근 못 하면 «찾을 수 없음» — 장 3208).
+    // 예전엔 null이라 미리 보기가 상위(장 · 목표 · 문서)로만 보냈다 — 상위는 이제 산출물 화면 안의 작은 링크(artifact-detail-view)로 남는다.
+    // The current project (`?p=`, whatever `withProject` adds) is harmless here: proxy.ts looks the artifact up by its id FIRST and sends it to the project it really belongs to, so a `p` of another project never decides where it lands.
+    case 'artifact': return withProject(`/artifacts/${entityId}`);
     case 'hypothesis': return null; // ③ 고정 — 위 함수 doc 참고.
     case 'evidence': return null; // ② — resolved_story_id는 EntityPreviewModal이 fetch 후 판정(task와 동형).
     default: return null;
@@ -583,39 +586,7 @@ export function EntityPreviewModal({
     return () => { cancelled = true; };
   }, [entityType, entityId, hasFetchStrategy]);
 
-  // story #2642(PO 08-14, «FE 단독 가능» 조각) — artifact의 부모가 doc이면(via-parent) 그
-  // doc이 실제로 속한 project로 직행한다 — #2168이 doc own-href에 이미 증명한 처방(/api/docs/
-  // preview 재사용, 새 BE 없음) 그대로 via-parent 경로에도 적용한다. 위 effect가 artifact
-  // 자신의 detail(story_id/epic_id/doc_id)을 먼저 채운 *뒤에* doc_id가 있으면 이 effect가
-  // 이어 붙는다(체이닝) — docPreview state를 재사용(모달이 열릴 때마다 언마운트→새 인스턴스라
-  // 이전 엔티티의 값이 새는 레이스 없음, 위 {showModal && <EntityPreviewModal .../>} 패턴).
-  useEffect(() => {
-    if (entityType !== 'artifact') return;
-    const docId = (detail as { doc_id?: string | null } | null)?.doc_id;
-    if (!docId) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const previewRes = await fetchWithAuth(`/api/docs/preview?q=${encodeURIComponent(docId)}`);
-        if (!previewRes.ok) throw new Error();
-        const previewJson = (await previewRes.json()) as {
-          data?: { slug?: string; projectId?: string; orgSlug?: string; projectSlug?: string | null };
-        };
-        const slug = previewJson.data?.slug;
-        const docProjectId = previewJson.data?.projectId;
-        if (!slug || !docProjectId || cancelled) return;
-        setDocPreview({
-          slug, projectId: docProjectId,
-          orgSlug: previewJson.data?.orgSlug ?? '',
-          projectSlug: previewJson.data?.projectSlug ?? null,
-        });
-      } catch {
-        // 조용히 실패 — 아래 artifact 분기가 bare `/docs?id=` 폴백으로 떨어진다(④ 원칙,
-        // 카드 전체를 안 죽인다 — AC4와 동형).
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [entityType, detail]);
+  // story 5065 — the artifact's parent (story · goal · doc) is no longer the modal's link (the artifact has its own screen, which carries a small link to the parent): the doc-parent project lookup that lived here went with it.
 
   const colorClass = ENTITY_COLORS[entityType] ?? GRAY_STATE_COLOR;
   const label = title ?? entityId;
@@ -634,14 +605,9 @@ export function EntityPreviewModal({
   // "카드 전체를 죽이지 않는다"(AC4) 원칙대로 여기서만 계산 — 헤더의 아이콘·제목·상태는 이 값과
   // 무관하게 항상 그대로 보인다(아래 return, 안 바뀜). 바뀌는 건 풋터의 링크/문구뿐이다.
   type LinkKind = 'own' | 'via-parent' | null;
-  // story #3935 CHANGES(2026-09-16, 카디르 실증·페드루 판정) — linkKind만으론 "부모가
-  // 있다"만 알지 그 부모가 story/epic/doc 중 무엇인지 몰라, via-parent 문구가 항상
-  // "상위 스토리"로 고정돼 있었다(artifact의 epic/doc 부모에도 거짓 문구). 실 부모
-  // 종류를 옆에 같이 들고 footer 문구를 그 종류로 가른다.
-  type ParentKind = 'story' | 'epic' | 'doc' | null;
+  // story 5065 — a «via-parent» link is now only a task's or an evidence's parent STORY (an artifact is opened on its own screen), so the footer word is «상위 스토리» and no parent kind is carried any more.
   let resolvedHref: string | null;
   let linkKind: LinkKind;
-  let parentKind: ParentKind = null;
   if (entityType === 'doc') {
     // #2168 PR-①: org_slug+project_slug 가 있으면 `/{ws}/{proj}/docs/{slug}/view`로 직행 —
     // CURRENT_PROJECT_COOKIE 기반 middleware 추측(proxy.ts redirectLegacyResourcePath, "현재
@@ -667,36 +633,11 @@ export function EntityPreviewModal({
       ownProjectHref(t?.project_id),
     );
     linkKind = resolvedHref ? 'via-parent' : null;
-    parentKind = 'story';
   } else if (entityType === 'artifact') {
-    // 레코드마다 갈린다(story #2302 그라운딩) — story_id/epic_id/doc_id 전부 nullable·최대 1개
-    // (hypothesis의 다대다 링크테이블과 다른 모양이라 "하나 고르면 나머지를 숨기는 거짓"이 될
-    // 위험이 없다). 우선순위는 story>epic>doc — 동시에 여럿 있을 수 없어(모델 제약은 아니지만
-    // 실질적으로 최대 1개라는 그라운딩 전제) 순서 자체가 결과를 바꾸지 않는다.
-    // story #2642(BE #3044) — ArtifactResponse는 org_id/project_id가 artifact 자기 행에 이미
-    // 있어(생성 시점 _assert_link_target_in_scope로 부모와 같은 org/project 보장) 부모 hop
-    // 없이 org_slug/project_slug를 직접 싣는다 — story_id/epic_id 분기 둘 다 이 값을 그대로 쓴다.
-    const d = detail as {
-      story_id?: string | null; epic_id?: string | null; doc_id?: string | null;
-      org_slug?: string | null; project_slug?: string | null; project_id?: string | null;
-    } | null;
-    const ownerSlugs = d?.org_slug ? { orgSlug: d.org_slug, projectSlug: d.project_slug ?? null } : null;
-    // doc 부모만 예외 — docViewUrl은 doc 자신의 slug가 필요한데 artifact 응답엔 그게 없어(위
-    // effect가 /api/docs/preview로 별도 선조회한 docPreview를 쓴다, #2168 재사용 그대로).
-    const parentHref = d?.story_id
-      ? resolveScopedEntityHref(ownerSlugs, `/flow?story=${d.story_id}`, (ws, proj) => storyBoardUrl(ws, proj, d.story_id!), ownProjectHref(d.project_id))
-      : d?.epic_id
-      ? resolveScopedEntityHref(ownerSlugs, `/goals/${d.epic_id}`, (ws, proj) => goalUrl(ws, proj, d.epic_id!), ownProjectHref(d.project_id))
-      : d?.doc_id
-        ? (docPreview && docPreview.orgSlug && docPreview.projectSlug
-            ? docViewUrl(docPreview.orgSlug, docPreview.projectSlug, docPreview.slug)
-            // story #4253 P2 — 문서 프로젝트 id를 알면(docPreview) 그 프로젝트 · 모를 때만 현재 p.
-            // 대상-프로젝트: 위 갈래가 대상 프로젝트를 알면 그것을 싣고, 이 폴백은 모를 때만(현재 p).
-            : docPreview?.projectId ? withProjectParam(`/docs?id=${d.doc_id}`, docPreview.projectId) : flatHref(`/docs?id=${d.doc_id}`))
-        : null;
-    resolvedHref = parentHref;
-    linkKind = parentHref ? 'via-parent' : null;
-    parentKind = d?.story_id ? 'story' : d?.epic_id ? 'epic' : d?.doc_id ? 'doc' : null;
+    // story 5065 (PO 11-30) — an artifact is opened on ITS OWN screen first (the one that has the zoom · the comments · the versions), wherever it is opened from; its parent (story · goal · doc) is a small link on that screen.
+    // The address is the project-less `/artifacts/{id}`: proxy.ts sends it to the artifact's real project (story 3208), and a person who may not see it gets «not found» there (nothing is revealed here).
+    resolvedHref = href;
+    linkKind = resolvedHref ? 'own' : null;
   } else if (entityType === 'evidence') {
     // ② — story #2314(2026-07-29): BE GET /{id}가 work_item_type이 story든 task든 이미
     // resolved_story_id 하나로 해소해 준다(task처럼 여기서 또 한 번 join할 필요가 없다).
@@ -710,7 +651,6 @@ export function EntityPreviewModal({
       ownProjectHref(ev?.project_id),
     );
     linkKind = resolvedHref ? 'via-parent' : null;
-    parentKind = 'story';
   } else if (entityType === 'hypothesis') {
     // ③ 고정 — 위 getEntityHref 주석 참고.
     resolvedHref = null;
@@ -821,9 +761,7 @@ export function EntityPreviewModal({
           className="flex items-center gap-1.5 text-sm text-primary hover:underline"
         >
           <ExternalLink className="size-ds-icon-sm" />
-          {linkKind === 'via-parent'
-            ? (parentKind === 'epic' ? t('goToParentGoal') : parentKind === 'doc' ? t('goToParentDoc') : t('goToParentStory'))
-            : t('viewAll')}
+          {linkKind === 'via-parent' ? t('goToParentStory') : t('viewAll')}
         </Link>
       ) : (
         <span className="flex cursor-default items-center gap-1.5 text-sm text-muted-foreground">{t('noScreenToOpen')}</span>

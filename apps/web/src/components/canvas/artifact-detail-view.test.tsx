@@ -39,11 +39,11 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function mount(artifactId: string, projectId?: string) {
+async function mount(artifactId: string, projectId?: string, backTo?: { roomId: string; messageId: string | null } | null) {
   await act(async () => {
     root.render(
       <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
-        <ArtifactDetailView artifactId={artifactId} projectId={projectId} />
+        <ArtifactDetailView artifactId={artifactId} projectId={projectId} backTo={backTo} />
       </NextIntlClientProvider>,
     );
   });
@@ -402,5 +402,86 @@ describe('ArtifactDetailView — 버전 계보 레일 = 버전 목록 전부(sto
     await act(async () => { heldVersion!(); });
     await flush();
     expect(document.activeElement).toBe(rowOf(3));
+  });
+});
+
+// story 5065 — the artifact IS the screen a press in the chat lands on: it carries the way back to the chat line it came from and a small link to the parent (story · goal · doc).
+describe('ArtifactDetailView — «← 채팅으로» and the parent link (story 5065)', () => {
+  const ROOM = '32b8cff9-de06-49eb-a4e1-4f328f502bea';
+  const MSG = 'a7a651c5-bb41-40d8-bd35-12e58bae0a3d';
+  const BACK = { roomId: ROOM, messageId: MSG };
+  const BACK_HREF = `/chats/${ROOM}?messageId=${MSG}`;
+
+  function stubWithParent(parent: { story_id?: string; epic_id?: string; doc_id?: string }, titles: { stories?: string | null; goals?: string | null; docs?: string | null } = {}) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ data }) });
+      if (url.startsWith('/api/stories/')) return titles.stories ? ok({ title: titles.stories }) : { ok: false, status: 404, json: async () => ({}) };
+      if (url.startsWith('/api/goals/')) return titles.goals ? ok({ title: titles.goals }) : { ok: false, status: 404, json: async () => ({}) };
+      if (url.startsWith('/api/docs/preview')) return titles.docs ? ok({ title: titles.docs, slug: 'd' }) : { ok: false, status: 404, json: async () => ({}) };
+      if (url.includes('/pins') || url.includes('/backlinks') || url.includes('/comments') || url.includes('/versions')) return ok([]);
+      if (url.includes('/api/gates')) return { ok: true, status: 200, json: async () => [] };
+      return ok({
+        id: 'artifact-1', title: '흐름판 재설계 시안', story_id: parent.story_id ?? null, epic_id: parent.epic_id ?? null, doc_id: parent.doc_id ?? null,
+        source: 'created', latest_version_number: 1, anchor_version: null, created_by: null, created_at: '2026-08-17T00:00:00Z', version_number: 1, version_summary: null, nodes: [],
+      });
+    }));
+  }
+  const back = () => container.querySelector('[data-testid="artifact-back-to-chat"]') as HTMLAnchorElement | null;
+  const parentLink = () => container.querySelector('[data-testid="artifact-parent-link"]') as HTMLAnchorElement | null;
+
+  it('⭐the way back: «← 채팅으로» goes to the room at that very line, a 44 px press (reverted → no link)', async () => {
+    stubWithParent({});
+    await mount('artifact-1', 'p-1', BACK);
+    expect(back()?.getAttribute('href')).toBe(BACK_HREF);
+    expect(back()?.textContent).toContain('채팅으로');
+    expect(back()?.classList.contains('min-h-ds-touch')).toBe(true);
+    expect(parentLink()).toBeNull(); // no parent: nothing drawn for it
+  });
+
+  it('a room without a line goes to the room only', async () => {
+    stubWithParent({});
+    await mount('artifact-1', 'p-1', { roomId: ROOM, messageId: null });
+    expect(back()?.getAttribute('href')).toBe(`/chats/${ROOM}`);
+  });
+
+  it('no return address (opened from the gallery · a link): no «← 채팅으로»', async () => {
+    stubWithParent({});
+    await mount('artifact-1', 'p-1', null);
+    expect(back()).toBeNull();
+    expect(container.querySelector('[data-testid="artifact-context"]')).toBeNull(); // not even an empty row
+  });
+
+  it('⭐a parent story shows as «상위 스토리 › 제목» linking to that story (reverted → no parent link)', async () => {
+    stubWithParent({ story_id: 's-1' }, { stories: '결제 흐름 개편' });
+    await mount('artifact-1', 'p-1');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(parentLink()?.textContent).toContain('상위 스토리');
+    expect(parentLink()?.textContent).toContain('결제 흐름 개편');
+    expect(parentLink()?.getAttribute('href')).toContain('/flow?story=s-1');
+  });
+
+  it('a parent goal · a parent doc each say their own kind and go to their own place', async () => {
+    stubWithParent({ epic_id: 'e-1' }, { goals: '리뉴얼 목표' });
+    await mount('artifact-1', 'p-1');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(parentLink()?.textContent).toContain('상위 목표');
+    expect(parentLink()?.getAttribute('href')).toContain('/goals/e-1');
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    stubWithParent({ doc_id: 'd-1' }, { docs: '설계 문서' });
+    await mount('artifact-1', 'p-1');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(parentLink()?.textContent).toContain('상위 문서');
+    expect(parentLink()?.getAttribute('href')).toContain('/docs?id=d-1');
+  });
+
+  it('⭐a parent whose title cannot be read (gone · not readable) draws NO link — nothing is invented, the artifact still opens', async () => {
+    stubWithParent({ story_id: 's-gone' }, { stories: null });
+    await mount('artifact-1', 'p-1', BACK);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(parentLink()).toBeNull();
+    expect(container.textContent).toContain('흐름판 재설계 시안');
+    expect(back()).not.toBeNull();
   });
 });
