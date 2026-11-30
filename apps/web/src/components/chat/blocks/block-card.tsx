@@ -10,7 +10,7 @@ import type { ChatBlock } from './block-types';
  * the groups) and the FOOT (a trailing `context` line, small). A block this build does not know is skipped, never drawn as something else; with nothing left to draw the caller falls back to the message's own words.
  * `ref` blocks are drawn by the caller (it reads the object for the viewer) — handed in as `renderRef`.
  */
-export function BlockCard({ blocks, renderRef, onOpenItem }: { blocks: ChatBlock[]; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { ref?: { kind: string; ref: string } }) => void }) {
+export function BlockCard({ blocks, renderRef, onOpenItem }: { blocks: ChatBlock[]; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void }) {
   const head = blocks[0]?.type === 'header' ? blocks[0] : null;
   const rest = head ? blocks.slice(1) : blocks;
   const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlock, { type: 'context' }>) : null;

@@ -6227,6 +6227,7 @@
     "blockStatusDone": "Done",
     "blockStatusBlocked": "Blocked",
     "blockOpen": "Open",
+    "blockOpenItemAria": "Open item {n}: {label}",
     "blockChoicesNeedsHand": "Needs my decision",
     "blockChoicesAnswered": "Answered",
     "blockChoicesRecommended": "Suggested",

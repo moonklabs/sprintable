@@ -6227,6 +6227,7 @@
     "blockStatusDone": "끝",
     "blockStatusBlocked": "막힘",
     "blockOpen": "열기",
+    "blockOpenItemAria": "{n}번째 항목 {label} 열기",
     "blockChoicesNeedsHand": "내 결정이 필요해요",
     "blockChoicesAnswered": "답을 받았어요",
     "blockChoicesRecommended": "추천",

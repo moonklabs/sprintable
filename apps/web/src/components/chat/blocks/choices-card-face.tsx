@@ -22,8 +22,7 @@ export interface ChoicesCardData {
 export function ChoicesCardFace({ data, onChoose }: { data: ChoicesCardData; onChoose?: (index: number) => void }) {
   const t = useTranslations('chats');
   const resolved = data.chosen !== undefined;
-  return (
-    <Card {...(resolved ? {} : { tone: 'needs-hand' as const, toneLabel: t('blockChoicesNeedsHand') })} data-block="choices" data-state={resolved ? 'chosen' : 'open'} className="min-w-0 max-w-xl">
+  const inner = (
       <div className="flex min-w-0 flex-col gap-3 p-3">
         <div className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-2">
           <Icon name={resolved ? 'check_circle' : 'touch_app'} className={cn('shrink-0', resolved ? 'text-ds-done' : 'text-ds-needs-hand')} />
@@ -58,6 +57,11 @@ export function ChoicesCardFace({ data, onChoose }: { data: ChoicesCardData; onC
         </ul>
         {resolved ? <p className="m-0 text-ds-small text-ds-ink-2">{t('blockChoicesBy', { name: data.chosen!.by, label: data.options[data.chosen!.index]?.label ?? '' })}</p> : <p className="m-0 text-ds-small text-ds-ink-3">{t('blockChoicesOnce')}</p>}
       </div>
-    </Card>
+  );
+  // (two plain branches: the card takes a tone ONLY together with its word)
+  return resolved ? (
+    <Card data-block="choices" data-state="chosen" className="min-w-0 max-w-xl">{inner}</Card>
+  ) : (
+    <Card tone="needs-hand" toneLabel={t('blockChoicesNeedsHand')} data-block="choices" data-state="open" className="min-w-0 max-w-xl">{inner}</Card>
   );
 }
