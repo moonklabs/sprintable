@@ -410,6 +410,13 @@ def listing(row: Any) -> dict[str, Any]:
         "name": full_name(row.name), "title": {"ko": row.title, "en": row.title}, "about": row.about or "", "slots": row.slots, "source": "org",
         "broken": reason is not None, "blocks": row.blocks, "version": row.version,
     }
+    # when it was last saved and by whom (a member id): the builder's list shows «마지막 수정» — the row has both, the listing only did not say them
+    updated_at = getattr(row, "updated_at", None)
+    if updated_at is not None:
+        out["updated_at"] = updated_at.isoformat()
+    updated_by = getattr(row, "updated_by", None)
+    if updated_by is not None:
+        out["updated_by"] = str(updated_by)
     if reason is not None:
         out["broken_reason"] = reason
     return out

@@ -21,6 +21,7 @@ export const RAIL_ICON_BY_ITEM_ID: Record<string, IconName> = {
   'org-generation-connectors': 'memory',
   'org-content-rules': 'checklist',
   'org-events': 'bolt',
+  'org-card-templates': 'view_agenda',
   'org-trust': 'military_tech',
   'org-roles': 'shield',
   activity: 'assignment',

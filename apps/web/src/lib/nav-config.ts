@@ -129,6 +129,8 @@ export function buildNavGroups(variant: TeamVariant): NavGroupConfig[] {
       { id: 'org-generation-connectors', labelKey: 'orgGenerationConnectors', descriptionKey: 'descOrgGenerationConnectors', icon: Cpu, kind: 'static', path: '/organization/generation-connectors', scope: 'org' },
       { id: 'org-content-rules', labelKey: 'orgContentRules', descriptionKey: 'descOrgContentRules', icon: ListChecks, kind: 'static', path: '/organization/content-rules', scope: 'org' },
       { id: 'org-events', labelKey: 'orgEvents', descriptionKey: 'descOrgEvents', icon: Zap, kind: 'static', path: '/organization/events', scope: 'org' },
+      // story 5064 (K4) — the organisation's own card templates (the forms an agent sends as a name + values)
+      { id: 'org-card-templates', labelKey: 'orgCardTemplates', descriptionKey: 'descOrgCardTemplates', icon: GalleryVerticalEnd, kind: 'static', path: '/organization/card-templates', scope: 'org' },
       { id: 'org-trust', labelKey: 'orgTrust', descriptionKey: 'descOrgTrust', icon: Award, kind: 'static', path: '/organization/trust', scope: 'org' },
       { id: 'org-roles', labelKey: 'orgRoles', descriptionKey: 'descOrgRoles', icon: Shield, kind: 'static', path: '/organization/roles', scope: 'org' },
       ...ORG_MEMBERS_ITEMS[variant],

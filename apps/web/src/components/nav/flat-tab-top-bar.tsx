@@ -236,6 +236,18 @@ export function OrgEventsTopBarTitle() {
   return <OrgTitle>{text}</OrgTitle>;
 }
 
+/** plain words of the «카드 템플릿» title (story 5064 K4) */
+export function useOrgCardTemplatesTopBarTitleText(): string {
+  const tCardTemplatesText = useTranslations('cardTemplates');
+  return tCardTemplatesText('title');
+}
+
+/** «카드 템플릿»(`organization/card-templates`) 상단바 제목 — 화면(OrgScreenTitle)과 폴백이 같은 모양을 쓴다. */
+export function OrgCardTemplatesTopBarTitle() {
+  const text = useOrgCardTemplatesTopBarTitleText();
+  return <OrgTitle>{text}</OrgTitle>;
+}
+
 /** plain words of the «ContentPosts» title — passed as `titleText` (story 5031 5a) */
 export function useContentPostsTopBarTitleText(): string {
   const tContentPostsText = useTranslations('content');
@@ -417,6 +429,7 @@ export const FLAT_ROUTE_TOP_BAR = {
   'organization/content-rules': { Title: OrgContentRulesTopBarTitle, useText: useOrgContentRulesTopBarTitleText, showContextChip: false },
   'organization/channels': { Title: OrgChannelsTopBarTitle, useText: useOrgChannelsTopBarTitleText, showContextChip: false },
   'organization/events': { Title: OrgEventsTopBarTitle, useText: useOrgEventsTopBarTitleText, showContextChip: false },
+  'organization/card-templates': { Title: OrgCardTemplatesTopBarTitle, useText: useOrgCardTemplatesTopBarTitleText, showContextChip: false },
   content: { Title: ContentPostsTopBarTitle, useText: useContentPostsTopBarTitleText, showContextChip: false },
   'organization/insights-board': { Title: OrgInsightsBoardTopBarTitle, useText: useOrgInsightsBoardTopBarTitleText, showContextChip: false },
   'content/channel-posts': { Title: ChannelPostsTopBarTitle, useText: useChannelPostsTopBarTitleText, showContextChip: false },

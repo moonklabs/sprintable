@@ -35,10 +35,11 @@ const paletteRoutes = new Set<string>(
 );
 const catalogRoutes = new Set(catalog.map(catalogRoute));
 
-// story 5032 (PO 11-27) — the six org screens the settings page links as its own rows (app/(authenticated)/settings/settings-nav.ts navIds); the shell's list column does not repeat them
+// story 5032 (PO 11-27) — the org screens (six then; story 5064 added the card templates) the settings page links as its own rows (app/(authenticated)/settings/settings-nav.ts navIds); the shell's list column does not repeat them
 const SETTINGS_INSIDE: Array<[string, string]> = [
   ['/organization/members', 'org-members-list'], ['/organization/roles', 'org-roles'], ['/organization/channels', 'org-channels'],
   ['/organization/generation-connectors', 'org-generation-connectors'], ['/organization/events', 'org-events'], ['/organization/content-rules', 'org-content-rules'],
+  ['/organization/card-templates', 'org-card-templates'], // story 5064 (K4): the organisation's card templates — a link row of the settings page's «연결» group
 ];
 
 // PO 11-30 — screens nobody uses any more: no row in the list column (no depth1 door), still a real page (the table's row + route stay) and still in ⌘K
@@ -48,9 +49,9 @@ const RETIRED_FROM_LIST = ['/organization/trust', '/rewards', '/content', '/cont
 const RETIRED_SLOT: Record<string, string> = { '/organization/trust': 'agents', '/rewards': 'agents', '/content': 'chat', '/content/channel-posts': 'chat', '/[ws]/[proj]/loops': 'chat', '/organization/insights-board': 'home' };
 
 describe('⭐ ① 모든 화면이 한 줄씩(빠짐 0 · 남는 줄 0)', () => {
-  it('디스크의 page.tsx 집합 = 표의 키 집합(89쪽)', () => {
+  it('디스크의 page.tsx 집합 = 표의 키 집합(90쪽)', () => {
     expect([...routes].sort()).toEqual(Object.keys(ROUTE_PLACEMENT).sort());
-    expect(routes).toHaveLength(89); // story 5047 (C14): + /quick (the Mac app's quick-ask window)
+    expect(routes).toHaveLength(90); // story 5047 (C14): + /quick (the Mac app's quick-ask window) · story 5064 (K4): + /organization/card-templates
   });
 });
 
