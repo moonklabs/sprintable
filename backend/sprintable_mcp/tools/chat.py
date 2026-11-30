@@ -197,6 +197,11 @@ class SendChatInput(ConversationScopedInput):
         default=None,
         description="`preset`의 칸 값 — {칸이름: 값}. 칸 종류: 글(문자열) · 낱말(정해진 낱말 중 하나) · 목록([{키:값}]) · 객체 가리킴({kind, ref}) · 숫자 · true/false. 모든 틀이 공통으로 가진 칸: next(다음 단계 한 줄) · next_who · details(긴 내용 접기) · details_title · footnote.",
     )
+    # story 5066 (K5c-3) — a CORRECTION: this message corrects an earlier message of YOURS in this room (its id). The server marks the earlier one «corrected» (with a way to the new one) and this one shows «earlier message».
+    corrects: str | None = Field(
+        default=None,
+        description="이 메시지가 바로잡는 «내가 이 방에 보낸 앞 메시지»의 id. 서버가 앞 메시지에 «수정됨 · 수정본 보기»를 붙이고 이 메시지에는 «이전 메시지»를 보인다. 내 글이 아니거나 다른 방의 글 · 지운 글이면 거절(422) · 이미 바로잡은 글이면 409(그 정정글을 다시 바로잡으세요). 보통은 틀 `correction`(잘못된 값 · 바른 값 · 무엇에 대한 것인지)과 같이 보낸다",
+    )
     # story #4329 — `message_type` · `review_type` · `metadata`는 뺐다: MCP가 `metadata`로 묶어 보냈지만 BE `SendMessageRequest`에
     # 그 필드가 없어 조용히 버려졌다(저장 · 표시된 적 없음). 저장이 필요한 쓰임이 생기면 별도 카드(PO 결정 · API 표면 넓히지 않음).
     # story #5c29454b(③ 구조화 회신, AC1 발신 계약) — BE `SendMessageRequest.message_kind`
@@ -350,6 +355,8 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
             payload["preset"] = args.preset
             if args.values is not None:
                 payload["values"] = args.values
+        if args.corrects:  # story 5066 (K5c-3)
+            payload["corrects"] = args.corrects
         if args.reply_thread_id:
             payload["thread_id"] = args.reply_thread_id
         if args.mentioned_ids:

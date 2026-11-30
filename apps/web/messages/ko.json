@@ -6246,6 +6246,7 @@
     "blockChartTable": "차트 값",
     "blockUpdatedAt": "업데이트됨 · {time} · {n}번째",
     "blockCorrected": "수정됨",
+    "blockCorrectionOf": "이전 메시지",
     "blockCorrectedOpen": "수정본 보기",
     "blockChoicesNeedsHand": "결정이 필요해요",
     "blockChoicesAnswered": "응답 완료",

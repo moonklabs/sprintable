@@ -31,7 +31,8 @@ INPUT_OVERRIDES: dict[str, dict[str, typing.Any]] = {
     "sprintable_update_doc": {"attachments": None},
     # story 5061 (K1): `blocks` is a list of objects the server checks against its closed vocabulary (services/chat_blocks.py) — the smallest list that fits stands for it
     # story 5066 (K5): `preset` (+ `values`) and `blocks` are two ways to send — the probe fills every field, so it is told to send blocks (the preset way is a scenario below)
-    "sprintable_send_chat_message": {"attachments": None, "blocks": [{"type": "divider"}], "preset": None, "values": None},
+    # story 5066 (K5c-3): `corrects` is the id of an EARLIER message of the sender (a UUID): the probe's sample text is not one — it is left out here and proved by the real-DB tests of the correction (test_5066_chat_correct_realdb.py)
+    "sprintable_send_chat_message": {"attachments": None, "blocks": [{"type": "divider"}], "preset": None, "values": None, "corrects": None},
     # story 5066 (K5c): an update is blocks OR a form — the probe fills every field, so it is told to send blocks (the form way is a scenario below)
     "sprintable_update_chat_message": {"blocks": [{"type": "divider"}], "preset": None, "values": None},
     # story #4846: a project filter and `only_without_project` are two ways to ask — the probe fills every field, so it is told to ask the first way (the second is a scenario below)

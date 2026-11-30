@@ -43,6 +43,7 @@ import { HitlApprovalCard, type HitlAnswer } from './hitl-approval-card';
 import { ApprovalRequestCard, type CardState } from './approval-request-card';
 import { ChatCard } from './cards/card-catalog';
 import { ChatBlocks } from './blocks/chat-blocks';
+import { CorrectionLines } from './correction-lines';
 import { parseBlocks } from './blocks/parse-blocks';
 import { parseBlockAnswers } from '@/lib/chat-block-answers';
 import { parseCardRef } from './cards/card-kinds';
@@ -73,6 +74,8 @@ interface ChatBubbleProps {
   /** the context menu's «답글 달기» where there is no reply button to draw — a message INSIDE a thread (its replies are flat: «reply» means «write in this thread»). Never draws a button. */
   onMenuReply?: (message: ChatMessage) => void;
   onDelete?: (messageId: string) => void;
+  /** story 5066 (K5c-3) — go to another message of this room (the correction lines' buttons: «수정본 보기» · «이전 메시지»). Absent = the lines show their words only. */
+  onGoToMessage?: (messageId: string) => void;
   /** story #2349 — 생략하면(undefined) 컨텍스트 메뉴에 「사용자 차단」 항목 자체가 안 뜬다
    * (자기 메시지엔 호출부가 안 넘긴다). 실제 차단 확認/API 호출은 호출부(ChatView) 몫 —
    * 여기는 의도만 위로 전달한다. */
@@ -509,7 +512,7 @@ export function visibleMessageText(root: HTMLElement | null, fallback: string): 
 }
 
 export function ChatBubble({
-  message, isMine, plainRow = false, isGrouped = false, senderLabel, deliveryNameOf, onOpenThread, onMenuReply, onDelete, onBlockUser, presenceStatus, isWorking = false,
+  message, isMine, plainRow = false, isGrouped = false, senderLabel, deliveryNameOf, onOpenThread, onMenuReply, onDelete, onGoToMessage, onBlockUser, presenceStatus, isWorking = false,
   highlight = false, projectId, isCiteAnchor = false, isCiteInRange = false, citeAction, entityStatusByKey,
   hitlAnswer = null, onRespondHitl, eventDefinitionsByKey, onOpenReadingPanel, onFillComposer, gateByKey,
 }: ChatBubbleProps) {
@@ -844,6 +847,8 @@ export function ChatBubble({
               무시하고 새어나간다(재현·측정 확認 — 아래 근거 참고). max-w-full로 컬럼의 269px
               상한을 이 자식에도 강제해야 안의 pre(overflow-x-auto)·표(overflow-x-auto 래퍼)가
               비로소 자기 박스 안에서 스크롤된다. */}
+          {/* story 5066 (K5c-3): the two ends of a correction — never on a tombstone */}
+          {!isDeleted && <CorrectionLines correctedById={message.corrected_by?.id ?? null} correctsId={message.corrects ?? null} onGoTo={onGoToMessage} />}
           {isDeleted ? (
             // story #2319 — tombstone placeholder. 색/경고 없이 무채색(story #2299 AC⑤와 같은
             // 규율 — 「끊어짐」은 사실 표시일 뿐 에러가 아니다).

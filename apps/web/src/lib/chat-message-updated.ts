@@ -49,14 +49,14 @@ export function onChatMessageUpdated(handler: (detail: ChatMessageUpdatedDetail)
  * the list with ONE message refreshed from a fresh read of it — only what an update changes (`blocks` · `preset` · `updated` · the words), nothing else of the local copy (a row's own state stays). The same list comes back when the message is not
  * in it, is a tombstone here, or when nothing differs — so a frame for a message this screen never loaded changes nothing.
  */
-export function withMessageRefreshed<T extends { id: string; content?: string; deleted_at?: string | null; blocks?: unknown; preset?: string | null; updated?: unknown }>(list: T[], fresh: T): T[] {
+export function withMessageRefreshed<T extends { id: string; content?: string; deleted_at?: string | null; blocks?: unknown; preset?: string | null; updated?: unknown; corrected_by?: unknown }>(list: T[], fresh: T): T[] {
   let changed = false;
   const next = list.map((m) => {
     if (m.id !== fresh.id || m.deleted_at || fresh.deleted_at) return m;
-    if (m.blocks === fresh.blocks && m.preset === fresh.preset && m.updated === fresh.updated && m.content === fresh.content) return m;
-    if (JSON.stringify([m.blocks, m.preset, m.updated, m.content]) === JSON.stringify([fresh.blocks, fresh.preset, fresh.updated, fresh.content])) return m;
+    if (m.blocks === fresh.blocks && m.preset === fresh.preset && m.updated === fresh.updated && m.content === fresh.content && m.corrected_by === fresh.corrected_by) return m;
+    if (JSON.stringify([m.blocks, m.preset, m.updated, m.content, m.corrected_by]) === JSON.stringify([fresh.blocks, fresh.preset, fresh.updated, fresh.content, fresh.corrected_by])) return m;
     changed = true;
-    return { ...m, blocks: fresh.blocks, preset: fresh.preset, updated: fresh.updated, content: fresh.content };
+    return { ...m, blocks: fresh.blocks, preset: fresh.preset, updated: fresh.updated, content: fresh.content, corrected_by: fresh.corrected_by };
   });
   return changed ? next : list;
 }

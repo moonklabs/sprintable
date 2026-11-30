@@ -6246,6 +6246,7 @@
     "blockChartTable": "Chart values",
     "blockUpdatedAt": "Updated · {time} · #{n}",
     "blockCorrected": "Corrected",
+    "blockCorrectionOf": "Earlier message",
     "blockCorrectedOpen": "See the corrected version",
     "blockChoicesNeedsHand": "Decision needed",
     "blockChoicesAnswered": "Answered",
