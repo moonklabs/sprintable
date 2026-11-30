@@ -15,11 +15,19 @@ export interface ProgressItem { label: string; status: ProgressStatus; detail?: 
 export interface ProgressBlock { type: 'progress'; title?: string; items: ProgressItem[] }
 export interface TableBlock { type: 'table'; columns: string[]; rows: string[][] }
 
-export type ChatBlock = HeaderBlock | TextBlock | FieldsBlock | DividerBlock | ContextBlock | RefBlock | ProgressBlock | TableBlock | StatusBlock | StatBlock | StepsBlock | ChecklistBlock | CodeBlock | DetailsBlock | NextBlock | ChartBlock;
-export const BLOCK_TYPES = ['header', 'text', 'fields', 'divider', 'context', 'ref', 'progress', 'table', 'status', 'stat', 'steps', 'checklist', 'code', 'details', 'next', 'chart'] as const;
+/** story 5062 (K2) — the blocks a PERSON answers by pressing (server `chat_blocks.py`: options 2..6 · actions 1..4 · unique `value`s) */
+export interface ChoiceOption { value: string; label: string; hint?: string; recommended?: boolean }
+/** `index` = the block's place in the STORED list (what the press names to the server; the drawn list may skip a block this build does not know, so the drawn position is not it) */
+export interface ChoicesBlock { type: 'choices'; index: number; question: string; context?: string; options: ChoiceOption[] }
+export interface ActionItem { value: string; label: string; style?: 'primary' | 'danger'; confirm?: string }
+export interface ActionsBlock { type: 'actions'; index: number; actions: ActionItem[] }
+export type AnswerBlock = ChoicesBlock | ActionsBlock;
+
+export type ChatBlock = HeaderBlock | TextBlock | FieldsBlock | DividerBlock | ContextBlock | RefBlock | ProgressBlock | TableBlock | StatusBlock | StatBlock | StepsBlock | ChecklistBlock | CodeBlock | DetailsBlock | NextBlock | ChartBlock | ChoicesBlock | ActionsBlock;
+export const BLOCK_TYPES = ['header', 'text', 'fields', 'divider', 'context', 'ref', 'progress', 'table', 'status', 'stat', 'steps', 'checklist', 'code', 'details', 'next', 'chart', 'choices', 'actions'] as const;
 
 // ── story 5066 (K5) — the v2 blocks (the card catalogue's materials). `BLOCK_TYPES` above is the server's list (services/chat_blocks.py keeps the same one — a test holds the two equal): v1 + the eight v2 types the server checks.
-// `image` · `links` (an address in a block) and the K2 pictures (actions · choices · input) are drawn by the mock only — the server does not take them yet, so the parser does not read them.
+// `image` · `links` (an address in a block) and the K2 pictures of the mock (actions · choices · input) are drawn by the mock only; story 5062 (K2) made the real `choices` · `actions` (below) — pressable, answered by the server.
 export type StateWord = 'working' | 'waiting' | 'done' | 'blocked' | 'failed';
 export const STATE_WORDS: readonly StateWord[] = ['working', 'waiting', 'done', 'blocked', 'failed'];
 export type StepState = 'done' | 'active' | 'pending' | 'failed';
@@ -43,8 +51,9 @@ export interface LinksBlock { type: 'links'; items: Array<{ label: string; kind:
 export interface NextBlock { type: 'next'; text: string; who?: string }
 export interface ChartBlock { type: 'chart'; kind: ChartKind; labels: string[]; series: Array<{ name: string; points: number[] }> }
 // the K2 pictures (the answer is K2 · input comes after K2): only the places where the buttons / fields stand
-export interface ActionsBlock { type: 'actions'; items: Array<{ label: string; tone?: 'primary' | 'danger' }> }
-export interface ChoiceListBlock { type: 'choices'; options: Array<{ label: string; hint?: string; recommended?: boolean; votes?: number }>; total?: number }
+export interface MockActionsBlock { type: 'actions'; items: Array<{ label: string; tone?: 'primary' | 'danger' }> }
+export interface MockChoiceListBlock { type: 'choices'; options: Array<{ label: string; hint?: string; recommended?: boolean; votes?: number }>; total?: number }
 export interface InputBlock { type: 'input'; label: string; kind: 'text' | 'date' | 'choice'; placeholder?: string }
 /** what the MOCK draws: the server's list + the pictures the server does not take yet */
-export type ChatBlockV2 = ChatBlock | ImageBlock | LinksBlock | ActionsBlock | ChoiceListBlock | InputBlock;
+/** (the REAL `actions` · `choices` — story 5062 K2 — are in `ChatBlock`; the mock's own pictures of them keep their own types and are the only ones this union lets through) */
+export type ChatBlockV2 = Exclude<ChatBlock, { type: 'actions' | 'choices' }> | ImageBlock | LinksBlock | MockActionsBlock | MockChoiceListBlock | InputBlock;

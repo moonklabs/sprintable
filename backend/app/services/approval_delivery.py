@@ -628,6 +628,7 @@ async def dispatch_approval_result_reply(
     decision: str,
     resolution_note: str | None,
     event_type: str = "doc_approval_resolved",
+    chosen_option: str | None = None,
 ) -> None:
     """story #2624: 게이트 해소(승인/반려) 결과를 상신자에게 회신 — dispatch_approval_
     request_cards의 반대 방향(승인자→상신자). P2(#3007)는 상신→승인자 카드 전방 경로만
@@ -666,6 +667,15 @@ async def dispatch_approval_result_reply(
     content = f"'{title}' 결재 결과: {decision_label}"
     if resolution_note:
         content += f"\n사유: {resolution_note}"
+    if chosen_option:
+        # story 5062 (K2) — a decision request answered by pressing one of its OPTIONS: the agent must not read «승인» (= «my assumption is confirmed») for «B was chosen». The line opens with the question and
+        # who chose what; a note the person added follows.
+        from app.services.i18n_catalog import t
+        from app.services.org_locale import resolve_org_locale
+
+        content = t("chat_blocks.answered_decision", await resolve_org_locale(db, org_id), question=title, name=resolver.name or t("chat_blocks.someone", await resolve_org_locale(db, org_id)), label=chosen_option)
+        if resolution_note:
+            content += "\n" + t("chat_blocks.answered_decision_note", await resolve_org_locale(db, org_id), note=resolution_note)
 
     try:
         async with db.begin_nested():
@@ -690,6 +700,7 @@ async def dispatch_approval_result_reply(
                         "gate_id": str(gate_id),
                         "decision": decision,
                         "resolution_note": resolution_note,
+                        **({"chosen_option": chosen_option} if chosen_option else {}),
                     },
                 },
             )
