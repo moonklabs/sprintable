@@ -8,8 +8,11 @@ LIVE SURFACE is deleted in the same transaction. The member row count does not d
 What goes and what stays is a closed decision list (`AGENT_TABLE_POLICY`): every table that points at an agent by `agent_id` · `agent_member_id` · `team_member_id`, or by a foreign key to `members`, has a decision
 (a guard test fails when one is added without it; every statement is run on the real schema in a test). The other 100+ `*_member_id` · `created_by` · `sender_id` columns are RECORDS by rule — kept.
 
-Who is retired (all must hold): `type = 'agent'` · `is_active = false` · not retired yet · switched off at least N days ago (`updated_at`, which a re-activation renews) · NO live key (a key that is neither revoked nor
-expired: the agent is still reachable — a person revokes it first). The road is a person's (owner / admin session), asks `dry_run` first by default, and works `limit` agents at a time.
+Who is retired (all must hold): `type = 'agent'` · `is_active = false` · not retired yet · off for MORE than N days · no key created within the last N days. «Off since»: `updated_at` is the LAST CHANGE time of the member row,
+not strictly «when it was switched off» — switching off writes it, and so does a re-activation or any later edit; a later change only moves the window forward (an agent is reached LATER, never earlier — the safe direction).
+The keys of a switched-off agent stay live on purpose (story 4739: an agent switched off comes back with the SAME key when it is turned on again; until then its key is refused with `agent_inactive`), so a live key is NOT what
+stops the retirement — it is the N-day window that is the «time to come back»; a key made inside it stops the retirement (someone is working on this agent; a switched-off agent's key is refused before it is used, so «used» is not a separate signal). The retirement deletes ALL the agent's keys in the same
+transaction (after it no live key of the agent is left; a retired agent cannot be turned on again, 409), and `agent_api_keys` goes last. The road is a person's (owner / admin session), asks `dry_run` first by default, and works `limit` agents at a time.
 
 Table names and where-clauses are module constants (never request data); the only parameters are the organisation id and the agent ids (bound).
 """
@@ -27,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 #   keep  : a record of what happened / was asked, or the copy that resolves an old id — stays
 #   other : not an agent's own surface (`members` itself; a PERSON's keys)
 _STRIP_COLUMNS: dict[str, tuple[str, ...]] = {
-    "agent_api_keys": ("member_id", "team_member_id"),   # only ever the revoked / expired ones (a live key stops the retirement)
+    "agent_api_keys": ("member_id", "team_member_id"),   # ALL of its keys, live ones too (a retired agent cannot be turned on again, so a live key would be a useless one left behind)
     "project_access": ("member_id",),
     "agent_project_profiles": ("member_id",),
     "agent_run_profiles": ("member_id",),
@@ -81,30 +84,28 @@ class Step:
     where: str
 
 
-# a key row is deleted only when it is DEAD (revoked, or past its expiry) — a belt on top of the candidate check and the re-check under the lock
-_DEAD_KEY = "(revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= now()))"
-
-
 def steps() -> tuple[Step, ...]:
     """every delete the retirement runs, in order: settings and state first, the keys LAST (the one lock order the repo uses: agent member rows → setup rows → keys → tokens — story 4771)"""
     ordered = [t for t in _STRIP_COLUMNS if t != "agent_api_keys"] + ["agent_api_keys"]
     def where(t: str) -> str:
-        w = " OR ".join(f"{c} = ANY(CAST(:ids AS uuid[]))" for c in _STRIP_COLUMNS[t])
-        return f"({w}) AND {_DEAD_KEY}" if t == "agent_api_keys" else w
+        return " OR ".join(f"{c} = ANY(CAST(:ids AS uuid[]))" for c in _STRIP_COLUMNS[t])
 
     return tuple(Step(t, where(t)) for t in ordered)
 
 
-# who qualifies (the organisation's own agents only): a switched-off agent, not retired yet, quiet for N days, with no live key
-_CANDIDATES = """
+# a key of the agent MADE inside the window (:d days) — someone is still working on this agent, so it is not retired yet. «Used» is not asked: a switched-off agent's key is refused (401 agent_inactive) before `last_used_at`
+# is touched, so while the agent is off no key of it is used; a use before the switch-off is older than the window by the first test above (`updated_at`), and a re-activation renews `updated_at`
+_RECENT_KEY = """EXISTS (
+        SELECT 1 FROM agent_api_keys k
+        WHERE (k.member_id = m.id OR k.team_member_id = m.id)
+          AND k.created_at >= now() - make_interval(days => :d)
+      )"""
+# who qualifies (the organisation's own agents only): a switched-off agent, not retired yet, last changed more than N days ago (`updated_at` — see the module note), no key made inside those N days
+_CANDIDATES = f"""
     FROM members m
     WHERE m.org_id = :o AND m.type = 'agent' AND m.is_active = false AND m.deleted_at IS NULL
       AND m.updated_at < now() - make_interval(days => :d)
-      AND NOT EXISTS (
-        SELECT 1 FROM agent_api_keys k
-        WHERE (k.member_id = m.id OR k.team_member_id = m.id)
-          AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())
-      )
+      AND NOT {_RECENT_KEY}
 """
 
 
@@ -116,6 +117,30 @@ def is_lock_conflict(exc: BaseException) -> bool:
     """True when a database error is a lock timeout / a deadlock (the SQLSTATE sits on the driver's own exception: `orig.sqlstate` or `orig.pgcode`)"""
     orig = getattr(exc, "orig", exc)
     return (getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)) in LOCK_SQLSTATES
+
+
+# the switched-off agents of the organisation, told by why each is or is not reached — the same window and the same key test as `_CANDIDATES`. Switching an agent off (DELETE /team-members/{id} · PATCH is_active=false)
+# writes `is_active = false` and `updated_at = now()` and leaves its keys live (story 4739), so: `too_recent` = changed inside the window; `recent_key` = older, but a key made inside it; the rest is what the retirement
+# reaches, and `reached_with_live_key` of those still hold a live key (before this rule a live key stopped the retirement: `reached − reached_with_live_key` is what the old rule reached)
+_BREAKDOWN = f"""
+    SELECT count(*) AS inactive,
+           count(*) FILTER (WHERE m.updated_at >= now() - make_interval(days => :d)) AS too_recent,
+           count(*) FILTER (WHERE m.updated_at < now() - make_interval(days => :d) AND {_RECENT_KEY}) AS recent_key,
+           count(*) FILTER (WHERE m.updated_at < now() - make_interval(days => :d) AND NOT {_RECENT_KEY} AND EXISTS (
+             SELECT 1 FROM agent_api_keys k WHERE (k.member_id = m.id OR k.team_member_id = m.id)
+               AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()))) AS reached_with_live_key
+    FROM members m
+    WHERE m.org_id = :o AND m.type = 'agent' AND m.is_active = false AND m.deleted_at IS NULL
+"""
+
+
+async def inactive_breakdown(session: AsyncSession, params: dict) -> dict:
+    """counts of the organisation's switched-off, not-yet-retired agents: `total` = `too_recent` + `recent_key` + reached; `reached_with_live_key` = of the reached, those still holding a live key"""
+    r = (await session.execute(text(_BREAKDOWN), {"o": params["o"], "d": params["d"]})).one()
+    return {
+        "total": int(r.inactive), "too_recent": int(r.too_recent), "recent_key": int(r.recent_key),
+        "reached": int(r.inactive) - int(r.too_recent) - int(r.recent_key), "reached_with_live_key": int(r.reached_with_live_key),
+    }
 
 
 async def retire_inactive(
@@ -134,11 +159,9 @@ async def retire_inactive(
     ids = [r[0] for r in (await session.execute(text(f"SELECT m.id {_CANDIDATES} ORDER BY m.id LIMIT :n{lock}"), {**params, "n": limit})).all()]  # noqa: S608
     if ids and not dry_run:
         # a key is created under a key-share lock on the member row, so it either committed before our lock (seen here) or waits for this transaction: look again, now that the rows are held
-        live = {r[0] for r in (await session.execute(text(
-            """SELECT m.id FROM members m WHERE m.id = ANY(CAST(:ids AS uuid[])) AND EXISTS (
-                 SELECT 1 FROM agent_api_keys k WHERE (k.member_id = m.id OR k.team_member_id = m.id)
-                   AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()))"""), {"ids": [str(i) for i in ids]})).all()}
-        ids = [i for i in ids if i not in live]
+        busy = {r[0] for r in (await session.execute(text(
+            f"SELECT m.id FROM members m WHERE m.id = ANY(CAST(:ids AS uuid[])) AND {_RECENT_KEY}"), {"ids": [str(i) for i in ids], "d": older_than_days})).all()}
+        ids = [i for i in ids if i not in busy]
     rows: dict[str, int] = {}
     if ids:
         arg = {"ids": [str(i) for i in ids]}
@@ -156,4 +179,4 @@ async def retire_inactive(
             await session.execute(
                 text("UPDATE members SET deleted_at = now(), avatar_url = NULL, handle = NULL, runtime_type = NULL, default_project_id = NULL WHERE id = ANY(CAST(:ids AS uuid[]))"), arg,
             )
-    return {"dry_run": dry_run, "agents": len(ids), "rows": rows, "remaining": max(total - len(ids), 0)}
+    return {"dry_run": dry_run, "agents": len(ids), "rows": rows, "remaining": max(total - len(ids), 0), "inactive": await inactive_breakdown(session, params)}
