@@ -706,7 +706,7 @@ def _msg_payload(
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
     if msg.deleted_at is None:
         payload.update(_delivery_timing_payload(msg, viewer_member_id))
-    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload)
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -838,6 +838,8 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
     dl = _delivery_meta(req)
     if dl:
         merged.update(dl)
+    if getattr(req, "blocks", None):  # story 5061 (K1): already normalized by the request model
+        merged["blocks"] = req.blocks
     return merged or None
 
 
@@ -946,6 +948,15 @@ def _card_payload(msg: "ConversationMessage") -> dict:
 
     meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
     return {"card": normalize_card(meta.get("card")) if isinstance(meta, dict) else None}
+
+
+def _blocks_payload(msg: "ConversationMessage") -> dict:
+    """story 5061 (K1): msg_metadata['blocks'] → payload top-level `blocks` (the normalized list or None). Read back through `read_blocks` (a stored value that does not fit is served as none — the message then shows its
+    own words); additive · `__dict__`-only read like the card payloads."""
+    from app.services.chat_blocks import read_blocks
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {"blocks": read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None}
 
 
 def _unfurl_payload(msg: "ConversationMessage") -> dict:
@@ -1753,6 +1764,21 @@ class SendMessageRequest(BaseModel):
     # 선택 태그. Pydantic 하위모델 자체가 형식 검증(type 누락·id가 UUID 아님 → 422) —
     # 없으면 완전 무변(approval_target과는 별도 namespace, _work_item_meta 참고).
     work_item: MessageWorkItemTag | None = None
+    # story 5061 (K1) — a LIST of blocks the room draws as one card (services/chat_blocks.py: the closed vocabulary · ≤20 blocks · ≤16KB). An AGENT's field: a person sending it is refused in `send_message_core`; a list that does
+    # not fit the vocabulary is a 422 naming the block. With blocks, `content` may be empty — the server fills it with a summary (head · first text · item count).
+    blocks: list[dict] | None = None
+
+    @field_validator("blocks", mode="before")
+    @classmethod
+    def _blocks_fit_the_vocabulary(cls, v: object) -> list[dict] | None:
+        if v is None:
+            return None
+        from app.services.chat_blocks import InvalidBlocksError, normalize_blocks
+
+        try:
+            return normalize_blocks(v)
+        except InvalidBlocksError as e:
+            raise ValueError(str(e)) from e
 
     @field_validator("attachments")
     @classmethod
@@ -3521,6 +3547,22 @@ async def send_message_core(
     # 구조화 mentioned_ids 하나로 수렴한다. 재도입 필요 시 이 커밋을 되살리지 말고 독립
     # 조각으로 새로 설계할 것(PO 지시) — handle_mention_parser.py 전체·members.handle 채번
     # 호출부(agent_anchor_sync.py)도 같은 커밋에서 함께 제거됨.
+
+    # story 5061 (K1): blocks are an AGENT's words (a person never writes them — 403); every object a block points at is checked against the SENDER's own rights (422 naming the block — never a card made of an object the
+    # agent may not see); with no words of their own the message carries a summary of the blocks (head · first text · item count) — what an agent reading the room through MCP, a notification and an older web see.
+    if body.blocks:
+        from app.services.chat_blocks import InvalidBlocksError, assert_refs_visible, summary_text
+
+        if sender.type != "agent":
+            raise HTTPException(status_code=403, detail="Blocks are written by agents only")
+        try:
+            await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=body.blocks)
+        except InvalidBlocksError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        if not (body.content or "").strip():
+            from app.services.org_locale import resolve_org_locale
+
+            body.content = summary_text(body.blocks, await resolve_org_locale(db, org_id))
 
     # story #2629(P0의 @handle 파서와 동형 철학, 2026-08-14): 본문의 맨 스토리 번호(`#24`류)를
     # entity 임베드 토큰으로 서버가 저장 시점에 승격 — 에이전트가 임베드 문법을 배우든 말든

@@ -999,7 +999,8 @@ _TOOL_DEFS: list[tuple] = [
      " create_conversation을 조회 우회로 쓰면 빈 방만 하나 더 생긴다.",
      ListConversationsInput, list_conversations),
     ("sprintable_send_chat_message",
-     "[조직] conversation thread에 채팅 메시지 발송. conversation_id로 대화를 지정(thread_id는"
+     "[조직] conversation thread에 채팅 메시지 발송 — 글만이 아니라 blocks로 진행 · 표 · 필드 · 물건 카드를 방에 한 장의"
+     " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
      "[{type:\"doc\"|\"story\"|\"epic\", id, title?}]로 human `#`-검색 mention과 동형인"
