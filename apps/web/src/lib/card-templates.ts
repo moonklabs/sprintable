@@ -116,3 +116,31 @@ export function callShape(t: CardTemplate): string {
   const values = Object.fromEntries(t.slots.map((s) => [s.name, sampleValue(s)]));
   return `preset: ${JSON.stringify(t.name)}\nvalues: ${JSON.stringify(values, null, 2)}`;
 }
+
+// ── W2: the builder's calls ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+export interface TemplateDefinition { slots: CardTemplateSlot[]; blocks: Record<string, unknown>[] }
+
+/** save a NEW template (`POST`) or an edit of an existing one (`PUT` by its short name) — the server's 409 (name taken) · 422 (where it does not fit) come back as a `CardTemplateError` carrying its text */
+export async function saveCardTemplate(args: { name: string; title: string; about: string; definition: TemplateDefinition; isNew: boolean }): Promise<CardTemplate> {
+  const body = { title: args.title.trim(), about: args.about.trim(), slots: args.definition.slots, blocks: args.definition.blocks };
+  const res = args.isNew
+    ? await fetchWithAuth('/api/chat-presets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: args.name, ...body }) })
+    : await fetchWithAuth(`/api/chat-presets/${encodeURIComponent(args.name)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw await failure(res);
+  return (await res.json() as { data: CardTemplate }).data;
+}
+
+/** the card blocks the server would draw for these values (omitted = every variable filled with a sample) — nothing is saved */
+export async function previewCardTemplate(definition: TemplateDefinition, values?: Record<string, unknown>): Promise<Record<string, unknown>[]> {
+  const res = await fetchWithAuth('/api/chat-presets/preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...definition, ...(values ? { values } : {}) }),
+  });
+  if (!res.ok) throw await failure(res);
+  return (await res.json() as { data: { blocks: Record<string, unknown>[] } }).data.blocks;
+}
+
+/** sample values for the REQUIRED variables only — the «only what must be filled» spread */
+export function requiredSampleValues(slots: CardTemplateSlot[]): Record<string, unknown> {
+  return Object.fromEntries(slots.filter((s) => s.required).map((s) => [s.name, sampleValue(s)]));
+}

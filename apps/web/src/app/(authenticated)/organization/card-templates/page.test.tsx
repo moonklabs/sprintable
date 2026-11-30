@@ -9,7 +9,8 @@ import { NextIntlClientProvider } from 'next-intl';
 import koMessages from '../../../../../messages/ko.json';
 import { TopBarProvider, useTopBar } from '@/components/nav/top-bar-context';
 
-const { useDashboardContextMock, fetchMock } = vi.hoisted(() => ({ useDashboardContextMock: vi.fn(), fetchMock: vi.fn() }));
+const { useDashboardContextMock, fetchMock, pushMock } = vi.hoisted(() => ({ useDashboardContextMock: vi.fn(), fetchMock: vi.fn(), pushMock: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: pushMock }) }));
 vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => useDashboardContextMock() }));
 vi.mock('@/lib/db/client', () => ({ fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
 
@@ -58,6 +59,7 @@ async function menuAction(short: string, label: string) {
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   fetchMock.mockReset();
+  pushMock.mockReset();
   fetchMock.mockImplementation(async () => json(200, { data: LIST }));
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; });
@@ -92,7 +94,7 @@ describe('카드 템플릿 목록', () => {
   it('열기 = 용도 · 변수(종류 · 필수) · 에이전트가 보내는 형식 / 깨진 템플릿은 까닭과 함께', async () => {
     asRole('admin');
     await drawPage();
-    await menuAction('release_note', T.open);
+    await act(async () => { (rowOf('release_note')!.querySelector('[aria-expanded]') as HTMLElement).click(); });
     const detail = container.querySelector('[data-testid="card-template-detail-release_note"]')!;
     expect(detail.textContent).toContain('릴리스를 배포했을 때 무엇이 나갔고 왜 배포했는지');
     expect(detail.textContent).toContain('title');
@@ -104,7 +106,7 @@ describe('카드 템플릿 목록', () => {
     expect(call).toContain('"state": "working"');
     expect(call).toContain('"label"');
     expect(detail.textContent).not.toContain(T.brokenBody);
-    await menuAction('incident_note', T.open);
+    await act(async () => { (rowOf('incident_note')!.querySelector('[aria-expanded]') as HTMLElement).click(); });
     const broken = container.querySelector('[data-testid="card-template-detail-incident_note"]')!;
     expect(broken.textContent).toContain(T.brokenBody);
     expect(broken.textContent).toContain("blocks[2].type 'map' is not in the vocabulary");
@@ -166,5 +168,23 @@ describe('카드 템플릿 목록', () => {
     fetchMock.mockImplementation(async () => json(200, { data: [LIST[0]] }));
     await drawPage();
     expect(container.textContent).toContain(T.emptyTitle);
+  });
+
+  it('⭐관리자의 «열기»(메뉴 · 더블클릭) = 만들기 화면으로 · «새 템플릿» = 이름 없이 · 멤버는 «열기» = 펼침 · «새 템플릿» 없음', async () => {
+    asRole('admin');
+    await drawPage();
+    await menuAction('release_note', T.open);
+    expect(pushMock).toHaveBeenCalledWith('/organization/card-templates/builder?name=release_note');
+    const add = [...container.querySelectorAll('button')].find((b) => b.textContent === T.newTemplate) as HTMLButtonElement;
+    await act(async () => { add.click(); });
+    expect(pushMock).toHaveBeenLastCalledWith('/organization/card-templates/builder');
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    pushMock.mockReset();
+    asRole('member');
+    await drawPage();
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent === T.newTemplate)).toBe(false);
+    await menuAction('release_note', T.open);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="card-template-detail-release_note"]')).not.toBeNull();
   });
 });

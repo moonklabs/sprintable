@@ -231,8 +231,8 @@ describe('scanRepo — story #3760 AC1/AC4(실 트리 실행)', () => {
     // story 5042 (C9) — `desktop/panel/work-item/[agentId]/page.tsx`(데스크톱 앱 작업 패널의 일감 탭이 여는 한 장 · default export만) 하나로 149→150.
     // story 5047 (C14) — `quick/page.tsx`(Mac 앱 빠른 묻기 창이 보이는 한 장 · default export만) 하나로 150→151.
     // story 5048 ⑤ — `not-found.tsx`(루트 «없는 길» — Next 기본 영어 404 대신 ds EmptyState · default export만) 하나로 151→152.
-    // story 5064 (K4) — `organization/card-templates/page.tsx` · `loading.tsx`(조직의 카드 템플릿 목록 + 그 로딩 · default export만) 둘로 152→154.
-    expect(fileCount).toBe(154);
+    // story 5064 (K4) — `organization/card-templates/page.tsx` · `loading.tsx`(조직의 카드 템플릿 목록 + 그 로딩 · default export만) 둘로 152→154 · W2: `card-templates/builder/page.tsx` · `loading.tsx`(만들기 화면 + 그 로딩 · default export만) 둘로 154→156.
+    expect(fileCount).toBe(156);
     expect(violations).toEqual([]);
   });
 });

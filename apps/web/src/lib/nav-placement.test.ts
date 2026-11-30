@@ -49,9 +49,9 @@ const RETIRED_FROM_LIST = ['/organization/trust', '/rewards', '/content', '/cont
 const RETIRED_SLOT: Record<string, string> = { '/organization/trust': 'agents', '/rewards': 'agents', '/content': 'chat', '/content/channel-posts': 'chat', '/[ws]/[proj]/loops': 'chat', '/organization/insights-board': 'home' };
 
 describe('⭐ ① 모든 화면이 한 줄씩(빠짐 0 · 남는 줄 0)', () => {
-  it('디스크의 page.tsx 집합 = 표의 키 집합(90쪽)', () => {
+  it('디스크의 page.tsx 집합 = 표의 키 집합(91쪽)', () => {
     expect([...routes].sort()).toEqual(Object.keys(ROUTE_PLACEMENT).sort());
-    expect(routes).toHaveLength(90); // story 5047 (C14): + /quick (the Mac app's quick-ask window) · story 5064 (K4): + /organization/card-templates
+    expect(routes).toHaveLength(91); // story 5047 (C14): + /quick (the Mac app's quick-ask window) · story 5064 (K4): + /organization/card-templates · + its builder page
   });
 });
 
