@@ -20,7 +20,7 @@ def test_every_kind_the_tool_takes_has_a_plain_line_in_every_language(kind, loca
 
 
 def test_the_refused_line_says_it_could_not_be_shown():
-    assert card_text("story", refused=True, locale="ko") == "볼 수 없는 장 카드"
+    assert card_text("story", refused=True, locale="ko") == "볼 수 없는 스토리 카드"
     assert card_text("story", refused=True, locale="en") == "A story card that could not be shown"
     assert card_text("kanban", refused=False, locale="ko") == "스프린트 칸반 카드"
     assert card_text("doc", refused=False, locale="en") == "A doc card"

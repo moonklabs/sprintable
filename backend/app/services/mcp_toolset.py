@@ -529,7 +529,7 @@ ALL_TOOL_NAMES: tuple[str, ...] = (
     "sprintable_lock_files", "sprintable_mark_all_notifications_read",
     "sprintable_mark_notification_read", "sprintable_my_dashboard", "sprintable_poll_events",
     "sprintable_save_standup", "sprintable_search_docs", "sprintable_search_stories",
-    "sprintable_send_chat_message", "sprintable_sprint_summary", "sprintable_standup_history",
+    "sprintable_send_chat_message", "sprintable_update_chat_message", "sprintable_sprint_summary", "sprintable_standup_history",
     "sprintable_standup_missing",
     "sprintable_submit_for_approval",
     # story #2010: sprintable_transition_goal — 목표 lifecycle 전이 전용 신설(구 _epic 별칭

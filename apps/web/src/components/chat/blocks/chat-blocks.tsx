@@ -11,6 +11,9 @@ import { ActionsAnswerBlock, ChoicesAnswerBlock } from './answer-blocks';
 import { BlockCard } from './block-card';
 import { presetIcon } from './block-presets';
 import { isAnswerBlock, type ChatBlock } from './block-types';
+import { useViewerClockText } from '@/components/viewer-time-zone';
+import { VIEWER_TIME_OPTIONS } from '@/lib/viewer-time-zone';
+import { UpdatedLine } from './v2-blocks';
 
 /**
  * story 5061 (K1) — the blocks of a chat message, drawn as ONE card. An object a block points at (a `ref` block · a progress item's `ref`) is drawn / opened by the card catalogue and the reading panel — the same parts e
@@ -19,8 +22,9 @@ import { isAnswerBlock, type ChatBlock } from './block-types';
  * story 5062 (K2): a `choices` / `actions` block is drawn INSIDE this same card (one message = one card: the head · the question · the buttons on one ground — never a box each); it needs the room and the message (what a
  * press names) and the answers that already stand (`block_answers`); with no address to answer to it is not drawn (a button that cannot send is no button).
  */
-export function ChatBlocks({ blocks, preset, conversationId, messageId, answers = null }: { blocks: ChatBlock[]; preset?: string | null; conversationId?: string; messageId?: string; answers?: BlockAnswers | null }) {
+export function ChatBlocks({ blocks, preset, conversationId, messageId, answers = null, updated = null }: { blocks: ChatBlock[]; preset?: string | null; conversationId?: string; messageId?: string; answers?: BlockAnswers | null; updated?: { n: number; at: string } | null }) {
   const flatHref = useFlatHref();
+  const updatedTime = useViewerClockText(updated?.at ?? 0, VIEWER_TIME_OPTIONS); // (hooks first — the line below is drawn only when the card was updated)
   const panel = useReadingPanel();
   const t = useTranslations('chats');
   const canAnswer = Boolean(conversationId && messageId);
@@ -35,7 +39,8 @@ export function ChatBlocks({ blocks, preset, conversationId, messageId, answers 
   return (
     <BlockCard
       blocks={ordered}
-      frame={{ icon: presetIcon(preset), ...(waiting ? { needsHand: t('blockChoicesNeedsHand') } : {}) }}
+      // (story 5066 K5c-2: a card that was updated in place says so in its foot — «업데이트됨 · 시각 · n번째»)
+      frame={{ icon: presetIcon(preset), ...(waiting ? { needsHand: t('blockChoicesNeedsHand') } : {}), ...(updated ? { foot: <UpdatedLine time={updatedTime} n={updated.n} /> } : {}) }}
       answerSlot={canAnswer ? (b) => (b.type === 'choices'
         ? <ChoicesAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />
         : <ActionsAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />) : undefined}

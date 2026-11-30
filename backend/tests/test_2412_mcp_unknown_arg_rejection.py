@@ -108,7 +108,7 @@ def test_all_registered_tools_share_the_same_lockdown():
     from sprintable_mcp import server as srv
 
     tools = srv.mcp._tool_manager.list_tools()
-    assert len(tools) == 154  # story 5066 (K5): sprintable_list_chat_presets 153→154 · story 5041: the five delete tools back as asks 148→153 · story 5034: sprintable_show_in_chat 147→148 · story 5040: sprintable_cancel_planning_sprint 146→147 · story 4646: sprintable_get_chat_attachment 145→146 · story 4615: sprintable_get_story 144→145 · story #4581: 채널 · 사이트 글 11종 133→144 · story #4536: watch · unwatch · list_watches 3종 신설 130→133
+    assert len(tools) == 155  # story 5066 (K5c): sprintable_update_chat_message 154→155 · sprintable_list_chat_presets 153→154 · story 5041: the five delete tools back as asks 148→153 · story 5034: sprintable_show_in_chat 147→148 · story 5040: sprintable_cancel_planning_sprint 146→147 · story 4646: sprintable_get_chat_attachment 145→146 · story 4615: sprintable_get_story 144→145 · story #4581: 채널 · 사이트 글 11종 133→144 · story #4536: watch · unwatch · list_watches 3종 신설 130→133
     unlocked = [
         t.name for t in tools
         if t.fn_metadata.arg_model.model_config.get("extra") != "forbid"

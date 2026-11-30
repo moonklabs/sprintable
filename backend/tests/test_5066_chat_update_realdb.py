@@ -1,0 +1,316 @@
+"""story 5066 (K5c-2) — an AGENT updates a card it already sent, IN PLACE (`PATCH /api/v2/conversations/{id}/messages/{message_id}`): real database, real HTTP routes.
+
+Red when: someone other than the sending agent can update (a person · another agent · a member outside the room) · a deleted message or one without blocks can be updated · the new blocks skip the send path's checks (vocabulary · limits · an
+object the sender may not see · a form's values) · a block that already has a person's answer (`msg_metadata.block_answers`, keyed by block NUMBER — story 5062 K2) can be moved or changed (an answer would land on another block) — or a
+malformed answers value is not read as «cannot be sure» · the update wakes anyone or leaves a trace anywhere else (EVERY other table keeps its row count — no event · bell · notification · delivery · activity row) · the counter is not
+atomic / does not go up by one · the server's own summary is not rewritten with the new blocks (or an agent's own words ARE overwritten) · the room's people are not told (ids and moments only — never the blocks) or an agent is · `updated` is
+served beside blocks that no longer fit · anything but blocks / a form + values can be changed through it.
+"""
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from tests.test_4846_ac14_room_reads_realdb import _as
+from tests.test_4846_org_chat_rooms_realdb import (  # noqa: F401 — fixtures used by name
+    _REAL_DB_URL,
+    _dispose_global_engine_after_test,
+    _world,
+)
+from tests.test_5059_agent_refs_unfurl_realdb import _story
+
+pytestmark = [
+    pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요"),
+    pytest.mark.anyio,
+]
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def _data(r):
+    body = r.json()
+    return body.get("data") or body
+
+
+async def _send(Session, w, caller, extra, content=""):
+    return await _as(Session, w, caller, "POST", f"/api/v2/conversations/{w.r_human}/messages", {"content": content, "mentioned_ids": [], **extra})
+
+
+async def _patch(Session, w, caller, mid, body):
+    return await _as(Session, w, caller, "PATCH", f"/api/v2/conversations/{w.r_human}/messages/{mid}", body)
+
+
+async def _stored(Session, mid):
+    async with Session() as s:
+        row = (await s.execute(text("SELECT content, metadata, deleted_at FROM conversation_messages WHERE id = :m"), {"m": mid})).one()
+    return row[0], (row[1] or {}), row[2]
+
+
+async def _counts(Session) -> dict[str, int]:
+    """the row count of EVERY table of the database — what an update must leave exactly as it was (but the one row it changes)"""
+    async with Session() as s:
+        names = [r[0] for r in (await s.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))).all()]
+        return {n: (await s.execute(text(f'SELECT count(*) FROM "{n}"'))).scalar_one() for n in names}
+
+
+A = {"type": "text", "text": "one"}
+B = {"type": "text", "text": "two"}
+C = {"type": "text", "text": "three"}
+FORM = {"title": "오늘의 진행", "state": "working", "items": [{"label": "화면 정리", "status": "done"}, {"label": "검증", "status": "active", "percent": 60}]}
+
+
+async def test_the_sending_agent_replaces_its_cards_blocks_and_the_counter_goes_up_by_one():
+    engine, Session, w = await _world()
+    try:
+        r = await _send(Session, w, "agent_participant", {"preset": "progress_report", "values": FORM})
+        mid = _data(r)["id"]
+        first = _data(r)["blocks"]
+        # 1st update: a form with other values
+        up = await _patch(Session, w, "agent_participant", mid, {"preset": "progress_report", "values": {**FORM, "state": "done", "items": [{"label": "화면 정리", "status": "done"}, {"label": "검증", "status": "done"}]}})
+        assert up.status_code == 200, up.text
+        body = _data(up)
+        assert body["blocks"] != first and body["blocks"][1] == {"type": "status", "state": "done"} and body["preset"] == "progress_report" and body["updated"]["n"] == 1
+        content, meta, _ = await _stored(Session, mid)
+        assert meta["blocks"] == body["blocks"] and meta["preset"] == "progress_report" and meta["updated"]["n"] == 1 and meta["updated"]["at"] == body["updated"]["at"]
+        # 2nd update: hand-sent blocks — no longer a form (preset gone), n = 2
+        up2 = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B]})
+        assert up2.status_code == 200 and _data(up2)["updated"]["n"] == 2 and _data(up2)["preset"] is None
+        _, meta2, _ = await _stored(Session, mid)
+        assert meta2["blocks"] == [A, B] and meta2.get("preset") is None and meta2["updated"]["n"] == 2
+        # every read serves the new blocks and the update's number — to a person and to an agent
+        for caller in ("participant", "agent_participant"):
+            listed = await _as(Session, w, caller, "GET", f"/api/v2/conversations/{w.r_human}/messages")
+            row = [m for m in (listed.json().get("data") or listed.json()) if m["id"] == mid][0]
+            assert row["blocks"] == [A, B] and row["updated"]["n"] == 2 and row["preset"] is None, (caller, row)
+    finally:
+        await engine.dispose()
+
+
+async def test_the_servers_own_summary_is_rewritten_with_the_new_blocks_an_agents_own_words_are_kept():
+    engine, Session, w = await _world()
+    try:
+        # (1) words left empty: the server's summary — rewritten
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        words, meta, _ = await _stored(Session, mid)
+        assert meta.get("summary_filled") is True and words.splitlines()[-1] in ("2 blocks", "카드 블록 2개")
+        up = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
+        assert up.status_code == 200 and _data(up)["content"].splitlines()[-1] in ("3 blocks", "카드 블록 3개")
+        words, meta, _ = await _stored(Session, mid)
+        assert words == _data(up)["content"] and meta.get("summary_filled") is True
+        # (2) an OLDER message of the server's summary (sent before the marker existed): recognised by its exact words
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = metadata - 'summary_filled' WHERE id = :m"), {"m": mid})
+            await s.commit()
+        up = await _patch(Session, w, "agent_participant", mid, {"blocks": [A]})
+        assert up.status_code == 200 and _data(up)["content"].splitlines()[-1] in ("1 blocks", "카드 블록 1개")
+        # (3) the agent's OWN words: kept, never overwritten
+        own = _data(await _send(Session, w, "agent_participant", {"blocks": [A]}, content="내가 쓴 글이에요"))["id"]
+        up = await _patch(Session, w, "agent_participant", own, {"blocks": [A, B, C]})
+        words, meta, _ = await _stored(Session, own)
+        assert up.status_code == 200 and words == "내가 쓴 글이에요" and "summary_filled" not in meta
+    finally:
+        await engine.dispose()
+
+
+async def test_only_the_sending_agent_may_update_and_only_a_live_message_with_blocks():
+    engine, Session, w = await _world()
+    try:
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        before = await _stored(Session, mid)
+        for caller in ("participant", "member_outside", "lost_project", "agent_plain", "agent_project_admin", "org_owner"):
+            r = await _patch(Session, w, caller, mid, {"blocks": [C]})
+            assert r.status_code == 403, (caller, r.status_code, r.text)
+        assert await _stored(Session, mid) == before  # nothing changed
+        # a message that does not exist · one of another room
+        assert (await _patch(Session, w, "agent_participant", uuid.uuid4(), {"blocks": [C]})).status_code == 404
+        # a message without blocks
+        plain = _data(await _send(Session, w, "agent_participant", {}, content="plain"))["id"]
+        r = await _patch(Session, w, "agent_participant", plain, {"blocks": [C]})
+        assert r.status_code == 422 and "no blocks" in r.text, r.text
+        # a deleted message
+        gone = _data(await _send(Session, w, "agent_participant", {"blocks": [A]}))["id"]
+        d = await _as(Session, w, "agent_participant", "DELETE", f"/api/v2/conversations/{w.r_human}/messages/{gone}")
+        assert d.status_code == 200
+        r = await _patch(Session, w, "agent_participant", gone, {"blocks": [B]})
+        assert r.status_code == 404, r.text
+        _, meta, deleted_at = await _stored(Session, gone)
+        assert deleted_at is not None and meta["blocks"] == [A] and "updated" not in meta  # (a tombstone is not revived)
+    finally:
+        await engine.dispose()
+
+
+async def test_the_new_blocks_pass_every_check_of_a_send_and_a_refusal_changes_nothing():
+    engine, Session, w = await _world()
+    try:
+        mine = await _story(Session, w, w.p1)
+        hidden = await _story(Session, w, w.p2)  # the agent has no access to P2
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        before = await _stored(Session, mid)
+        bad = [
+            ({"blocks": [A, {"type": "html", "text": "<b>x</b>"}]}, "blocks[1]"),
+            ({"blocks": [{"type": "divider"}] * 21}, "more than 20"),
+            ({"blocks": [A, {"type": "ref", "kind": "story", "ref": str(hidden)}]}, "blocks[1]"),
+            ({"blocks": [{"type": "ref", "kind": "story", "ref": str(uuid.uuid4())}]}, "blocks[0]"),
+            ({"preset": "progress_report", "values": {"title": "t"}}, "values.items: is required"),
+            ({"preset": "progress_report", "values": {"title": "t", "items": [{"label": "a", "status": "done", "ref": {"kind": "story", "ref": str(hidden)}}]}}, "values.items"),
+            ({"preset": "progress_report", "values": FORM, "blocks": [A]}, "not both"),
+            ({"values": {"title": "t"}}, "needs a preset"),
+            ({}, "required"),
+            ({"blocks": [A], "content": "other words"}, "content"),  # (nothing but the blocks can be changed through it)
+            ({"blocks": [A], "metadata": {"k": "v"}}, "metadata"),
+        ]
+        for body, needle in bad:
+            r = await _patch(Session, w, "agent_participant", mid, body)
+            assert r.status_code == 422 and needle in r.text, (body, r.status_code, r.text)
+        assert await _stored(Session, mid) == before
+        ok = await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "ref", "kind": "story", "ref": str(mine)}]})
+        assert ok.status_code == 200, ok.text
+    finally:
+        await engine.dispose()
+
+
+async def test_a_block_that_has_a_persons_answer_must_stay_where_it_is_exactly_as_it_is():
+    """K2 keeps a person's answer by the NUMBER of the block (`msg_metadata.block_answers`): moving or changing an answered block would put the answer on another block / on an option nobody saw"""
+    engine, Session, w = await _world()
+    try:
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B, C]}))["id"]
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{block_answers}', CAST(:a AS jsonb)) WHERE id = :m"), {"a": '{"1": {"by": "someone", "value": "x"}}', "m": mid})
+            await s.commit()
+        before = await _stored(Session, mid)
+        refused = [
+            ("a block put in front shifts the answered one", {"blocks": [{"type": "divider"}, A, B, C]}),
+            ("the answered block changed", {"blocks": [A, {"type": "text", "text": "two (changed)"}, C]}),
+            ("the answered block removed", {"blocks": [A]}),
+            ("the answered block replaced by another type", {"blocks": [A, {"type": "divider"}, C]}),
+            ("a form takes the place (the blocks come out different)", {"preset": "progress_report", "values": FORM}),
+        ]
+        for label, body in refused:
+            r = await _patch(Session, w, "agent_participant", mid, body)
+            assert r.status_code == 409, (label, r.status_code, r.text)
+        assert await _stored(Session, mid) == before  # (a refusal changes nothing)
+        # the answered block stays, the others may change and grow
+        ok = await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "text", "text": "one (changed)"}, B, C, {"type": "divider"}]})
+        assert ok.status_code == 200, ok.text
+        _, meta, _ = await _stored(Session, mid)
+        assert meta["block_answers"] == {"1": {"by": "someone", "value": "x"}} and meta["blocks"][1] == B  # (the answer is untouched)
+        # a stored answers value that is not a shape we understand = «cannot be sure»: refused, never guessed
+        for odd in ('"not an object"', '{"first": 1}', '{"-1": 1}', '{"99": 1}'):
+            async with Session() as s:
+                await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{block_answers}', CAST(:a AS jsonb)) WHERE id = :m"), {"a": odd, "m": mid})
+                await s.commit()
+            r = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C, {"type": "divider"}]})
+            assert r.status_code == 409, (odd, r.status_code, r.text)
+        # no answers at all (the key absent · empty): free
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{block_answers}', '{}'::jsonb) WHERE id = :m"), {"m": mid})
+            await s.commit()
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [C]})).status_code == 200
+    finally:
+        await engine.dispose()
+
+
+async def test_an_update_wakes_no_one_and_leaves_no_trace_in_any_other_table():
+    """a progress card updated dozens of times a day must not become a storm of wake-ups, bells and notifications: EVERY table keeps its row count, the only change is the one message row"""
+    engine, Session, w = await _world()
+    try:
+        mid = _data(await _send(Session, w, "agent_participant", {"preset": "progress_report", "values": FORM}))["id"]
+        before = await _counts(Session)
+        for i in range(5):
+            r = await _patch(Session, w, "agent_participant", mid, {"preset": "progress_report", "values": {**FORM, "state_text": f"{i}/5"}})
+            assert r.status_code == 200, r.text
+        after = await _counts(Session)
+        assert after == before, {t: (before[t], after[t]) for t in before if before[t] != after[t]}
+        _, meta, _ = await _stored(Session, mid)
+        assert meta["updated"]["n"] == 5
+    finally:
+        await engine.dispose()
+
+
+async def test_the_rooms_people_are_told_with_ids_only_and_no_agent_is(monkeypatch):
+    import app.routers.conversations as conv
+
+    sent: list[tuple[str, dict]] = []
+    monkeypatch.setattr(conv, "_push_to_agent", lambda to, frame: sent.append((to, frame)))
+    engine, Session, w = await _world()
+    try:
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        sent.clear()
+        r = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
+        assert r.status_code == 200
+        assert sent, "the room's people were not told"
+        for to, frame in sent:
+            assert frame["event_type"] == "conversation.message_updated" and frame["id"] == mid and frame["conversation_id"] == str(w.r_human)
+            assert set(frame) == {"event_type", "conversation_id", "id", "thread_id", "created_at", "updated_at", "recipient_id"}, set(frame)  # (ids and moments — never the blocks or the words)
+            assert "three" not in str(frame) and "blocks" not in frame
+            assert to not in {str(w.g_p), str(w.g_2), str(w.g_admin), str(w.g_plain)}, "an agent was told"
+        # a refused update tells no one
+        sent.clear()
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [{"type": "html"}]})).status_code == 422
+        assert (await _patch(Session, w, "participant", mid, {"blocks": [A]})).status_code == 403
+        assert sent == []
+    finally:
+        await engine.dispose()
+
+
+async def test_updated_is_served_only_beside_blocks_that_still_fit_and_only_in_the_shape_the_update_writes():
+    engine, Session, w = await _world()
+    try:
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A]}))["id"]
+        assert (await _patch(Session, w, "agent_participant", mid, {"blocks": [B]})).status_code == 200
+
+        async def served(caller="participant"):
+            listed = await _as(Session, w, caller, "GET", f"/api/v2/conversations/{w.r_human}/messages")
+            return [m for m in (listed.json().get("data") or listed.json()) if m["id"] == mid][0]
+
+        assert (await served())["updated"]["n"] == 1
+        for odd in ('{"n": true, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 0, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 1, "at": "not a moment"}', '{"n": 1, "at": 5}', '"x"', '{"n": 1000000, "at": "2026-11-30T00:00:00+00:00"}'):
+            async with Session() as s:
+                await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{updated}', CAST(:u AS jsonb)) WHERE id = :m"), {"u": odd, "m": mid})
+                await s.commit()
+            assert (await served())["updated"] is None, odd
+        async with Session() as s:  # blocks that no longer fit: the update number is not served either
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(jsonb_set(metadata, '{updated}', '{\"n\": 2, \"at\": \"2026-11-30T00:00:00+00:00\"}'::jsonb), '{blocks}', '[{\"type\": \"html\"}]'::jsonb) WHERE id = :m"), {"m": mid})
+            await s.commit()
+        row = await served()
+        assert row["blocks"] is None and row["updated"] is None
+    finally:
+        await engine.dispose()
+
+
+async def test_another_agent_of_the_room_and_a_persons_own_message_are_each_refused_by_their_own_check(monkeypatch):
+    """the two checks that stand AFTER the read gate must each hold on their own: (1) the owner check — another agent that is in the room (the read gate lets it in) is still not the sender; (2) the agents-only check — a person who owns a
+    message (a person cannot write blocks, but suppose one is stored on their message) is still not an agent that may write them"""
+    import tests.test_4846_ac14_room_reads_realdb as ac14
+
+    original = ac14._callers
+    monkeypatch.setattr(ac14, "_callers", lambda w: {**original(w), "agent_2": ("agent", w.g_2, w.g_2)})
+    engine, Session, w = await _world()
+    try:
+        # (1) the agents-only room: g_p and g_2 are both in it
+        r = await _as(Session, w, "agent_participant", "POST", f"/api/v2/conversations/{w.r_agents}/messages", {"content": "", "mentioned_ids": [], "blocks": [A, B]})
+        assert r.status_code == 201, r.text
+        mid = _data(r)["id"]
+        before = await _stored(Session, mid)
+        other = await _as(Session, w, "agent_2", "PATCH", f"/api/v2/conversations/{w.r_agents}/messages/{mid}", {"blocks": [C]})
+        assert other.status_code == 403 and "owner" in other.text, (other.status_code, other.text)
+        assert await _stored(Session, mid) == before
+        mine = await _as(Session, w, "agent_participant", "PATCH", f"/api/v2/conversations/{w.r_agents}/messages/{mid}", {"blocks": [C]})
+        assert mine.status_code == 200, mine.text  # (the sender itself, in the same room, may)
+        # (2) a person's own message that has blocks stored on it
+        h = await _as(Session, w, "participant", "POST", f"/api/v2/conversations/{w.r_human}/messages", {"content": "my own words", "mentioned_ids": []})
+        hid = _data(h)["id"]
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{blocks}', CAST(:b AS jsonb)) WHERE id = :m"), {"b": '[{"type": "text", "text": "x"}]', "m": hid})
+            await s.commit()
+        before = await _stored(Session, hid)
+        r = await _as(Session, w, "participant", "PATCH", f"/api/v2/conversations/{w.r_human}/messages/{hid}", {"blocks": [C]})
+        assert r.status_code == 403 and "agents only" in r.text, (r.status_code, r.text)
+        assert await _stored(Session, hid) == before
+    finally:
+        await engine.dispose()

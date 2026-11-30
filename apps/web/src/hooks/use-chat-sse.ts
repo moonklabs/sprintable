@@ -92,6 +92,8 @@ export interface ChatMessage {
   block_answers?: unknown;
   /** story 5062 (K2) — set on the LINE a press leaves in the room (what it answers: message · block · value · label · the options); the room draws it as a small line, not a bubble. */
   block_answer?: unknown;
+  /** story 5066 (K5c-2) — `{n, at}`: this card was updated in place, the n-th time at `at` (`msg_metadata.updated`, served beside blocks). Absent = never updated = `null`. */
+  updated?: { n: number; at: string } | null;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -271,6 +273,12 @@ export function sentMessageFromAnswer(raw: Record<string, unknown>): ChatMessage
 }
 
 // Normalize backend _to_chat_message format → ChatMessage
+function isUpdatedStamp(v: unknown): v is { n: number; at: string } {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as { n?: unknown; at?: unknown };
+  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && o.at.length <= 40 && !Number.isNaN(Date.parse(o.at));
+}
+
 export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
   const sender = raw.sender as { id?: string; name?: string; type?: string; avatar_url?: string | null; runtime_type?: string | null } | undefined;
   // conversation:message uses conversation_id; chat:message uses thread_id or memo_id
@@ -318,6 +326,8 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     preset: typeof raw.preset === 'string' ? raw.preset : null,
     block_answers: raw.block_answers ?? null,
     block_answer: raw.block_answer ?? null,
+    // story 5066 (K5c-2): only the shape the server writes ({n: a positive whole number, at: a moment}) — anything else is none
+    updated: isUpdatedStamp(raw.updated) ? { n: raw.updated.n, at: raw.updated.at } : null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.

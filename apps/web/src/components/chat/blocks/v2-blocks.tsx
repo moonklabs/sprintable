@@ -6,6 +6,7 @@ import { Button } from '@/components/ds/button';
 import { Chip } from '@/components/ds/chip';
 import { Icon, type IconName } from '@/components/ds/icon';
 import { cn } from '@/lib/utils';
+import { CLOCK_SAMPLE_TEXT } from '@/components/viewer-time-zone';
 import type { MockActionsBlock, ChartBlock, ChecklistBlock, MockChoiceListBlock, CodeBlock, DetailsBlock, ImageBlock, InputBlock, LinksBlock, NextBlock, StatBlock, StateWord, StatusBlock, StepsBlock } from './block-types';
 
 /**
@@ -287,9 +288,10 @@ export function InputBlockFace({ block }: { block: InputBlock }) {
 }
 
 /** «갱신됨 · 15:20 · 3번째» — the same card changed in place (a PR · an incident · a progress report); the old state stays in the steps' own times */
-export function UpdatedLine({ time, n }: { time: string; n: number }) {
+export function UpdatedLine({ time, n }: { time: string | null; n: number }) {
   const t = useTranslations('chats');
-  return <span className="flex items-center gap-1"><Icon name="refresh" />{t('blockUpdatedAt', { time, n })}</span>;
+  // `time` is TEXT in the viewer's own zone, or null until it is known (the first render and hydration): then the line holds its place invisibly — a clock time is never drawn there (the repo's rule for clock times, story #4443)
+  return <span className={cn('flex items-center gap-1', time === null && 'invisible')} aria-hidden={time === null ? true : undefined}><Icon name="refresh" />{t('blockUpdatedAt', { time: time ?? CLOCK_SAMPLE_TEXT, n })}</span>;
 }
 
 /** the band on top of a card that a later message corrected: the word says it (colour is only the helper) and points at the new version */

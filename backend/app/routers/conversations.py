@@ -706,7 +706,7 @@ def _msg_payload(
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
     if msg.deleted_at is None:
         payload.update(_delivery_timing_payload(msg, viewer_member_id))
-    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload, _block_answers_payload)
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload, _block_answers_payload, _updated_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -842,6 +842,8 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
         merged["blocks"] = req.blocks
         if getattr(req, "preset", None):  # story 5066 (K5): which form the blocks were spread from (blocks sent by hand carry none)
             merged["preset"] = req.preset
+        if getattr(req, "_summary_filled", False):  # story 5066 (K5c): the words are the server's summary of the blocks (an update rewrites them with the new blocks)
+            merged["summary_filled"] = True
     return merged or None
 
 
@@ -950,6 +952,24 @@ def _card_payload(msg: "ConversationMessage") -> dict:
 
     meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
     return {"card": normalize_card(meta.get("card")) if isinstance(meta, dict) else None}
+
+
+def _updated_payload(msg: "ConversationMessage") -> dict:
+    """story 5066 (K5c-2): `msg_metadata.updated = {n, at}` → payload `updated` (the card's «updated · when · n-th»), only beside blocks that still fit and only in the shape the update writes (a small positive integer and an ISO moment) — anything else is none."""
+    from app.services.chat_blocks import read_blocks
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    raw = meta.get("updated") if isinstance(meta, dict) and read_blocks(meta.get("blocks")) is not None else None
+    if not isinstance(raw, dict):
+        return {"updated": None}
+    n, at = raw.get("n"), raw.get("at")
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n < 1_000_000 or not isinstance(at, str) or len(at) > 40:
+        return {"updated": None}
+    try:
+        datetime.fromisoformat(at)
+    except ValueError:
+        return {"updated": None}
+    return {"updated": {"n": n, "at": at}}
 
 
 def _blocks_payload(msg: "ConversationMessage") -> dict:
@@ -1805,6 +1825,7 @@ class SendMessageRequest(BaseModel):
     # an unknown name · a slot the form does not have · a wrong kind · a required slot missing → 422 naming the slot.
     preset: str | None = None
     values: dict | None = None
+    _summary_filled: bool = PrivateAttr(default=False)  # (story 5066 K5c: set by the send path when the SERVER wrote the words of a card of blocks — stored as `summary_filled`, so an update knows the words are the server's to rewrite)
     _preset_origin: list[str] | None = PrivateAttr(default=None)  # (set by the send path when it spreads the form: for each block, the slot that made it — so a later refusal at a block position can name the slot instead)
 
     @model_validator(mode="after")
@@ -2880,6 +2901,39 @@ async def get_message(
 
 
 MESSAGE_DELETED_EVENT = "conversation.message_deleted"
+MESSAGE_UPDATED_EVENT = "conversation.message_updated"  # story 5066 (K5c): a card of blocks was updated in place — ids and moments only; each screen reads the message again with its own rights
+
+
+async def _people_to_tell(db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, sender_id: uuid.UUID) -> set:
+    """the people (not agents) in the room NOW, by the SAME resolver a new message uses, minus anyone who BLOCKED the sender (a blocked sender's message never reached them, and a frame about it would tell them one existed). Shared by the delete and the update announcements."""
+    from app.services.member_resolver import conversation_member_ids_in_org
+
+    # the reads run inside a savepoint: a failure rolls back only the savepoint, so the session (and the route's own objects) stay usable after the commit
+    async with db.begin_nested():
+        people = await conversation_member_ids_in_org(db, conversation_id, org_id, humans_only=True)
+        blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == sender_id))).scalars().all())
+    return people - blockers
+
+
+async def _announce_message_updated(
+    db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, message_id: uuid.UUID, sender_id: uuid.UUID, thread_id: uuid.UUID | None, created_at: datetime, updated_at: str,
+) -> None:
+    """story 5066 (K5c-2) — tell the room's people that a card was updated, so a screen that stays open reads it again. **ids and moments only** — never the blocks or the words (each screen asks for the message itself and gets what ITS viewer may see);
+    the same people as a delete (`_people_to_tell`); after the commit; a failure here never fails the update (the new blocks are saved, a reload shows them). The agents in the room are NOT woken: an update is not a message to them."""
+    try:
+        people = await _people_to_tell(db, org_id=org_id, conversation_id=conversation_id, sender_id=sender_id)
+        frame = {
+            "event_type": MESSAGE_UPDATED_EVENT,
+            "conversation_id": str(conversation_id),
+            "id": str(message_id),
+            "thread_id": str(thread_id) if thread_id else None,
+            "created_at": created_at.isoformat() if created_at else None,
+            "updated_at": updated_at,
+        }
+        for pid in sorted(people, key=str):
+            _push_to_agent(str(pid), {**frame, "recipient_id": str(pid)})
+    except Exception:
+        logger.warning("conversation.message_updated announce failed conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
 
 
 async def _announce_message_deleted(
@@ -2898,13 +2952,7 @@ async def _announce_message_deleted(
     - **when**: after the commit (the message is a tombstone before anyone hears of it), once — the first delete only.
     - a failure here never fails the delete: the tombstone is committed, a reload still shows it."""
     try:
-        from app.services.member_resolver import conversation_member_ids_in_org
-
-        # the reads run inside a savepoint: a failure rolls back only the savepoint, so the session (and the route's own objects) stay usable after the commit
-        async with db.begin_nested():
-            people = await conversation_member_ids_in_org(db, conversation_id, org_id, humans_only=True)
-            blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == sender_id))).scalars().all())
-        people = people - blockers
+        people = await _people_to_tell(db, org_id=org_id, conversation_id=conversation_id, sender_id=sender_id)
         frame = {
             "event_type": MESSAGE_DELETED_EVENT,
             "conversation_id": str(conversation_id),
@@ -3053,6 +3101,122 @@ async def answer_message_block(
     await db.commit()
     await _announce_block_answered(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, block_index=block_index, answer=answer, presser_id=member.id)
     return {"id": str(msg.id), "block_index": block_index, "answer": answer, "line_id": str(line.id)}
+
+
+class UpdateMessageRequest(BaseModel):
+    """story 5066 (K5c-2) — the body of an UPDATE of a card an agent already sent: the new blocks, as `blocks` OR as a form + values (`preset` + `values`) — exactly one of the two. Nothing else can be changed through it (not the words, not the room)."""
+
+    model_config = ConfigDict(extra="forbid")
+    blocks: list[dict] | None = None
+    preset: str | None = None
+    values: dict | None = None
+
+    @field_validator("blocks", mode="before")
+    @classmethod
+    def _blocks_fit_the_vocabulary(cls, v: object) -> list[dict] | None:
+        if v is None:
+            return None
+        from app.services.chat_blocks import InvalidBlocksError, normalize_blocks
+
+        try:
+            return normalize_blocks(v)
+        except InvalidBlocksError as e:
+            raise ValueError(str(e)) from e
+
+    @model_validator(mode="after")
+    def _exactly_one_way(self) -> "UpdateMessageRequest":
+        if self.preset is None:
+            if self.values is not None:
+                raise ValueError("values needs a preset (the form name)")
+            if not self.blocks:
+                raise ValueError("blocks or a preset with values is required")
+            return self
+        if self.blocks:
+            raise ValueError("send either blocks or a preset with values — not both")
+        from app.services.chat_presets import InvalidPresetError, validate
+
+        try:
+            validate(self.preset, self.values)
+        except InvalidPresetError as e:
+            raise ValueError(str(e)) from e
+        return self
+
+
+def _answered_block_indexes(answers: object) -> list[int] | None:
+    """the block numbers a person has already answered (`msg_metadata.block_answers`, story 5062 K2: keyed by block NUMBER), or None when the stored value is not a shape we understand — which is read as «cannot be sure»: the caller then refuses to change the message."""
+    if answers is None:
+        return []
+    if not isinstance(answers, dict):
+        return None
+    out: list[int] = []
+    for key in answers:
+        try:
+            out.append(int(key))
+        except (TypeError, ValueError):
+            return None
+    return out
+
+
+@router.patch("/{conversation_id}/messages/{message_id}", status_code=200)
+async def update_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: UpdateMessageRequest,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+) -> dict:
+    """PATCH /api/v2/conversations/{id}/messages/{message_id} — story 5066 (K5c-2): update a card of blocks IN PLACE (a progress report that goes on · a PR that moves from CI to merge).
+
+    - **who**: only the AGENT that sent the message (the read gate first — a person who left the room gets the same 403 as for a delete — then the owner check). A person, another agent: 403. The new blocks are an agent's words, checked by the
+      SAME rules as a send (`_resolve_agent_blocks`: the closed vocabulary · the limits · every object checked against the sender's own rights · a form spread in the organisation's language, a refusal naming the value).
+    - **what**: a message that carries blocks and is not deleted (404 for a deleted one · 422 for a message without blocks). The blocks are replaced WHOLE (and `preset`: the form's name when sent as a form, else none); the words are rewritten with the
+      new blocks' summary only when they were the SERVER's summary (`summary_filled`, or the old summary's exact words) — an agent's own words are kept.
+    - **answers stay true**: a person's answer is kept by the NUMBER of the block (`msg_metadata.block_answers`, story 5062). A block that has an answer must stay exactly where it is and exactly as it is — else 409 — so an answer can never land on another block or
+      on an option nobody saw.
+    - **counted atomically**: the row is locked, `msg_metadata.updated = {n, at}` goes up by one (the card says «updated · when · n-th»).
+    - **no wake, no bell**: nothing but this row changes — no event, no notification, no delivery, no activity row; the room's PEOPLE hear `conversation.message_updated` (ids and moments only) and read the message again; agents are not woken.
+    """
+    await _authorize_message_read(conversation_id, db, auth, org_id)
+    member = await _resolve_room_member(auth, org_id, db, conversation_id)
+
+    msg = (await db.execute(
+        select(ConversationMessage).where(ConversationMessage.id == message_id, ConversationMessage.conversation_id == conversation_id).with_for_update()
+    )).scalar_one_or_none()
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if msg.sender_id != member.id:
+        raise HTTPException(status_code=403, detail="Not the message owner")
+    if member.type != "agent":
+        raise HTTPException(status_code=403, detail="Blocks are written by agents only")
+    if msg.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    from app.services.chat_blocks import read_blocks, summary_text
+    from app.services.org_locale import resolve_org_locale
+
+    old_blocks = read_blocks((msg.msg_metadata or {}).get("blocks"))
+    if old_blocks is None:
+        raise HTTPException(status_code=422, detail="This message carries no blocks to update")
+    locale = await resolve_org_locale(db, org_id)
+    new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=body.blocks, preset=body.preset, values=body.values, locale=locale)
+
+    answered = _answered_block_indexes((msg.msg_metadata or {}).get("block_answers"))
+    if answered is None or any(i < 0 or i >= len(old_blocks) or i >= len(new_blocks) or new_blocks[i] != old_blocks[i] for i in answered):
+        raise HTTPException(status_code=409, detail="A block that has been answered must stay where it is, exactly as it is")
+
+    old_words = msg.content or ""
+    server_words = (msg.msg_metadata or {}).get("summary_filled") is True or old_words in (summary_text(old_blocks, "ko"), summary_text(old_blocks, "en"))
+    prev = (msg.msg_metadata or {}).get("updated")
+    prev_n = prev.get("n") if isinstance(prev, dict) else None
+    n = (prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1
+    updated_at = datetime.now(timezone.utc).isoformat()
+    msg.msg_metadata = {**(msg.msg_metadata or {}), "blocks": new_blocks, "preset": body.preset, "updated": {"n": n, "at": updated_at}, **({"summary_filled": True} if server_words else {})}
+    if server_words:
+        msg.content = summary_text(new_blocks, locale)
+    await db.commit()
+    await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, updated_at=updated_at)
+    return {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}}
 
 
 @router.get("/{conversation_id}/messages/{message_id}/replies")
@@ -3637,6 +3801,33 @@ async def _replay_of_nonce(db: AsyncSession, conversation_id: uuid.UUID, org_id:
     return out
 
 
+async def _resolve_agent_blocks(
+    db: AsyncSession, *, org_id: uuid.UUID, sender: Any, blocks: list[dict] | None, preset: str | None, values: dict | None, locale: str,
+) -> tuple[list[dict], list[str] | None]:
+    """story 5061 (K1) · 5066 (K5/K5c) — the ONE place an AGENT's words «blocks» or «a form + values» become the blocks that are stored: the form is spread in the organisation's language (a refusal names the VALUE), and every object a block points at
+    is checked against the SENDER's own rights (a refusal at a block position is reported as the value that made it when a form was sent). Used by the send path AND by an update (PATCH) — one rule, so the two can never drift apart.
+    The caller has already refused a person (403): this is for agents only. HTTPException 422 on anything that does not fit."""
+    from app.services.chat_blocks import InvalidBlocksError, assert_refs_visible
+
+    origin: list[str] | None = None
+    if preset:
+        from app.services.chat_presets import InvalidPresetError, expand_with_origin
+
+        try:
+            blocks, origin = expand_with_origin(preset, values, locale)
+        except InvalidPresetError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+    if not blocks:
+        raise HTTPException(status_code=422, detail="blocks or a preset with values is required")
+    try:
+        await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=blocks)
+    except InvalidBlocksError as e:
+        if origin and e.index is not None and e.index < len(origin):  # (the agent sent a form's values, not blocks — name the value)
+            raise HTTPException(status_code=422, detail=f"values.{origin[e.index]}: {e.reason}") from e
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return blocks, origin
+
+
 async def send_message_core(
     conversation_id: uuid.UUID,
     body: SendMessageRequest,
@@ -3819,28 +4010,16 @@ async def send_message_core(
     # story 5061 (K1): blocks are an AGENT's words (a person never writes them — 403); every object a block points at is checked against the SENDER's own rights (422 naming the block — never a card made of an object the
     # agent may not see); with no words of their own the message carries a summary of the blocks (head · first text · item count) — what an agent reading the room through MCP, a notification and an older web see.
     if body.blocks or body.preset:
-        from app.services.chat_blocks import InvalidBlocksError, assert_refs_visible, summary_text
+        from app.services.chat_blocks import summary_text
         from app.services.org_locale import resolve_org_locale
 
         if sender.type != "agent":
             raise HTTPException(status_code=403, detail="Blocks are written by agents only")
         _blocks_locale = await resolve_org_locale(db, org_id)
-        if body.preset:  # story 5066 (K5): the form is spread HERE (an agent's words only — the check above came first), in the organisation's language
-            from app.services.chat_presets import InvalidPresetError, expand_with_origin
-
-            try:
-                body.blocks, body._preset_origin = expand_with_origin(body.preset, body.values, _blocks_locale)
-            except InvalidPresetError as e:
-                raise HTTPException(status_code=422, detail=str(e)) from e
-        try:
-            await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=body.blocks)
-        except InvalidBlocksError as e:
-            origin = getattr(body, "_preset_origin", None)
-            if origin and e.index is not None and e.index < len(origin):  # (story 5066 K5: the agent sent a preset's values, not blocks — name the value)
-                raise HTTPException(status_code=422, detail=f"values.{origin[e.index]}: {e.reason}") from e
-            raise HTTPException(status_code=422, detail=str(e)) from e
+        body.blocks, body._preset_origin = await _resolve_agent_blocks(db, org_id=org_id, sender=sender, blocks=body.blocks, preset=body.preset, values=body.values, locale=_blocks_locale)
         if not (body.content or "").strip():
             body.content = summary_text(body.blocks, _blocks_locale)
+            body._summary_filled = True
 
     # story #2629(P0의 @handle 파서와 동형 철학, 2026-08-14): 본문의 맨 스토리 번호(`#24`류)를
     # entity 임베드 토큰으로 서버가 저장 시점에 승격 — 에이전트가 임베드 문법을 배우든 말든

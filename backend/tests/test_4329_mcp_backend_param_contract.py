@@ -32,6 +32,8 @@ INPUT_OVERRIDES: dict[str, dict[str, typing.Any]] = {
     # story 5061 (K1): `blocks` is a list of objects the server checks against its closed vocabulary (services/chat_blocks.py) — the smallest list that fits stands for it
     # story 5066 (K5): `preset` (+ `values`) and `blocks` are two ways to send — the probe fills every field, so it is told to send blocks (the preset way is a scenario below)
     "sprintable_send_chat_message": {"attachments": None, "blocks": [{"type": "divider"}], "preset": None, "values": None},
+    # story 5066 (K5c): an update is blocks OR a form — the probe fills every field, so it is told to send blocks (the form way is a scenario below)
+    "sprintable_update_chat_message": {"blocks": [{"type": "divider"}], "preset": None, "values": None},
     # story #4846: a project filter and `only_without_project` are two ways to ask — the probe fills every field, so it is told to ask the first way (the second is a scenario below)
     "sprintable_list_conversations": {"only_without_project": False},
     # story #4581: media_manifest is a list of objects the server validates (site_posts.py) — an empty list stands for it · lang has min_length 2
@@ -54,6 +56,7 @@ INPUT_OVERRIDES: dict[str, dict[str, typing.Any]] = {
 EXTRA_SCENARIOS: dict[str, list[dict[str, typing.Any]]] = {
     # story 5066 (K5): the other way to send — a form name + its values (the server spreads it into blocks)
     "sprintable_send_chat_message": [{"preset": "progress_report", "values": {"title": "t", "items": [{"label": "a", "status": "done"}]}, "blocks": None}],
+    "sprintable_update_chat_message": [{"preset": "progress_report", "values": {"title": "t", "items": [{"label": "a", "status": "done"}]}, "blocks": None}],
     "sprintable_create_spec_pin": [{"anchor_type": "node", "node_id": U, "anchor_x": None, "anchor_y": None}],
     # story #4846: the other way to ask — the rooms without a project (`project_id=none` on the wire)
     "sprintable_list_conversations": [{"project_id": None, "only_without_project": True, "include_agent_conversations": False}],

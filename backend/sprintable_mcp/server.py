@@ -123,9 +123,9 @@ from .tools.meetings import (
 from .tools.chat_attachment import GetChatAttachmentInput, get_chat_attachment  # story 4646
 from .tools.chat_card import ShowInChatInput, show_in_chat  # story 5034
 from .tools.chat import (
-    CreateConversationInput, GetChatMessageInput, ListChatMessagesInput, ListChatPresetsInput, ListConversationsInput,
+    CreateConversationInput, GetChatMessageInput, ListChatMessagesInput, ListChatPresetsInput, ListConversationsInput, UpdateChatMessageInput,
     SendChatInput, create_conversation, get_chat_message, list_chat_messages, list_chat_presets,
-    list_conversations, send_chat_message,
+    list_conversations, send_chat_message, update_chat_message,
 )
 from .tools.notifications import (
     CheckNotificationsInput, MarkAllNotificationsReadInput, MarkNotificationReadInput,
@@ -998,6 +998,10 @@ _TOOL_DEFS: list[tuple] = [
      " 새 방을 만드는 도구다(dedup 없음) — 기존 방이 있는지 확인할 땐 이걸 먼저 쓸 것,"
      " create_conversation을 조회 우회로 쓰면 빈 방만 하나 더 생긴다.",
      ListConversationsInput, list_conversations),
+    ("sprintable_update_chat_message",
+     "[조직] 내가 보낸 블록 카드를 같은 자리에서 갱신 — 진행 보고 · PR처럼 이어지는 카드를 새 글로 쌓지 않고 고친다(깨움 · 알림 없음 · 카드에 «업데이트됨 · 시각 · n번째»). 새 블록은 blocks로, 또는 틀 이름 + 값(preset · values)으로"
+     " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
+     UpdateChatMessageInput, update_chat_message),
     ("sprintable_list_chat_presets",
      "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다."
      " 각 틀의 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키)을 준다. 보낼 땐 `sprintable_send_chat_message`에"
