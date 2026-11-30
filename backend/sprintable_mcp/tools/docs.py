@@ -143,8 +143,10 @@ async def get_doc(args: GetDocInput) -> list[TextContent]:
     (기존 계약대로) slug로 해소.
     """
     try:
+        from .chat_card import with_reference_hint  # story 5059 (D): a line beside the reference token
+
         if args.doc_id:
-            return ok(await client.get(f"/api/v2/docs/{args.doc_id}"))
+            return ok(with_reference_hint(await client.get(f"/api/v2/docs/{args.doc_id}")))
         result = await client.get(
             "/api/v2/docs", params={"project_id": client.require_project_id(), "slug": args.slug}
         )
@@ -152,7 +154,7 @@ async def get_doc(args: GetDocInput) -> list[TextContent]:
         if not summaries:
             return err(f"Doc not found: {args.slug}")
         doc_id = summaries[0]["id"]
-        return ok(await client.get(f"/api/v2/docs/{doc_id}"))
+        return ok(with_reference_hint(await client.get(f"/api/v2/docs/{doc_id}")))
     except Exception as exc:
         return err(exc)
 

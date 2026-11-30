@@ -9,6 +9,7 @@ back through `normalize_card` too, so a value that does not fit the shape (an ol
 """
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -48,6 +49,73 @@ async def deploy_card_visible(db: Any, org_id: uuid.UUID, agent_id: uuid.UUID, c
     if target is None:
         return False
     return bool(await has_project_access(db, agent_id, project_id, org_id))
+
+
+# story 5059 — what an AGENT's own words may be shown with, under them, without the agent asking for it: the kinds of TOOL_KINDS that stand for ONE object of ONE project (a board is its sprint's — and a person's placement in a
+# project is no object an agent's sentence points to). Written next to the words as `msg_metadata['unfurl'] = {kind, ref}` (never `card`: a message with a `card` is drawn AS the card, its words are not — the agent's words stay).
+UNFURL_KINDS: tuple[str, ...] = tuple(k for k in TOOL_KINDS if k not in ("kanban", "deploy"))
+_UNFURL_MAX_TRIES = 5  # (a sentence that points at more objects than this is a list — the first few are tried, the rest stay chips)
+
+
+def normalize_unfurl(raw: Any) -> dict[str, str] | None:
+    """`{kind, ref}` of the unfurl as stored/served, or None. The same two words as a card's — a kind of UNFURL_KINDS and a plain UUID; `refused_for` is not part of it (a refused unfurl is never written: nothing is said at all)."""
+    card = normalize_card(raw)
+    if card is None or card["kind"] not in UNFURL_KINDS or "refused_for" in card:
+        return None
+    return card
+
+
+def has_sole_link_paragraph(content: str) -> bool:
+    """Does the text already carry a paragraph that is ONE reference and nothing else? The web draws exactly that as a card in place (components/chat/embed-renderer.ts) — the agent already chose the card shape, so nothing is added under it."""
+    from app.services.mention_parser import _CHAT_TOKEN_RE
+
+    return any(_CHAT_TOKEN_RE.fullmatch(part.strip()) for part in re.split(r"\n\s*\n", content or "") if part.strip())
+
+
+# story 5059 (A): a number the server lifted out of «#123» is a story reference — but the promoter (story_ref_promoter) already leaves «PR #123» / «pull #123» alone, while it DOES lift «pull request #123» · «merge request #123» ·
+# «풀 리퀘스트 #123» · «풀리퀘 #123» · «머지 요청 #123» (measured 11-30; the Korean words are written as \u escapes below — the BE Korean-strings guard reads a Hangul literal as a user sentence): those words name a PULL REQUEST, whose number shares the «#» space with stories. A card for story 123 under «PR 123» would be wrong in front of everyone, so an
+# auto-lifted token right after such words is no choice of an object — it stays a chip (as it does today). A token the agent wrote itself (explicit) is never held back by this.
+_PR_WORDS_BEFORE_RE = re.compile(r"(?<![A-Za-z0-9_])(?:pr|pull(?:[\s_-]*request)?|merge[\s_-]*request|mr|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)\s*$", re.IGNORECASE)
+
+
+def _after_pr_words(content: str, kind: str, ref: uuid.UUID) -> bool:
+    """is the (auto-lifted) token of this object preceded — in the text — by the words of a pull request?"""
+    from app.services.mention_parser import _CHAT_TOKEN_RE
+
+    return any(
+        m.group("type") == kind and m.group("id").lower() == str(ref) and _PR_WORDS_BEFORE_RE.search(content[: m.start()]) is not None
+        for m in _CHAT_TOKEN_RE.finditer(content)
+    )
+
+
+async def choose_unfurl(
+    db: Any, *, org_id: uuid.UUID, sender: Any, content: str, resolved_refs: list[dict[str, Any]], auto_story_ids: frozenset[uuid.UUID] = frozenset(),
+) -> dict[str, str] | None:
+    """story 5059 (A): the ONE object an agent's message is shown with — the FIRST reference of its words that the server resolved (`resolved_refs` = the rows `insert_chat_mentions` kept), of a kind of UNFURL_KINDS, that the
+    SENDING agent may itself see (the same question `show_card` asks: the object's project, the agent's access to it). None when: the sender is not an agent (a person who wants a card asks for one — story 5059 B) · the words
+    already carry a card of their own (a paragraph that is one reference) · nothing in them qualifies. An object the agent cannot see makes NO unfurl (not a refused one): the chip is all there is, as before. A story the SERVER lifted
+    out of a bare «#123» (`auto_story_ids`) counts like one the agent wrote — a first-time agent writes «#123», not a token — except right after the words of a pull request (`_PR_WORDS_BEFORE_RE`). The viewer's own rights are
+    decided later, by the part that draws it (per viewer)."""
+    from app.services.mention_parser import extract_chat_entity_mentions
+    from app.services.project_auth import has_project_access
+    from app.services.reference_registry import PROJECT_ID_RESOLVERS
+
+    if getattr(sender, "type", None) != "agent" or not content or has_sole_link_paragraph(content):
+        return None
+    resolved = {(str(r.get("target_type", "")).lower(), str(r.get("target_id", "")).lower()) for r in resolved_refs}
+    tries = 0
+    for kind, ref in extract_chat_entity_mentions(content):
+        if kind not in UNFURL_KINDS or (kind, str(ref)) not in resolved:
+            continue
+        if kind == "story" and ref in auto_story_ids and _after_pr_words(content, kind, ref):
+            continue
+        tries += 1
+        if tries > _UNFURL_MAX_TRIES:
+            break
+        pid = await PROJECT_ID_RESOLVERS[resolver_kind(kind)](db, org_id, ref)
+        if pid is not None and await has_project_access(db, sender.id, pid, org_id):
+            return {"kind": kind, "ref": str(ref)}
+    return None
 
 
 def resolver_kind(kind: str) -> str:

@@ -196,7 +196,9 @@ async def get_story(args: GetStoryInput) -> list[TextContent]:
     """story 4615: one story in full — description · acceptance criteria · status · assignees · epic. The server's own read
     (`GET /api/v2/stories/{id}`), so its org/project scope check is the same: another org's story or a missing one is 404."""
     try:
-        return ok(await client.get(f"/api/v2/stories/{args.story_id}"))
+        from .chat_card import with_reference_hint  # story 5059 (D): a line beside the reference token
+
+        return ok(with_reference_hint(await client.get(f"/api/v2/stories/{args.story_id}")))
     except Exception as exc:
         return err(exc)
 
