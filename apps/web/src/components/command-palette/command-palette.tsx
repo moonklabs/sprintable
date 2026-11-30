@@ -184,6 +184,7 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
   const tNav = useTranslations('nav');
   const { roomSend } = useCommandPalette(); // story 5059 (B1): set while a room is open — a document found here can be put in that room as a card
   const [roomSendFailed, setRoomSendFailed] = useState(false);
+  const roomSendingRef = useRef(false);
   // story #3698(IA·후속) — "{label}(으)로 이동" 조사는 한글 받침 유무를 따른다(맞춤법
   // 규칙, 어휘 판단 아님 — korean-particle.ts 참고). en 템플릿("Go to {label}")은 조사가
   // 없어 이 값을 안 쓴다(넘겨도 무해, ICU가 미사용 파라미터를 조용히 무시).
@@ -341,14 +342,26 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
 
   // story 5059 (B1): «방에 띄우기» — the document goes into the open room as a message of its reference token alone (the room draws that as a card), by the room's own send (the one every message takes). Closes on success; a failure stays here, said.
   async function handleShowDocInRoom(doc: DocResult) {
-    if (!roomSend) return;
+    if (!roomSend || roomSendingRef.current) return; // one press is one message (a second press before the first answers is not a second message)
+    roomSendingRef.current = true;
     setRoomSendFailed(false);
     try {
       await roomSend(cardMessageText({ entity_type: 'doc', entity_id: doc.id, title: doc.title || doc.slug }));
       handleOpenChange(false);
     } catch {
       setRoomSendFailed(true);
+    } finally {
+      roomSendingRef.current = false;
     }
+  }
+
+  // story 5059 (B1): the keyboard way — Shift+Enter on a document result the arrows are on does what the button does (Enter alone still opens it to read)
+  function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Enter' || !e.shiftKey || !roomSend) return;
+    const entry = groups.flatMap((g) => g.items).find((it) => it.id === highlightedId);
+    if (entry?.kind !== 'doc') return;
+    e.preventDefault();
+    void handleShowDocInRoom(entry.item);
   }
 
   // 누르기 · Enter 한 길 — Autocomplete는 Enter를 켜진 항목의 click()으로 보낸다.
@@ -396,6 +409,7 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
                 placeholder={t('placeholder')}
                 className="flex-1 bg-transparent text-base lg:text-sm text-foreground outline-none placeholder:text-muted-foreground"
                 aria-label={t('placeholder')}
+                onKeyDown={handleInputKeyDown}
                 // combobox엔 aria-expanded가 꼭 있어야 한다(ARIA) — inline이면 Base UI가 안 단다. 목록은 항목이 있을 때 펼쳐져 보인다.
                 aria-expanded={hasResults}
               />

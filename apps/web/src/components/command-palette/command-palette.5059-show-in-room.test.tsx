@@ -63,6 +63,32 @@ describe('CommandPalette — «방에 띄우기» (story 5059 B1)', () => {
     expect(pushMock).not.toHaveBeenCalled();
   });
 
+  it('⭐two presses before the first answers are ONE message', async () => {
+    let release: () => void = () => undefined;
+    const send = vi.fn(() => new Promise<void>((r) => { release = r; }));
+    await mount(send);
+    await act(async () => { button()!.click(); button()!.click(); });
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(async () => { release(); await Promise.resolve(); });
+  });
+
+  it('⭐Shift+Enter on the document result the arrows are on does the same as the button (Enter alone still opens it)', async () => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    await mount(send);
+    const input = document.querySelector('input[role="combobox"], input') as HTMLInputElement;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(send).toHaveBeenCalledWith(`[결제 \\[스펙\\] v2](entity:doc:${DOC})`);
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it('Enter WITHOUT Shift never sends to the room (it is the key that opens the document)', async () => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    await mount(send);
+    const input = document.querySelector('input[role="combobox"], input') as HTMLInputElement;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('a failed send keeps the palette open and says so', async () => {
     const send = vi.fn().mockRejectedValue(new Error('lost'));
     const onOpenChange = vi.fn();
