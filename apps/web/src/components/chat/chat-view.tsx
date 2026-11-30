@@ -1,5 +1,6 @@
 'use client';
 
+import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
 import { LAYER } from '@/components/ds/layers';
@@ -916,6 +917,10 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       setReferenceDropHints((prev) => ({ ...prev, [sent.id]: dropped }));
     }
   }, [threadId, addMessage, apiPrefix, pathname, router, nonceFor, accepted]);
+
+  // story 5059 (B1): while this room is open, ⌘K can put a document in it as a card — through THIS send (the road every message takes); the registration goes with the room
+  const sendOne = useCallback((content: string) => handleSend(content), [handleSend]);
+  useRegisterRoomSend(sendOne);
 
   const dismissReferenceDropHint = useCallback((messageId: string) => {
     setReferenceDropHints((prev) => {
