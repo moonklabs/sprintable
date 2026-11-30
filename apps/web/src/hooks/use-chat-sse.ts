@@ -94,6 +94,9 @@ export interface ChatMessage {
   block_answer?: unknown;
   /** story 5066 (K5c-2) — `{n, at}`: this card was updated in place, the n-th time at `at` (`msg_metadata.updated`, served beside blocks). Absent = never updated = `null`. */
   updated?: { n: number; at: string } | null;
+  /** story 5066 (K5c-3) — `corrects`: the id of the EARLIER message of the same sender this one corrects · `corrected_by`: `{id, at}` of the LATER message that corrected this one (the server stamps it). Each only in the shape the server writes; anything else is none. */
+  corrects?: string | null;
+  corrected_by?: { id: string; at: string } | null;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -282,6 +285,17 @@ function isRealIsoMoment(at: string): boolean {
   return new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d && !Number.isNaN(Date.parse(at));
 }
 
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isUuidText(v: unknown): v is string {
+  return typeof v === 'string' && UUID_TEXT.test(v);
+}
+
+function isCorrectedBy(v: unknown): v is { id: string; at: string } {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as { id?: unknown; at?: unknown };
+  return isUuidText(o.id) && typeof o.at === 'string' && isRealIsoMoment(o.at);
+}
+
 function isUpdatedStamp(v: unknown): v is { n: number; at: string } {
   if (!v || typeof v !== 'object') return false;
   const o = v as { n?: unknown; at?: unknown };
@@ -338,6 +352,9 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     block_answer: raw.block_answer ?? null,
     // story 5066 (K5c-2): only the shape the server writes ({n: a positive whole number, at: a moment}) — anything else is none
     updated: isUpdatedStamp(raw.updated) ? { n: raw.updated.n, at: raw.updated.at } : null,
+    // story 5066 (K5c-3): the two ends of a correction, each only in the shape the server writes
+    corrects: isUuidText(raw.corrects) ? raw.corrects : null,
+    corrected_by: isCorrectedBy(raw.corrected_by) ? { id: raw.corrected_by.id, at: raw.corrected_by.at } : null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.

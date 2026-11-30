@@ -1462,6 +1462,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                             senderLabel={senderLabels.get(msg.created_by)}
                             deliveryNameOf={deliveryNameOf}
                             onOpenThread={openThread}
+                            onGoToMessage={(id) => { void goToMessage(id); }}
                             onOpenReadingPanel={(target) => openReadingPanel(target.kind === 'entity' ? { ...target, fromMessageId: msg.id } : target)}
                             onDelete={handleDeleteMessage}
                             onBlockUser={

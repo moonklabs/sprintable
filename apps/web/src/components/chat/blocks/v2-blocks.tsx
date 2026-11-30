@@ -295,7 +295,8 @@ export function UpdatedLine({ time, n }: { time: string | null; n: number }) {
 }
 
 /** the band on top of a card that a later message corrected: the word says it (colour is only the helper) and points at the new version */
-export function CorrectedNotice() {
+export function CorrectedNotice({ followable = true }: { followable?: boolean }) {
   const t = useTranslations('chats');
-  return <span className="flex min-w-0 items-center gap-1.5"><Icon name="edit_note" /><span>{t('blockCorrected')}</span><span aria-hidden="true">·</span><span className="flex items-center gap-0.5 underline">{t('blockCorrectedOpen')}<Icon name="chevron_right" /></span></span>;
+  // `followable` false = nowhere to go from here (a screen that cannot jump to a message): the word only, never a pointer that leads nowhere
+  return <span className="flex min-w-0 items-center gap-1.5"><Icon name="edit_note" /><span>{t('blockCorrected')}</span>{followable && <><span aria-hidden="true">·</span><span className="flex items-center gap-0.5 underline">{t('blockCorrectedOpen')}<Icon name="chevron_right" /></span></>}</span>;
 }

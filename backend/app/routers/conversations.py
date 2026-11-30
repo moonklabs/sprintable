@@ -706,7 +706,7 @@ def _msg_payload(
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
     if msg.deleted_at is None:
         payload.update(_delivery_timing_payload(msg, viewer_member_id))
-    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload, _block_answers_payload, _updated_payload)
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload, _block_answers_payload, _updated_payload, _correction_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -845,6 +845,8 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
         # story 5066 (K5c): whose words are they? `True` = the server's summary of the blocks (an update rewrites them with the new blocks) · `False` = the agent's OWN words (never rewritten — not even when they happen to read like a summary).
         # A row without the key is from before this marker existed: only THEN does an update compare the words with the summary.
         merged["summary_filled"] = bool(getattr(req, "_summary_filled", False))
+    if getattr(req, "corrects", None):  # story 5066 (K5c-3): which earlier message this one corrects (checked in `send_message_core` before anything is written)
+        merged["corrects"] = str(req.corrects)
     return merged or None
 
 
@@ -1000,6 +1002,30 @@ def _block_answers_payload(msg: "ConversationMessage") -> dict:
         "block_answers": served_answers(meta),
         "block_answer": meta.get("block_answer") if isinstance(meta, dict) and isinstance(meta.get("block_answer"), dict) else None,
     }
+
+
+def _correction_payload(msg: "ConversationMessage") -> dict:
+    """story 5066 (K5c-3): msg_metadata['corrects'] / ['corrected_by'] → payload top-level `corrects` (the id of the earlier message this one corrects) and `corrected_by` ({id, at}: the later message that corrected this one).
+    Each is served only in the shape the server writes (a UUID · an ISO moment with its zone) — anything else is none. A keyed read (`__dict__`-only like the other card payloads)."""
+    import re
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    if not isinstance(meta, dict):
+        return {"corrects": None, "corrected_by": None}
+    by = meta.get("corrected_by")
+    by_id = _uuid_text(by.get("id")) if isinstance(by, dict) else None
+    by_at = by.get("at") if isinstance(by, dict) else None
+    ok_at = isinstance(by_at, str) and len(by_at) <= 40 and re.fullmatch(_ISO_MOMENT, by_at) is not None
+    return {"corrects": _uuid_text(meta.get("corrects")), "corrected_by": {"id": by_id, "at": by_at} if by_id and ok_at else None}
+
+
+def _uuid_text(v: object) -> str | None:
+    if not isinstance(v, str) or len(v) > 40:
+        return None
+    try:
+        return str(uuid.UUID(v))
+    except ValueError:
+        return None
 
 
 def _unfurl_payload(msg: "ConversationMessage") -> dict:
@@ -1828,6 +1854,9 @@ class SendMessageRequest(BaseModel):
     # an unknown name · a slot the form does not have · a wrong kind · a required slot missing → 422 naming the slot.
     preset: str | None = None
     values: dict | None = None
+    # story 5066 (K5c-3) — «this message corrects THAT earlier message of mine»: the id of an earlier message of the SAME sender in the SAME room (not deleted, not corrected yet). An AGENT's field (a person is refused in
+    # `send_message_core`); a message that is not the sender's own, is in another room, is deleted or does not exist is ONE answer (422 — no way to tell them apart). The server stamps `corrected_by` on the earlier message.
+    corrects: uuid.UUID | None = None
     _summary_filled: bool = PrivateAttr(default=False)  # (story 5066 K5c: set by the send path when the SERVER wrote the words of a card of blocks — stored as `summary_filled`, so an update knows the words are the server's to rewrite)
     _preset_origin: list[str] | None = PrivateAttr(default=None)  # (set by the send path when it spreads the form: for each block, the slot that made it — so a later refusal at a block position can name the slot instead)
 
@@ -3029,7 +3058,21 @@ async def delete_message(
         db, org_id=org_id, message_id=msg.id, conversation_id=conversation_id, created_at=msg.created_at, old_content=old_content,
         summary_without_words=_build_message_summary("", member.name, False),
     )
+    # story 5066 (K5c-3): a deleted correction takes its mark off the earlier message («corrected» would point at nothing) — the stamp is cleared only where it names THIS message; announced like any change of that message
+    unstamped: tuple[uuid.UUID, uuid.UUID, uuid.UUID | None, datetime] | None = None
+    unstamp_at = datetime.now(timezone.utc).isoformat()
+    corrected_id = _uuid_text((msg.msg_metadata or {}).get("corrects")) if first_delete else None
+    if corrected_id:
+        earlier = (await db.execute(
+            select(ConversationMessage).where(ConversationMessage.id == uuid.UUID(corrected_id), ConversationMessage.conversation_id == conversation_id).with_for_update()
+        )).scalar_one_or_none()
+        by = (earlier.msg_metadata or {}).get("corrected_by") if earlier is not None else None
+        if earlier is not None and isinstance(by, dict) and by.get("id") == str(msg.id):
+            earlier.msg_metadata = {**(earlier.msg_metadata or {}), "corrected_by": None}
+            unstamped = (earlier.id, earlier.sender_id, earlier.thread_id, earlier.created_at)
     await db.commit()
+    if unstamped is not None:
+        await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=unstamped[0], sender_id=unstamped[1], thread_id=unstamped[2], created_at=unstamped[3], updated_at=unstamp_at)
     if first_delete:
         await _announce_message_deleted(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, deleted_at=msg.deleted_at)
 
@@ -3872,6 +3915,29 @@ async def _resolve_agent_blocks(
     return blocks, origin
 
 
+async def _lock_message_to_correct(
+    db: AsyncSession, *, conversation_id: uuid.UUID, sender: object, message_id: uuid.UUID,
+) -> ConversationMessage:
+    """story 5066 (K5c-3) — the earlier message a new one says it CORRECTS, locked for the stamp. Only an AGENT corrects (403 for a person — as for blocks); the message must be the sender's OWN, in THIS room, not deleted: anything
+    else (another sender's · another room's · deleted · never there) is ONE answer, 422 — nothing tells them apart, so the id of a message the sender may not touch cannot be probed. A message already corrected is 409 (correct the
+    correction instead): one earlier message has one later version. The row lock makes two corrections of the same message at once end with exactly one winner."""
+    if getattr(sender, "type", None) != "agent":
+        raise HTTPException(status_code=403, detail="Corrections are made by agents only")
+    row = (await db.execute(
+        select(ConversationMessage).where(
+            ConversationMessage.id == message_id,
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.sender_id == sender.id,
+            ConversationMessage.deleted_at.is_(None),
+        ).with_for_update()
+    )).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=422, detail="corrects: there is no message of yours in this room to correct")
+    if (row.msg_metadata or {}).get("corrected_by") is not None:
+        raise HTTPException(status_code=409, detail="That message has already been corrected — correct its correction instead")
+    return row
+
+
 async def send_message_core(
     conversation_id: uuid.UUID,
     body: SendMessageRequest,
@@ -4201,6 +4267,14 @@ async def send_message_core(
         for a in body.attachments:
             a.width, a.height = await measure_image_dimensions(a.content_type, a.url) or (None, None)
 
+    # story 5066 (K5c-3): a correction names an earlier message of the sender's own — checked and locked BEFORE anything of this send is written (a refusal leaves the room as it was); the few values the announce needs are
+    # taken now (the row is expired by the commit)
+    corrected_seen: tuple[uuid.UUID, uuid.UUID, uuid.UUID | None, datetime] | None = None
+    corrected_row: ConversationMessage | None = None
+    if body.corrects is not None:
+        corrected_row = await _lock_message_to_correct(db, conversation_id=conversation_id, sender=sender, message_id=body.corrects)
+        corrected_seen = (corrected_row.id, corrected_row.sender_id, corrected_row.thread_id, corrected_row.created_at)
+
     msg = ConversationMessage(
         conversation_id=conversation_id,
         sender_id=sender.id,
@@ -4239,6 +4313,11 @@ async def send_message_core(
     # reply인 경우 root message의 reply_count / last_reply_at 원자 업데이트
     if root_msg is not None:
         await _bump_thread_counters(db, body.thread_id)
+
+    # story 5066 (K5c-3): the earlier message learns which message corrected it — in THIS transaction (the correction and the stamp stand together or not at all), merged onto the same row (the shape the metadata ratchet allows)
+    corrected_stamp_at = datetime.now(timezone.utc).isoformat()
+    if corrected_row is not None:
+        corrected_row.msg_metadata = {**(corrected_row.msg_metadata or {}), "corrected_by": {"id": str(msg.id), "at": corrected_stamp_at}}
 
     # story #1993(E-KNOWLEDGE-LINK S1): org 지식 연결 레이어 — mentions 정규화 테이블 write-path.
     # insert-only(메시지 불변 전제 — 재조정 불필요). 기존 mentioned_ids(멤버 알림) 파이프라인과
@@ -4808,6 +4887,16 @@ async def send_message_core(
         _push_pending_sse()
     else:
         after_commit.append(_push_pending_sse)
+
+    # story 5066 (K5c-3): the room's people are told the EARLIER message changed (it now says «corrected») — ids and moments only, as for an update; the agents are not woken by it
+    if corrected_seen is not None:
+        async def _announce_corrected(seen: tuple[uuid.UUID, uuid.UUID, uuid.UUID | None, datetime] = corrected_seen, at: str = corrected_stamp_at) -> None:
+            await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=seen[0], sender_id=seen[1], thread_id=seen[2], created_at=seen[3], updated_at=at)
+
+        if after_commit is None:
+            await _announce_corrected()
+        else:
+            after_commit.append(_announce_corrected)
     # story #2090 정정(2026-07-22, 까심 발견 — 2026-07-21 PR #2375의 착오 정정) + #2132(2026-07-23
     # 근본수정): publish_event()의 org _subscribers fanout은 영구 죽은 레지스트리(story #2059/
     # #2067과 동일 근본)라 실제 SSE 전달 경로가 아니었다 — 그 함수 자체를 삭제했다. L1
