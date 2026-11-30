@@ -223,5 +223,9 @@ def test_an_instruction_list_that_only_names_choices_is_not_a_question():
 
     instruction = "다음 지시:\n1. 대본 고침 후 선택지 블록 확인\n2. 결정 요청 카드 시험\n3. option 이름 정리\n끝."
     assert numbered_options_hint(instruction) is None
+    # (PO 11-30, a real line: circled numbers · no question mark · the noun «선택» used for what a word MEANS · «고칠지는 군 판단» — an instruction list, not a question)
+    circled = "다음을 해 주세요:\n\u2460 대본 고침 \u2014 \u00ab선택\u00bb 낱말은 선택지가 아니라 뜻을 말하는 자리\n\u2461 시험에 이 꼴도 넣기\n고칠지는 군 판단."
+    assert numbered_options_hint(circled) is None
+    assert numbered_options_hint("\u2460 a\n\u2461 b\n어느 쪽이 좋을까요") is not None  # (the same circled list WITH a question is still a question)
     for asking in ("어느 쪽으로 갈까요\n1. a\n2. b", "하나 고르세요\n1. a\n2. b", "방향을 선택해 주세요\n1. a\n2. b", "Which one?\n1. a\n2. b", "A or B?\n1. a\n2. b", "결정 부탁드립니다\n1. a\n2. b"):
         assert numbered_options_hint(asking) is not None, asking
