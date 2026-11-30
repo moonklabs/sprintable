@@ -149,6 +149,7 @@ from app.models.participation import Participation, ParticipationRole
 from app.models.chain_escalation_org_config import ChainEscalationOrgConfig
 from app.models.chain_circuit_breaker import ChainCircuitBreaker
 from app.models.event_definition import EventDefinition
+from app.models.org_chat_preset import OrgChatPreset
 from app.models.recipe_role_binding import RecipeRoleBinding
 from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
 from app.models.org_metering_key import OrgMeteringKey
@@ -174,6 +175,7 @@ from app.models.material_lineage import MaterialLineage
 from app.models.external_publish_pause_audit_log import ExternalPublishPauseAuditLog
 
 __all__ = [
+    "OrgChatPreset",
     "RoleTemplate",
     "OrgMemberTrustSnapshot",
     "AuthIdentity",

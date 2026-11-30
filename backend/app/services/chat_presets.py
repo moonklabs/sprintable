@@ -515,29 +515,37 @@ PRESETS: dict[str, Preset] = {p.name: p for p in (
 )}
 
 
+def slot_listing(s: Slot) -> dict[str, Any]:
+    """one slot as the listing serves it (and as an organisation's saved form stores it)"""
+    d: dict[str, Any] = {"name": s.name, "kind": s.kind, "required": s.required}
+    if s.lo is not None:
+        d["range"] = [s.lo, s.hi]
+    if s.limit is not None:
+        d["max_entries"] = s.limit
+    if s.hint:
+        d["hint"] = s.hint
+    if s.options:
+        d["options"] = list(s.options)
+    if s.item:
+        d["item"] = [slot_listing(i) for i in s.item]
+    return d
+
+
 def list_presets() -> list[dict[str, Any]]:
     """What the listing (the MCP tool · the route) shows: each preset's name · title (both languages — the product's words, from the locale table) · what it is for · its slots (with required · enum words · list keys · limits)."""
     from app.services.i18n_catalog import t
 
-    def one(s: Slot) -> dict[str, Any]:
-        d: dict[str, Any] = {"name": s.name, "kind": s.kind, "required": s.required}
-        if s.lo is not None:
-            d["range"] = [s.lo, s.hi]
-        if s.limit is not None:
-            d["max_entries"] = s.limit
-        if s.hint:
-            d["hint"] = s.hint
-        if s.options:
-            d["options"] = list(s.options)
-        if s.item:
-            d["item"] = [one(i) for i in s.item]
-        return d
+    one = slot_listing
 
-    return [{"name": p.name, "title": {"ko": t(f"chat_presets.title.{p.name}", "ko"), "en": t(f"chat_presets.title.{p.name}", "en")}, "about": p.about, "slots": [one(s) for s in (*p.slots, *COMMON)]} for p in PRESETS.values()]
+    return [{"source": "builtin", "name": p.name, "title": {"ko": t(f"chat_presets.title.{p.name}", "ko"), "en": t(f"chat_presets.title.{p.name}", "en")}, "about": p.about, "slots": [one(s) for s in (*p.slots, *COMMON)]} for p in PRESETS.values()]
 
 
 def validate(name: Any, values: Any) -> None:
     """The preset name and its values only — no blocks built (the request model calls this: an early 422 naming the slot; the SPREAD happens in the send path, where the organisation's language is known)."""
+    if isinstance(name, str) and name.startswith("org."):  # story 5064 K4: an organisation's own form is read from the database — its values are checked where it is spread (the send path)
+        if values is not None and not isinstance(values, dict):
+            raise InvalidPresetError("values must be an object")
+        return
     if not isinstance(name, str) or name not in PRESETS:
         raise InvalidPresetError(f"preset {name!r} is not one of {sorted(PRESETS)}")
     check_values(PRESETS[name], values)
@@ -552,6 +560,8 @@ def _slot_of_refusal(blocks: list[dict[str, Any]], origin: list[tuple[str, ...]]
     a details block's `summary` the title slot …) · for a `fields` block `fields[j]` is the j-th PRESENT slot · else the first. So `values.<slot>` is the value the agent can fix — never the neighbour."""
     slots = origin[e.index]
     reason = e.reason
+    if not slots:  # (an organisation's form: a block of the recipe that holds no placeholder — no value to blame)
+        return None
     if len(slots) == 1:
         return slots[0]
     for name in slots:
@@ -573,14 +583,18 @@ def expand(name: Any, values: Any, locale: str = "ko") -> list[dict[str, Any]]:
     return expand_with_origin(name, values, locale)[0]
 
 
-def expand_with_origin(name: Any, values: Any, locale: str = "ko") -> tuple[list[dict[str, Any]], list[str]]:
+def expand_with_origin(name: Any, values: Any, locale: str = "ko", org_presets: dict[str, Preset] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     """`expand` + for each block the NAME OF THE SLOT that made it (the first one) — the send path turns a later refusal at a block position (a ref the sender may not see) into the slot the agent sent (`values.items`), never `blocks[2]`.
     `locale` is the ORGANISATION's language: the words the form itself adds (a field label · a prefix) are written in it, once, at send — like the summary of a card made of blocks."""
     from app.services.i18n_catalog import t
 
-    if not isinstance(name, str) or name not in PRESETS:
+    # `org_presets` (story 5064 K4): the CALLER's organisation's own forms, by the name they are called (`org.<name>`) — read from the database by the send path; a built-in name always wins (an organisation's name starts with `org.`, so none can collide)
+    found = PRESETS.get(name) if isinstance(name, str) else None
+    if found is None and isinstance(name, str) and org_presets:
+        found = org_presets.get(name)
+    if found is None:
         raise InvalidPresetError(f"preset {name!r} is not one of {sorted(PRESETS)}")
-    preset = PRESETS[name]
+    preset = found
     clean = check_values(preset, values)
     made = preset.build(clean, lambda key: t(f"chat_presets.{key}", locale))
     blocks = [b for b, _ in made if b is not None]
@@ -588,7 +602,7 @@ def expand_with_origin(name: Any, values: Any, locale: str = "ko") -> tuple[list
     if not blocks:
         raise InvalidPresetError("the values leave nothing to draw")
     try:
-        return cb.normalize_blocks(blocks), [slots[0] for slots in origin]
+        return cb.normalize_blocks(blocks), [slots[0] if slots else "" for slots in origin]
     except cb.InvalidBlocksError as e:
         slot = _slot_of_refusal(blocks, origin, e) if e.index is not None and e.index < len(origin) else None
         raise InvalidPresetError(e.reason, slot) from e
