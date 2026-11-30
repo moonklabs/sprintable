@@ -21,7 +21,10 @@ export function ChatBlocks({ blocks }: { blocks: ChatBlock[] }) {
       renderRef={(kind, ref) => <ChatCard card={{ kind, ref }} />}
       onOpenItem={panel ? (item) => {
         const r = item.ref;
-        if (r && isEntityCardKind(r.kind as never)) panel.open({ kind: 'entity', entityType: r.kind as never, entityId: r.ref, title: item.label, status: null, href: getEntityHref(r.kind as never, r.ref, flatHref) });
+        if (!r || !isEntityCardKind(r.kind as never)) return;
+        // 대상-프로젝트: 블록 항목에는 «종류 + 참조» 둘뿐이라 대상의 프로젝트를 모른다 — 이 주소는 옆 패널 아래쪽 «전체 보기» 폴백이고, 열린 미리보기가 응답의 자기 프로젝트로 다시 싣는다(EntityCard · embed-card와 같은 이유)
+        const href = getEntityHref(r.kind as never, r.ref, flatHref);
+        panel.open({ kind: 'entity', entityType: r.kind as never, entityId: r.ref, title: item.label, status: null, href });
       } : undefined}
     />
   );
