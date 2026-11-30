@@ -404,7 +404,7 @@ function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: Buil
               {editable && (LIST_SLOT_KINDS as readonly string[]).includes(s.kind) ? (
                 <div className="flex basis-full min-w-0 flex-col gap-0.5">
                   <span className="text-ds-small text-ds-ink-3">{t('maxEntriesLabel')}</span>
-                  <Input aria-label={t('maxEntriesFor', { name: s.name })} type="number" min={1} max={MAX_ENTRIES} className="w-28" value={typeof s.max_entries === 'number' ? s.max_entries : ''} onChange={(e) => onChange(updateSlot(m, s.name, { max_entries: e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)) }))} />
+                  <Input aria-label={t('maxEntriesFor', { name: s.name })} type="number" min={1} max={MAX_ENTRIES} className="w-28" value={typeof s.max_entries === 'number' ? s.max_entries : ''} onChange={(e) => onChange(updateSlot(m, s.name, { max_entries: e.target.value === '' ? undefined : Number(e.target.value) } /* (kept as typed: 1.5 is flagged, never silently cut to 1) */))} />
                 </div>
               ) : null}
               {editable && s.kind === 'list' ? <ItemKeys slot={s} onChange={(next) => onChange({ ...m, slots: m.slots.map((x) => (x.name === s.name ? next : x)) })} /> : null}

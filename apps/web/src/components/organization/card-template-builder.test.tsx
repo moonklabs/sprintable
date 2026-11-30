@@ -233,6 +233,10 @@ describe('카드 템플릿 만들기', () => {
     await click(btn(T.save));
     expect(container.textContent).toContain('1에서 30 사이의 정수로 정해 주세요: value_1');
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+    await type(input(), '1.5');
+    await click(btn(T.save));
+    expect(container.textContent).toContain('1에서 30 사이의 정수로 정해 주세요: value_1'); // (kept as typed and flagged — not cut to 1 and saved)
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
     await type(input(), '25');
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });
