@@ -40,7 +40,72 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 # 라이브 실측(2026-08-14, 착수 시 재검증)으로 「PR N」(해시 없는 형태)의 실사례는
 # 확인되지 않았다: 그 형태는 애초에 `_BARE_STORY_REF_RE`가 `#`을 요구해 매치 자체가 없다.
 # story #3652(PO 確定 2026-09-07) — 「pull #N」도 「PR #N」과 같은 축(PR을 풀어 쓴 형).
-_PR_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9_])(?:[Pp][Rr]|[Pp]ull)\s*$")
+# story 5063 (K3, AC6): the words after which a «#N» is NOT a story's number: a PULL REQUEST («PR» · «pull» · «pull request» · «merge request» · «MR» · the Korean words), with the word for «number» between them
+# («PR number #763»), and the words of a ROW of a table or a list («row» · «line» · and the Korean «줄» · «행» — «표 줄 #9»). The Korean words are written as \u escapes (the BE Korean-strings guard reads a Hangul literal as a user
+# sentence). An opening quote or bracket may stand between the word and the number («PR 번호 «#763»»). Measured 11-30: an agent's «PR 번호 «#763» · 표 줄 «#9 · #13»» was turned into three stories' links.
+_PR_PREFIX_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9_])"
+    r"(?:[Pp][Rr]|[Pp]ull(?:[\s_-]*[Rr]equest)?|[Mm]erge[\s_-]*[Rr]equest|[Mm][Rr]|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)(?:\s*(?:number|no\.?|\ubc88\ud638))?"
+    r"|(?<![A-Za-z0-9_\uac00-\ud7a3])(?:[Rr]ow|[Ll]ine|\uc904|\ud589)"  # (a row word standing ALONE: «\uc9c4\ud589 #5» — «progress #5» — ends in «\ud589» and is a story's number)
+    r")[\s\u00ab\u201c\"'\u300c\u300e(\[]*$"
+)
+# «#9 · #13» / «#9, #13» / «#9 and #13»: the numbers of a LIST — the words that decide are the ones before the FIRST of them
+_NUMBER_CHAIN_RE = re.compile(r"#\d+[\s\u00bb\u201d\"'\u300d\u300f)\]]*(?:[\u00b7,/\u3001]|and|\uc640|\uacfc)[\s\u00ab\u201c\"'\u300c\u300e(\[]*$")
+
+
+_PREFIX_WINDOW = 200  # characters before a «#N» that decide whether it is a pull request's / a row's number — a bounded look-back (the work per candidate stays constant however long the message is)
+_CHAIN_STEPS = 20  # numbers of a «#9 · #13 · …» list that are walked back over
+
+
+def _not_a_story_prefix(content: str, start: int) -> bool:
+    """is the «#N» at `start` after the words of a pull request / a row — or after other numbers of such a list? Bounded work: a window of _PREFIX_WINDOW characters and at most _CHAIN_STEPS walked-back numbers
+    (a message of thousands of «#1 · #2 · …» costs the same per number as a short one — measured 11-30: the unbounded walk took 18 s for a thousand)."""
+    head = content[max(0, start - _PREFIX_WINDOW):start]
+    for _ in range(_CHAIN_STEPS):
+        m = _NUMBER_CHAIN_RE.search(head)
+        if m is None:
+            break
+        head = head[:m.start()]
+    return _PR_PREFIX_RE.search(head) is not None
+
+
+# story 5063 (K3, AC6): a «#N» that is the WHOLE cell of a markdown table, in a column whose header says it is a ROW NUMBER (number · order · no. · # · id), is the row's number — not a story. «번호» · «순번» as \u escapes.
+_NUMBERING_HEADER_RE = re.compile(r"^\s*(?:\ubc88\ud638|\uc21c\ubc88|\ubc88|no\.?|num(?:ber)?|idx|index|id|#)\s*$", re.IGNORECASE)
+
+
+_TABLE_LINE_MAX = 2000  # a table row longer than this is not read as one
+_TABLE_BLOCK_MAX = 200  # nor a table taller than this (the header is looked for no further up)
+
+
+def _in_numbering_table_cell(content: str, pos: int) -> bool:
+    """is the «#N» at `pos` the whole cell of a table row, under a header that names a row-number column? Bounded work (a line cap · a block cap · no copy of the text before it)."""
+    ls = content.rfind("\n", 0, pos) + 1
+    le = content.find("\n", pos)
+    le = len(content) if le < 0 else le
+    if le - ls > _TABLE_LINE_MAX:
+        return False
+    line = content[ls:le]
+    if not line.lstrip().startswith("|"):
+        return False
+    rel = pos - ls
+    cs = line.rfind("|", 0, rel) + 1
+    ce = line.find("|", rel)
+    ce = len(line) if ce < 0 else ce
+    if re.fullmatch(r"#\d+", line[cs:ce].strip()) is None:
+        return False
+    column = line[:cs].count("|") - 1  # (the leading pipe opens no cell)
+    # the table block: the contiguous lines that start with a pipe; its first line is the header
+    first = ls
+    for _ in range(_TABLE_BLOCK_MAX):
+        if first == 0:
+            break
+        prev = content.rfind("\n", 0, first - 1) + 1
+        if not content[prev:first - 1].lstrip().startswith("|") or first - prev > _TABLE_LINE_MAX:
+            break
+        first = prev
+    header_end = content.find("\n", first)
+    header = content[first:(len(content) if header_end < 0 else header_end)][:_TABLE_LINE_MAX].strip().strip("|").split("|")
+    return 0 <= column < len(header) and _NUMBERING_HEADER_RE.match(header[column]) is not None
 
 # story #3652(PO 確定 2026-09-07) — «owner/repo#N»(슬래시 있음)은 레포가 org 원장에
 # 있는지와 무관하게 항상 story 승격에서 제외한다(rule① "owner/repo#N → 치환 0"은
@@ -153,7 +218,9 @@ def extract_bare_story_ref_candidates(
         end = m.end()
         if end < len(content) and _LATIN_RE.match(content[end]):
             continue
-        if _PR_PREFIX_RE.search(content, 0, start):
+        if _not_a_story_prefix(content, start):
+            continue
+        if _in_numbering_table_cell(content, start):
             continue
         if _SLASH_QUALIFIED_REPO_RE.search(content, 0, start):
             continue

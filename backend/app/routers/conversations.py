@@ -706,7 +706,7 @@ def _msg_payload(
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
     if msg.deleted_at is None:
         payload.update(_delivery_timing_payload(msg, viewer_member_id))
-    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _blocks_payload, _block_answers_payload, _updated_payload, _correction_payload)
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _under_refs_payload, _blocks_payload, _block_answers_payload, _updated_payload, _correction_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -1026,6 +1026,15 @@ def _uuid_text(v: object) -> str | None:
         return str(uuid.UUID(v))
     except ValueError:
         return None
+
+
+def _under_refs_payload(msg: "ConversationMessage") -> dict:
+    """story 5063 (K3): msg_metadata['under_refs'] → payload top-level `under_refs` (a list of `{kind, ref}` POINTERS or None). Nothing else about the objects is stored or served here — their title and state are read, for each viewer,
+    by the part that draws the progress card under the words. Read back through `normalize_under_refs` (a stored value that does not fit is none); additive · `__dict__`-only read."""
+    from app.services.chat_agent_help import normalize_under_refs
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {"under_refs": normalize_under_refs(meta.get("under_refs")) if isinstance(meta, dict) else None}
 
 
 def _unfurl_payload(msg: "ConversationMessage") -> dict:
@@ -4353,12 +4362,18 @@ async def send_message_core(
     # the words in the same transaction (the message is not yet serialized: the answer · the live frames · every later read carry it). Any failure of the CHOICE leaves the message as it was (no unfurl), never fails the send.
     if body.event_context is None and msg_references and getattr(sender, "type", None) == "agent":
         try:
+            from app.services.chat_agent_help import choose_under_refs
             from app.services.chat_card import choose_unfurl
 
             async with db.begin_nested():  # (reads only — a savepoint so that a failed read cannot poison the send's own transaction)
-                _unfurl = await choose_unfurl(
+                # story 5063 (K3): words that point at TWO OR MORE objects GIVEN to this agent are shown as a progress card under them — the POINTERS only (kind · id): the title and the state are read for each viewer
+                # when the screen draws it. Then no single `unfurl` (the card holds those objects).
+                _under = await choose_under_refs(db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references) if not body.blocks and not getattr(body, "preset", None) else None
+                _unfurl = None if _under is not None else await choose_unfurl(
                     db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, auto_story_ids=frozenset(_auto_story_ids),
                 )
+            if _under is not None:
+                msg.msg_metadata = {**(msg.msg_metadata or {}), "under_refs": _under}
             if _unfurl is not None:
                 msg.msg_metadata = {**(msg.msg_metadata or {}), "unfurl": _unfurl}  # (the merge onto the SAME line — the shape the metadata ratchet of story 5032 allows)
         except Exception:  # noqa: BLE001 — best effort: the words are sent without the object
@@ -5069,6 +5084,18 @@ async def send_message_core(
     # 직접 쓰는 경로는 여전히 존재).
     if mention_result.stored or mention_result.dropped:
         response["references"] = {"stored": mention_result.stored, "dropped": mention_result.dropped}
+    # story 5063 (K3): what the PRODUCT tells an agent nobody taught — a numbered list of options could be buttons · which «#N» it turned into stories (an agent's own words only; the answer carries it, the message is not touched)
+    try:
+        from app.services.chat_agent_help import send_hints
+
+        _hints = send_hints(
+            content=msg.content or "", sender_is_agent=getattr(sender, "type", None) == "agent", has_blocks=bool(body.blocks) or bool(getattr(body, "preset", None)),
+            auto_story_ids=frozenset(_auto_story_ids),
+        )
+        if _hints:
+            response["hints"] = _hints
+    except Exception:  # noqa: BLE001 — a hint never fails a send
+        logger.warning("send hints failed message=%s", msg.id, exc_info=True)
     return response
 
 

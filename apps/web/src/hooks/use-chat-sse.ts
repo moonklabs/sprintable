@@ -84,6 +84,8 @@ export interface ChatMessage {
   card?: unknown;
   /** story 5059 (A) — the object the SERVER chose to show UNDER an agent's words (`msg_metadata.unfurl`: `{kind, ref}` of the same closed vocabulary as `card`; the words stay — a `card` is drawn INSTEAD of them). Kept whole like `card`; absent = `null`. */
   unfurl?: unknown;
+  /** story 5063 (K3) — POINTERS (`[{kind, ref}]`, kind story | task) to the work an AGENT reports on that was GIVEN to it: the room draws a progress card under the words, each row read for THE VIEWER (title · state — never stored, never served here). Kept whole; `parseUnderRefs` reads it. */
+  under_refs?: unknown;
   /** story 5061 (K1) — the LIST of blocks an AGENT sent in this message (`msg_metadata.blocks`, the closed vocabulary of components/chat/blocks/block-types.ts; a person never writes it). Kept whole like `card`: the block parser reads it (a type this build does not know is skipped there). Absent = `null`. */
   blocks?: unknown;
   /** story 5066 (K5) — which PRESET (form) the server spread `blocks` from (`msg_metadata.preset`; absent for blocks an agent built by hand). The card's kind icon is chosen by it. */
@@ -344,6 +346,7 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     card: raw.card ?? null,
     // story 5059 (A) — same rule as `card`: kept whole, absent = null.
     unfurl: raw.unfurl ?? null,
+    under_refs: raw.under_refs ?? null,
     // story 5061 (K1) — same rule: kept whole, absent = null.
     blocks: raw.blocks ?? null,
     // story 5066 (K5): the name of the form only (a string) — anything else is none.
