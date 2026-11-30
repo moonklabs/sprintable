@@ -247,5 +247,20 @@ describe('카드 템플릿 만들기', () => {
     expect(container.textContent).toContain('1번째 블록(단추): 2번 항목 · 누르면 돌려받는 값 — 앞의 항목과 같아요');
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
+
+  it('⭐연결된 글 블록: «연결된 항목» 변수를 만들고 고르면 저장 = kind · ref 두 칸이 그 변수로', async () => {
+    await draw();
+    await fillNames();
+    await click(btn(T.varAdd));
+    await type(container.querySelector('[data-testid="builder-var-value_1"] select[aria-label="변수 value_1 종류"]')!, 'ref');
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockRef}`)!);
+    await type(block(0).querySelector('select[aria-label="가리킬 것"]')!, 'value_1');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    const body = JSON.parse((post[1] as RequestInit).body as string);
+    expect(body.blocks).toEqual([{ type: 'ref', kind: '{{value_1.kind}}', ref: '{{value_1.ref}}' }]);
+    expect(body.slots).toEqual([{ name: 'value_1', kind: 'ref', required: false }]);
+  });
 });
 

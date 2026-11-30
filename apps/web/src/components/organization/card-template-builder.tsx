@@ -41,6 +41,7 @@ function blockLabel(t: T, kind: BlockKind): string {
     case 'checklist': return t('blockChecklist');
     case 'choices': return t('blockChoices');
     case 'actions': return t('blockActions');
+    case 'ref': return t('blockRef');
   }
 }
 function blockHint(t: T, kind: BlockKind): string {
@@ -60,6 +61,7 @@ function blockHint(t: T, kind: BlockKind): string {
     case 'checklist': return t('blockChecklistHint');
     case 'choices': return t('blockChoicesHint');
     case 'actions': return t('blockActionsHint');
+    case 'ref': return t('blockRefHint');
   }
 }
 function fieldLabel(t: T, f: FieldSpec): string {
@@ -99,6 +101,7 @@ function fieldLabel(t: T, f: FieldSpec): string {
     case 'actionValue': return t('actionValue');
     case 'actionStyle': return t('actionStyle');
     case 'actionConfirm': return t('actionConfirm');
+    case 'fieldTarget': return t('fieldTarget');
     default: return t('fieldNextWho');
   }
 }
@@ -147,6 +150,7 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
     case 'enumNoOptions': return t('issueEnumNoOptions', { name: i.variable ?? '' });
     case 'variableUnknown': return t('issueVariableUnknown', { name: i.variable ?? '' });
     case 'listNoItemKeys': return t('issueListNoItemKeys', { name: i.variable ?? '' });
+    case 'targetInvalid': return t('issueTargetInvalid', { n: (i.blockIndex ?? 0) + 1, name: i.variable ?? '' });
     case 'valueTwice': case 'valueSpaces': case 'onlyOne': {
       const b = m.blocks[i.blockIndex ?? 0];
       const n = (i.blockIndex ?? 0) + 1;
@@ -295,6 +299,21 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
         const v = known.values[f.key];
         if (f.kind === 'yesno') return <Checkbox key={f.key} label={label} checked={v === true} onCheckedChange={(c) => onEdit(f.key, c === true)} />;
         const leaf = Array.isArray(v) ? v : [];
+        if (f.kind === 'object') {
+          const refSlots = m.slots.filter((x) => x.kind === 'ref').map((x) => x.name);
+          const cur = typeof v === 'string' ? v : '';
+          return (
+            <div key={f.key} className="flex min-w-0 flex-col gap-1">
+              <span className="text-ds-small text-ds-ink-3">{label}</span>
+              {refSlots.length > 0 ? (
+                <NativeSelect aria-label={label} className="w-auto" value={cur} onChange={(e) => onEdit(f.key, e.target.value)}>
+                  {cur === '' || !refSlots.includes(cur) ? <option value={cur}>{t('pickWord')}</option> : null}
+                  {refSlots.map((n) => <option key={n} value={n}>{n}</option>)}
+                </NativeSelect>
+              ) : <p className="m-0 text-ds-small text-ds-ink-3">{t('targetNone')}</p>}
+            </div>
+          );
+        }
         if (f.kind === 'list') {
           const lv: ListValue = isListValue(v) ? v : { mode: 'rows', rows: [] };
           return (

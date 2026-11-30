@@ -9189,6 +9189,11 @@
     "wordDanger": "Danger",
     "issueValueTwice": "Block {n} ({block}): the {field} of item {row} is the same as an earlier item",
     "issueValueSpaces": "Block {n} ({block}): the {field} of item {row} has spaces at its ends",
-    "issueOnlyOne": "Block {n} ({block}): only one can be set — {field}"
+    "issueOnlyOne": "Block {n} ({block}): only one can be set — {field}",
+    "blockRef": "Linked item",
+    "blockRefHint": "A story, doc or task card",
+    "fieldTarget": "What it points at",
+    "targetNone": "There is no linked-item variable yet — add a «Linked item» one in the variables below",
+    "issueTargetInvalid": "Block {n}: the chosen variable is missing or not a linked item: {name}"
   }
 }

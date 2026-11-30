@@ -312,3 +312,38 @@ describe('W3b — the blocks a person answers (choices · actions)', () => {
   });
 });
 
+describe('W3b — the linked item (ref) block and the ref variable', () => {
+  const REF = { type: 'ref', kind: '{{target.kind}}', ref: '{{target.ref}}' };
+  it('⭐one ref variable fills both keys: edited, and written back as `{{x.kind}}` + `{{x.ref}}`', () => {
+    const b = recipeToBlock(REF);
+    expect(b.kind).toBe('ref');
+    expect((b as { values: Record<string, unknown> }).values.target).toBe('target');
+    expect(blockToRecipe(b)).toEqual(REF);
+  });
+  it('⭐a fixed kind / id, two different variables, or an extra key keeps the block RAW (nothing lost)', () => {
+    for (const json of [{ type: 'ref', kind: 'story', ref: '11111111-1111-4111-8111-111111111111' }, { type: 'ref', kind: '{{a.kind}}', ref: '{{b.ref}}' }, { ...REF, extra: 1 }, { type: 'ref', kind: '{{a.kind}}', ref: '{{a.kind}}' }]) {
+      const b = recipeToBlock(json);
+      expect(b.kind).toBe('raw');
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('the variable it points at counts as used · rename reaches it · a ref variable is editable', () => {
+    const m = fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots: [{ name: 'target', kind: 'ref', required: true }], blocks: [REF] } as never, 'abc');
+    expect([...usedVariables(m)]).toEqual(['target']);
+    const r = renameSlot(m, 'target', 'linked');
+    expect(toDefinition(r).blocks[0]).toEqual({ type: 'ref', kind: '{{linked.kind}}', ref: '{{linked.ref}}' });
+    expect(toDefinition(r).slots[0]).toMatchObject({ name: 'linked', kind: 'ref' });
+    expect(isEditableSlot({ name: 'x', kind: 'ref', required: true })).toBe(true);
+  });
+  it('⭐no variable chosen · a variable that is not a ref · a missing variable are each named', () => {
+    const base = { ...addBlock(emptyModel(), 'ref'), title: 't', name: 'abc' };
+    expect(validateModel(base, { isNew: true }).map((i) => i.code)).toEqual(['fieldEmpty']);
+    const id = base.blocks[0]!.id;
+    const text = { ...setField(base, id, 'target', 'why' as never), slots: [{ name: 'why', kind: 'text', required: true } as never] };
+    expect(validateModel(text, { isNew: true }).filter((i) => i.code === 'targetInvalid').map((i) => i.variable)).toEqual(['why']);
+    const good = { ...setField(base, id, 'target', 'target' as never), slots: [{ name: 'target', kind: 'ref', required: true } as never] };
+    expect(validateModel(good, { isNew: true })).toEqual([]);
+    expect(BLOCK_ORDER).toContain('ref');
+  });
+});
+
