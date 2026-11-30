@@ -48,18 +48,19 @@ async def test_the_decision_form_is_stored_as_k2s_blocks_a_person_presses_and_th
         assert r.status_code == 201, r.text
         body = _data(r)
         types = [b["type"] for b in body["blocks"]]
-        assert types == ["header", "choices", "actions", "text", "fields"] and body["preset"] == "decision_request", types
-        assert body["blocks"][1]["question"] == "Which way?" and [o["value"] for o in body["blocks"][1]["options"]] == ["a", "b", "c"]
+        assert types == ["header", "text", "choices", "actions", "fields"] and body["preset"] == "decision_request", types
+        ci, ai = types.index("choices"), types.index("actions")
+        assert body["blocks"][ci]["question"] == "Which way?" and [o["value"] for o in body["blocks"][ci]["options"]] == ["a", "b", "c"]
         mid = body["id"]
         # a person presses an option of the card (K2's road): a value the STORED block does not have is refused, a value it has is taken once
-        assert (await _press(Session, w, mid, 1, "zzz")).status_code == 422
-        ok = await _press(Session, w, mid, 1, "b")
+        assert (await _press(Session, w, mid, ci, "zzz")).status_code == 422
+        ok = await _press(Session, w, mid, ci, "b")
         assert ok.status_code == 200, ok.text
         answer = _data(ok)["answer"]
         assert answer["value"] == "b" and answer["label"] == "Fix forward"
         listed = _data(await _as(Session, w, "participant", "GET", f"/api/v2/conversations/{w.r_human}/messages"))
         card = next(m for m in listed if m["id"] == mid)
-        assert card["block_answers"] == {"1": answer} and card["preset"] == "decision_request"
+        assert card["block_answers"] == {str(ci): answer} and card["preset"] == "decision_request"
         # …and the AGENT that asked is told: one line in the room, in the presser's name, addressed to the agent, with an Event row for it
         line = next(m for m in listed if m.get("block_answer") and m["block_answer"].get("message_id") == mid)
         assert line["block_answer"]["value"] == "b" and line["audience"] == [str(w.g_p)], line
@@ -67,7 +68,7 @@ async def test_the_decision_form_is_stored_as_k2s_blocks_a_person_presses_and_th
             n = (await s.execute(text("SELECT count(*) FROM events WHERE recipient_id = :g AND payload::text LIKE :w"), {"g": w.g_p, "w": "%Fix forward%"})).scalar_one()
         assert n >= 1, "the agent has no event for the answer"
         # the buttons block is its own question: pressed separately
-        btn = await _press(Session, w, mid, 2, "go")
+        btn = await _press(Session, w, mid, ai, "go")
         assert btn.status_code == 200 and _data(btn)["answer"]["label"] == "Deploy", btn.text
     finally:
         await engine.dispose()

@@ -361,7 +361,8 @@ def _decision_request(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
     # story 5066 AC6 — the options and the answer buttons are K2's blocks (`choices` · `actions`, story 5062). With options the QUESTION is the `choices` block's own line, so the head of the card is the form's name (the question
     # would be said twice); without options the head is the question, as it always was (a card of buttons only, or of the question alone, does not change)
     head: Made = ({"type": "header", "text": w("title.decision_request")}, ("question",)) if "options" in v else b_header(v, "question")
-    return [head, b_status(v), b_choices(v), b_actions(v), b_text(v, "reason", w("reason_prefix")), b_fields(v, [(w("meanwhile"), "meanwhile")]), *b_common_tail(v)]
+    # the order a person reads: why it is asked (the reason) BEFORE the options and the buttons — the buttons are not the first thing seen (PO, 11-30: the room's one-card capture reads question → background → options)
+    return [head, b_status(v), b_text(v, "reason", w("reason_prefix")), b_choices(v), b_actions(v), b_fields(v, [(w("meanwhile"), "meanwhile")]), *b_common_tail(v)]
 
 
 def _decision_made(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:

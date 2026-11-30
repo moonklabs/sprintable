@@ -20,11 +20,11 @@ def _types(blocks):
 
 def test_options_become_one_choices_block_and_buttons_one_actions_block_in_the_order_a_person_reads():
     blocks = cp.expand("decision_request", {"question": "Which way?", "state": "waiting", "options": OPTS, "actions": ACTS, "reason": "the build is red", "meanwhile": "nothing ships", "next": "I act on your answer"}, "en")
-    assert _types(blocks) == ["header", "status", "choices", "actions", "text", "fields", "next"], _types(blocks)
-    choices = blocks[2]
+    assert _types(blocks) == ["header", "status", "text", "choices", "actions", "fields", "next"], _types(blocks)  # (the reason BEFORE the options and the buttons: why it is asked is read first)
+    choices = blocks[3]
     assert choices["question"] == "Which way?" and [o["value"] for o in choices["options"]] == ["a", "b", "c"]
     assert choices["options"][1] == {"value": "b", "label": "Fix forward", "hint": "two hours", "recommended": True}
-    assert blocks[3]["actions"][1] == {"value": "stop", "label": "Cancel", "style": "danger", "confirm": "Really?"}
+    assert blocks[4]["actions"][1] == {"value": "stop", "label": "Cancel", "style": "danger", "confirm": "Really?"}
     # the question is said ONCE (by the choices block): the head is the form's name, in the organisation's language
     assert blocks[0] == {"type": "header", "text": "Decision request"}
     assert cp.expand("decision_request", {"question": "Which way?", "options": OPTS}, "ko")[0] == {"type": "header", "text": "결정 요청"}
