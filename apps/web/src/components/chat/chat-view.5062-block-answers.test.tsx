@@ -87,6 +87,22 @@ describe('ChatView — pressing a card (story 5062 K2)', () => {
     expect(pressCalls).toHaveLength(1);
   });
 
+  it('⭐ ONE message = ONE card: the head, the question and the buttons sit in the same card — never a box each (the 11-30 defect: three boxes)', async () => {
+    await mountRoom();
+    const cards = container.querySelectorAll('[data-block-card]');
+    expect(cards).toHaveLength(1);
+    const c = cards[0] as HTMLElement;
+    expect(c.querySelector('header')?.textContent).toContain('결정 필요');
+    expect(c.querySelectorAll('[data-block="choices"]')).toHaveLength(1);
+    expect(c.querySelectorAll('[data-block="actions"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-block="choices"]')).toHaveLength(1); // (none outside it)
+    expect(container.querySelectorAll('[data-block="actions"]')).toHaveLength(1);
+    // the answered shape is the same one card
+    await act(async () => { (await bus()).announceChatBlockAnswered({ conversationId: 'thread-1', messageId: 'card-1', blockIndex: 2, answer: ANSWER }); });
+    expect(container.querySelectorAll('[data-block-card]')).toHaveLength(1);
+    expect(c.querySelector('[data-block="choices"]')?.getAttribute('data-state')).toBe('chosen');
+  });
+
   it('a 409 shows the answer that ALREADY stands — never the press that lost', async () => {
     await mountRoom({ onPress: async () => ({ ok: false, status: 409, json: async () => ({ data: null, error: { code: 'BLOCK_ALREADY_ANSWERED', message: 'x', answer: { ...ANSWER, value: 'a', label: '되돌리기', by: { id: 'u2', name: '유나' } } } }) }) });
     await click(optionButton('기다리기'));

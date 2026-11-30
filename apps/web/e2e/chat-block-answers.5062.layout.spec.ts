@@ -26,22 +26,26 @@ async function build() {
       contents: `
         import React from 'react'; import { createRoot } from 'react-dom/client'; import { NextIntlClientProvider } from 'next-intl';
         import ko from './messages/ko.json';
+        import { BlockCard } from './src/components/chat/blocks/block-card';
         import { ChoicesAnswerBlock, ActionsAnswerBlock } from './src/components/chat/blocks/answer-blocks';
         const h = React.createElement;
         const LONG = '긴 이름의 선택지 — 결제 수단 목록 화면을 한 곳으로 모으고 환불 안내 문구를 고객 센터 기준으로 통일하면서 접근성 점검까지 이어서 한 번에 끝내는 작업';
         const choices = { type: 'choices', index: 1, question: '환불 안내 화면을 어떻게 갈까요?', context: '지금은 환불 규정이 두 곳에 흩어져 있어요.', options: [
           { value: 'a', label: '결제 설정 안으로 모으기', hint: '화면 하나 · 작업 2일', recommended: true }, { value: 'b', label: LONG, hint: '문서 링크로 연결' }, { value: 'c', label: '지금대로 두기' } ] };
         const actions = { type: 'actions', index: 2, actions: [ { value: 'go', label: '배포하기', style: 'primary' }, { value: 'stop', label: '배포 취소하고 이전 버전으로 되돌리기', style: 'danger', confirm: '되돌릴 수 없어요.' }, { value: 'later', label: '나중에' }, { value: 'x', label: LONG } ] };
+        const head = { type: 'header', text: '결제 화면 개편 — 결정이 필요해요' };
         const answers = { '1': { value: 'a', label: '결제 설정 안으로 모으기', by: { id: 'u', name: '윤재' }, at: '2026-11-30T10:00:00+00:00' }, '2': { value: 'go', label: '배포하기', by: { id: 'u', name: '윤재' }, at: '2026-11-30T10:00:00+00:00' } };
         window.__mountScenes = (w) => {
           const cap = (t) => h('div', { style: { fontSize: '12px', margin: '14px 0 6px' }, className: 'text-ds-ink-3' }, t);
           const P = { conversationId: 'c1', messageId: 'm1' };
+          const slot = (a) => (b) => (b.type === 'choices' ? h(ChoicesAnswerBlock, { block: b, answers: a, ...P }) : h(ActionsAnswerBlock, { block: b, answers: a, ...P }));
+          const card = (blocks, a) => h(BlockCard, { blocks, answerSlot: slot(a), frame: a ? undefined : { needsHand: '결정이 필요해요' } });
           createRoot(document.getElementById('root')).render(h(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' },
             h('div', { id: 'col', style: { width: w + 'px', padding: '12px', boxSizing: 'border-box' }, className: 'bg-ds-background' },
-              cap('① 선택지 — 열림'), h('div', { 'data-case': 'choices' }, h(ChoicesAnswerBlock, { block: choices, answers: null, ...P })),
-              cap('② 선택지 — 답을 받은 뒤'), h('div', { 'data-case': 'chosen' }, h(ChoicesAnswerBlock, { block: choices, answers, ...P })),
-              cap('③ 단추 — 열림 (주된 · 위험 · 보통 · 긴 글)'), h('div', { 'data-case': 'actions' }, h(ActionsAnswerBlock, { block: actions, answers: null, ...P })),
-              cap('④ 단추 — 누른 뒤'), h('div', { 'data-case': 'pressed' }, h(ActionsAnswerBlock, { block: actions, answers, ...P })))));
+              cap('① 한 글 = 한 카드 — 머리 · 선택지 · 단추 (열림)'), h('div', { 'data-case': 'open' }, card([head, choices, actions], null)),
+              cap('② 같은 카드 — 답을 받은 뒤'), h('div', { 'data-case': 'answered' }, card([head, choices, actions], answers)),
+              cap('③ 머리 없이 선택지만'), h('div', { 'data-case': 'bare' }, card([choices], null)),
+              cap('④ 머리 + 선택지만 (아래 빈 띠가 없어야 함)'), h('div', { 'data-case': 'headchoices' }, card([head, choices], null)))));
         };`,
       resolveDir: WEB, loader: 'tsx',
     },
@@ -73,7 +77,7 @@ async function open(page: Page, width: number, dark: boolean) {
   await page.goto('http://preview.test/');
   await page.addScriptTag({ content: js });
   await page.evaluate((w) => (window as unknown as { __mountScenes: (w: number) => void }).__mountScenes(w), width);
-  await page.locator('[data-case="pressed"]').waitFor();
+  await page.locator('[data-case="headchoices"]').waitFor();
   await page.waitForTimeout(250);
 }
 
@@ -94,7 +98,7 @@ for (const width of [390, 1440]) {
     const tag = `${width}-${dark ? 'dark' : 'light'}`;
     test.describe(`answer blocks ${tag}`, () => {
       test.use(width === 390 ? { hasTouch: true, isMobile: true } : {});
-      test(`[SID:5062] the pressable cards stay inside the column, wrap long labels, and the touch parts are at least 44 (${tag})`, async ({ page }) => {
+      test(`[SID:5062] one message is ONE card (head · question · buttons on one ground, no empty strip); it stays inside the column, wrap long labels, and the touch parts are at least 44 (${tag})`, async ({ page }) => {
         mkdirSync(SHOTS, { recursive: true });
         await open(page, width, dark);
         const m = await outside(page, '#col');
@@ -102,13 +106,40 @@ for (const width of [390, 1440]) {
         expect(m.scroll[0], 'no horizontal overflow').toBeLessThanOrEqual(m.scroll[1]);
         const buttons = await page.evaluate(() => Array.from(document.querySelectorAll('#col button')).map((b) => { const r = (b as HTMLElement).getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), text: (b.textContent || '').slice(0, 20) }; }));
         expect(buttons.length, 'the cards drew their buttons').toBeGreaterThanOrEqual(8);
+        // a long label wraps INSIDE its button (the button grows) — it never spills out of the pill
+        const spilling = await page.evaluate(() => Array.from(document.querySelectorAll('#col button')).filter((b) => (b as HTMLElement).scrollHeight > (b as HTMLElement).clientHeight + 1).map((b) => (b.textContent || '').slice(0, 24)));
+        expect(spilling, `labels spilling out of their button: ${JSON.stringify(spilling)}`).toEqual([]);
         if (width === 390) expect(buttons.filter((b) => b.h < 44 || b.w < 44), `pressable parts under 44: ${JSON.stringify(buttons.filter((b) => b.h < 44 || b.w < 44))}`).toEqual([]);
-        // a pressed card rests: every button of it is disabled except the pressed one, which says it is pressed
-        const pressedState = await page.evaluate(() => Array.from(document.querySelectorAll('[data-case="pressed"] button')).map((b) => ({ pressed: b.getAttribute('aria-pressed'), disabled: (b as HTMLButtonElement).disabled })));
+        // ONE MESSAGE = ONE CARD: in every scene exactly one card holds the head, the question and the buttons — never a box each — and no empty strip sits under the head
+        const shape = await page.evaluate(() => Array.from(document.querySelectorAll('[data-case]')).map((sc) => {
+          const cards = sc.querySelectorAll('[data-block-card]');
+          const card = cards[0] as HTMLElement | undefined;
+          const head = card?.querySelector('header');
+          const body = head ? (head.nextElementSibling as HTMLElement | null) : null;
+          const kids = body ? Array.from(body.children).map((c) => Math.round((c as HTMLElement).getBoundingClientRect().height)) : [];
+          const outerBoxes = sc.querySelectorAll('[data-block="choices"], [data-block="actions"]');
+          return {
+            scene: sc.getAttribute('data-case'), cards: cards.length,
+            choicesInside: card ? card.querySelectorAll('[data-block="choices"]').length : 0, actionsInside: card ? card.querySelectorAll('[data-block="actions"]').length : 0, anyOutside: outerBoxes.length - (card ? card.querySelectorAll('[data-block="choices"], [data-block="actions"]').length : 0),
+            bodyHeight: body ? Math.round(body.getBoundingClientRect().height) : null, emptyBody: body ? kids.length === 0 || kids.every((x) => x === 0) : false,
+          };
+        }));
+        for (const sc of shape) {
+          expect(sc.cards, `${sc.scene}: one card`).toBe(1);
+          expect(sc.anyOutside, `${sc.scene}: nothing outside the card`).toBe(0);
+          expect(sc.emptyBody, `${sc.scene}: no empty strip under the head`).toBe(false);
+          expect(sc.choicesInside, `${sc.scene}: the question is inside`).toBe(1);
+        }
+        expect(shape.find((x) => x.scene === 'open')!.actionsInside, 'open: the buttons are inside the same card').toBe(1);
+        // an OPEN decision wears the needs-hand bar (with its word); once answered the card is plain
+        const tones = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-case]')).map((sc) => [sc.getAttribute('data-case'), sc.querySelector('[data-block-card]')?.getAttribute('data-tone')])));
+        expect(tones).toEqual({ open: 'needs-hand', answered: 'default', bare: 'needs-hand', headchoices: 'needs-hand' });
+        // a pressed card rests: the pressed button says it is pressed, the others are disabled
+        const pressedState = await page.evaluate(() => Array.from(document.querySelectorAll('[data-case="answered"] [data-block="actions"] button')).map((b) => ({ pressed: b.getAttribute('aria-pressed'), disabled: (b as HTMLButtonElement).disabled })));
         expect(pressedState.filter((s) => s.pressed === 'true').length).toBe(1);
         expect(pressedState.filter((s) => !s.disabled && s.pressed !== 'true')).toEqual([]);
-        await page.screenshot({ path: path.join(SHOTS, `answer-blocks-${tag}.png`), fullPage: true });
-        for (const c of ['choices', 'chosen', 'actions', 'pressed']) await page.locator(`[data-case="${c}"]`).screenshot({ path: path.join(SHOTS, `answer-${c}-${tag}.png`) });
+        await page.screenshot({ path: path.join(SHOTS, `onecard-all-${tag}.png`), fullPage: true });
+        for (const c of ['open', 'answered', 'bare', 'headchoices']) await page.locator(`[data-case="${c}"]`).screenshot({ path: path.join(SHOTS, `onecard-${c}-${tag}.png`) });
       });
     });
   }

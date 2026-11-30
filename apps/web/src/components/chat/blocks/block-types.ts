@@ -56,4 +56,9 @@ export interface MockChoiceListBlock { type: 'choices'; options: Array<{ label: 
 export interface InputBlock { type: 'input'; label: string; kind: 'text' | 'date' | 'choice'; placeholder?: string }
 /** what the MOCK draws: the server's list + the pictures the server does not take yet */
 /** (the REAL `actions` · `choices` — story 5062 K2 — are in `ChatBlock`; the mock's own pictures of them keep their own types and are the only ones this union lets through) */
-export type ChatBlockV2 = Exclude<ChatBlock, { type: 'actions' | 'choices' }> | ImageBlock | LinksBlock | MockActionsBlock | MockChoiceListBlock | InputBlock;
+export type ChatBlockV2 = Exclude<ChatBlock, { type: 'actions' | 'choices' }> | ChoicesBlock | ActionsBlock | ImageBlock | LinksBlock | MockActionsBlock | MockChoiceListBlock | InputBlock;
+
+/** the REAL pressable blocks (they carry the place `index` in the stored list) — not the mock's pictures of them */
+export function isAnswerBlock(b: ChatBlockV2): b is AnswerBlock {
+  return (b.type === 'choices' || b.type === 'actions') && typeof (b as { index?: unknown }).index === 'number';
+}
