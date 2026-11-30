@@ -6,8 +6,28 @@ import type { IconName } from '@/components/ds/icon';
  */
 export const PRESET_ICON: Record<string, IconName> = {
   progress_report: 'monitoring',
-  pull_request: 'merge',
+  status_report: 'fact_check',
+  task_request: 'assignment',
+  done_handoff: 'done_all',
+  story_closed: 'assignment_turned_in',
+  handoff: 'forward',
+  standup: 'groups',
   decision_request: 'touch_app',
+  decision_made: 'bookmark',
+  pull_request: 'merge',
+  ci_result: 'science',
+  review_result: 'fact_check',
+  deployment: 'rocket_launch',
+  mutation_test: 'tune',
+  metrics: 'monitoring',
+  measurement: 'speed',
+  comparison_table: 'table',
+  chart: 'bar_chart',
+  blocked: 'block',
+  incident: 'warning',
+  correction: 'edit_note',
+  announcement: 'campaign',
+  event: 'calendar_month',
 };
 
 export function presetIcon(preset: string | null | undefined): IconName | undefined {
