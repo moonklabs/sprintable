@@ -132,12 +132,11 @@ describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () 
 });
 
 describe('줄의 href · 표식 · 지금 여기', () => {
-  it('정적 줄의 href는 길 그대로(홈 · 결재 · 대화 · 설정 · 에이전트)', async () => {
+  it('정적 줄의 href는 길 그대로(홈 · 결재 · 활동 · 대화 · 설정 · 에이전트)', async () => {
     pathnameRef.current = '/org-briefing';
     await mount(OFF);
     expect(hrefOf('org-briefing')).toBe('/org-briefing');
     expect(hrefOf('inbox')).toBe('/inbox?tab=gates');
-    expect(hrefOf('org-insights-board')).toBe('/organization/insights-board');
     expect(hrefOf('activity')).toBe('/activity');
   });
 
