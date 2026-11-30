@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from sqlalchemy import and_, func, or_, select, text, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -840,6 +840,8 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
         merged.update(dl)
     if getattr(req, "blocks", None):  # story 5061 (K1): already normalized by the request model
         merged["blocks"] = req.blocks
+        if getattr(req, "preset", None):  # story 5066 (K5): which form the blocks were spread from (blocks sent by hand carry none)
+            merged["preset"] = req.preset
     return merged or None
 
 
@@ -956,7 +958,13 @@ def _blocks_payload(msg: "ConversationMessage") -> dict:
     from app.services.chat_blocks import read_blocks
 
     meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
-    return {"blocks": read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None}
+    blocks = read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None
+    import re
+
+    raw_preset = meta.get("preset") if blocks is not None and isinstance(meta, dict) else None
+    # (story 5066 K5: the form name — only beside blocks that still fit, and only a NAME: a short lowercase word with underscores, never a stored string of another shape served raw)
+    preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", raw_preset) else None
+    return {"blocks": blocks, "preset": preset}
 
 
 def _unfurl_payload(msg: "ConversationMessage") -> dict:
@@ -1779,6 +1787,29 @@ class SendMessageRequest(BaseModel):
             return normalize_blocks(v)
         except InvalidBlocksError as e:
             raise ValueError(str(e)) from e
+
+    # story 5066 (K5) — a PRESET: «a form name + values», spread by the SERVER into `blocks` (services/chat_presets.py). An agent says «progress_report» and gives the title and the items instead of building twenty blocks;
+    # the stored message carries the spread blocks AND `preset` (which form it is). A person is refused like for blocks (the spread IS blocks — `send_message_core`). A preset together with blocks, values without a preset,
+    # an unknown name · a slot the form does not have · a wrong kind · a required slot missing → 422 naming the slot.
+    preset: str | None = None
+    values: dict | None = None
+    _preset_origin: list[str] | None = PrivateAttr(default=None)  # (set by the send path when it spreads the form: for each block, the slot that made it — so a later refusal at a block position can name the slot instead)
+
+    @model_validator(mode="after")
+    def _spread_the_preset(self) -> "SendMessageRequest":
+        if self.preset is None:
+            if self.values is not None:
+                raise ValueError("values needs a preset (the form name)")
+            return self
+        if self.blocks:
+            raise ValueError("send either blocks or a preset with values — not both")
+        from app.services.chat_presets import InvalidPresetError, validate
+
+        try:
+            validate(self.preset, self.values)  # (an early 422 naming the slot; the blocks are spread in `send_message_core`, where the organisation's language is known)
+        except InvalidPresetError as e:
+            raise ValueError(str(e)) from e
+        return self
 
     @field_validator("attachments")
     @classmethod
@@ -3705,19 +3736,29 @@ async def send_message_core(
 
     # story 5061 (K1): blocks are an AGENT's words (a person never writes them — 403); every object a block points at is checked against the SENDER's own rights (422 naming the block — never a card made of an object the
     # agent may not see); with no words of their own the message carries a summary of the blocks (head · first text · item count) — what an agent reading the room through MCP, a notification and an older web see.
-    if body.blocks:
+    if body.blocks or body.preset:
         from app.services.chat_blocks import InvalidBlocksError, assert_refs_visible, summary_text
+        from app.services.org_locale import resolve_org_locale
 
         if sender.type != "agent":
             raise HTTPException(status_code=403, detail="Blocks are written by agents only")
+        _blocks_locale = await resolve_org_locale(db, org_id)
+        if body.preset:  # story 5066 (K5): the form is spread HERE (an agent's words only — the check above came first), in the organisation's language
+            from app.services.chat_presets import InvalidPresetError, expand_with_origin
+
+            try:
+                body.blocks, body._preset_origin = expand_with_origin(body.preset, body.values, _blocks_locale)
+            except InvalidPresetError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from e
         try:
             await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=body.blocks)
         except InvalidBlocksError as e:
+            origin = getattr(body, "_preset_origin", None)
+            if origin and e.index is not None and e.index < len(origin):  # (story 5066 K5: the agent sent a preset's values, not blocks — name the value)
+                raise HTTPException(status_code=422, detail=f"values.{origin[e.index]}: {e.reason}") from e
             raise HTTPException(status_code=422, detail=str(e)) from e
         if not (body.content or "").strip():
-            from app.services.org_locale import resolve_org_locale
-
-            body.content = summary_text(body.blocks, await resolve_org_locale(db, org_id))
+            body.content = summary_text(body.blocks, _blocks_locale)
 
     # story #2629(P0의 @handle 파서와 동형 철학, 2026-08-14): 본문의 맨 스토리 번호(`#24`류)를
     # entity 임베드 토큰으로 서버가 저장 시점에 승격 — 에이전트가 임베드 문법을 배우든 말든

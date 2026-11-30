@@ -864,7 +864,7 @@ export function ChatBubble({
           ) : chatCard ? (
             <ChatCard card={chatCard} />
           ) : chatBlocks && !eventTarget ? (
-            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} /></div>
+            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} preset={message.preset ?? null} /></div>
           ) : eventTarget && eventBlockTemplate ? (
             <EventBlockCard
               template={eventBlockTemplate}

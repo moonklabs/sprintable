@@ -756,6 +756,11 @@
 },
 {
 "method": "GET",
+"path": "/api/v2/chat-presets",
+"kind": "envelope"
+},
+{
+"method": "GET",
 "path": "/api/v2/command-center/my-actions",
 "kind": "unknown"
 },
