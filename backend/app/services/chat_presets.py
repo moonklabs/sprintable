@@ -12,6 +12,7 @@ The rules (each has a red test in tests/test_5066_chat_presets.py):
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -218,7 +219,7 @@ def b_fields(v: dict[str, Any], pairs: list[tuple[str, str]], *, strike: tuple[s
             if slot in strike:
                 pair["strike"] = True
             out.append(pair)
-    return ({"type": "fields", "fields": out} if out else None, tuple(s for _, s in pairs))
+    return ({"type": "fields", "fields": out} if out else None, tuple(s for _, s in pairs if s in v))  # (the slots that are PRESENT, in order — `fields[j]` of a refusal is the j-th of them)
 
 
 def b_text(v: dict[str, Any], slot: str, prefix: str = "") -> Made:
@@ -513,6 +514,31 @@ def validate(name: Any, values: Any) -> None:
     check_values(PRESETS[name], values)
 
 
+# which of a block's slots a refusal is about, when the block was made of more than one: the position of the part in the slots tuple (as the builders order them)
+_PART_POSITION: dict[str, dict[str, int]] = {"status": {"text": 1}, "details": {"summary": 1}, "next": {"who": 1}, "code": {"title": 1}}
+
+
+def _slot_of_refusal(blocks: list[dict[str, Any]], origin: list[tuple[str, ...]], e: "cb.InvalidBlocksError") -> str | None:
+    """The slot an `InvalidBlocksError` at block `e.index` is about. A block made of ONE slot: that slot. Of several: a slot whose name the reason starts with (a chart's `labels[0] …`) · the part the reason names (a status block's `text` is the note slot,
+    a details block's `summary` the title slot …) · for a `fields` block `fields[j]` is the j-th PRESENT slot · else the first. So `values.<slot>` is the value the agent can fix — never the neighbour."""
+    slots = origin[e.index]
+    reason = e.reason
+    if len(slots) == 1:
+        return slots[0]
+    for name in slots:
+        if reason.startswith(name):
+            return name
+    kind = blocks[e.index].get("type")
+    if kind == "fields":
+        m = re.match(r"fields\[(\d+)\]", reason)
+        if m and int(m.group(1)) < len(slots):
+            return slots[int(m.group(1))]
+    for part, pos in _PART_POSITION.get(str(kind), {}).items():
+        if reason.startswith(part) and pos < len(slots):
+            return slots[pos]
+    return slots[0]
+
+
 def expand(name: Any, values: Any, locale: str = "ko") -> list[dict[str, Any]]:
     """The preset's blocks, spread from the values — checked like hand-sent blocks (`normalize_blocks`); `InvalidPresetError` naming the slot (or the preset) when it does not fit."""
     return expand_with_origin(name, values, locale)[0]
@@ -535,5 +561,5 @@ def expand_with_origin(name: Any, values: Any, locale: str = "ko") -> tuple[list
     try:
         return cb.normalize_blocks(blocks), [slots[0] for slots in origin]
     except cb.InvalidBlocksError as e:
-        slot = origin[e.index][0] if e.index is not None and e.index < len(origin) else None
+        slot = _slot_of_refusal(blocks, origin, e) if e.index is not None and e.index < len(origin) else None
         raise InvalidPresetError(e.reason, slot) from e

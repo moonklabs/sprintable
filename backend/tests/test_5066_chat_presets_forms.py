@@ -150,6 +150,30 @@ def test_no_form_needs_a_block_the_vocabulary_does_not_have():
             assert slot.kind in ("text", "enum", "list", "ref", "int", "bool", "strings", "grid", "numbers")
 
 
+def test_a_limit_broken_by_one_of_a_blocks_slots_names_THAT_slot_not_its_neighbour():
+    """a block made of more than one slot (a status = state + the note beside it · details = the content + its title · fields = one pair per slot · a chart = kind + labels + series): the 422 names the value the agent can fix"""
+    def slot_of(name, values):
+        with pytest.raises(cp.InvalidPresetError) as e:
+            cp.expand(name, values)
+        return e.value.slot
+
+    ok = {"title": "t", "items": [{"label": "a", "status": "done"}]}
+    assert slot_of("progress_report", {**ok, "state": "working", "state_text": "s" * 81}) == "state_text"  # (a status block: the note, not the state)
+    assert slot_of("blocked", {"title": "t", "state_text": "s" * 81}) == "state_text"  # (a form's own fixed state: only the note can be wrong)
+    assert slot_of("progress_report", {**ok, "details": "d", "details_title": "x" * 81}) == "details_title"
+    assert slot_of("progress_report", {**ok, "next": "n", "next_who": "w" * 41}) == "next_who"
+    assert slot_of("ci_result", {"title": "t", "log": "l", "log_title": "x" * 41}) == "log_title"
+    assert slot_of("ci_result", {"title": "t", "log": "l" * 2000 + "x"}) == "log"
+    # a fields block: the j-th PRESENT pair — an absent slot before it does not shift the answer
+    assert slot_of("status_report", {"title": "t", "commit": "c" * 201, "branch": "b"}) == "commit"
+    assert slot_of("status_report", {"title": "t", "target": "x", "branch": "b" * 201}) == "branch"
+    assert slot_of("status_report", {"title": "t", "target": "x" * 201, "commit": "c", "branch": "b"}) == "target"
+    assert slot_of("task_request", {"title": "t", "scope": "s" * 201}) == "scope"
+    # a chart: labels · series · kind each by name
+    assert slot_of("chart", {"title": "t", "kind": "bar", "labels": ["x" * 21], "series": [{"name": "n", "points": [1]}]}) == "labels"
+    assert slot_of("chart", {"title": "t", "kind": "bar", "labels": ["a"], "series": [{"name": "n" * 25, "points": [1]}]}) == "series"
+
+
 def test_every_form_has_a_kind_icon_in_the_web_and_the_web_names_no_other_form():
     from pathlib import Path
 
