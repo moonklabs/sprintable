@@ -9194,6 +9194,6 @@
     "blockRefHint": "이야기 · 문서 · 작업 카드",
     "fieldTarget": "가리킬 것",
     "targetNone": "연결된 항목 종류의 변수가 아직 없어요 — 아래 변수 목록에서 «연결된 항목» 종류를 추가해 주세요",
-    "issueTargetInvalid": "{n}번째 블록: 없거나 연결된 항목 종류가 아닌 변수가 골라져 있어요: {name}"
+    "issueTargetInvalid": "{n}번째 블록: 고른 변수가 없거나 가리킬 수 있는 종류가 아니에요: {name}"
   }
 }
