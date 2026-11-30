@@ -97,4 +97,20 @@ describe('ds Checkbox', () => {
     expect(box().className).toContain('focus-visible:ring-ds-action');
     expect(box().className).toMatch(/(^|\s)border-ds-line-control(\s|$)/);
   });
+
+  it('⭐aria-label을 주면 그 글이 이름이다 — 이름을 갖는 <label> 안에서 보이는 글은 숨고 aria-label이 sr-only로 선다(Base UI가 뿌리 aria-labelledby로 바깥 label을 가리켜 aria-label이 무시되던 것 · 실제 Chrome의 이름은 PR 증거)', async () => {
+    await render(<><Checkbox label="꼭 채워야 해요" aria-label="변수 title: 꼭 채워야 해요" checked={false} onCheckedChange={() => {}} /><Checkbox label="꼭 채워야 해요" aria-label="변수 why: 꼭 채워야 해요" checked={false} onCheckedChange={() => {}} /></>);
+    const boxes = [...container.querySelectorAll('[role="checkbox"]')];
+    // the element the root's aria-labelledby points at IS the name: the visible text is hidden from assistive tech there, the aria-label stands as sr-only text (whichever of our name span or the wrapping label it is)
+    const named = boxes.map((b) => document.getElementById(b.getAttribute('aria-labelledby')!)!);
+    expect(named.map((n) => n.querySelector('.sr-only')!.textContent)).toEqual(['변수 title: 꼭 채워야 해요', '변수 why: 꼭 채워야 해요']);
+    expect(named.every((n) => n.querySelector('[aria-hidden="true"]:not(input)')!.textContent === '꼭 채워야 해요')).toBe(true); // (the visible text is still drawn)
+  });
+
+  it('aria-label이 없으면 지금처럼 보이는 이름 글이 이름이다(aria-labelledby → 이름 span)', async () => {
+    await render(<Controlled onChange={() => {}} />);
+    expect(container.querySelector('label [aria-hidden="true"]:not(input)')).toBeNull(); // (nothing is hidden · no extra name text)
+    expect(container.querySelector('label .sr-only')).toBeNull();
+    expect(document.getElementById(box().getAttribute('aria-labelledby')!)!.textContent).toBe('알림 받기');
+  });
 });

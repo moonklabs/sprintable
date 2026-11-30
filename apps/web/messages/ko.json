@@ -9160,7 +9160,7 @@
     "itemKeyAdd": "항목 칸 추가",
     "itemKeyName": "항목 칸 {name} 이름",
     "itemKeyKind": "항목 칸 {name} 종류",
-    "itemKeyRequired": "항목 칸 {name}: 필수로 채우기",
+    "itemKeyRequired": "항목 칸 {name}: 꼭 채워야 해요",
     "itemKeyOptions": "항목 칸 {name}의 보기 (쉼표로 구분)",
     "itemKeyRemove": "항목 칸 {name} 지우기",
     "issueListEmpty": "{n}번째 블록({block}): 항목이 하나도 없어요",
