@@ -100,6 +100,8 @@ interface OrgAgent {
   // false지만 연결 대상이 아니다(BE TeamMemberResponse가 이미 실어 보내던 필드, 이
   // 로컬 타입에만 없었다 — 새 BE 0). 판별 없이 verified만 보면 거짓 「연결 안 됨」.
   runtime_type?: string | null;
+  // story 5057 — null for an agent that holds no project (its setup never finished · its last project was deleted): the row says «프로젝트 없음» and it can be switched off like any other
+  project_id?: string | null;
   // story 4675 (F2) — the computer the agent is bound to now (BE `_inject_active_stories()` · null = no live desktop key)
   device_name?: string | null;
   // story 4686 (AC3): a desktop agent whose run profile names no model — the runtime's own default runs (true) · a model is named (false) · not a
@@ -369,6 +371,7 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
                 <span className="flex max-w-56 flex-wrap items-center justify-end gap-1.5">
                   <AgentStateMark row={stateByAgent.get(agent.id) ?? null} />
                   {!agent.is_active ? <Chip>{t('agentInactiveBadge')}</Chip> : null}
+                  {agent.project_id === null ? <Chip>{ta('agentNoProject')}</Chip> : null}
                   {!isSystemPublisher(agent.runtime_type) && agent.verified === false ? <Chip tone="needs-hand">{ta('agentNotConnected')}</Chip> : null}
                   {agent.needs_restart ? <Chip tone="needs-hand">{ta('agentNeedsRestartBadge')}</Chip> : null}
                 </span>

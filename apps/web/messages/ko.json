@@ -4905,6 +4905,7 @@
     "manageAddAgent": "에이전트 추가",
     "manageProjectsGranted": "{count, plural, =0 {프로젝트 팀 없음} other {프로젝트 팀 #곳}}",
     "agentNotConnected": "연결 안 됨",
+    "agentNoProject": "프로젝트 없음",
     "viewConnectionSettings": "연결 설정 보기",
     "agentRuntimeSegment": "런타임 v{version}",
     "agentRuntimePluginSegment": "(플러그인 v{version})",

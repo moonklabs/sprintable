@@ -120,6 +120,7 @@ async def test_list_team_members_include_inactive_true_omits_is_active_filter_or
     try:
         mock_repo = MagicMock()
         mock_repo.list = AsyncMock(return_value=[_mock_member(type_="agent"), _mock_member(type_="agent", is_active=False)])
+        mock_repo.list_projectless_agents = AsyncMock(return_value=[])  # story 5057: agents with no project (none here)
         app.dependency_overrides[_get_repo_read] = lambda: mock_repo
         # story #2751 — _inject_active_stories()가 이제 get_verified_map() 배치 조회도
         # 하므로(session.execute 재사용) 빈 결과로 명시(검증 대상 밖 — 무관 회귀 방지).
@@ -149,6 +150,7 @@ async def test_list_team_members_include_inactive_omitted_preserves_default_acti
     try:
         mock_repo = MagicMock()
         mock_repo.list = AsyncMock(return_value=[_mock_member(type_="agent")])
+        mock_repo.list_projectless_agents = AsyncMock(return_value=[])  # story 5057: agents with no project (none here)
         app.dependency_overrides[_get_repo_read] = lambda: mock_repo
         _verify_result = MagicMock()
         _verify_result.all.return_value = []
@@ -177,6 +179,7 @@ async def test_list_team_members_typo_param_silently_ignored_confirms_root_cause
     try:
         mock_repo = MagicMock()
         mock_repo.list = AsyncMock(return_value=[_mock_member(type_="agent")])
+        mock_repo.list_projectless_agents = AsyncMock(return_value=[])  # story 5057: agents with no project (none here)
         app.dependency_overrides[_get_repo_read] = lambda: mock_repo
         _verify_result = MagicMock()
         _verify_result.all.return_value = []
@@ -201,6 +204,7 @@ async def test_list_team_members_include_inactive_true_omits_is_active_filter_pr
     try:
         mock_repo = MagicMock()
         mock_repo.list = AsyncMock(return_value=[_mock_member(), _mock_member(is_active=False)])
+        mock_repo.list_projectless_agents = AsyncMock(return_value=[])  # story 5057: agents with no project (none here)
         app.dependency_overrides[_get_repo_read] = lambda: mock_repo
         _verify_result = MagicMock()
         _verify_result.all.return_value = []
@@ -282,6 +286,7 @@ async def test_get_team_member_404():
     try:
         mock_result = MagicMock()
         mock_result.scalars.return_value.first.return_value = None  # AC3-4 2-2: get→scalars().first()
+        mock_result.first.return_value = None  # story 5057: the lookup of an agent with no project finds none either
         session.execute = AsyncMock(return_value=mock_result)
 
         async with client as c:
@@ -514,6 +519,7 @@ async def test_deactivate_not_found_404():
     try:
         mock_result = MagicMock()
         mock_result.scalars.return_value.first.return_value = None  # AC3-4 2-2: deactivate→get→scalars().first()
+        mock_result.first.return_value = None  # story 5057: the lookup of an agent with no project finds none either
         session.execute = AsyncMock(return_value=mock_result)
 
         async with client as c:

@@ -84,7 +84,7 @@ interface AgentMember {
   name: string;
   type: 'human' | 'agent';
   role: string;
-  project_id: string;
+  project_id: string | null; // story 5057: null for an agent that holds no project
   is_active: boolean;
   webhook_url: string | null;
   created_by: string | null;
@@ -275,7 +275,8 @@ export default function AgentDetailPage() {
     }
   }, []);
 
-  const fetchWebhookConfigs = useCallback(async (projectId: string) => {
+  const fetchWebhookConfigs = useCallback(async (projectId: string | null) => {
+    if (!projectId) return; // story 5057: a webhook config belongs to a project — an agent that holds none has no config to read
     // story 933248fa 재오픈: GET은 기본 caller-scope라 project_id만으로는 "내(caller) 웹훅"만
     // 돌아온다 — admin이 타 멤버(id) 상세를 보는 중이면 ?member_id=로 그 타깃을 명시 조회해야
     // BE의 admin override(list_webhook_configs)가 실제로 작동한다(write_ok≠read_success).

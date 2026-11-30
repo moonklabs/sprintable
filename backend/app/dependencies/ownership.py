@@ -41,6 +41,12 @@ async def assert_agent_owner(
     )
     agent = result.scalar_one_or_none()
     if agent is None:
+        # story 5057 — an agent that holds NO project has no line in the view but is a live member of this organization: it is read from `members` (the same owner rules follow:
+        # its creator passes only while they hold a seat in one of its projects — it has none, so in effect only an org owner / admin)
+        from app.repositories.team_member import TeamMemberRepository
+
+        agent = await TeamMemberRepository(session, org_id).get_projectless_agent(agent_id)
+    if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     # story #4730 — «the creator» counts only while the creator still holds a seat that may create this agent (org owner/admin, or admin of
     # a project the agent belongs to — `holds_agent_seat`, the rule POST /team-members applies); a creator who was moved down or left passes nothing.

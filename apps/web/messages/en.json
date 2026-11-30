@@ -4905,6 +4905,7 @@
     "manageAddAgent": "Add agent",
     "manageProjectsGranted": "{count, plural, =0 {No project team} one {# project team} other {# project teams}}",
     "agentNotConnected": "Not connected",
+    "agentNoProject": "No project",
     "viewConnectionSettings": "View connection settings",
     "agentRuntimeSegment": "runtime v{version}",
     "agentRuntimePluginSegment": "(plugin v{version})",
