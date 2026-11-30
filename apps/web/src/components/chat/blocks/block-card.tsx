@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ds/icon';
 import { ProgressBlockFace } from './progress-block';
 import { ActionsBlockFace, ChartBlockFace, ChecklistBlockFace, ChoiceListFace, CodeBlockFace, DetailsBlockFace, ImageBlockFace, InputBlockFace, LinksBlockFace, NextBlockFace, StatBlockFace, StatusBlockFace, StepsBlockFace } from './v2-blocks';
-import type { ChatBlockV2 } from './block-types';
+import { isAnswerBlock, type AnswerBlock, type ChatBlockV2 } from './block-types';
 import type { IconName } from '@/components/ds/icon';
 
 /**
@@ -14,15 +14,17 @@ import type { IconName } from '@/components/ds/icon';
  * `ref` blocks are drawn by the caller (it reads the object for the viewer) — handed in as `renderRef`.
  */
 /** the card's own frame parts (K5): the KIND icon of the head tile · a chip on the head's right (the card's state) · a small foot line (who · when · «갱신됨») · a notice band on top («고쳐짐 · 새 판 보기») */
-export interface BlockFrame { icon?: IconName; chip?: React.ReactNode; foot?: React.ReactNode; notice?: React.ReactNode }
+export interface BlockFrame { icon?: IconName; chip?: React.ReactNode; foot?: React.ReactNode; notice?: React.ReactNode; /** story 5062: the word of «a person's hand is needed» — the card then wears the needs-hand bar WITH its word (never the colour alone); absent = a plain card */ needsHand?: string }
 
-export function BlockCard({ blocks, renderRef, onOpenItem, frame }: { blocks: ChatBlockV2[]; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void; frame?: BlockFrame }) {
+export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot }: { blocks: ChatBlockV2[]; /** story 5062: draws a PRESSABLE block (`choices` · `actions`) inside this one card — without it such a block is not drawn (nothing to answer to) */ answerSlot?: (block: AnswerBlock) => React.ReactNode; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void; frame?: BlockFrame }) {
   const head = blocks[0]?.type === 'header' ? blocks[0] : null;
   const rest = head ? blocks.slice(1) : blocks;
   const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlockV2, { type: 'context' }>) : null;
   const body = foot ? rest.slice(0, -1) : rest;
+  // (the card takes a tone ONLY together with its word — two plain shapes, never a half of one)
+  const tone = frame?.needsHand ? ({ tone: 'needs-hand', toneLabel: frame.needsHand } as const) : ({} as const);
   return (
-    <Card data-block-card className="min-w-0 max-w-xl overflow-hidden">
+    <Card {...tone} data-block-card className="min-w-0 max-w-xl overflow-hidden">
       {frame?.notice ? <div className="border-b border-ds-line bg-ds-needs-hand-soft px-3 py-2 text-ds-small font-semibold text-ds-needs-hand">{frame.notice}</div> : null}
       {head ? (
         <header className="flex min-w-0 items-center gap-2.5 border-b border-ds-line px-3 py-2.5">
@@ -64,8 +66,8 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame }: { blocks: Ch
             case 'links': return <LinksBlockFace key={i} block={b} />;
             case 'next': return <NextBlockFace key={i} block={b} />;
             case 'chart': return <ChartBlockFace key={i} block={b} />;
-            case 'actions': return <ActionsBlockFace key={i} block={b} />;
-            case 'choices': return <ChoiceListFace key={i} block={b} />;
+            case 'actions': return isAnswerBlock(b) ? (answerSlot ? <div key={i} className="min-w-0">{answerSlot(b)}</div> : null) : <ActionsBlockFace key={i} block={b} />;
+            case 'choices': return isAnswerBlock(b) ? (answerSlot ? <div key={i} className="min-w-0">{answerSlot(b)}</div> : null) : <ChoiceListFace key={i} block={b} />;
             case 'input': return <InputBlockFace key={i} block={b} />;
             default: return null; // header (past the first) · an unknown type: not drawn
           }

@@ -3,13 +3,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
-import { Card } from '@/components/ds/card';
 import { ConfirmDialog } from '@/components/ds/dialog';
 import { Icon } from '@/components/ds/icon';
 import { announceChatBlockAnswered, parseAnswer, type BlockAnswer, type BlockAnswers } from '@/lib/chat-block-answers';
 import { fetchWithAuth } from '@/lib/db/client';
 import type { ActionsBlock, ChoicesBlock } from './block-types';
-import { ChoicesCardFace } from './choices-card-face';
+import { ChoicesBody } from './choices-card-face';
 
 /**
  * story 5062 (K2) — the blocks a PERSON answers by pressing. The press goes to the server (`POST …/messages/{id}/blocks/{index}/answer`, the STORED block's index) which keeps it once, leaves one line in
@@ -56,9 +55,12 @@ export function ChoicesAnswerBlock({ block, conversationId, messageId, answers }
   const { press, busy, failed } = usePress(conversationId, messageId, block.index);
   const answer = answers?.[String(block.index)];
   const chosenAt = answer ? block.options.findIndex((o) => o.value === answer.value) : -1;
+  // (no card of its own: it sits INSIDE the message's one card — `BlockCard`'s `answerSlot`)
   return (
-    <div className="flex min-w-0 flex-col gap-1.5" data-block-answer-index={block.index}>
-      <ChoicesCardFace
+    <div data-block="choices" data-state={answer && chosenAt >= 0 ? 'chosen' : 'open'} data-block-answer-index={block.index} className="flex min-w-0 flex-col gap-1.5">
+      <ChoicesBody
+        padded={false}
+        heading="h4"
         data={{
           question: block.question,
           context: block.context,
@@ -80,8 +82,8 @@ export function ActionsAnswerBlock({ block, conversationId, messageId, answers }
   const answer = answers?.[String(block.index)];
   const asking = confirming !== null ? block.actions[confirming] : undefined;
   return (
-    <Card data-block="actions" data-state={answer ? 'pressed' : 'open'} className="min-w-0 max-w-xl">
-      <div className="flex min-w-0 flex-col gap-2 p-3" data-block-answer-index={block.index}>
+    <div data-block="actions" data-state={answer ? 'pressed' : 'open'} data-block-answer-index={block.index} className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <ul className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
           {block.actions.map((a, i) => {
             const mine = answer?.value === a.value;
@@ -94,7 +96,7 @@ export function ActionsAnswerBlock({ block, conversationId, messageId, answers }
                   aria-pressed={answer ? mine : undefined}
                   iconStart={mine ? <Icon name="check_circle" /> : undefined}
                   onClick={answer || busy ? undefined : () => (a.confirm ? setConfirming(i) : void press(a.value))}
-                  className="whitespace-normal"
+                  className="h-auto min-h-ds-control-sm whitespace-normal py-2 text-left [overflow-wrap:anywhere]"
                 >
                   {a.label}
                 </Button>
@@ -116,6 +118,6 @@ export function ActionsAnswerBlock({ block, conversationId, messageId, answers }
         loading={busy}
         onConfirm={() => { if (asking) { const v = asking.value; setConfirming(null); void press(v); } }}
       />
-    </Card>
+    </div>
   );
 }

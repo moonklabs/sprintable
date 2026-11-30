@@ -22,13 +22,28 @@ export interface ChoicesCardData {
 export function ChoicesCardFace({ data, onChoose }: { data: ChoicesCardData; onChoose?: (index: number) => void }) {
   const t = useTranslations('chats');
   const resolved = data.chosen !== undefined;
-  const inner = (
-      <div className="flex min-w-0 flex-col gap-3 p-3">
+  const inner = <ChoicesBody data={data} onChoose={onChoose} />;
+  // (two plain branches: the card takes a tone ONLY together with its word)
+  return resolved ? (
+    <Card data-block="choices" data-state="chosen" className="min-w-0 max-w-xl">{inner}</Card>
+  ) : (
+    <Card tone="needs-hand" toneLabel={t('blockChoicesNeedsHand')} data-block="choices" data-state="open" className="min-w-0 max-w-xl">{inner}</Card>
+  );
+}
+
+/** story 5062 (one-card fix) — the decision's own parts WITHOUT a card of their own: what sits inside ONE message's card (`BlockCard`) between the head and the foot, or inside `ChoicesCardFace`'s card. `padded` = the card's own
+ * 12 px of room (`ChoicesCardFace`); inside `BlockCard` the body already has it. */
+export function ChoicesBody({ data, onChoose, padded = true, heading = 'h3' }: { data: ChoicesCardData; onChoose?: (index: number) => void; padded?: boolean; /** the question's heading level — one lower than the card's head when the body sits inside a message card (the head is the `h3`) */ heading?: 'h3' | 'h4' }) {
+  const Heading = heading;
+  const t = useTranslations('chats');
+  const resolved = data.chosen !== undefined;
+  return (
+      <div className={cn('flex min-w-0 flex-col gap-3', padded && 'p-3')}>
         <div className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-2">
           <Icon name={resolved ? 'check_circle' : 'touch_app'} className={cn('shrink-0', resolved ? 'text-ds-done' : 'text-ds-needs-hand')} />
           <span>{resolved ? t('blockChoicesAnswered') : t('blockChoicesNeedsHand')}</span>
         </div>
-        <h3 className="m-0 min-w-0 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{data.question}</h3>
+        <Heading className="m-0 min-w-0 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{data.question}</Heading>
         {data.context ? <p className="m-0 min-w-0 rounded-ds-control bg-ds-surface-sunk p-2 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">{data.context}</p> : null}
         <ul className="m-0 flex min-w-0 list-none flex-col gap-2 p-0">
           {data.options.map((o, i) => {
@@ -57,11 +72,5 @@ export function ChoicesCardFace({ data, onChoose }: { data: ChoicesCardData; onC
         </ul>
         {resolved ? <p className="m-0 text-ds-small text-ds-ink-2">{t('blockChoicesBy', { name: data.chosen!.by, label: data.options[data.chosen!.index]?.label ?? '' })}</p> : <p className="m-0 text-ds-small text-ds-ink-3">{t('blockChoicesOnce')}</p>}
       </div>
-  );
-  // (two plain branches: the card takes a tone ONLY together with its word)
-  return resolved ? (
-    <Card data-block="choices" data-state="chosen" className="min-w-0 max-w-xl">{inner}</Card>
-  ) : (
-    <Card tone="needs-hand" toneLabel={t('blockChoicesNeedsHand')} data-block="choices" data-state="open" className="min-w-0 max-w-xl">{inner}</Card>
   );
 }
