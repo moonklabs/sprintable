@@ -443,3 +443,35 @@ async def test_an_update_reconciles_the_messages_references_fully_what_the_new_w
         assert (await _stored(Session, mid2))[0] == own and await _refs(Session, mid2) == before  # (origin included)
     finally:
         await engine.dispose()
+
+
+async def test_the_sending_agent_that_lost_its_project_can_no_longer_update_its_old_card():
+    """a card is sent while the agent holds the room's project; later the agent loses its grant on that project: its old card can no longer be changed through the update road — and the refusal is the SAME one a send gets at that
+    moment (the update road is never looser than a send: the caller is not resolved as a member of the room any more — 403 — before the gate that asks an agent of a project room for its project, story 4846 AC12). Nothing is stored;
+    the grant given back, the same update goes through. (Taking only the agent's placement away while the grant stays changes nothing for a send, nor for an update — the access is the grant.)"""
+    engine, Session, w = await _world()
+    try:
+        mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        async with Session() as s:  # the agent leaves the project: its grant and its placement are gone
+            await s.execute(text("DELETE FROM project_access WHERE member_id = :m AND project_id = :p"), {"m": w.g_p, "p": w.p1})
+            await s.execute(text("DELETE FROM agent_project_profiles WHERE member_id = :m"), {"m": w.g_p})
+            await s.commit()
+        before = await _stored(Session, mid)
+        counts = await _counts(Session)
+        sent = await _send(Session, w, "agent_participant", {"blocks": [A]})
+        r = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
+        assert sent.status_code == 403 and r.status_code == sent.status_code and r.json()["error"]["code"] == sent.json()["error"]["code"], (sent.text, r.text)  # (the same refusal)
+        assert await _stored(Session, mid) == before and await _counts(Session) == counts  # (nothing changed anywhere — a refused send wrote nothing either)
+        async with Session() as s:  # the access is given back
+            from app.models.member import AgentProjectProfile
+            from app.models.project_access import ProjectAccess
+
+            s.add(AgentProjectProfile(id=uuid.uuid4(), member_id=w.g_p, project_id=w.p1))
+            await s.commit()
+            s.add(ProjectAccess(id=uuid.uuid4(), project_id=w.p1, org_member_id=None, member_id=w.g_p, permission="granted", role="member"))
+            await s.commit()
+        again = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
+        assert again.status_code == 200, again.text
+        assert (await _stored(Session, mid))[1]["updated"]["n"] == 1
+    finally:
+        await engine.dispose()
