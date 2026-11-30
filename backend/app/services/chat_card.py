@@ -75,7 +75,7 @@ def has_sole_link_paragraph(content: str) -> bool:
 # story 5059 (A): a number the server lifted out of «#123» is a story reference — but the promoter (story_ref_promoter) already leaves «PR #123» / «pull #123» alone, while it DOES lift «pull request #123» · «merge request #123» ·
 # «풀 리퀘스트 #123» · «풀리퀘 #123» · «머지 요청 #123» (measured 11-30; the Korean words are written as \u escapes below — the BE Korean-strings guard reads a Hangul literal as a user sentence): those words name a PULL REQUEST, whose number shares the «#» space with stories. A card for story 123 under «PR 123» would be wrong in front of everyone, so an
 # auto-lifted token right after such words is no choice of an object — it stays a chip (as it does today). A token the agent wrote itself (explicit) is never held back by this.
-_PR_WORDS_BEFORE_RE = re.compile(r"(?<![A-Za-z0-9_])(?:pr|pull(?:\s*request)?|merge\s*request|mr|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)\s*$", re.IGNORECASE)
+_PR_WORDS_BEFORE_RE = re.compile(r"(?<![A-Za-z0-9_])(?:pr|pull(?:[\s_-]*request)?|merge[\s_-]*request|mr|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)\s*$", re.IGNORECASE)
 
 
 def _after_pr_words(content: str, kind: str, ref: uuid.UUID) -> bool:

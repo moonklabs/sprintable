@@ -147,7 +147,7 @@ async def test_a_number_the_server_lifts_from_a_plain_sentence_is_shown_but_not_
         r = await _send(Session, w, "agent_participant", f"done with #{number} today")
         body = r.json().get("data") or r.json()
         assert body["unfurl"] == {"kind": "story", "ref": str(sid)}, body  # a first-time agent writes «#123», not a token
-        for words in (f"merged 풀 리퀘스트 #{number}", f"merged pull request #{number}", f"merge request #{number}", f"머지 요청 #{number}", f"풀리퀘 #{number}"):
+        for words in (f"merged 풀 리퀘스트 #{number}", f"merged pull request #{number}", f"merge request #{number}", f"pull-request #{number}", f"merge-request #{number}", f"pull_request #{number}", f"머지 요청 #{number}", f"풀리퀘 #{number}"):
             r = await _send(Session, w, "agent_participant", words)
             body = r.json().get("data") or r.json()
             assert body["references"], (words, body)  # the server still lifted it (the chip is as before) …
