@@ -15,9 +15,9 @@ import { NativeSelect } from '@/components/ds/select';
 import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
-  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
+  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, leafToString, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
   refusalReason, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
-  type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue,
+  type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue,
 } from '@/lib/card-template-builder';
 import { CardTemplateError, callShape, previewCardTemplate, requiredSampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
 
@@ -42,6 +42,7 @@ function blockLabel(t: T, kind: BlockKind): string {
     case 'choices': return t('blockChoices');
     case 'actions': return t('blockActions');
     case 'ref': return t('blockRef');
+    case 'table': return t('blockTable');
   }
 }
 function blockHint(t: T, kind: BlockKind): string {
@@ -62,6 +63,7 @@ function blockHint(t: T, kind: BlockKind): string {
     case 'choices': return t('blockChoicesHint');
     case 'actions': return t('blockActionsHint');
     case 'ref': return t('blockRefHint');
+    case 'table': return t('blockTableHint');
   }
 }
 function fieldLabel(t: T, f: FieldSpec): string {
@@ -102,6 +104,8 @@ function fieldLabel(t: T, f: FieldSpec): string {
     case 'actionStyle': return t('actionStyle');
     case 'actionConfirm': return t('actionConfirm');
     case 'fieldTarget': return t('fieldTarget');
+    case 'fieldColumns': return t('fieldColumns');
+    case 'fieldRows': return t('fieldRows');
     default: return t('fieldNextWho');
   }
 }
@@ -161,6 +165,14 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
       return t(i.code === 'valueTwice' ? 'issueValueTwice' : 'issueValueSpaces', { n, block, row: (i.rowIndex ?? 0) + 1, field });
     }
     case 'maxEntriesInvalid': return t('issueMaxEntriesInvalid', { name: i.variable ?? '' });
+    case 'stringEmpty': case 'gridNeedsColumns': {
+      const b = m.blocks[i.blockIndex ?? 0];
+      const n = (i.blockIndex ?? 0) + 1;
+      const block = b && b.kind !== 'raw' ? blockLabel(t, b.kind) : '';
+      if (i.code === 'gridNeedsColumns') return t('issueGridNeedsColumns', { n, block, name: i.variable ?? '' });
+      const spec = b && b.kind !== 'raw' ? BLOCK_SPECS[b.kind].fields.find((x) => x.key === i.field) : undefined;
+      return t('issueStringEmpty', { n, block, field: spec ? fieldLabel(t, spec) : '', row: (i.rowIndex ?? 0) + 1 });
+    }
     case 'listEmpty': case 'listTooLong': case 'listVariableInvalid': case 'rowFieldEmpty': {
       const b = m.blocks[i.blockIndex ?? 0];
       const n = (i.blockIndex ?? 0) + 1;
@@ -277,6 +289,102 @@ function ListEditor({ label, item, value, onChange, m, blockNo }: { label: strin
   );
 }
 
+/** a `strings` field (a table's column names): one text per line, or the whole list taken from a `strings` VARIABLE — never both */
+function StringsEditor({ label, spec, value, onChange, m }: { label: string; spec: NonNullable<FieldSpec['strings']>; value: StringsValue; onChange: (v: StringsValue) => void; m: BuilderModel }) {
+  const t = useTranslations('cardTemplates');
+  const scalar = m.slots.filter((s) => s.kind === 'text' || s.kind === 'enum' || s.kind === 'int' || s.kind === 'bool').map((s) => s.name);
+  const stringsSlots = m.slots.filter((s) => s.kind === 'strings').map((s) => s.name);
+  const items = value.mode === 'items' ? value.items : [];
+  const setItems = (next: Leaf[]) => onChange({ mode: 'items', items: next });
+  const move = (i: number, by: number) => { const next = [...items]; const [x] = next.splice(i, 1); next.splice(i + by, 0, x!); setItems(next); };
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label })} checked={value.mode === 'var'} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: stringsSlots[0] ?? '' } : { mode: 'items', items: [] })} />
+      {value.mode === 'var' ? (
+        stringsSlots.length > 0 ? (
+          <NativeSelect aria-label={t('listVariablePick', { label })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+            {value.name === '' || !stringsSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
+            {stringsSlots.map((n) => <option key={n} value={n}>{n}</option>)}
+          </NativeSelect>
+        ) : <p className="m-0 text-ds-small text-ds-ink-3">{t('stringsVariableNone')}</p>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          {items.map((l, i) => (
+            <div key={i} className="flex min-w-0 items-start gap-1">
+              <div className="min-w-0 flex-1"><LeafEditor leaf={l} onChange={(next) => setItems(items.map((x, j) => (j === i ? next : x)))} variables={scalar} label={t('stringItemFor', { label, n: i + 1 })} /></div>
+              <IconButton variant="quiet" icon="expand_less" label={t('stringUp', { label, n: i + 1 })} disabled={i === 0} onClick={() => move(i, -1)} />
+              <IconButton variant="quiet" icon="expand_more" label={t('stringDown', { label, n: i + 1 })} disabled={i === items.length - 1} onClick={() => move(i, 1)} />
+              <IconButton variant="quiet" icon="delete" label={t('stringRemove', { label, n: i + 1 })} onClick={() => setItems(items.filter((_, j) => j !== i))} />
+            </div>
+          ))}
+          <div className="flex min-w-0 items-center gap-2">
+            <Button variant="secondary" disabled={items.length >= spec.max} onClick={() => setItems([...items, []])}><Icon name="add" />{t('stringAdd', { label })}</Button>
+            {items.length >= spec.max ? <span className="text-ds-small text-ds-ink-3">{t('stringLimit', { max: spec.max })}</span> : null}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** a `grid` field (a table's body): rows of cells as wide as the columns, or the whole grid taken from a `grid` VARIABLE */
+function GridEditor({ label, spec, value, onChange, m, columns }: { label: string; spec: NonNullable<FieldSpec['grid']>; value: GridValue; onChange: (v: GridValue) => void; m: BuilderModel; columns: StringsValue }) {
+  const t = useTranslations('cardTemplates');
+  const gridSlots = m.slots.filter((s) => s.kind === 'grid').map((s) => s.name);
+  const scalar = m.slots.filter((s) => s.kind === 'text' || s.kind === 'enum' || s.kind === 'int' || s.kind === 'bool').map((s) => s.name);
+  const colLeaves = columns.mode === 'items' ? columns.items : null;
+  const rows = value.mode === 'grid' ? value.rows : [];
+  const setRows = (next: Leaf[][]) => onChange({ mode: 'grid', rows: next });
+  const move = (i: number, by: number) => { const next = [...rows]; const [x] = next.splice(i, 1); next.splice(i + by, 0, x!); setRows(next); };
+  const asVar = value.mode === 'var';
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label })} checked={asVar} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: gridSlots[0] ?? '' } : { mode: 'grid', rows: [] })} />
+      {value.mode === 'var' ? (
+        gridSlots.length > 0 ? (
+          <NativeSelect aria-label={t('listVariablePick', { label })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+            {value.name === '' || !gridSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
+            {gridSlots.map((n) => <option key={n} value={n}>{n}</option>)}
+          </NativeSelect>
+        ) : <p className="m-0 text-ds-small text-ds-ink-3">{t('gridVariableNone')}</p>
+      ) : colLeaves === null ? (
+        <p className="m-0 text-ds-small text-ds-ink-3">{t('gridNeedsFixedColumns')}</p>
+      ) : colLeaves.length === 0 ? (
+        <p className="m-0 text-ds-small text-ds-ink-3">{t('gridNoColumns')}</p>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-2">
+          {rows.map((row, ri) => (
+            <div key={ri} className="flex min-w-0 flex-col gap-1.5 rounded-ds-control border border-ds-line bg-ds-surface p-2">
+              <div className="flex min-w-0 items-center gap-1">
+                <span className="min-w-0 flex-1 text-ds-small font-semibold text-ds-ink-2">{t('gridRowTitle', { n: ri + 1 })}</span>
+                <IconButton variant="quiet" icon="expand_less" label={t('gridRowUp', { n: ri + 1 })} disabled={ri === 0} onClick={() => move(ri, -1)} />
+                <IconButton variant="quiet" icon="expand_more" label={t('gridRowDown', { n: ri + 1 })} disabled={ri === rows.length - 1} onClick={() => move(ri, 1)} />
+                <IconButton variant="quiet" icon="delete" label={t('gridRowRemove', { n: ri + 1 })} onClick={() => setRows(rows.filter((_, j) => j !== ri))} />
+              </div>
+              {colLeaves.map((cl, ci) => {
+                const colName = leafToString(cl) || t('gridColumnUnnamed');
+                const cell = row[ci] ?? [];
+                const lbl = t('gridCell', { row: ri + 1, col: ci + 1, name: colName });
+                const set = (next: Leaf) => setRows(rows.map((r, j) => (j === ri ? colLeaves.map((_, c) => (c === ci ? next : (r[c] ?? []))) : r)));
+                return (
+                  <div key={ci} className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-ds-small text-ds-ink-3">{colName}</span>
+                    <LeafEditor leaf={cell} onChange={set} variables={scalar} label={lbl} />
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          <div className="flex min-w-0 items-center gap-2">
+            <Button variant="secondary" disabled={rows.length >= spec.max} onClick={() => setRows([...rows, colLeaves.map(() => [] as Leaf)])}><Icon name="add" />{t('gridRowAdd')}</Button>
+            {rows.length >= spec.max ? <span className="text-ds-small text-ds-ink-3">{t('gridRowLimit', { max: spec.max })}</span> : null}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
   b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onRemove: () => void;
 }) {
@@ -300,6 +408,25 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
         const v = known.values[f.key];
         if (f.kind === 'yesno') return <Checkbox key={f.key} label={label} checked={v === true} onCheckedChange={(c) => onEdit(f.key, c === true)} />;
         const leaf = Array.isArray(v) ? v : [];
+        if (f.kind === 'strings') {
+          const sv: StringsValue = isStringsValue(v) ? v : { mode: 'items', items: [] };
+          return (
+            <div key={f.key} className="flex min-w-0 flex-col gap-1">
+              <span className="text-ds-small text-ds-ink-3">{label}</span>
+              <StringsEditor label={label} spec={f.strings!} value={sv} onChange={(next) => onEdit(f.key, next)} m={m} />
+            </div>
+          );
+        }
+        if (f.kind === 'grid') {
+          const gv: GridValue = isGridValue(v) ? v : { mode: 'grid', rows: [] };
+          const cols = (known as KnownBlock).values[f.grid!.columnsKey];
+          return (
+            <div key={f.key} className="flex min-w-0 flex-col gap-1">
+              <span className="text-ds-small text-ds-ink-3">{label}</span>
+              <GridEditor label={label} spec={f.grid!} value={gv} onChange={(next) => onEdit(f.key, next)} m={m} columns={isStringsValue(cols) ? cols : { mode: 'items', items: [] }} />
+            </div>
+          );
+        }
         if (f.kind === 'object') {
           const refSlots = m.slots.filter((x) => x.kind === 'ref').map((x) => x.name);
           const cur = typeof v === 'string' ? v : '';
