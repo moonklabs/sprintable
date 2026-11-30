@@ -28,6 +28,14 @@ async function press(el: Element, key: string) {
   });
 }
 import { Checkbox } from './checkbox';
+import axe from 'axe-core';
+// the accessible NAME as axe-core's accname computes it over the real DOM (what `getByRole('checkbox', { name })` matches): not the attribute, the RESULT
+type AxeInternals = { setup: (n: Element) => void; teardown: () => void; utils: { getNodeFromTree: (e: Element) => unknown }; commons: { text: { accessibleTextVirtual: (v: unknown) => string } } };
+const accessibleName = (el: Element): string => {
+  const ax = axe as unknown as AxeInternals;
+  ax.setup(document.body);
+  try { return ax.commons.text.accessibleTextVirtual(ax.utils.getNodeFromTree(el)).trim(); } finally { ax.teardown(); }
+};
 
 const box = () => container.querySelector('[role="checkbox"]') as HTMLElement;
 
@@ -105,6 +113,13 @@ describe('ds Checkbox', () => {
     const named = boxes.map((b) => document.getElementById(b.getAttribute('aria-labelledby')!)!);
     expect(named.map((n) => n.querySelector('.sr-only')!.textContent)).toEqual(['변수 title: 꼭 채워야 해요', '변수 why: 꼭 채워야 해요']);
     expect(named.every((n) => n.querySelector('[aria-hidden="true"]:not(input)')!.textContent === '꼭 채워야 해요')).toBe(true); // (the visible text is still drawn)
+  });
+
+  it('⭐계산된 이름: aria-label을 준 칸은 줄마다 그 글(보이는 글을 품음) · 안 준 칸은 보이는 글', async () => {
+    await render(<><Checkbox label="꼭 채워야 해요" aria-label="변수 title: 꼭 채워야 해요" checked={false} onCheckedChange={() => {}} /><Checkbox label="꼭 채워야 해요" aria-label="변수 why: 꼭 채워야 해요" checked={false} onCheckedChange={() => {}} /><Checkbox label="알림 받기" checked={false} onCheckedChange={() => {}} /></>);
+    const names = [...container.querySelectorAll('[role="checkbox"]')].map(accessibleName);
+    expect(names).toEqual(['변수 title: 꼭 채워야 해요', '변수 why: 꼭 채워야 해요', '알림 받기']);
+    expect(names[0]).toContain('꼭 채워야 해요'); // label-in-name (WCAG 2.5.3): the visible words are inside the name
   });
 
   it('aria-label이 없으면 지금처럼 보이는 이름 글이 이름이다(aria-labelledby → 이름 span)', async () => {
