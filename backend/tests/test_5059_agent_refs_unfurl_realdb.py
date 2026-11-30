@@ -150,8 +150,8 @@ async def test_a_number_the_server_lifts_from_a_plain_sentence_is_shown_but_not_
         for words in (f"merged 풀 리퀘스트 #{number}", f"merged pull request #{number}", f"merge request #{number}", f"pull-request #{number}", f"merge-request #{number}", f"pull_request #{number}", f"머지 요청 #{number}", f"풀리퀘 #{number}"):
             r = await _send(Session, w, "agent_participant", words)
             body = r.json().get("data") or r.json()
-            assert body["references"], (words, body)  # the server still lifted it (the chip is as before) …
-            assert body["unfurl"] is None, (words, body)  # … but a pull request's number is no choice of a story
+            assert not body.get("references"), (words, body)  # story 5063 (AC6): the number of a pull request is no story's — the promotion leaves it alone (it used to lift it to a chip)
+            assert body["unfurl"] is None, (words, body)  # … and so no card of a story
     finally:
         await engine.dispose()
 

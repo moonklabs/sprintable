@@ -514,6 +514,10 @@ class SprintableMCPServer(MCPServer):
 mcp = SprintableMCPServer(
     name="sprintable-mcp-python",
     instructions=(
+        # story 5063 (K3) — the FIRST words of what every client reads at connect time (a client may cut it long before its end): when you report progress, ask a person to choose, or show a table, send a CARD — not plain text.
+        # A person answers a `choices` card with ONE BUTTON and the pick comes back to you. (Product capability: no memory file of ours says this.)
+        "Sprintable chat: to report progress, ask a person to choose, or show a table, send a CARD with send_chat_message "
+        "(blocks: progress · choices · table …, or preset — see sprintable_list_chat_presets); a person answers choices with a button and you receive the pick. "
         "Sprintable Python MCP server. "
         f"Backend: {settings.sprintable_api_url} "
         # story #3933(AC4) — 도구 오류 응답은 1행 "Error: {code}: {message}"(하위호환) 뒤에
@@ -1008,7 +1012,7 @@ _TOOL_DEFS: list[tuple] = [
      " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
      ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
-     "[조직] conversation thread에 채팅 메시지 발송 — 글만이 아니라 blocks로 진행 · 표 · 필드 · 물건 카드를 방에 한 장의"
+     "[조직] conversation thread에 채팅 메시지 발송 — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
      " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로 — 또는 틀 이름 + 값(preset · values)으로 서버가 펼치게, 목록은 sprintable_list_chat_presets). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
@@ -1283,7 +1287,8 @@ _TOOL_DEFS: list[tuple] = [
 ]
 
 # story 5059 (D): a tool the client should have in hand from the start of a session, not only after it searches for it (Claude Code reads `anthropic/alwaysLoad`; a client that does not know the key ignores it)
-_TOOL_META: dict[str, dict] = {"sprintable_show_in_chat": {"anthropic/alwaysLoad": True}}
+# story 5063 (K3): the send tool and the list of forms too — a bare agent that has to SEARCH for «how do I send a card» never does
+_TOOL_META: dict[str, dict] = {name: {"anthropic/alwaysLoad": True} for name in ("sprintable_show_in_chat", "sprintable_send_chat_message", "sprintable_list_chat_presets")}
 
 for _name, _doc, _cls, _fn in _TOOL_DEFS:
     mcp.tool(meta=_TOOL_META.get(_name))(_flat(_name, _doc, _cls, _fn))

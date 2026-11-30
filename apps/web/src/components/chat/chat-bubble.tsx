@@ -45,6 +45,7 @@ import { ChatCard } from './cards/card-catalog';
 import { ChatBlocks } from './blocks/chat-blocks';
 import { CorrectionLines } from './correction-lines';
 import { parseBlocks } from './blocks/parse-blocks';
+import { parseUnderRefs, UnderRefsCard } from './blocks/under-refs-card';
 import { parseBlockAnswers } from '@/lib/chat-block-answers';
 import { parseCardRef } from './cards/card-kinds';
 import { EVENT_CARD_SHELL, EventBlockCard, isMachineEventContent } from './event-block-card';
@@ -533,6 +534,8 @@ export function ChatBubble({
   const chatCard = !isDeleted ? message.card ?? null : null; // (an approval_target outranks it in the chain below — one order, in one place)
   // story 5059 (A): the object the server chose to show UNDER an agent's words (the words stay — `card` above is the card INSTEAD of them). Only an ordinary text bubble of an agent carries it (the other shapes are drawn whole by their own branch).
   const unfurlRef = !isDeleted && isAgent && !chatCard ? parseCardRef(message.unfurl) : null;
+  // story 5063 (K3): the progress card the SERVER put under an agent's words — pointers only; each row is read for the viewer
+  const underRefs = !isDeleted && isAgent && !chatCard ? parseUnderRefs(message.under_refs) : null;
   // story 5061 (K1): the blocks an AGENT sent (a person never writes them) are drawn as ONE card INSTEAD of the words (the words are the server's summary of them — what an older web and an agent reading through MCP see). Nothing the web can
   // draw (an unknown type · a line that does not fit) = null = the words are drawn as before.
   const chatBlocks = !isDeleted && isAgent && !chatCard ? parseBlocks(message.blocks) : null;
@@ -982,6 +985,10 @@ export function ChatBubble({
                 <ChatMarkdown content={displayContent} isMine={isMine} references={message.references} entityStatusByKey={entityStatusByKey} onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey} />
               )}
             </div>
+          )}
+
+          {underRefs && !approvalTarget && !serverCommand && !hitlRequest && !isCmd && !(eventTarget && eventBlockTemplate) && !eventTextFallback && !chatBlocks && (
+            <div data-testid="chat-bubble-under-refs" className="min-w-0 max-w-full"><UnderRefsCard refs={underRefs} /></div>
           )}
 
           {/* story 5059 (A) — the object the agent's words point at, drawn as the card the viewer's own rights allow (ChatCard reads it for the viewer). Not for the other shapes (approval · event · command · hitl): they are drawn whole above. */}

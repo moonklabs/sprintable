@@ -385,7 +385,7 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         if isinstance(raw, dict):
             # story #4430 — `delivery` (participants a block kept the message from: a count and a closed reason) must reach
             # the agent that sent it too; the silent two-month loss had an agent on the sending side.
-            for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery"):
+            for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery", "hints"):  # ("hints": story 5063 — what the product tells an agent about the shape of its own words)
                 if sibling_key in raw:
                     result[sibling_key] = raw[sibling_key]
         if isinstance(result, dict) and result.get("blocks"):
