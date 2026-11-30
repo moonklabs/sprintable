@@ -35,7 +35,7 @@ async function build() {
           { type: 'header', text: '가입 승인 요청 — {{payload.name}}' },
           { type: 'text', text: '새 가입이 들어왔어요. **검토 단계**로 넘길까요? 규칙 \`rule-7\`도 봐 주세요.' },
           { type: 'fields', fields: [ { label: '대상', value: '{{payload.name}}' }, { label: '메모', value: '{{payload.note}}' }, { label: '단계', value: '검토' }, { label: '아주긴라벨'.repeat(18), value: '값' } ] },
-          { type: 'actions', actions: [ { label: '승인으로 올리기', definition_key: 'org.acme.approve' }, { label: LONG, definition_key: 'org.acme.long' }, { label: '사람만 반려', definition_key: 'org.acme.reject', auth: { human_only: true } }, { label: '관리자만', definition_key: 'org.acme.admin', auth: { role: ['admin'] } } ] },
+          { type: 'actions', actions: [ { label: '승인으로 올리기', definition_key: 'org.acme.approve' }, { label: LONG, definition_key: 'org.acme.long' }, { label: '사람만 반려할 수 있는 단추예요 — 이 글은 아주 길어서 좁은 폰 화면에서 줄이 바뀌어야 하고 까닭 글도 같이 보여야 해요', definition_key: 'org.acme.reject', auth: { human_only: true } }, { label: '관리자만누를수있는단추'.repeat(8), definition_key: 'org.acme.admin', auth: { role: ['admin'] } } ] },
         ] };
         const payload = { name: '가입 흐름 정리', note: '아주긴메모'.repeat(30) };
         window.__mountScenes = (w) => {
@@ -109,7 +109,17 @@ for (const width of [390, 1440]) {
         const buttons = await page.evaluate(() => Array.from(document.querySelectorAll('[data-case="template"] button')).map((b) => { const r = (b as HTMLElement).getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), disabled: (b as HTMLButtonElement).disabled, text: (b.textContent || '').slice(0, 20) }; }));
         expect(buttons.length, 'four publish buttons').toBe(4);
         expect(buttons.filter((b) => b.disabled).length, 'the people-only and the role-only are shut for this viewer').toBe(2);
-        const spilling = await page.evaluate(() => Array.from(document.querySelectorAll('#col button')).filter((b) => (b as HTMLElement).scrollHeight > (b as HTMLElement).clientHeight + 1).map((b) => (b.textContent || '').slice(0, 24)));
+        // nothing of the template card may run past the CARD (the card clips with overflow-hidden, so a document-overflow check passes while a long shut button is cut — dev 11-30, 390): every part sits inside the card and the shut buttons' reasons are on screen
+        const clipped = await page.evaluate(() => {
+          const card = document.querySelector('[data-case="template"] [data-block-card]') as HTMLElement; const cr = card.getBoundingClientRect(); const out: string[] = [];
+          for (const el of Array.from(card.querySelectorAll('*'))) { const r = (el as HTMLElement).getBoundingClientRect(); if (r.width > 1 && r.height > 1 && (r.right > cr.right + 0.5 || r.left < cr.left - 0.5)) out.push(`${el.tagName.toLowerCase()} ${(el.textContent || '').slice(0, 16)} ${Math.round(r.left - cr.left)}..${Math.round(r.right - cr.left)} of ${Math.round(cr.width)}`); }
+          const reasons = Array.from(card.querySelectorAll('button[disabled]')).map((b) => { const id = b.getAttribute('aria-describedby'); const p = id ? document.getElementById(id) : null; const r = p?.getBoundingClientRect(); return r ? Math.round(r.width) : 0; });
+          return { out, reasons };
+        });
+        expect(clipped.out, `parts running past the card: ${clipped.out.join(' | ')}`).toEqual([]);
+        expect(clipped.reasons.length, 'two shut buttons').toBe(2);
+        expect(clipped.reasons.every((w) => w > 20), `a shut button's reason is on screen: widths ${JSON.stringify(clipped.reasons)}`).toBe(true);
+        const spilling = await page.evaluate(() => Array.from(document.querySelectorAll('#col button')).filter((b) => (b as HTMLElement).scrollHeight > (b as HTMLElement).clientHeight + 1 || (b as HTMLElement).scrollWidth > (b as HTMLElement).clientWidth + 1).map((b) => (b.textContent || '').slice(0, 24)));
         expect(spilling, `labels spilling out of their button: ${JSON.stringify(spilling)}`).toEqual([]);
         // the words keep their emphasis (PO 11-30: «검토 단계» was bold in the old card and plain in the first new one): the bold run is HEAVIER than the body it sits in, the code run reads as code (mono · its own ground)
         const emphasis = await page.evaluate(() => {
