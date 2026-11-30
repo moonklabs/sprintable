@@ -9084,11 +9084,8 @@
     "orVariable": "또는 변수로 받기",
     "varsHint": "에이전트가 채우는 값이에요. 블록 안에서 골라 넣어요 — 중괄호를 직접 입력하지 않아도 돼요",
     "varAdd": "변수 추가",
-    "varName": "변수 이름",
     "varHint": "설명",
     "varOptions": "보기(쉼표로 나눠요)",
-    "varRangeLow": "최소",
-    "varRangeHigh": "최대",
     "varLocked": "이 종류는 아직 이 화면에서 고칠 수 없어요",
     "varInUse": "쓰는 블록이 있어서 지울 수 없어요 — 블록에서 먼저 빼 주세요",
     "varRemove": "변수 {name} 지우기",
@@ -9115,6 +9112,13 @@
     "templateMissing": "이 템플릿을 찾을 수 없어요 — 지워졌을 수 있어요",
     "insertVariableFor": "변수 넣기: {label}",
     "varKindFor": "변수 {name} 종류",
-    "addBlockAria": "블록 추가: {label}"
+    "addBlockAria": "블록 추가: {label}",
+    "varNameFor": "변수 {name} 이름",
+    "varHintFor": "변수 {name} 설명",
+    "varOptionsFor": "변수 {name} 보기(쉼표로 나눠요)",
+    "varRangeLowFor": "변수 {name} 최소",
+    "varRangeHighFor": "변수 {name} 최대",
+    "requiredCheckFor": "변수 {name}: 꼭 채워야 해요",
+    "issueVariableUnknown": "정해지지 않은 변수가 쓰이고 있어요: {name} — 변수 목록에 추가하거나 칩을 빼 주세요"
   }
 }

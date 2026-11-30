@@ -112,6 +112,7 @@ describe('카드 템플릿 만들기', () => {
     expect(container.textContent).toContain(T.saveFailed);
     expect(container.textContent).toContain('1번째 블록에서 거절됐어요');
     expect(container.textContent).toContain('text is longer than 120 characters');
+    expect(container.textContent).not.toContain('blocks[0]'); // (the block is pointed at once: red + «1번째 블록에서 거절됐어요»)
     expect(block(0).className).toContain('border-ds-failed');
   });
 
@@ -131,5 +132,40 @@ describe('카드 템플릿 만들기', () => {
     expect(block(0).textContent).toContain(T.blockDivider);
     await click(block(0).querySelector('button[aria-label$="삭제"]')!);
     expect(container.querySelectorAll('[data-testid^="builder-block-"]')).toHaveLength(1);
+  });
+
+  it('⭐친 {{이름}}은 바로 변수 칩이 됨(보이는 것 = 저장되는 것) · 없는 변수면 저장 前에 짚음', async () => {
+    await draw(fromTemplate({ ...EXISTING, slots: [EXISTING.slots[0]], blocks: [{ type: 'header', text: '{{title}}' }] } as never, 'release_note'), false);
+    const input = block(0).querySelector('input[aria-label="제목"]') as HTMLInputElement;
+    await type(input, '{{ghost}}');
+    expect(block(0).textContent).toContain('ghost');
+    expect(block(0).querySelector('button[aria-label="변수 ghost 빼기"]')).not.toBeNull();
+    await click(btn(T.save));
+    expect(container.textContent).toContain('정해지지 않은 변수가 쓰이고 있어요: ghost');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false);
+  });
+
+  it('⭐저장을 빠르게 두 번 눌러도 한 번만 보냄', async () => {
+    await draw(fromTemplate({ ...EXISTING, slots: [EXISTING.slots[0]], blocks: [{ type: 'header', text: '{{title}}' }] } as never, 'release_note'), false);
+    const save = btn(T.save);
+    await act(async () => { save.click(); save.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('변수 줄의 칸마다 변수 이름이 든 라벨(어느 줄의 칸인지 읽힘) · 종류를 바꾸면 그 종류에 없는 키(보기 · 범위)는 안 따라감', async () => {
+    const withEnum = { ...EXISTING, slots: [{ name: 'title', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: false, options: ['a', 'b'] }], blocks: [{ type: 'header', text: '{{title}} {{state}}' }] };
+    await draw(fromTemplate(withEnum as never, 'release_note'), false);
+    expect(container.querySelector('[data-testid="builder-var-state"] input[aria-label="변수 state 보기(쉼표로 나눠요)"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="builder-var-state"] [aria-label="변수 state: 꼭 채워야 해요"]')).not.toBeNull();
+    await type(container.querySelector('[data-testid="builder-var-state"] select[aria-label="변수 state 종류"]')!, 'int');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!;
+    const slots = JSON.parse((put[1] as RequestInit).body as string).slots as Array<Record<string, unknown>>;
+    const state = slots.find((x) => x.name === 'state')!;
+    expect(state.kind).toBe('int');
+    expect(state.range).toEqual([0, 100]);
+    expect('options' in state).toBe(false); // (the server refuses `options` on a number: the old keys must not follow the kind)
   });
 });

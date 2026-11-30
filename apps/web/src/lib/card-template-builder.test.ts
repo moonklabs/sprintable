@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLOCK_ORDER, BLOCK_SPECS, addBlock, appendVariable, blockToRecipe, emptyModel, fromTemplate, leafToString, moveBlock, newBlock, recipeToBlock, refusalBlockIndex, refusalSlotIndex,
-  removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
+  refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
 } from './card-template-builder';
 
 const SLOTS = [
@@ -50,12 +50,14 @@ describe('block specs', () => {
 });
 
 describe('model → recipe', () => {
-  it('⭐an empty optional field is left out · an empty required field is "" (the server then names it) · yes/no only when yes', () => {
+  it('⭐an empty optional field is left out · an empty required field is "" (the server then names it) · a yes/no is written only when it was set (an explicit false stays)', () => {
     const d = newBlock('details', 'x');
     expect(blockToRecipe(d)).toEqual({ type: 'details', text: '' });
     const filled = { ...d, values: { text: [{ t: '긴 글' }], summary: [{ t: '요약' }], open: true } } as KnownBlock;
     expect(blockToRecipe(filled)).toEqual({ type: 'details', text: '긴 글', summary: '요약', open: true });
     expect(blockToRecipe(newBlock('divider', 'd'))).toEqual({ type: 'divider' });
+    expect(blockToRecipe(recipeToBlock({ type: 'details', text: 'a', open: false }, 'o'))).toEqual({ type: 'details', text: 'a', open: false }); // (an explicit false is not turned into «absent»)
+    expect(blockToRecipe(recipeToBlock({ type: 'details', text: 'a' }, 'o'))).toEqual({ type: 'details', text: 'a' }); // (and an absent key stays absent)
   });
   it('⭐the whole model round-trips: the recipe a known block gave comes back the same', () => {
     const m = fromTemplate(TEMPLATE, 'release_note');
@@ -153,6 +155,10 @@ describe('checks before saving', () => {
     expect(codes).toContain('variableNameInvalid:next'); // (a part every template already has)
     expect(codes).toContain('enumNoOptions:pick');
   });
+  it('⭐a chip for a variable that is not in the list is named (the server would refuse the placeholder)', () => {
+    const m = setField(ok, ok.blocks[0]!.id, 'text', [{ v: 'ghost' }]);
+    expect(validateModel(m, { isNew: false }).filter((i) => i.code === 'variableUnknown')).toEqual([{ code: 'variableUnknown', variable: 'ghost' }]);
+  });
   it('a variable name used twice is named', () => {
     const m = { ...ok, slots: [...ok.slots, { name: 'why', kind: 'text', required: false }] } as BuilderModel;
     expect(validateModel(m, { isNew: false }).map((i) => i.code)).toContain('variableNameTaken');
@@ -165,5 +171,10 @@ describe('the server refusal → where it points', () => {
     expect(refusalBlockIndex('slots[1].kind: kind must be one of …')).toBeNull();
     expect(refusalSlotIndex('slots[1].kind: kind must be one of …')).toBe(1);
     expect(refusalBlockIndex('name: a lowercase word')).toBeNull();
+  });
+  it('⭐the `blocks[n]: ` head is cut from the text shown (the block is already pointed at) · other heads stay', () => {
+    expect(refusalReason("blocks[12]: text is longer than 120 characters")).toBe('text is longer than 120 characters');
+    expect(refusalReason('slots[1].kind: kind must be one of')).toBe('slots[1].kind: kind must be one of');
+    expect(refusalReason('name: a lowercase word')).toBe('name: a lowercase word');
   });
 });

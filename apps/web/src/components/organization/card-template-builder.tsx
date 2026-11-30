@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
@@ -15,8 +15,8 @@ import { NativeSelect } from '@/components/ds/select';
 import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
-  BLOCK_ORDER, BLOCK_SPECS, EDITABLE_SLOT_KINDS, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
-  setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
+  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, EDITABLE_SLOT_KINDS, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
+  refusalReason, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
   type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type Issue, type KnownBlock, type Leaf,
 } from '@/lib/card-template-builder';
 import { CardTemplateError, callShape, previewCardTemplate, requiredSampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
@@ -102,6 +102,7 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
     case 'variableNameInvalid': return t('issueVariableNameInvalid', { name: i.variable ?? '' });
     case 'variableNameTaken': return t('issueVariableNameTaken', { name: i.variable ?? '' });
     case 'enumNoOptions': return t('issueEnumNoOptions', { name: i.variable ?? '' });
+    case 'variableUnknown': return t('issueVariableUnknown', { name: i.variable ?? '' });
   }
 }
 
@@ -109,7 +110,8 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
 function LeafEditor({ leaf, onChange, variables, label, multiline, word }: { leaf: Leaf; onChange: (l: Leaf) => void; variables: string[]; label: string; multiline?: boolean; word?: boolean }) {
   const t = useTranslations('cardTemplates');
   const parts = leaf.length === 0 || isVar(leaf[leaf.length - 1]!) ? [...leaf, { t: '' }] : leaf;
-  const setPart = (i: number, text: string) => { const next = parts.map((p, j) => (j === i ? { t: text } : p)); onChange(mergeText(next)); };
+  // a typed `{{name}}` is a variable chip at once — what the admin sees is what is saved (never plain-looking text that turns into a variable on reload)
+  const setPart = (i: number, text: string) => { const next = parts.flatMap((p, j) => (j === i ? (stringToLeaf(text) ?? [{ t: text }]) : [p])); onChange(mergeText(next)); };
   const dropChip = (i: number) => onChange(mergeText(parts.filter((_, j) => j !== i)));
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-ds-control border border-ds-line-control bg-ds-surface px-2 py-1">
@@ -213,18 +215,18 @@ function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: Buil
           const inUse = used.has(s.name);
           return (
             <div key={s.name} className="flex min-w-0 flex-wrap items-center gap-2 rounded-ds-control border border-ds-line bg-ds-surface-high px-3 py-2" data-testid={`builder-var-${s.name}`}>
-              {editable ? <Input aria-label={t('varName')} className="w-32 font-mono" defaultValue={s.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== s.name && !m.slots.some((x) => x.name === v)) onChange(renameSlot(m, s.name, v)); else e.target.value = s.name; }} /> : <DataText>{s.name}</DataText>}
+              {editable ? <Input aria-label={t('varNameFor', { name: s.name })} className="w-32 font-mono" defaultValue={s.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== s.name && !m.slots.some((x) => x.name === v)) onChange(renameSlot(m, s.name, v)); else e.target.value = s.name; }} /> : <DataText>{s.name}</DataText>}
               {editable ? (
                 <NativeSelect aria-label={t('varKindFor', { name: s.name })} className="w-auto" value={s.kind} onChange={(e) => setKind(s, e.target.value as SlotKind)}>
                   {EDITABLE_SLOT_KINDS.map((k) => <option key={k} value={k}>{kindLabel(t, k)}</option>)}
                 </NativeSelect>
               ) : <Chip>{kindLabel(t, s.kind)}</Chip>}
               {s.required ? <Chip tone="needs-hand" dot>{t('required')}</Chip> : <Chip tone="neutral">{t('optional')}</Chip>}
-              {editable ? <Checkbox label={t('requiredCheck')} checked={s.required} onCheckedChange={(c) => onChange(updateSlot(m, s.name, { required: c === true }))} /> : <span className="text-ds-small text-ds-ink-3">{t('varLocked')}</span>}
-              {editable ? <Input aria-label={t('varHint')} className="min-w-32 flex-1" defaultValue={s.hint ?? ''} placeholder={t('varHint')} onBlur={(e) => onChange(updateSlot(m, s.name, { hint: e.target.value }))} /> : null}
-              {editable && s.kind === 'enum' ? <Input aria-label={t('varOptions')} className="min-w-40 flex-1" defaultValue={(s.options ?? []).join(', ')} placeholder={t('varOptions')} onBlur={(e) => onChange(updateSlot(m, s.name, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) }))} /> : null}
+              {editable ? <Checkbox label={t('requiredCheck')} aria-label={t('requiredCheckFor', { name: s.name })} checked={s.required} onCheckedChange={(c) => onChange(updateSlot(m, s.name, { required: c === true }))} /> : <span className="text-ds-small text-ds-ink-3">{t('varLocked')}</span>}
+              {editable ? <Input aria-label={t('varHintFor', { name: s.name })} className="min-w-32 flex-1" defaultValue={s.hint ?? ''} placeholder={t('varHint')} onBlur={(e) => onChange(updateSlot(m, s.name, { hint: e.target.value }))} /> : null}
+              {editable && s.kind === 'enum' ? <Input aria-label={t('varOptionsFor', { name: s.name })} className="min-w-40 flex-1" defaultValue={(s.options ?? []).join(', ')} placeholder={t('varOptions')} onBlur={(e) => onChange(updateSlot(m, s.name, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) }))} /> : null}
               {editable && s.kind === 'int' ? (
-                <span className="inline-flex items-center gap-1"><Input aria-label={t('varRangeLow')} type="number" className="w-20" defaultValue={s.range?.[0] ?? 0} onBlur={(e) => onChange(updateSlot(m, s.name, { range: [Number(e.target.value), s.range?.[1] ?? 100] }))} /><span>~</span><Input aria-label={t('varRangeHigh')} type="number" className="w-20" defaultValue={s.range?.[1] ?? 100} onBlur={(e) => onChange(updateSlot(m, s.name, { range: [s.range?.[0] ?? 0, Number(e.target.value)] }))} /></span>
+                <span className="inline-flex items-center gap-1"><Input aria-label={t('varRangeLowFor', { name: s.name })} type="number" className="w-20" defaultValue={s.range?.[0] ?? 0} onBlur={(e) => onChange(updateSlot(m, s.name, { range: [Number(e.target.value), s.range?.[1] ?? 100] }))} /><span>~</span><Input aria-label={t('varRangeHighFor', { name: s.name })} type="number" className="w-20" defaultValue={s.range?.[1] ?? 100} onBlur={(e) => onChange(updateSlot(m, s.name, { range: [s.range?.[0] ?? 0, Number(e.target.value)] }))} /></span>
               ) : null}
               <IconButton variant="quiet" icon="delete" label={t('varRemove', { name: s.name })} disabled={inUse} aria-describedby={inUse ? `var-inuse-${s.name}` : undefined} onClick={() => onChange(removeSlot(m, s.name).model)} />
               {inUse ? <span id={`var-inuse-${s.name}`} className="basis-full text-ds-small text-ds-ink-3">{t('varInUse')}</span> : null}
@@ -253,6 +255,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
   const [shownIssues, setShownIssues] = useState<Issue[]>([]);
   const [refusal, setRefusal] = useState<{ detail: string; status: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false); // (taken at once — the disabled state only shows after the next render, a fast second press would send twice)
   const [preview, setPreview] = useState<PreviewState>({ kind: 'idle' });
   const issues = useMemo(() => validateModel(m, { isNew }), [m, isNew]);
   const definition = useMemo(() => toDefinition(m), [m]);
@@ -280,8 +283,10 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
   }, [previewKey, blockingIssues]);
 
   const save = async () => {
+    if (savingRef.current) return;
     if (issues.length > 0) { setShownIssues(issues); return; }
     setShownIssues([]);
+    savingRef.current = true;
     setSaving(true);
     try {
       await saveCardTemplate({ name: m.name, title: m.title, about: m.about, definition, isNew });
@@ -289,6 +294,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
     } catch (e) {
       setRefusal({ detail: e instanceof Error ? e.message : t('errorGeneric'), status: e instanceof CardTemplateError ? e.status : 0 });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -315,7 +321,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
         <Field label={`${t('aboutLabel')} (${t('aboutHint')})`}>{(c) => <Input {...c} value={m.about} onChange={(e) => edit({ ...m, about: e.target.value })} />}</Field>
       </div>
       {shownIssues.length > 0 ? <Banner tone="failed"><ul className="m-0 list-none p-0">{shownIssues.map((i, k) => <li key={k}>{issueText(t, m, i)}</li>)}</ul></Banner> : null}
-      {refusal ? <Banner tone="failed">{refusal.status === 409 ? t('copyExists') : t('saveFailed')} {refusedBlock !== null ? t('refusedAtBlock', { n: refusedBlock + 1 }) : null} {t('brokenDetail')} <DataText>{refusal.detail}</DataText></Banner> : null}
+      {refusal ? <Banner tone="failed">{refusal.status === 409 ? t('copyExists') : t('saveFailed')} {refusedBlock !== null ? t('refusedAtBlock', { n: refusedBlock + 1 }) : null} {t('brokenDetail')} <DataText>{refusalReason(refusal.detail)}</DataText></Banner> : null}
       <div className="grid min-w-0 gap-4 lg:grid-cols-[250px_minmax(0,1fr)_minmax(0,390px)]">
         <section className="hidden min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3 lg:flex" aria-label={t('paletteTitle')}>
           <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('paletteTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('paletteHint')}</p></div>
@@ -358,7 +364,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
                 <div className="flex min-w-0 flex-col gap-1"><span className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-3"><Icon name="visibility" size="sm" />{t('previewAll')}</span><BlockCard blocks={preview.all} /></div>
                 <div className="flex min-w-0 flex-col gap-1"><span className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-3"><Icon name="visibility" size="sm" />{t('previewRequired')}</span><BlockCard blocks={preview.required} /></div>
               </>
-            ) : preview.kind === 'refused' ? <Banner tone="failed">{t('brokenDetail')} <DataText>{preview.detail}</DataText></Banner> : <p className="m-0 text-ds-small text-ds-ink-3">{preview.kind === 'blocked' ? t('previewBlocked') : t('previewLoading')}</p>}
+            ) : preview.kind === 'refused' ? <Banner tone="failed">{t('brokenDetail')} <DataText>{refusalReason(preview.detail)}</DataText></Banner> : <p className="m-0 text-ds-small text-ds-ink-3">{preview.kind === 'blocked' ? t('previewBlocked') : t('previewLoading')}</p>}
           </section>
           <section className="flex min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3" aria-label={t('callTitle')}>
             <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('callTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('callHint')}</p></div>

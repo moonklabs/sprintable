@@ -88,8 +88,8 @@ export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', '
 export const isKnownKind = (t: unknown): t is BlockKind => typeof t === 'string' && Object.prototype.hasOwnProperty.call(BLOCK_SPECS, t);
 
 // ── the model ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-/** a field's value: a leaf (text · word — a word may be a variable chip) or a yes/no (fixed) */
-export type FieldValue = Leaf | boolean;
+/** a field's value: a leaf (text · word — a word may be a variable chip) · a yes/no (fixed; `undefined` = the key is absent, which is not the same text as an explicit `false`) */
+export type FieldValue = Leaf | boolean | undefined;
 export interface KnownBlock { id: string; kind: BlockKind; values: Record<string, FieldValue> }
 /** a block this screen cannot edit: kept as it is (`json` is the recipe block exactly as stored) */
 export interface RawBlock { id: string; kind: 'raw'; json: Record<string, unknown> }
@@ -116,7 +116,7 @@ export function newBlock(kind: BlockKind, id: string = newId()): KnownBlock {
   for (const f of BLOCK_SPECS[kind].fields) {
     if (f.kind === 'text') values[f.key] = [];
     else if (f.kind === 'word') values[f.key] = [];
-    else values[f.key] = false;
+    else values[f.key] = undefined;
   }
   return { id, kind, values };
 }
@@ -129,7 +129,7 @@ export function blockToRecipe(b: BuilderBlock): Record<string, unknown> {
   for (const f of BLOCK_SPECS[b.kind].fields) {
     const v = b.values[f.key];
     if (f.kind === 'yesno') {
-      if (v === true) out[f.key] = true;
+      if (typeof v === 'boolean') out[f.key] = v; // (an explicit false stays — only an absent key stays absent)
       continue;
     }
     const s = Array.isArray(v) ? leafToString(v) : null;
@@ -158,7 +158,7 @@ export function recipeToBlock(json: Record<string, unknown>, id: string = newId(
     const v = json[f.key];
     if (f.kind === 'yesno') {
       if (v !== undefined && typeof v !== 'boolean') return raw();
-      values[f.key] = v === true;
+      values[f.key] = v;
       continue;
     }
     if (v === undefined) { values[f.key] = []; continue; }
@@ -238,7 +238,7 @@ export function appendVariable(leaf: Leaf, name: string, replace = false): Leaf 
 }
 
 // ── checks before saving (the server checks again — these say it in the screen's own words, next to the block) ─────────────────────────
-export type IssueCode = 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
+export type IssueCode = 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
 export interface Issue { code: IssueCode; blockId?: string; blockIndex?: number; field?: string; variable?: string }
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -263,6 +263,8 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
     }
   });
   const used = usedVariables(m);
+  const defined = new Set(m.slots.map((s) => s.name));
+  for (const name of used) if (!defined.has(name)) issues.push({ code: 'variableUnknown', variable: name });
   const seen = new Set<string>();
   for (const s of m.slots) {
     if (!SLOT_NAME_RE.test(s.name) || (COMMON_NAMES as readonly string[]).includes(s.name)) issues.push({ code: 'variableNameInvalid', variable: s.name });
@@ -279,6 +281,10 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
 export function refusalBlockIndex(detail: string): number | null {
   const m = /^blocks\[(\d+)\]/.exec(detail);
   return m ? Number(m[1]) : null;
+}
+/** the server's text without its `blocks[n]: ` head — the screen already points at the block (red + «n번째 블록에서 거절됐어요»), so the number is not said twice in two counts */
+export function refusalReason(detail: string): string {
+  return detail.replace(/^blocks\[\d+\]:\s*/, '');
 }
 export function refusalSlotIndex(detail: string): number | null {
   const m = /^slots\[(\d+)\]/.exec(detail);

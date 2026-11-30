@@ -9084,11 +9084,8 @@
     "orVariable": "Or take from a variable",
     "varsHint": "Values the agent fills in. Pick them inside a block — no need to type braces",
     "varAdd": "Add variable",
-    "varName": "Variable name",
     "varHint": "Description",
     "varOptions": "Choices (separate with commas)",
-    "varRangeLow": "Minimum",
-    "varRangeHigh": "Maximum",
     "varLocked": "This type can't be edited on this screen yet",
     "varInUse": "A block still uses it — take it out of the block first",
     "varRemove": "Delete variable {name}",
@@ -9115,6 +9112,13 @@
     "templateMissing": "Could not find this template — it may have been deleted",
     "insertVariableFor": "Insert variable: {label}",
     "varKindFor": "Type of variable {name}",
-    "addBlockAria": "Add block: {label}"
+    "addBlockAria": "Add block: {label}",
+    "varNameFor": "Name of variable {name}",
+    "varHintFor": "Description of variable {name}",
+    "varOptionsFor": "Choices of variable {name} (separate with commas)",
+    "varRangeLowFor": "Minimum of variable {name}",
+    "varRangeHighFor": "Maximum of variable {name}",
+    "requiredCheckFor": "Variable {name}: must be filled",
+    "issueVariableUnknown": "A variable that is not defined is used: {name} — add it to the variable list or take the chip out"
   }
 }
