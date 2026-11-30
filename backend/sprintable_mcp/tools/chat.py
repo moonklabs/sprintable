@@ -189,8 +189,8 @@ class SendChatInput(ConversationScopedInput):
     preset: str | None = Field(
         default=None,
         description=(
-            "틀 이름(예: progress_report · pull_request · decision_request) — 틀 목록과 칸은 `sprintable_list_chat_presets`로 본다. `values`에 칸 값을 주면 서버가 블록으로 펼쳐 방이 한 장의 카드로 그린다"
-            "(빈 칸은 그 줄이 빠진다 · 필수 칸이 빠지거나 모르는 칸 · 낱말 밖 값은 글 전체가 422로 칸 이름을 알려 준다). `blocks`와 같이 못 쓴다(둘 중 하나). 응답의 blocks_drawn이 방이 그린 블록 수다."
+            "틀 이름(예: progress_report · pull_request · decision_request, 또는 이 조직 관리자가 만든 틀 org.release_note) — 틀 목록과 칸은 `sprintable_list_chat_presets`로 본다. `values`에 칸 값을 주면 서버가 블록으로 펼쳐 방이 한 장의 카드로 그린다"
+            "(빈 칸은 그 줄이 빠진다 · 필수 칸이 빠지거나 모르는 칸 · 낱말 밖 값은 글 전체가 422로 칸 이름을 알려 준다). `blocks`와 같이 못 쓴다(둘 중 하나). 응답의 blocks_drawn이 방이 그린 블록 수다. 조직 틀이 더는 펼쳐지지 않으면(블록 종류가 바뀌어 깨진 틀) 카드 대신 글로만 가고 응답에 preset_degraded.reason이 온다 — 그 틀은 조직 관리자가 고칠 때까지 쓰지 않는다."
         ),
     )
     values: dict | None = Field(
@@ -385,7 +385,7 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         if isinstance(raw, dict):
             # story #4430 — `delivery` (participants a block kept the message from: a count and a closed reason) must reach
             # the agent that sent it too; the silent two-month loss had an agent on the sending side.
-            for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery", "hints"):  # ("hints": story 5063 — what the product tells an agent about the shape of its own words)
+            for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery", "hints", "preset_degraded"):  # ("preset_degraded": story 5064 K4 — the organisation's form could not be spread, the card went out as words: the sender must hear why) ("hints": story 5063 — what the product tells an agent about the shape of its own words)
                 if sibling_key in raw:
                     result[sibling_key] = raw[sibling_key]
         if isinstance(result, dict) and result.get("blocks"):
@@ -413,7 +413,7 @@ class UpdateChatMessageInput(SprintableInput):
         default=None,
         description="새 블록 목록 — send_chat_message의 blocks와 같은 어휘 · 한도 · 규칙(못 보는 객체를 가리키는 ref는 422). 글 전체가 아니라 «통째로» 바뀐다.",
     )
-    preset: str | None = Field(default=None, description="틀 이름 — `sprintable_list_chat_presets`의 틀. `values`와 같이 준다(blocks와는 둘 중 하나).")
+    preset: str | None = Field(default=None, description="틀 이름(기본 틀 또는 조직 틀 org.<이름>) — `sprintable_list_chat_presets`의 틀. `values`와 같이 준다(blocks와는 둘 중 하나). 깨진 조직 틀이면 카드가 글로 바뀌고 응답에 preset_degraded.reason이 온다.")
     values: dict | None = Field(default=None, description="`preset`의 칸 값 — send_chat_message의 values와 같다.")
 
     @model_validator(mode="after")
@@ -447,11 +447,11 @@ async def update_chat_message(args: UpdateChatMessageInput) -> list[TextContent]
 
 
 class ListChatPresetsInput(SprintableInput):
-    """story 5066 (K5) — no arguments: the list is the product's (the same for every caller until the organisation's own forms, K4)."""
+    """story 5066 (K5) · 5064 (K4) — no arguments: the product's forms, then the CALLER'S ORGANISATION's own (`org.<name>`, built by an org admin — another organisation's are never listed)."""
 
 
 async def list_chat_presets(args: ListChatPresetsInput) -> list[TextContent]:
-    """보낼 수 있는 틀(preset) 목록 — 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키). `sprintable_send_chat_message`의 `preset` + `values`로 보낸다."""
+    """보낼 수 있는 틀(preset) 목록 — 기본 틀과 이 조직의 틀(이름이 org.로 시작) · 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키). 조직 틀은 source가 org이고 깨진 틀은 broken: true + broken_reason이 붙는다. `sprintable_send_chat_message`의 `preset` + `values`로 보낸다."""
     try:
         raw = await client.get("/api/v2/chat-presets")
         return ok(raw)

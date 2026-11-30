@@ -1007,8 +1007,8 @@ _TOOL_DEFS: list[tuple] = [
      " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
      UpdateChatMessageInput, update_chat_message),
     ("sprintable_list_chat_presets",
-     "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다."
-     " 각 틀의 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키)을 준다. 보낼 땐 `sprintable_send_chat_message`에"
+     "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다. 기본 틀에 더해 이 조직의 관리자가 만든 틀(이름이 org.로 시작)도 나온다."
+     " 각 틀의 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키)을 준다. 깨진 조직 틀은 broken: true + broken_reason이 붙고, 그 틀로 보내면 카드 대신 글로만 가니 쓰지 않는다. 보낼 땐 `sprintable_send_chat_message`에"
      " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
      ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
