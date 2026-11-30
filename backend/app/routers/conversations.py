@@ -3145,8 +3145,9 @@ class UpdateMessageRequest(BaseModel):
         return self
 
 
+_NO_MARKER = object()  # (the key `summary_filled` is not on the row at all — a message from before the marker existed)
 _UPDATED_N_MAX = 999_999  # (the read serves `updated` only below 1_000_000 — the counter stops here)
-_ISO_MOMENT = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})"  # (a moment with a time AND a zone — never a bare date, never a time without a zone)
+_ISO_MOMENT = r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)"  # (a moment with a time AND a zone, every part in its range — never a bare date, never `T24:00`; `fromisoformat` then judges the calendar day)
 
 
 def _answered_block_indexes(answers: object) -> list[int] | None:
@@ -3213,8 +3214,8 @@ async def update_message(
         raise HTTPException(status_code=409, detail="A block that has been answered must stay where it is, exactly as it is")
 
     old_words = msg.content or ""
-    marker = (msg.msg_metadata or {}).get("summary_filled")
-    server_words = marker is True or (marker is None and old_words in (summary_text(old_blocks, "ko"), summary_text(old_blocks, "en")))  # (an agent's own words carry `False`: they are never mistaken for the summary)
+    marker = (msg.msg_metadata or {}).get("summary_filled", _NO_MARKER)  # (a keyed read with a default: «the key is not there» is told from «the key is null»)
+    server_words = marker is True or (marker is _NO_MARKER and old_words in (summary_text(old_blocks, "ko"), summary_text(old_blocks, "en")))  # (an agent's own words carry `False` · a stored null is no marker either: neither is ever mistaken for the summary)
     prev = (msg.msg_metadata or {}).get("updated")
     prev_n = prev.get("n") if isinstance(prev, dict) else None
     n = min((prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1, _UPDATED_N_MAX)  # (stops at the largest number the read serves — it never wraps back to 1)

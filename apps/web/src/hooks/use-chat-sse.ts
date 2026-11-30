@@ -273,11 +273,20 @@ export function sentMessageFromAnswer(raw: Record<string, unknown>): ChatMessage
 }
 
 // Normalize backend _to_chat_message format → ChatMessage
+/** a moment with a time AND a zone, every part in its range, on a day that exists — the SAME judgement the server makes before it serves `updated.at` (a bare date · `T24:00` · February 30th are none) */
+function isRealIsoMoment(at: string): boolean {
+  if (at.length > 40) return false;
+  const m = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/.exec(at);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d && !Number.isNaN(Date.parse(at));
+}
+
 function isUpdatedStamp(v: unknown): v is { n: number; at: string } {
   if (!v || typeof v !== 'object') return false;
   const o = v as { n?: unknown; at?: unknown };
   // a moment with a time AND a zone, as the server writes it — never a bare date or a time without a zone
-  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && o.at.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(o.at) && !Number.isNaN(Date.parse(o.at));
+  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && isRealIsoMoment(o.at);
 }
 
 export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {

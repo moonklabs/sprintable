@@ -269,7 +269,7 @@ async def test_updated_is_served_only_beside_blocks_that_still_fit_and_only_in_t
             return [m for m in (listed.json().get("data") or listed.json()) if m["id"] == mid][0]
 
         assert (await served())["updated"]["n"] == 1
-        for odd in ('{"n": 1, "at": "2026-11-30"}', '{"n": 1, "at": "2026-11-30T00:00:00"}', '{"n": true, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 0, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 1, "at": "not a moment"}', '{"n": 1, "at": 5}', '"x"', '{"n": 1000000, "at": "2026-11-30T00:00:00+00:00"}'):
+        for odd in ('{"n": 1, "at": "2026-11-30T24:00+00:00"}', '{"n": 1, "at": "2026-02-30T00:00:00+00:00"}', '{"n": 1, "at": "2026-11-30T23:60:00Z"}', '{"n": 1, "at": "2026-11-30T02:00:00+24:00"}', '{"n": 1, "at": "2026-11-30"}', '{"n": 1, "at": "2026-11-30T00:00:00"}', '{"n": true, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 0, "at": "2026-11-30T00:00:00+00:00"}', '{"n": 1, "at": "not a moment"}', '{"n": 1, "at": 5}', '"x"', '{"n": 1000000, "at": "2026-11-30T00:00:00+00:00"}'):
             async with Session() as s:
                 await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{updated}', CAST(:u AS jsonb)) WHERE id = :m"), {"u": odd, "m": mid})
                 await s.commit()
@@ -326,6 +326,14 @@ async def test_an_agents_own_words_that_read_like_a_summary_are_not_taken_for_on
             assert meta["summary_filled"] is False
             up = await _patch(Session, w, "agent_participant", mid, {"blocks": [A, B, C]})
             assert up.status_code == 200 and (await _stored(Session, mid))[0] == words, words
+        # a stored JSON null is NOT «no marker» either: words that read like the summary are still not rewritten
+        mid_null = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{summary_filled}', 'null'::jsonb) WHERE id = :m"), {"m": mid_null})
+            await s.commit()
+        before_words = (await _stored(Session, mid_null))[0]
+        assert (await _patch(Session, w, "agent_participant", mid_null, {"blocks": [A, B, C]})).status_code == 200
+        assert (await _stored(Session, mid_null))[0] == before_words
         # a row from BEFORE the marker existed (no key): the words are compared with the summary, as before
         mid = _data(await _send(Session, w, "agent_participant", {"blocks": [A, B]}))["id"]
         async with Session() as s:
