@@ -328,6 +328,7 @@ async def test_agent_keys_list_via_conftest(test_client, mock_session):
     agent_id = _uuid.uuid4()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
+    mock_result.first.return_value = None  # story 5057: the lookup of an agent with no project finds none either
     mock_session.execute = AsyncMock(return_value=mock_result)
 
     resp = await test_client.get(f"/api/v2/agents/{agent_id}/api-keys")

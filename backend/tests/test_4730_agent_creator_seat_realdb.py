@@ -317,8 +317,9 @@ async def test_c_an_agent_made_by_an_agent_has_no_human_creator_and_the_seat_rul
 
 @pytest.mark.anyio
 async def test_d_an_agent_with_no_project_is_out_of_reach_for_a_creator_who_lost_the_seat():
-    """an agent with zero project rows: the `team_members` view needs a project profile, so the guard finds no agent at all — a creator who lost
-    her seat gets nothing (never a 2xx), and the org-admin branch answers exactly as it did before (same status for the current org admin)."""
+    """an agent with zero project rows: the `team_members` view needs a project profile, so it is read from `members` instead (story 5057) — a creator who lost
+    her seat gets 403 (never a 2xx: she holds a seat in none of its projects — it has none), while the CURRENT org admin may touch it (story 5057: it used to be a 404
+    for everyone, which left an active agent nobody could switch off)."""
     async with _client() as c:
         w = World()
         try:
@@ -333,7 +334,7 @@ async def test_d_an_agent_with_no_project_is_out_of_reach_for_a_creator_who_lost
             url = f"/api/v2/agents/{agent_id}/message-policy"
             as_creator = (await _call(c, "GET", url, bearer=demoted.token)).status_code
             as_admin = (await _call(c, "GET", url, bearer=org_admin.token)).status_code
-            assert as_creator >= 400 and as_admin >= 400 and as_creator == as_admin, (as_creator, as_admin)
+            assert as_creator == 403 and as_admin == 200, (as_creator, as_admin)
         finally:
             await w.cleanup()
 

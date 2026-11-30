@@ -73,7 +73,7 @@ class TeamMemberResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    project_id: uuid.UUID
+    project_id: uuid.UUID | None  # story 5057 — None for an agent that holds no project (shown as «프로젝트 없음»); every other row has one
     org_id: uuid.UUID
     user_id: uuid.UUID | None = None
     type: str
