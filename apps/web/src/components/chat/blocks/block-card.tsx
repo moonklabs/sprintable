@@ -1,26 +1,34 @@
 'use client';
 
 import { Card } from '@/components/ds/card';
+import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ds/icon';
 import { ProgressBlockFace } from './progress-block';
-import type { ChatBlock } from './block-types';
+import { ActionsBlockFace, ChartBlockFace, ChecklistBlockFace, ChoiceListFace, CodeBlockFace, DetailsBlockFace, ImageBlockFace, InputBlockFace, LinksBlockFace, NextBlockFace, StatBlockFace, StatusBlockFace, StepsBlockFace } from './v2-blocks';
+import type { ChatBlockV2 } from './block-types';
+import type { IconName } from '@/components/ds/icon';
 
 /**
  * story 5061 (K1) — one message's blocks as ONE card in the design system's layers: the HEAD (the first `header` block: an icon tile + the title, on the card face), the BODY (every other block in order, with a hairline between
  * the groups) and the FOOT (a trailing `context` line, small). A block this build does not know is skipped, never drawn as something else; with nothing left to draw the caller falls back to the message's own words.
  * `ref` blocks are drawn by the caller (it reads the object for the viewer) — handed in as `renderRef`.
  */
-export function BlockCard({ blocks, renderRef, onOpenItem }: { blocks: ChatBlock[]; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void }) {
+/** the card's own frame parts (K5): the KIND icon of the head tile · a chip on the head's right (the card's state) · a small foot line (who · when · «갱신됨») · a notice band on top («고쳐짐 · 새 판 보기») */
+export interface BlockFrame { icon?: IconName; chip?: React.ReactNode; foot?: React.ReactNode; notice?: React.ReactNode }
+
+export function BlockCard({ blocks, renderRef, onOpenItem, frame }: { blocks: ChatBlockV2[]; renderRef?: (kind: string, ref: string) => React.ReactNode; onOpenItem?: (item: { label: string; ref?: { kind: string; ref: string } }) => void; frame?: BlockFrame }) {
   const head = blocks[0]?.type === 'header' ? blocks[0] : null;
   const rest = head ? blocks.slice(1) : blocks;
-  const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlock, { type: 'context' }>) : null;
+  const foot = rest.length > 0 && rest[rest.length - 1]!.type === 'context' ? (rest[rest.length - 1] as Extract<ChatBlockV2, { type: 'context' }>) : null;
   const body = foot ? rest.slice(0, -1) : rest;
   return (
     <Card data-block-card className="min-w-0 max-w-xl overflow-hidden">
+      {frame?.notice ? <div className="border-b border-ds-line bg-ds-needs-hand-soft px-3 py-2 text-ds-small font-semibold text-ds-needs-hand">{frame.notice}</div> : null}
       {head ? (
         <header className="flex min-w-0 items-center gap-2.5 border-b border-ds-line px-3 py-2.5">
-          <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text"><Icon name="monitoring" /></span>
-          <h3 className="m-0 min-w-0 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{head.text}</h3>
+          <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text"><Icon name={frame?.icon ?? 'monitoring'} /></span>
+          <h3 className="m-0 min-w-0 flex-1 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{head.text}</h3>
+          {frame?.chip ? <span className="shrink-0">{frame.chip}</span> : null}
         </header>
       ) : null}
       <div className="flex min-w-0 flex-col gap-3 p-3">
@@ -32,7 +40,7 @@ export function BlockCard({ blocks, renderRef, onOpenItem }: { blocks: ChatBlock
             case 'fields': return (
               <dl key={i} className="m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
                 {b.fields.map((f, j) => (
-                  <div key={j} className="min-w-0"><dt className="text-ds-small text-ds-ink-3">{f.label}</dt><dd className="m-0 min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]">{f.value}</dd></div>
+                  <div key={j} className="min-w-0"><dt className="text-ds-small text-ds-ink-3">{f.label}</dt><dd className={cn('m-0 min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]', f.strike && 'text-ds-ink-3 line-through')}>{f.value}</dd></div>
                 ))}
               </dl>
             );
@@ -46,11 +54,24 @@ export function BlockCard({ blocks, renderRef, onOpenItem }: { blocks: ChatBlock
                 </table>
               </div>
             );
+            case 'status': return <StatusBlockFace key={i} block={b} />;
+            case 'stat': return <StatBlockFace key={i} block={b} />;
+            case 'steps': return <StepsBlockFace key={i} block={b} />;
+            case 'checklist': return <ChecklistBlockFace key={i} block={b} />;
+            case 'code': return <CodeBlockFace key={i} block={b} />;
+            case 'details': return <DetailsBlockFace key={i} block={b} />;
+            case 'image': return <ImageBlockFace key={i} block={b} />;
+            case 'links': return <LinksBlockFace key={i} block={b} />;
+            case 'next': return <NextBlockFace key={i} block={b} />;
+            case 'chart': return <ChartBlockFace key={i} block={b} />;
+            case 'actions': return <ActionsBlockFace key={i} block={b} />;
+            case 'choices': return <ChoiceListFace key={i} block={b} />;
+            case 'input': return <InputBlockFace key={i} block={b} />;
             default: return null; // header (past the first) · an unknown type: not drawn
           }
         })}
       </div>
-      {foot ? <footer className="border-t border-ds-line px-3 py-2 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{foot.text}</footer> : null}
+      {foot || frame?.foot ? <footer className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-ds-line px-3 py-2 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{foot ? <span className="min-w-0">{foot.text}</span> : null}{frame?.foot}</footer> : null}
     </Card>
   );
 }
