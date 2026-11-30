@@ -84,6 +84,8 @@ export interface ChatMessage {
   card?: unknown;
   /** story 5059 (A) — the object the SERVER chose to show UNDER an agent's words (`msg_metadata.unfurl`: `{kind, ref}` of the same closed vocabulary as `card`; the words stay — a `card` is drawn INSTEAD of them). Kept whole like `card`; absent = `null`. */
   unfurl?: unknown;
+  /** story 5061 (K1) — the LIST of blocks an AGENT sent in this message (`msg_metadata.blocks`, the closed vocabulary of components/chat/blocks/block-types.ts; a person never writes it). Kept whole like `card`: the block parser reads it (a type this build does not know is skipped there). Absent = `null`. */
+  blocks?: unknown;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -304,6 +306,8 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     card: raw.card ?? null,
     // story 5059 (A) — same rule as `card`: kept whole, absent = null.
     unfurl: raw.unfurl ?? null,
+    // story 5061 (K1) — same rule: kept whole, absent = null.
+    blocks: raw.blocks ?? null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.

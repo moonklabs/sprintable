@@ -152,14 +152,27 @@ class SendChatInput(ConversationScopedInput):
     # 축과 발견 표면 축은 별개 — 안 배워도 되지만, 알면 entity 토큰(`[제목](entity:type:id)`)
     # 문법을 mentions 필드로 직접 구성할 수도 있다는 것도 알려 준다).
     content: str = Field(
+        default="",
         description=(
-            "메시지 본문. 「#24」처럼 맨 스토리 번호만 써도(코드블록/인라인코드 제외) "
+            "메시지 본문(`blocks`를 보내면 비워도 된다 — 서버가 머리·첫 글·항목 수로 채운다). 「#24」처럼 맨 스토리 번호만 써도(코드블록/인라인코드 제외) "
             "서버가 발신 시점에 자동으로 entity 임베드 카드로 승격한다 — 문법을 몰라도 됨. "
             "doc/epic 등 다른 엔티티나 커스텀 표시 문구가 필요하면 `mentions` 필드로 "
             "`[제목](entity:type:id)` 토큰을 직접 구성할 수도 있다."
         ),
     )
     reply_thread_id: str | None = None
+    # story 5061 (K1) — a LIST of blocks the room draws as ONE card (progress · table · fields · object cards …). The same closed list the server checks (services/chat_blocks.py) — listed here so an agent need not guess.
+    blocks: list[dict] | None = Field(
+        default=None,
+        description=(
+            "방이 한 장의 카드로 그리는 블록 목록(최대 20개·16KB). 블록은 의미만 말한다(모양은 방이 정함): "
+            "{type:\"header\",text≤120} · {type:\"text\",text≤2000} · {type:\"fields\",fields:[{label≤40,value≤200}]≤10} · "
+            "{type:\"divider\"} · {type:\"context\",text≤200} · {type:\"ref\",kind:\"story\"|\"epic\"|\"task\"|\"sprint\"|\"doc\"|\"artifact\"|\"hypothesis\"|\"evidence\",ref:UUID} · "
+            "{type:\"progress\",title?,items:[{label≤120,status:\"pending\"|\"active\"|\"done\"|\"blocked\",detail?≤160,percent?0-100,ref?:{kind,ref}}]≤20} · "
+            "{type:\"table\",columns:[≤6],rows:[[셀≤120]]≤20}. 목록 밖 type·한도 초과·내가 못 보는 객체를 가리키는 ref는 글 전체가 422(몇 번째 블록인지 알려 준다). "
+            "응답의 blocks_drawn이 방이 그린 블록 수다."
+        ),
+    )
     # story #4329 — `message_type` · `review_type` · `metadata`는 뺐다: MCP가 `metadata`로 묶어 보냈지만 BE `SendMessageRequest`에
     # 그 필드가 없어 조용히 버려졌다(저장 · 표시된 적 없음). 저장이 필요한 쓰임이 생기면 별도 카드(PO 결정 · API 표면 넓히지 않음).
     # story #5c29454b(③ 구조화 회신, AC1 발신 계약) — BE `SendMessageRequest.message_kind`
@@ -301,8 +314,12 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     """
     uploaded_urls: list[str] = []
     try:
+        if not args.content and not args.blocks:
+            raise ValueError("content 또는 blocks 중 하나는 있어야 합니다.")
         content = await _resolve_mention_content(args) if args.mentions else args.content
         payload: dict = {"content": content}
+        if args.blocks:
+            payload["blocks"] = args.blocks
         if args.reply_thread_id:
             payload["thread_id"] = args.reply_thread_id
         if args.mentioned_ids:
@@ -334,6 +351,8 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
             for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery"):
                 if sibling_key in raw:
                     result[sibling_key] = raw[sibling_key]
+        if isinstance(result, dict) and result.get("blocks"):
+            result["blocks_drawn"] = len(result["blocks"])  # story 5061 (K1): how many blocks the room draws
         return ok(result)
     except Exception as exc:
         if uploaded_urls:

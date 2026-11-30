@@ -29,7 +29,8 @@ U = "11111111-1111-4111-8111-111111111111"
 INPUT_OVERRIDES: dict[str, dict[str, typing.Any]] = {
     # attachments는 {content_base64, name, content_type} 구조 검증 + 별도 업로드 경로 — 대조 대상(본문 필드)과 무관
     "sprintable_update_doc": {"attachments": None},
-    "sprintable_send_chat_message": {"attachments": None},
+    # story 5061 (K1): `blocks` is a list of objects the server checks against its closed vocabulary (services/chat_blocks.py) — the smallest list that fits stands for it
+    "sprintable_send_chat_message": {"attachments": None, "blocks": [{"type": "divider"}]},
     # story #4846: a project filter and `only_without_project` are two ways to ask — the probe fills every field, so it is told to ask the first way (the second is a scenario below)
     "sprintable_list_conversations": {"only_without_project": False},
     # story #4581: media_manifest is a list of objects the server validates (site_posts.py) — an empty list stands for it · lang has min_length 2
