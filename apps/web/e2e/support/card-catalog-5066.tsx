@@ -149,6 +149,11 @@ const THINGS: ThingCardData[] = [
   { icon: 'history', kindLabel: '회고', status: { label: '열림', tone: 'neutral' }, title: 'Sprint 11 회고', meta: '항목 14 · 투표 6' },
 ];
 
+/** what a `ref` block of the mock points at (the card the viewer's own rights allow) — by the sample reference id */
+const REFS: Record<string, ThingCardData> = {
+  s1: { icon: 'assignment_turned_in', kindLabel: '스토리', number: 5059, status: { label: '끝', tone: 'done' }, title: '에이전트가 카드를 안 씀 → 제품 능력으로', meta: '담당 디캄포 · 병합 2' },
+};
+
 export const GROUPS = {
   a: { title: '① 일 흐름 (1~4) + 공통 칸', cards: A.slice(0, 4) }, g: { title: '① 일 흐름 (5~7)', cards: A.slice(4) }, b: { title: '② 결정 · 승인 (8~14)', cards: B }, c: { title: '③ 개발 흐름 (15~19)', cards: C },
   d: { title: '④ 측정 · 데이터 (20~23)', cards: D }, e: { title: '⑤ 문제 (24~26) + 고침 표시', cards: E }, f: { title: '⑥ 알림 · 일반 (27~30)', cards: F },
@@ -170,7 +175,7 @@ function CardCell({ c, groupIndex }: { c: Card; groupIndex: number }) {
   const label = c.n > 0 ? `${c.n}. ${c.name}` : c.name;
   return h('div', { key: `${groupIndex}-${c.n}-${c.name}`, className: 'flex min-w-0 flex-col gap-1.5', 'data-card': c.n },
     h('div', { className: 'text-ds-small font-semibold text-ds-ink-3 [overflow-wrap:anywhere]' }, label),
-    h('div', { className: c.dim ? 'opacity-70' : '' }, h(BlockCard, { blocks: c.blocks, frame, renderRef: (_k: string, _r: string) => h(ThingCardFace, { data: THINGS[0]! }) })));
+    h('div', { className: c.dim ? 'opacity-70' : '' }, h(BlockCard, { blocks: c.blocks, frame, renderRef: (_k: string, r: string) => h(ThingCardFace, { data: REFS[r] ?? THINGS[0]! }) })));
 }
 
 export function GroupPage({ group }: { group: GroupKey }) {
