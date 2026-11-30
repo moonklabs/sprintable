@@ -9191,7 +9191,7 @@
     "issueValueSpaces": "{n}번째 블록({block}): {row}번 항목의 {field} 앞뒤에 빈칸이 있어요",
     "issueOnlyOne": "{n}번째 블록({block}): {field} 하나에만 정할 수 있어요 — {row}번 항목에도 정해져 있어요",
     "blockRef": "연결된 글",
-    "blockRefHint": "이야기 · 문서 · 작업 카드",
+    "blockRefHint": "스토리 · 문서 · 작업 카드",
     "fieldTarget": "가리킬 것",
     "targetNone": "연결된 항목 종류의 변수가 아직 없어요 — 아래 변수 목록에서 «연결된 항목» 종류를 추가해 주세요",
     "issueTargetInvalid": "{n}번째 블록: 고른 변수가 없거나 가리킬 수 있는 종류가 아니에요: {name}"
