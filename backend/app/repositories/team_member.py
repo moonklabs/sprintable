@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -145,7 +145,9 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
             m_set.pop("is_active")
             turned_on = (await self.session.execute(
                 sa_update(Member)
-                .where(Member.id == member.id, Member.is_active.is_(False))
+                # story 5055 ③: a RETIRED agent (`deleted_at` filled — services/agent_retire.py) is never turned on: a retired name shell that read «on» would be data that lies (the road's own 409 asks first; this is the same
+                # question put to the database, so a retirement that commits between that check and this UPDATE cannot be overtaken). Agents only: a person's row is not touched by this rule.
+                .where(Member.id == member.id, Member.is_active.is_(False), or_(Member.type != "agent", Member.deleted_at.is_(None)))
                 .values(is_active=True, updated_at=func.now())
                 .returning(Member.id)
             )).first() is not None
