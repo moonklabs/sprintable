@@ -20,7 +20,7 @@ from sqlalchemy.orm import aliased
 from app.core.datetime_query import OffsetDatetime
 from app.core.config import settings
 from app.core.log_safe import url_host
-from app.core.pagination import assemble_page, decode_cursor
+from app.core.pagination import assemble_page, decode_cursor, encode_cursor
 from app.dependencies.auth import (
     AuthContext,
     RecipeBoundAuth,
@@ -2540,11 +2540,43 @@ async def _authorize_message_read(
     return conv_project_id
 
 
+async def _messages_page_payload(
+    msgs: list[ConversationMessage], db: AsyncSession, auth: AuthContext, org_id: uuid.UUID,
+) -> list[dict]:
+    """The read-road body of one page of top-level (or reply) messages, oldest → newest: sender · runtime type · stored references
+    in one batch each (no per-message round trip), the viewer's blocks (story #2349). ONE builder for the latest page · a page
+    older than a cursor · a page newer than a cursor · the window around one message (story 5060) — so no road can serve a
+    message in a shape another does not."""
+    sender_ids = {m.sender_id for m in msgs if m.sender_id}
+    member_map = await lookup_members_by_ids(sender_ids, db, org_id=org_id)   # story #4868: org_id narrows the reserved-publisher fallback
+    # story #3106 — runtime_type_map도 페이지 전체 1회 배치(위 member_map과 동일 관례).
+    runtime_type_map = await _lookup_sender_runtime_types(sender_ids, db)
+    # story #2263 AC6(오르테가 판정 2026-07-29): 페이지 전체를 쿼리 1회로 해소(N+1 방지) —
+    # 메시지별 왕복 없음.
+    from app.services.mention_parser import fetch_stored_references
+    refs_by_msg = await fetch_stored_references(
+        db, org_id=org_id, source_type="chat_message", source_ids=[m.id for m in msgs],
+    )
+    blocked_sender_ids, viewer_member_id = await _viewer_blocked_sender_ids(auth, org_id, db)
+
+    return [
+        _msg_payload(
+            m, member_map.get(m.sender_id), references=refs_by_msg.get(m.id, []),
+            blocked_sender_ids=blocked_sender_ids,
+            sender_runtime_type=runtime_type_map.get(m.sender_id) if m.sender_id else None,
+            viewer_member_id=viewer_member_id,
+        )
+        for m in msgs
+    ]
+
+
 @router.get("/{conversation_id}/messages")
 async def list_messages(
     conversation_id: uuid.UUID,
     limit: int = Query(default=30, le=200),
     before: str | None = Query(default=None),
+    after: str | None = Query(default=None),
+    around: uuid.UUID | None = Query(default=None),
     thread_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
@@ -2560,53 +2592,176 @@ async def list_messages(
     수 있었다(docs.py·backlinks.py가 각자 발견해 고친 것과 동형 결함 — #2231이 이 함수를
     "참조 구현"으로 지목했는데 정작 이 결함을 안고 있었다). (created_at, id) 복합 cursor로
     이관 — 순수 리팩터 아님, 기존 cursor 무효화.
+
+    story 5060 — two more ways to read the SAME list (the plain call, `before` and `thread_id` are unchanged):
+    - `after=<cursor>` — the page NEWER than a cursor (oldest → newest; the cursor is a `newer_cursor` this road gave, or any
+      `next_cursor`): `meta` = `{has_newer, newer_cursor}` (it says nothing about the older side — the reader keeps its own).
+    - `around=<message id>` — the window AROUND one message of this room (`limit` rows: about half older · the message ·
+      the rest newer): however old the message is, it is reached in ONE call (the deep link no longer climbs page after page).
+      A reply (a message with a parent) is centred as its PARENT — the main list holds top-level messages only; `meta.anchor_id`
+      is the id that was centred (the one the screen scrolls to). `meta` = the older side as always (`has_more` · `next_cursor`)
+      + the newer side (`has_newer` · `newer_cursor`) + `anchor_id`. A message that is not in this room → 404 (the same as one
+      that does not exist: the room is checked first, the message is looked up only inside it). The two never mix with `before`.
     """
     await _authorize_message_read(conversation_id, db, auth, org_id)
+
+    if (after is not None or around is not None) and before is not None:
+        raise HTTPException(status_code=400, detail="`before` cannot be combined with `after` or `around`")
+    if after is not None and around is not None:
+        raise HTTPException(status_code=400, detail="`after` cannot be combined with `around`")
+    if around is not None and thread_id is not None:
+        raise HTTPException(status_code=400, detail="`around` reads the main list; it cannot be combined with `thread_id`")
+    # a window needs room for the line and one line on each side — a smaller one would say «more» without a cursor to go on with (the plain list keeps its own limits as they were)
+    if around is not None and limit < 3:
+        raise HTTPException(status_code=400, detail="`limit` must be at least 3 with `around`")
+    if after is not None and limit < 1:
+        raise HTTPException(status_code=400, detail="`limit` must be at least 1 with `after`")
 
     if thread_id is None:
         thread_filter = ConversationMessage.thread_id.is_(None)
     else:
         thread_filter = ConversationMessage.thread_id == thread_id
+    in_room = (ConversationMessage.conversation_id == conversation_id, thread_filter)
+    key = tuple_(ConversationMessage.created_at, ConversationMessage.id)
+
+    if after is not None:
+        after_dt, after_id = decode_cursor(after)
+        newer_rows = (await db.execute(
+            select(ConversationMessage).where(*in_room, key > tuple_(after_dt, after_id))
+            .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc()).limit(limit + 1)
+        )).scalars().all()
+        has_newer = len(newer_rows) > limit
+        msgs = list(newer_rows[:limit])
+        data = await _messages_page_payload(msgs, db, auth, org_id)
+        if response is not None:
+            response.headers["X-Result-Count"] = str(len(data))
+        return {"data": data, "meta": {"has_newer": has_newer, "newer_cursor": encode_cursor(msgs[-1].created_at, msgs[-1].id) if has_newer and msgs else None}}
+
+    if around is not None:
+        anchor = (await db.execute(
+            select(ConversationMessage).where(ConversationMessage.id == around, ConversationMessage.conversation_id == conversation_id)
+        )).scalar_one_or_none()
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        if anchor.thread_id is not None:
+            anchor = (await db.execute(
+                select(ConversationMessage).where(ConversationMessage.id == anchor.thread_id, ConversationMessage.conversation_id == conversation_id)
+            )).scalar_one_or_none()
+            if anchor is None:
+                raise HTTPException(status_code=404, detail="Message not found")
+        older_n = max(limit // 2, 0)
+        newer_n = max(limit - 1 - older_n, 0)
+        akey = tuple_(anchor.created_at, anchor.id)
+        older_rows = (await db.execute(
+            select(ConversationMessage).where(*in_room, key < akey)
+            .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc()).limit(older_n + 1)
+        )).scalars().all()
+        newer_rows = (await db.execute(
+            select(ConversationMessage).where(*in_room, key > akey)
+            .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc()).limit(newer_n + 1)
+        )).scalars().all()
+        older_page, has_more, next_cursor = assemble_page(older_rows, older_n, lambda m: (m.created_at, m.id))
+        has_newer = len(newer_rows) > newer_n
+        newer_page = list(newer_rows[:newer_n])
+        msgs = list(reversed(older_page)) + [anchor] + newer_page
+        data = await _messages_page_payload(msgs, db, auth, org_id)
+        if response is not None:
+            response.headers["X-Result-Count"] = str(len(data))
+        return {"data": data, "meta": {
+            "next_cursor": next_cursor, "has_more": has_more,
+            "newer_cursor": encode_cursor(newer_page[-1].created_at, newer_page[-1].id) if has_newer and newer_page else None, "has_newer": has_newer,
+            "anchor_id": str(anchor.id),
+        }}
 
     stmt = (
         select(ConversationMessage)
-        .where(ConversationMessage.conversation_id == conversation_id, thread_filter)
+        .where(*in_room)
         .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
         .limit(limit + 1)
     )
     if before:
         before_dt, before_id = decode_cursor(before)
-        stmt = stmt.where(tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(before_dt, before_id))
+        stmt = stmt.where(key < tuple_(before_dt, before_id))
 
     rows = (await db.execute(stmt)).scalars().all()
     page, has_more, next_cursor = assemble_page(rows, limit, lambda m: (m.created_at, m.id))
     # 화면 표시는 오래된→최신 순(자연스러운 대화 순서) — cursor 경계 계산은 desc 원본
     # `page`(assemble_page가 그 순서로 계산)에서 이미 끝났으니 여기서 reverse해도 안전.
     msgs = list(reversed(page))
-
-    sender_ids = {m.sender_id for m in msgs if m.sender_id}
-    member_map = await lookup_members_by_ids(sender_ids, db, org_id=org_id)   # story #4868: org_id narrows the reserved-publisher fallback
-    # story #3106 — runtime_type_map도 페이지 전체 1회 배치(위 member_map과 동일 관례).
-    runtime_type_map = await _lookup_sender_runtime_types(sender_ids, db)
-    # story #2263 AC6(오르테가 판정 2026-07-29): 페이지 전체를 쿼리 1회로 해소(N+1 방지) —
-    # 메시지별 왕복 없음.
-    from app.services.mention_parser import fetch_stored_references
-    refs_by_msg = await fetch_stored_references(
-        db, org_id=org_id, source_type="chat_message", source_ids=[m.id for m in msgs],
-    )
-    blocked_sender_ids, viewer_member_id = await _viewer_blocked_sender_ids(auth, org_id, db)
-
-    data = [
-        _msg_payload(
-            m, member_map.get(m.sender_id), references=refs_by_msg.get(m.id, []),
-            blocked_sender_ids=blocked_sender_ids,
-            sender_runtime_type=runtime_type_map.get(m.sender_id) if m.sender_id else None,
-            viewer_member_id=viewer_member_id,
-        )
-        for m in msgs
-    ]
+    data = await _messages_page_payload(msgs, db, auth, org_id)
 
     # story #3176 선행조건②(읽기 100개 초과 AU 계측): X-Result-Count = 실제 반환 건수.
+    if response is not None:
+        response.headers["X-Result-Count"] = str(len(data))
+    return {"data": data, "meta": {"next_cursor": next_cursor, "has_more": has_more}}
+
+
+@router.get("/{conversation_id}/messages/search")
+async def search_messages(
+    conversation_id: uuid.UUID,
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=20, ge=1, le=50),
+    cursor: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    response: Response = None,  # type: ignore[assignment]
+) -> dict:
+    """GET /api/v2/conversations/{id}/messages/search?q= — story 5060: find a word inside ONE room, newest first.
+
+    - **who**: the same question `list_messages` asks (`_authorize_message_read`: 404 no such room · 403 not a participant) — read BEFORE the word is looked at,
+      so a room the caller cannot read answers the same whatever the word is. Only THIS room's lines are ever searched (`conversation_id = {id}`).
+    - **which lines**: lines that are not deleted (a deleted line's words were scrubbed, and it stays a tombstone in the list — it is never a hit) and not sent by
+      someone the caller has blocked (the list masks those; the search must not be a way round the mask). Replies count (they carry `thread_id` = the parent).
+    - **how**: a partial, case-insensitive match anywhere in the line (`ILIKE '%word%'`, the word escaped so `%` and `_` mean themselves) — the room is one `conversation_id`
+      range, so no extra index (story 5060 measured the largest dev room first). One character is allowed; a word longer than the bound is refused (422), not cut.
+    - **what comes back**: per hit the line's id · its parent id (`thread_id`) · time · sender (id · name · type) · a short piece around the first match (`snippet`
+      · `cut_before` · `cut_after`) — never the whole long line; `meta` = `{next_cursor, has_more}` with the same composite (created_at, id) cursor as the list
+      (a page cut cannot drop or repeat a line that shares a second with another).
+    """
+    await _authorize_message_read(conversation_id, db, auth, org_id)
+
+    from app.services.chat_room_search import SEARCH_WORD_MAX, LIKE_ESCAPE, like_pattern, make_snippet
+
+    word = q.strip()
+    if not word:
+        raise HTTPException(status_code=422, detail="The word to look for is empty")
+    if len(word) > SEARCH_WORD_MAX:
+        raise HTTPException(status_code=422, detail=f"The word to look for is longer than {SEARCH_WORD_MAX} characters")
+
+    blocked_sender_ids, _viewer = await _viewer_blocked_sender_ids(auth, org_id, db)
+
+    stmt = (
+        select(ConversationMessage.id, ConversationMessage.thread_id, ConversationMessage.created_at, ConversationMessage.sender_id, ConversationMessage.content)
+        .where(
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.deleted_at.is_(None),
+            ConversationMessage.content.ilike(like_pattern(word), escape=LIKE_ESCAPE),
+        )
+        .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
+        .limit(limit + 1)
+    )
+    if blocked_sender_ids:
+        stmt = stmt.where(or_(ConversationMessage.sender_id.is_(None), ConversationMessage.sender_id.not_in(blocked_sender_ids)))
+    if cursor:
+        c_dt, c_id = decode_cursor(cursor)
+        stmt = stmt.where(tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(c_dt, c_id))
+
+    rows = (await db.execute(stmt)).all()
+    page, has_more, next_cursor = assemble_page(rows, limit, lambda r: (r.created_at, r.id))
+
+    sender_ids = {r.sender_id for r in page if r.sender_id}
+    member_map = await lookup_members_by_ids(sender_ids, db, org_id=org_id)
+    data = []
+    for r in page:
+        sender = member_map.get(r.sender_id) if r.sender_id else None
+        data.append({
+            "id": str(r.id),
+            "thread_id": str(r.thread_id) if r.thread_id else None,
+            "created_at": r.created_at.isoformat(),
+            "sender": {"id": str(sender.id), "name": sender.name, "type": sender.type} if sender else None,
+            **make_snippet(r.content, word),
+        })
     if response is not None:
         response.headers["X-Result-Count"] = str(len(data))
     return {"data": data, "meta": {"next_cursor": next_cursor, "has_more": has_more}}
