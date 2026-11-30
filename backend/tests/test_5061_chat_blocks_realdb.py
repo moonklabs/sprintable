@@ -62,7 +62,7 @@ async def test_an_agents_blocks_are_stored_and_served_and_the_empty_words_get_a_
         body = _data(r)
         assert body["blocks"] == _BLOCKS, body  # the answer of the send itself carries them
         assert body["content"].startswith("Today\nTwo of three done.\n"), body["content"]  # head · first text · the item count
-        assert body["content"].splitlines()[-1] in ("4 items", "항목 4개"), body["content"]
+        assert body["content"].splitlines()[-1] in ("4 blocks", "카드 블록 4개"), body["content"]
         content, meta = await _stored(Session, body["id"])
         assert meta.get("blocks") == _BLOCKS and content == body["content"], meta
         listed = await _as(Session, w, "participant", "GET", f"/api/v2/conversations/{w.r_human}/messages")

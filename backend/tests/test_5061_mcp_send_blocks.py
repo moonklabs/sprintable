@@ -24,7 +24,7 @@ def anyio_backend():
 @pytest.mark.anyio
 async def test_blocks_are_forwarded_top_level_and_the_answer_says_how_many_were_drawn():
     args = SendChatInput(conversation_id="conv-1", blocks=_BLOCKS)  # no content: the server fills the summary
-    reply = {"data": {"id": "m1", "content": "Today\n2 items", "blocks": _BLOCKS}}
+    reply = {"data": {"id": "m1", "content": "Today\n2 blocks", "blocks": _BLOCKS}}
     with patch.object(chat_mod.client, "post_full", new=AsyncMock(return_value=reply)) as m:
         result = await send_chat_message(args)
         _, kwargs = m.call_args
@@ -58,3 +58,14 @@ async def test_the_first_line_of_the_description_says_progress_and_tables_go_by_
     desc = next(d for d in _TOOL_DEFS if d[0] == "sprintable_send_chat_message")[1]
     first = desc.split(". conversation_id")[0]
     assert "blocks" in first and "진행" in first and "표" in first, first
+
+
+def test_the_description_names_every_type_of_the_servers_closed_list():
+    """story 5066 (K5): the list an agent reads is the list the server checks — a type added to services/chat_blocks.py without a word here is red (and the recommended plain words are in)."""
+    from app.services.chat_blocks import BLOCK_TYPES
+
+    field = SendChatInput.model_fields["blocks"].description or ""
+    for t in BLOCK_TYPES:
+        assert f'type:\"{t}\"' in field, t
+    for word in ("스토리", "테스트", "결정", "인계", "검토", "브랜치", "근거"):
+        assert word in field, word

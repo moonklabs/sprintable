@@ -169,8 +169,18 @@ class SendChatInput(ConversationScopedInput):
             "{type:\"header\",text≤120} · {type:\"text\",text≤2000} · {type:\"fields\",fields:[{label≤40,value≤200}]≤10} · "
             "{type:\"divider\"} · {type:\"context\",text≤200} · {type:\"ref\",kind:\"story\"|\"epic\"|\"task\"|\"sprint\"|\"doc\"|\"artifact\"|\"hypothesis\"|\"evidence\",ref:UUID} · "
             "{type:\"progress\",title?,items:[{label≤120,status:\"pending\"|\"active\"|\"done\"|\"blocked\",detail?≤160,percent?0-100,ref?:{kind,ref}}]≤20} · "
-            "{type:\"table\",columns:[≤6],rows:[[셀≤120]]≤20}. 목록 밖 type·한도 초과·내가 못 보는 객체를 가리키는 ref는 글 전체가 422(몇 번째 블록인지 알려 준다). "
-            "응답의 blocks_drawn이 방이 그린 블록 수다."
+            "{type:\"table\",columns:[≤6],rows:[[셀≤120]]≤20} · "
+            "{type:\"status\",state:\"working\"|\"waiting\"|\"done\"|\"blocked\"|\"failed\",text?≤80} · "
+            "{type:\"stat\",items:[{label≤40,value≤24,unit?≤12,delta?:{dir:\"up\"|\"down\"|\"flat\",text≤40,good?:bool}}]≤6} · "
+            "{type:\"steps\",items:[{label≤80,state:\"done\"|\"active\"|\"pending\"|\"failed\",time?≤24}]≤12} · "
+            "{type:\"checklist\",items:[{label≤120,state:\"pass\"|\"fail\"|\"wait\",note?≤160}]≤20} · "
+            "{type:\"code\",text≤2000,title?≤40} · {type:\"details\",text≤2000,summary?≤80,open?:bool}(긴 내용을 접어 둠) · "
+            "{type:\"next\",text≤160,who?≤40}(다음 단계 — 누가 · 무엇을) · "
+            "{type:\"chart\",kind:\"bar\"|\"line\",labels:[≤20]≤12,series:[{name≤24,points:[0 이상의 숫자 — labels와 같은 개수]}]≤4}. "
+            "fields의 값에 strike:true를 주면 정정 전 값이 취소선으로 보인다. 목록 밖 type·한도 초과·내가 못 보는 객체를 가리키는 ref는 글 전체가 422(몇 번째 블록인지 알려 준다). "
+            "응답의 blocks_drawn이 방이 그린 블록 수다. "
+            "글은 처음 보는 사람이 바로 알아듣는 흔한 제품 말로 쓴다 — 장→스토리 · 시험→테스트 · 가름→결정 · 넘김→인계 · 검수→검토 · 판→버전 · 가지·머리→브랜치·커밋 · 올림·서빙→배포·서비스 반영 · "
+            "바퀴→확인 절차 · 대본→절차 · 탐침→점검 · 게이트→검사 · 사실←출처·짐작→근거·추정 · 잰·안 잼→측정함·미측정 · 죽은 변이→검출한 변이."
         ),
     )
     # story #4329 — `message_type` · `review_type` · `metadata`는 뺐다: MCP가 `metadata`로 묶어 보냈지만 BE `SendMessageRequest`에
