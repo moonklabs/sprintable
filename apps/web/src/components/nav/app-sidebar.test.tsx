@@ -82,26 +82,27 @@ const hrefOf = (id: string) => container.querySelector(`[data-nav-id="${id}"]`)?
 const current = () => [...container.querySelectorAll('[data-nav-id][aria-current="page"]')].map((el) => el.getAttribute('data-nav-id'));
 
 describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () => {
-  it('홈: 홈 → 결재 → 성과 보드 → 활동 로그 (데스크톱 앱 플래그가 꺼져도 같다)', async () => {
+  it('홈: 홈 → 결재 → 활동 로그 (데스크톱 앱 플래그가 꺼져도 같다) — 성과 보드는 30일 쓰임 0이라 목록 칸에서 내림(PO 11-30 · ⌘K 문은 그대로)', async () => {
     pathnameRef.current = '/org-briefing';
     await mount(OFF);
-    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'org-insights-board', 'activity']);
-    expect(rowLabels()).toEqual(['홈', '결재', '성과 보드', '활동 로그']);
+    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'activity']); // reverted (insights-board depth1 door back) → [..., 'org-insights-board', 'activity']
+    expect(rowLabels()).toEqual(['홈', '결재', '활동 로그']);
     expect(container.querySelector('[data-testid="depth1-list"]')?.getAttribute('data-depth1-slot')).toBe('home');
   });
 
   it('채팅: 대화가 맨 위 → 일감 → 목표 → 실행 → 문서 → 산출물 → 스토리지 → 콘텐츠 → 채널 포스트 → 채널 채팅', async () => {
     pathnameRef.current = '/chats';
     await mount(OFF);
-    expect(rowIds()).toEqual(['chats', 'board', 'goals', 'loops', 'docs', 'artifacts', 'storage', 'content', 'channel-posts', 'channel-chat']);
+    expect(rowIds()).toEqual(['chats', 'board', 'goals', 'docs', 'artifacts', 'storage', 'channel-chat']); // loops · content · channel-posts: 30일 쓰임 0 → 목록 칸에서 내림(PO 11-30)
     expect(container.querySelector('[data-testid="depth1-list"]')?.getAttribute('data-depth1-slot')).toBe('chat');
   });
 
-  it('에이전트: 에이전트 → 신뢰 센터 → 리워드 (실행 기록 · API 키는 목록 위 «전체 보기» 줄로 — story 5035) (구성원은 설정 «사람과 역할»로 갔다)', async () => {
+  it('에이전트: 에이전트 한 줄 (실행 기록 · API 키는 목록 위 «전체 보기» 줄로 — story 5035) (구성원은 설정 «사람과 역할»로 갔다) · 신뢰 센터 · 리워드는 안 쓰여 목록 칸에서 내림(PO 11-30 · ⌘K 문은 그대로)', async () => {
     pathnameRef.current = '/organization/workforce';
     await mount(OFF);
-    expect(rowIds()).toEqual(['org-workforce', 'org-trust', 'rewards']);
+    expect(rowIds()).toEqual(['org-workforce']); // reverted (trust · rewards depth1 doors back) → ['org-workforce', 'org-trust', 'rewards']
     expect(rowIds()).not.toContain('org-members');
+    for (const id of ['org-trust', 'rewards']) expect(rowIds(), id).not.toContain(id);
   });
 
   it('설정: 목록 칸엔 «설정» 한 줄뿐 — 사람 · 역할 · 연결 · 콘텐츠 규칙 · 이벤트는 설정 안 링크 줄로만(story 5032 · PO 11-27: 겹쳐 보여 뺌 · ⌘K는 그대로) · 데스크톱 앱 항목은 그 화면이 켜진 곳에서만 마지막에', async () => {
@@ -118,7 +119,7 @@ describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () 
   it('길이 아무 자리에도 안 닿거나 셸 밖이면 홈의 줄을 그린다(빈 칸으로 두지 않는다)', async () => {
     pathnameRef.current = '/no/such/screen/at/all';
     await mount(OFF);
-    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'org-insights-board', 'activity']);
+    expect(rowIds()).toEqual(['org-briefing', 'inbox', 'activity']);
   });
 
   it('옛 구역 머리 · 접기 · «전체» 줄 · 대화 카드는 없다', async () => {
@@ -131,12 +132,11 @@ describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () 
 });
 
 describe('줄의 href · 표식 · 지금 여기', () => {
-  it('정적 줄의 href는 길 그대로(홈 · 결재 · 대화 · 설정 · 에이전트)', async () => {
+  it('정적 줄의 href는 길 그대로(홈 · 결재 · 활동 · 대화 · 설정 · 에이전트)', async () => {
     pathnameRef.current = '/org-briefing';
     await mount(OFF);
     expect(hrefOf('org-briefing')).toBe('/org-briefing');
     expect(hrefOf('inbox')).toBe('/inbox?tab=gates');
-    expect(hrefOf('org-insights-board')).toBe('/organization/insights-board');
     expect(hrefOf('activity')).toBe('/activity');
   });
 

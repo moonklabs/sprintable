@@ -74,10 +74,9 @@
   "/organization/insights-board": {
    "slot": "home",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "결과 보드 — 홈 관제의 숫자(PO 11-26)"
+   "why": "결과 보드 — 홈 관제의 숫자(PO 11-26) · 30일 쓰임 0 · 마지막 09-29 · PO 11-30 — 목록 칸에서 내림, ⌘K 문만 남김"
   },
   "/[ws]/[proj]/artifacts": {
    "slot": "chat",
@@ -164,10 +163,9 @@
   "/[ws]/[proj]/loops": {
    "slot": "chat",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "실행 — 프로젝트 일"
+   "why": "실행 — 프로젝트 일 · 30일 쓰임 0 · 마지막 07-13 · PO 11-30 — 목록 칸에서 내림, ⌘K 문만 남김"
   },
   "/[ws]/[proj]/loops/[id]": {
    "slot": "chat",
@@ -255,10 +253,9 @@
   "/content": {
    "slot": "chat",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "콘텐츠 — 채널 글 · 캠페인"
+   "why": "콘텐츠 — 채널 글 · 캠페인 · 30일 쓰임 0 · 마지막 09-10 · PO 11-30 — 목록 칸에서 내림, ⌘K 문만 남김"
   },
   "/content/[draftId]": {
    "slot": "chat",
@@ -271,10 +268,9 @@
   "/content/channel-posts": {
    "slot": "chat",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "채널 포스트"
+   "why": "채널 포스트 · 30일 쓰임 0 · 마지막 09-22 · PO 11-30 — 목록 칸에서 내림, ⌘K 문만 남김"
   },
   "/content/channel-posts/[draftId]": {
    "slot": "chat",
@@ -310,10 +306,9 @@
   "/organization/trust": {
    "slot": "agents",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "신뢰 — 에이전트가 얼마나 믿을 만한가(PO 11-26)"
+   "why": "신뢰 — 에이전트가 얼마나 믿을 만한가(PO 11-26) · 목록 칸에서는 내림(안 쓴 지 한참 — 선생님 11-30 물음 · PO 11-30), ⌘K 문만 남김"
   },
   "/organization/workforce": {
    "slot": "agents",
@@ -359,10 +354,9 @@
   "/rewards": {
    "slot": "agents",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "보상 — 에이전트 쪽(PO 11-26)"
+   "why": "보상 — 에이전트 쪽(PO 11-26) · 목록 칸에서는 내림(안 쓴 지 한참 — 선생님 11-30 물음 · PO 11-30), ⌘K 문만 남김"
   },
   "/desktop": {
    "slot": "settings",
