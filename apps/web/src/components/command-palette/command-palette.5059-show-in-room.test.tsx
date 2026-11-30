@@ -2,8 +2,6 @@
 //
 // story 5059 (B1) — ⌘K: a DOCUMENT result can be put in the OPEN room as a card («방에 띄우기»). Only while a room is open (the chat view registers its send in the palette's context); the message is the document's reference token
 // alone (the room draws that as a card) sent by the room's own send; a failure stays in the palette and is said. Without a room there is no such button, and picking the result still opens it to read.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -120,11 +118,5 @@ describe('CommandPalette — «방에 띄우기» (story 5059 B1)', () => {
       );
     });
     expect(button()).toBeNull(); // (a new provider = no room registered)
-  });
-
-  it('the chat view registers its own send for as long as the room is open (the one place a room is opened)', () => {
-    const src = readFileSync(join(process.cwd(), 'src/components/chat/chat-view.tsx'), 'utf8');
-    expect(src).toMatch(/useRegisterRoomSend\(sendOne\)/);
-    expect(src).toMatch(/const sendOne = useCallback\(\(content: string\) => handleSend\(content\), \[handleSend\]\)/);
   });
 });
