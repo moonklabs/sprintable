@@ -26,6 +26,25 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
+describe('[SID:5070] 폰에서 보낸 사람 이름 · «N개의 답글»', () => {
+  it('⭐상대 이름은 터치에서 따로 누르는 곳이 아니다(`touch:pointer-events-none` — 옆 아바타(44 띠)가 같은 프로필을 연다) · 키보드 · 마우스 · 화면 읽기에는 그대로(role · tabIndex)', async () => {
+    await render(false);
+    const avatar = q('chat-bubble-avatar-hit')!; // the avatar's own band carries the touch press for the same profile
+    expect(avatar).not.toBeNull(); expect(avatar.className).toContain('touch:block');
+    const nameBtn = Array.from(container.querySelectorAll('[role="button"]')).find((el) => el.textContent === '친절' && el !== avatar.parentElement) as HTMLElement | undefined;
+    expect(nameBtn, 'the name is still a button for a mouse / keyboard / screen reader').toBeDefined();
+    expect(nameBtn!.className).toContain('touch:pointer-events-none');
+    expect(nameBtn!.getAttribute('tabindex')).toBe('0');
+    expect(q('chat-bubble-name-hit')).toBeNull(); // (no band over a neighbour's presses)
+  });
+  it('⭐«N개의 답글»(그려진 높이 24)은 터치에서 진짜 44 단추다(`touch:min-h-ds-touch` · 띠가 아님 — 위 시간 줄의 «⋯» · 답글 단추 위에 안 덮음)', async () => {
+    await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><ChatBubble message={{ ...message(), reply_count: 2, last_reply_at: '2026-07-20T01:00:00.000Z' }} isMine={false} onOpenThread={() => {}} /></NextIntlClientProvider>); });
+    const btn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('답글') && b.getAttribute('data-chat-meta') !== null) as HTMLElement;
+    expect(btn.className).toContain('touch:min-h-ds-touch');
+    expect(q('chat-bubble-replycount-hit')).toBeNull();
+  });
+});
+
 describe('[SID:5048] 누름 띠 — 눈에 보이는 크기는 그대로, 누름 영역만 44', () => {
   it('⭐「⋯」 메시지 메뉴 단추(32) 안에 투명 띠(사방 6px → 44)가 있다 — 띠는 단추의 것이고 읽는 도구에 안 보인다', async () => {
     await render(false);

@@ -133,7 +133,7 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
         <button
           type="button"
           onClick={reload}
-          className="flex items-center gap-1.5 rounded px-2 py-1 text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex items-center gap-1.5 rounded px-2 py-1 text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-ds-touch touch:min-w-ds-touch"
         >
           <RefreshCw className="size-ds-icon-sm" aria-hidden />
           {t('attachmentReload')}

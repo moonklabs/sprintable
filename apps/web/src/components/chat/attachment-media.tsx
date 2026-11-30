@@ -91,7 +91,7 @@ export function AttachmentMedia({ storedUrl, conversationId, storyId, label, kin
         <button
           type="button"
           onClick={() => void play()}
-          className="flex items-center gap-1.5 rounded px-2 py-1 text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex items-center gap-1.5 rounded px-2 py-1 text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-ds-touch touch:min-w-ds-touch"
         >
           <RefreshCw className="size-ds-icon-sm" aria-hidden />
           {t('attachmentReload')}
@@ -108,7 +108,7 @@ export function AttachmentMedia({ storedUrl, conversationId, storyId, label, kin
           <a
             href={signedUrl}
             download={label}
-            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-ds-touch touch:min-w-ds-touch"
           >
             <Download className="size-ds-icon-sm" aria-hidden />
             {t('mediaDownload')}
@@ -128,7 +128,7 @@ export function AttachmentMedia({ storedUrl, conversationId, storyId, label, kin
             preload="none"
             src={signedUrl}
             onError={handlePlaybackError}
-            className="h-8 w-full min-w-0"
+            className="h-8 w-full min-w-0 touch:h-11"
           >
             <track kind="captions" />
           </audio>
