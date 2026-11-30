@@ -39,16 +39,15 @@ class Slot:
     item: tuple["Slot", ...] = ()  # (list: the keys of one entry)
     lo: int | None = None  # (int: the range)
     hi: int | None = None
+    limit: int | None = None  # (list: the most entries — checked BEFORE the entries are walked, so a huge list is refused at once, never worked through)
 
 
 @dataclass(frozen=True)
 class Preset:
     name: str
-    title_ko: str
-    title_en: str
-    about: str
+    about: str  # (for the agent that reads the listing — English; the title people see comes from the locale table: `chat_presets.title.<name>`)
     slots: tuple[Slot, ...]
-    build: Callable[[dict[str, Any]], list[tuple[dict[str, Any] | None, tuple[str, ...]]]] = field(repr=False)
+    build: Callable[[dict[str, Any], Callable[[str], str]], list[tuple[dict[str, Any] | None, tuple[str, ...]]]] = field(repr=False)  # (values, words(key) → the organisation-language word)
 
 
 # ── the slot constructors (one place for the words an agent reads in the listing) ─────────────────────────────────────────────────────
@@ -60,8 +59,8 @@ def enum(name: str, options: tuple[str, ...], *, required: bool = False, hint: s
     return Slot(name, "enum", required, hint, options=options)
 
 
-def items(name: str, item: tuple[Slot, ...], *, required: bool = False, hint: str = "") -> Slot:
-    return Slot(name, "list", required, hint, item=item)
+def items(name: str, item: tuple[Slot, ...], *, limit: int, required: bool = False, hint: str = "") -> Slot:
+    return Slot(name, "list", required, hint, item=item, limit=limit)
 
 
 def ref(name: str, *, hint: str = "") -> Slot:
@@ -78,11 +77,11 @@ def flag(name: str, *, hint: str = "") -> Slot:
 
 # ── the common parts every preset may carry (story 5066 AC4): «next step» (who · what) and a fold for long content ─────────────────────
 COMMON: tuple[Slot, ...] = (
-    text("next", hint="다음 단계 — 무엇을 할지 한 줄(≤160)"),
-    text("next_who", hint="다음 단계를 맡은 사람(≤40)"),
-    text("details", hint="긴 내용 — «자세히 보기»로 접힘(≤2000)"),
-    text("details_title", hint="접힌 부분의 제목(≤80)"),
-    text("footnote", hint="맨 아래 작은 줄(≤200)"),
+    text("next", hint="The next step — one line of what happens next (≤160)"),
+    text("next_who", hint="Who owns the next step (≤40)"),
+    text("details", hint="Long content, folded behind a «Details» control (≤2000)"),
+    text("details_title", hint="Title of the folded part (≤80)"),
+    text("footnote", hint="A small line at the very bottom (≤200)"),
 )
 
 
@@ -115,6 +114,8 @@ def _check_slot(slot: Slot, v: Any, path: str) -> Any:
     if slot.kind == "list":
         if not isinstance(v, list):
             raise InvalidPresetError("must be a list", path)
+        if slot.limit is not None and len(v) > slot.limit:
+            raise InvalidPresetError(f"has more than {slot.limit} entries", path)
         out = []
         for j, entry in enumerate(v):
             if not isinstance(entry, dict):
@@ -218,16 +219,16 @@ _PROGRESS_ITEM = (
     text("label", required=True),
     enum("status", cb.PROGRESS_STATUSES, required=True),
     text("detail"),
-    integer("percent", 0, 100, hint="진행률 0~100"),
-    ref("ref", hint="가리킬 객체 {kind, ref} — 보내는 쪽이 볼 수 있는 것만"),
+    integer("percent", 0, 100, hint="Progress, 0..100"),
+    ref("ref", hint="An object to point at: {kind, ref} — only one the SENDER may see"),
 )
 
 
-def _progress_report(v: dict[str, Any]) -> list[Made]:
+def _progress_report(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
     return [b_header(v, "title"), b_status(v), b_list(v, "items", "progress"), *b_common_tail(v)]
 
 
-def _pull_request(v: dict[str, Any]) -> list[Made]:
+def _pull_request(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
     stats = [{"label": s["label"], "value": s["value"], **({"unit": s["unit"]} if "unit" in s else {})} for s in v.get("stats", [])]
     return [
         b_header(v, "title"), b_status(v),
@@ -237,37 +238,41 @@ def _pull_request(v: dict[str, Any]) -> list[Made]:
     ]
 
 
-def _decision_request(v: dict[str, Any]) -> list[Made]:
+def _decision_request(v: dict[str, Any], w: Callable[[str], str]) -> list[Made]:
     # the OPTIONS and the answer buttons are K2's blocks (`choices` · `actions`, story 5062) — they are added at the END of the vocabulary after K2 lands; this form leaves their place empty (no slot for them yet), so nothing
     # built on it has to change when they arrive: the question · the state · the reason · what goes on meanwhile are here already
     return [
         b_header(v, "question"), b_status(v),
-        b_text(v, "reason", "이유: "),
-        b_fields(v, [("그동안 진행하는 작업", "meanwhile")]),
+        b_text(v, "reason", w("reason_prefix")),
+        b_fields(v, [(w("meanwhile"), "meanwhile")]),
         *b_common_tail(v),
     ]
 
 
 PRESETS: dict[str, Preset] = {p.name: p for p in (
-    Preset("progress_report", "진행 보고", "Progress report", "오늘 한 일 · 하는 중인 일 · 막힌 일을 항목별로 — 항목마다 상태 · 진행률 · 가리키는 스토리/문서",
-           (text("title", required=True, hint="카드 제목(≤120)"), enum("state", cb.STATE_WORDS, hint="카드 전체 상태"), text("state_text", hint="상태 옆 한 줄(≤80)"),
-            items("items", _PROGRESS_ITEM, required=True, hint="항목 ≤20")), _progress_report),
-    Preset("pull_request", "PR", "Pull request", "PR 하나의 진행 단계 · 변경 규모 — 단계는 CI · 리뷰 · QA · 병합 · 배포처럼 순서대로",
-           (text("title", required=True, hint="예: PR 6108 — 프로젝트 없는 에이전트(≤120)"), enum("state", cb.STATE_WORDS), text("state_text"),
-            items("steps", (text("label", required=True), enum("state", cb.STEP_STATES, required=True), text("time")), required=True, hint="단계 ≤12"),
-            items("stats", (text("label", required=True), text("value", required=True), text("unit")), hint="변경 · 파일 · 테스트처럼 숫자 ≤6")), _pull_request),
-    Preset("decision_request", "결정 요청", "Decision request", "사람에게 결정을 구함 — 질문 · 상태 · 이유 · 그동안 하는 일 (보기 목록과 답하는 단추는 K2의 블록이 들어온 뒤 이 자리에)",
-           (text("question", required=True, hint="질문 한 줄(≤120)"), enum("state", cb.STATE_WORDS), text("state_text", hint="예: 페드루 님 결정을 기다려요 · 기한 오늘 18:00"),
-            text("reason", hint="이유(≤2000)"), text("meanwhile", hint="그동안 진행하는 작업")), _decision_request),
+    Preset("progress_report", "Today's work item by item — each item has a state, an optional progress and an optional object it points at",
+           (text("title", required=True, hint="Card title (≤120)"), enum("state", cb.STATE_WORDS, hint="The state of the whole card"), text("state_text", hint="A line beside the state (≤80)"),
+            items("items", _PROGRESS_ITEM, limit=cb.MAX_PROGRESS_ITEMS, required=True, hint="Items (≤20)")), _progress_report),
+    Preset("pull_request", "One pull request: its stages in order (CI · review · QA · merge · deploy) and the size of the change",
+           (text("title", required=True, hint="e.g. «PR 6108 — agents without a project» (≤120)"), enum("state", cb.STATE_WORDS), text("state_text"),
+            items("steps", (text("label", required=True), enum("state", cb.STEP_STATES, required=True), text("time")), limit=cb.MAX_STEP_ITEMS, required=True, hint="Stages (≤12)"),
+            items("stats", (text("label", required=True), text("value", required=True), text("unit")), limit=cb.MAX_STAT_ITEMS, hint="Numbers such as changes · files · tests (≤6)")), _pull_request),
+    Preset("decision_request", "Ask a person to decide: the question · a state · the reason · what goes on meanwhile (the options and the answer buttons come with K2's blocks, in this place)",
+           (text("question", required=True, hint="The question, one line (≤120)"), enum("state", cb.STATE_WORDS), text("state_text", hint="e.g. «Waiting for Pedro's decision · due today 18:00»"),
+            text("reason", hint="The reason (≤2000)"), text("meanwhile", hint="What goes on meanwhile")), _decision_request),
 )}
 
 
 def list_presets() -> list[dict[str, Any]]:
-    """What the listing (the MCP tool · the route) shows: each preset's name · title · what it is for · its slots (with required · enum words · list keys)."""
+    """What the listing (the MCP tool · the route) shows: each preset's name · title (both languages — the product's words, from the locale table) · what it is for · its slots (with required · enum words · list keys · limits)."""
+    from app.services.i18n_catalog import t
+
     def one(s: Slot) -> dict[str, Any]:
         d: dict[str, Any] = {"name": s.name, "kind": s.kind, "required": s.required}
         if s.lo is not None:
             d["range"] = [s.lo, s.hi]
+        if s.limit is not None:
+            d["max_entries"] = s.limit
         if s.hint:
             d["hint"] = s.hint
         if s.options:
@@ -276,21 +281,31 @@ def list_presets() -> list[dict[str, Any]]:
             d["item"] = [one(i) for i in s.item]
         return d
 
-    return [{"name": p.name, "title": {"ko": p.title_ko, "en": p.title_en}, "about": p.about, "slots": [one(s) for s in (*p.slots, *COMMON)]} for p in PRESETS.values()]
+    return [{"name": p.name, "title": {"ko": t(f"chat_presets.title.{p.name}", "ko"), "en": t(f"chat_presets.title.{p.name}", "en")}, "about": p.about, "slots": [one(s) for s in (*p.slots, *COMMON)]} for p in PRESETS.values()]
 
 
-def expand(name: Any, values: Any) -> list[dict[str, Any]]:
+def validate(name: Any, values: Any) -> None:
+    """The preset name and its values only — no blocks built (the request model calls this: an early 422 naming the slot; the SPREAD happens in the send path, where the organisation's language is known)."""
+    if not isinstance(name, str) or name not in PRESETS:
+        raise InvalidPresetError(f"preset {name!r} is not one of {sorted(PRESETS)}")
+    check_values(PRESETS[name], values)
+
+
+def expand(name: Any, values: Any, locale: str = "ko") -> list[dict[str, Any]]:
     """The preset's blocks, spread from the values — checked like hand-sent blocks (`normalize_blocks`); `InvalidPresetError` naming the slot (or the preset) when it does not fit."""
-    return expand_with_origin(name, values)[0]
+    return expand_with_origin(name, values, locale)[0]
 
 
-def expand_with_origin(name: Any, values: Any) -> tuple[list[dict[str, Any]], list[str]]:
-    """`expand` + for each block the NAME OF THE SLOT that made it (the first one) — the send path turns a later refusal at a block position (a ref the sender may not see) into the slot the agent sent (`values.items`), never `blocks[2]`."""
+def expand_with_origin(name: Any, values: Any, locale: str = "ko") -> tuple[list[dict[str, Any]], list[str]]:
+    """`expand` + for each block the NAME OF THE SLOT that made it (the first one) — the send path turns a later refusal at a block position (a ref the sender may not see) into the slot the agent sent (`values.items`), never `blocks[2]`.
+    `locale` is the ORGANISATION's language: the words the form itself adds (a field label · a prefix) are written in it, once, at send — like the summary of a card made of blocks."""
+    from app.services.i18n_catalog import t
+
     if not isinstance(name, str) or name not in PRESETS:
         raise InvalidPresetError(f"preset {name!r} is not one of {sorted(PRESETS)}")
     preset = PRESETS[name]
     clean = check_values(preset, values)
-    made = preset.build(clean)
+    made = preset.build(clean, lambda key: t(f"chat_presets.{key}", locale))
     blocks = [b for b, _ in made if b is not None]
     origin = [slots for b, slots in made if b is not None]
     if not blocks:

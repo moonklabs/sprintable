@@ -1789,7 +1789,7 @@ class SendMessageRequest(BaseModel):
     # an unknown name · a slot the form does not have · a wrong kind · a required slot missing → 422 naming the slot.
     preset: str | None = None
     values: dict | None = None
-    _preset_origin: list[str] | None = PrivateAttr(default=None)  # (for each spread block, the slot that made it — so a later refusal at a block position can name the slot instead)
+    _preset_origin: list[str] | None = PrivateAttr(default=None)  # (set by the send path when it spreads the form: for each block, the slot that made it — so a later refusal at a block position can name the slot instead)
 
     @model_validator(mode="after")
     def _spread_the_preset(self) -> "SendMessageRequest":
@@ -1799,10 +1799,10 @@ class SendMessageRequest(BaseModel):
             return self
         if self.blocks:
             raise ValueError("send either blocks or a preset with values — not both")
-        from app.services.chat_presets import InvalidPresetError, expand_with_origin
+        from app.services.chat_presets import InvalidPresetError, validate
 
         try:
-            self.blocks, self._preset_origin = expand_with_origin(self.preset, self.values)
+            validate(self.preset, self.values)  # (an early 422 naming the slot; the blocks are spread in `send_message_core`, where the organisation's language is known)
         except InvalidPresetError as e:
             raise ValueError(str(e)) from e
         return self
@@ -3732,11 +3732,20 @@ async def send_message_core(
 
     # story 5061 (K1): blocks are an AGENT's words (a person never writes them — 403); every object a block points at is checked against the SENDER's own rights (422 naming the block — never a card made of an object the
     # agent may not see); with no words of their own the message carries a summary of the blocks (head · first text · item count) — what an agent reading the room through MCP, a notification and an older web see.
-    if body.blocks:
+    if body.blocks or body.preset:
         from app.services.chat_blocks import InvalidBlocksError, assert_refs_visible, summary_text
+        from app.services.org_locale import resolve_org_locale
 
         if sender.type != "agent":
             raise HTTPException(status_code=403, detail="Blocks are written by agents only")
+        _blocks_locale = await resolve_org_locale(db, org_id)
+        if body.preset:  # story 5066 (K5): the form is spread HERE (an agent's words only — the check above came first), in the organisation's language
+            from app.services.chat_presets import InvalidPresetError, expand_with_origin
+
+            try:
+                body.blocks, body._preset_origin = expand_with_origin(body.preset, body.values, _blocks_locale)
+            except InvalidPresetError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from e
         try:
             await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=body.blocks)
         except InvalidBlocksError as e:
@@ -3745,9 +3754,7 @@ async def send_message_core(
                 raise HTTPException(status_code=422, detail=f"values.{origin[e.index]}: {e.reason}") from e
             raise HTTPException(status_code=422, detail=str(e)) from e
         if not (body.content or "").strip():
-            from app.services.org_locale import resolve_org_locale
-
-            body.content = summary_text(body.blocks, await resolve_org_locale(db, org_id))
+            body.content = summary_text(body.blocks, _blocks_locale)
 
     # story #2629(P0의 @handle 파서와 동형 철학, 2026-08-14): 본문의 맨 스토리 번호(`#24`류)를
     # entity 임베드 토큰으로 서버가 저장 시점에 승격 — 에이전트가 임베드 문법을 배우든 말든

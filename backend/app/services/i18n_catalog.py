@@ -1259,6 +1259,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     # story 5034 (C4) — the text a card message carries (the web draws the CARD; this line is what an agent reading the room through MCP, or a notification, sees). `{kind}` is the kind's own word below.
     # story 5061 (K1) — the last line of the words that stand for a blocks message (the web draws the BLOCKS; this is what an agent reading the room through MCP, a notification and an older web see)
     "chat_blocks.summary_count": {"ko": "카드 블록 {n}개", "en": "{n} blocks"},
+    # story 5066 (K5): the chat PRESETS (services/chat_presets.py) — the card's name (what a person sees) and the words a form adds itself. Words come from the vocabulary table (doc 채팅 카드 낱말 표 v1).
+    "chat_presets.title.progress_report": {"ko": "진행 보고", "en": "Progress report"},
+    "chat_presets.title.pull_request": {"ko": "PR", "en": "Pull request"},
+    "chat_presets.title.decision_request": {"ko": "결정 요청", "en": "Decision request"},
+    "chat_presets.reason_prefix": {"ko": "이유: ", "en": "Reason: "},
+    "chat_presets.meanwhile": {"ko": "그동안 진행하는 작업", "en": "Meanwhile"},
     "chat_card.text_shown": {"ko": "{kind} 카드", "en": "A {kind} card"},
     "chat_card.text_refused": {"ko": "볼 수 없는 {kind} 카드", "en": "A {kind} card that could not be shown"},
     "chat_card.kind.story": {"ko": "장", "en": "story"},

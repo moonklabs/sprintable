@@ -99,11 +99,35 @@ def test_a_block_limit_broken_by_a_value_names_the_slot_not_a_block_position():
     _bad("progress_report", {"title": "t" * 121, "items": [{"label": "a", "status": "done"}]}, "longer than 120", "title")
     _bad("progress_report", {"title": "t", "items": [{"label": "a" * 121, "status": "done"}]}, "longer than 120", "items")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done"}] * 21}, "more than 20", "items")
+    # (a list over its limit is refused BEFORE its entries are walked — an entry that would itself be wrong is never looked at)
+    _bad("progress_report", {"title": "t", "items": [{"nonsense": 1}] * 500}, "more than 20 entries", "items")
+    _bad("pull_request", {"title": "t", "steps": [{"label": "a", "state": "done"}] * 13}, "more than 12 entries", "steps")
+    _bad("pull_request", {"title": "t", "steps": [{"label": "a", "state": "done"}], "stats": [{"label": "a", "value": "1"}] * 7}, "more than 6 entries", "stats")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done"}], "next": "n" * 161}, "longer than 160", "next")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done"}], "footnote": "f" * 201}, "longer than 200", "footnote")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done", "ref": {"kind": "kanban", "ref": "0d6e953f-6d43-42c1-a87c-b023544497db"}}]}, "kind", "items")
     for bad in (cp.InvalidPresetError("x", "title"),):
         assert str(bad) == "values.title: x"  # (the agent reads «values.<slot>», never «blocks[2]»)
+
+
+def test_the_words_a_form_adds_itself_are_written_in_the_organisations_language():
+    values = {"question": "q?", "reason": "r", "meanwhile": "m"}
+    ko = cp.expand("decision_request", values)  # (ko is the default)
+    en = cp.expand("decision_request", values, "en")
+    assert ko[1] == {"type": "text", "text": "이유: r"} and ko[2]["fields"][0]["label"] == "그동안 진행하는 작업"
+    assert en[1] == {"type": "text", "text": "Reason: r"} and en[2]["fields"][0]["label"] == "Meanwhile"
+    assert [p["title"] for p in cp.list_presets() if p["name"] == "pull_request"] == [{"ko": "PR", "en": "Pull request"}]  # (the card names people see are the locale table's)
+
+
+def test_no_korean_is_written_in_the_code_of_the_forms():
+    """the words people read live in the locale table (app/services/i18n_catalog.py, the one place the «no new Korean in app/» guard allows) — the forms' own file keeps only English for the agent that reads the listing."""
+    import re
+    from pathlib import Path
+
+    src = (Path(cp.__file__)).read_text(encoding="utf-8")
+    code = re.sub(r'"""[\s\S]*?"""', "", src)  # (docstrings are exempt in the guard too)
+    code = "\n".join(re.sub(r"#.*", "", ln) for ln in code.splitlines())
+    assert not re.search(r"[가-힣]", code), re.findall(r".*[가-힣].*", code)[:3]
 
 
 def test_each_spread_block_remembers_the_slot_that_made_it():
@@ -120,7 +144,7 @@ def test_every_form_is_listed_with_its_slots_and_the_common_parts():
     slots = {s["name"]: s for s in prog["slots"]}
     assert slots["title"]["required"] is True and slots["items"]["required"] is True and slots["state"]["options"] == list(cb.STATE_WORDS)
     assert {i["name"] for i in slots["items"]["item"]} == {"label", "status", "detail", "percent", "ref"} and slots["items"]["item"][1]["options"] == list(cb.PROGRESS_STATUSES)
-    assert slots["items"]["item"][3]["range"] == [0, 100]
+    assert slots["items"]["item"][3]["range"] == [0, 100] and slots["items"]["max_entries"] == 20
     assert {"next", "next_who", "details", "details_title", "footnote"} <= set(slots)  # (the common parts every form carries)
     json.dumps(listing)  # (it is served as JSON)
 
@@ -132,11 +156,13 @@ def _req(**kw):
     return SendMessageRequest(content="", mentioned_ids=[], **kw)
 
 
-def test_a_request_with_a_preset_carries_the_spread_blocks_and_names_the_form():
+def test_a_request_with_a_preset_is_checked_early_and_spread_later_the_stored_message_names_the_form():
     from app.routers.conversations import _blocks_payload, _combined_msg_metadata
 
     r = _req(preset="progress_report", values=PROGRESS)
-    assert r.blocks == cp.expand("progress_report", PROGRESS) and r.preset == "progress_report"
+    assert r.preset == "progress_report" and r.blocks is None  # (the request model only CHECKS — the spread is `send_message_core`'s, where the organisation's language is known)
+    assert _combined_msg_metadata(r) is None  # (nothing to store until the blocks exist)
+    r.blocks = cp.expand("progress_report", PROGRESS)  # (what `send_message_core` does after the 403 check)
     meta = _combined_msg_metadata(r)
     assert meta["blocks"] == r.blocks and meta["preset"] == "progress_report"
     assert _combined_msg_metadata(_req(blocks=[{"type": "text", "text": "x"}])) == {"blocks": [{"type": "text", "text": "x"}]}  # (hand-sent blocks name no form)
@@ -168,7 +194,7 @@ def test_the_public_route_takes_a_preset_like_any_agent_field():
     from app.routers.conversations import HttpSendMessageRequest
 
     r = HttpSendMessageRequest(content="", mentioned_ids=[], preset="pull_request", values={"title": "t", "steps": [{"label": "a", "state": "done"}]})
-    assert r.blocks and r.preset == "pull_request"  # (a PERSON sending it is refused later, where blocks are: send_message_core → 403)
+    assert r.preset == "pull_request" and r.values  # (a PERSON sending it is refused later, where blocks are: send_message_core → 403)
 
 
 # ── the MCP side ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
