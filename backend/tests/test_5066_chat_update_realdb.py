@@ -447,7 +447,8 @@ async def test_an_update_reconciles_the_messages_references_fully_what_the_new_w
 
 async def test_the_sending_agent_that_lost_its_project_can_no_longer_update_its_old_card():
     """a card is sent while the agent holds the room's project; later the agent loses its grant on that project: its old card can no longer be changed through the update road — and the refusal is the SAME one a send gets at that
-    moment (the update road is never looser than a send: the caller is not resolved as a member of the room any more — 403 — before the gate that asks an agent of a project room for its project, story 4846 AC12). Nothing is stored;
+    moment (the update road is never looser than a send). The question «has this agent the room's project NOW» (`agent_project_valid_for_room`, story 4846 AC12) is asked in TWO places on the road — inside the read gate and in `_resolve_room_member` — so either one alone still answers 403
+    (a mutant that opens only one of them stays green — checked); a mutant that makes `agent_project_valid_for_room` always true opens both and this test goes red (the send passes too). Nothing is stored;
     the grant given back, the same update goes through. (Taking only the agent's placement away while the grant stays changes nothing for a send, nor for an update — the access is the grant.)"""
     engine, Session, w = await _world()
     try:

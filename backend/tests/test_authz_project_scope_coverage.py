@@ -353,6 +353,8 @@ _ID_MUTATION_FALSE_POSITIVE_ALLOWLIST: dict[str, str] = {
     "app.routers.conversations:update_message": (
         "story 5066 (K5c-2) — delete_message와 같은 문: `_authorize_message_read`(canonical · participant-membership gate · «프로젝트 방이면 에이전트는 지금 그 프로젝트를 가져야 한다»(AC12 · "
         "agent_project_valid_for_room → has_project_access) — 1-hop 아래라 v1 스캔 미인식)를 먼저 지난 뒤 `_resolve_room_member` + sender_id 소유권 + 에이전트만(사람 · 다른 에이전트 403). "
+        "그 질문(agent_project_valid_for_room)은 두 곳이 각자 부른다 — 읽기 문 안과 `_resolve_room_member`(AC12) — 그래서 **두 층 중 하나만 남아도 403**이고, 한 층만 연 변이로는 시험이 안 죽는다(중복 방어 · 확인함); "
+        "두 곳을 같이 연 변이(agent_project_valid_for_room 항상 참)에서만 아래 시험이 RED(보낸 에이전트가 부여를 잃어도 보내기가 통과)이고 셋째 층은 없다. "
         "새 블록의 ref는 보낸 에이전트 자신의 권한으로 한 번 더 검사(`_resolve_agent_blocks` · 못 보는 대상 422). 이 면제를 받치는 것은 "
         "test_5066_chat_update_realdb.py::test_the_sending_agent_that_lost_its_project_can_no_longer_update_its_old_card(보낸 에이전트가 프로젝트 부여를 잃은 뒤 PATCH → 같은 순간의 보내기와 같은 403 · 부여를 되돌리면 200) "
         "와 test_only_the_sending_agent_may_update_and_only_a_live_message_with_blocks(방 밖 멤버 · 일반 에이전트 · 프로젝트 관리자 에이전트 · 조직 소유자 모두 403) — "
