@@ -37,8 +37,9 @@ async function render(m: ChatMessage, defs?: Record<string, { name?: string; blo
 const text = () => (container.querySelector('[data-testid="chat-bubble-text"]') as HTMLElement | null)?.textContent ?? '';
 const LEAK = /\[이벤트\]|preset\.|work_item|\bstage:|97470487/;
 
-const items = () => Array.from(container.querySelectorAll('[data-testid="event-text-fallback"] li')).map((li) => li.textContent);
-const head = () => container.querySelector('[data-testid="event-text-fallback"] p')?.textContent;
+// story 5067 (K1b): the fallback is the blocks' own card now — its head is the card's <h3> and its list is the card's label/value grid (<dl>): the same words, the same «label: value» reading, the card's structure
+const items = () => Array.from(container.querySelectorAll('[data-testid="event-text-fallback"] dl > div')).map((row) => `${row.querySelector('dt')?.textContent}: ${row.querySelector('dd')?.textContent}`);
+const head = () => container.querySelector('[data-testid="event-text-fallback"] h3')?.textContent;
 
 describe('ChatBubble — an event message drawn as text (story 4921 · PO 11-13: the body keeps what happened)', () => {
   it('⭐no definition (the read failed): head «이벤트» + the person\'s words + the other fields as a readable list — no header line · no raw key names', async () => {
@@ -82,7 +83,7 @@ describe('ChatBubble — an event message drawn as text (story 4921 · PO 11-13:
     await render(msg(MACHINE('preset.steer.instruct'), { event_key: 'preset.steer.instruct', payload: { instruction: '먼저 봐 주세요', target_member_id: UUID }, refs: { target: { found: true, name: '미르코' } } } as never));
     expect(head()).toBe('방향 전환 · 먼저 봐 주세요 → 미르코');
     expect(items()).toEqual([]); // the instruction and the target are in the head: not said twice
-    expect(container.querySelectorAll('[data-testid="event-text-fallback"] p')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-testid="event-text-fallback"] h3')).toHaveLength(1);
   });
   it('⭐the four presets: whatever the head sentence used is NOT in the list; what it did not say still is', async () => {
     const cases: Array<{ key: string; payload: Record<string, unknown>; refs: Record<string, unknown>; headHas: string; listed: string[]; gone: RegExp }> = [

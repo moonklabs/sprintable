@@ -43,7 +43,7 @@ describe('the words of an event bubble', () => {
       </NextIntlClientProvider>);
     });
     const body = container.querySelector('[data-testid="event-text-fallback"]') as HTMLElement;
-    expect(body.querySelector('p')?.textContent).toBe('배포 확인');
+    expect(body.querySelector('h3')?.textContent).toBe('배포 확인'); // (story 5067: the head is the card's <h3>)
     expect(body.querySelector('button [title="이 일감"]'), 'the reference is the chat chip').not.toBeNull();
     expect(body.textContent).toContain('이 일감');
     expect(body.textContent).toContain('배포를 확인했어요');

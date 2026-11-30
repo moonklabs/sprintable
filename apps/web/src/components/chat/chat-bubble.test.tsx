@@ -1151,7 +1151,7 @@ describe('ChatBubble — story #2637 event_definitions block_template 카드', (
     // the four presets the app already knows say their one-line sentence even with no definition read — and the fields stay as a readable list (the content is not dropped)
     expect(text).toContain('작업 상태 변경 · 스토리 진행 중 → 리뷰 중');
     // the head already said the type and both statuses: the list does not say them again — only what the head did not (the target)
-    expect(Array.from(container.querySelectorAll('li')).map((li) => li.textContent)).toEqual(['대상: S-42']);
+    expect(Array.from(container.querySelectorAll('[data-testid="event-text-fallback"] dl > div')).map((row) => `${row.querySelector('dt')?.textContent}: ${row.querySelector('dd')?.textContent}`)).toEqual(['대상: S-42']);
     expect(container.textContent).not.toMatch(/\[이벤트\]|preset\.work|work_item_type|from_status|to_status/); // no machine header line · no raw key names
   });
 
@@ -1160,9 +1160,9 @@ describe('ChatBubble — story #2637 event_definitions block_template 카드', (
       root.render(wrap(<ChatBubble message={EVENT_MESSAGE} isMine={false} />));
     });
     expect(container.querySelector('[data-testid="chat-bubble-text"]')).not.toBeNull();
-    // the «- » list the PO decided on stays a real <li> list (not hyphen literals) — without the raw key names
-    const items = Array.from(container.querySelectorAll('li')).map((li) => li.textContent);
-    expect(items).toEqual(['대상: S-42']); // a real <li> list; the fields the head sentence used (type · from · to) are not repeated in it
+    // the list stays a real structure (the card's label/value grid, not hyphen literals) — without the raw key names
+    const items = Array.from(container.querySelectorAll('[data-testid="event-text-fallback"] dl > div')).map((row) => `${row.querySelector('dt')?.textContent}: ${row.querySelector('dd')?.textContent}`);
+    expect(items).toEqual(['대상: S-42']); // a real label/value list; the fields the head sentence used (type · from · to) are not repeated in it
     expect(items.some((t) => /work_item_type|from_status|to_status/.test(t ?? ''))).toBe(false);
   });
 

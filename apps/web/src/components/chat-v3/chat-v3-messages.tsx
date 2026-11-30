@@ -262,18 +262,21 @@ export const ChatV3Messages = forwardRef<ChatV3MessagesHandle, ChatV3MessagesPro
                 ) : null}
                 <div className={isMine ? 'ml-auto max-w-[78%] text-right' : 'max-w-[78%]'}>
                   <p className="mb-1 text-xs text-muted-foreground">{isMine ? t('meLabel') : (senderLabels.get(m.created_by) ?? m.sender_name)}</p>
-                  <Card
-                    radius="compact"
-                    className={cn(
-                      'inline-block px-3.5 py-2.5 text-sm',
-                      isMine ? 'rounded-tr-sm bg-ds-action-soft text-left' : 'rounded-tl-sm',
-                    )}
-                  >
-                    {/* story 4921 — an event message drawn as text shows the person's line (the definition's name is not read in this screen: the word «이벤트» + the person's own words), never the machine text an agent reads */}
-                    {isMachineEventContent(m.content)
-                      ? <EventTextFallback content={m.content} eventKey={m.event?.event_key} payload={m.event?.payload} refs={m.event?.refs as Record<string, unknown> | undefined} />
-                      : m.content}
-                  </Card>
+                  {/* story 4921 — an event message drawn as text shows the person's line (the definition's name is not read in this screen: the word «이벤트» + the person's own words), never the machine text an agent reads.
+                      story 5067 (K1b): that is the blocks' own card (no bubble around it — a card in a card) */}
+                  {isMachineEventContent(m.content) ? (
+                    <EventTextFallback content={m.content} eventKey={m.event?.event_key} payload={m.event?.payload} refs={m.event?.refs as Record<string, unknown> | undefined} />
+                  ) : (
+                    <Card
+                      radius="compact"
+                      className={cn(
+                        'inline-block px-3.5 py-2.5 text-sm',
+                        isMine ? 'rounded-tr-sm bg-ds-action-soft text-left' : 'rounded-tl-sm',
+                      )}
+                    >
+                      {m.content}
+                    </Card>
+                  )}
                   {/* story #4430 — right under the sender's own bubble, above the reference and approval cards */}
                   <WithheldDeliveryLine withheld={m.delivery_withheld} isMine={isMine} />
                   {/* story #4761 (D3) — see chat-view: the fact and what to do, not a «typing» that was never true */}
