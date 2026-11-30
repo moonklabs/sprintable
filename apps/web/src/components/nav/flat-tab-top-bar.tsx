@@ -430,6 +430,7 @@ export const FLAT_ROUTE_TOP_BAR = {
   'organization/channels': { Title: OrgChannelsTopBarTitle, useText: useOrgChannelsTopBarTitleText, showContextChip: false },
   'organization/events': { Title: OrgEventsTopBarTitle, useText: useOrgEventsTopBarTitleText, showContextChip: false },
   'organization/card-templates': { Title: OrgCardTemplatesTopBarTitle, useText: useOrgCardTemplatesTopBarTitleText, showContextChip: false },
+  'organization/card-templates/builder': { Title: OrgCardTemplatesTopBarTitle, useText: useOrgCardTemplatesTopBarTitleText, showContextChip: false },
   content: { Title: ContentPostsTopBarTitle, useText: useContentPostsTopBarTitleText, showContextChip: false },
   'organization/insights-board': { Title: OrgInsightsBoardTopBarTitle, useText: useOrgInsightsBoardTopBarTitleText, showContextChip: false },
   'content/channel-posts': { Title: ChannelPostsTopBarTitle, useText: useChannelPostsTopBarTitleText, showContextChip: false },

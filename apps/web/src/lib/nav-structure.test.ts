@@ -163,6 +163,7 @@ function pageRoutes(dir: string, out: string[] = []): string[] {
 
 // 메뉴 입구가 «없어도 되는» 화면들과 까닭. 이 표는 정확해야 한다(낡은 줄 · 빠진 줄 둘 다 RED).
 const DOCUMENTED_EXCEPTIONS: Record<string, string> = {
+  '/organization/card-templates/builder': '카드 템플릿 만들기 · 고치기(story 5064 K4 W2) — 목록 화면(설정 › 연결 › 카드 템플릿)의 «새 템플릿» · «열기»로만 들어가는 한 장이라 메뉴 입구는 없음이 맞음',
   // 로그인 전 · 계정 · 온보딩 · 공개 · 앱 연결 흐름 — 메뉴가 아니라 흐름의 한 단계
   '/': '랜딩', '/login': '로그인 흐름', '/register': '로그인 흐름', '/forgot-password': '로그인 흐름', '/reset-password': '로그인 흐름', '/set-password/confirm': '로그인 흐름',
   '/verify-email': '로그인 흐름', '/invite': '초대 흐름', '/invite/accept': '초대 흐름', '/unsubscribe': '메일 수신 거부 링크',

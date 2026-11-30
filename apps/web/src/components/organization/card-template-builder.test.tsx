@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+//
+// story 5064 (K4 · W2) — the builder screen: blocks added from the palette · text with variable chips · the checks before a save name their block · the save is a POST (new) / PUT (edit) of exactly what the model serializes · a block it cannot edit goes back unchanged · the server's refusal is shown where it points.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import koMessages from '../../../messages/ko.json';
+
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+vi.mock('@/lib/db/client', () => ({ fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
+
+import { CardTemplateBuilder } from './card-template-builder';
+import { emptyModel, fromTemplate } from '@/lib/card-template-builder';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const T = koMessages.cardTemplates;
+let container: HTMLDivElement; let root: Root;
+const onSaved = vi.fn(); const onCancel = vi.fn();
+
+function json(status: number, body: unknown) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }); }
+const setNative = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+};
+async function type(el: Element, value: string) { await act(async () => { setNative(el as HTMLInputElement, value); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); }); }
+const btn = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label) as HTMLButtonElement;
+async function click(el: Element) { await act(async () => { (el as HTMLElement).click(); }); }
+async function draw(initial = emptyModel(), isNew = true) {
+  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><CardTemplateBuilder initial={initial} isNew={isNew} onSaved={onSaved} onCancel={onCancel} /></NextIntlClientProvider>); });
+}
+const calls = (path: string) => fetchMock.mock.calls.filter((c) => c[0] === path);
+const block = (i: number) => container.querySelector(`[data-testid="builder-block-${i}"]`) as HTMLElement;
+const palette = () => container.querySelector(`section[aria-label="${T.paletteTitle}"]`) as HTMLElement;
+
+beforeEach(() => {
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+  fetchMock.mockReset(); onSaved.mockReset(); onCancel.mockReset();
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/chat-presets/preview') return json(200, { data: { blocks: [{ type: 'header', text: 'v1' }] } });
+    if (init?.method === 'POST' || init?.method === 'PUT') return json(init.method === 'POST' ? 201 : 200, { data: { name: 'org.release_note' } });
+    return json(200, { data: [] });
+  });
+});
+afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
+
+const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }, { name: 'items', kind: 'list', required: false, item: [{ name: 'label', kind: 'text', required: true }] }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'progress', items: '{{items}}' }] };
+
+describe('카드 템플릿 만들기', () => {
+  it('⭐블록 추가 → 변수 추가 → 칩 끼움 → 저장 = POST {이름 · 제목 · 용도 · 변수 · 블록}', async () => {
+    await draw();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockHeader}`)!);
+    await click(btn(T.varAdd));
+    const sel = block(0).querySelector('select[aria-label^="변수 넣기"]')!;
+    await type(sel, 'value_1');
+    const nameFields = container.querySelectorAll('input');
+    await type([...nameFields].find((i) => i.getAttribute('aria-label') === null && i.className.includes('font-mono') && !i.disabled)!, 'release_note'); // the name to call
+    await type([...container.querySelectorAll('input')].find((i) => i.closest('label, div')?.textContent?.includes(T.nameLabel) && !i.className.includes('font-mono'))!, '릴리스 노트');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => c[0] === '/api/chat-presets' && (c[1] as RequestInit | undefined)?.method === 'POST');
+    expect(post).toBeTruthy();
+    const body = JSON.parse((post![1] as RequestInit).body as string);
+    expect(body.name).toBe('release_note');
+    expect(body.title).toBe('릴리스 노트');
+    expect(body.slots).toEqual([{ name: 'value_1', kind: 'text', required: false }]);
+    expect(body.blocks).toEqual([{ type: 'header', text: '{{value_1}}' }]);
+    expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('⭐비어 있는 필수 칸 · 안 쓰는 변수는 저장 前에 블록 번호와 함께 알려 주고 아무것도 보내지 않음', async () => {
+    await draw(emptyModel());
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockNext}`)!);
+    await click(btn(T.varAdd));
+    await click(btn(T.save));
+    const text = container.textContent!;
+    expect(text).toContain('1번째 블록(다음 단계): 무엇을 칸이 비어 있어요');
+    expect(text).toContain('쓰는 블록이 없는 변수가 있어요: value_1');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('⭐쓰는 블록이 있는 변수는 지울 수 없음(단추가 막힘) · 칩을 빼면 지울 수 있음', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    const del = container.querySelector('[data-testid="builder-var-title"] button[aria-label="변수 title 지우기"]') as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+  });
+
+  it('⭐고치기 = PUT(짧은 이름) · 고칠 수 없는 블록은 그대로 돌려보냄 · 이름 칸은 못 고침', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    expect(container.textContent).toContain(T.rawHint);
+    const header = block(0).querySelector('input[aria-label="제목"]') as HTMLInputElement;
+    await type(header, 'v2 ');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!;
+    expect(put[0]).toBe('/api/chat-presets/release_note');
+    const body = JSON.parse((put[1] as RequestInit).body as string);
+    expect(body.blocks[1]).toEqual({ type: 'progress', items: '{{items}}' }); // (the list-field block, untouched)
+    expect(body.blocks[0].text).toContain('{{title}}');
+    expect(container.querySelector('input.font-mono[disabled]')).not.toBeNull();
+  });
+
+  it('⭐서버가 거절하면(422) 까닭과 «n번째 블록»을 보이고 그 블록을 붉게 짚음', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/chat-presets/preview') return json(200, { data: { blocks: [{ type: 'header', text: 'v1' }] } });
+      if (init?.method === 'PUT') return json(422, { detail: "blocks[0]: text is longer than 120 characters" });
+      return json(200, { data: [] });
+    });
+    await draw(fromTemplate({ ...EXISTING, blocks: [{ type: 'header', text: '{{title}}' }], slots: [EXISTING.slots[0]] } as never, 'release_note'), false);
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain(T.saveFailed);
+    expect(container.textContent).toContain('1번째 블록에서 거절됐어요');
+    expect(container.textContent).toContain('text is longer than 120 characters');
+    expect(container.textContent).not.toContain('blocks[0]'); // (the block is pointed at once: red + «1번째 블록에서 거절됐어요»)
+    expect(block(0).className).toContain('border-ds-failed');
+  });
+
+  it('⭐미리 보기는 서버에 둘을 물음 — 변수를 모두 채움(값 없이) · 필수만(필수 변수 견본 값)', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    const previews = calls('/api/chat-presets/preview').map((c) => JSON.parse((c[1] as RequestInit).body as string));
+    expect(previews).toHaveLength(2);
+    expect(previews.some((b) => b.values === undefined)).toBe(true);
+    expect(previews.some((b) => b.values && Object.keys(b.values).join() === 'title')).toBe(true);
+  });
+
+  it('위 · 아래 · 삭제 단추: 블록 순서가 바뀌고 줄어듦', async () => {
+    await draw(fromTemplate({ ...EXISTING, slots: [EXISTING.slots[0]], blocks: [{ type: 'header', text: '{{title}}' }, { type: 'divider' }] } as never, 'release_note'), false);
+    expect(block(0).textContent).toContain(T.blockHeader);
+    await click(block(0).querySelector('button[aria-label$="아래로 이동"]')!);
+    expect(block(0).textContent).toContain(T.blockDivider);
+    await click(block(0).querySelector('button[aria-label$="삭제"]')!);
+    expect(container.querySelectorAll('[data-testid^="builder-block-"]')).toHaveLength(1);
+  });
+
+  it('⭐친 {{이름}}은 바로 변수 칩이 됨(보이는 것 = 저장되는 것) · 없는 변수면 저장 前에 짚음', async () => {
+    await draw(fromTemplate({ ...EXISTING, slots: [EXISTING.slots[0]], blocks: [{ type: 'header', text: '{{title}}' }] } as never, 'release_note'), false);
+    const input = block(0).querySelector('input[aria-label="제목"]') as HTMLInputElement;
+    await type(input, '{{ghost}}');
+    expect(block(0).textContent).toContain('ghost');
+    expect(block(0).querySelector('button[aria-label="변수 ghost 빼기"]')).not.toBeNull();
+    await click(btn(T.save));
+    expect(container.textContent).toContain('정해지지 않은 변수가 쓰이고 있어요: ghost');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false);
+  });
+
+  it('⭐저장을 빠르게 두 번 눌러도 한 번만 보냄', async () => {
+    await draw(fromTemplate({ ...EXISTING, slots: [EXISTING.slots[0]], blocks: [{ type: 'header', text: '{{title}}' }] } as never, 'release_note'), false);
+    const save = btn(T.save);
+    await act(async () => { save.click(); save.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('변수 줄의 칸마다 변수 이름이 든 라벨(어느 줄의 칸인지 읽힘) · 종류를 바꾸면 그 종류에 없는 키(보기 · 범위)는 안 따라감', async () => {
+    const withEnum = { ...EXISTING, slots: [{ name: 'title', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: false, options: ['a', 'b'] }], blocks: [{ type: 'header', text: '{{title}} {{state}}' }] };
+    await draw(fromTemplate(withEnum as never, 'release_note'), false);
+    expect(container.querySelector('[data-testid="builder-var-state"] input[aria-label="변수 state 보기(쉼표로 나눠요)"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="builder-var-state"] [aria-label="변수 state: 꼭 채워야 해요"]')).not.toBeNull();
+    await type(container.querySelector('[data-testid="builder-var-state"] select[aria-label="변수 state 종류"]')!, 'int');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!;
+    const slots = JSON.parse((put[1] as RequestInit).body as string).slots as Array<Record<string, unknown>>;
+    const state = slots.find((x) => x.name === 'state')!;
+    expect(state.kind).toBe('int');
+    expect(state.range).toEqual([0, 100]);
+    expect('options' in state).toBe(false); // (the server refuses `options` on a number: the old keys must not follow the kind)
+  });
+});

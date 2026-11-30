@@ -709,6 +709,14 @@
    ],
    "why": "카드 템플릿 — 설정 · story 5064 (K4): 조직의 카드 템플릿 목록 — 설정 › 연결 안 링크 줄(⌘K에도 실림)",
    "from": "/settings"
+  },
+  "/organization/card-templates/builder": {
+   "slot": "settings",
+   "doors": [
+    "in-page"
+   ],
+   "why": "카드 템플릿 만들기 · 고치기 — 목록 화면의 «새 템플릿» · «열기»로만 들어가는 한 장 · story 5064 (K4 W2)",
+   "from": "/organization/card-templates"
   }
  }
 }

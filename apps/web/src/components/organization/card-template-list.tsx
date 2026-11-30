@@ -43,10 +43,12 @@ export interface CardTemplateListProps {
   onDuplicate: (from: CardTemplate, newShort: string) => Promise<void>;
   /** the full name of the template whose detail starts open (a deep link · a still picture of the open state) */
   defaultExpanded?: string | null;
+  /** an admin's «열기» (menu · double-click · Enter) opens the builder on this template (the short name); without it, «열기» unfolds the detail. The chevron always unfolds. */
+  onEdit?: (short: string) => void;
 }
 
 /** the organisation's templates as rows: open (expand) · double-click / Enter · «⋯» and right-click menu (열기 · 복제 · 삭제) — the writes are the admin's only; a member only reads */
-export function CardTemplateList({ templates, builtinCount, isAdmin, onDelete, onDuplicate, defaultExpanded = null }: CardTemplateListProps) {
+export function CardTemplateList({ templates, builtinCount, isAdmin, onDelete, onDuplicate, defaultExpanded = null, onEdit }: CardTemplateListProps) {
   const t = useTranslations('cardTemplates');
   const [expanded, setExpanded] = useState<string | null>(defaultExpanded);
   const [deleteTarget, setDeleteTarget] = useState<CardTemplate | null>(null);
@@ -65,6 +67,7 @@ export function CardTemplateList({ templates, builtinCount, isAdmin, onDelete, o
             isAdmin={isAdmin}
             expanded={expanded === tpl.name}
             onExpandedChange={(open) => setExpanded(open ? tpl.name : null)}
+            onEdit={isAdmin && onEdit ? () => onEdit(shortName(tpl.name)) : undefined}
             onCopy={() => setCopyTarget(tpl)}
             onDelete={() => setDeleteTarget(tpl)}
           />
@@ -86,14 +89,15 @@ export function CardTemplateList({ templates, builtinCount, isAdmin, onDelete, o
   );
 }
 
-function TemplateRow({ tpl, index, isAdmin, expanded, onExpandedChange, onCopy, onDelete }: {
-  tpl: CardTemplate; index: number; isAdmin: boolean; expanded: boolean; onExpandedChange: (open: boolean) => void; onCopy: () => void; onDelete: () => void;
+function TemplateRow({ tpl, index, isAdmin, expanded, onExpandedChange, onEdit, onCopy, onDelete }: {
+  tpl: CardTemplate; index: number; isAdmin: boolean; expanded: boolean; onExpandedChange: (open: boolean) => void; onEdit?: () => void; onCopy: () => void; onDelete: () => void;
 }) {
   const t = useTranslations('cardTemplates');
   const locale = useLocale();
   const tz = useViewerTimeZone();
   const title = templateTitle(tpl, locale);
-  const actions: RowAction[] = [{ key: 'open', label: t('open'), onSelect: () => onExpandedChange(!expanded) }];
+  const open = () => (onEdit ? onEdit() : onExpandedChange(!expanded));
+  const actions: RowAction[] = [{ key: 'open', label: t('open'), onSelect: open }];
   if (isAdmin) {
     actions.push({ key: 'copy', label: t('copy'), onSelect: onCopy });
     actions.push({ key: 'delete', label: t('delete'), variant: 'danger', separatorBefore: true, onSelect: onDelete });
@@ -111,7 +115,7 @@ function TemplateRow({ tpl, index, isAdmin, expanded, onExpandedChange, onCopy, 
       expanded={expanded}
       onExpandedChange={onExpandedChange}
       expandLabel={t('open')}
-      onOpen={() => onExpandedChange(!expanded)}
+      onOpen={open}
       footnote={meta}
       detail={<TemplateDetail tpl={tpl} />}
     />
