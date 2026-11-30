@@ -156,6 +156,11 @@ describe('EventBlockCard — the press still publishes (story 5067 · the behavi
       expect(reason?.textContent, label).toBe(koMessages.chats.eventActionUnauthorized);
     }
     expect(fetchMock).not.toHaveBeenCalled();
+    // (dev 11-30, 390: the ds Button is `shrink-0`, so a long shut label BESIDE its reason ran out of the card and was cut — the shut button and its reason stand in a COLUMN and the button may not outgrow the card)
+    for (const label of ['반려로 올리기', '관리자만']) {
+      expect(button(label)!.parentElement!.className, label).toContain('flex-col');
+      expect(button(label)!.className, label).toContain('max-w-full');
+    }
     expect(button('승인으로 올리기')!.disabled).toBe(false); // (the open one stays open)
   });
 });

@@ -536,7 +536,7 @@ export function renderStaticEventBlock(block: BlockTemplateBlock, key: number, w
 }
 
 /** (same long-label rule as the chat blocks' buttons: the label wraps inside the button, never past the card) */
-const PUBLISH_BUTTON = 'h-auto min-h-ds-control-sm whitespace-normal py-2 text-left [overflow-wrap:anywhere]';
+const PUBLISH_BUTTON = 'h-auto min-h-ds-control-sm max-w-full whitespace-normal py-2 text-left [overflow-wrap:anywhere]';
 
 function EventPublishActionButton({
   label, definitionKey, payload, authorized, t,
@@ -557,7 +557,7 @@ function EventPublishActionButton({
     // disabled 버튼으로 보여주고(어떤 액션이 막혔는지 시각적으로 남김) 바로 옆에 왜 막혔는지
     // 보조문구를 둔다(호버 전제인 툴팁 단독 대신 — 터치 기기에서도 항상 보임).
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-col items-start gap-1">{/* (a column — the ds Button is `shrink-0`, so a long label beside its reason in a row ran out of the card and was cut (dev 11-30, 390): the button wraps its label inside the card's width and the reason stands under it) */}
         <Button type="button" variant="primary" disabled title={t('eventActionUnauthorized')} aria-describedby={reasonId} iconStart={<Icon name="send" size="md" />} className={PUBLISH_BUTTON}>
           {label}
         </Button>
@@ -601,7 +601,7 @@ function EventPublishActionButton({
   };
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 max-w-full flex-col items-start gap-1">
       <Button type="button" variant="primary" onClick={() => void handleClick()} disabled={publishing} iconStart={<Icon name="send" size="md" />} className={PUBLISH_BUTTON}>
         {label}
       </Button>
