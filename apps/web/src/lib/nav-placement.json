@@ -310,10 +310,9 @@
   "/organization/trust": {
    "slot": "agents",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "신뢰 — 에이전트가 얼마나 믿을 만한가(PO 11-26)"
+   "why": "신뢰 — 에이전트가 얼마나 믿을 만한가(PO 11-26) · 목록 칸에서는 내림(안 쓴 지 한참 — 선생님 11-30 물음 · PO 11-30), ⌘K 문만 남김"
   },
   "/organization/workforce": {
    "slot": "agents",
@@ -359,10 +358,9 @@
   "/rewards": {
    "slot": "agents",
    "doors": [
-    "depth1",
     "cmdk"
    ],
-   "why": "보상 — 에이전트 쪽(PO 11-26)"
+   "why": "보상 — 에이전트 쪽(PO 11-26) · 목록 칸에서는 내림(안 쓴 지 한참 — 선생님 11-30 물음 · PO 11-30), ⌘K 문만 남김"
   },
   "/desktop": {
    "slot": "settings",

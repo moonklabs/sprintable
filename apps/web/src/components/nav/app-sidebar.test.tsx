@@ -97,11 +97,12 @@ describe('⭐목록 칸 — 지금 있는 «자리»의 줄만(story 5031)', () 
     expect(container.querySelector('[data-testid="depth1-list"]')?.getAttribute('data-depth1-slot')).toBe('chat');
   });
 
-  it('에이전트: 에이전트 → 신뢰 센터 → 리워드 (실행 기록 · API 키는 목록 위 «전체 보기» 줄로 — story 5035) (구성원은 설정 «사람과 역할»로 갔다)', async () => {
+  it('에이전트: 에이전트 한 줄 (실행 기록 · API 키는 목록 위 «전체 보기» 줄로 — story 5035) (구성원은 설정 «사람과 역할»로 갔다) · 신뢰 센터 · 리워드는 안 쓰여 목록 칸에서 내림(PO 11-30 · ⌘K 문은 그대로)', async () => {
     pathnameRef.current = '/organization/workforce';
     await mount(OFF);
-    expect(rowIds()).toEqual(['org-workforce', 'org-trust', 'rewards']);
+    expect(rowIds()).toEqual(['org-workforce']); // reverted (trust · rewards depth1 doors back) → ['org-workforce', 'org-trust', 'rewards']
     expect(rowIds()).not.toContain('org-members');
+    for (const id of ['org-trust', 'rewards']) expect(rowIds(), id).not.toContain(id);
   });
 
   it('설정: 목록 칸엔 «설정» 한 줄뿐 — 사람 · 역할 · 연결 · 콘텐츠 규칙 · 이벤트는 설정 안 링크 줄로만(story 5032 · PO 11-27: 겹쳐 보여 뺌 · ⌘K는 그대로) · 데스크톱 앱 항목은 그 화면이 켜진 곳에서만 마지막에', async () => {
