@@ -94,6 +94,8 @@ def _check_slot(slot: Slot, v: Any, path: str) -> Any:
     if slot.kind == "text":
         if not isinstance(v, str):
             raise InvalidPresetError("must be a string", path)
+        if len(v) > MAX_VALUE_TEXT:  # (the largest text any block takes — refused here, before anything is built from it; the block's own, smaller limit still names the slot later)
+            raise InvalidPresetError(f"is longer than {MAX_VALUE_TEXT} characters", path)
         return v
     if slot.kind == "enum":
         if v not in slot.options:

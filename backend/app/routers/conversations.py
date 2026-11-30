@@ -959,7 +959,11 @@ def _blocks_payload(msg: "ConversationMessage") -> dict:
 
     meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
     blocks = read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None
-    preset = meta.get("preset") if blocks is not None and isinstance(meta, dict) and isinstance(meta.get("preset"), str) else None  # (story 5066 K5: the form name — only beside blocks that still fit)
+    import re
+
+    raw_preset = meta.get("preset") if blocks is not None and isinstance(meta, dict) else None
+    # (story 5066 K5: the form name — only beside blocks that still fit, and only a NAME: a short lowercase word with underscores, never a stored string of another shape served raw)
+    preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", raw_preset) else None
     return {"blocks": blocks, "preset": preset}
 
 

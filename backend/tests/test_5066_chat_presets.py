@@ -105,6 +105,9 @@ def test_a_block_limit_broken_by_a_value_names_the_slot_not_a_block_position():
     _bad("pull_request", {"title": "t", "steps": [{"label": "a", "state": "done"}], "stats": [{"label": "a", "value": "1"}] * 7}, "more than 6 entries", "stats")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done"}], "next": "n" * 161}, "longer than 160", "next")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done"}], "footnote": "f" * 201}, "longer than 200", "footnote")
+    # (a text longer than ANY block takes is refused at the slot, before anything is built from it)
+    _bad("progress_report", {"title": "t" * 100_000, "items": [{"label": "a", "status": "done"}]}, "longer than 2000 characters", "title")
+    _bad("pull_request", {"title": "t", "steps": [{"label": "a", "state": "done"}], "stats": [{"label": "a", "value": "9" * 5000}]}, "longer than 2000 characters", "stats[0].value")
     _bad("progress_report", {"title": "t", "items": [{"label": "a", "status": "done", "ref": {"kind": "kanban", "ref": "0d6e953f-6d43-42c1-a87c-b023544497db"}}]}, "kind", "items")
     for bad in (cp.InvalidPresetError("x", "title"),):
         assert str(bad) == "values.title: x"  # (the agent reads «values.<slot>», never «blocks[2]»)
@@ -171,6 +174,9 @@ def test_a_request_with_a_preset_is_checked_early_and_spread_later_the_stored_me
     assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": [{"type": "html"}], "preset": "progress_report"})) == {"blocks": None, "preset": None}  # (a form is named only beside blocks that still fit)
     assert _blocks_payload(SimpleNamespace(msg_metadata=None)) == {"blocks": None, "preset": None}
     assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": r.blocks, "preset": 5}))["preset"] is None
+    for forged in ("x" * 1000, "Bad Name!", "<script>", "", "a" * 65, "9lives", "progress report"):
+        assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": r.blocks, "preset": forged}))["preset"] is None, forged  # (a stored string of another shape is not served)
+    assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": r.blocks, "preset": "org_form_2"}))["preset"] == "org_form_2"  # (a name of a form this build does not know is still a name — the web falls back to the default tile)
 
 
 def test_a_preset_with_blocks_or_values_without_a_preset_or_a_bad_value_is_refused_naming_the_cause():
