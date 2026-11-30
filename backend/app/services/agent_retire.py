@@ -8,10 +8,10 @@ LIVE SURFACE is deleted in the same transaction. The member row count does not d
 What goes and what stays is a closed decision list (`AGENT_TABLE_POLICY`): every table that points at an agent by `agent_id` · `agent_member_id` · `team_member_id`, or by a foreign key to `members`, has a decision
 (a guard test fails when one is added without it; every statement is run on the real schema in a test). The other 100+ `*_member_id` · `created_by` · `sender_id` columns are RECORDS by rule — kept.
 
-Who is retired (all must hold): `type = 'agent'` · `is_active = false` · not retired yet · off for MORE than N days · no key created or used within the last N days. «Off since»: `updated_at` is the LAST CHANGE time of the member row,
+Who is retired (all must hold): `type = 'agent'` · `is_active = false` · not retired yet · off for MORE than N days · no key created within the last N days. «Off since»: `updated_at` is the LAST CHANGE time of the member row,
 not strictly «when it was switched off» — switching off writes it, and so does a re-activation or any later edit; a later change only moves the window forward (an agent is reached LATER, never earlier — the safe direction).
 The keys of a switched-off agent stay live on purpose (story 4739: an agent switched off comes back with the SAME key when it is turned on again; until then its key is refused with `agent_inactive`), so a live key is NOT what
-stops the retirement — it is the N-day window that is the «time to come back»; a key made or used inside it stops the retirement (someone is working on this agent). The retirement deletes ALL the agent's keys in the same
+stops the retirement — it is the N-day window that is the «time to come back»; a key made inside it stops the retirement (someone is working on this agent; a switched-off agent's key is refused before it is used, so «used» is not a separate signal). The retirement deletes ALL the agent's keys in the same
 transaction (after it no live key of the agent is left; a retired agent cannot be turned on again, 409), and `agent_api_keys` goes last. The road is a person's (owner / admin session), asks `dry_run` first by default, and works `limit` agents at a time.
 
 Table names and where-clauses are module constants (never request data); the only parameters are the organisation id and the agent ids (bound).
@@ -93,13 +93,14 @@ def steps() -> tuple[Step, ...]:
     return tuple(Step(t, where(t)) for t in ordered)
 
 
-# a key of the agent made or used inside the window (:d days) — someone is still working on this agent, so it is not retired yet
+# a key of the agent MADE inside the window (:d days) — someone is still working on this agent, so it is not retired yet. «Used» is not asked: a switched-off agent's key is refused (401 agent_inactive) before `last_used_at`
+# is touched, so while the agent is off no key of it is used; a use before the switch-off is older than the window by the first test above (`updated_at`), and a re-activation renews `updated_at`
 _RECENT_KEY = """EXISTS (
         SELECT 1 FROM agent_api_keys k
         WHERE (k.member_id = m.id OR k.team_member_id = m.id)
-          AND (k.created_at >= now() - make_interval(days => :d) OR k.last_used_at >= now() - make_interval(days => :d))
+          AND k.created_at >= now() - make_interval(days => :d)
       )"""
-# who qualifies (the organisation's own agents only): a switched-off agent, not retired yet, last changed more than N days ago (`updated_at` — see the module note), no key made or used inside those N days
+# who qualifies (the organisation's own agents only): a switched-off agent, not retired yet, last changed more than N days ago (`updated_at` — see the module note), no key made inside those N days
 _CANDIDATES = f"""
     FROM members m
     WHERE m.org_id = :o AND m.type = 'agent' AND m.is_active = false AND m.deleted_at IS NULL
@@ -119,7 +120,7 @@ def is_lock_conflict(exc: BaseException) -> bool:
 
 
 # the switched-off agents of the organisation, told by why each is or is not reached — the same window and the same key test as `_CANDIDATES`. Switching an agent off (DELETE /team-members/{id} · PATCH is_active=false)
-# writes `is_active = false` and `updated_at = now()` and leaves its keys live (story 4739), so: `too_recent` = changed inside the window; `recent_key` = older, but a key made or used inside it; the rest is what the retirement
+# writes `is_active = false` and `updated_at = now()` and leaves its keys live (story 4739), so: `too_recent` = changed inside the window; `recent_key` = older, but a key made inside it; the rest is what the retirement
 # reaches, and `reached_with_live_key` of those still hold a live key (before this rule a live key stopped the retirement: `reached − reached_with_live_key` is what the old rule reached)
 _BREAKDOWN = f"""
     SELECT count(*) AS inactive,
