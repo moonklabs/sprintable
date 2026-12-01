@@ -115,6 +115,10 @@ _KNOWN = {
     "app/routers/event_notifications.py::list_notifications",
     "app/routers/event_notifications.py::mark_all_read",
     "app/routers/event_notifications.py::mark_read",
+    # story 5080 — deleting an event definition is an ORGANISATION-level act (an owner/admin of the org · never an agent): it must count
+    # every project's role bindings, repeat schedules and sent cards of the key — narrowing to the caller's accessible projects would let
+    # a definition that a project they cannot see still uses be deleted. The count is the guard, not a read of those projects
+    "app/routers/events.py::delete_event_definition",
     "app/routers/events.py::agent_event_stream",
     "app/routers/events.py::get_event_publish_history",
     "app/routers/events.py::get_my_channel_connection_status",

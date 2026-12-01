@@ -1540,6 +1540,11 @@
 "kind": "object"
 },
 {
+"method": "DELETE",
+"path": "/api/v2/events/definitions/{}",
+"kind": "unknown"
+},
+{
 "method": "PATCH",
 "path": "/api/v2/events/definitions/{}",
 "kind": "object"

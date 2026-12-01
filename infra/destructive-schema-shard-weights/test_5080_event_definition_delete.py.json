@@ -1,0 +1,1 @@
+{"file": "tests/test_5080_event_definition_delete.py", "sec": 25.0, "provisional": true, "source": "story 5080(디디, 2026-12-01) — 신규 파일 잠정값: 로컬 raw pytest 8건 14.0s(DB 준비 제외 · 임포트 포함) 실측을 CI 배율로 보수적으로 반영 · 실 CI 샤드 로그로 재확인 필요 — provisional:true(story #4159 관례)"}
