@@ -9274,6 +9274,16 @@
     "leaveTitle": "저장하지 않은 변경이 있어요",
     "leaveBody": "지금 나가면 여기서 고친 내용이 사라져요.",
     "leaveConfirm": "나가기",
-    "leaveStay": "계속 고치기"
+    "leaveStay": "계속 고치기",
+    "blockDrag": "{n}번째 블록({label}) 끌어서 옮기기",
+    "blockMore": "{n}번째 블록({label}) 더 보기",
+    "menuUp": "위로 옮기기",
+    "menuDown": "아래로 옮기기",
+    "menuTop": "맨 위로 보내기",
+    "menuBottom": "맨 아래로 보내기",
+    "menuRemove": "이 블록 지우기",
+    "blockRemoved": "블록을 지웠어요. ⌘/Ctrl+Z로도 되돌릴 수 있어요.",
+    "undoRemove": "되돌리기",
+    "dropEnd": "여기에 놓으면 맨 아래에 들어가요"
   }
 }

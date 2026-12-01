@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DndContext, closestCenter, pointerWithin, useDraggable, useDroppable, type CollisionDetection, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
@@ -12,12 +15,14 @@ import { Field } from '@/components/ds/field';
 import { Icon } from '@/components/ds/icon';
 import { IconButton } from '@/components/ds/icon-button';
 import { Input, Textarea } from '@/components/ds/input';
+import { ContextMenu, ContextMenuTrigger, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ds/menu';
 import { NativeSelect } from '@/components/ds/select';
+import { useTouchSafePointerSensor } from '@/hooks/use-touch-safe-pointer-sensor';
 import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
   BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, isNumbersValue, leafToString, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
-  refusalReason, plainRefusal, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
+  refusalReason, plainRefusal, applyDrop, insertBlockAt, moveBlockTo, DROP_END, PALETTE_DRAG_PREFIX, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
   type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue, type NumbersValue,
 } from '@/lib/card-template-builder';
 import { CardTemplateError, callShape, previewCardTemplate, sampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
@@ -482,17 +487,64 @@ function NumbersEditor({ label, fieldLabel: lbl, value, onChange, m, labelNames 
   );
 }
 
+/**
+ * which card a drop lands on is judged by the POINTER (the card under it), not by the centre of the dragged rectangle — the handle sits at a tall card's top-left, so that rectangle's centre hangs far below the pointer and picked the card under the
+ * wrong one (the docs tree hit the same thing: «판정은 포인터로만», 4752). Over no card (a gap) → the nearest centre.
+ */
+const dropTarget: CollisionDetection = (args) => {
+  const under = pointerWithin(args);
+  return under.length > 0 ? under : closestCenter(args);
+};
+
+/** a palette entry: a click adds the block at the end (as before) · pulling it onto the card list puts a NEW block where it is let go (mouse only — the touch-safe sensor never starts a drag from a finger) */
+function PaletteItem({ kind, onAdd }: { kind: BlockKind; onAdd: () => void }) {
+  const t = useTranslations('cardTemplates');
+  const drag = useDraggable({ id: `${PALETTE_DRAG_PREFIX}${kind}` });
+  return (
+    <Button ref={drag.setNodeRef} variant="secondary" aria-label={t('addBlockAria', { label: blockLabel(t, kind) })} style={{ transform: CSS.Translate.toString(drag.transform), opacity: drag.isDragging ? 0.6 : 1, zIndex: drag.isDragging ? 20 : undefined, position: drag.isDragging ? 'relative' : undefined }}
+      className="h-auto min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={onAdd} {...drag.listeners}>
+      <Icon name={BLOCK_SPECS[kind].icon} className="shrink-0 text-ds-ink-2" />
+      <span className="flex min-w-0 flex-col"><span className="text-ds-body text-ds-ink">{blockLabel(t, kind)}</span><span className="text-ds-small text-ds-ink-3">{blockHint(t, kind)}</span></span>
+      <Icon name="add" className="ml-auto shrink-0 text-ds-ink-3" />
+    </Button>
+  );
+}
+
+/** the strip under the last card: dropping on it puts the block last (and is the only place to drop on when the card list is still empty) */
+function DropEnd({ empty }: { empty: boolean }) {
+  const t = useTranslations('cardTemplates');
+  const drop = useDroppable({ id: DROP_END });
+  return (
+    <div ref={drop.setNodeRef} data-testid="builder-drop-end" aria-hidden="true" className={`flex min-w-0 items-center justify-center rounded-ds-control text-ds-small text-ds-ink-3 ${empty ? 'min-h-16 border border-dashed border-ds-line-control' : 'min-h-3'} ${drop.isOver ? 'border border-solid border-ds-action bg-ds-action-soft' : ''}`}>
+      {empty || drop.isOver ? t('dropEnd') : null}
+    </div>
+  );
+}
+
 /** the keys a block answers to when the BLOCK itself (not a field inside it) has the focus: Delete / Backspace removes it · ⌘ / Ctrl + ↑ ↓ moves it. ⌘↑ ↓ also work from its own buttons but never from a text field (they move the caret there). */
 const isTypingTarget = (el: EventTarget | null) => el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 
-function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
-  b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onRemove: (viaKey?: boolean) => void;
+function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRemove }: {
+  b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onMoveEdge: (edge: 'top' | 'bottom') => void; onRemove: (viaKey?: boolean) => void;
 }) {
   const t = useTranslations('cardTemplates');
+  const sortable = useSortable({ id: b.id });
+  const rowStyle = { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition, opacity: sortable.isDragging ? 0.5 : 1 };
   const scalar = m.slots.filter((s) => s.kind !== 'list' && s.kind !== 'ref' && s.kind !== 'strings' && s.kind !== 'grid' && s.kind !== 'numbers').map((s) => s.name);
   const known = b.kind === 'raw' ? null : (b as KnownBlock);
   const spec = known ? BLOCK_SPECS[known.kind] : null;
   const rowName = known ? blockLabel(t, known.kind) : t('blockRaw');
+  // the right-click menu and the ⋯ button carry the SAME entries (a right click alone would leave phones and keyboards out)
+  const menuItems = (
+    <>
+      <MenuItem icon="expand_less" disabled={index === 0} onClick={() => onMove(-1)}>{t('menuUp')}</MenuItem>
+      <MenuItem icon="expand_more" disabled={last} onClick={() => onMove(1)}>{t('menuDown')}</MenuItem>
+      <MenuItem disabled={index === 0} onClick={() => onMoveEdge('top')}>{t('menuTop')}</MenuItem>
+      <MenuItem disabled={last} onClick={() => onMoveEdge('bottom')}>{t('menuBottom')}</MenuItem>
+      <MenuSeparator />
+      <MenuItem icon="delete" variant="danger" onClick={() => onRemove()}>{t('menuRemove')}</MenuItem>
+    </>
+  );
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isTypingTarget(e.target)) {
       e.preventDefault();
@@ -503,15 +555,21 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
     if ((e.key === 'Delete' || e.key === 'Backspace') && e.target === e.currentTarget && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onRemove(true); }
   };
   return (
-    <div role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
-      className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`}>
+    <ContextMenu>
+      <ContextMenuTrigger render={<div ref={sortable.setNodeRef} style={rowStyle} role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
+      className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`} />}>
       <div className="flex min-w-0 items-center gap-2">
+        <IconButton ref={sortable.setActivatorNodeRef} variant="quiet" icon="drag_indicator" label={t('blockDrag', { n: index + 1, label: rowName })} className="cursor-grab touch:hidden" {...sortable.listeners} />
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ds-surface-sunk text-ds-small text-ds-ink-2">{index + 1}</span>
         {spec ? <Icon name={spec.icon} className="shrink-0 text-ds-ink-2" /> : <Icon name="code" className="shrink-0 text-ds-ink-2" />}
         <span className="min-w-0 flex-1 text-ds-body font-semibold text-ds-ink">{known ? blockLabel(t, known.kind) : t('blockRaw')}</span>
         <IconButton variant="quiet" icon="expand_less" label={t('moveUp', { n: index + 1, label: rowName })} disabled={index === 0} onClick={() => onMove(-1)} />
         <IconButton variant="quiet" icon="expand_more" label={t('moveDown', { n: index + 1, label: rowName })} disabled={last} onClick={() => onMove(1)} />
         <IconButton variant="quiet" icon="delete" label={t('blockDelete', { n: index + 1, label: rowName })} onClick={() => onRemove()} />
+        <Menu>
+          <MenuTrigger render={<IconButton variant="quiet" icon="more_horiz" label={t('blockMore', { n: index + 1, label: rowName })} />} />
+          <MenuContent align="end">{menuItems}</MenuContent>
+        </Menu>
       </div>
       {known && spec ? spec.fields.map((f) => {
         const label = fieldLabel(t, f);
@@ -577,7 +635,9 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
         );
       }) : <p className="m-0 text-ds-small text-ds-ink-3">{t('rawHint')}</p>}
       {known && known.kind !== 'divider' ? <p className="m-0 flex items-center gap-1.5 text-ds-small text-ds-ink-3"><Icon name="info" size="sm" className="shrink-0" />{t('fallsHint')}</p> : null}
-    </div>
+      </ContextMenuTrigger>
+      <MenuContent align="start">{menuItems}</MenuContent>
+    </ContextMenu>
   );
 }
 
@@ -685,6 +745,11 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
 
   // ── hands (story 5064 W3c-3a): after a delete by key the focus goes to the block that took its place (the focused one is gone) · ⌘S saves · leaving with unsaved changes asks first
   const pendingFocus = useRef<string | null>(null);
+  const sensors = useTouchSafePointerSensor(5);
+  // the block a person just removed (by the key · the button · the menu): one step back, with ⌘/Ctrl+Z (outside a text field — there it is the field's own undo) or the «되돌리기» button
+  const [removed, setRemoved] = useState<{ block: BuilderBlock; index: number } | null>(null);
+  const restoreRef = useRef<() => void>(() => {});
+  const hasRemovedRef = useRef(false);
   useEffect(() => {
     const id = pendingFocus.current;
     if (!id) return;
@@ -698,6 +763,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void saveRef.current(); }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target) && hasRemovedRef.current) { e.preventDefault(); restoreRef.current(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -763,6 +829,26 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
 
   const refusalText = (detail: string) => refusalSentence(t, m, detail);
   saveRef.current = save;
+  const removeById = (id: string, viaKey?: boolean) => {
+    const at = m.blocks.findIndex((x) => x.id === id);
+    const gone = m.blocks[at];
+    if (!gone) return;
+    if (viaKey) pendingFocus.current = (m.blocks[at + 1] ?? m.blocks[at - 1])?.id ?? null;
+    setRemoved({ block: gone, index: at });
+    edit(removeBlock(m, id));
+  };
+  const restoreRemoved = () => {
+    if (!removed) return;
+    pendingFocus.current = removed.block.id;
+    edit(insertBlockAt(m, removed.block, removed.index));
+    setRemoved(null);
+  };
+  restoreRef.current = restoreRemoved;
+  hasRemovedRef.current = removed !== null;
+  const onDragEnd = (e: DragEndEvent) => {
+    const next = applyDrop(m, String(e.active.id), e.over ? String(e.over.id) : null);
+    if (next !== m) { edit(next); }
+  };
   const refusedBlock = refusal ? refusalBlockIndex(refusal.detail) : preview.kind === 'refused' ? refusalBlockIndex(preview.detail) : null;
   const flaggedIds = new Set(shownIssues.filter((i) => i.blockId).map((i) => i.blockId));
   const pseudo = { name: `org.${m.name || 'name'}`, title: { ko: m.title, en: m.title }, about: m.about, slots: m.slots, blocks: definition.blocks, source: 'org' } as CardTemplate;
@@ -788,6 +874,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
       </div>
       {shownIssues.length > 0 ? <Banner tone="failed"><ul className="m-0 list-none p-0">{shownIssues.map((i, k) => <li key={k}>{issueText(t, m, i)}</li>)}</ul></Banner> : null}
       {refusal ? <Banner tone="failed">{refusal.status === 409 ? t('copyExists') : t('saveFailed')} {refusedBlock !== null ? t('refusedAtBlock', { n: refusedBlock + 1 }) : null} {refusalText(refusal.detail) ?? <>{t('brokenDetail')} <DataText>{refusalReason(refusal.detail)}</DataText></>}</Banner> : null}
+      <DndContext sensors={sensors} collisionDetection={dropTarget} onDragEnd={onDragEnd}>
       <div className="grid min-w-0 gap-4 lg:grid-cols-[250px_minmax(0,1fr)_minmax(0,390px)]">
         <section className="hidden min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3 lg:flex" aria-label={t('paletteTitle')}>
           <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('paletteTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('paletteHint')}</p></div>
@@ -795,11 +882,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
             <div key={g} className="flex min-w-0 flex-col gap-1">
               <span className="text-ds-small font-semibold text-ds-ink-3">{groupLabel(g)}</span>
               {kinds.map((k) => (
-                <Button key={k} variant="secondary" aria-label={t('addBlockAria', { label: blockLabel(t, k) })} className="h-auto min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={() => edit(addBlock(m, k))}>
-                  <Icon name={BLOCK_SPECS[k].icon} className="shrink-0 text-ds-ink-2" />
-                  <span className="flex min-w-0 flex-col"><span className="text-ds-body text-ds-ink">{blockLabel(t, k)}</span><span className="text-ds-small text-ds-ink-3">{blockHint(t, k)}</span></span>
-                  <Icon name="add" className="ml-auto shrink-0 text-ds-ink-3" />
-                </Button>
+                <PaletteItem key={k} kind={k} onAdd={() => edit(addBlock(m, k))} />
               ))}
             </div>
           ))}
@@ -807,12 +890,22 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
         <div className="flex min-w-0 flex-col gap-4">
           <section className="flex min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3" aria-label={t('composeTitle')}>
             <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('composeTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('composeHint')}</p><p className="m-0 hidden text-ds-small text-ds-ink-3 lg:block">{t('keysHint')}</p></div>
+            {removed ? (
+              <div role="status" data-testid="builder-removed" className="flex min-w-0 items-center gap-2 rounded-ds-control border border-ds-line bg-ds-surface-sunk px-3 py-1.5 text-ds-small text-ds-ink-2">
+                <span className="min-w-0 flex-1">{t('blockRemoved')}</span>
+                <Button variant="quiet" onClick={restoreRemoved}><Icon name="undo" />{t('undoRemove')}</Button>
+              </div>
+            ) : null}
             <div className="flex min-w-0 flex-col gap-2">
-              {m.blocks.map((b, i) => (
-                <BlockRow key={b.id} b={b} index={i} last={i === m.blocks.length - 1} m={m} flagged={flaggedIds.has(b.id) || refusedBlock === i}
-                  onEdit={(key, v) => edit(setField(m, b.id, key, v))} onMove={(by) => edit(moveBlock(m, b.id, by))}
-                  onRemove={(viaKey) => { if (viaKey) pendingFocus.current = (m.blocks[i + 1] ?? m.blocks[i - 1])?.id ?? null; edit(removeBlock(m, b.id)); }} />
-              ))}
+              <SortableContext items={m.blocks.map((x) => x.id)} strategy={verticalListSortingStrategy}>
+                {m.blocks.map((b, i) => (
+                  <BlockRow key={b.id} b={b} index={i} last={i === m.blocks.length - 1} m={m} flagged={flaggedIds.has(b.id) || refusedBlock === i}
+                    onEdit={(key, v) => edit(setField(m, b.id, key, v))} onMove={(by) => edit(moveBlock(m, b.id, by))}
+                    onMoveEdge={(edge) => edit(moveBlockTo(m, b.id, edge === 'top' ? 0 : m.blocks.length - 1))}
+                    onRemove={(viaKey) => removeById(b.id, viaKey)} />
+                ))}
+              </SortableContext>
+              <DropEnd empty={m.blocks.length === 0} />
             </div>
             <details className="lg:hidden">
               <summary className="flex min-h-ds-touch cursor-pointer list-none items-center justify-center gap-1.5 rounded-ds-control border border-ds-line-control bg-ds-surface-sunk px-4 text-ds-body font-medium text-ds-ink"><Icon name="add" />{t('paletteTitle')}</summary>
@@ -839,6 +932,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
           </section>
         </div>
       </div>
+      </DndContext>
     </div>
   );
 }

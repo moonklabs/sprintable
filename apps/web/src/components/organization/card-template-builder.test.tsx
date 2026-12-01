@@ -587,3 +587,86 @@ describe('이탈 경고 — 저장하지 않은 변경이 있을 때만', () => 
     document.querySelectorAll('body > a').forEach((n) => n.remove());
   });
 });
+
+// ── story 5064 W3c-3b — the menu (right click + ⋯) · taking a removed block back · the parts a drag needs
+const menuItems = () => [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+const menuItem = (label: string) => menuItems().find((el) => el.textContent?.includes(label));
+async function rightClick(el: Element) { await act(async () => { el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 })); }); }
+const pickItem = async (label: string) => { const it = menuItem(label); expect(it, `menu item «${label}»`).toBeTruthy(); await act(async () => { it!.click(); }); };
+
+describe('메뉴 — 우클릭 · ⋯ 단추 (같은 항목)', () => {
+  it('⭐우클릭하면 블록 메뉴가 열리고(위로 · 아래로 · 맨 위로 · 맨 아래로 · 지우기) 맨 아래로 보내기가 먹음 · 맨 위 블록의 «위로 · 맨 위로»는 비활성', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    await rightClick(frame(0));
+    expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
+    expect(menuItem(T.menuUp)!.getAttribute('aria-disabled') ?? menuItem(T.menuUp)!.getAttribute('data-disabled')).not.toBeNull();
+    expect(menuItem(T.menuTop)!.getAttribute('aria-disabled') ?? menuItem(T.menuTop)!.getAttribute('data-disabled')).not.toBeNull();
+    await pickItem(T.menuBottom);
+    expect(order()).toEqual([before[1], before[2], before[0]]);
+  });
+
+  it('⭐⋯ 단추는 우클릭과 같은 항목 · 이 블록 지우기 = 지움(되돌리기 줄이 뜸)', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    const more = frame(1).querySelector('button[aria-label$="더 보기"]') as HTMLButtonElement;
+    expect(more).not.toBeNull();
+    await click(more);
+    expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
+    await pickItem(T.menuRemove);
+    expect(order()).toEqual([before[0], before[2]]);
+    expect(container.querySelector('[data-testid="builder-removed"]')).not.toBeNull();
+  });
+});
+
+describe('지운 블록 되돌리기 — ⌘/Ctrl+Z · 되돌리기 단추', () => {
+  it('⭐키로 지운 블록은 ⌘Z로 제자리에 돌아오고 포커스를 받음 · 글자 칸 안의 ⌘Z는 칸의 되돌리기 몫이라 안 먹음 · 한 번 되돌리면 더 없음', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    act(() => { frame(1).focus(); });
+    press(frame(1), 'Delete');
+    expect(order()).toEqual([before[0], before[2]]);
+    expect(container.querySelector('[data-testid="builder-removed"]')!.textContent).toContain(T.undoRemove);
+    const inField = press(frame(0).querySelector('input, textarea') as HTMLElement, 'z', { metaKey: true });
+    expect(inField.defaultPrevented).toBe(false);
+    expect(order()).toEqual([before[0], before[2]]);
+    const w = watchFocus();
+    const back = press(window, 'z', { ctrlKey: true });
+    expect(back.defaultPrevented).toBe(true);
+    expect(order()).toEqual(before);
+    expect(w.asked).toContain(frame(1).getAttribute('data-block-id'));
+    w.done();
+    expect(container.querySelector('[data-testid="builder-removed"]')).toBeNull();
+    expect(press(window, 'z', { metaKey: true }).defaultPrevented).toBe(false); // nothing left to take back
+  });
+
+  it('⭐되돌리기 단추도 같음(단추로 지운 블록도) · 맨 끝 블록도 제자리로 · 두 번째 지움이 첫째를 대신함(한 단계)', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    await click(frame(2).querySelector('button[aria-label$="삭제"]') as HTMLButtonElement);
+    expect(order()).toEqual([before[0], before[1]]);
+    await click(btn(T.undoRemove));
+    expect(order()).toEqual(before);
+    await click(frame(0).querySelector('button[aria-label$="삭제"]') as HTMLButtonElement);
+    await click(frame(0).querySelector('button[aria-label$="삭제"]') as HTMLButtonElement); // the former second block, now first
+    expect(order()).toEqual([before[2]]);
+    await click(btn(T.undoRemove));
+    expect(order()).toEqual([before[1], before[2]]); // only the LAST removal came back
+  });
+});
+
+describe('끌기 부품 — 손잡이 · 팔레트 항목 · 놓는 띠', () => {
+  it('⭐블록마다 끌기 손잡이(접근 이름 «n번째 블록(이름) 끌어서 옮기기») · 목록 아래 놓는 띠 · 팔레트 항목은 끌 수 있어도 누르면 그대로 맨 아래에 더함', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    for (let i = 0; i < 3; i += 1) expect(frame(i).querySelector('button[aria-label$="끌어서 옮기기"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="builder-drop-end"]')).not.toBeNull();
+    const add = [...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockHeader}`)!;
+    await click(add);
+    expect(order()).toHaveLength(4);
+  });
+  it('빈 템플릿에는 놓는 띠가 안내 글과 함께 크게 보임', async () => {
+    await draw(emptyModel(), true);
+    expect(container.querySelector('[data-testid="builder-drop-end"]')!.textContent).toContain(T.dropEnd);
+  });
+});
+
