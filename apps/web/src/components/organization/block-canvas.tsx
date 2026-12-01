@@ -35,7 +35,7 @@ export function PaletteItem({ dragId, label, hint, icon, onAdd }: { dragId: stri
   const { setNodeRef, listeners, transform, isDragging } = useDraggable({ id: dragId });
   return (
     <Button ref={setNodeRef} variant="secondary" aria-label={t('addBlockAria', { label })} style={{ transform: CSS.Translate.toString(transform), opacity: isDragging ? 0.6 : 1, zIndex: isDragging ? 20 : undefined, position: isDragging ? 'relative' : undefined }}
-      className="h-auto min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={onAdd} {...listeners}>
+      className="h-auto touch:min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={onAdd} {...listeners}>
       <Icon name={icon} className="shrink-0 text-ds-ink-2" />
       <span className="flex min-w-0 flex-col"><span className="text-ds-body text-ds-ink">{label}</span><span className="text-ds-small text-ds-ink-3">{hint}</span></span>
       <Icon name="add" className="ml-auto shrink-0 text-ds-ink-3" />

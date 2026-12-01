@@ -423,7 +423,7 @@ export function StorageView({ projectId }: { projectId: string }) {
           type="button"
           variant="secondary"
           onClick={openFolderDrawer}
-          className="h-auto min-h-ds-touch min-w-0 max-w-full justify-start gap-2 px-3 text-sm font-normal text-ds-ink"
+          className="h-auto min-h-ds-control touch:min-h-ds-touch min-w-0 max-w-full justify-start gap-2 px-3 text-sm font-normal text-ds-ink"
           data-testid="storage-folder-drawer-trigger"
         >
           <FolderIcon className="size-ds-icon-md shrink-0 text-ds-ink-3" aria-hidden="true" />

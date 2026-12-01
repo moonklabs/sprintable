@@ -58,7 +58,7 @@ export function StorageAssetGrid({ assets, selectedAssetId, onSelect, onDelete, 
               aria-pressed={selected}
               aria-current={selected || undefined}
               className={cn(
-                'group relative flex min-h-ds-touch flex-col overflow-hidden rounded-ds-panel border text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action',
+                'group relative flex touch:min-h-ds-touch flex-col overflow-hidden rounded-ds-panel border text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action',
                 selected ? cn('border-ds-line', LAYER.rowSelected) : cn('border-ds-line hover:bg-ds-surface', ASSET_CARD_FACE),
               )}
             >

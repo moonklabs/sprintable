@@ -104,7 +104,7 @@ export function ArtifactVersionRail({ artifact, versions, selectedVersion, onSel
         type="button"
         onClick={() => setDescOpen((v) => !v)} aria-expanded={descOpen}
         className={column
-          ? 'mt-3 flex min-h-ds-touch w-full shrink-0 items-center gap-1 border-t border-ds-line pt-3 text-left text-ds-small text-ds-ink-2 hover:text-ds-ink'
+          ? 'mt-3 flex min-h-ds-control touch:min-h-ds-touch w-full shrink-0 items-center gap-1 border-t border-ds-line pt-3 text-left text-ds-small text-ds-ink-2 hover:text-ds-ink'
           : 'mt-3 flex w-full shrink-0 items-center gap-1 border-t border-border pt-3 text-left text-editorial-meta text-muted-foreground hover:text-foreground'}
       >
         {t('descriptionPaneToggle')}

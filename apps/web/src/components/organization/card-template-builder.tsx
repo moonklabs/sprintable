@@ -728,9 +728,9 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
               ))}
             </BlockList>
             <details className="lg:hidden">
-              <summary className="flex min-h-ds-touch cursor-pointer list-none items-center justify-center gap-1.5 rounded-ds-control border border-ds-line-control bg-ds-surface-sunk px-4 text-ds-body font-medium text-ds-ink"><Icon name="add" />{t('paletteTitle')}</summary>
+              <summary className="flex min-h-ds-control touch:min-h-ds-touch cursor-pointer list-none items-center justify-center gap-1.5 rounded-ds-control border border-ds-line-control bg-ds-surface-sunk px-4 text-ds-body font-medium text-ds-ink"><Icon name="add" />{t('paletteTitle')}</summary>
               <div className="mt-2 grid min-w-0 grid-cols-2 gap-1">
-                {BLOCK_ORDER.map((k) => <Button key={k} variant="secondary" aria-label={t('addBlockAria', { label: blockLabel(t, k) })} className="h-auto min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={() => edit(addBlock(m, k))}><Icon name={BLOCK_SPECS[k].icon} className="shrink-0 text-ds-ink-2" />{blockLabel(t, k)}</Button>)}
+                {BLOCK_ORDER.map((k) => <Button key={k} variant="secondary" aria-label={t('addBlockAria', { label: blockLabel(t, k) })} className="h-auto min-h-ds-control touch:min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={() => edit(addBlock(m, k))}><Icon name={BLOCK_SPECS[k].icon} className="shrink-0 text-ds-ink-2" />{blockLabel(t, k)}</Button>)}
               </div>
             </details>
           </section>

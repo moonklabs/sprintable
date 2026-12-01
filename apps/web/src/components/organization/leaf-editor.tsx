@@ -22,7 +22,7 @@ export function LeafEditor({ leaf, onChange, variables, label, multiline, word, 
           <IconButton variant="quiet" icon="close" iconSize="sm" className="size-6" label={t('removeChip', { name: p.v })} onClick={() => dropChip(i)} />
         </span>
       ) : multiline && i === parts.length - 1 ? (
-        <Textarea key={i} aria-label={label} className="min-h-ds-touch min-w-0 flex-1 border-0" value={p.t} onChange={(e) => setPart(i, e.target.value)} />
+        <Textarea key={i} aria-label={label} className="touch:min-h-ds-touch min-w-0 flex-1 border-0" value={p.t} onChange={(e) => setPart(i, e.target.value)} />
       ) : (
         <Input key={i} aria-label={label} className="min-w-24 flex-1 border-0" value={p.t} onChange={(e) => setPart(i, e.target.value)} />
       )))}
