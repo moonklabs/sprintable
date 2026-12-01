@@ -105,7 +105,7 @@ describe('카드 템플릿 만들기', () => {
   it('⭐서버가 거절하면(422) 까닭과 «n번째 블록»을 보이고 그 블록을 붉게 짚음', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === '/api/chat-presets/preview') return json(200, { data: { blocks: [{ type: 'header', text: 'v1' }] } });
-      if (init?.method === 'PUT') return json(422, { detail: "blocks[0]: text is longer than 120 characters" });
+      if (init?.method === 'PUT') return json(422, { detail: "blocks[0]: text is longer than 120 characters (with every slot filled)" }); // (the save check's real shape)
       return json(200, { data: [] });
     });
     await draw(fromTemplate({ ...EXISTING, blocks: [{ type: 'header', text: '{{title}}' }], slots: [EXISTING.slots[0]] } as never, 'release_note'), false);
@@ -131,6 +131,14 @@ describe('카드 템플릿 만들기', () => {
     expect(container.textContent).not.toContain('변수 spare 지우기 — ');
     await click(container.querySelector('button[aria-label="변수 spare 지우기"]') as HTMLButtonElement);
     expect(container.querySelector('button[aria-label="변수 spare 지우기"]')).toBeNull();
+  });
+
+  it('⭐«쓰는 블록이 있어서…» 문장은 누른 그 줄 것 — 다른 편집을 하면 사라지고 같은 이름의 다른 변수 줄에 안 뜸', async () => {
+    await draw(fromTemplate({ ...EXISTING, blocks: [{ type: 'header', text: '{{title}}' }], slots: [EXISTING.slots[0], { name: 'spare', kind: 'text', required: false }] } as never, 'release_note'), false);
+    await click(container.querySelector('button[aria-label="변수 title 지우기"]') as HTMLButtonElement);
+    expect(container.textContent).toContain('쓰는 블록이 있어서 지울 수 없어요');
+    await click(container.querySelector('button[aria-label="변수 spare 지우기"]') as HTMLButtonElement); // another edit (the unused one goes)
+    expect(container.textContent).not.toContain('쓰는 블록이 있어서 지울 수 없어요');
   });
 
   it('⭐서버 문장이 쉬운 말 표에 없으면 «자세한 내용:» 아래 서버 글을 그대로 보임(말을 지어내지 않음)', async () => {

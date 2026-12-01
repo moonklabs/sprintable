@@ -495,6 +495,12 @@ describe('W3c — the server\'s refusals in the builder\'s own words (plainRefus
   const keys = (d: string) => { const r = plainRefusal(model, d); return r ? `${r.code}|${r.field?.top?.key ?? ''}${r.field?.sub ? '.' + r.field.sub.key : ''}${r.field?.n ? '#' + r.field.n : ''}${r.field?.m ? ':' + r.field.m : ''}|${JSON.stringify(r.params)}` : null; };
   it('⭐the length limits name the FIELD from the block\'s own spec — a header text · a series name · a label in a list · a table cell', () => {
     expect(keys('blocks[0]: text is longer than 120 characters')).toBe('tooLong|text|{"max":120}');
+    // the SAVE check's own shape: it spreads the recipe twice and names which spread broke
+    expect(keys('blocks[0]: text is longer than 120 characters (with every slot filled)')).toBe('tooLong|text|{"max":120}');
+    expect(keys('blocks[1]: series[0].name is longer than 24 characters (with only the required slots filled)')).toBe('tooLong|series.name#1|{"max":24}');
+    expect(keys('blocks[3]: rows[0] must be a list of exactly 3 cells (with every slot filled)')).toBe('rowWidth||{"row":1,"cols":3}');
+    expect(keys('blocks[1]: series[1].points must be a list of exactly 3 numbers (with every slot filled)')).toBe('pointsCount||{"row":2,"count":3}');
+    expect(keys('blocks: nothing is left to draw with only the required slots filled — make a slot required or add a block without a placeholder')).toBe('nothingLeft||{}');
     expect(keys('blocks[1]: series[0].name is longer than 24 characters')).toBe('tooLong|series.name#1|{"max":24}');
     expect(keys('blocks[1]: labels[1] is longer than 20 characters')).toBe('tooLong|labels#2|{"max":20}');
     expect(keys('blocks[2]: fields[0].label is longer than 40 characters')).toBe('tooLong|fields.label#1|{"max":40}');

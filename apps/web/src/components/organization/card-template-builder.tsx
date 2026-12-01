@@ -591,11 +591,12 @@ function ItemKeys({ slot, onChange }: { slot: CardTemplateSlot; onChange: (s: Ca
   );
 }
 
-function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: BuilderModel) => void }) {
+function VariablesSection({ m, onChange: emit }: { m: BuilderModel; onChange: (m: BuilderModel) => void }) {
   const t = useTranslations('cardTemplates');
   const used = usedVariables(m);
   // the «can't delete — a block uses it» sentence is said only when someone TRIES to delete (the button stays a plain, clickable button — the ds one with `aria-disabled` takes no pointer events) — not under every variable that a block uses
   const [blocked, setBlocked] = useState<string | null>(null);
+  const onChange = (next: BuilderModel) => { setBlocked(null); emit(next); }; // (any edit ends the sentence: it belongs to THAT press, not to a name)
   const addNew = () => {
     let n = m.slots.length + 1;
     while (m.slots.some((s) => s.name === `value_${n}`)) n += 1;

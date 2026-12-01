@@ -655,6 +655,8 @@ export function plainRefusal(m: BuilderModel, detail: string): PlainRefusal | nu
   const slotName = slot ? (slot[2] ?? (slot[1] !== undefined ? m.slots[Number(slot[1])]?.name : undefined) ?? '') : '';
   if (slot) body = slot[4]!;
   else if (!bh) { const plain = /^(?:blocks|name|title|about)(?:\.[a-z_]+)?:\s*([\s\S]*)$/.exec(detail); if (plain) body = plain[1]!; } // (the server's `field: reason` for the template as a whole)
+  // the save check spreads the recipe twice and appends which spread broke to the block's sentence (`… (with every slot filled)` · `… (with only the required slots filled)`)
+  body = body.replace(/ \(with (?:every slot|only the required slots) filled\)$/, '');
   const f = (what: string) => bareField(m, blockIndex, what);
   let r: RegExpExecArray | null;
   // ── the text / number / list limits of a block (blocks[n]: …)
