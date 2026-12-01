@@ -222,8 +222,8 @@ for (const dark of [false, true]) {
       expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]), 'no sideways scroll').toEqual([390, 390]);
       writeFileSync(path.join(OUT, `parts-states-390-${tag}.json`), JSON.stringify(all, null, 2));
       // the judgement
-      // (the list group's ROWS — the compact entity cards «스토리 11» — are the EmbedCard's own parts, used in many places: found at 103 × 38, outside this story's four, written in the PR as a finding)
-      const buttons = all.filter((p) => p.name !== '' && !/^사유/.test(p.name) && !/^스토리 \d+$/.test(p.name));
+      // (the list group's ROWS — the compact entity cards «스토리 11» — were left out here at 103 × 38; story 5085 made them 44 and they are judged with the rest now)
+      const buttons = all.filter((p) => p.name !== '' && !/^사유/.test(p.name));
       expect(under44(buttons), 'presses under 44 × 44').toEqual([]);
       // (every press here is a REAL box of 44 × 44: no transparent band stands in for one — a band over a sentence takes a long press that starts a text selection)
       expect(buttons.filter((p) => p.drawn !== p.press).map((p) => `${p.row} ${p.name} drawn ${p.drawn} press ${p.press}`), 'a press area bigger than the drawn button (a band)').toEqual([]);
@@ -252,7 +252,7 @@ test.describe('message states — a mouse', () => {
     for (const must of ['보기', '숨기기', '예', '묻지 않기', '닫기', '문서에서 결재자 지정', '결재 대기 2건', '허용', '거부', '거부 전송', '취소', 'input']) expect(names, `the part «${must}» was measured`).toContain(must);
     expect(all.filter((p) => p.minH >= 44).map((p) => `${p.row} ${p.name} min-height ${p.minH}`), 'a mouse gets the touch floor (min-height 44) on a part').toEqual([]);
     expect(all.filter((p) => p.drawn !== p.press).map((p) => `${p.row} ${p.name} drawn ${p.drawn} press ${p.press}`), 'a press area bigger than the drawn button (a band reaches out on a mouse)').toEqual([]);
-    expect(all.filter((p) => p.pressH >= 44 && !/^스토리 \d+$/.test(p.name)).map((p) => `${p.row} ${p.name} ${p.pressH}`), 'a part of the four states that is 44 high with a mouse').toEqual([]);
+    expect(all.filter((p) => p.pressH >= 44).map((p) => `${p.row} ${p.name} ${p.pressH}`), 'a part of the four states that is 44 high with a mouse').toEqual([]);
   });
 });
 
