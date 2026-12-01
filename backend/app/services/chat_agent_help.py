@@ -221,9 +221,12 @@ def lifted_number_hint(content: str, auto_story_ids: frozenset[uuid.UUID] | set[
         return None
     wanted = {str(i) for i in auto_story_ids}
     lifted: list[dict[str, str]] = []
+    listed: set[str] = set()  # story 5089 — one line per STORY (the same story linked twice in the words is one lifted number)
     for m in _LIFTED_LINK_RE.finditer(content or ""):
-        if m.group(2).lower() in wanted:
-            lifted.append({"number": f"#{m.group(1)}", "story": m.group(2).lower()})
+        sid = m.group(2).lower()
+        if sid in wanted and sid not in listed:
+            listed.add(sid)
+            lifted.append({"number": f"#{m.group(1)}", "story": sid})
     if not lifted:
         return None
     return {
