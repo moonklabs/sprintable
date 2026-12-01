@@ -279,6 +279,9 @@ export function recipeToBlock(json: Record<string, unknown>, id: string = newId(
     if (f.kind === 'grid') {
       const gv = recipeToGrid(v);
       if (gv === null) return raw();
+      // typed rows must be as wide as the typed columns: a stored table that is not (the server refuses one at save, but never guess) stays RAW — nothing is padded or cut behind the admin's back
+      const cols = values[f.grid!.columnsKey];
+      if (gv.mode === 'grid' && isStringsValue(cols) && cols.mode === 'items' && gv.rows.some((r) => r.length !== cols.items.length)) return raw();
       values[f.key] = gv;
       continue;
     }

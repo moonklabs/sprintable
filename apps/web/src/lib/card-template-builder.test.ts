@@ -396,8 +396,8 @@ describe('W3b — the table block (a plain list of column names · a grid of row
       expect(blockToRecipe(b)).toEqual(json);
     }
   });
-  it('⭐anything the builder cannot show keeps the block RAW (a non-text cell · an object placeholder · an extra key · a table that is not a whole variable)', () => {
-    for (const json of [{ ...TYPED, extra: 1 }, { type: 'table', columns: ['a'], rows: [[1]] }, { type: 'table', columns: ['a'], rows: [['{{t.ref}}']] }, { type: 'table', columns: ['a'], rows: 'not a variable' }, { type: 'table', columns: [1], rows: [] }]) {
+  it('⭐anything the builder cannot show keeps the block RAW (a non-text cell · an object placeholder · an extra key · a table that is not a whole variable · a row that is not as wide as the columns)', () => {
+    for (const json of [{ ...TYPED, extra: 1 }, { type: 'table', columns: ['a'], rows: [[1]] }, { type: 'table', columns: ['a'], rows: [['{{t.ref}}']] }, { type: 'table', columns: ['a'], rows: 'not a variable' }, { type: 'table', columns: [1], rows: [] }, { type: 'table', columns: ['a', 'b'], rows: [['x']] }, { type: 'table', columns: ['a'], rows: [['x', 'y']] }]) {
       const b = recipeToBlock(json as never);
       expect(b.kind).toBe('raw');
       expect(blockToRecipe(b)).toEqual(json);
