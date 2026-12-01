@@ -64,7 +64,8 @@ describe('the event card builder', () => {
     const input = container.querySelector(`input[aria-label="${T.headerField}"]`) as HTMLInputElement;
     await typeInto(input, '새 단계 {{payload.stage}}');
     expect(lastTemplate().blocks[0]).toEqual({ type: 'header', text: '새 단계 {{payload.stage}}' });
-    expect(container.textContent).toContain('payload.stage'); // (the chip)
+    // the typed `{{payload.stage}}` is a variable CHIP (its remove button exists) — not text that only looks like one (the variable list's <option> says «payload.stage» too, so the words alone prove nothing)
+    expect(container.querySelector('button[aria-label="변수 payload.stage 빼기"]')).not.toBeNull();
   });
 
   it('a shape the blocks cannot show (an unknown top-level key) is left alone, with a way to the JSON view', async () => {
@@ -96,7 +97,7 @@ describe('the event card builder', () => {
     await draw(JSON.stringify({ blocks: [{ type: 'text', text: '' }, { type: 'text', text: '{{payload.nope}}' }] }));
     const issues = q('[data-testid="event-card-issues"]')!.textContent!;
     expect(issues).toContain('1번째 블록: 글이 비어 있어요');
-    expect(issues).toContain('2번째 블록: 이 이벤트에 없는 칸 nope');
+    expect(issues).toContain('2번째 블록: 이 이벤트에 없는 칸을 쓰고 있어요 — nope');
   });
 
   it('⭐the button\'s target list: all of them shown · what can be picked, what only may work, what is dimmed with its reason · the defaults in their own group', async () => {
@@ -112,7 +113,7 @@ describe('the event card builder', () => {
     expect(item('org.acme.pattern').hasAttribute('data-disabled')).toBe(false);
     expect(item('org.acme.pattern').textContent).toContain(T.targetMayRefuse);
     expect(item('org.acme.needs-note').hasAttribute('data-disabled')).toBe(true);
-    expect(item('org.acme.needs-note').textContent).toContain('이 이벤트가 꼭 받는 칸 note이(가) 이 카드에 없어요');
+    expect(item('org.acme.needs-note').textContent).toContain('이 이벤트는 note 칸을 꼭 받는데, 이 카드에는 그 칸이 없어요');
     expect(item('org.acme.off').hasAttribute('data-disabled')).toBe(true);
     expect(item('org.acme.off').textContent).toContain(T.whyDisabled);
     // the order: what can be picked first

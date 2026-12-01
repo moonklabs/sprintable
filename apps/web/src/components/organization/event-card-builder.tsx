@@ -81,7 +81,7 @@ function TargetPicker({ value, onPick, choices, label }: { value: string; onPick
         <span className="min-w-0 truncate">{chosen?.name ?? (value || t('actionTargetPick'))}</span>
         <Icon name="expand_more" className="ml-auto shrink-0" />
       </MenuTrigger>
-      <MenuContent align="start" className="max-h-[60vh] overflow-y-auto">
+      <MenuContent align="start" className="max-h-[60vh] overflow-y-auto p-1">
         {all.length === 0 ? <div className="px-3 py-2 text-ds-small text-ds-ink-3">{t('noTargets')}</div> : null}
         {choices.org.length > 0 ? <MenuGroup><MenuLabel>{t('groupOrg')}</MenuLabel>{choices.org.map(item)}</MenuGroup> : null}
         {choices.platform.length > 0 ? <MenuGroup><MenuLabel>{t('groupPlatform')}</MenuLabel>{choices.platform.map(item)}</MenuGroup> : null}
@@ -194,12 +194,12 @@ export function EventCardBuilder({ value, onChange, payloadSchemaText, definitio
                       </div>
                     );
                   })}
-                  <Button variant="secondary" className="self-start" onClick={() => edit(addFieldRow(model, b.id))}><Icon name="add" />{t('rowAdd')}</Button>
+                  <Button variant="secondary" className="self-start" aria-label={t('rowAddFor', { n: i + 1 })} onClick={() => edit(addFieldRow(model, b.id))}><Icon name="add" />{t('rowAdd')}</Button>
                 </div>
               ) : b.kind === 'actions' ? (
                 <div className="flex min-w-0 flex-col gap-2">
                   {b.rows.map((r, ri) => <ActionRowEditor key={ri} row={r} index={ri} blockId={b.id} model={model} edit={edit} choices={choices} defs={definitions} current={current} />)}
-                  <Button variant="secondary" className="self-start" onClick={() => edit(addActionRow(model, b.id))}><Icon name="add" />{t('actionAdd')}</Button>
+                  <Button variant="secondary" className="self-start" aria-label={t('actionAddFor', { n: i + 1 })} onClick={() => edit(addActionRow(model, b.id))}><Icon name="add" />{t('actionAdd')}</Button>
                 </div>
               ) : b.kind === 'raw' ? (
                 <pre className="max-h-40 overflow-auto rounded-ds-control bg-ds-surface-sunk p-2 font-mono text-ds-small text-ds-ink-2">{JSON.stringify(b.json, null, 2)}</pre>
@@ -225,9 +225,10 @@ export function EventCardBuilder({ value, onChange, payloadSchemaText, definitio
 
 /** the buttons of the preview: they look like the card's, and do nothing (the card in the chat publishes an event on a press — a preview must never) */
 function PreviewButtons({ labels }: { labels: string[] }) {
+  const t = useTranslations('eventCardBuilder');
   return (
     <div className="flex flex-wrap items-start gap-2">
-      {labels.map((l, i) => <Button key={i} variant="secondary" tabIndex={-1} aria-disabled="true" className="h-auto min-h-ds-control-sm max-w-full cursor-default whitespace-normal py-2 text-left [overflow-wrap:anywhere]" onClick={(e) => e.preventDefault()}>{l || '·'}</Button>)}
+      {labels.map((l, i) => <Button key={i} type="button" variant="secondary" tabIndex={-1} aria-disabled="true" aria-label={t('previewButton', { n: i + 1, label: l })} className="h-auto min-h-ds-control-sm max-w-full cursor-default whitespace-normal py-2 text-left [overflow-wrap:anywhere]">{l || '·'}</Button>)}
     </div>
   );
 }
