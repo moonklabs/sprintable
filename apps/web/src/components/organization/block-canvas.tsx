@@ -132,12 +132,17 @@ export interface BlockHandsOptions<M extends { blocks: { id: string }[] }> {
   onChange: (next: M) => void;
   ops: BlockHandsOps<M>;
   /** ⌘/Ctrl+S */
-  save: () => Promise<void>;
-  onCancel: () => void;
+  save?: () => Promise<void>;
+  onCancel?: () => void;
   /** where a click on an in-app link goes once the person agreed to leave (default: a plain browser navigation) */
   onNavigate?: (href: string) => void;
   /** how "the same as the saved one" is decided (default: the JSON text) */
   snapshot?: (m: M) => string;
+  /**
+   * the page's own guards: ⌘/Ctrl+S saves · leaving with unsaved changes asks (the tab · an in-app link · the cancel button). Default ON (the card-template page).
+   * OFF for a canvas that sits inside a dialog which keeps its own draft and has its own buttons: only the removed-block take-back (⌘/Ctrl+Z · the line), the focus after a key delete and the drop stay.
+   */
+  guard?: boolean;
 }
 
 export type BlockHands = ReturnType<typeof useBlockHands>;
@@ -146,7 +151,7 @@ export type BlockHands = ReturnType<typeof useBlockHands>;
  * the hands of a block canvas (story 5064 W3c): after a delete by key the focus goes to the block that took its place · a removed block can be taken back (⌘/Ctrl+Z outside a text field · the «되돌리기» line) ·
  * ⌘S saves · leaving with unsaved changes asks first (the tab · an in-app link · the cancel button) · what a drop does.
  */
-export function useBlockHands<M extends { blocks: { id: string }[] }>({ model, onChange, ops, save, onCancel, onNavigate, snapshot = (m) => JSON.stringify(m) }: BlockHandsOptions<M>) {
+export function useBlockHands<M extends { blocks: { id: string }[] }>({ model, onChange, ops, save = async () => {}, onCancel = () => {}, onNavigate, snapshot = (m) => JSON.stringify(m), guard = true }: BlockHandsOptions<M>) {
   const pendingFocus = useRef<string | null>(null);
   const sensors = useTouchSafePointerSensor(5);
   // the block a person just removed (by the key · the button · the menu): one step back, with ⌘/Ctrl+Z (outside a text field — there it is the field's own undo) or the «되돌리기» button
@@ -164,16 +169,18 @@ export function useBlockHands<M extends { blocks: { id: string }[] }>({ model, o
   const [leave, setLeave] = useState<{ kind: 'cancel' } | { kind: 'link'; href: string } | null>(null);
   const saveRef = useRef<() => Promise<void>>(async () => {});
   saveRef.current = save;
+  const guardRef = useRef(guard);
+  guardRef.current = guard;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void saveRef.current(); }
+      if (guardRef.current && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void saveRef.current(); }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target) && hasRemovedRef.current) { e.preventDefault(); restoreRef.current(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || !guard) return;
     // closing the tab / reloading: the browser asks once
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
@@ -190,7 +197,7 @@ export function useBlockHands<M extends { blocks: { id: string }[] }>({ model, o
     };
     document.addEventListener('click', onClick, true);
     return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', onClick, true); };
-  }, [dirty]);
+  }, [dirty, guard]);
 
   const removeById = (id: string, viaKey?: boolean) => {
     const at = model.blocks.findIndex((x) => x.id === id);
@@ -215,7 +222,7 @@ export function useBlockHands<M extends { blocks: { id: string }[] }>({ model, o
   return {
     sensors, removed, removeById, restoreRemoved, onDragEnd, dirty, leave, setLeave,
     /** the cancel button: asks first when something is unsaved */
-    requestCancel: () => (dirty ? setLeave({ kind: 'cancel' }) : onCancel()),
+    requestCancel: () => (dirty && guard ? setLeave({ kind: 'cancel' }) : onCancel()),
     /** the save went through: nothing is unsaved any more (the page moves on) */
     markSaved: () => setBaseline(snapshot(model)),
     /** «나가기» in the question */

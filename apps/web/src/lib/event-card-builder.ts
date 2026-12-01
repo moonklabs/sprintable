@@ -354,3 +354,42 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   if (unprovable.length > 0) return { verdict: 'unprovable', reasons: unprovable };
   return { verdict: 'fits', reasons: [] };
 }
+
+// ── the button's target list (PO): the SAME list the server judges a press against — enabled org events ∪ platform defaults (org wins) — shown whole, never hidden ─────────────────────
+/** one event definition as the events page lists it (GET /api/events/definitions): disabled ones are in the list too */
+export interface TargetDef { key: string; name?: string | null; org_id: string | null; enabled: boolean; payload_schema: Record<string, unknown> }
+/** `fits` = can be picked · `unprovable` = can be picked, with the line «the server may refuse» · `dimmed` = shown with its reason, cannot be picked */
+export type TargetState = 'fits' | 'unprovable' | 'dimmed';
+export type TargetWhy = { code: 'disabled' } | { code: PublishReasonCode; key: string };
+export interface TargetChoice { key: string; name: string; platform: boolean; state: TargetState; /** why it is dimmed (the first reason) · null when it can be picked */ why: TargetWhy | null }
+const STATE_ORDER: Record<TargetState, number> = { fits: 0, unprovable: 1, dimmed: 2 };
+
+/** the state of ONE target for the card of `current` (null = the card's own schema cannot be read: nothing can be proven) */
+export function targetState(def: TargetDef, current: Schema | null): { state: TargetState; why: TargetWhy | null } {
+  if (!def.enabled) return { state: 'dimmed', why: { code: 'disabled' } };
+  if (!current) return { state: 'unprovable', why: null };
+  const r = canPublishWith(current, def.payload_schema);
+  if (r.verdict === 'fits') return { state: 'fits', why: null };
+  if (r.verdict === 'unprovable') return { state: 'unprovable', why: null };
+  const first = r.reasons[0]!;
+  return { state: 'dimmed', why: { code: first.code, key: first.key } };
+}
+
+/** the picker's list: «this organisation» and «platform defaults» (platform = `org_id` null), each with what can be picked first, then what only may work, then what is shown dimmed */
+export function targetChoices(defs: readonly TargetDef[], current: Schema | null): { org: TargetChoice[]; platform: TargetChoice[] } {
+  const all: TargetChoice[] = defs.map((d) => ({ key: d.key, name: d.name?.trim() || d.key, platform: d.org_id === null, ...targetState(d, current) }));
+  const order = (a: TargetChoice, b: TargetChoice) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
+  return { org: all.filter((c) => !c.platform).sort(order), platform: all.filter((c) => c.platform).sort(order) };
+}
+
+/** what to say under a button whose key is already chosen (the list or the schema may have changed since): nothing · a warning — never a block on saving */
+export type ChosenStatus = 'ok' | 'unprovable' | 'misfit' | 'disabled' | 'unknown';
+export function chosenStatus(key: string, defs: readonly TargetDef[], current: Schema | null): { status: ChosenStatus; why: TargetWhy | null } {
+  if (key.trim() === '') return { status: 'ok', why: null };
+  const def = defs.find((d) => d.key === key);
+  if (!def) return { status: 'unknown', why: null };
+  const s = targetState(def, current);
+  if (s.state === 'fits') return { status: 'ok', why: null };
+  if (s.state === 'unprovable') return { status: 'unprovable', why: null };
+  return { status: s.why?.code === 'disabled' ? 'disabled' : 'misfit', why: s.why };
+}

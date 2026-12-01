@@ -16,10 +16,10 @@ const saved = vi.fn(async () => {});
 const cancelled = vi.fn();
 const navigated = vi.fn();
 
-function MiniBuilder({ initial }: { initial: Mini }) {
+function MiniBuilder({ initial, guard }: { initial: Mini; guard?: boolean }) {
   const [m, setM] = useState<Mini>(initial);
   const hands = useBlockHands<Mini>({
-    model: m, onChange: setM, save: saved, onCancel: cancelled, onNavigate: navigated,
+    model: m, onChange: setM, save: saved, onCancel: cancelled, onNavigate: navigated, guard,
     ops: {
       remove: (x, id) => ({ blocks: x.blocks.filter((b) => b.id !== id) }),
       insert: (x, b, i) => { const blocks = [...x.blocks]; blocks.splice(Math.max(0, Math.min(i, blocks.length)), 0, b); return { blocks }; },
@@ -48,8 +48,8 @@ function MiniBuilder({ initial }: { initial: Mini }) {
 let container: HTMLDivElement; let root: Root;
 beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); saved.mockClear(); cancelled.mockClear(); navigated.mockClear(); });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
-async function draw(initial: Mini) {
-  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><MiniBuilder initial={initial} /></NextIntlClientProvider>); });
+async function draw(initial: Mini, guard?: boolean) {
+  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><MiniBuilder initial={initial} guard={guard} /></NextIntlClientProvider>); });
 }
 const ids = () => [...container.querySelectorAll('[data-block-id]')].map((e) => e.getAttribute('data-block-id'));
 const press = (el: Element | Window, key: string, init: KeyboardEventInit = {}) => { const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }); act(() => { (el as EventTarget).dispatchEvent(ev); }); return ev; };
@@ -105,5 +105,31 @@ describe('block canvas — a model of its own', () => {
     const onFrame = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 5 });
     await act(async () => { frame(0).firstElementChild!.dispatchEvent(onFrame); });
     expect(document.body.querySelectorAll('[role="menuitem"]').length).toBe(5);
+  });
+});
+
+describe('block canvas — inside a dialog (guard off): the page\'s own guards stay out of the way', () => {
+  it('⭐with guard off a change asks nothing: ⌘S does not save · closing the tab is not stopped · an in-app link is not caught · the cancel button just cancels — and the removed block can still be taken back', async () => {
+    await draw(THREE, false);
+    const input = container.querySelector('input[aria-label="글 a"]') as HTMLInputElement;
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; set.call(input, '가!'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { press(window, 's', { ctrlKey: true }); });
+    expect(saved).not.toHaveBeenCalled();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+    const a = document.createElement('a'); a.href = '/somewhere-else'; container.appendChild(a);
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(navigated).not.toHaveBeenCalled();
+    await act(async () => { (Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '취소하기') as HTMLButtonElement).click(); });
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain(T.leaveTitle);
+    // the take-back still works
+    await act(async () => { frame(1).focus(); press(frame(1), 'Delete'); });
+    expect(ids()).toEqual(['a', 'c']);
+    await act(async () => { press(window, 'z', { ctrlKey: true }); });
+    expect(ids()).toEqual(['a', 'b', 'c']);
   });
 });
