@@ -404,6 +404,31 @@ _CATALOG: dict[str, dict[str, str]] = {
     # story #4251(PO 판정) — 원시 발행이 레시피 stage 순서 · 권한을 어겨 거부될 때의 본문. 사람과 에이전트가 같은 문장을 읽고
     # 스스로 멈추게 «무엇이 막혔나(첫 줄) + 지금 stage와 담당(둘째 줄)»을 싣는다(events.py `_stage_publish_rejection_detail`).
     # 문안 = 유나 11:08Z — 자리표시자 뒤에 조사를 두지 않는다(값마다 받침이 달라 «이고/고» · «예요/이에요»가 틀린다).
+    # story 5080 — 조직이 만든 이벤트 정의 지우기(DELETE /definitions/{id}) · 없거나 꺼진 정의를 부른 발행의 404. 문안 = «처음 보는 사람 말» · 자리표시자 뒤에 조사를 두지 않는다(수 + 단위 «곳 · 개 · 장»만).
+    "events.definition_unavailable": {
+        "ko": "이 이벤트({event})는 없거나 꺼져 있어요",
+        "en": "This event ({event}) does not exist or is turned off",
+    },
+    "events.definition_not_found": {
+        "ko": "이 이벤트를 찾지 못했어요",
+        "en": "That event was not found",
+    },
+    "events.definition_delete_default": {
+        "ko": "기본 이벤트는 지울 수 없어요",
+        "en": "A default event can't be deleted",
+    },
+    "events.definition_delete_agent": {
+        "ko": "이벤트는 사람 관리자만 지울 수 있어요",
+        "en": "Only a person who is an admin can delete an event",
+    },
+    "events.definition_delete_in_use": {
+        "ko": "프로젝트 {projects}곳에 적용 · 반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 돼요",
+        "en": "It is applied in projects ({projects}) and has repeats ({repeats}), so it can't be deleted — turning it off still works",
+    },
+    "events.definition_delete_has_cards": {
+        "ko": "이 이벤트로 나간 카드가 {cards}장 있어 지울 수 없어요 — 끄기는 돼요",
+        "en": "Cards already sent with this event: {cards}. It can't be deleted — turning it off still works",
+    },
     "events.stage_publish_rejected_not_next": {
         "ko": "{stage} 단계는 지금 낼 수 없어요 — 레시피는 단계를 건너뛰거나 되돌아가지 않아요. 다음에 낼 단계: {next}",
         "en": "The {stage} stage can't be published now — a recipe never skips or goes back a stage. Next stage to publish: {next}",

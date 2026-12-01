@@ -1220,3 +1220,73 @@ describe('[SID:5074] event dialog — the card shape built with blocks (advanced
     expect(patched(calls).block_template).toBeNull();
   });
 });
+
+// story 5080 — an organisation admin deletes an event definition of their own organisation that was never used (the SERVER decides: a used one / applied / repeating → 409 in its own sentence · a default 403)
+describe('[SID:5080] event screen — delete (a rare hand: the row menu + one confirm)', () => {
+  // (the suite's mount() draws no toast: this one puts the page inside the app's toast provider so what the person would READ can be asserted)
+  async function mountWithToasts() {
+    const { default: OrganizationEventsPage } = await import('./page');
+    const { TopBarProvider } = await import('@/components/nav/top-bar-context');
+    const { ToastProvider, useToast } = await import('@/components/ui/toast');
+    // (the app's shell draws the toasts in its bottom dock — here a small watcher writes the toasts' words into the page)
+    const Watcher = () => { const { toasts } = useToast(); return <ul data-testid="toast-words">{toasts.map((x) => <li key={x.id}>{`${x.title} ${x.body ?? ''}`}</li>)}</ul>; };
+    await act(async () => { root.render(wrap(<ToastProvider><TopBarProvider><OrganizationEventsPage /><Watcher /></TopBarProvider></ToastProvider>)); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    const workflowTab = [...document.body.querySelectorAll('[role="tab"], button')].find((el) => el.textContent?.startsWith(koMessages.organization.recipeGalleryTabWorkflow)) as HTMLElement | undefined;
+    if (workflowTab) { await act(async () => { workflowTab.click(); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); }
+  }
+  const DELETE_ITEM = koMessages.organization.eventDeleteCta;
+  const confirmBtn = () => [...document.body.querySelectorAll('[data-slot="dialog-content"] button')].find((b) => b.textContent === koMessages.organization.eventDeleteConfirmCta) as HTMLButtonElement;
+
+  it('⭐«삭제» is in the row menu of the organisation\'s own definitions (enabled or turned off) — never on a default definition, and never a standing button', async () => {
+    mockFetches([
+      customWithId({ id: 'def-on', key: 'org.moonklabs.on_one', name: '켜진 것' }),
+      customWithId({ id: 'def-off', key: 'org.moonklabs.off_one', name: '꺼진 것', enabled: false }),
+      { ...customNoId(), id: 'preset-1', key: 'preset.work.status_changed', org_id: null, name: '기본' },
+    ]);
+    await mount();
+    expect(await rowMenuLabels('org.moonklabs.on_one')).toContain(DELETE_ITEM);
+    expect(await rowMenuLabels('org.moonklabs.off_one')).toContain(DELETE_ITEM);
+    expect(await rowMenuLabels('preset.work.status_changed')).not.toContain(DELETE_ITEM);
+    // not a standing button: the row itself draws no «삭제» button (only the menu has it)
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent === DELETE_ITEM)).toBe(false);
+  });
+
+  it('⭐the confirm says what happens in plain words; «취소» calls nothing; the confirm calls DELETE on that definition\'s id and the list is read again', async () => {
+    const calls = mockFetches([customWithId({ id: 'def-77', key: 'org.moonklabs.gone_soon' })]);
+    await mount();
+    await rowAction(DELETE_ITEM, 'org.moonklabs.gone_soon');
+    const dialog = document.body.querySelector('[data-slot="dialog-content"]')!;
+    expect(dialog.textContent).toContain(koMessages.organization.eventDeleteDialogTitle);
+    expect(dialog.textContent).toContain('org.moonklabs.gone_soon');
+    expect(dialog.textContent).toContain('되돌릴 수 없어요');
+    expect(dialog.textContent).toContain('이미 쓰인 이벤트는 비활성화로 꺼 주세요');
+    await act(async () => { ([...dialog.querySelectorAll('button')].find((b) => b.textContent === koMessages.common.cancel) as HTMLButtonElement).click(); });
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    const listReads = () => calls.filter((c) => c.url === '/api/events/definitions' && (!c.method || c.method === 'GET')).length;
+    const before = listReads();
+    await rowAction(DELETE_ITEM, 'org.moonklabs.gone_soon');
+    await act(async () => { confirmBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const del = calls.filter((c) => c.method === 'DELETE');
+    expect(del.map((c) => c.url)).toEqual(['/api/events/definitions/def-77']);
+    expect(listReads()).toBeGreaterThan(before); // (the screen reads the list again — the deleted one goes)
+  });
+
+  it('⭐a refusal (409: it was used) is shown in the SERVER\'s own sentence · nothing else is said', async () => {
+    const sentence = '이 이벤트로 나간 카드가 2장 있어 지울 수 없어요 — 끄기는 돼요';
+    const calls: { url: string; method?: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string }) => {
+      calls.push({ url, method: init?.method });
+      if (init?.method === 'DELETE') return { ok: false, status: 409, json: async () => ({ detail: { code: 'event_definition_has_cards', message: sentence, cards: 2 } }) };
+      if (url === '/api/events/definitions') return { ok: true, json: async () => [customWithId({ id: 'def-used', key: 'org.moonklabs.used_one' })] };
+      return { ok: true, json: async () => [] };
+    }));
+    await mountWithToasts();
+    await rowAction(DELETE_ITEM, 'org.moonklabs.used_one');
+    await act(async () => { confirmBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/events/definitions/def-used')).toBe(true);
+    expect(document.body.textContent).toContain(sentence);
+  });
+});

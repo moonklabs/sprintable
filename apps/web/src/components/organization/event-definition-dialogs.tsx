@@ -524,6 +524,29 @@ export function DeactivateEventDialog({
   );
 }
 
+/** story 5080 — the delete question (one confirm — a rare hand, so it lives in the row menu, never a standing button). The server decides what may go (a used event is refused in its own sentence). */
+export function DeleteEventDialog({
+  target, onOpenChange, onConfirm, t, tc,
+}: {
+  target: EventDefinition | null;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (def: EventDefinition) => void;
+  t: ReturnType<typeof useTranslations>;
+  tc: ReturnType<typeof useTranslations>;
+}) {
+  return (
+    <ConfirmDialog
+      open={target !== null}
+      onOpenChange={onOpenChange}
+      title={t('eventDeleteDialogTitle')}
+      description={t('eventDeleteDialogBody', { key: target?.key ?? '' })}
+      cancelLabel={tc('cancel')}
+      confirmLabel={t('eventDeleteConfirmCta')}
+      onConfirm={() => { if (target) onConfirm(target); }}
+    />
+  );
+}
+
 export function RecipeDetailDialog({
   recipe, onOpenChange, onApply, t,
 }: {

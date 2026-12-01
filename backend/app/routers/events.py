@@ -48,6 +48,7 @@ from app.services.event_room_gate import stored_event, withheld_payloads
 from app.services.agent_onboarding_config import resolve_locale_from_request
 from app.services.stream_access import RECHECK_BEFORE_SEND_SEC, AccessRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
+from app.core.error_envelope import human_error
 from app.services.i18n_catalog import t
 from app.services.member_resolver import (
     assert_caller_is_member,
@@ -2992,8 +2993,10 @@ async def _publish_registry_event_core(
 
     definition = await _enabled_event_definition(db, org_id, definition_key)
     if definition is None:
+        # story 5080 — a sentence a person reads (a card's button that names a deleted / turned-off event shows it as it is), with a `code`
         raise HTTPException(
-            status_code=404, detail=f"event definition not found or disabled: {definition_key!r}",
+            status_code=404,
+            detail=(lambda m: human_error("event_definition_unavailable", m, user_message=m))(t("events.definition_unavailable", resolved_locale, event=definition_key)),
         )
 
     # story #2637 §범위3(미르코 발견 후속, 2026-08-14): action_auth 실 집행 — 정의에 걸려
@@ -4226,6 +4229,75 @@ class ApplyRecipeRoleBindingsResponse(BaseModel):
     # 이미 정상 upsert됐는데 커넥터 설정이 늦어졌다고 그 upsert를 막을 이유가 없다는 PO
     # 판단). additive·기존 호출부 무회귀(default 빈 배열).
     warnings: list[str] = []
+
+
+@router.delete("/definitions/{definition_id}", status_code=204)
+async def delete_event_definition(
+    definition_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+) -> Response:
+    """DELETE /api/v2/events/definitions/{id} — story 5080: an organisation admin deletes an event definition of THEIR OWN organisation that was never used.
+
+    A definition is deleted only when nothing hangs on it (PO, 12-01 — the earlier rule of #2636 «no hard delete» stands for everything that was used):
+    - a person who is an org admin/owner; an AGENT's call is refused 403 (a person's hand);
+    - a default (platform) definition — 403; another organisation's — 404 (nothing is told);
+    - applied to projects / with repeat schedules (they name the definition by its KEY, and there is no way to take an application back) — 409;
+    - a card of it already sent (a chat message tagged `event.event_key`, the same read as `publish-history`; a card is drawn from the LIVE definition's template, so a deleted one would fall back to a bare text) — 409.
+    Turning it off (PATCH enabled=false) is unchanged and always works. The sentences are the request's language (the organisation's when the request has none)."""
+    from app.models.conversation import Conversation, ConversationMessage
+    from app.models.event_definition import EventDefinition
+    from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+    from app.models.recipe_role_binding import RecipeRoleBinding
+    from app.services import agent_action
+
+    _accept_language = request.headers.get("accept-language")
+    locale = resolve_locale_from_request(None, _accept_language) if _accept_language else await resolve_org_locale(db, org_id)
+    if await agent_action.calling_agent(db, auth, org_id, request) is not None:
+        _m = t("events.definition_delete_agent", locale)
+        raise HTTPException(status_code=403, detail=human_error("event_definition_delete_agent", _m, user_message=_m))
+    if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
+        raise HTTPException(status_code=403, detail="org admin/owner required")
+
+    definition = (await db.execute(select(EventDefinition).where(EventDefinition.id == definition_id))).scalar_one_or_none()
+    if definition is not None and definition.org_id is None:
+        _m = t("events.definition_delete_default", locale)
+        raise HTTPException(status_code=403, detail=human_error("event_definition_is_default", _m, user_message=_m))
+    if definition is None or definition.org_id != org_id:
+        _m = t("events.definition_not_found", locale)
+        raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
+
+    applied_scopes = {
+        row for row in (await db.execute(
+            select(RecipeRoleBinding.project_id).where(RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key)
+        )).scalars().all()
+    }
+    repeats = (await db.execute(
+        select(func.count()).select_from(RecipeRepeatSchedule).where(RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key)
+    )).scalar_one()
+    if applied_scopes or repeats:
+        _m = t("events.definition_delete_in_use", locale, projects=len(applied_scopes), repeats=repeats)
+        raise HTTPException(status_code=409, detail=human_error("event_definition_in_use", _m, user_message=_m, projects=len(applied_scopes), repeats=repeats))
+    # (the same predicate as `publish-history` — text() so the 0384 expression index is used — but only the cards still on a screen: a deleted message draws nothing)
+    cards = (await db.execute(
+        select(func.count())
+        .select_from(ConversationMessage)
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+        .where(
+            Conversation.org_id == org_id,
+            ConversationMessage.deleted_at.is_(None),
+            text("conversation_messages.metadata->'event'->>'event_key' = :event_lookup_definition_key"),
+        )
+        .params(event_lookup_definition_key=definition.key)
+    )).scalar_one()
+    if cards:
+        _m = t("events.definition_delete_has_cards", locale, cards=cards)
+        raise HTTPException(status_code=409, detail=human_error("event_definition_has_cards", _m, user_message=_m, cards=cards))
+    await db.delete(definition)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.post(
