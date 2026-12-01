@@ -652,7 +652,7 @@ function ApprovalRequestBody({
             <ul data-testid="decision-option-buttons" className="m-0 flex list-none flex-col gap-1.5 p-0">
               {decisionOptions.map((opt, i) => (
                 <li key={i} className="min-w-0">
-                  <DsButton type="button" variant="secondary" disabled={resolving} onClick={() => void onChooseOption(opt)} className="h-auto min-h-ds-touch w-full justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]">{opt}</DsButton>
+                  <DsButton type="button" variant="secondary" disabled={resolving} onClick={() => void onChooseOption(opt)} className="h-auto touch:min-h-ds-touch w-full justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]">{opt}</DsButton>
                 </li>
               ))}
             </ul>

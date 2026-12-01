@@ -1319,7 +1319,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
           <button
             type="button"
             onClick={closeThread}
-            className="flex min-h-ds-touch items-center gap-1 px-1 text-sm text-muted-foreground hover:text-foreground"
+            className="flex min-h-ds-control touch:min-h-ds-touch items-center gap-1 px-1 text-sm text-muted-foreground hover:text-foreground"
           >
             <ChevronLeft className="size-ds-icon-md" />
             {t('title')}

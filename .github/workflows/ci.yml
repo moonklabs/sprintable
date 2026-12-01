@@ -2490,6 +2490,11 @@ jobs:
       - name: "Verify no new hardcoded design values — ratchet (story #5048 ③d)"
         run: pnpm --filter web verify:no-hardcoded-design-values
 
+      # story 5094 — «누름 44는 터치에서만»의 소스 가드: 컴포넌트가 접두 없는 `min-h-ds-touch`(모든 포인터에 44 바닥)를 새로 쓰면 FAIL.
+      # 채팅 카드 부품은 0 · 채팅 밖 지금 있는 자리는 scripts/touch-floor-prefixed-frozen.json에 얼려 늘면 RED(줄면 개수를 맞추게 RED).
+      - name: "Verify touch floor is touch:-prefixed only (story 5094 guard)"
+        run: pnpm --filter web verify:touch-floor-prefixed
+
       # story #3826(UX-v3·FE 2) AC1 diff 가드 — globals.css 원시 토큰(--proof-*) 값 교체
       # PR의 diff가 그 파일의 --proof-* 값·radius 값에만 있는지(alias·.dark·tsx diff 0).
       - name: "Verify v3 raw-token PR diff scope (story #3826 AC1)"

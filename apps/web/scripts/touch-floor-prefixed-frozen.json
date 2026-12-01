@@ -1,0 +1,73 @@
+{
+  "_comment": "story 5094 — `verify:touch-floor-prefixed` 얼림 목록. 채팅 밖에 «지금 있는» 접두 없는 44 바닥(min-h/min-w/h/w/size-ds-touch)을 파일 이름 + 개수 + 까닭으로 얼린다. 늘면 RED(새 자리 — `touch:` 접두로 쓸 것) · 줄어도 RED(고쳤으면 개수를 맞출 것 · 줄기만 하게). 채팅 카드 부품(src/components/chat/)은 0이어야 하고 여기 못 오른다. 이 목록을 올리는 diff는 PO 확인 대상.",
+  "files": {
+    "src/app/auth/reset-required/page.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 로그인류 폰 우선 화면의 큰 단추"
+    },
+    "src/app/forgot-password/page.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 로그인류 폰 우선 화면의 큰 단추"
+    },
+    "src/app/invite/invite-client.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 초대 화면 큰 단추"
+    },
+    "src/app/login/page.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 로그인 화면 큰 단추"
+    },
+    "src/app/native/oauth-return/page.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 앱 셸 되돌아오기 단추"
+    },
+    "src/app/reset-password/page.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 로그인류 폰 우선 화면의 큰 단추"
+    },
+    "src/app/verify-email/page.tsx": {
+      "count": 3,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 로그인류 폰 우선 화면의 큰 단추"
+    },
+    "src/components/canvas/artifact-context-row.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 캔버스 맥락 줄"
+    },
+    "src/components/canvas/artifact-detail-view.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 캔버스 상세 되돌아가기"
+    },
+    "src/components/canvas/artifact-gallery-view.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 캔버스 갤러리 카드"
+    },
+    "src/components/canvas/artifact-version-rail.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 캔버스 판 레일"
+    },
+    "src/components/ds/showcase/showcase-tokens.tsx": {
+      "count": 1,
+      "why": "ds 쇼케이스의 눈금 견본 — `h-ds-touch` 막대로 44 높이를 그려 보이는 것(누르는 자리가 아님) · 일부러 모든 포인터"
+    },
+    "src/components/organization/block-canvas.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 조직 카드 템플릿 블록 칸"
+    },
+    "src/components/organization/card-template-builder.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 카드 템플릿 빌더"
+    },
+    "src/components/organization/leaf-editor.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 카드 템플릿 잎 편집 입력칸"
+    },
+    "src/components/storage/storage-asset-grid.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 저장소 자산 격자"
+    },
+    "src/components/storage/storage-view.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5094에서 안 고침 — 접두 없는 44 바닥이 아직 있음(후보 장). 고치면 개수를 줄일 것 · 저장소 화면"
+    }
+  }
+}
