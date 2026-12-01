@@ -1182,6 +1182,20 @@ describe('[SID:5074] event dialog — the card shape built with blocks (advanced
     expect(patched(calls).block_template).toEqual({ blocks: [{ type: 'header', text: 'JSON으로 고친 제목' }] });
   });
 
+  it('⭐the events the page lists (a platform default and a disabled one too) are the targets a button of the card may pick — nothing is hidden', async () => {
+    mockFetches([
+      weird({ block_template: { blocks: [{ type: 'actions', actions: [{ label: '확인', action: 'publish', definition_key: '' }] }] } }),
+      customWithId({ id: 'def-other', key: 'org.moonklabs.other', name: '다른 이벤트' }),
+      customWithId({ id: 'def-off', key: 'org.moonklabs.paused', name: '꺼 둔 이벤트', enabled: false }),
+      { ...customNoId(), id: undefined, key: 'preset.stage_changed', org_id: null, name: '기본 이벤트' },
+    ]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta, 'org.moonklabs.weird');
+    await act(async () => { (content().querySelector('[data-testid="action-row-0"] button[aria-label^="내보낼 이벤트"]') as HTMLButtonElement).click(); });
+    for (const k of ['org.moonklabs.other', 'org.moonklabs.paused', 'preset.stage_changed']) expect(document.body.querySelector(`[data-testid="target-${k}"]`), k).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="target-org.moonklabs.paused"]')!.hasAttribute('data-disabled')).toBe(true); // (shown, with its reason — not hidden)
+  });
+
   it('every block taken out sends no template at all (null — the same as an empty JSON field)', async () => {
     const calls = mockFetches([weird({ block_template: { blocks: [{ type: 'text', text: '글' }] } })]);
     await mount();
