@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
 import { Chip } from '@/components/ds/chip';
 import { Icon, type IconName } from '@/components/ds/icon';
 import { cn } from '@/lib/utils';
+import { LABEL_CAP, columnAt, labelLeft, shownLabelIndices, valuesFit } from './chart-axis';
 import { CLOCK_SAMPLE_TEXT } from '@/components/viewer-time-zone';
 import type { MockActionsBlock, ChartBlock, ChecklistBlock, MockChoiceListBlock, CodeBlock, DetailsBlock, ImageBlock, InputBlock, LinksBlock, NextBlock, StatBlock, StateWord, StatusBlock, StepsBlock } from './block-types';
 
@@ -203,7 +204,7 @@ export function NextBlockFace({ block }: { block: NextBlock }) {
   );
 }
 
-/** a small graph from numbers only (≤24 points · ≤3 series): the SVG is the screen's, the words are a table for readers that do not see it */
+/** a small graph from numbers only (≤24 points · ≤3 series): the SVG is the shapes, the names and values are HTML lines drawn over/under it (so their letters keep their size on a phone — an SVG's own text shrinks with the picture), the words are also a table for readers that do not see it */
 const SERIES_FILL = ['text-ds-info', 'text-ds-done', 'text-ds-needs-hand'] as const;
 export function ChartBlockFace({ block }: { block: ChartBlock }) {
   const t = useTranslations('chats');
@@ -211,32 +212,100 @@ export function ChartBlockFace({ block }: { block: ChartBlock }) {
   const H = 120;
   const all = block.series.flatMap((s) => s.points);
   const max = Math.max(1, ...all);
-  const n = Math.max(1, block.labels.length);
-  const pad = block.kind === 'bar' ? 16 : 8; // (a bar needs room on both sides: its first and last stay inside the picture)
-  const x = (i: number) => (n === 1 ? W / 2 : pad + (i * (W - 2 * pad)) / (n - 1));
+  const n = Math.max(1, block.labels.length, ...block.series.map((s) => s.points.length));
+  const x = (i: number) => ((i + 0.5) * W) / n; // n equal columns: a bar / a point stands in the middle of its own
   const y = (v: number) => H - 8 - (v / max) * (H - 24);
-  const bw = Math.max(4, Math.min(24, (W - 2 * pad) / (n * (block.series.length + 1))));
+  const bw = Math.max(4, Math.min(24, W / (n * (block.series.length + 1))));
+  // the real widths of the names and the values (a hidden row measures them) and of the picture: what is drawn depends on what fits (story 5077)
+  const areaRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [m, setM] = useState<{ w: number; lw: number[]; vw: number[] } | null>(null);
+  useEffect(() => {
+    const area = areaRef.current;
+    const meas = measureRef.current;
+    if (!area || !meas) return;
+    const read = () => {
+      const widths = (kind: string) => Array.from(meas.querySelectorAll<HTMLElement>(`[data-m="${kind}"]`)).map((el) => el.offsetWidth + 1);
+      const next = { w: area.clientWidth, lw: widths('l').map((v) => Math.min(v, LABEL_CAP)), vw: widths('v') };
+      setM((prev) => (prev && prev.w === next.w && prev.lw.join() === next.lw.join() && prev.vw.join() === next.vw.join() ? prev : next));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(area);
+    ro.observe(meas.firstElementChild ?? meas);
+    return () => ro.disconnect();
+  }, [block]);
+  const slot = m ? m.w / n : 0;
+  const shown = m ? shownLabelIndices(block.labels.length, slot, m.lw, undefined, m.w) : []; // (over the names there really are — extra points past the last name have none to draw)
+  const valuesOn = block.series.length === 1 && m !== null && valuesFit(m.vw, slot, n);
+  // a press or a hover anywhere on the picture picks the NEAREST column (a column is ~25 px wide on a phone: nobody hits it exactly); dragging sideways carries the pick along
+  const [pickedRaw, setActive] = useState<number | null>(null);
+  const active = pickedRaw !== null && pickedRaw < n ? pickedRaw : null; // (a pick past the end of a replaced, shorter chart is no pick)
+  const pressed = useRef(false);
+  const pick = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setActive(columnAt(e.clientX - r.left, r.width, n));
+  };
+  const stopPress = () => { pressed.current = false; };
   return (
-    <figure data-block="chart" className="m-0 flex min-w-0 flex-col gap-1.5">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={block.series.map((s) => `${s.name}: ${s.points.join(', ')}`).join(' / ')} className="h-auto w-full text-ds-ink-3">
-        <line x1="0" y1={H - 8} x2={W} y2={H - 8} stroke="currentColor" strokeOpacity="0.4" />
-        {block.series.map((s, si) => (
-          <g key={si} className={SERIES_FILL[si % 3]}>
-            {block.kind === 'bar'
-              ? s.points.map((v, i) => <rect key={i} x={x(i) - (block.series.length * bw) / 2 + si * bw} y={y(v)} width={bw - 1} height={H - 8 - y(v)} rx="1.5" fill="currentColor" />)
-              : (
-                <>
-                  <polyline fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={s.points.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
-                  {s.points.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="2.5" fill="currentColor" />)}
-                </>
-              )}
-          </g>
-        ))}
-      </svg>
+    <figure data-block="chart" className="relative m-0 flex min-w-0 flex-col gap-1.5 overflow-hidden">
+      <div
+        ref={areaRef}
+        data-chart-area
+        aria-hidden="true"
+        className="relative min-w-0 touch-pan-y select-none pt-5"
+        onPointerDown={(e) => { pressed.current = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* a pointer that cannot be captured still picks */ } pick(e); }}
+        onPointerMove={(e) => { if (pressed.current || e.pointerType === 'mouse') pick(e); }}
+        onPointerUp={stopPress}
+        onPointerCancel={stopPress}
+        onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !pressed.current) setActive(null); }}
+      >
+        {active !== null ? <span data-chart-band className="pointer-events-none absolute inset-y-0 rounded-ds-control bg-ds-info-soft" style={{ left: `${(active / n) * 100}%`, width: `${100 / n}%` }} /> : null}
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={block.series.map((s) => `${s.name}: ${s.points.join(', ')}`).join(' / ')} className="relative block h-auto w-full text-ds-ink-3">
+          <line x1="0" y1={H - 8} x2={W} y2={H - 8} stroke="currentColor" strokeOpacity="0.4" />
+          {block.series.map((s, si) => (
+            <g key={si} className={SERIES_FILL[si % 3]}>
+              {block.kind === 'bar'
+                ? s.points.map((v, i) => <rect key={i} x={x(i) - (block.series.length * bw) / 2 + si * bw} y={y(v)} width={bw - 1} height={H - 8 - y(v)} rx="1.5" fill="currentColor" />)
+                : (
+                  <>
+                    <polyline fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={s.points.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
+                    {s.points.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="2.5" fill="currentColor" />)}
+                  </>
+                )}
+            </g>
+          ))}
+        </svg>
+        {valuesOn && m ? block.series[0]!.points.map((v, i) => (
+          <span key={i} data-chart-value className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-ds-small text-ds-ink-2" style={{ left: `${((i + 0.5) / n) * 100}%`, top: `${20 + (y(v) * m.w) / W - 11}px` }} /* its centre sits 11 px above the bar's top (half a line + a gap) — a centred shift, not a push off the picture */>{v}</span>
+        )) : null}
+        <div className="relative h-4.5">
+          {m ? shown.map((i) => {
+            const w = Math.min(m.lw[i] ?? 0, m.w);
+            return <span key={i} data-chart-label className="absolute top-0 truncate whitespace-nowrap text-center text-ds-small text-ds-ink-3" style={{ left: `${labelLeft(i, n, slot, w, m.w)}px`, width: `${w}px` }}>{block.labels[i] ?? ''}</span>;
+          }) : null}
+        </div>
+      </div>
+      <div data-chart-readout aria-hidden="true" className="flex min-h-4.5 min-w-0 flex-wrap items-center gap-x-3 text-ds-small text-ds-ink">
+        {active !== null ? (
+          <>
+            <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{block.labels[active] ?? ''}</span>
+            {block.series.map((s, si) => <span key={si} className="flex items-center gap-1"><span className={cn('size-2 rounded-full bg-current', SERIES_FILL[si % 3])} />{s.name} {s.points[active] ?? ''}</span>)}
+          </>
+        ) : null}
+      </div>
       <figcaption className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-ds-small text-ds-ink-3">
-        {block.series.map((s, si) => <span key={si} className="flex items-center gap-1"><span aria-hidden="true" className={cn('size-2 rounded-full bg-current', SERIES_FILL[si % 3])} />{s.name}</span>)}
-        <span className="min-w-0 [overflow-wrap:anywhere]">{block.labels[0] ?? ''}{block.labels.length > 1 ? ` – ${block.labels[block.labels.length - 1]}` : ''}</span>
+        {block.series.map((s, si) => <span key={si} data-chart-legend className="flex items-center gap-1"><span aria-hidden="true" className={cn('size-2 rounded-full bg-current', SERIES_FILL[si % 3])} />{s.name}</span>)}
       </figcaption>
+      <div aria-hidden="true" data-chart-measure className="relative h-0 overflow-hidden">
+        <div ref={measureRef} className="pointer-events-none invisible absolute left-0 top-0">
+          <div className="flex w-max whitespace-nowrap text-ds-small">
+            {block.labels.map((l, i) => <span key={`l${i}`} data-m="l" className="shrink-0">{l}</span>)}
+            {block.series[0]?.points.map((v, i) => <span key={`v${i}`} data-m="v" className="shrink-0">{v}</span>)}
+          </div>
+        </div>
+      </div>
       <table className="sr-only"><caption>{t('blockChartTable')}</caption><tbody>{block.series.map((s, si) => <tr key={si}><th scope="row">{s.name}</th>{s.points.map((v, i) => <td key={i}>{block.labels[i] ?? ''} {v}</td>)}</tr>)}</tbody></table>
     </figure>
   );
