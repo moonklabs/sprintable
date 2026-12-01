@@ -524,6 +524,10 @@ mcp = SprintableMCPServer(
         "(conversation_id = the room it came from); an event, a result or a line for others needs none. An answer written only in the terminal never reaches them. "
         "Sprintable chat: to report progress, ask a person to choose, or show a table, send a CARD with send_chat_message "
         "(blocks: progress · choices · table …, or preset — see sprintable_list_chat_presets); a person answers choices with a button and you receive the pick. "
+        # story 5093 (PO 12-01 · AC0) — the THIRD sentence: a FACT and a WAY (not a ban). Measured on dev 12-01 (probe v3, decision shape): 2 of 10 bare Claude runs answered «ask me» with Claude Code's own question tool (AskUserQuestion) — no Sprintable
+        # tool called, nothing in the room (in `-p` the tool is refused; in a real host session the question shows in the terminal and the host only sets `waiting_input`). The sentence sits AFTER the card sentence: story 5063's first-512-characters
+        # reading (CARD · progress · choices · button · preset) stays as it is, and the whole text stays inside the 2048 characters Claude Code keeps of a server's instructions.
+        "Your own question tool (AskUserQuestion) does not reach a person here — to ask a person to choose, send a choices card with send_chat_message, or use request_decision. "
         "Sprintable Python MCP server. "
         f"Backend: {settings.sprintable_api_url} "
         # story #3933(AC4) — 도구 오류 응답은 1행 "Error: {code}: {message}"(하위호환) 뒤에
@@ -1018,7 +1022,7 @@ _TOOL_DEFS: list[tuple] = [
      " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
      ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
-     "[조직] conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
+     "[조직] conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다 · 자기 질문 도구(AskUserQuestion)도 이 방 사람에게 닿지 않으니 사람에게 물을 때는 선택지 카드나 request_decision으로) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
      " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로 — 또는 틀 이름 + 값(preset · values)으로 서버가 펼치게, 목록은 sprintable_list_chat_presets). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
