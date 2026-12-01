@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import Image from 'next/image';
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Loader2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Loader2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { Button } from '@/components/ui/button';
+import { MessageContextMenu } from './message-context-menu';
+import { useImageActions } from './use-image-actions';
 
 /**
  * story #2037 — 채팅 이미지 첨부 확대 뷰(라이트박스).
@@ -60,10 +63,17 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
   const [index, setIndex] = useState(startIndex);
   const [signState, setSignState] = useState<SignState>('fetching');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  // story 5073 — WHICH attachment the held link was signed for: right after a swipe the old link is still held for a moment, and a copy / save must never read the old picture's bytes under the new picture's name
+  const [signedFor, setSignedFor] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  // story 5073 — the picture's own right-click menu (copy · save) and its two actions
+  const [pictureMenu, setPictureMenu] = useState<{ x: number; y: number } | null>(null);
+  const { copy: copyImage, save: saveImage, busy: imageBusy } = useImageActions({ conversationId, storyId });
 
   const current = items[index];
+  /** the held signed link, but ONLY while it is the current picture's */
+  const ownSignedUrl = current && signedFor === current.storedUrl ? signedUrl : null;
   const hasMultiple = items.length > 1;
   const isVideo = current?.kind === 'video';
 
@@ -90,6 +100,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
     const mine = ++signSeq.current;
     setSignState('fetching');
     setSignedUrl(null);
+    setSignedFor(null);
     try {
       const params = new URLSearchParams({ path: storedUrl });
       if (conversationId) params.set('conversation_id', conversationId);
@@ -112,6 +123,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
         return;
       }
       setSignedUrl(url);
+      setSignedFor(storedUrl);
       setSignState('ok');
     } catch {
       if (mine === signSeq.current) setSignState('expired');
@@ -121,6 +133,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
   useEffect(() => {
     setZoomed(false);
     setVideoFailed(false);
+    setPictureMenu(null);
     if (current) void fetchSignedUrl(current.storedUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
@@ -185,6 +198,33 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               {hasMultiple ? t('lightboxCounter', { current: index + 1, total: items.length }) : ''}
             </span>
             <div className="flex items-center gap-1">
+              {signState === 'ok' && ownSignedUrl && !isVideo && current && (
+                <>
+                  {/* story 5073 — the picture itself, one press: copy it (a paste elsewhere is the picture) · save it under its own name. Both read the ORIGINAL (the signed link this view holds for THIS picture; a fresh one if it expired). */}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={imageBusy}
+                    onClick={() => void copyImage(current.storedUrl, ownSignedUrl)}
+                    aria-label={t('lightboxCopyImage')}
+                    className="size-9 touch:size-11 rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim disabled:opacity-50"
+                  >
+                    <Copy className="size-ds-icon-sm" aria-hidden />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={imageBusy}
+                    onClick={() => void saveImage(current.storedUrl, current.alt, ownSignedUrl)}
+                    aria-label={t('mediaDownload')}
+                    className="size-9 touch:size-11 rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim disabled:opacity-50"
+                  >
+                    <Download className="size-ds-icon-sm" aria-hidden />
+                  </Button>
+                </>
+              )}
               {signState === 'ok' && signedUrl && (
                 <a
                   href={signedUrl}
@@ -278,6 +318,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               <div
                 className="relative h-full w-full overflow-auto focus-inset [touch-action:pinch-zoom]"
                 onClick={handleImageClick}
+                onContextMenu={(e) => { e.preventDefault(); setPictureMenu({ x: e.clientX, y: e.clientY }); }}
               >
                 <div
                   className="relative mx-auto h-full min-h-full w-full max-w-full transition-transform duration-200"
@@ -304,6 +345,19 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               </div>
             )}
           </div>
+          {pictureMenu && current && ownSignedUrl && (
+            <MessageContextMenu
+              x={pictureMenu.x}
+              y={pictureMenu.y}
+              isMine={false}
+              imageOnly
+              imageActions={{ onCopyImage: () => void copyImage(current.storedUrl, ownSignedUrl), onSaveImage: () => void saveImage(current.storedUrl, current.alt, ownSignedUrl) }}
+              onReply={() => {}}
+              onCopy={() => {}}
+              onDelete={() => {}}
+              onClose={() => setPictureMenu(null)}
+            />
+          )}
         </DialogPrimitive.Popup>
       </DialogPortal>
     </Dialog>

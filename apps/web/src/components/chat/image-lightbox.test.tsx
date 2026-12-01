@@ -461,3 +461,68 @@ describe('ImageLightbox — story 5071 터치 44', () => {
     expect((src.match(/touch:min-h-ds-touch touch:min-w-ds-touch/g) ?? []).length, 'the retry button and the download link').toBe(2);
   });
 });
+
+describe('ImageLightbox — story 5073 이미지 복사 · 다운로드', () => {
+  const open = async (items: Array<{ storedUrl: string; alt: string; kind?: 'image' | 'video' }>) => {
+    mockFetchFor({ 'att-1.png': SIGNED1, 'vid.mp4': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={items} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  };
+
+  it('⭐그림이면 «이미지 복사» · «다운로드» 단추가 뜨고 «원본 새 탭에서 열기»는 그대로 — 영상이면 둘 다 안 뜬다', async () => {
+    await open([IMG1]);
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).not.toBeNull();
+    expect(document.querySelector('button[aria-label="다운로드"]')).not.toBeNull();
+    expect(document.querySelector('a[aria-label="원본 새 탭에서 열기"]')).not.toBeNull();
+    for (const b of ['이미지 복사', '다운로드']) expect(document.querySelector(`button[aria-label="${b}"]`)!.className).toContain('touch:size-11');
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await open([{ storedUrl: 'vid.mp4', alt: '영상', kind: 'video' }]);
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="다운로드"]')).toBeNull();
+  });
+
+  it('⭐«이미지 복사»를 누르면 지금 쥔 서명 주소의 그림이 image/png로 클립보드에 쓰인다', async () => {
+    const written: Array<Record<string, unknown>> = [];
+    class Item { constructor(readonly items: Record<string, unknown>) {} }
+    vi.stubGlobal('ClipboardItem', Item);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: () => {} })));
+    vi.stubGlobal('navigator', { clipboard: { write: vi.fn(async (items: Item[]) => { written.push(items[0]!.items); await Promise.all(Object.values(items[0]!.items) as Promise<unknown>[]); }) } });
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => (String(input) === SIGNED1 ? { ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1])], { type: 'image/png' }) } : (base as typeof fetch)(input, init))));
+    await open([IMG1]);
+    const fetchSpy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    await act(async () => { (document.querySelector('button[aria-label="이미지 복사"]') as HTMLButtonElement).click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(written).toHaveLength(1);
+    expect(Object.keys(written[0]!)).toEqual(['image/png']);
+    expect(fetchSpy.mock.calls.some((c) => c[0] === SIGNED1), 'the picture\'s bytes were read from the signed link the view holds').toBe(true);
+  });
+
+  it('⭐그림 위 우클릭이면 «이미지 복사» · «이미지 저장…» 메뉴가 그 안에 뜬다(대화상자 밖이면 눌리지 않는다)', async () => {
+    await open([IMG1]);
+    const img = document.querySelector('[data-modal-popup] img[data-next-image="true"]') as HTMLElement;
+    await act(async () => { img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 })); });
+    const menu = document.querySelector('[data-modal-popup] [role="menu"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(menu.closest('[data-modal-popup]'), 'inside the dialog popup').not.toBeNull();
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent)).toEqual(['이미지 복사', '이미지 저장…']);
+  });
+
+  it('⭐같은 자리에 다른 그림이 들어오면(items 교체 · index 그대로) 쥔 서명 주소는 앞 그림 것 — «이미지 복사» · «다운로드»를 내지 않는다(새 그림 이름으로 앞 그림 바이트를 읽지 않게)', async () => {
+    mockFetchFor({ 'att-1.png': SIGNED1, 'att-2.png': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).not.toBeNull();
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG2]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    // the held link was signed for att-1.png: it is not offered for att-2.png
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="다운로드"]')).toBeNull();
+  });
+});

@@ -30,6 +30,7 @@ import { AttachmentFile } from './attachment-file';
 import { ImageLightbox, type LightboxItem } from './image-lightbox';
 import type { ReadingPanelTarget } from './reading-panel';
 import { MessageContextMenu, type CiteAction } from './message-context-menu';
+import { ImageActionsHost, type PressedImage } from './image-actions-host';
 import { SenderProfilePopover } from './sender-profile-popover';
 import { type PresenceStatus } from './presence-dot';
 import { Avatar } from '@/components/shared/avatar';
@@ -131,6 +132,8 @@ interface ContextMenuState {
   y: number;
   /** story 4855 — the text the person had selected in this message when the menu opened ('' = none). */
   selectedText?: string;
+  /** story 5073 — the picture the right-click landed on (copy · save of THAT picture lead the menu); absent = a right-click anywhere else in the message */
+  image?: PressedImage;
 }
 
 // story #2671 — EmbedCard(ME-S5 원조 카드 렌더)가 실 렌더 경로에 미배선이던 것을 여기서
@@ -646,7 +649,10 @@ export function ChatBubble({
     // a touch «context menu» on the text is the platform's long press (selection): not ours
     if (touch && touchStartedOnText(e.target)) return;
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, selectedText: selectionInThisMessage() });
+    // story 5073 — a right-click ON a picture of this message: the menu leads with that picture's «copy image» · «save image» (the page's menu wins over the browser's own, so without this a picture had none)
+    const frame = !touch && e.target instanceof Element ? e.target.closest<HTMLElement>('[data-attachment-image]') : null;
+    const image = frame?.dataset.storedUrl ? { storedUrl: frame.dataset.storedUrl, name: frame.dataset.name ?? '' } : undefined;
+    setContextMenu({ x: e.clientX, y: e.clientY, selectedText: selectionInThisMessage(), ...(image ? { image } : {}) });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [message.id]);
 
@@ -1179,22 +1185,28 @@ export function ChatBubble({
       ) : null}
 
       {/* AC1/AC2: 컨텍스트 메뉴 */}
-      {contextMenu && (
-        <MessageContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          isMine={isMine}
-          onReply={handleOpenThread}
-          onCopy={handleCopy}
-          selectedText={contextMenu.selectedText}
-          onCopySelection={handleCopySelection}
-          onDelete={handleDelete}
-          onClose={() => setContextMenu(null)}
-          citeAction={citeAction}
-          isDeleted={isDeleted}
-          onBlock={onBlockUser}
-        />
-      )}
+      {contextMenu && (() => {
+        const menu = (imageActions?: { onCopyImage: () => void; onSaveImage: () => void }) => (
+          <MessageContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            isMine={isMine}
+            onReply={handleOpenThread}
+            onCopy={handleCopy}
+            selectedText={contextMenu.selectedText}
+            onCopySelection={handleCopySelection}
+            onDelete={handleDelete}
+            onClose={() => setContextMenu(null)}
+            citeAction={citeAction}
+            isDeleted={isDeleted}
+            onBlock={onBlockUser}
+            imageActions={imageActions}
+          />
+        );
+        const image = contextMenu.image;
+        // story 5073 — the picture's actions (and the toast hook they need) exist only while the menu of a picture is open
+        return image ? <ImageActionsHost image={image} scope={{ conversationId: attachmentConversationId }}>{(actions) => menu(actions)}</ImageActionsHost> : menu();
+      })()}
 
       {onDelete ? (
         <ConfirmDialog

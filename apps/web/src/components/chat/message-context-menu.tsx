@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
-import { MessageSquareReply, Copy, ShieldOff, Trash2, Quote } from 'lucide-react';
+import { MessageSquareReply, Copy, ShieldOff, Trash2, Quote, ImageDown, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export interface CiteAction {
@@ -32,9 +32,13 @@ interface MessageContextMenuProps {
    * 안 뜬다(isMine 게이트, 아래 렌더 조건). 「차단」이 이 제품에서 이미 세 뜻으로 쓰여
    * 대상을 명시한다(유나 규격) — 라벨은 "차단"이 아니라 "사용자 차단"이어야 한다. */
   onBlock?: () => void;
+  /** story 5073 — given only when the right-click landed on a PICTURE of the message: «copy image» · «save image» of that picture come first. Omitted = the menu is what it was. */
+  imageActions?: { onCopyImage: () => void; onSaveImage: () => void };
+  /** story 5073 — the big picture view's own right-click: ONLY the picture's two items (the same menu, no message items) */
+  imageOnly?: boolean;
 }
 
-export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText, onCopySelection, onDelete, onClose, citeAction, isDeleted = false, onBlock }: MessageContextMenuProps) {
+export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText, onCopySelection, onDelete, onClose, citeAction, isDeleted = false, onBlock, imageActions, imageOnly = false }: MessageContextMenuProps) {
   // story #3776(1층A) — "사용자 차단" 항목, chats ns의 기존 blockUserConfirmConfirm 키 재사용.
   const tChats = useTranslations('chats');
   // story #3776(1층B) — "삭제", common ns의 기존 delete 키 재사용.
@@ -58,7 +62,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
   // Clamp menu inside viewport — first by an estimate (no flash), then by the menu's own measured size (a longer label such as «Copy whole message» is wider than 160px)
   const menuW = 160;
   const hasSelection = Boolean(selectedText && onCopySelection);
-  const menuH = (isMine && !isDeleted ? 125 : 80) + (hasSelection ? 36 : 0) + (citeAction ? 36 : 0) + (!isMine && onBlock ? 36 : 0);
+  const menuH = imageOnly ? 80 : (isMine && !isDeleted ? 125 : 80) + (hasSelection ? 36 : 0) + (citeAction ? 36 : 0) + (!isMine && onBlock ? 36 : 0) + (imageActions ? 73 : 0);
   const estimated = { left: Math.min(x, window.innerWidth - menuW - 8), top: Math.min(y, window.innerHeight - menuH - 8) };
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -76,6 +80,33 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
       className="fixed z-50 min-w-40 overflow-hidden rounded-lg border border-border bg-popover py-1 shadow-[var(--elev-overlay)]"
       style={estimated}
     >
+      {imageActions && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            role="menuitem"
+            onClick={() => { imageActions.onCopyImage(); onClose(); }}
+            className="flex h-auto min-h-0 w-full min-w-0 justify-start gap-2.5 whitespace-nowrap rounded-none border-0 px-3 py-2 text-sm font-normal touch:min-h-ds-touch"
+          >
+            <ImageDown className="size-ds-icon-sm text-muted-foreground" />
+            {tChats('imageCopy')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            role="menuitem"
+            onClick={() => { imageActions.onSaveImage(); onClose(); }}
+            className="flex h-auto min-h-0 w-full min-w-0 justify-start gap-2.5 whitespace-nowrap rounded-none border-0 px-3 py-2 text-sm font-normal touch:min-h-ds-touch"
+          >
+            <Download className="size-ds-icon-sm text-muted-foreground" />
+            {tChats('imageSave')}
+          </Button>
+          {!imageOnly && <div className="my-1 border-t border-border" />}
+        </>
+      )}
+      {!imageOnly && (
+      <>
       <button
         type="button"
         role="menuitem"
@@ -141,6 +172,8 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
             {tc('delete')}
           </button>
         </>
+      )}
+      </>
       )}
     </div>
   );
