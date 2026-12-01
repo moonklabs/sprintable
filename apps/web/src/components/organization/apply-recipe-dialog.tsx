@@ -188,6 +188,9 @@ export function ApplyRecipeDialog({
   }, [projectId, target]);
 
   useEffect(() => { loadProjectData(); }, [loadProjectData]);
+  // the LATEST target: an unapply that is waited for is a closure of the render it was started in — when it ends it must do nothing if the window was pointed at another event meanwhile (the picker is shut while it
+  // is waited for, so the chosen project cannot change under it)
+  const targetRef = useRef(target); targetRef.current = target;
   useEffect(() => { setUnapplyAsk(null); }, [projectId]);
 
   if (!target) return null;
@@ -261,8 +264,9 @@ export function ApplyRecipeDialog({
       }
       addToast({ type: 'success', title: t('eventUnapplySuccessToast') });
       setUnapplyAsk(null);
+      if (targetRef.current?.id !== target.id) return; // (the window was pointed at another event while this was going: nothing read here is about it)
       loadApplied();
-      if (projectId) loadProjectData(); // (the chosen project's role mapping may have come from the organisation-wide rows too: read it again either way)
+      loadProjectData(); // (the chosen project's role mapping may have come from the organisation-wide rows too: read it again, whichever scope was unapplied — a no-op when no project is chosen)
     } catch {
       setError(t('eventApplyErrorGeneric'));
     } finally {
@@ -306,6 +310,7 @@ export function ApplyRecipeDialog({
             className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-base lg:text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             value={projectId}
             onChange={(e) => setProjectId(e.target.value)}
+            disabled={unapplying}
           >
             <option value="">{t('eventApplyProjectPlaceholder')}</option>
             {projects.map((p) => (
