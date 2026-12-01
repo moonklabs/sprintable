@@ -1550,9 +1550,19 @@
 "kind": "object"
 },
 {
+"method": "GET",
+"path": "/api/v2/events/definitions/{}/applied-scopes",
+"kind": "object"
+},
+{
 "method": "POST",
 "path": "/api/v2/events/definitions/{}/apply",
 "kind": "object"
+},
+{
+"method": "DELETE",
+"path": "/api/v2/events/definitions/{}/bindings",
+"kind": "unknown"
 },
 {
 "method": "GET",

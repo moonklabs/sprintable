@@ -9,3 +9,13 @@ export async function GET(
   const { id } = await params;
   return proxyToFastapi(request, `/api/v2/events/definitions/${id}/bindings`);
 }
+
+// story 5083 — DELETE /api/v2/events/definitions/{id}/bindings: take back an application. The SCOPE is always named by the caller in the query (`?project_id=<id>` or `?scope=org`) and forwarded as it is
+// (`proxyToFastapi` carries the query string); the server refuses a call that names neither (400) — nothing here fills a default.
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  const { id } = await params;
+  return proxyToFastapi(request, `/api/v2/events/definitions/${id}/bindings`);
+}

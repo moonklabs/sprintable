@@ -253,7 +253,7 @@ async def test_applied_to_a_project_or_with_a_repeat_is_a_409_in_numbers_and_tur
                 await _delete(s, applied.id, user_id=admin, org_id=org_id)
             d1 = _detail(e1.value)
             assert e1.value.status_code == 409 and d1["code"] == "event_definition_in_use" and d1["projects"] == 2 and d1["repeats"] == 0
-            assert "프로젝트 2곳에 적용" in d1["message"] and "끄기는 돼요" in d1["message"]
+            assert "프로젝트 2곳에 적용" in d1["message"] and "«프로젝트에 적용» 창에서 풀 수 있어요" in d1["message"] and "끄기는 바로 돼요" in d1["message"]  # (story 5083: the way to take an application back is named)
             assert "반복" not in d1["message"] and "0" not in d1["message"]  # only the part that is not zero
             with pytest.raises(HTTPException) as e2:
                 await _delete(s, repeating.id, user_id=admin, org_id=org_id)

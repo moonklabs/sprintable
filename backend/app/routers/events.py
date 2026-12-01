@@ -49,6 +49,7 @@ from app.services.agent_onboarding_config import resolve_locale_from_request
 from app.services.stream_access import RECHECK_BEFORE_SEND_SEC, AccessRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
 from app.core.error_envelope import human_error
+from app.services.event_definition_lock import event_definition_use_lock as _event_definition_use_lock
 from app.services.event_refusal_words import action_denied_sentence, payload_refusal_sentence
 from app.services.i18n_catalog import t
 from app.services.member_resolver import (
@@ -2935,15 +2936,6 @@ async def _stage_publish_rejection_detail(db: AsyncSession, definition, rejectio
     }
 
 
-async def _event_definition_use_lock(db: AsyncSession, org_id: uuid.UUID, definition_key: str, *, exclusive: bool) -> None:
-    """story 5080 — «never used» has to be true at the moment of the delete, not only when it was counted: a publish landing between the count and the
-    delete would leave a card of a deleted definition (a bare text, no buttons). So every publish of a key takes this lock SHARED — before it reads the
-    definition, held to the end of its transaction (the publishers do not wait for each other) — and a delete takes it EXCLUSIVE before it counts (it waits
-    for the publishes in flight, sees their cards, and a publish that comes after finds the definition gone). Transaction-scoped: it is let go on commit/rollback."""
-    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
-    await db.execute(text(f"SELECT {fn}(hashtextextended(:k, 0))"), {"k": f"event_definition_use:{org_id}:{definition_key}"})
-
-
 async def _enabled_event_definition(db: AsyncSession, org_id: uuid.UUID, definition_key: str):
     """the enabled definition of a key for this organisation (its own over the preset one) — the publish core and the people-only card gate read it the same way"""
     from app.models.event_definition import EventDefinition
@@ -4684,6 +4676,121 @@ async def get_recipe_role_bindings(
             bindings[stage] = str(value)
 
     return RecipeRoleBindingsResponse(bindings=bindings)
+
+
+class AppliedScopesResponse(BaseModel):
+    # story 5083 — where an event is applied: the organisation as a whole (a row with no project) · and WHICH projects (only the ones the caller can open)
+    org_wide: bool
+    project_ids: list[str]
+
+
+@router.get("/definitions/{definition_id}/applied-scopes", response_model=AppliedScopesResponse)
+async def get_recipe_applied_scopes(
+    definition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+) -> AppliedScopesResponse:
+    """GET /api/v2/events/definitions/{id}/applied-scopes — story 5083: the apply window marks the projects this event is already applied to («적용됨»), because the delete refusal says only
+    «N places» and an admin has to find WHICH project to unapply. Only the projects the caller can open are named (an organisation-wide application is one flag)."""
+    from app.models.event_definition import EventDefinition
+    from app.models.recipe_role_binding import RecipeRoleBinding
+    from app.services.project_auth import accessible_project_ids_in_org
+
+    definition = (await db.execute(
+        select(EventDefinition).where(EventDefinition.id == definition_id, or_(EventDefinition.org_id == org_id, EventDefinition.org_id.is_(None)))
+    )).scalar_one_or_none()
+    if definition is None:
+        _m = t("events.definition_not_found", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
+    scopes = set((await db.execute(
+        select(RecipeRoleBinding.project_id).where(RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key).distinct()
+    )).scalars().all())
+    openable = set(await accessible_project_ids_in_org(db, uuid.UUID(auth.user_id), org_id))
+    return AppliedScopesResponse(org_wide=None in scopes, project_ids=sorted(str(p) for p in scopes if p is not None and p in openable))
+
+
+@router.delete("/definitions/{definition_id}/bindings", status_code=204)
+async def unapply_recipe_role_bindings(
+    definition_id: uuid.UUID,
+    request: Request,
+    project_id: uuid.UUID | None = None,
+    scope: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+) -> Response:
+    """DELETE /api/v2/events/definitions/{id}/bindings — story 5083: an organisation admin takes back an application of an event («프로젝트에 적용»).
+
+    The scope is always named (PO): `?project_id=<id>` (that project's rows, ALL stages at once) or `?scope=org` (only the organisation-wide rows) — neither (or both) is a 400, so a bare DELETE can never
+    clear every application. A binding is a setting, not a history: it is read only when an event is published (the routing resolver · the channel post · an agent's notice) and nothing that was sent points at it —
+    cards already sent · open approvals · work items stay as they are; what changes is the NEXT stage of this event in that scope: nobody is told («모르면 안 준다», PO 09-01).
+    - a person who is an org admin/owner; an AGENT's call is refused 403 (a person's hand); another organisation's / an unknown event / a project the caller cannot open — 404;
+    - a platform (default) event's application is the ORGANISATION's own rows, so it can be taken back too (only the rows of this organisation go — deleting the default event itself stays 403, 5080);
+    - nothing applied in that scope — 404 «not applied»; a repeat schedule still running there — 409 (it would go on publishing to nobody): pause it first (a paused one does not block).
+    The sentences are the request's language (the organisation's when the request has none)."""
+    from app.models.event_definition import EventDefinition
+    from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+    from app.models.recipe_role_binding import RecipeRoleBinding
+    from app.services import agent_action
+    from app.services.project_auth import require_project_access
+
+    _accept_language = request.headers.get("accept-language")
+    locale = resolve_locale_from_request(None, _accept_language) if _accept_language else await resolve_org_locale(db, org_id)
+
+    def _refuse(status: int, code: str, key: str, **extra: object) -> HTTPException:
+        _m = t(key, locale, **extra)
+        return HTTPException(status_code=status, detail=human_error(code, _m, user_message=_m, **extra))
+
+    if await agent_action.calling_agent(db, auth, org_id, request) is not None:
+        raise _refuse(403, "event_definition_unapply_agent", "events.unapply_agent")
+    if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
+        raise _refuse(403, "event_definition_unapply_not_admin", "events.unapply_not_admin")
+    if (project_id is None) == (scope != "org") or (scope is not None and scope != "org"):
+        raise _refuse(400, "unapply_scope_required", "events.unapply_scope_required")
+
+    if project_id is not None:
+        try:
+            await require_project_access(db, uuid.UUID(auth.user_id), project_id, org_id, not_found_detail="Project not found")
+        except HTTPException as e:
+            if e.status_code != 404:
+                raise
+            raise _refuse(404, "project_not_found", "events.unapply_project_not_found") from e
+    definition = (await db.execute(
+        select(EventDefinition).where(EventDefinition.id == definition_id, or_(EventDefinition.org_id == org_id, EventDefinition.org_id.is_(None)))
+    )).scalar_one_or_none()
+    if definition is None:
+        raise _refuse(404, "event_definition_not_found", "events.definition_not_found")
+
+    in_scope = [
+        RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key,
+        RecipeRoleBinding.project_id.is_(None) if project_id is None else RecipeRoleBinding.project_id == project_id,
+    ]
+    applied = (await db.execute(select(func.count()).select_from(RecipeRoleBinding).where(*in_scope))).scalar_one()
+    if not applied:
+        raise _refuse(404, "event_definition_not_applied", "events.definition_not_applied")
+
+    # the count and the delete must not be separated by a repeat that starts in between: a publish of this event (it may create the schedule) and a RESUME of one both hold the key's lock (shared) to the end
+    # of their transaction — wait for them (exclusive) before counting. No schedule row is locked here on purpose: the repeat scheduler holds a batch of due rows and publishes (taking this same lock) in
+    # that transaction, so «lock → wait for a row» in this order would meet «row → wait for lock» there and deadlock
+    await _event_definition_use_lock(db, org_id, definition.key, exclusive=True)
+    in_repeat_scope = [RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key]
+    if project_id is not None:
+        in_repeat_scope.append(RecipeRepeatSchedule.project_id == project_id)
+    else:
+        # an organisation-wide application serves every project that has no row of its own: a repeat in a project with its own application keeps its recipients
+        own = select(RecipeRoleBinding.project_id).where(
+            RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key, RecipeRoleBinding.project_id.is_not(None),
+        )
+        in_repeat_scope.append(RecipeRepeatSchedule.project_id.not_in(own))
+    statuses = (await db.execute(select(RecipeRepeatSchedule.status).where(*in_repeat_scope))).scalars().all()
+    repeats = sum(1 for status in statuses if status == "active")
+    if repeats:
+        raise _refuse(409, "event_definition_unapply_repeating", "events.unapply_repeating", repeats=repeats)
+
+    await db.execute(delete(RecipeRoleBinding).where(*in_scope))
+    await db.commit()
+    return Response(status_code=204)
 
 
 class RecipeStartCandidate(BaseModel):
