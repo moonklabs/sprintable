@@ -100,13 +100,17 @@ export const NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
  * where the variable lands (a text → `title` · a list of texts → `[cols]` · a list of rows → `[{label: "label"}]`); an enum shows its first word, a number its lowest value. The server's own sample
  * («Sample» · a fixed id) is not used: it showed an English word on a Korean screen and a different word than the other preview.
  * `mode: 'preview'` differs in ONE thing — a linked item needs an id the server accepts (a UUID); the shape the agent reads keeps the readable `<id>`.
+ * A sample word is the name cut to 12 characters: a variable name may have 32, and the smallest text limit of a block is 12 (a metric's unit) — a longer sample would make the preview itself refused. (An enum shows its own
+ * first option, uncut: the server takes only a word from the list.)
  * `width` is how many cells a grid row (or entries a list) needs to fit the block that takes it whole (see `sampleSizes`).
  */
+export const SAMPLE_WORD_MAX = 12;
+export const sampleWord = (name: string): string => name.slice(0, SAMPLE_WORD_MAX);
 export const PREVIEW_SAMPLE_UUID = '00000000-0000-4000-8000-000000000001';
 export function sampleValue(s: CardTemplateSlot, mode: 'send' | 'preview' = 'send', width = 1): unknown {
-  const cells = (): string[] => Array.from({ length: Math.max(1, width) }, () => s.name);
+  const cells = (): string[] => Array.from({ length: Math.max(1, width) }, () => sampleWord(s.name));
   switch (s.kind) {
-    case 'text': return s.name;
+    case 'text': return sampleWord(s.name);
     case 'enum': return s.options?.[0] ?? '';
     case 'int': return s.range?.[0] ?? 1;
     case 'bool': return true;

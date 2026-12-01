@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PREVIEW_SAMPLE_UUID, callShape, sampleSizes, sampleValue, sampleValues } from './card-templates';
+import { PREVIEW_SAMPLE_UUID, SAMPLE_WORD_MAX, callShape, sampleSizes, sampleValue, sampleValues, sampleWord } from './card-templates';
 import { fromTemplate, toDefinition } from './card-template-builder';
 
 const S = (s: Record<string, unknown>) => s as never;
@@ -14,6 +14,17 @@ describe('sampleValue — one rule per kind (a variable stands in as its own nam
     expect(sampleValue(S({ name: 'body', kind: 'grid', required: false, max_entries: 20 }))).toEqual([['body']]);
     expect(sampleValue(S({ name: 'steps', kind: 'list', required: false, max_entries: 5, item: [{ name: 'label', kind: 'text', required: true }, { name: 'status', kind: 'enum', required: true, options: ['pending', 'done'] }] }))).toEqual([{ label: 'label', status: 'pending' }]);
     expect(JSON.stringify([sampleValue(S({ name: 'a', kind: 'text', required: true })), sampleValue(S({ name: 'b', kind: 'strings', required: true }))])).not.toContain('Sample');
+  });
+  it('⭐a long variable name (up to 32) is cut to 12 for a sample — the smallest text limit of a block is 12 (a metric\'s unit) — in text · strings · grid cells · list entries; an enum word is never cut', () => {
+    const long = 'a_very_long_variable_name_xxxxxx'; // 32
+    expect(long).toHaveLength(32);
+    expect(SAMPLE_WORD_MAX).toBe(12);
+    expect(sampleWord(long)).toBe('a_very_long_');
+    expect(sampleValue(S({ name: long, kind: 'text', required: true }))).toBe('a_very_long_');
+    expect(sampleValue(S({ name: long, kind: 'strings', required: true }))).toEqual(['a_very_long_']);
+    expect(sampleValue(S({ name: long, kind: 'grid', required: true }), 'send', 2)).toEqual([['a_very_long_', 'a_very_long_']]);
+    expect(sampleValue(S({ name: 'l', kind: 'list', required: true, item: [{ name: long, kind: 'text', required: true }] }))).toEqual([{ [long]: 'a_very_long_' }]);
+    expect(sampleValue(S({ name: 'e', kind: 'enum', required: true, options: ['an_option_word_longer_than_twelve'] }))).toBe('an_option_word_longer_than_twelve');
   });
   it('enum = its first word · int = its lowest value · bool = true · numbers = 1..n', () => {
     expect(sampleValue(S({ name: 's', kind: 'enum', required: false, options: ['working', 'done'] }))).toBe('working');

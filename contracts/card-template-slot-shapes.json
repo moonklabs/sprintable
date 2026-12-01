@@ -374,6 +374,43 @@
         "q": "q",
         "yes": "yes"
       }
+    },
+    {
+      "why": "32-character variable names in a metric's value (limit 24) and unit (limit 12): a sample is the name cut to 12",
+      "definition": {
+        "slots": [
+          {
+            "name": "variable_name_for_the_value_xxxx",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "variable_name_for_the_unit_xxxxx",
+            "kind": "text",
+            "required": true
+          }
+        ],
+        "blocks": [
+          {
+            "type": "stat",
+            "items": [
+              {
+                "label": "x",
+                "value": "{{variable_name_for_the_value_xxxx}}",
+                "unit": "{{variable_name_for_the_unit_xxxxx}}"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "variable_name_for_the_value_xxxx": "variable_nam",
+        "variable_name_for_the_unit_xxxxx": "variable_nam"
+      },
+      "requiredValues": {
+        "variable_name_for_the_value_xxxx": "variable_nam",
+        "variable_name_for_the_unit_xxxxx": "variable_nam"
+      }
     }
   ]
 }
