@@ -35,6 +35,7 @@ from tests.test_4983_desktop_files_realdb import (  # the road's own helpers
     _org,
     _rows,
     _setup,
+    _within_the_poll_gap,
 )
 
 pytestmark = pytest.mark.anyio
@@ -208,13 +209,14 @@ async def test_06_the_person_reads_chunk_i_once_in_order_and_nobody_else_ever_th
         assert await _chunk_rows(cid) == [] and await _counters(cid) == (3, 3)
 
 
-async def test_07_a_chunk_not_there_yet_is_where_the_request_stands_and_a_tight_look_costs_a_429_while_a_look_that_finds_a_chunk_never_does(world):
+async def test_07_a_chunk_not_there_yet_is_where_the_request_stands_and_a_tight_look_costs_a_429_while_a_look_that_finds_a_chunk_never_does(world, monkeypatch):
     async with _client() as c:
         device, _a, phone, sid, project = await _setup(c, "d4988 mac g")
         cid, key = await _asked_dl(c, sid, phone, project)
         r = await _get_chunk(c, sid, cid, 0)
         assert r.status_code == 200 and r.json() == {"state": "delivered", "code": None, "envelope": None}
-        r = await _get_chunk(c, sid, cid, 0)
+        async with _within_the_poll_gap(monkeypatch, cid):  # «within the gap» = by the service's clock, not by how fast this runner is (story 5075)
+            r = await _get_chunk(c, sid, cid, 0)
         assert r.status_code == 429 and r.json()["error"]["code"] == "files_polled_too_fast", "a second look within the gap"
         assert (await _put_chunk(c, device, cid, 0, _chunk_env(sid, key, project))).status_code == 200
         assert (await _put_chunk(c, device, cid, 1, _chunk_env(sid, key, project))).status_code == 200
