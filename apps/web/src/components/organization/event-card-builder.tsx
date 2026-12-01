@@ -17,7 +17,7 @@ import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuTrigger } from '
 import { renderBlockTemplate, type BlockTemplate } from '@/lib/block-template';
 import { PALETTE_DRAG_PREFIX, applyDropWith, insertBlockAt, isVar, moveBlock, moveBlockTo, removeBlock } from '@/lib/card-template-builder';
 import {
-  EVENT_BLOCK_KINDS, EVENT_REF_VOCAB, addActionRow, addFieldRow, chosenStatus, eventIssues, eventStringToLeaf, newEventBlock, parseEventTemplate, payloadFieldsOf, removeRow, serializeEventTemplate,
+  EVENT_BLOCK_KINDS, EVENT_REF_VOCAB, addActionRow, addFieldRow, chosenStatus, effectiveDefinition, eventIssues, eventStringToLeaf, newEventBlock, parseEventTemplate, payloadFieldsOf, removeRow, serializeEventTemplate,
   setBlockText, targetChoices, toEventTemplate, updateActionRow, updateFieldRow,
   type EventBlock, type EventBlockKind, type EventIssue, type EventTemplateModel, type TargetChoice, type TargetDef, type TargetWhy,
 } from '@/lib/event-card-builder';
@@ -62,12 +62,14 @@ function issueText(t: T, i: EventIssue): string {
 }
 
 /** the button's target: the whole list (never hidden) — what can be picked on top, what only may work next, the rest dimmed with the reason · the platform's defaults in their own group */
-function TargetPicker({ value, onPick, choices, label }: { value: string; onPick: (key: string) => void; choices: { org: TargetChoice[]; platform: TargetChoice[] }; label: string }) {
+function TargetPicker({ value, onPick, choices, defs, label }: { value: string; onPick: (key: string) => void; choices: { org: TargetChoice[]; platform: TargetChoice[] }; defs: readonly TargetDef[]; label: string }) {
   const t = useTranslations('eventCardBuilder');
   const all = [...choices.org, ...choices.platform];
-  const chosen = all.find((c) => c.key === value);
-  const item = (c: TargetChoice) => (
-    <MenuItem key={c.key} disabled={c.state === 'dimmed'} onClick={() => onPick(c.key)} data-testid={`target-${c.key}`}>
+  // the name shown is the one of the definition a press REALLY uses (an organisation event that is off lets the platform one of the same key through — the first row of the list with that key would name the wrong one)
+  const used = effectiveDefinition(defs, value);
+  const shownName = used ? used.name?.trim() || used.key : value;
+  const item = (c: TargetChoice, i: number) => (
+    <MenuItem key={`${c.platform ? 'p' : 'o'}${i}:${c.key}`} disabled={c.state === 'dimmed'} onClick={() => onPick(c.key)} data-testid={`target-${c.key}`}>
       <span className="flex min-w-0 flex-col">
         {/* (what cannot be picked is dimmed — the name and the key; its reason stays at full strength so it can be read) */}
         <span className={`min-w-0 truncate ${c.state === 'dimmed' ? 'opacity-55' : ''}`}>{c.name}</span>
@@ -79,8 +81,8 @@ function TargetPicker({ value, onPick, choices, label }: { value: string; onPick
   );
   return (
     <Menu>
-      <MenuTrigger render={<Button variant="secondary" aria-label={`${label}: ${chosen?.name ?? (value || t('actionTargetPick'))}`} className="min-w-0 max-w-full justify-start" />}>
-        <span className="min-w-0 truncate">{chosen?.name ?? (value || t('actionTargetPick'))}</span>
+      <MenuTrigger render={<Button variant="secondary" aria-label={`${label}: ${shownName || t('actionTargetPick')}`} className="min-w-0 max-w-full justify-start" />}>
+        <span className="min-w-0 truncate">{shownName || t('actionTargetPick')}</span>
         <Icon name="expand_more" className="ml-auto shrink-0" />
       </MenuTrigger>
       <MenuContent align="start" className="max-h-[60vh] overflow-y-auto p-1">
@@ -108,7 +110,7 @@ function ActionRowEditor({ row, index, blockId, edit, model, choices, defs, curr
     <div className="flex min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-2" data-testid={`action-row-${index}`}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Input aria-label={t('actionLabel')} placeholder={t('actionLabel')} className="min-w-32 flex-1" value={row.label} onChange={(e) => edit(updateActionRow(model, blockId, index, { label: e.target.value }))} />
-        <TargetPicker value={row.definitionKey} choices={choices} label={t('actionTarget')} onPick={(key) => edit(updateActionRow(model, blockId, index, { definitionKey: key }))} />
+        <TargetPicker value={row.definitionKey} choices={choices} defs={defs} label={t('actionTarget')} onPick={(key) => edit(updateActionRow(model, blockId, index, { definitionKey: key }))} />
         <IconButton variant="quiet" icon="close" label={t('actionRemove', { n: index + 1 })} onClick={() => edit(removeRow(model, blockId, index))} />
       </div>
       {warning ? <p role="status" className="flex items-start gap-1.5 text-ds-small text-ds-ink-2" data-testid={`action-warning-${index}`}><Icon name="warning" size="sm" className="mt-0.5 shrink-0" />{warning}</p> : null}

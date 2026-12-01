@@ -155,6 +155,16 @@ describe('the event card builder', () => {
     expect(orgRow.textContent).toContain('이 이벤트는 note 칸을 꼭 받는데');
   });
 
+  it('⭐the picker button names the definition a press REALLY uses: an organisation event that is off lets the platform one of the same key through — its name, not the off row\'s', async () => {
+    const FITS = { type: 'object', properties: { stage: { type: 'string' }, owner: { type: 'string' } }, required: ['stage'], additionalProperties: false };
+    const defs: TargetDef[] = [def('k.same', FITS, { name: 'A 조직 것(꺼짐)', enabled: false }), def('k.same', FITS, { name: 'Z 기본 것', org_id: null })];
+    await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '확인', action: 'publish', definition_key: 'k.same' }] }] }), { defs });
+    const trigger = container.querySelector('[data-testid="action-row-0"] button[aria-label^="내보낼 이벤트"]') as HTMLButtonElement;
+    expect(trigger.textContent).toContain('Z 기본 것');
+    expect(trigger.textContent).not.toContain('A 조직 것');
+    expect(q('[data-testid="action-warning-0"]')).toBeNull(); // (the platform one fits — the off row does not speak for the key)
+  });
+
   it('⭐the roles of a button are saved AT ONCE (a window closed with Esc keeps what was typed) and the text stays as typed — a comma at the end is not cut away', async () => {
     await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '승인', action: 'publish', definition_key: 'org.acme.ok' }] }] }));
     const roles = () => container.querySelector(`input[aria-label="${T.actionRoles}"]`) as HTMLInputElement;
