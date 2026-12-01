@@ -93,7 +93,9 @@ async def _within_the_ask_window(monkeypatch, sid):
     0.2 s after that last ask, however long the requests really took; outside it the real clock runs again (the later asks of a test are real-time ones)."""
     from app.services import desktop_files as df
 
-    last = (await _sql(fetch=f"SELECT max(created_at) FROM desktop_commands WHERE setup_id = '{sid}' AND kind IN ('file_list', 'file_read', 'file_download')"))[0][0]
+    kinds = "('file_list', 'file_read', 'file_download')"
+    # the rule is the PERSON's last ask (on any computer): the person who asked last on this computer, and that person's newest ask
+    last = (await _sql(fetch=f"SELECT max(created_at) FROM desktop_commands WHERE kind IN {kinds} AND requested_by = (SELECT requested_by FROM desktop_commands WHERE setup_id = '{sid}' AND kind IN {kinds} ORDER BY created_at DESC LIMIT 1)"))[0][0]
     assert last is not None, "the first ask of the test is not on the computer yet"
     with monkeypatch.context() as m:
         m.setattr(df, "_now", lambda: last + timedelta(milliseconds=200))
