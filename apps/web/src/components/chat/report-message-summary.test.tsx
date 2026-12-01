@@ -214,3 +214,17 @@ describe('ReportMessageSummary — own message (story 5048 T0 ①)', () => {
     expect(collapse.className).not.toContain('text-primary');
   });
 });
+
+describe('ReportMessageSummary — story 5071 폰에서 두 단추가 44', () => {
+  it('⭐«전문 보기 →»(그려진 16)와 펼친 뒤의 «접기» 단추가 터치에서 44(touch:min-h-ds-touch) — 마우스 크기는 그대로', async () => {
+    const withNext = `${PASS_REPORT}\n다음: 카디르군 QA 요청`;
+    await act(async () => {
+      root.render(wrap(<ReportMessageSummary content={withNext} messageKind="result" isMine={false} references={undefined} />));
+    });
+    const viewFull = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('전문'))!;
+    for (const c of ['touch:min-h-ds-touch', 'touch:min-w-ds-touch', 'touch:inline-flex', 'touch:items-center']) expect(viewFull.className, c).toContain(c);
+    await act(async () => { viewFull.click(); });
+    const collapse = container.querySelector('button[data-copy-ui]') as HTMLButtonElement;
+    for (const c of ['touch:min-h-ds-touch', 'touch:min-w-ds-touch', 'touch:inline-flex', 'touch:items-center']) expect(collapse.className, c).toContain(c);
+  });
+});

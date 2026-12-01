@@ -192,7 +192,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
                   rel="noopener noreferrer"
                   aria-label={t('lightboxOpenOriginal')}
                   title={t('lightboxOpenOriginal')}
-                  className="flex size-9 items-center justify-center rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim"
+                  className="flex size-9 touch:size-11 items-center justify-center rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim"
                 >
                   <ExternalLink className="size-ds-icon-sm" aria-hidden />
                 </a>
@@ -239,7 +239,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               <button
                 type="button"
                 onClick={() => void fetchSignedUrl(current.storedUrl)}
-                className="rounded px-3 py-1.5 text-sm text-on-scrim/70 hover:text-on-scrim"
+                className="rounded px-3 py-1.5 text-sm text-on-scrim/70 hover:text-on-scrim touch:min-h-ds-touch touch:min-w-ds-touch"
               >
                 {t('attachmentReload')}
               </button>
@@ -252,7 +252,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
                   <a
                     href={signedUrl}
                     download={current.alt}
-                    className="flex items-center gap-1.5 rounded px-3 py-1.5 hover:text-on-scrim"
+                    className="flex items-center gap-1.5 rounded px-3 py-1.5 hover:text-on-scrim touch:min-h-ds-touch touch:min-w-ds-touch"
                   >
                     <Download className="size-ds-icon-sm" aria-hidden />
                     {t('mediaDownload')}

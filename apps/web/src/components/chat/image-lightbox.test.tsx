@@ -451,3 +451,13 @@ describe('ImageLightbox — story #5002 영상 모드', () => {
     expect(css).toContain('--color-scrim-solid: var(--scrim-solid)');                          // the utility `bg-scrim-solid` exists
   });
 });
+
+describe('ImageLightbox — story 5071 터치 44', () => {
+  it('⭐원본 열기 링크 · 다시 받기 · 다운로드 링크도 터치에서 44(닫기 · 이전 · 다음은 이미 44)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const path = await import('node:path');
+    const src = readFileSync(path.join(__dirname, 'image-lightbox.tsx'), 'utf8');
+    expect(src, 'open-original link').toContain('flex size-9 touch:size-11 items-center justify-center rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim"\n                >\n                  <ExternalLink');
+    expect((src.match(/touch:min-h-ds-touch touch:min-w-ds-touch/g) ?? []).length, 'the retry button and the download link').toBe(2);
+  });
+});
