@@ -18,6 +18,8 @@ interface ReportMessageSummaryProps {
   entityStatusByKey?: Record<string, EntityStatusFetchState>;
   onOpenReadingPanel?: (target: ReadingPanelTarget) => void;
   eventDefinitionsByKey?: Record<string, EventDefinitionSummary> | null;
+  /** story 5091 — the pointers of the progress card drawn under these words (forwarded to ChatMarkdown) */
+  coveredByCard?: ReadonlyArray<{ kind: string; ref: string }> | null;
 }
 
 /**
@@ -27,7 +29,7 @@ interface ReportMessageSummaryProps {
  * 상태(kicker+리드+최상위 목록+더 보기)일 때만 나타난다.
  */
 export function ReportMessageSummary({
-  content, messageKind, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey,
+  content, messageKind, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, coveredByCard,
 }: ReportMessageSummaryProps) {
   const t = useTranslations('chats');
   const [expanded, setExpanded] = useState(false);
@@ -38,7 +40,7 @@ export function ReportMessageSummary({
       <>
         <ChatMarkdown
           content={content} isMine={isMine} references={references} entityStatusByKey={entityStatusByKey}
-          onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
+          onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey} coveredByCard={coveredByCard}
         />
         {density ? (
           <button

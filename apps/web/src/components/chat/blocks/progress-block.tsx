@@ -52,7 +52,7 @@ export function ProgressBlockFace({ block, onOpen }: { block: ProgressBlockData;
           return (
             <li key={i} className="border-t border-ds-line first:border-t-0">
               {item.ref && onOpen ? (
-                <Button type="button" variant="quiet" aria-label={t('blockOpenItemAria', { n: i + 1, label: item.label })} onClick={() => onOpen(item)} className="h-auto min-h-ds-touch w-full min-w-0 items-start justify-start gap-2.5 whitespace-normal rounded-none px-0 py-2 text-left font-normal hover:bg-ds-surface-high">{body}</Button>
+                <Button type="button" variant="quiet" aria-label={t('blockOpenItemAria', { n: i + 1, label: item.label })} onClick={() => onOpen(item)} className="h-auto touch:min-h-ds-touch w-full min-w-0 items-start justify-start gap-2.5 whitespace-normal rounded-none px-0 py-2 text-left font-normal hover:bg-ds-surface-high">{body}</Button>
               ) : (
                 <div className="flex w-full min-w-0 items-start gap-2.5 py-2">{body}</div>
               )}
