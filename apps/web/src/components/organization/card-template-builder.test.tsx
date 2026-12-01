@@ -16,7 +16,7 @@ import { emptyModel, fromTemplate } from '@/lib/card-template-builder';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const T = koMessages.cardTemplates;
 let container: HTMLDivElement; let root: Root;
-const onSaved = vi.fn(); const onCancel = vi.fn();
+const onSaved = vi.fn(); const onCancel = vi.fn(); const onNavigate = vi.fn();
 
 function json(status: number, body: unknown) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }); }
 const setNative = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => {
@@ -27,7 +27,7 @@ async function type(el: Element, value: string) { await act(async () => { setNat
 const btn = (label: string, root: ParentNode = container) => [...root.querySelectorAll('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label) as HTMLButtonElement;
 async function click(el: Element) { await act(async () => { (el as HTMLElement).click(); }); }
 async function draw(initial = emptyModel(), isNew = true) {
-  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><CardTemplateBuilder initial={initial} isNew={isNew} onSaved={onSaved} onCancel={onCancel} /></NextIntlClientProvider>); });
+  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><CardTemplateBuilder initial={initial} isNew={isNew} onSaved={onSaved} onCancel={onCancel} onNavigate={onNavigate} /></NextIntlClientProvider>); });
 }
 const calls = (path: string) => fetchMock.mock.calls.filter((c) => c[0] === path);
 const block = (i: number) => container.querySelector(`[data-testid="builder-block-${i}"]`) as HTMLElement;
@@ -35,7 +35,7 @@ const palette = () => container.querySelector(`section[aria-label="${T.paletteTi
 
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-  fetchMock.mockReset(); onSaved.mockReset(); onCancel.mockReset();
+  fetchMock.mockReset(); onSaved.mockReset(); onCancel.mockReset(); onNavigate.mockReset();
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/api/chat-presets/preview') return json(200, { data: { blocks: [{ type: 'header', text: 'v1' }] } });
     if (init?.method === 'POST' || init?.method === 'PUT') return json(init.method === 'POST' ? 201 : 200, { data: { name: 'org.release_note' } });
@@ -444,3 +444,146 @@ describe('카드 템플릿 만들기', () => {
   });
 });
 
+// ── story 5064 W3c-3a — the hands: ⌘S · Delete · ⌘↑ ⌘↓ on a block · leaving with unsaved changes asks first
+const THREE = { ...EXISTING, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'text', text: '둘째 줄' }, { type: 'context', text: '셋째 줄' }] };
+const frame = (i: number) => block(i);
+const order = () => [...container.querySelectorAll('[data-block-id]')].map((el) => (el.getAttribute('aria-label') ?? '').replace(/^\d+번째 블록: /, ''));
+function press(el: Element | Window, key: string, over: KeyboardEventInit = {}) {
+  const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...over });
+  act(() => { (el as EventTarget).dispatchEvent(ev); });
+  return ev;
+}
+/** jsdom does not drop the focus when React moves a node, a real browser does — so the focus is judged by the CALL: which block did the screen ask to focus? */
+function watchFocus() {
+  const asked: string[] = [];
+  const orig = HTMLElement.prototype.focus;
+  const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, o?: FocusOptions) { asked.push(this.getAttribute('data-block-id') ?? ''); return orig.call(this, o); });
+  return { asked, done: () => spy.mockRestore() };
+}
+const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
+const dialogBtn = (label: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
+
+describe('손길 — ⌘S · Delete · ⌘↑ ⌘↓', () => {
+  it('⭐⌘S · Ctrl+S = 저장 단추와 같은 저장(브라우저의 «페이지 저장»은 막음) · 그냥 s는 아무 일 없음', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    const plain = press(window, 's');
+    expect(plain.defaultPrevented).toBe(false);
+    await flush();
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false);
+    const mac = press(window, 's', { metaKey: true });
+    expect(mac.defaultPrevented).toBe(true);
+    await flush();
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toHaveLength(1);
+    const win = press(container.querySelector('input') as HTMLElement, 's', { ctrlKey: true }); // (from inside a field too)
+    expect(win.defaultPrevented).toBe(true);
+  });
+
+  it('⭐Delete · Backspace = 블록 틀(포커스 받은 블록)만 지움 — 칸 안에서는 글자만 지워짐 · 지운 뒤 이웃 블록이 포커스를 받음', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    expect(order()).toHaveLength(3);
+    const inField = press(frame(1).querySelector('input, textarea') as HTMLElement, 'Backspace');
+    expect(inField.defaultPrevented).toBe(false);
+    expect(order()).toHaveLength(3);
+    act(() => { frame(1).focus(); });
+    const next = frame(2).getAttribute('data-block-id');
+    const w = watchFocus();
+    const del = press(frame(1), 'Delete');
+    expect(del.defaultPrevented).toBe(true);
+    expect(order()).toHaveLength(2);
+    expect(order()).not.toContain(T.blockText);
+    expect(w.asked).toContain(next); // the screen gave the focus to the block that took its place
+    expect((document.activeElement as HTMLElement).getAttribute('data-block-id')).toBe(frame(1).getAttribute('data-block-id'));
+    w.done();
+  });
+
+  it('⭐⌘↓ · Ctrl+↓ / ⌘↑ = 블록을 한 칸 옮기고 포커스는 그 블록에 · 맨 위 ⌘↑ · 맨 아래 ⌘↓ 는 가만히 · 글자 칸 안에서는 옮기지 않음(커서 이동 몫)', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    const id0 = frame(0).getAttribute('data-block-id');
+    act(() => { frame(0).focus(); });
+    expect(press(frame(0), 'ArrowUp', { metaKey: true }).defaultPrevented).toBe(true); // already at the top
+    expect(order()).toEqual(before);
+    const w = watchFocus();
+    press(frame(0), 'ArrowDown', { metaKey: true });
+    expect(order()).toEqual([before[1], before[0], before[2]]);
+    expect(w.asked).toContain(id0); // the screen gave the focus back to the block it moved (a real browser drops it when the node moves)
+    expect((document.activeElement as HTMLElement).getAttribute('data-block-id')).toBe(id0);
+    w.done();
+    press(document.activeElement as Element, 'ArrowDown', { ctrlKey: true });
+    expect(order()).toEqual([before[1], before[2], before[0]]);
+    press(document.activeElement as Element, 'ArrowDown', { ctrlKey: true }); // already at the bottom
+    expect(order()).toEqual([before[1], before[2], before[0]]);
+    press(document.activeElement as Element, 'ArrowUp', { metaKey: true });
+    expect(order()).toEqual([before[1], before[0], before[2]]);
+    const field = frame(0).querySelector('input, textarea') as HTMLElement;
+    const inField = press(field, 'ArrowDown', { metaKey: true });
+    expect(inField.defaultPrevented).toBe(false);
+    expect(order()).toEqual([before[1], before[0], before[2]]);
+  });
+
+  it('⭐블록 틀 안의 단추(위로 · 아래로)에 포커스가 있어도 ⌘↓ 가 먹음 · 키 안내가 보임', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    const up = frame(1).querySelector('button[aria-label$="위로 이동"]') as HTMLButtonElement;
+    expect(up).not.toBeNull();
+    press(up, 'ArrowDown', { metaKey: true });
+    expect(order()).toEqual([before[0], before[2], before[1]]);
+    expect(container.textContent).toContain('Delete로 지우고');
+  });
+});
+
+describe('이탈 경고 — 저장하지 않은 변경이 있을 때만', () => {
+  it('⭐고친 게 없으면 «취소»는 바로 나감 · 고친 뒤엔 묻고(계속 고치기 = 그대로 · 나가기 = onCancel)', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    await click(btn(T.cancel));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    onCancel.mockReset();
+    await click(btn(T.varAdd));
+    await click(btn(T.cancel));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(T.leaveTitle);
+    await act(async () => { dialogBtn(T.leaveStay)!.click(); });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('[data-testid^="builder-var-"]').length).toBeGreaterThan(1); // the edit is still there
+    await click(btn(T.cancel));
+    await act(async () => { dialogBtn(T.leaveConfirm)!.click(); });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('⭐탭 닫기 · 새로고침(beforeunload) = 고친 뒤에만 브라우저가 한 번 묻고, 저장한 뒤엔 안 물음', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    const clean = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+    await type(block(0).querySelector('input[aria-label="제목"]') as HTMLInputElement, 'v2 '); // an edit that can be saved
+    const dirty = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+    await click(btn(T.save));
+    await flush();
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')).toBe(true);
+    const saved = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(saved);
+    expect(saved.defaultPrevented).toBe(false);
+  });
+
+  it('⭐앱 안 링크(사이드바 따위)를 누르면 — 고친 뒤엔 막고 묻고(나가기 = onNavigate(href)) · 고친 게 없거나 새 탭 · Ctrl-클릭 · 다른 사이트 · 같은 쪽이면 그냥 둠', async () => {
+    await draw(fromTemplate(EXISTING, 'release_note'), false);
+    const a = (href: string, attrs: Record<string, string> = {}) => { const el = document.createElement('a'); el.href = href; Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v)); el.textContent = 'x'; document.body.appendChild(el); return el; };
+    const go = a('/organization/members');
+    const clickIt = (el: HTMLElement, init: MouseEventInit = {}) => { const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }); act(() => { el.dispatchEvent(ev); }); return ev; };
+    expect(clickIt(go).defaultPrevented).toBe(false); // nothing edited yet
+    await click(btn(T.varAdd));
+    expect(clickIt(a('/organization/members', { target: '_blank' })).defaultPrevented).toBe(false);
+    expect(clickIt(go, { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(clickIt(a('https://example.com/x')).defaultPrevented).toBe(false);
+    expect(clickIt(a(window.location.pathname + window.location.search + '#top')).defaultPrevented).toBe(false); // the same page
+    const caught = clickIt(go);
+    expect(caught.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toContain(T.leaveTitle);
+    expect(onNavigate).not.toHaveBeenCalled();
+    await act(async () => { dialogBtn(T.leaveConfirm)!.click(); });
+    expect(onNavigate).toHaveBeenCalledWith('/organization/members');
+    document.querySelectorAll('body > a').forEach((n) => n.remove());
+  });
+});

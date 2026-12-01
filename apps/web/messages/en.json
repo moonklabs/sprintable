@@ -9268,6 +9268,12 @@
     "refuseEnumOptions": "Variable «{name}»: the choices must differ, with at most {max} of them and {len, plural, one {# character} other {# characters}} each at most",
     "refuseNothingLeft": "With only the required variables filled in, no block can be drawn. Make a variable required or add a block without a variable",
     "refuseSampleLimit": "Variable «{name}»: the sample value does not fit the variable's limit",
-    "refuseTemplateBig": "The template is too large or too deeply nested"
+    "refuseTemplateBig": "The template is too large or too deeply nested",
+    "blockFrame": "Block {n}: {label}",
+    "keysHint": "Pick a block with Tab, remove it with Delete, move it with ⌘/Ctrl+↑ · ↓. Save with ⌘/Ctrl+S.",
+    "leaveTitle": "You have unsaved changes",
+    "leaveBody": "If you leave now, what you changed here is lost.",
+    "leaveConfirm": "Leave",
+    "leaveStay": "Keep editing"
   }
 }
