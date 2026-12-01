@@ -453,6 +453,13 @@ function press(el: Element | Window, key: string, over: KeyboardEventInit = {}) 
   act(() => { (el as EventTarget).dispatchEvent(ev); });
   return ev;
 }
+/** jsdom does not drop the focus when React moves a node, a real browser does — so the focus is judged by the CALL: which block did the screen ask to focus? */
+function watchFocus() {
+  const asked: string[] = [];
+  const orig = HTMLElement.prototype.focus;
+  const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, o?: FocusOptions) { asked.push(this.getAttribute('data-block-id') ?? ''); return orig.call(this, o); });
+  return { asked, done: () => spy.mockRestore() };
+}
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 const dialogBtn = (label: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
 
@@ -478,11 +485,15 @@ describe('손길 — ⌘S · Delete · ⌘↑ ⌘↓', () => {
     expect(inField.defaultPrevented).toBe(false);
     expect(order()).toHaveLength(3);
     act(() => { frame(1).focus(); });
+    const next = frame(2).getAttribute('data-block-id');
+    const w = watchFocus();
     const del = press(frame(1), 'Delete');
     expect(del.defaultPrevented).toBe(true);
     expect(order()).toHaveLength(2);
     expect(order()).not.toContain(T.blockText);
-    expect((document.activeElement as HTMLElement).getAttribute('data-block-id')).toBe(frame(1).getAttribute('data-block-id')); // the one that took its place
+    expect(w.asked).toContain(next); // the screen gave the focus to the block that took its place
+    expect((document.activeElement as HTMLElement).getAttribute('data-block-id')).toBe(frame(1).getAttribute('data-block-id'));
+    w.done();
   });
 
   it('⭐⌘↓ · Ctrl+↓ / ⌘↑ = 블록을 한 칸 옮기고 포커스는 그 블록에 · 맨 위 ⌘↑ · 맨 아래 ⌘↓ 는 가만히 · 글자 칸 안에서는 옮기지 않음(커서 이동 몫)', async () => {
@@ -492,9 +503,12 @@ describe('손길 — ⌘S · Delete · ⌘↑ ⌘↓', () => {
     act(() => { frame(0).focus(); });
     expect(press(frame(0), 'ArrowUp', { metaKey: true }).defaultPrevented).toBe(true); // already at the top
     expect(order()).toEqual(before);
+    const w = watchFocus();
     press(frame(0), 'ArrowDown', { metaKey: true });
     expect(order()).toEqual([before[1], before[0], before[2]]);
+    expect(w.asked).toContain(id0); // the screen gave the focus back to the block it moved (a real browser drops it when the node moves)
     expect((document.activeElement as HTMLElement).getAttribute('data-block-id')).toBe(id0);
+    w.done();
     press(document.activeElement as Element, 'ArrowDown', { ctrlKey: true });
     expect(order()).toEqual([before[1], before[2], before[0]]);
     press(document.activeElement as Element, 'ArrowDown', { ctrlKey: true }); // already at the bottom
