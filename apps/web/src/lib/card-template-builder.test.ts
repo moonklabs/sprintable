@@ -464,6 +464,14 @@ describe('W3b — the chart block (a look · typed labels · 1..4 series of one 
     m = setField(m, id, 'labels', { mode: 'items', items: [stringToLeaf('1월')!] });
     expect((toDefinition(m).blocks[0] as { series: { points: number[] }[] }).series.map((s) => s.points)).toEqual([[3], [1]]);
   });
+  it('⭐a model edited by hand whose typed points are not as many as the typed labels is named (the server refuses any other count) — fewer or more', () => {
+    const m0 = modelOf({ type: 'chart', kind: 'bar', labels: ['a', 'b'], series: [{ name: 's', points: [1, 2] }] });
+    const id = m0.blocks[0]!.id;
+    for (const items of [[1], [1, 2, 3]]) {
+      const m = updateList(m0, id, 'series', (lv) => (lv.mode === 'rows' ? { mode: 'rows', rows: lv.rows.map((r) => ({ ...r, points: { mode: 'items' as const, items } })) } : lv));
+      expect(validateModel(m, { isNew: false }).map((i) => `${i.code}:${i.rowIndex}`), JSON.stringify(items)).toEqual(['pointInvalid:0']);
+    }
+  });
   it('a new series starts with one empty point per label', () => {
     const item = SPECS.chart.fields[2]!.item!;
     expect(emptyRow(item, 3).points).toEqual({ mode: 'items', items: [undefined, undefined, undefined] });

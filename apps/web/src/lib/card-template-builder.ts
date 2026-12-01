@@ -569,7 +569,8 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
                 if (m.slots.find((s) => s.name === x.name)?.kind !== 'numbers') issues.push({ code: 'listVariableInvalid', ...at, rowIndex, rowField: rf.key, variable: x.name });
               } else if (isStringsValue(labels) && labels.mode === 'var') {
                 issues.push({ code: 'pointsNeedLabels', ...at, rowIndex, rowField: rf.key, variable: labels.name }); // (labels from a variable: how many points is only known when the agent sends them)
-              } else if (x.items.length === 0 || x.items.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) {
+              } else if (x.items.length === 0 || (isStringsValue(labels) && labels.mode === 'items' && x.items.length !== labels.items.length) || x.items.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) {
+                // (the screen keeps the count equal to the labels' — a model edited by hand may not: the server refuses any other count, so it is named here)
                 issues.push({ code: 'pointInvalid', ...at, rowIndex, rowField: rf.key });
               }
               continue;
