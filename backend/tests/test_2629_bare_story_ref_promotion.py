@@ -773,12 +773,12 @@ async def test_promote_bare_number_still_promotes_when_no_pr_collision():
         await engine.dispose()
 
 
-async def test_promote_bare_number_ambiguous_with_org_pr_number_not_promoted():
-    """PO rule② — 같은 N이 story_number에도, org(레포 무관) pr_number에도 있으면
-    모호 — 치환 0(실사고의 근본 원인: story #46와 PR #46이 같은 표기 공간을 공유).
-    이 org의 다른 repo(예: 「sprintable」 본체)에 PR#24가 있어도 같은 판정 —
-    레포 무관(«이 플랫폼 원장 전체»가 판정 대상)."""
+async def test_promote_bare_number_with_the_same_number_in_the_pr_ledger_is_the_story_when_the_project_has_it():
+    """story 5082 (PO 12-01) — this test used to pin the OLD rule② («the same N is also a linked PR's number anywhere in the org → ambiguous → nothing is swapped»). That rule switched «#number» lifting off in every room once the org's PR numbers
+    reached the story numbers (dev 12-01: linked PRs 5064 · 5074 · 5077 … while the stories are 5064 · 5074 · 5077 …). The new reading: when the room's PROJECT has a story with that number, it IS the story (the lookup is the judge); the PR-ness is told by the
+    words of a pull request · `owner/repo#N` · a repo's name · an address · what the message itself says — pinned by the tests of test_5082_number_lift_realdb.py and the ones just below."""
     from app.services.story_ref_promoter import promote_bare_story_refs
+    from app.services.reference_token import build_reference_token
 
     engine, Session = await _session_factory()
     try:
@@ -789,13 +789,11 @@ async def test_promote_bare_number_ambiguous_with_org_pr_number_not_promoted():
             await _seed_pr_link(
                 s, org.id, other_story.id, repo_full_name="moonklabs/sprintable", pr_number=24,
             )
-            content = "확인은 #24 참고"
             result, promoted_ids = await promote_bare_story_refs(
-                s, org_id=org.id, project_id=project.id, content=content,
+                s, org_id=org.id, project_id=project.id, content="확인은 #24 참고",
             )
-            assert result == content  # 모호 — 손 안 댐
-            assert promoted_ids == set()
-            assert story.id not in promoted_ids
+            assert result == f"확인은 {build_reference_token('story', story.id, '#24 보드 리팩터')} 참고"
+            assert promoted_ids == {story.id}
     finally:
         await engine.dispose()
 

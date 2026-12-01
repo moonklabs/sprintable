@@ -54,6 +54,11 @@ def _tok(kind, ref, label="x"):
     return f"[{label}](entity:{kind}:{ref})"
 
 
+async def _send_agents(Session, w, content):
+    """the room of AGENTS ONLY of the shared world (P1 · g_p and g_2) — story 5082: the old reading of «a report» (three objects, or what is given to the agent) holds there; a room with a person in it asks two"""
+    return await _as(Session, w, "agent_participant", "POST", f"/api/v2/conversations/{w.r_agents}/messages", {"content": content, "mentioned_ids": []})
+
+
 async def _send(Session, w, caller, content, extra=None):
     return await _as(Session, w, caller, "POST", f"/api/v2/conversations/{w.r_human}/messages", {"content": content, "mentioned_ids": [], **(extra or {})})
 
@@ -96,10 +101,13 @@ async def test_one_given_story_stays_the_one_object_card_and_a_story_not_given_d
     try:
         mine = await _story(Session, w, w.p1, assignee=w.g_p)
         other = await _story(Session, w, w.p1, assignee=None)  # nobody's
-        r = await _send(Session, w, "agent_participant", f"{_tok('story', mine)} and {_tok('story', other)}")
+        r = await _send_agents(Session, w, f"{_tok('story', mine)} and {_tok('story', other)}")  # (a room of agents only: the story not given does not count — as in story 5063)
         body = _data(r)
         assert body["under_refs"] is None and body["unfurl"] == {"kind": "story", "ref": str(mine)}, body
         assert "under_refs" not in await _stored(Session, body["id"])
+        # story 5082 (PO 12-01): in a room that has a PERSON in it two objects the agent may see are a report whoever holds them — the card tells the person how they stand
+        human = _data(await _send(Session, w, "agent_participant", f"{_tok('story', mine)} and {_tok('story', other)}"))
+        assert human["under_refs"] == [{"kind": "story", "ref": str(mine)}, {"kind": "story", "ref": str(other)}], human
     finally:
         await engine.dispose()
 
@@ -135,11 +143,12 @@ async def test_given_tasks_make_the_card_too_and_the_cap_is_eight():
             await s_.execute(text("UPDATE stories SET deleted_at = now() WHERE id = :i"), {"i": dead_parent})
             await s_.commit()
         assert _data(await _send(Session, w, "agent_participant", f"{_tok('task', t1)} {_tok('task', t_dead)}"))["under_refs"] is None
-        t3 = await _task(Session, w, parent, assignee=None)  # a task nobody holds does not count: one held + one not = no card
-        one = _data(await _send(Session, w, "agent_participant", f"{_tok('task', t1)} {_tok('task', t3)}"))
+        t3 = await _task(Session, w, parent, assignee=None)  # a task nobody holds does not count: one held + one not = no card (a room of agents only — story 5082: with a person in the room two visible objects are a report)
+        one = _data(await _send_agents(Session, w, f"{_tok('task', t1)} {_tok('task', t3)}"))
         assert one["under_refs"] is None, one
         stranger = await _task(Session, w, parent, assignee=w.g_2)  # held by ANOTHER agent
-        assert _data(await _send(Session, w, "agent_participant", f"{_tok('task', t1)} {_tok('task', stranger)}"))["under_refs"] is None
+        assert _data(await _send_agents(Session, w, f"{_tok('task', t1)} {_tok('task', stranger)}"))["under_refs"] is None
+        assert _data(await _send(Session, w, "agent_participant", f"{_tok('task', t1)} {_tok('task', stranger)}"))["under_refs"] == [{"kind": "task", "ref": str(t1)}, {"kind": "task", "ref": str(stranger)}]  # (the room with a person: two visible objects)
         many = [await _story(Session, w, w.p1, assignee=w.g_p) for _ in range(10)]
         body = _data(await _send(Session, w, "agent_participant", " ".join(_tok("story", i) for i in many)))
         assert body["under_refs"] == [{"kind": "story", "ref": str(i)} for i in many[:8]], body

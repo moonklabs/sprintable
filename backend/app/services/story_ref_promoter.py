@@ -45,7 +45,7 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 # sentence). An opening quote or bracket may stand between the word and the number («PR 번호 «#763»»). Measured 11-30: an agent's «PR 번호 «#763» · 표 줄 «#9 · #13»» was turned into three stories' links.
 _PR_PREFIX_RE = re.compile(
     r"(?:(?<![A-Za-z0-9_])"
-    r"(?:[Pp][Rr]|[Pp]ull(?:[\s_-]*[Rr]equest)?|[Mm]erge[\s_-]*[Rr]equest|[Mm][Rr]|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)(?:\s*(?:number|no\.?|\ubc88\ud638))?"
+    r"(?:[Pp][Rr]s?|[Pp]ull(?:[\s_-]*[Rr]equest)?|[Mm]erge[\s_-]*[Rr]equest|[Mm][Rr]s?|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)(?:\s*(?:number|no\.?|\ubc88\ud638))?"
     r"|(?<![A-Za-z0-9_\uac00-\ud7a3])(?:[Rr]ow|[Ll]ine|\uc904|\ud589)"  # (a row word standing ALONE: «\uc9c4\ud589 #5» — «progress #5» — ends in «\ud589» and is a story's number)
     r")[\s\u00ab\u201c\"'\u300c\u300e(\[]*$"
 )
@@ -53,6 +53,8 @@ _PR_PREFIX_RE = re.compile(
 _NUMBER_CHAIN_RE = re.compile(r"#\d+[\s\u00bb\u201d\"'\u300d\u300f)\]]*(?:[\u00b7,/\u3001]|and|\uc640|\uacfc)[\s\u00ab\u201c\"'\u300c\u300e(\[]*$")
 
 
+# story 5082 (codex 12-01): «#5074 (PR)» — the words of a pull request AFTER the number, in a bracket right behind it, say the same as the words before it (the escapes: «\u300c» «\u300e» «\uff08» are the Korean / full-width brackets)
+_PR_SUFFIX_RE = re.compile(r"[ \t]*[(\[\u300c\u300e\uff08]\s*(?:[Pp][Rr]s?|[Pp]ull(?:[\s_-]*[Rr]equest)?|[Mm][Rr]s?)\s*[)\]\u300d\u300f\uff09]")
 _PREFIX_WINDOW = 200  # characters before a «#N» that decide whether it is a pull request's / a row's number — a bounded look-back (the work per candidate stays constant however long the message is)
 _CHAIN_STEPS = 20  # numbers of a «#9 · #13 · …» list that are walked back over
 
@@ -247,6 +249,8 @@ def extract_bare_story_ref_candidates(
             continue
         if _not_a_story_prefix(content, start):
             continue
+        if _PR_SUFFIX_RE.match(content, end):
+            continue
         if _in_numbering_table_cell(content, start):
             continue
         if _inside_url(content, start):
@@ -393,8 +397,6 @@ async def promote_bare_story_refs(
     pr_story_by_key: dict[tuple[str, int], uuid.UUID] = {
         (r.repo_full_name, r.pr_number): r.story_id for r in pr_link_rows
     }
-    org_pr_numbers = frozenset(r.pr_number for r in pr_link_rows)
-
     result = content
     promoted_ids: set[uuid.UUID] = set()
 
@@ -448,8 +450,12 @@ async def promote_bare_story_refs(
     # 모호함이다(실사고: "PR #4052(URL 포함) 머지됐는. #4052 관련..." — 뒤 #4052가 org_pr_
     # numbers엔 없어도(링크 전) story #4052로 오승격됐다). org_pr_numbers(영속 원장)와
     # message_pr_numbers(이 메시지 자체가 증언하는 PR 번호)를 합쳐 하나의 모호 집합으로 본다.
+    # story 5082 (PO 12-01, the rule② narrowing): the ledger-wide test «the same N is also a linked PR's number anywhere in the org» is GONE. Measured on dev 12-01: this org's linked PRs already carry the numbers 5064 · 5074 · 5077 · 5078 · 5079 · 5080 · 5081 · 5082 (99 linked
+    # PR numbers between 5000 and 5100), so every story number of the 5000s counted as «ambiguous» and a bare «#5074» was lifted in NO room at all (references 0 in the teacher's DM, the lanes' rooms, the PO's own room). A number is a story's number HERE when this room's PROJECT has a
+    # story with it — the lookup below says so; a ledger-only number (no such story) has nothing to be swapped for and stays as written. What the story 3652 incident needed is kept and stands on its own: the words of a pull request («PR» · «pull» · «MR» …) before the number, `owner/repo#N`,
+    # a repo's NAME before «#N», a GitHub address (all above, or in the extract) and — right here — what THIS message itself says about the number (`message_pr_numbers`). The lifted link still keeps the original «#N» in front of the title (rule③).
     message_pr_numbers = frozenset(n for _, _, _, n in explicit)
-    candidates = [c for c in candidates if c[2] not in org_pr_numbers and c[2] not in message_pr_numbers]
+    candidates = [c for c in candidates if c[2] not in message_pr_numbers]
     if not candidates:
         return result, promoted_ids
 

@@ -89,11 +89,16 @@ async def test_a_doc_is_shown_too_and_with_several_references_only_the_first_is_
         did = await _doc(Session, w, w.p1)
         s1 = await _story(Session, w, w.p1)
         s2 = await _story(Session, w, w.p1)
-        r = await _send(Session, w, "agent_participant", f"the plan {_tok('doc', did)} and then {_tok('story', s1)} and {_tok('story', s2)}")
+        words = f"the plan {_tok('doc', did)} and then {_tok('story', s1)} and {_tok('story', s2)}"
+        r = await _as(Session, w, "agent_participant", "POST", f"/api/v2/conversations/{w.r_agents}/messages", {"content": words, "mentioned_ids": []})  # (a room of agents only)
         assert r.status_code == 201, r.text
         body = r.json().get("data") or r.json()
         assert body["unfurl"] == {"kind": "doc", "ref": str(did)}, body  # the FIRST in the words · the others stay chips (their references are stored)
         assert len(body["references"]) == 3
+        # story 5082 (PO 12-01): in a room with a PERSON in it the two stories the agent may see are a report: the progress card holds them and there is no single card besides
+        human = (await _send(Session, w, "agent_participant", words)).json()
+        human = human.get("data") or human
+        assert human["under_refs"] == [{"kind": "story", "ref": str(s1)}, {"kind": "story", "ref": str(s2)}] and human["unfurl"] is None, human
     finally:
         await engine.dispose()
 
