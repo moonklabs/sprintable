@@ -10,13 +10,14 @@ import { DataText } from '@/components/ds/data-text';
 import { Field } from '@/components/ds/field';
 import { Icon } from '@/components/ds/icon';
 import { IconButton } from '@/components/ds/icon-button';
-import { Input, Textarea } from '@/components/ds/input';
+import { Input } from '@/components/ds/input';
 import { NativeSelect } from '@/components/ds/select';
 import { BlockCanvasDnd, BlockFrame, BlockList, LeaveDialog, PaletteItem, useBlockHands } from './block-canvas';
+import { LeafEditor } from './leaf-editor';
 import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
-  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, isNumbersValue, leafToString, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
+  BLOCK_ORDER, BLOCK_SPECS, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, isNumbersValue, leafToString, addBlock, addSlot, isEditableSlot, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
   refusalReason, plainRefusal, applyDrop, insertBlockAt, moveBlockTo, PALETTE_DRAG_PREFIX, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
   type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue, type NumbersValue,
 } from '@/lib/card-template-builder';
@@ -247,35 +248,6 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
       return t('issueRowFieldEmpty', { n, block, row: (i.rowIndex ?? 0) + 1, field: spec ? fieldLabel(t, spec) : '' });
     }
   }
-}
-
-/** a text field: words and variable chips (never typed braces) — each plain piece is its own input, each chip has a × */
-function LeafEditor({ leaf, onChange, variables, label, multiline, word }: { leaf: Leaf; onChange: (l: Leaf) => void; variables: string[]; label: string; multiline?: boolean; word?: boolean }) {
-  const t = useTranslations('cardTemplates');
-  const parts = leaf.length === 0 || isVar(leaf[leaf.length - 1]!) ? [...leaf, { t: '' }] : leaf;
-  // a typed `{{name}}` is a variable chip at once — what the admin sees is what is saved (never plain-looking text that turns into a variable on reload)
-  const setPart = (i: number, text: string) => { const next = parts.flatMap((p, j) => (j === i ? (stringToLeaf(text) ?? [{ t: text }]) : [p])); onChange(mergeText(next)); };
-  const dropChip = (i: number) => onChange(mergeText(parts.filter((_, j) => j !== i)));
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-ds-control border border-ds-line-control bg-ds-surface px-2 py-1">
-      {parts.map((p, i) => (isVar(p) ? (
-        <span key={i} className="inline-flex items-center gap-0.5">
-          <Chip tone="action" mono icon="function">{p.v}</Chip>
-          <IconButton variant="quiet" icon="close" iconSize="sm" className="size-6" label={t('removeChip', { name: p.v })} onClick={() => dropChip(i)} />
-        </span>
-      ) : multiline && i === parts.length - 1 ? (
-        <Textarea key={i} aria-label={label} className="min-h-ds-touch min-w-0 flex-1 border-0" value={p.t} onChange={(e) => setPart(i, e.target.value)} />
-      ) : (
-        <Input key={i} aria-label={label} className="min-w-24 flex-1 border-0" value={p.t} onChange={(e) => setPart(i, e.target.value)} />
-      )))}
-      {variables.length > 0 ? (
-        <NativeSelect aria-label={t('insertVariableFor', { label })} className="w-auto" value="" onChange={(e) => { if (e.target.value) onChange(appendVariable(leaf, e.target.value, word)); }}>
-          <option value="">{t('insertVariable')}</option>
-          {variables.map((v) => <option key={v} value={v}>{v}</option>)}
-        </NativeSelect>
-      ) : null}
-    </div>
-  );
 }
 
 /** a word field (a fixed word, or a variable chip of a word-kind variable) — shared by a block's own word field and by the entries of a list */

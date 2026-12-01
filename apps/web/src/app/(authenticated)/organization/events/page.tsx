@@ -227,6 +227,7 @@ export default function OrganizationEventsPage() {
           t={t}
           tc={tc}
           addToast={addToast}
+          definitions={defs}
         />
 
         <EventFormDialog
@@ -239,6 +240,7 @@ export default function OrganizationEventsPage() {
           t={t}
           tc={tc}
           addToast={addToast}
+          definitions={defs}
         />
 
         <DeactivateEventDialog
