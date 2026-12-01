@@ -117,11 +117,11 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
   }, [fetchSignedUrl]);
 
   if (state === 'idle' || state === 'fetching') {
-    return <div ref={rootRef} className={`${FRAME_CLASS} animate-pulse`} aria-busy="true" aria-label={alt} />;
+    return <div ref={rootRef} className={`${FRAME_CLASS} animate-pulse`} aria-busy="true" aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt} />;
   }
   if (state === 'denied') {
     return (
-      <div className={`${FRAME_CLASS} flex-col gap-1.5 text-muted-foreground`}>
+      <div className={`${FRAME_CLASS} flex-col gap-1.5 text-muted-foreground`} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
         <Lock className="size-ds-icon-sm" aria-hidden />
         <span className="text-xs">{t('attachmentDenied')}</span>
       </div>
@@ -129,7 +129,7 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
   }
   if (state === 'expired' || !signedUrl) {
     return (
-      <div className={`${FRAME_CLASS} flex-col gap-1.5 text-muted-foreground`}>
+      <div className={`${FRAME_CLASS} flex-col gap-1.5 text-muted-foreground`} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
         <button
           type="button"
           onClick={reload}
@@ -143,13 +143,13 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
   }
   if (onOpen) {
     return (
-      <button type="button" onClick={onOpen} className={`${FRAME_CLASS} cursor-zoom-in`} aria-label={alt}>
+      <button type="button" onClick={onOpen} className={`${FRAME_CLASS} cursor-zoom-in`} aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
         <Image src={signedUrl} alt={alt} fill sizes="240px" onError={handleImgError} className="object-contain" />
       </button>
     );
   }
   return (
-    <a href={signedUrl} target="_blank" rel="noopener noreferrer" className={FRAME_CLASS}>
+    <a href={signedUrl} target="_blank" rel="noopener noreferrer" className={FRAME_CLASS} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
       <Image src={signedUrl} alt={alt} fill sizes="240px" onError={handleImgError} className="object-contain" />
     </a>
   );

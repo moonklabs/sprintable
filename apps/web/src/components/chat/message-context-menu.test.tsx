@@ -185,3 +185,31 @@ describe('MessageContextMenu — story 5071 폰에서 모든 항목이 44', () =
     for (const el of mine) expect(el.className, el.textContent ?? '').toContain('touch:min-h-ds-touch');
   });
 });
+
+describe('MessageContextMenu — story 5073 그림 위 우클릭', () => {
+  it('⭐imageActions를 주면 «이미지 복사» · «이미지 저장…»이 맨 앞(답글보다 위)에 뜨고 누르면 그 그림의 동작이 불린다 — 안 주면 항목이 없다', async () => {
+    const f = () => {};
+    const copy = vi.fn(); const save = vi.fn();
+    await act(async () => {
+      root.render(wrap(<MessageContextMenu x={10} y={10} isMine={false} onReply={f} onCopy={f} onDelete={f} onClose={f} imageActions={{ onCopyImage: copy, onSaveImage: save }} />));
+    });
+    const labels = Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent);
+    expect(labels.slice(0, 2)).toEqual(['이미지 복사', '이미지 저장…']);
+    expect(labels).toContain('답글 달기');
+    const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    await act(async () => { items[0]!.click(); });
+    await act(async () => { items[1]!.click(); });
+    expect(copy).toHaveBeenCalledTimes(1); expect(save).toHaveBeenCalledTimes(1);
+    for (const el of items.slice(0, 2)) expect(el.className).toContain('touch:min-h-ds-touch');
+    await act(async () => { root.render(wrap(<MessageContextMenu x={10} y={10} isMine={false} onReply={f} onCopy={f} onDelete={f} onClose={f} />)); });
+    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent)).not.toContain('이미지 복사');
+  });
+
+  it('⭐imageOnly(확대 창 그림 우클릭)면 그림 항목 둘만 — 답글 · 복사 · 삭제는 없다', async () => {
+    const f = () => {};
+    await act(async () => {
+      root.render(wrap(<MessageContextMenu x={10} y={10} isMine={false} imageOnly imageActions={{ onCopyImage: f, onSaveImage: f }} onReply={f} onCopy={f} onDelete={f} onClose={f} />));
+    });
+    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent)).toEqual(['이미지 복사', '이미지 저장…']);
+  });
+});

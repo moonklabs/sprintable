@@ -193,7 +193,7 @@ for (const dark of [false, true]) {
       expect(count(/^사진$/, /msg-m2/) + count(/^재생: 영상$/) + count(/^문서\.pdf$/), 'the photo · video · file frames of the attachments').toBe(3);
       expect(count(/^다시 시도$/, /msg-m3/), 'the card shown under the words has its retry button').toBe(1);
       const names = (row: string) => parts.filter((p) => p.row === row).map((p) => p.name);
-      expect(names('lightbox-photo'), 'the signed photo\'s controls').toEqual(['원본 새 탭에서 열기', '닫기', '다음 이미지']);
+      expect(names('lightbox-photo'), 'the signed photo\'s controls').toEqual(['이미지 복사', '다운로드', '원본 새 탭에서 열기', '닫기', '다음 이미지']);
       expect(names('lightbox-video'), 'the video that cannot play: its controls and the download fallback').toEqual(['원본 새 탭에서 열기', '닫기', '이전 이미지', '다음 이미지', '다운로드']);
       expect(names('lightbox-expired'), 'the photo that could not be signed: retry').toEqual(['닫기', '이전 이미지', '첨부를 다시 불러오기']);
       expect(under44(parts), `parts under 44 (outside a line of words): ${JSON.stringify(under44(parts))}`).toEqual([]);
