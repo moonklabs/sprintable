@@ -342,6 +342,27 @@
       "target": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false },
       "verdict": "unprovable",
       "payloads": [{ "a": "x" }]
+    },
+    {
+      "name": "the target's schema of a key is `false` (refuses every value) — a closed current that carries the key cannot be «fits»",
+      "current": { "type": "object", "properties": { "x": { "type": "string" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": false }, "required": ["x"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "x": "a" }]
+    },
+    {
+      "name": "the current's schema of a key is `true` (anything) and the target adds a pattern — the same condition is not on current's side",
+      "current": { "type": "object", "properties": { "x": true }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "pattern": "^a$" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "x": "a" }, { "x": "b" }]
+    },
+    {
+      "name": "the current's own key contradicts itself (a number that must be a word): no payload exists, nothing can be proven",
+      "current": { "type": "object", "properties": { "x": { "type": "number", "enum": ["not-number"] } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
     }
   ]
 }

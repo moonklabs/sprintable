@@ -138,6 +138,22 @@ describe('editing details', () => {
   });
 });
 
+describe('a schema that is not a plain object never makes the picker throw', () => {
+  it('a boolean / null / odd property schema · required that is not a list of words · properties that is a list', () => {
+    const closed = { type: 'object', additionalProperties: false };
+    const odd: [Schema, Schema][] = [
+      [{ ...closed, properties: { a: null } }, { ...closed, properties: { a: { type: 'string' } } }],
+      [{ ...closed, properties: { a: { type: 'string' } } }, { ...closed, properties: { a: null } }],
+      [{ ...closed, properties: { a: true } }, { ...closed, properties: { a: false } }],
+      [{ type: 'object', required: [1, null] }, { type: 'object', required: ['a', 2] }],
+      [{ type: 'object', properties: [] }, { type: 'object', properties: [] }],
+    ];
+    for (const [c, t] of odd) expect(() => canPublishWith(c, t)).not.toThrow();
+    expect(canPublishWith(odd[2]![0], odd[2]![1]).verdict).toBe('unprovable');
+    expect(canPublishWith(odd[3]![0], odd[3]![1]).reasons.every((r) => typeof r.key === 'string')).toBe(true);
+  });
+});
+
 describe('⭐can this card\'s payload be published as THAT event? (the server pair: backend test_5074_event_block_template_contract feeds every case to the real validate_event_payload)', () => {
   for (const c of FX.publish) {
     it(c.name, () => {

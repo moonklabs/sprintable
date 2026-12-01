@@ -240,6 +240,8 @@ const typeTakesValue = (tt: string[], v: unknown): boolean => {
   if (typeof v === 'number') return tt.includes('number') || (Number.isInteger(v) && tt.includes('integer'));
   return tt.includes(typeof v);
 };
+/** a property's schema as an object: `true` (boolean schema) = anything = `{}` · `false` / null / anything else = not read here (null) */
+const schemaOf = (v: unknown): Schema | null => (isPlain(v) ? (v as Schema) : v === true ? {} : null);
 /** the words of a property that say nothing about which values are allowed */
 const NOTE_ONLY = new Set(['title', 'description', 'default', 'examples']);
 
@@ -251,10 +253,10 @@ const NOTE_ONLY = new Set(['title', 'description', 'default', 'examples']);
 export function canPublishWith(current: Schema, target: Schema): PublishFit {
   const misfit: PublishReason[] = [];
   const unprovable: PublishReason[] = [];
-  const curProps = isPlain(current.properties) ? (current.properties as Record<string, Schema>) : {};
-  const tgtProps = isPlain(target.properties) ? (target.properties as Record<string, Schema>) : {};
-  const curReq = Array.isArray(current.required) ? (current.required as string[]) : [];
-  const tgtReq = Array.isArray(target.required) ? (target.required as string[]) : [];
+  const curProps = isPlain(current.properties) ? (current.properties as Record<string, unknown>) : {};
+  const tgtProps = isPlain(target.properties) ? (target.properties as Record<string, unknown>) : {};
+  const curReq = Array.isArray(current.required) ? (current.required as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  const tgtReq = Array.isArray(target.required) ? (target.required as unknown[]).filter((x): x is string => typeof x === 'string') : [];
   for (const k of tgtReq) if (!curReq.includes(k)) misfit.push({ code: 'required', key: k });
   const closed = target.additionalProperties === false;
   // how current treats a key it does not list: closed = never carried · open (absent / true) = any value · a schema = some values (beyond this check)
@@ -274,9 +276,11 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     // (current's own other conditions — const · pattern · … — could leave no value outside the target's: then no counter-example is claimed)
     const cpOnlyNotes = Object.keys(cp).every((kw) => PROP_READ.has(kw));
     if (Array.isArray(cp.enum)) {
-      // current lists its values: each one is a payload value
-      const bad = (cp.enum as unknown[]).some((v) => (tt ? !typeTakesValue(tt, v) : false) || (Array.isArray(tp.enum) && !(tp.enum as unknown[]).some((w) => sameJson(v, w))));
-      if (bad) { misfit.push({ code: Array.isArray(tp.enum) && (cp.enum as unknown[]).some((v) => !(tp.enum as unknown[]).some((w) => sameJson(v, w))) ? 'enum' : 'type', key: k }); return; }
+      // current lists its values: each one its own type takes is a payload value. No such value (a contradiction) or other conditions of its own (they may rule values out) = no counter-example can be named
+      const vals = (cp.enum as unknown[]).filter((v) => (ct ? typeTakesValue(ct, v) : true));
+      if (vals.length === 0 || !cpOnlyNotes) { unprovable.push({ code: 'unprovable', key: k, keyword: 'enum' }); return; }
+      const outOfList = Array.isArray(tp.enum) && vals.some((v) => !(tp.enum as unknown[]).some((w) => sameJson(v, w)));
+      if (outOfList || (tt && vals.some((v) => !typeTakesValue(tt, v)))) { misfit.push({ code: outOfList ? 'enum' : 'type', key: k }); return; }
     } else {
       if (tt && !typeTakesAll(tt)) {
         if (ct) {
@@ -298,14 +302,18 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     }
   };
   for (const k of Object.keys(curProps)) {
-    const cp = curProps[k]!;
+    const cp = schemaOf(curProps[k]);
+    if (!cp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
     if (!(k in tgtProps)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
-    fitKey(k, cp, tgtProps[k]!);
+    const tp = schemaOf(tgtProps[k]);
+    if (!tp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
+    fitKey(k, cp, tp);
   }
   // the target's own keys that current does not list: a CLOSED current never carries them · an open one may carry any value · a current with a schema for the rest, some value
   for (const k of Object.keys(tgtProps)) {
     if (k in curProps || curAdd === false) continue;
-    const tp = tgtProps[k]!;
+    const tp = schemaOf(tgtProps[k]);
+    if (!tp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
     if (Object.keys(tp).every((kw) => NOTE_ONLY.has(kw))) continue;
     // (PO: not a misfit — that would shut the common shape; but never «fits» either: current may carry any value under the key, the target would refuse a wrong one)
     unprovable.push({ code: 'unprovable', key: k, keyword: curOpen ? 'type' : 'additionalProperties' });
