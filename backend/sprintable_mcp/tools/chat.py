@@ -5,6 +5,7 @@ import logging
 import re
 from typing import Literal
 
+import httpx
 from mcp.types import TextContent
 from pydantic import Field, model_validator
 
@@ -383,6 +384,31 @@ _SEND_OUTCOME_UNKNOWN_REPLY_HINT = (
 )
 
 
+# story 5095 (PO 12-01 review of PR 6163): did the request reach the app? Three kinds of failure say «no» or «the app judged it»:
+#  · a failure while CONNECTING (ConnectError · ConnectTimeout · PoolTimeout) — the request body never went out, nothing can be saved;
+#  · a path refused before any request (UnsafeRequestPath);
+#  · an answer the APP gave — a JSON body (4xx, a 5xx the app raised itself). The front (Cloud Run's) answers 502 · 503 · 504 with HTML or plain text or
+#    nothing: that is NOT the app's answer — the app may have saved before the front gave up — so only those three codes with a non-JSON body are «unknown».
+#  · …and the app's OWN «unhandled exception» 500 (JSON, code INTERNAL_ERROR — main.py unhandled_exception_handler): send_message commits BEFORE it
+#    is done (`await db.commit()` at conversations.py:4903, then `db.refresh(msg)` · `_msg_payload` · the SSE push · `_announce_message_updated` · the answer
+#    itself — none of them caught), so that 500 can be «saved, then the error». An HTTPException 500 («event dispatch failed» → code HTTP_500) is raised
+#    BEFORE the commit and stays «not told as unknown».
+# Everything else that came back after the request went out (read timeout, a dropped connection, a body that would not parse …) is unknown.
+_NOT_SENT_TRANSPORT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+_FRONT_ANSWER_STATUSES = frozenset({502, 503, 504})
+_APP_UNHANDLED_ERROR_CODE = "INTERNAL_ERROR"  # (the code of main.py's unhandled-exception envelope — an uncaught exception, which can come AFTER the commit)
+
+
+def _send_outcome_unknown(exc: BaseException) -> bool:
+    if isinstance(exc, (UnsafeRequestPath, *_NOT_SENT_TRANSPORT_ERRORS)):
+        return False
+    if isinstance(exc, SprintableApiError):
+        if exc.status == 500 and exc.code == _APP_UNHANDLED_ERROR_CODE:
+            return True
+        return exc.status in {500, *_FRONT_ANSWER_STATUSES} and not isinstance(exc.body, dict)
+    return True
+
+
 async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     """conversation thread에 채팅 메시지 발송.
 
@@ -451,8 +477,8 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
                 "send_chat_message: message create failed after %d attachment upload(s) — "
                 "orphaned object(s): %s", len(uploaded_urls), uploaded_urls,
             )
-        if request_made and not isinstance(exc, (SprintableApiError, UnsafeRequestPath)):  # (a path refused BEFORE any request cannot have saved anything)
-            logger.warning("send_chat_message: the server's answer did not come back (%s) — the message may be saved (conversation %s)", type(exc).__name__, args.conversation_id)
+        if request_made and _send_outcome_unknown(exc):
+            logger.warning("send_chat_message: the app's answer did not come back (%s%s) — the message may be saved (conversation %s)", type(exc).__name__, f" {exc.status}" if isinstance(exc, SprintableApiError) else "", args.conversation_id)
             exc.mcp_hint = _SEND_OUTCOME_UNKNOWN_REPLY_HINT if args.reply_thread_id else _SEND_OUTCOME_UNKNOWN_HINT  # type: ignore[attr-defined]  # (carried by err() — the except block's return stays the plain `return err(exc)` of story #3933's guard)
         return err(exc)
 

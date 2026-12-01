@@ -70,7 +70,7 @@ def test_a_hint_the_caller_hung_on_the_exception_is_carried_in_the_json_block():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("exc", [httpx.ReadTimeout(""), httpx.RemoteProtocolError(""), httpx.ConnectTimeout("")])
+@pytest.mark.parametrize("exc", [httpx.ReadTimeout(""), httpx.RemoteProtocolError(""), httpx.ReadError(""), httpx.WriteTimeout("")])
 async def test_a_send_whose_request_was_made_and_whose_answer_did_not_come_back_says_the_message_may_be_saved(exc, caplog):
     args = SendChatInput(conversation_id="conv-1", content="hi")
     with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=exc)) as m, caplog.at_level(logging.WARNING, logger="sprintable_mcp.tools.chat"):
@@ -128,3 +128,58 @@ async def test_a_path_refused_before_any_request_is_not_told_as_unknown():
     with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=UnsafeRequestPath("/api/v2/conversations/../messages"))):
         p = _payload(await send_chat_message(args))
     assert "hint" not in p
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("exc", [httpx.ConnectError(""), httpx.ConnectTimeout(""), httpx.PoolTimeout("")])
+async def test_a_failure_while_connecting_names_the_error_and_says_nothing_of_a_saved_message(exc, caplog):
+    args = SendChatInput(conversation_id="conv-1", content="hi")
+    with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=exc)) as m, caplog.at_level(logging.WARNING):
+        p = _payload(await send_chat_message(args))
+    assert m.await_count == 1
+    assert p["message"] == type(exc).__name__ and "hint" not in p  # (the request body never went out — «may be saved» would be false)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+@pytest.mark.parametrize("body", ["", "<html>Bad Gateway</html>", "Internal Server Error"])
+async def test_the_fronts_own_502_503_504_is_not_the_apps_answer_so_the_message_may_be_saved(status, body):
+    args = SendChatInput(conversation_id="conv-1", content="hi")
+    front = SprintableApiError(status, f"Sprintable API {status}", body, code=None)
+    with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=front)):
+        p = _payload(await send_chat_message(args))
+    assert "이미 저장했을 수 있어요" in p["hint"] and "sprintable_list_chat_messages" in p["hint"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [400, 403, 404, 409, 422, 423, 429, 502, 503])
+async def test_an_answer_the_app_judged_in_json_is_not_told_as_unknown(status):
+    args = SendChatInput(conversation_id="conv-1", content="hi")
+    app = SprintableApiError(status, "X: no", {"detail": {"code": "X", "message": "no"}}, code="X")
+    with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=app)):
+        p = _payload(await send_chat_message(args))
+    assert "hint" not in p
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [400, 401, 404, 409])
+async def test_a_non_json_answer_outside_the_front_statuses_is_not_told_as_unknown(status):
+    args = SendChatInput(conversation_id="conv-1", content="hi")
+    with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=SprintableApiError(status, f"Sprintable API {status}", "text", code=None))):
+        p = _payload(await send_chat_message(args))
+    assert "hint" not in p
+
+
+@pytest.mark.anyio
+async def test_the_apps_unhandled_exception_500_may_be_after_the_commit_but_a_plain_http_500_is_before_it():
+    """main.py: an uncaught exception answers {"error": {"code": "INTERNAL_ERROR"}}; send_message commits before its last uncaught steps (conversations.py:4903) → «saved, then the error».
+    The HTTPException 500 the send raises BEFORE its commit («event dispatch failed») is code HTTP_500 — nothing saved, no hint."""
+    args = SendChatInput(conversation_id="conv-1", content="hi")
+    unhandled = SprintableApiError(500, "INTERNAL_ERROR: Internal server error", {"data": None, "error": {"code": "INTERNAL_ERROR", "message": "Internal server error", "error_id": "e1"}}, code="INTERNAL_ERROR")
+    before_commit = SprintableApiError(500, "HTTP_500: event dispatch failed", {"data": None, "error": {"code": "HTTP_500", "message": "event dispatch failed"}}, code="HTTP_500")
+    with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=unhandled)):
+        p1 = _payload(await send_chat_message(args))
+    with patch.object(chat_mod.client, "post_full", new=AsyncMock(side_effect=before_commit)):
+        p2 = _payload(await send_chat_message(args))
+    assert "이미 저장했을 수 있어요" in p1["hint"]
+    assert "hint" not in p2
