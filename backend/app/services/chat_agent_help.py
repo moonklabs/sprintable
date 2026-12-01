@@ -169,14 +169,38 @@ async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content:
 
 # ── hints ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # two or more lines that are numbered / lettered options: «1. a» · «2) b» · «① c» · «A. d» · «- 1. e»
-_OPTION_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\(?\d{1,2}[.)]|[①-⑳]|\(?[A-Da-d][.)])\s+\S", re.MULTILINE)
-# (asking = a question mark, or a word that ASKS: «고르세/고르시/고르실/고르라/고르길/고르겠습니까 · 고를까/고를지 · 고른 뒤·후 알려 주 · 골라서 알려 주 · 골라 주/줘/보/야/요» — the modifier «-는» (a thing's NAME: «고르시는 분» · «골라 주는 기능» · «골라야 하는 항목») and a past report («알려드린 · 저장된») are no ask, while «-는지» (an indirect question) is (story 5078: the bare stem «고르» also sat in feature NAMES — «블록 고르기» · «고르개» · «고른 것» — and a report that merely NAMED them got the hint) · «어느» · «중에» · «어떻게» · «선택해/선택하» · «결정해/결정하/결정 바라/결정 부탁» · which · choose · pick. The bare noun «선택(지)» · «결정» · «option» is not asking: an instruction list that merely NAMES them is no question — 5063 AC7 note, PO 11-30)
-_ASKING_RE = re.compile(r"[?\uff1f]|\uace0\ub974(?:\uc138|\uc2dc(?!\ub294(?!\uc9c0))|\uc2ed|\uc2e4(?!\s*(?:\ubd84|\ub54c))|\ub77c|\uae38)|\uace0\ub974\uaca0\uc2b5\ub2c8\uae4c|\uace0\ub97c(?:\uae4c|\uc9c0)|\uace0\ub978\s*(?:\ub4a4|\ud6c4)(?:\uc5d0)?\s*(?:\uc54c\ub824\s*(?:\uc8fc|\uc918|\ub2ec)|\ub9d0\uc500\s*(?:\uc8fc|\ud574)|\ub2f5\s*(?:\uc8fc|\ud574))|\uace8\ub77c\uc11c\s*(?:\uc54c\ub824\s*(?:\uc8fc|\uc918|\ub2ec)|\ub9d0\uc500\s*(?:\uc8fc|\ud574)|\ub2f5\s*(?:\uc8fc|\ud574))|\uace8\ub77c\s*(?:\uc8fc(?!\ub294(?!\uc9c0))|\uc918|\ub2ec|\ubcf4(?!\ub294(?!\uc9c0))|\uc57c(?!\s*(?:\ud558\ub294(?!\uc9c0)|\ud560(?!\uc9c0|\uae4c)))|\uc694)|\uc5b4\ub290|\uc911\uc5d0|\uc5b4\ub5bb\uac8c|\uc120\ud0dd(?:\ud574|\ud558)|\uacb0\uc815\s*(?:\ud574|\ud558|\ubc14|\ubd80)|\uae4c\uc694|\uac00\uc694|\ub098\uc694|\uc5b4\ub5a4|\ubb34\uc5c7|\b(?:what|which|how|should|choose|pick)\b", re.IGNORECASE)  # (Korean words as \\u escapes — the BE Korean-strings guard reads a Hangul literal as a user sentence)
+_OPTION_LINE_RE = re.compile(r"^[ \t]*(?:[-*]\s*)?(?:\(?\d{1,2}[.)]|[①-⑳]|\(?[A-Da-d][.)])\s+\S", re.MULTILINE)
+# story 5084 — asking = a REAL question mark (not one that opens a query string «?id=1», and not one inside a code span) or a form that ASKS: «고르세/고르시/고르실/고르라/고르길/고르겠습니까 · 고를까/고를지 · 고른 뒤·후 알려 주 · 골라서 알려 주 · 골라 주/줘/보/야/요 · 까요 · -ㄹ지 + 알려 주/말씀 주 · 선택해 주/선택하세요 · choose|pick as an order». The bare words (어느 · 중에 · 어떻게 · 어떤 · 무엇 · 가요 · 나요 · what|which|how|should) and the bare endings «가요 · 나요» are NOT asking by themselves — a report says «따라가요» · «중에서 하나는 끝났어요» · «어떻게 하는지 설명 드려요» · «how it works» (they count only inside a sentence that ends with «?», and that «?» already counts). The modifier «-는» (a thing's NAME) and a past report stay no ask (story 5078).
+# (Korean words as \u escapes — the BE Korean-strings guard reads a Hangul literal as a user sentence)
+_ASKING_RE = re.compile(r"\uace0\ub974(?:\uc138|\uc2dc(?!\ub294(?!\uc9c0))|\uc2ed|\uc2e4(?!\s*(?:\ubd84|\ub54c))|\ub77c|\uae38)|\uace0\ub974\uaca0\uc2b5\ub2c8\uae4c|\uace0\ub97c(?:\uae4c|\uc9c0)|\uace0\ub978\s*(?:\ub4a4|\ud6c4)(?:\uc5d0)?\s*(?:\uc54c\ub824\s*(?:\uc8fc|\uc918|\ub2ec)|\ub9d0\uc500\s*(?:\uc8fc|\ud574)|\ub2f5\s*(?:\uc8fc|\ud574))|\uace8\ub77c\uc11c\s*(?:\uc54c\ub824\s*(?:\uc8fc|\uc918|\ub2ec)|\ub9d0\uc500\s*(?:\uc8fc|\ud574)|\ub2f5\s*(?:\uc8fc|\ud574))|\uace8\ub77c\s*(?:\uc8fc(?!\ub294(?!\uc9c0))|\uc918|\ub2ec|\ubcf4(?!\ub294(?!\uc9c0))|\uc57c(?!\s*(?:\ud558\ub294(?!\uc9c0)|\ud560(?!\uc9c0|\uae4c)))|\uc694)|\uae4c\uc694|\uc2dc\uaca0(?:\uc5b4\uc694|\uc2b5\ub2c8\uae4c|\ub098\uc694)|\uc815\ud574\s*(?:\uc8fc(?:\uc138\uc694|\uc2ed\uc2dc|\uc2dc|\uc2e4|\ub77c|\uaca0)|\uc918|\ub2ec\ub77c|\uc904\ub798)|(?:\uc120\ud0dd|\uacb0\uc815)\s*(?:\ud574\s*(?:\uc8fc(?:\uc138\uc694|\uc2ed\uc2dc|\uc2dc|\uc2e4|\ub77c|\uaca0)|\uc918|\ub2ec\ub77c|\uc904\ub798|\ubcf4\uc138)|\ud558(?:\uc138\uc694|\uc2ed\uc2dc|\uc2dc\uaca0)|\ubd80\ud0c1|\ubc14\ub78d|\ubc14\ub77c)|(?:^|[.!:\n])[ \t]*(?:please\s+)?(?:choose|pick)(?:\s+(?:one|between|from|either|which|two|three|\d)\b|\s+\S+\s+or\s+\S+|[ \t]*(?:[:：]|$))|(?:^|[.!:\n])[ \t]*(?:(?:what|which|who|when|where|why|how)\s+(?:are|is|do|does|did|should|can|could|would|will)|(?:which|what)\s+\w+\s+(?:do|does|did|would|should|will|can)\s+you|(?:should|shall)\s+(?:we|i|you)|(?:will|can|could|would|do|did)\s+you)\b", re.IGNORECASE | re.MULTILINE)
+_QUERY_STRING_MARK_RE = re.compile(r"[?\uff1f](?=[A-Za-z0-9_.%\-\[\]]+=)")  # («?project_id=…» · «?scope=org» — the mark that opens «name=value»; «A or B?Pick one» keeps its mark)
+_QUESTION_MARK_RE = re.compile(r"[?\uff1f]")
+_QUOTED_RE = re.compile(r"\u201c[^\u201d\n]{1,120}\u201d|\"[^\"\n]{1,120}\"|\u300c[^\u300d\n]{1,120}\u300d|\u00ab[^\u00bb\n]{1,120}\u00bb|\u2018[^\u2019\n]{1,120}\u2019")  # (a quoted span — the words of a button or a message a report only NAMES — asks nobody)
+_ENDING_GA_YO_RE = re.compile(r"(.)\uac00\uc694")  # («-ㄴ가요»: the syllable before «가요» ends in ㄴ — 필요한가요 · 인가요 · 좋은가요 · 있는가요 ask; «따라가요 · 올라가요» do not)
+_INDIRECT_ASK_RE = re.compile(r"(.)\uc9c0[ \t]*(?:\uc54c\ub824|\ub9d0\uc500(?:\s*\ud574)?|\ub9d0\ud574)[ \t]*(?:\uc8fc(?:\uc138\uc694|\uc2ed\uc2dc|\uc2dc|\uc2e4|\ub77c|\uaca0)|\uc918|\ub2ec\ub77c|\uc904\ub798)")  # («-ㄹ지/-는지 + 알려 주세요 · 말씀해 주세요 · 말해 줘»: the syllable before «지» ends in ㄹ or ㄴ — 할지 · 갈지 · 하는지 ask; the noun «페이지 알려 주세요» does not; a past «알려 준 결과 · 말씀해 주었던» is not a request)
+_ENDING_KKA_RE = re.compile(r"(.)\uae4c[ \t]*$", re.MULTILINE)  # («-ㄹ까» at the end of a line: 할까 · 갈까 ask; a sentence that goes on «할까 해요» does not)
+
+
+def _final_consonant(ch: str) -> int | None:
+    """the final consonant index (0 = none · 4 = ㄴ · 8 = ㄹ) of a Hangul syllable; None for anything else."""
+    return (ord(ch) - 0xAC00) % 28 if 0xAC00 <= ord(ch) <= 0xD7A3 else None
+
+
+def _asks(content: str) -> bool:
+    """the words ASK the person something: a real question mark (code spans and query strings do not count) or a form that asks."""
+    text = _QUOTED_RE.sub(" ", _QUERY_STRING_MARK_RE.sub(" ", _CODE_RE.sub(" ", content)))
+    if _QUESTION_MARK_RE.search(text) is not None or _ASKING_RE.search(text) is not None:
+        return True
+    return (
+        any(_final_consonant(m.group(1)) == 4 for m in _ENDING_GA_YO_RE.finditer(text))
+        or any(_final_consonant(m.group(1)) in (4, 8) for m in _INDIRECT_ASK_RE.finditer(text))
+        or any(_final_consonant(m.group(1)) == 8 for m in _ENDING_KKA_RE.finditer(text))
+    )
 
 
 def numbered_options_hint(content: str) -> dict[str, str] | None:
     """The agent wrote a QUESTION that lists numbered options — a `choices` block would let the person answer with a button. None otherwise (no list · no question: the text is left alone)."""
-    if not content or len(_OPTION_LINE_RE.findall(content)) < 2 or _ASKING_RE.search(content) is None:
+    if not content or len(_OPTION_LINE_RE.findall(content)) < 2 or not _asks(content):
         return None
     return {
         "code": "use_choices",
