@@ -231,10 +231,22 @@ const PROP_READ = new Set(['type', 'enum', 'title', 'description', 'default', 'e
 const typesOf = (t: unknown): string[] | null => (typeof t === 'string' ? [t] : Array.isArray(t) && t.every((x) => typeof x === 'string') ? (t as string[]) : null);
 const sameJson = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 
+/** every JSON value type (`integer` is inside `number`) — a target `type` that lists all of them refuses nothing */
+const typeTakesAll = (tt: string[]) => ['string', 'number', 'boolean', 'null', 'object', 'array'].every((x) => tt.includes(x));
+/** does the type list of a TARGET property take this value (JSON Schema: a whole number is both `integer` and `number`) */
+const typeTakesValue = (tt: string[], v: unknown): boolean => {
+  if (v === null) return tt.includes('null');
+  if (Array.isArray(v)) return tt.includes('array');
+  if (typeof v === 'number') return tt.includes('number') || (Number.isInteger(v) && tt.includes('integer'));
+  return tt.includes(typeof v);
+};
+/** the words of a property that say nothing about which values are allowed */
+const NOTE_ONLY = new Set(['title', 'description', 'default', 'examples']);
+
 /**
  * `current` = the schema of the event the card is (its payload is what the button posts) · `target` = the event the button publishes.
- * `misfit` is claimed only when a counter-example exists (a payload `current` allows that `target` refuses): a key the target requires but current does not always carry · a key current may carry that a closed target does not know · a type or an enum the target does not take.
- * `fits` only when nothing the target checks can fail: every condition of a shared key is a type / enum read above, or the very same condition current already puts on it. Otherwise `unprovable`.
+ * `misfit` is claimed only when a counter-example exists (a payload `current` allows that `target` refuses): a key the target requires but current does not always carry · a key current may carry that a closed target does not know · a key current may carry (any value, when it does not list the key and is not closed) that the target types or enumerates · a type or an enum the target does not take.
+ * `fits` only when nothing the target checks can fail: every condition of a shared key is a type / enum read above, or the very same condition current already puts on it. Otherwise `unprovable` — also when current itself says something this function does not read (a counter-example could be ruled out by it).
  */
 export function canPublishWith(current: Schema, target: Schema): PublishFit {
   const misfit: PublishReason[] = [];
@@ -245,29 +257,60 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   const tgtReq = Array.isArray(target.required) ? (target.required as string[]) : [];
   for (const k of tgtReq) if (!curReq.includes(k)) misfit.push({ code: 'required', key: k });
   const closed = target.additionalProperties === false;
-  // a closed target refuses any key it does not list: a CURRENT schema that is not closed may carry any such key (the counter-example exists)
-  if (closed && current.additionalProperties !== false) misfit.push({ code: 'extra', key: '*' });
+  // how current treats a key it does not list: closed = never carried · open (absent / true) = any value · a schema = some values (beyond this check)
+  const curAdd = current.additionalProperties;
+  const curOpen = curAdd === undefined || curAdd === true;
+  const curSchemaAdd = curAdd !== undefined && typeof curAdd !== 'boolean';
+  // a closed target refuses any key it does not list: a CURRENT schema that is open may carry any such key (the counter-example exists) · one with a schema for the rest may or may not
+  if (closed && curOpen) misfit.push({ code: 'extra', key: '*' });
+  else if (closed && curSchemaAdd) unprovable.push({ code: 'unprovable', key: '*', keyword: 'additionalProperties' });
   if (target.type !== undefined && target.type !== 'object') unprovable.push({ code: 'unprovable', key: '', keyword: 'type' });
   for (const kw of Object.keys(target)) if (!TOP_UNDERSTOOD.has(kw)) unprovable.push({ code: 'unprovable', key: '', keyword: kw });
   if (target.additionalProperties !== undefined && typeof target.additionalProperties !== 'boolean') unprovable.push({ code: 'unprovable', key: '', keyword: 'additionalProperties' });
-  for (const k of Object.keys(curProps)) {
-    const cp = curProps[k]!;
-    if (!(k in tgtProps)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
-    const tp = tgtProps[k]!;
-    const ct = typesOf(cp.type); const tt = typesOf(tp.type);
-    if (tt) {
-      if (!ct) unprovable.push({ code: 'unprovable', key: k, keyword: 'type' });
-      else if (!ct.every((x) => tt.includes(x))) { misfit.push({ code: 'type', key: k }); continue; }
-    }
-    if (Array.isArray(tp.enum)) {
-      if (!Array.isArray(cp.enum) || !(cp.enum as unknown[]).every((v) => (tp.enum as unknown[]).some((w) => sameJson(v, w)))) { misfit.push({ code: 'enum', key: k }); continue; }
+  const currentUnreadTop = Object.keys(current).some((kw) => !TOP_UNDERSTOOD.has(kw));
+  // one shared key (cp = current's schema of it · null = current does not list it, so its value is whatever current lets through for an unlisted key)
+  const fitKey = (k: string, cp: Schema | null, tp: Schema) => {
+    const ct = cp ? typesOf(cp.type) : null; const tt = typesOf(tp.type);
+    // (current's own other conditions — const · pattern · … — could leave no value outside the target's: then no counter-example is claimed)
+    const cpOnlyNotes = !cp || Object.keys(cp).every((kw) => PROP_READ.has(kw));
+    if (cp && Array.isArray(cp.enum)) {
+      // current lists its values: each one is a payload value
+      const bad = (cp.enum as unknown[]).some((v) => (tt ? !typeTakesValue(tt, v) : false) || (Array.isArray(tp.enum) && !(tp.enum as unknown[]).some((w) => sameJson(v, w))));
+      if (bad) { misfit.push({ code: Array.isArray(tp.enum) && (cp.enum as unknown[]).some((v) => !(tp.enum as unknown[]).some((w) => sameJson(v, w))) ? 'enum' : 'type', key: k }); return; }
+    } else {
+      if (tt && !typeTakesAll(tt)) {
+        if (ct) {
+          if (!ct.every((x) => tt.includes(x) || (x === 'integer' && tt.includes('number')))) { misfit.push({ code: 'type', key: k }); return; }
+        } else if (cpOnlyNotes) { misfit.push({ code: 'type', key: k }); return; }
+        else unprovable.push({ code: 'unprovable', key: k, keyword: 'type' });
+      }
+      if (Array.isArray(tp.enum)) {
+        const inEnum = (v: unknown) => (tp.enum as unknown[]).some((w) => sameJson(v, w));
+        // current has no list of values: when its type has endlessly many values (or none is named) some value is outside the target's list; boolean / null have two / one value to look at
+        const finite = ct !== null && ct.every((x) => x === 'boolean' || x === 'null');
+        if (!finite) { if (cpOnlyNotes) { misfit.push({ code: 'enum', key: k }); return; } unprovable.push({ code: 'unprovable', key: k, keyword: 'enum' }); }
+        else if (ct!.some((x) => (x === 'boolean' ? [true, false] : [null]).some((v) => !inEnum(v)))) { misfit.push({ code: 'enum', key: k }); return; }
+      }
     }
     for (const kw of Object.keys(tp)) {
       if (PROP_READ.has(kw)) continue;
-      if (!(kw in cp) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
+      if (!cp || !(kw in cp) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
     }
+  };
+  for (const k of Object.keys(curProps)) {
+    const cp = curProps[k]!;
+    if (!(k in tgtProps)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
+    fitKey(k, cp, tgtProps[k]!);
   }
-  if (misfit.length > 0) return { verdict: 'misfit', reasons: misfit };
+  // the target's own keys that current does not list: a CLOSED current never carries them · an open one may carry any value · a current with a schema for the rest, some value
+  for (const k of Object.keys(tgtProps)) {
+    if (k in curProps || curAdd === false) continue;
+    const tp = tgtProps[k]!;
+    if (Object.keys(tp).every((kw) => NOTE_ONLY.has(kw))) continue;
+    if (curOpen) fitKey(k, null, tp);
+    else unprovable.push({ code: 'unprovable', key: k, keyword: 'additionalProperties' });
+  }
+  if (misfit.length > 0) return currentUnreadTop ? { verdict: 'unprovable', reasons: [...misfit.map((r) => ({ code: 'unprovable' as const, key: r.key, keyword: 'current' })), ...unprovable] } : { verdict: 'misfit', reasons: misfit };
   if (unprovable.length > 0) return { verdict: 'unprovable', reasons: unprovable };
   return { verdict: 'fits', reasons: [] };
 }

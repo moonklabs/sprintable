@@ -276,6 +276,72 @@
       "target": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "string" }, "owner": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
       "verdict": "fits",
       "payloads": [{ "stage": "review" }]
+    },
+    {
+      "name": "an open current may carry a key the target types — the target refuses a value of another type",
+      "current": { "type": "object" },
+      "target": { "type": "object", "properties": { "x": { "type": "string" } } },
+      "verdict": "misfit",
+      "reasons": [{ "code": "type", "key": "x" }],
+      "payloads": [{}, { "x": 1 }]
+    },
+    {
+      "name": "both require x · current says nothing of x except «the rest are numbers» — the target wants a string",
+      "current": { "type": "object", "required": ["x"], "additionalProperties": { "type": "number" } },
+      "target": { "type": "object", "required": ["x"], "properties": { "x": { "type": "string" } } },
+      "verdict": "unprovable",
+      "payloads": [{ "x": 1 }]
+    },
+    {
+      "name": "a closed current never carries the target's own keys",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "a": { "type": "string" }, "x": { "type": "string", "enum": ["p", "q"] } }, "required": ["a"] },
+      "verdict": "fits",
+      "payloads": [{ "a": "z" }]
+    },
+    {
+      "name": "the rest of the keys is a schema current may or may not use — a closed target cannot be judged",
+      "current": { "type": "object", "additionalProperties": { "enum": [] } },
+      "target": { "type": "object", "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{}]
+    },
+    {
+      "name": "a whole number is also a number: integer on the current side fits a number on the target side",
+      "current": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "number" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "x": 1 }, { "x": -7 }]
+    },
+    {
+      "name": "a number on the current side is not always an integer",
+      "current": { "type": "object", "properties": { "x": { "type": "number" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "type", "key": "x" }],
+      "payloads": [{ "x": 1 }, { "x": 1.5 }]
+    },
+    {
+      "name": "boolean has two values: both inside the target's list fits",
+      "current": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "ok": { "enum": [true, false] } }, "required": ["ok"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "ok": true }, { "ok": false }]
+    },
+    {
+      "name": "boolean against a list that leaves one value out",
+      "current": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "ok": { "enum": [true] } }, "required": ["ok"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "enum", "key": "ok" }],
+      "payloads": [{ "ok": true }, { "ok": false }]
+    },
+    {
+      "name": "a current that says something beyond this check (minProperties) — the counter-example might be ruled out by it",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false, "minProperties": 1 },
+      "target": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "a": "x" }]
     }
   ]
 }

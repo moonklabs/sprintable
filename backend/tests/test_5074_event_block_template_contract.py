@@ -80,3 +80,9 @@ def test_a_misfit_case_always_lists_the_payload_that_proves_it() -> None:
 
 def test_every_verdict_is_in_the_file() -> None:
     assert {c["verdict"] for c in FX["publish"]} == {"fits", "misfit", "unprovable"}
+
+
+def test_no_section_of_the_file_is_empty() -> None:
+    """an emptied list would make its parametrized test pass with zero cases — the file must keep all three sections alive"""
+    assert len(FX["templates"]) >= 10 and len(FX["builds"]) >= 2 and len(FX["publish"]) >= 20
+    assert {c["server"] for c in FX["templates"]} == {"ok", "refused"}
