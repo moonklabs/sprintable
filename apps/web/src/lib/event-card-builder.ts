@@ -1,0 +1,273 @@
+// story 5074 (K4b) (b) — the EVENT dialect of the card builder: an event definition's `block_template` (the v1 vocabulary header · text · fields · actions, `{{payload.X}}` / `{{ref.X}}` / `{{label.X}}` / `{{t.X}}`), as a model the
+// builder screens can edit and as the exact JSON the server's gate (`validate_block_template` + `validate_block_template_refs`, event_definition_registry.py) takes. PURE: no React, no fetch.
+//
+// The rule it lives by is the card builder's «raw preservation»: anything not fully understood (a block type outside the four · an unknown key · a field row with an extra key · an action that is not `publish` …) keeps the block RAW and is written back
+// IDENTICAL — an old definition opens and saves without losing a thing. The dialog keeps the ORIGINAL TEXT until the first edit, so an untouched open + save is byte-identical; after an edit the output is this file's canonical key order.
+//
+// `canPublishWith` answers the button picker's one question: «when this card's own payload is published as THAT event (the button posts `{ definition_key, payload: the card's payload }`), will the server's payload_schema check pass?»
+// — `fits` (every payload the current schema allows passes) · `misfit` (some payload it allows is refused) · `unprovable` (the target schema has conditions beyond type / enum / required / additionalProperties that this function cannot decide).
+// A contract file (contracts/event-block-template-shapes.json) is read by this file's tests AND by a backend test that feeds every case to the REAL server code — «fits» must pass there, «misfit» must be refused there.
+import { isVar, newId, type Leaf, type RawBlock } from '@/lib/card-template-builder';
+
+export type EventNamespace = 'payload' | 'ref' | 'label' | 't';
+/** the one regular expression of the vocabulary (block-template.ts MUSTACHE_RE · the server's `_TEMPLATE_MUSTACHE_RE` reads the first two) */
+const MUSTACHE = /\{\{(payload|ref|label|t)\.([a-zA-Z0-9_]+)\}\}/g;
+/** what the server computes for `{{ref.X}}` (BLOCK_TEMPLATE_REF_VOCAB) */
+export const EVENT_REF_VOCAB: readonly string[] = ['work_item'];
+
+/** a text of the template → pieces: a `{{ns.name}}` token is a variable piece `{ v: 'ns.name' }`, everything else (even `{{ payload.x }}` with spaces, which no renderer reads) stays plain text */
+export function eventStringToLeaf(s: string): Leaf {
+  const out: Leaf = [];
+  let last = 0;
+  for (const m of s.matchAll(MUSTACHE)) {
+    if (m.index! > last) out.push({ t: s.slice(last, m.index) });
+    out.push({ v: `${m[1]}.${m[2]}` });
+    last = m.index! + m[0].length;
+  }
+  if (last < s.length) out.push({ t: s.slice(last) });
+  return out;
+}
+export const eventLeafToString = (leaf: Leaf): string => leaf.map((p) => (isVar(p) ? `{{${p.v}}}` : p.t)).join('');
+
+export type EventBlockKind = 'header' | 'text' | 'fields' | 'actions';
+export const EVENT_BLOCK_KINDS: readonly EventBlockKind[] = ['header', 'text', 'fields', 'actions'];
+export interface EventFieldRow { label: Leaf; value: Leaf; /** `undefined` = the key is absent */ optional?: boolean }
+export interface EventActionRow {
+  label: string;
+  definitionKey: string;
+  /** `undefined` = no `auth` key at all */
+  auth?: { humanOnly?: boolean; roles?: string[] };
+}
+export type EventBlock =
+  | { id: string; kind: 'header' | 'text'; text: Leaf }
+  | { id: string; kind: 'fields'; rows: EventFieldRow[] }
+  | { id: string; kind: 'actions'; rows: EventActionRow[] }
+  | RawBlock;
+export interface EventTemplateModel { blocks: EventBlock[] }
+
+const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const onlyKeys = (o: Record<string, unknown>, allowed: readonly string[]) => Object.keys(o).every((k) => allowed.includes(k));
+
+function actionRowOf(a: unknown): EventActionRow | null {
+  if (!isPlain(a) || !onlyKeys(a, ['label', 'action', 'definition_key', 'auth'])) return null;
+  if (a.action !== 'publish' || typeof a.label !== 'string' || typeof a.definition_key !== 'string') return null;
+  const row: EventActionRow = { label: a.label, definitionKey: a.definition_key };
+  if (a.auth !== undefined) {
+    const au = a.auth;
+    if (!isPlain(au) || !onlyKeys(au, ['human_only', 'role'])) return null;
+    if (au.human_only !== undefined && typeof au.human_only !== 'boolean') return null;
+    if (au.role !== undefined && !(Array.isArray(au.role) && au.role.every((r) => typeof r === 'string'))) return null;
+    row.auth = {};
+    if (au.human_only !== undefined) row.auth.humanOnly = au.human_only;
+    if (au.role !== undefined) row.auth.roles = [...(au.role as string[])];
+  }
+  return row;
+}
+
+function toBlock(json: Record<string, unknown>): EventBlock {
+  const raw = (): RawBlock => ({ id: newId(), kind: 'raw', json });
+  if (json.type === 'header' || json.type === 'text') {
+    if (!onlyKeys(json, ['type', 'text']) || typeof json.text !== 'string') return raw();
+    return { id: newId(), kind: json.type, text: eventStringToLeaf(json.text) };
+  }
+  if (json.type === 'fields') {
+    if (!onlyKeys(json, ['type', 'fields']) || !Array.isArray(json.fields)) return raw();
+    const rows: EventFieldRow[] = [];
+    for (const f of json.fields) {
+      if (!isPlain(f) || !onlyKeys(f, ['label', 'value', 'optional']) || typeof f.label !== 'string' || typeof f.value !== 'string') return raw();
+      if (f.optional !== undefined && typeof f.optional !== 'boolean') return raw();
+      rows.push({ label: eventStringToLeaf(f.label), value: eventStringToLeaf(f.value), ...(f.optional !== undefined ? { optional: f.optional } : {}) });
+    }
+    return { id: newId(), kind: 'fields', rows };
+  }
+  if (json.type === 'actions') {
+    if (!onlyKeys(json, ['type', 'actions']) || !Array.isArray(json.actions)) return raw();
+    const rows: EventActionRow[] = [];
+    for (const a of json.actions) { const r = actionRowOf(a); if (!r) return raw(); rows.push(r); }
+    return { id: newId(), kind: 'actions', rows };
+  }
+  return raw();
+}
+
+export type ParsedEventTemplate = { kind: 'ok'; model: EventTemplateModel } | { kind: 'unreadable'; reason: 'json' | 'shape' };
+
+/** the dialog's `blockTemplate` text → the model. Empty text = no template (0 blocks). Text that is not JSON, or not `{ blocks: [object …] }`, cannot be shown as blocks: the screen then offers the JSON view only. */
+export function parseEventTemplate(text: string): ParsedEventTemplate {
+  if (text.trim() === '') return { kind: 'ok', model: { blocks: [] } };
+  let json: unknown;
+  try { json = JSON.parse(text); } catch { return { kind: 'unreadable', reason: 'json' }; }
+  if (!isPlain(json) || !Array.isArray(json.blocks) || !json.blocks.every(isPlain)) return { kind: 'unreadable', reason: 'shape' };
+  if (!onlyKeys(json, ['blocks'])) return { kind: 'unreadable', reason: 'shape' }; // (a template with other top-level keys is the JSON view's)
+  return { kind: 'ok', model: { blocks: (json.blocks as Record<string, unknown>[]).map(toBlock) } };
+}
+
+function blockToJson(b: EventBlock): Record<string, unknown> {
+  if (b.kind === 'raw') return b.json;
+  if (b.kind === 'fields') return { type: 'fields', fields: b.rows.map((r) => ({ label: eventLeafToString(r.label), value: eventLeafToString(r.value), ...(r.optional !== undefined ? { optional: r.optional } : {}) })) };
+  if (b.kind === 'actions') {
+    return {
+      type: 'actions',
+      actions: b.rows.map((r) => ({
+        label: r.label, action: 'publish', definition_key: r.definitionKey,
+        ...(r.auth ? { auth: { ...(r.auth.humanOnly !== undefined ? { human_only: r.auth.humanOnly } : {}), ...(r.auth.roles !== undefined ? { role: r.auth.roles } : {}) } } : {}),
+      })),
+    };
+  }
+  return { type: b.kind, text: eventLeafToString(b.text) };
+}
+export const toEventTemplate = (m: EventTemplateModel): { blocks: Record<string, unknown>[] } => ({ blocks: m.blocks.map(blockToJson) });
+/** the text the dialog stores: `''` when there is no block (the dialog sends `null` for blank), else the same two-space JSON it shows */
+export const serializeEventTemplate = (m: EventTemplateModel): string => (m.blocks.length === 0 ? '' : JSON.stringify(toEventTemplate(m), null, 2));
+
+/** JSON with every object's keys sorted — two templates that mean the same compare equal whatever order a database or a person wrote the keys in */
+export function canonicalJson(v: unknown): string {
+  const sort = (x: unknown): unknown => (Array.isArray(x) ? x.map(sort) : isPlain(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sort(x[k])])) : x);
+  return JSON.stringify(sort(v));
+}
+
+// ── editing (each returns a NEW model) ────────────────────────────────────────────────────────────────────────────────────────────────
+export function newEventBlock(kind: EventBlockKind, id: string = newId()): EventBlock {
+  if (kind === 'header' || kind === 'text') return { id, kind, text: [] };
+  if (kind === 'fields') return { id, kind, rows: [{ label: [], value: [] }] };
+  return { id, kind, rows: [{ label: '', definitionKey: '' }] };
+}
+const mapBlock = (m: EventTemplateModel, id: string, f: (b: EventBlock) => EventBlock): EventTemplateModel => ({ ...m, blocks: m.blocks.map((b) => (b.id === id ? f(b) : b)) });
+
+export const setBlockText = (m: EventTemplateModel, id: string, text: Leaf): EventTemplateModel =>
+  mapBlock(m, id, (b) => (b.kind === 'header' || b.kind === 'text' ? { ...b, text } : b));
+
+export function updateFieldRow(m: EventTemplateModel, id: string, index: number, patch: Partial<EventFieldRow>): EventTemplateModel {
+  return mapBlock(m, id, (b) => (b.kind === 'fields' ? { ...b, rows: b.rows.map((r, i) => (i === index ? { ...r, ...patch } : r)) } : b));
+}
+export const addFieldRow = (m: EventTemplateModel, id: string): EventTemplateModel => mapBlock(m, id, (b) => (b.kind === 'fields' ? { ...b, rows: [...b.rows, { label: [], value: [] }] } : b));
+
+/** the patch of an action row: `humanOnly` / `roles` set the `auth`; when nothing is limited any more the `auth` key goes away (a template carries no empty `auth`) */
+export interface ActionPatch { label?: string; definitionKey?: string; humanOnly?: boolean; roles?: string[] }
+export function updateActionRow(m: EventTemplateModel, id: string, index: number, patch: ActionPatch): EventTemplateModel {
+  return mapBlock(m, id, (b) => {
+    if (b.kind !== 'actions') return b;
+    return { ...b, rows: b.rows.map((r, i) => {
+      if (i !== index) return r;
+      const next: EventActionRow = { label: patch.label ?? r.label, definitionKey: patch.definitionKey ?? r.definitionKey };
+      const humanOnly = patch.humanOnly !== undefined ? patch.humanOnly : r.auth?.humanOnly;
+      const roles = patch.roles !== undefined ? patch.roles : r.auth?.roles;
+      const hasAuth = humanOnly === true || (roles !== undefined && roles.length > 0);
+      if (hasAuth) next.auth = { ...(humanOnly !== undefined ? { humanOnly } : {}), ...(roles !== undefined && roles.length > 0 ? { roles } : {}) };
+      return next;
+    }) };
+  });
+}
+export const addActionRow = (m: EventTemplateModel, id: string): EventTemplateModel => mapBlock(m, id, (b) => (b.kind === 'actions' ? { ...b, rows: [...b.rows, { label: '', definitionKey: '' }] } : b));
+/** a row taken out of a fields / actions block (the block itself stays; the screen says the block needs a row) */
+export function removeRow(m: EventTemplateModel, id: string, index: number): EventTemplateModel {
+  return mapBlock(m, id, (b) => (b.kind === 'fields' ? { ...b, rows: b.rows.filter((_, i) => i !== index) } : b.kind === 'actions' ? { ...b, rows: b.rows.filter((_, i) => i !== index) } : b));
+}
+
+// ── what the server's gate would refuse (said before the save) ────────────────────────────────────────────────────────────────────────
+export type EventIssueCode = 'textEmpty' | 'fieldsNoRows' | 'actionsNoRows' | 'actionLabelEmpty' | 'actionKeyEmpty' | 'payloadUnknown' | 'refUnknown';
+export interface EventIssue { code: EventIssueCode; blockIndex: number; rowIndex?: number; name?: string }
+const leavesOf = (b: EventBlock): Leaf[] => (b.kind === 'header' || b.kind === 'text' ? [b.text] : b.kind === 'fields' ? b.rows.flatMap((r) => [r.label, r.value]) : []);
+
+/** `payloadNames` = the keys of the event's own payload_schema (`null` = that schema cannot be read: the cross-check is skipped, the server still does it) */
+export function eventIssues(m: EventTemplateModel, payloadNames: readonly string[] | null): EventIssue[] {
+  const out: EventIssue[] = [];
+  m.blocks.forEach((b, blockIndex) => {
+    if (b.kind === 'raw') return;
+    if ((b.kind === 'header' || b.kind === 'text') && eventLeafToString(b.text).trim() === '') out.push({ code: 'textEmpty', blockIndex });
+    if (b.kind === 'fields' && b.rows.length === 0) out.push({ code: 'fieldsNoRows', blockIndex });
+    if (b.kind === 'actions') {
+      if (b.rows.length === 0) out.push({ code: 'actionsNoRows', blockIndex });
+      b.rows.forEach((r, rowIndex) => {
+        if (r.label.trim() === '') out.push({ code: 'actionLabelEmpty', blockIndex, rowIndex });
+        if (r.definitionKey.trim() === '') out.push({ code: 'actionKeyEmpty', blockIndex, rowIndex });
+      });
+    }
+    // the server reads the namespaces `payload` and `ref` only (label · t are free): a payload key the event does not have, a ref kind the server cannot compute
+    const seen = new Set<string>();
+    for (const leaf of leavesOf(b)) {
+      for (const p of leaf) {
+        if (!isVar(p) || seen.has(p.v)) continue;
+        seen.add(p.v);
+        const [ns, ...rest] = p.v.split('.');
+        const name = rest.join('.');
+        if (ns === 'payload' && payloadNames !== null && !payloadNames.includes(name)) out.push({ code: 'payloadUnknown', blockIndex, name });
+        if (ns === 'ref' && !EVENT_REF_VOCAB.includes(name)) out.push({ code: 'refUnknown', blockIndex, name });
+      }
+    }
+  });
+  return out;
+}
+
+// ── the event's own fields (the variable source) ──────────────────────────────────────────────────────────────────────────────────────
+export interface PayloadField { name: string; type: string | null; required: boolean; enum: string[] | null }
+/** the keys of a payload_schema TEXT (the dialog's payload field); `null` when it is not a JSON object — the picker then offers no payload chips and says so */
+export function payloadFieldsOf(schemaText: string): PayloadField[] | null {
+  let s: unknown;
+  try { s = JSON.parse(schemaText); } catch { return null; }
+  if (!isPlain(s)) return null;
+  const props = isPlain(s.properties) ? s.properties : {};
+  const req = Array.isArray(s.required) ? (s.required as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  return Object.keys(props).map((name) => {
+    const p = isPlain(props[name]) ? (props[name] as Record<string, unknown>) : {};
+    return {
+      name, type: typeof p.type === 'string' ? p.type : null, required: req.includes(name),
+      enum: Array.isArray(p.enum) && p.enum.every((x) => typeof x === 'string') ? (p.enum as string[]) : null,
+    };
+  });
+}
+
+// ── can THIS card's payload be published as THAT event? ───────────────────────────────────────────────────────────────────────────────
+export type PublishVerdict = 'fits' | 'misfit' | 'unprovable';
+export type PublishReasonCode = 'required' | 'extra' | 'type' | 'enum' | 'unprovable';
+export interface PublishReason { code: PublishReasonCode; key: string; /** the keyword that cannot be decided (code `unprovable`) */ keyword?: string }
+export interface PublishFit { verdict: PublishVerdict; reasons: PublishReason[] }
+type Schema = Record<string, unknown>;
+
+/** the keywords that decide on their own at the top of a schema (anything else there — allOf · oneOf · patternProperties · minProperties · if/then … — is beyond this function) */
+const TOP_UNDERSTOOD = new Set(['$schema', '$id', 'title', 'description', 'type', 'properties', 'required', 'additionalProperties']);
+/** the keywords of one property this function reads itself; the rest are decided only when the current property carries the very same condition */
+const PROP_READ = new Set(['type', 'enum', 'title', 'description', 'default', 'examples']);
+
+const typesOf = (t: unknown): string[] | null => (typeof t === 'string' ? [t] : Array.isArray(t) && t.every((x) => typeof x === 'string') ? (t as string[]) : null);
+const sameJson = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+
+/**
+ * `current` = the schema of the event the card is (its payload is what the button posts) · `target` = the event the button publishes.
+ * `misfit` is claimed only when a counter-example exists (a payload `current` allows that `target` refuses): a key the target requires but current does not always carry · a key current may carry that a closed target does not know · a type or an enum the target does not take.
+ * `fits` only when nothing the target checks can fail: every condition of a shared key is a type / enum read above, or the very same condition current already puts on it. Otherwise `unprovable`.
+ */
+export function canPublishWith(current: Schema, target: Schema): PublishFit {
+  const misfit: PublishReason[] = [];
+  const unprovable: PublishReason[] = [];
+  const curProps = isPlain(current.properties) ? (current.properties as Record<string, Schema>) : {};
+  const tgtProps = isPlain(target.properties) ? (target.properties as Record<string, Schema>) : {};
+  const curReq = Array.isArray(current.required) ? (current.required as string[]) : [];
+  const tgtReq = Array.isArray(target.required) ? (target.required as string[]) : [];
+  for (const k of tgtReq) if (!curReq.includes(k)) misfit.push({ code: 'required', key: k });
+  const closed = target.additionalProperties === false;
+  // a closed target refuses any key it does not list: a CURRENT schema that is not closed may carry any such key (the counter-example exists)
+  if (closed && current.additionalProperties !== false) misfit.push({ code: 'extra', key: '*' });
+  if (target.type !== undefined && target.type !== 'object') unprovable.push({ code: 'unprovable', key: '', keyword: 'type' });
+  for (const kw of Object.keys(target)) if (!TOP_UNDERSTOOD.has(kw)) unprovable.push({ code: 'unprovable', key: '', keyword: kw });
+  if (target.additionalProperties !== undefined && typeof target.additionalProperties !== 'boolean') unprovable.push({ code: 'unprovable', key: '', keyword: 'additionalProperties' });
+  for (const k of Object.keys(curProps)) {
+    const cp = curProps[k]!;
+    if (!(k in tgtProps)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
+    const tp = tgtProps[k]!;
+    const ct = typesOf(cp.type); const tt = typesOf(tp.type);
+    if (tt) {
+      if (!ct) unprovable.push({ code: 'unprovable', key: k, keyword: 'type' });
+      else if (!ct.every((x) => tt.includes(x))) { misfit.push({ code: 'type', key: k }); continue; }
+    }
+    if (Array.isArray(tp.enum)) {
+      if (!Array.isArray(cp.enum) || !(cp.enum as unknown[]).every((v) => (tp.enum as unknown[]).some((w) => sameJson(v, w)))) { misfit.push({ code: 'enum', key: k }); continue; }
+    }
+    for (const kw of Object.keys(tp)) {
+      if (PROP_READ.has(kw)) continue;
+      if (!(kw in cp) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
+    }
+  }
+  if (misfit.length > 0) return { verdict: 'misfit', reasons: misfit };
+  if (unprovable.length > 0) return { verdict: 'unprovable', reasons: unprovable };
+  return { verdict: 'fits', reasons: [] };
+}
