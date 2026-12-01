@@ -354,3 +354,58 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   if (unprovable.length > 0) return { verdict: 'unprovable', reasons: unprovable };
   return { verdict: 'fits', reasons: [] };
 }
+
+// ── the button's target list (PO): the SAME list the server judges a press against — enabled org events ∪ platform defaults (org wins) — shown whole, never hidden ─────────────────────
+/** one event definition as the events page lists it (GET /api/events/definitions): disabled ones are in the list too */
+export interface TargetDef { key: string; name?: string | null; org_id: string | null; enabled: boolean; payload_schema: Record<string, unknown> }
+/** `fits` = can be picked · `unprovable` = can be picked, with the line «the server may refuse» · `dimmed` = shown with its reason, cannot be picked */
+export type TargetState = 'fits' | 'unprovable' | 'dimmed';
+/** why a target is dimmed: off · covered by this organisation's own event of the same key (the server uses that one) · or the first counter-example of the check */
+export type TargetWhy = { code: 'disabled' } | { code: 'shadowed' } | { code: PublishReasonCode; key: string };
+export interface TargetChoice { key: string; name: string; platform: boolean; state: TargetState; /** why it is dimmed (the first reason) · null when it can be picked */ why: TargetWhy | null }
+const STATE_ORDER: Record<TargetState, number> = { fits: 0, unprovable: 1, dimmed: 2 };
+
+/**
+ * the definition a press of `key` REALLY uses — the server's own rule (events.py `_enabled_event_definition`): among the ENABLED ones of that key this organisation's own comes before the platform default; none enabled = none (the server answers 404).
+ * (An organisation's event that is turned off lets the platform default of the same key through.) Everything below reads a key through this one rule, so the list and the warning cannot say what the server would not do.
+ */
+export function effectiveDefinition(defs: readonly TargetDef[], key: string): TargetDef | null {
+  const on = defs.filter((d) => d.key === key && d.enabled);
+  return on.find((d) => d.org_id !== null) ?? on.find((d) => d.org_id === null) ?? null;
+}
+
+/** the schema check of ONE target (null = the card's own schema cannot be read: nothing can be proven) */
+function judge(def: TargetDef, current: Schema | null): { state: TargetState; why: TargetWhy | null } {
+  if (!current) return { state: 'unprovable', why: null };
+  const r = canPublishWith(current, def.payload_schema);
+  if (r.verdict === 'fits') return { state: 'fits', why: null };
+  if (r.verdict === 'unprovable') return { state: 'unprovable', why: null };
+  const first = r.reasons[0]!;
+  return { state: 'dimmed', why: { code: first.code, key: first.key } };
+}
+
+/** the state of ONE row of the list (`all` = the whole list: a row covered by the organisation's own event of the same key is not what a press uses) */
+export function targetState(def: TargetDef, current: Schema | null, all: readonly TargetDef[] = [def]): { state: TargetState; why: TargetWhy | null } {
+  if (!def.enabled) return { state: 'dimmed', why: { code: 'disabled' } };
+  if (effectiveDefinition(all, def.key) !== def) return { state: 'dimmed', why: { code: 'shadowed' } };
+  return judge(def, current);
+}
+
+/** the picker's list: «this organisation» and «platform defaults» (platform = `org_id` null), each with what can be picked first, then what only may work, then what is shown dimmed */
+export function targetChoices(defs: readonly TargetDef[], current: Schema | null): { org: TargetChoice[]; platform: TargetChoice[] } {
+  const all: TargetChoice[] = defs.map((d) => ({ key: d.key, name: d.name?.trim() || d.key, platform: d.org_id === null, ...targetState(d, current, defs) }));
+  const order = (a: TargetChoice, b: TargetChoice) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
+  return { org: all.filter((c) => !c.platform).sort(order), platform: all.filter((c) => c.platform).sort(order) };
+}
+
+/** what to say under a button whose key is already chosen (the list or the schema may have changed since): nothing · a warning — never a block on saving. The key is read as the server reads it (`effectiveDefinition`). */
+export type ChosenStatus = 'ok' | 'unprovable' | 'misfit' | 'disabled' | 'unknown';
+export function chosenStatus(key: string, defs: readonly TargetDef[], current: Schema | null): { status: ChosenStatus; why: TargetWhy | null } {
+  if (key.trim() === '') return { status: 'ok', why: null };
+  const def = effectiveDefinition(defs, key);
+  if (!def) return defs.some((d) => d.key === key) ? { status: 'disabled', why: { code: 'disabled' } } : { status: 'unknown', why: null };
+  const s = judge(def, current);
+  if (s.state === 'fits') return { status: 'ok', why: null };
+  if (s.state === 'unprovable') return { status: 'unprovable', why: null };
+  return { status: 'misfit', why: s.why };
+}

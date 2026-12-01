@@ -1035,6 +1035,8 @@ describe('OrganizationEventsPage — 폼 초안(story #4370)', () => {
     await mount();
     await open(koMessages.organization.eventCreateCta);
     await act(async () => { switchToAdvancedTab(); });
+    // story 5074 — the advanced tab opens the card shape with blocks first; this test is about the JSON text, so it goes to the JSON view (the view is part of the draft too)
+    await act(async () => { ([...document.body.querySelectorAll('[data-slot="dialog-content"] button')].find((b) => b.textContent === koMessages.eventCardBuilder.viewJson) as HTMLElement).click(); });
     await act(async () => {
       fillName('릴리즈 흐름');
       setValue(document.body.querySelector('#event-block-template') as HTMLTextAreaElement, '{\n  "title": "릴리즈"\n}');
@@ -1126,5 +1128,95 @@ describe('[SID:4388] event definer dialog — «기본 · 고급» uses the shar
     expect(dialog.querySelector('[role="tabpanel"] #event-payload-schema')).not.toBeNull();
     // the name field stays outside the panels (it belongs to both tabs)
     expect(dialog.querySelector('[role="tabpanel"] #event-name')).toBeNull();
+  });
+});
+
+// story 5074 (K4b) (c) — the advanced tab builds the card shape with blocks first; the JSON view is one click away and both work on the SAME text
+describe('[SID:5074] event dialog — the card shape built with blocks (advanced tab)', () => {
+  const OLD_TEMPLATE = { blocks: [{ type: 'header', text: '릴리즈 {{payload.foo}}' }, { type: 'divider' }, { type: 'actions', actions: [{ label: '확인', action: 'publish', definition_key: 'org.moonklabs.weird', auth: { human_only: true } }] }] };
+  // (a routing the three-form «기본» tab cannot show → the edit dialog opens on the advanced tab)
+  const weird = (overrides: Record<string, unknown> = {}) => customWithId({
+    id: 'def-weird', key: 'org.moonklabs.weird',
+    payload_schema: { type: 'object', properties: { foo: { type: 'string' } }, required: [], additionalProperties: false },
+    routing: { escalation: { kind: 'server_derived', target: 'none' }, broadcast: { kind: 'server_derived', target: 'goal_owner' } },
+    block_template: OLD_TEMPLATE, ...overrides,
+  });
+  const content = () => document.body.querySelector('[data-slot="dialog-content"]') as HTMLElement;
+  const button = (text: string) => [...content().querySelectorAll('button')].find((b) => b.textContent === text || (b.textContent ?? '').includes(text)) as HTMLButtonElement;
+  const setText = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    await act(async () => {
+      const proto = el instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const save = async () => { await act(async () => { button(koMessages.organization.eventEditSubmit).dispatchEvent(new MouseEvent('click', { bubbles: true })); }); };
+  const patched = (calls: { method?: string; body?: string }[]) => JSON.parse(calls.find((c) => c.method === 'PATCH')!.body!) as { block_template: unknown };
+
+  it('⭐an old definition opens on the blocks (not the JSON) and saving it untouched sends the SAME template — the unknown block included', async () => {
+    const calls = mockFetches([weird()]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta);
+    expect(content().querySelector('[data-testid="event-card-builder"]')).not.toBeNull();
+    expect(content().querySelector('#event-block-template')).toBeNull();
+    expect(content().querySelectorAll('[data-block-id]').length).toBe(3);
+    // the words a first-time person reads (PO): the head says «카드 모양», not the field name · the tab says «고급» (the JSON is the «JSON 보기» button's word)
+    const section = content().querySelector('[data-testid="event-block-template-section"]')!.textContent!;
+    expect(section).toContain(koMessages.eventCardBuilder.cardShapeLabel);
+    expect(section).not.toContain('block_template');
+    expect([koMessages.organization.definerTabAdvanced, koMessages.eventCardBuilder.cardShapeLabel]).toEqual(['고급', '카드 모양']);
+    expect(content().textContent).not.toContain('고급 (JSON)');
+    await save();
+    expect(patched(calls).block_template).toEqual(OLD_TEMPLATE);
+  });
+
+  it('⭐blocks and the JSON view exchange the SAME text: built → shown as JSON · the JSON changed → shown as blocks · what is saved is that text', async () => {
+    const calls = mockFetches([weird({ block_template: null })]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta);
+    expect(content().querySelectorAll('[data-block-id]').length).toBe(0);
+    await act(async () => { button(koMessages.eventCardBuilder.blockText).click(); });
+    await setText(content().querySelector(`textarea[aria-label="${koMessages.eventCardBuilder.textField}"], input[aria-label="${koMessages.eventCardBuilder.textField}"]`) as HTMLInputElement, '블록으로 쓴 글 {{payload.foo}}');
+    await act(async () => { button(koMessages.eventCardBuilder.viewJson).click(); });
+    const json = content().querySelector('#event-block-template') as HTMLTextAreaElement;
+    expect(JSON.parse(json.value)).toEqual({ blocks: [{ type: 'text', text: '블록으로 쓴 글 {{payload.foo}}' }] });
+    await setText(json, JSON.stringify({ blocks: [{ type: 'header', text: 'JSON으로 고친 제목' }] }));
+    await act(async () => { button(koMessages.eventCardBuilder.viewBuild).click(); });
+    expect(content().querySelectorAll('[data-block-id]').length).toBe(1);
+    expect((content().querySelector(`input[aria-label="${koMessages.eventCardBuilder.headerField}"]`) as HTMLInputElement).value).toBe('JSON으로 고친 제목');
+    await save();
+    expect(patched(calls).block_template).toEqual({ blocks: [{ type: 'header', text: 'JSON으로 고친 제목' }] });
+  });
+
+  it('⭐the events the page lists (a platform default and a disabled one too) are the targets a button of the card may pick — nothing is hidden', async () => {
+    mockFetches([
+      weird({ block_template: { blocks: [{ type: 'actions', actions: [{ label: '확인', action: 'publish', definition_key: '' }] }] } }),
+      customWithId({ id: 'def-other', key: 'org.moonklabs.other', name: '다른 이벤트' }),
+      customWithId({ id: 'def-off', key: 'org.moonklabs.paused', name: '꺼 둔 이벤트', enabled: false }),
+      { ...customNoId(), id: undefined, key: 'preset.stage_changed', org_id: null, name: '기본 이벤트' },
+    ]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta, 'org.moonklabs.weird');
+    await act(async () => { (content().querySelector('[data-testid="action-row-0"] button[aria-label^="내보낼 이벤트"]') as HTMLButtonElement).click(); });
+    for (const k of ['org.moonklabs.other', 'org.moonklabs.paused', 'preset.stage_changed']) expect(document.body.querySelector(`[data-testid="target-${k}"]`), k).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="target-org.moonklabs.paused"]')!.hasAttribute('data-disabled')).toBe(true); // (shown, with its reason — not hidden)
+  });
+
+  it('the dialog head lets the tabs drop to their own line and keeps the title its own width (on a phone the tabs used to eat the title: one letter per line — measured in a real Chrome at 430 → 320 px)', async () => {
+    mockFetches([weird()]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta);
+    const head = content().querySelector('[data-testid="event-dialog-head"]') as HTMLElement;
+    expect(head.className).toContain('flex-wrap');
+    expect(head.querySelector('[data-slot="dialog-title"]')!.className).toContain('shrink-0');
+  });
+
+  it('every block taken out sends no template at all (null — the same as an empty JSON field)', async () => {
+    const calls = mockFetches([weird({ block_template: { blocks: [{ type: 'text', text: '글' }] } })]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta);
+    await act(async () => { (content().querySelector('[data-testid="builder-block-0"] button[aria-label$="삭제"]') as HTMLButtonElement).click(); });
+    await save();
+    expect(patched(calls).block_template).toBeNull();
   });
 });

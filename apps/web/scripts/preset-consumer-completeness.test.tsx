@@ -89,6 +89,8 @@ const SRC_ROOT = path.resolve(__dirname, '../src');
 const EXPECTED_CONSUMERS = [
   'components/chat/event-block-card.tsx',
   'components/chat/approval-request-card.tsx',
+  // story 5074(K4b) — 이벤트 카드 빌더 미리 보기: 관리자가 지은 템플릿을 «예시 값»으로 그린다(preset 소비처가 아님 · 번역 인자는 비워 `t.*`가 ⟨missing⟩ 표지로 정직하게 보임). 새 소비처임을 알고 등재.
+  'components/organization/event-card-builder.tsx',
 ].sort();
 
 /** src 트리를 훑어 `renderBlockTemplate(` **호출**(정의 자체는 제외)이 있는 비-테스트

@@ -183,7 +183,8 @@ function renderInlineMarkdown(text: string): React.ReactNode {
 // 마커 조각 판별도 같은 이유로 .test() 재검사 대신 split 결과의 인덱스 홀짝으로 가른다 —
 // 캡처 그룹 1개짜리 정규식의 split은 [평문, 매치, 평문, 매치, ...] 순서를 보장하므로
 // (홀수 인덱스=캡처된 매치) 공유 정규식 객체의 lastIndex 상태와 완전히 무관하다.
-function renderTextWithMissingMarkers(text: string, withProject: (href: string) => string): React.ReactNode {
+// story 5074 — the event card builder's preview draws its words with this SAME renderer (bold · `code` · entity chips · the «missing» marker) so the preview and the chat card cannot differ
+export function renderTextWithMissingMarkers(text: string, withProject: (href: string) => string): React.ReactNode {
   const parts = text.split(MISSING_MARKER_RE);
   if (parts.length === 1) return renderTextWithEntityTokens(text, withProject);
   return parts.map((part, i) =>

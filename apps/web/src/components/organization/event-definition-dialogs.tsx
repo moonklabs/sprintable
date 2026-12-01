@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
+import { EventCardBuilder } from '@/components/organization/event-card-builder';
 import { EventDefinerForm } from '@/components/organization/event-definer-form';
 import { type DefinerFormState, deriveDefinition, emptyFormState, tryReverseParse, validateKeySuffix, withHeaderName } from '@/components/organization/event-definer-logic';
 import { useSampleText } from '@/components/organization/use-sample-text';
@@ -71,13 +72,17 @@ function parseJsonField(raw: string, field: string): Record<string, unknown> {
 interface EventFormDraft {
   name: string; keySuffix: string; payloadSchema: string; routing: string; blockTemplate: string;
   humanOnly: boolean; rolesCsv: string; definerState: DefinerFormState; tab: 'basic' | 'advanced'; advancedOnly: boolean;
+  /** story 5074 — the card shape in the advanced tab: built with blocks (first) or the JSON text (a draft saved before this had none → blocks) */
+  blockView?: 'build' | 'json';
 }
 
 export function EventFormDialog({
-  mode, target, open, onOpenChange, orgSlug, onSaved, t, tc, addToast,
+  mode, target, open, onOpenChange, orgSlug, onSaved, t, tc, addToast, definitions = [],
 }: {
   mode: 'create' | 'edit';
   target?: EventDefinition | null;
+  /** story 5074 — the events a button of the card may send: the list the page already holds (the disabled ones too) */
+  definitions?: readonly EventDefinition[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orgSlug: string;
@@ -110,11 +115,12 @@ export function EventFormDialog({
         definerState: parsed ?? emptyFormState(),
         tab: parsed ? 'basic' : 'advanced',
         advancedOnly: !parsed,
+        blockView: 'build',
       };
     }
     return {
       name: '', keySuffix: '', payloadSchema: DEFAULT_PAYLOAD_SCHEMA, routing: DEFAULT_ROUTING, blockTemplate: '',
-      humanOnly: false, rolesCsv: '', definerState: emptyFormState(), tab: 'basic', advancedOnly: false,
+      humanOnly: false, rolesCsv: '', definerState: emptyFormState(), tab: 'basic', advancedOnly: false, blockView: 'build',
     };
   }, [mode, target, orgSlug]);
   const [form, setForm, clearFormDraft] = useJsonFieldDraft<EventFormDraft>(
@@ -124,11 +130,14 @@ export function EventFormDialog({
     initialForm,
   );
   const { name, keySuffix, payloadSchema, routing, blockTemplate, humanOnly, rolesCsv, definerState, tab, advancedOnly } = form;
+  const blockView = form.blockView ?? 'build';
+  const tCard = useTranslations('eventCardBuilder');
   const setName = (v: string) => setForm((f) => ({ ...f, name: v }));
   const setKeySuffix = (v: string) => setForm((f) => ({ ...f, keySuffix: v }));
   const setPayloadSchema = (v: string) => setForm((f) => ({ ...f, payloadSchema: v }));
   const setRouting = (v: string) => setForm((f) => ({ ...f, routing: v }));
   const setBlockTemplate = (v: string) => setForm((f) => ({ ...f, blockTemplate: v }));
+  const setBlockView = (v: 'build' | 'json') => setForm((f) => ({ ...f, blockView: v }));
   const setHumanOnly = (v: boolean) => setForm((f) => ({ ...f, humanOnly: v }));
   const setRolesCsv = (v: string) => setForm((f) => ({ ...f, rolesCsv: v }));
   const setDefinerState = (v: DefinerFormState) => setForm((f) => ({ ...f, definerState: v }));
@@ -278,8 +287,9 @@ export function EventFormDialog({
             `contents` keeps the dialog's layout as before. */}
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'basic' | 'advanced')} className="contents">
         <DialogHeader>
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle>{mode === 'create' ? t('eventCreateDialogTitle') : t('eventEditDialogTitle')}</DialogTitle>
+          {/* story 5074 (PO) — on a phone the tab row used to eat the title's width (one letter per line): the title keeps its own width and the tabs drop to their own line when they do not fit beside it */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-testid="event-dialog-head">
+            <DialogTitle className="shrink-0">{mode === 'create' ? t('eventCreateDialogTitle') : t('eventEditDialogTitle')}</DialogTitle>
               <TabsList activateOnFocus className="shrink-0">
                 <TabsTrigger value="basic" disabled={advancedOnly}>
                   {t('definerTabBasic')}
@@ -353,7 +363,21 @@ export function EventFormDialog({
               </div>
               <JsonField id="event-payload-schema" label={t('eventPayloadSchemaLabel')} value={payloadSchema} onChange={setPayloadSchema} />
               <JsonField id="event-routing" label={t('eventRoutingLabel')} value={routing} onChange={setRouting} />
-              <JsonField id="event-block-template" label={`${t('eventBlockTemplateLabel')} (${tc('optional')})`} value={blockTemplate} onChange={setBlockTemplate} />
+              {/* story 5074 — the card shape is built with blocks first; the JSON text stays one click away and both work on the same text */}
+              <div className="space-y-1.5" data-testid="event-block-template-section">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {blockView === 'build' ? <span className="text-sm font-medium text-foreground">{`${tCard('cardShapeLabel')} (${tc('optional')})`}</span> : <span />}
+                  <div role="group" aria-label={tCard('viewLabel')} className="inline-flex gap-1">
+                    <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'build'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('build')}>{tCard('viewBuild')}</Button>
+                    <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'json'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('json')}>{tCard('viewJson')}</Button>
+                  </div>
+                </div>
+                {blockView === 'build' ? (
+                  <EventCardBuilder value={blockTemplate} onChange={setBlockTemplate} payloadSchemaText={payloadSchema} definitions={definitions} onShowJson={() => setBlockView('json')} />
+                ) : (
+                  <JsonField id="event-block-template" label={`${t('eventBlockTemplateLabel')} (${tc('optional')})`} value={blockTemplate} onChange={setBlockTemplate} />
+                )}
+              </div>
               <div className="space-y-1.5">
                 <label className="flex items-center gap-2 text-sm text-foreground">
                   <input type="checkbox" checked={humanOnly} onChange={(e) => setHumanOnly(e.target.checked)} className="size-4" />

@@ -38,7 +38,7 @@ const VIA: Record<string, { source: string; why: string }> = {
 
 /** 초안 대상이 아닌 여러 줄 칸 파일 → 사유. */
 const EXEMPT: Record<string, string> = {
-  'components/organization/card-template-builder.tsx': '카드 템플릿 만들기 페이지(story 5064 K4 W2) — 닫히는 창 · 패널 밖의 한 장이고 «저장» 단추로 서버에 올린다(고치는 동안의 값은 화면 상태 — 이탈 경고 초안은 W3 손길과 함께)',
+  'components/organization/leaf-editor.tsx': '제어형 부품(story 5074 K4b — value/onChange를 부모가 줌): 카드 템플릿 만들기 페이지(story 5064 K4 W2 · 닫히는 창 밖의 한 장 · «저장»으로 서버에 올림)와 이벤트 정의 창(고급 탭 · 그 창의 폼 전체가 useJsonFieldDraft 초안)이 값을 소유해 판단한다',
   'components/ds/showcase/showcase-parts-a.tsx': '견본 화면(`/design-system`) — 값을 저장하는 폼이 아니라 부품 상태를 보여 주는 견본 · 창 밖',
   'app/(authenticated)/[ws]/[proj]/docs/[slug]/page.tsx': '페이지 본문 — 닫히는 창 · 패널 밖',
   'app/(authenticated)/[ws]/[proj]/goals/[id]/page.tsx': '목표 상세 페이지 편집 폼 — 창 밖(파일의 창은 지우기 확인뿐)',
