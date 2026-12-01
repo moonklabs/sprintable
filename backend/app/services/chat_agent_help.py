@@ -1,7 +1,7 @@
 """story 5063 (K3) — what the PRODUCT does for an agent nobody has taught: it shows the work an agent reports as a progress card, tells it (in the answer of the send) when a smarter shape exists, and says what it did to its numbers.
 Three small, separate things — none of them rewrites the agent's words, none is written by a client:
 
-1. `choose_under_refs` — an AGENT's words that point at TWO OR MORE objects (stories · tasks) that were GIVEN TO that agent (it is an assignee) and that it may see: the server keeps the POINTERS (`kind` + `ref`, nothing else) in
+1. `choose_under_refs` — an AGENT's words that point at TWO OR MORE objects (stories · tasks) that were GIVEN TO that agent (it is an assignee) and that it may see — or (story 5082) a REPORT of two or more objects it may see whoever holds them (`progress_report_shape`): the server keeps the POINTERS (`kind` + `ref`, nothing else) in
    `msg_metadata['under_refs']`. The title and the state of each are NOT stored: the screen reads them for the person looking (their session, their rights — the same read an object card makes), so a person who may not see a
    project sees «not visible», and the state is the state NOW, not the state at the moment of sending. (PO 11-30.) The sender's own rights decide only WHAT may be pointed at (an object it cannot see is left out at write).
 2. `send_hints` — lines in the answer of the send (`hints: [{code, text}]`, beside `references` · `delivery`): «this message looks like a numbered list of options — a choices block lets the person answer with a button» and «these
@@ -40,6 +40,70 @@ def normalize_under_refs(raw: Any) -> list[dict[str, str]] | None:
     return out if UNDER_REFS_MIN <= len(out) <= UNDER_REFS_MAX else None
 
 
+# story 5082 (PO 12-01) — a REPORT of several objects: the words of an agent that tells a person how the team's work stands. Only the SHAPE of the words says it is a report (never a word like «done» or «progress» — that depends on the way somebody writes):
+# (a) two or more LIST lines (a bullet · a number · a table row) that each point at exactly ONE object, the objects being different — one object per line; or (b) three or more different objects anywhere in the words. Two objects named in passing inside a sentence
+# («look at A and B») are not a report. The objects are the story / task links of the words, and — for the hint, when the server could not make a link of a «#N» — the bare «#N» too.
+_ITEM_LINE_RE = re.compile(r"^\s*(?:[-*+\u2022]\s|\d{1,2}[.)]\s|[\u2460-\u2473]\s?|\(?[A-Da-d][.)]\s|\|)")
+_BARE_NUMBER_RE = re.compile(r"(?<!#)#(\d{1,6})(?![A-Za-z0-9_])")  # (as the promoter reads a number: a Korean particle right after it is fine — «#5074를» — a Latin letter is not: a hex colour «#74747c»)
+_CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_ENTITY_TAIL_RE = re.compile(r"\]\(entity:[a-z]+:[0-9a-fA-F-]+\)")
+_LINE_CAP = 4000  # (a line longer than this is read up to here: the walk back over a label is bounded)
+
+
+def _blank_entity_links(line: str) -> str:
+    """the same line with every entity link (`[label](entity:type:id)`) turned into spaces, positions kept — the label may hold brackets of its own (`[[Feature #1] A](entity:…)`), so the start of a label is found by walking back over the brackets, not by a pattern."""
+    line = line[:_LINE_CAP]
+    chars = list(line)
+    for m in _ENTITY_TAIL_RE.finditer(line):
+        depth = 1
+        start = None
+        for i in range(m.start() - 1, -1, -1):
+            c = line[i]
+            if i > 0 and line[i - 1] == "\\":
+                continue  # (an escaped bracket belongs to the label's text)
+            if c == "]":
+                depth += 1
+            elif c == "[":
+                depth -= 1
+                if depth == 0:
+                    start = i
+                    break
+        if start is not None:
+            for k in range(start, m.end()):
+                chars[k] = " "
+    return "".join(chars)
+
+
+def _objects_of(line: str, only: "set[tuple[str, str]] | None") -> set[tuple[str, str]]:
+    from app.services.mention_parser import extract_chat_entity_mentions
+
+    found = {(k, str(r).lower()) for k, r in extract_chat_entity_mentions(line) if k in UNDER_REF_KINDS}
+    if only is not None:
+        return {o for o in found if o in only}
+    from app.services.story_ref_promoter import _not_a_story_prefix  # (the promoter's own reading of «the words of a pull request / a row before the number» — one place, not a copy)
+
+    bare: set[tuple[str, str]] = set()
+    if not line.lstrip().startswith("|"):  # (the numbers of a table's rows are rows, not stories)
+        plain = _blank_entity_links(line)  # (the number inside a link's label is the link's own; positions kept)
+        bare = {("number", m.group(1)) for m in _BARE_NUMBER_RE.finditer(plain) if not _not_a_story_prefix(plain, m.start())}
+    return found | bare
+
+
+def progress_report_shape(content: str, *, only: "set[tuple[str, str]] | None" = None) -> bool:
+    """do the words have the shape of a REPORT of several objects (see above)? `only` = judge only the objects the server could point at; None = every story / task link and bare «#N» of the words (the hint's reading)."""
+    if not content:
+        return False
+    content = _CODE_RE.sub(" ", content)  # (a fenced block or a `code span` that lists «#1 · #2» is no report)
+    every: set[tuple[str, str]] = set()
+    item_objects: set[tuple[str, str]] = set()
+    for line in content.split("\n")[:400]:
+        objs = _objects_of(line, only)
+        every |= objs
+        if len(objs) == 1 and _ITEM_LINE_RE.match(line):
+            item_objects |= objs
+    return len(item_objects) >= 2 or len(every) >= 3
+
+
 async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content: str, resolved_refs: list[dict[str, Any]]) -> list[dict[str, str]] | None:
     """The objects of the agent's words that were GIVEN to the agent — as pointers — when there are at least UNDER_REFS_MIN of them; None otherwise (then the one-object `unfurl` is chosen as before).
     «given» = the sender is the story's assignee (`assignee_id` or a `story_assignees` row — the agent delegates are among them) or the task's assignee; «may see» = the sender's own access to the object's project."""
@@ -69,34 +133,38 @@ async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content:
         return None
     story_ids = [i for k, i in wanted if k == "story"]
     task_ids = [i for k, i in wanted if k == "task"]
-    held: dict[tuple[str, uuid.UUID], uuid.UUID] = {}  # (kind, id) → the project that decides who may see it
+    seen_at: dict[tuple[str, uuid.UUID], tuple[uuid.UUID, bool]] = {}  # (kind, id) → (the project that decides who may see it, is it GIVEN to the sender)
     if story_ids:
         extra = {row[0] for row in (await db.execute(select(StoryAssignee.story_id).where(StoryAssignee.story_id.in_(story_ids), StoryAssignee.member_id == sender.id))).all()}
         for sid, pid, assignee in (await db.execute(
             select(Story.id, Story.project_id, Story.assignee_id).where(Story.id.in_(story_ids), Story.org_id == org_id, Story.deleted_at.is_(None))
         )).all():
-            if assignee == sender.id or sid in extra:
-                held[("story", sid)] = pid
+            seen_at[("story", sid)] = (pid, assignee == sender.id or sid in extra)
     if task_ids:
         for tid, sid, assignee in (await db.execute(
             select(Task.id, Task.story_id, Task.assignee_id).where(Task.id.in_(task_ids), Task.org_id == org_id, Task.deleted_at.is_(None))
         )).all():
-            if assignee != sender.id:
-                continue
             pid = (await db.execute(select(Story.project_id).where(Story.id == sid, Story.org_id == org_id, Story.deleted_at.is_(None)))).scalar_one_or_none()  # (a task of a deleted story is not pointed at)
             if pid is not None:
-                held[("task", tid)] = pid
+                seen_at[("task", tid)] = (pid, assignee == sender.id)
     access: dict[uuid.UUID, bool] = {}
-    out: list[dict[str, str]] = []
-    for key in wanted:  # (the order of the agent's own words)
-        pid = held.get(key)
-        if pid is None:
+    visible: list[tuple[tuple[str, uuid.UUID], bool]] = []  # (the order of the agent's own words) the objects the sender may SEE, and whether each was given to it
+    for key in wanted:
+        found = seen_at.get(key)
+        if found is None:
             continue
+        pid, given = found
         if pid not in access:
             access[pid] = bool(await has_project_access(db, sender.id, pid, org_id))
         if access[pid]:
-            out.append({"kind": key[0], "ref": str(key[1])})
-    return normalize_under_refs(out[:UNDER_REFS_MAX])
+            visible.append((key, given))
+    mine = [{"kind": k[0], "ref": str(k[1])} for k, given in visible if given]
+    if len(mine) >= UNDER_REFS_MIN:  # (story 5063: the objects GIVEN to the agent — as before, whatever the shape of the words)
+        return normalize_under_refs(mine[:UNDER_REFS_MAX])
+    # story 5082: an agent that tells a person how the TEAM's work stands names objects other members hold. They are pointed at too — when the words are a REPORT (not two objects named in passing) and the sender may see them.
+    if len(visible) >= UNDER_REFS_MIN and progress_report_shape(content, only={(k[0], str(k[1]).lower()) for k, _ in visible}):
+        return normalize_under_refs([{"kind": k[0], "ref": str(k[1])} for k, _ in visible][:UNDER_REFS_MAX])
+    return None
 
 
 # ── hints ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -145,7 +213,19 @@ def lifted_number_hint(content: str, auto_story_ids: frozenset[uuid.UUID] | set[
     }
 
 
-def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_story_ids: frozenset[uuid.UUID] | set[uuid.UUID]) -> list[dict[str, Any]]:
+def progress_card_hint(content: str) -> dict[str, str] | None:
+    """story 5082 — the words are the shape of a REPORT of several objects (see `progress_report_shape`) but the server attached no progress card (the numbers did not become links, or the objects are not ones the sender may see): say what makes the card come. None otherwise."""
+    if not progress_report_shape(content):
+        return None
+    return {
+        "code": "progress_card",
+        "text": (
+            "This reads like a progress report of several objects, but no progress card was attached under it. The server attaches the card when the words point at two or more stories / tasks that YOU may see (a «#N» of this project becomes a link by itself — unless words like «PR» stand before it, which say it is a pull request's number). Write each object as a story link or send the report as a `progress` block (blocks=[{\"type\":\"progress\",…}]) and the person sees the state of each at a glance."
+        ),
+    }
+
+
+def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_story_ids: frozenset[uuid.UUID] | set[uuid.UUID], has_under_refs: bool = False) -> list[dict[str, Any]]:
     """the `hints` of a send's answer (an agent's own words only; a message that already carries blocks gets no «use choices»)."""
     if not sender_is_agent:
         return []
@@ -157,4 +237,8 @@ def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_st
     lifted = lifted_number_hint(content, auto_story_ids)
     if lifted:
         out.append(lifted)
+    if not has_blocks and not has_under_refs:
+        out_card = progress_card_hint(content)
+        if out_card:
+            out.append(out_card)
     return out

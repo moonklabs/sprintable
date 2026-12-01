@@ -5138,7 +5138,7 @@ async def send_message_core(
 
         _hints = send_hints(
             content=msg.content or "", sender_is_agent=getattr(sender, "type", None) == "agent", has_blocks=bool(body.blocks) or bool(getattr(body, "preset", None)),
-            auto_story_ids=frozenset(_auto_story_ids),
+            auto_story_ids=frozenset(_auto_story_ids), has_under_refs=bool((msg.msg_metadata or {}).get("under_refs")),
         )
         if _hints:
             response["hints"] = _hints
