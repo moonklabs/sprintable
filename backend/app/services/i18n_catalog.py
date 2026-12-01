@@ -417,6 +417,50 @@ _CATALOG: dict[str, dict[str, str]] = {
         "ko": "기본 이벤트는 지울 수 없어요",
         "en": "A default event can't be deleted",
     },
+    # story 5081 — a refusal of an event publish, in words (the card's button · the events screen show `user_message` as it is)
+    "events.payload_refused": {
+        "ko": "이 이벤트가 받는 값과 맞지 않아요",
+        "en": "These values don't match what this event accepts",
+    },
+    "events.payload_unknown_field": {
+        "ko": "{field} 칸은 이 이벤트가 받지 않아요",
+        "en": "This event doesn't accept the '{field}' field",
+    },
+    "events.payload_missing_field": {
+        "ko": "{field} 칸이 비어 있어요",
+        "en": "The '{field}' field is empty",
+    },
+    "events.payload_mismatch_field": {
+        "ko": "{field} 칸의 값이 이 이벤트가 받는 꼴과 맞지 않아요",
+        "en": "The value of '{field}' doesn't match what this event accepts",
+    },
+    "events.payload_more": {
+        "ko": "(외 {more}곳)",
+        "en": "(and {more} more)",
+    },
+    "events.payload_routing_invalid": {
+        "ko": "이 이벤트를 알릴 사람을 정하는 값이 비어 있거나 맞지 않아요",
+        "en": "The value that decides who is told about this event is empty or doesn't match",
+    },
+    "events.payload_extra_members_unknown": {
+        "ko": "알릴 사람 가운데 이 조직에 없는 사람이 있어요",
+        "en": "Someone to be told is not a member of this organisation",
+    },
+    "events.payload_work_item_unknown": {
+        "ko": "이 이벤트가 가리키는 일감을 찾을 수 없어요",
+        "en": "The work item this event points to can't be found",
+    },
+    "events.action_denied_human_only": {
+        "ko": "이 단추는 사람만 누를 수 있어요",
+        "en": "Only a person can press this button",
+    },
+    "events.action_denied_role": {
+        "ko": "이 단추는 {roles} 역할만 누를 수 있어요",
+        "en": "Only these roles can press this button: {roles}",
+    },
+    "events.role_label_owner": {"ko": "소유자", "en": "owner"},
+    "events.role_label_admin": {"ko": "관리자", "en": "admin"},
+    "events.role_label_member": {"ko": "멤버", "en": "member"},
     "events.definition_delete_not_admin": {
         "ko": "이벤트는 조직 관리자만 지울 수 있어요",
         "en": "Only an organisation admin can delete an event",
