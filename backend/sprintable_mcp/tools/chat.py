@@ -297,8 +297,10 @@ def _mention_already_in_content(content: str, mention_type: str, mention_id: str
     if story_number is None or mention_type != "story":
         return False
     plain = _CODE_SPAN_RE.sub(lambda m: " " * len(m.group(0)), content)
-    for m in re.finditer(rf"(?<![\w#]|/){re.escape('#' + str(story_number))}(?!\d)", plain):
-        if not _PR_BEFORE_RE.search(plain[max(0, m.start() - 24):m.start()]):
+    # (the server's own reading of a bare number: digits — any Unicode digit, `int()` reads them — and NOT followed by a Latin letter (`#46abc` is a hex colour, not a story): the same boundary here; a number glued after a word or a path is left to the
+    # server as «not sure» — then the mention is appended as before)
+    for m in re.finditer(r"(?<![\w#/])#(\d+)(?![A-Za-z])", plain):
+        if int(m.group(1)) == story_number and not _PR_BEFORE_RE.search(plain[max(0, m.start() - 24):m.start()]):
             return True
     return False
 

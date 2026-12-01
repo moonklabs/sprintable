@@ -76,8 +76,7 @@ async def test_a_link_of_the_story_already_in_the_words_keeps_its_bare_number_as
     try:
         async with Session() as s:
             org, project, s24, _ = await _world(s)
-            typed = f"[{TITLE24.replace('[', chr(92) + '[').replace(']', chr(92) + ']').replace('(', chr(92) + '(').replace(')', chr(92) + ')')}](entity:story:{s24.id})"
-            typed = _token(s24).replace("#24 ", "", 1)  # (the sender's own link of the story: the same server token without the lifted «#24 » head)
+            typed = _token(s24).replace("#24 ", "", 1)  # (the sender's own link of the story: the server's own token without the lifted «#24 » head — never an escape typed by hand)
             for content in (f"{typed} 이야기인데 #24 도 같이 봐 주세요.", f"#24 먼저 그리고 {typed} 나중에."):
                 out, ids = await _promote(s, org, project, content)
                 assert out == content, content  # (nothing lifted: the link is already there)
@@ -112,6 +111,37 @@ async def test_writing_the_words_again_does_not_grow_them_an_edit_is_idempotent(
             assert twice == once  # (its own link is «already there»: the bare numbers left are not lifted again)
             assert ids2 == set()
             assert _count(twice, s24) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_a_story_lifted_from_a_repo_hash_is_already_linked_so_its_bare_number_stays_as_written():
+    from tests.test_2629_bare_story_ref_promotion import _seed_pr_link, _seed_story, _session_factory
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            org, project, s24, _ = await _world(s)
+            linked = await _seed_story(s, org.id, project.id, number=999, title="플러그인 정리 작업")
+            await _seed_pr_link(s, org.id, linked.id, repo_full_name="moonklabs/sprintable-agent-plugins", pr_number=46)
+            content = "sprintable-agent-plugins #46 확인하고 #999 도 봐 주세요 그리고 #24 도."
+            out, ids = await _promote(s, org, project, content)
+            assert ids == {linked.id, s24.id}
+            assert _count(out, linked) == 1  # (the repo#N lift made the link; the bare #999 of the SAME story stays as written)
+            assert "#999 도 봐 주세요" in out and _count(out, s24) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_a_token_inside_a_code_span_counts_as_the_link_already_in_the_words():
+    from tests.test_2629_bare_story_ref_promotion import _session_factory
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            org, project, s24, _ = await _world(s)
+            content = f"예시: `{_token(s24)}` 그리고 #24 는 그대로."
+            out, ids = await _promote(s, org, project, content)
+            # (the parser stores a token inside a code span as the sender's own reference too: the story is «there» — the bare number is left as written, as with a token outside code)
+            assert out == content and ids == set()
     finally:
         await engine.dispose()
 

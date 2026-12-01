@@ -42,6 +42,8 @@ def test_the_reading_of_the_words():
     assert f("PR #46 here", "story", SID, 46) is False and f("pull request #46", "story", SID, 46) is False  # (a pull request's number is no story: the server leaves it, so the mention must stay)
     assert f("code `#46` here", "story", SID, 46) is False and f("```\n#46\n```", "story", SID, 46) is False
     assert f("a/#46 and #460 and x#46", "story", SID, 46) is False  # (a path · a longer number · a word glued before)
+    assert f("the colour #46abc", "story", SID, 46) is False and f("#46a", "story", SID, 46) is False  # (a Latin letter right after the digits: the server reads a hex colour, not a story — the mention must stay)
+    assert f("see #４６ here", "story", SID, 46) is True  # (a fullwidth number: the server reads its digits as 46)
     assert f("see #46", "doc", SID, 46) is False and f("see #46", "story", SID, None) is False  # (a doc has no number · an unknown number is not guessed)
     assert f("", "story", SID, 46) is False
 
