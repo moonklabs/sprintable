@@ -455,6 +455,140 @@
           3
         ]
       }
+    },
+    {
+      "why": "a numbers variable shared by a chart with TYPED labels and a chart whose labels are a strings variable (both fit: three labels + three numbers)",
+      "definition": {
+        "slots": [
+          {
+            "name": "title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "labels",
+            "kind": "strings",
+            "required": false,
+            "max_entries": 12
+          },
+          {
+            "name": "trend",
+            "kind": "numbers",
+            "required": false,
+            "max_entries": 12
+          }
+        ],
+        "blocks": [
+          {
+            "type": "header",
+            "text": "{{title}}"
+          },
+          {
+            "type": "chart",
+            "kind": "line",
+            "labels": [
+              "1월",
+              "2월",
+              "3월"
+            ],
+            "series": [
+              {
+                "name": "추세",
+                "points": "{{trend}}"
+              }
+            ]
+          },
+          {
+            "type": "chart",
+            "kind": "line",
+            "labels": "{{labels}}",
+            "series": [
+              {
+                "name": "전체",
+                "points": "{{trend}}"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "title": "title",
+        "labels": [
+          "labels",
+          "labels",
+          "labels"
+        ],
+        "trend": [
+          1,
+          2,
+          3
+        ]
+      },
+      "requiredValues": {
+        "title": "title"
+      }
+    },
+    {
+      "why": "a grid variable shared by a table with TYPED columns and a table whose columns are a strings variable (both fit: three columns + three cells per row)",
+      "definition": {
+        "slots": [
+          {
+            "name": "title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "cols",
+            "kind": "strings",
+            "required": false,
+            "max_entries": 6
+          },
+          {
+            "name": "body",
+            "kind": "grid",
+            "required": false,
+            "max_entries": 20
+          }
+        ],
+        "blocks": [
+          {
+            "type": "header",
+            "text": "{{title}}"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "항목",
+              "상태",
+              "담당"
+            ],
+            "rows": "{{body}}"
+          },
+          {
+            "type": "table",
+            "columns": "{{cols}}",
+            "rows": "{{body}}"
+          }
+        ]
+      },
+      "values": {
+        "title": "title",
+        "cols": [
+          "cols",
+          "cols",
+          "cols"
+        ],
+        "body": [
+          [
+            "body",
+            "body",
+            "body"
+          ]
+        ]
+      },
+      "requiredValues": {
+        "title": "title"
+      }
     }
   ]
 }
