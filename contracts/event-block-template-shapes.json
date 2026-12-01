@@ -392,6 +392,13 @@
       "verdict": "misfit",
       "reasons": [{ "code": "type", "key": "n" }],
       "payloads": [{ "n": 3 }]
+    },
+    {
+      "name": "current lists values AND has a condition of its own (pattern) that rules one out — no counter-example can be named from the list alone",
+      "current": { "type": "object", "properties": { "k": { "type": "string", "enum": ["a", "b"], "pattern": "^a$" } }, "required": ["k"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "k": { "type": "string", "enum": ["a"] } }, "required": ["k"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "k": "a" }]
     }
   ]
 }
