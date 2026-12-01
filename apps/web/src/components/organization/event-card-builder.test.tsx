@@ -167,4 +167,29 @@ describe('the event card builder', () => {
     expect(container.querySelectorAll('[data-block-id]').length).toBe(3);
     expect(document.body.textContent).not.toContain(koMessages.cardTemplates.leaveTitle);
   });
+
+  it('⭐inside the dialog the PAGE\'s guards stay out: after an edit closing the tab is not stopped · an in-app link is not caught · ⌘S is not taken (the dialog has its own save)', async () => {
+    await draw(OLD);
+    await act(async () => { (container.querySelector('[data-testid="builder-block-1"] button[aria-label$="삭제"]') as HTMLButtonElement).click(); });
+    expect(changes.length).toBeGreaterThan(0);
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+    const a = document.createElement('a'); a.href = '/somewhere-else'; container.appendChild(a);
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    const save = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(save);
+    expect(save.defaultPrevented).toBe(false);
+  });
+
+  it('«leave this line out when the value is missing» is offered only when the value is ONE variable (the server ignores it otherwise)', async () => {
+    await draw(JSON.stringify({ blocks: [{ type: 'fields', fields: [{ label: '담당', value: '{{payload.owner}}' }, { label: '설명', value: '담당은 {{payload.owner}}' }] }] }));
+    const boxes = Array.from(container.querySelectorAll('[data-testid^="field-row-"] [role="checkbox"]')) as HTMLElement[];
+    expect(boxes.length).toBe(2);
+    expect(boxes[0]!.hasAttribute('data-disabled')).toBe(false);
+    expect(boxes[1]!.hasAttribute('data-disabled')).toBe(true);
+    expect(container.textContent).toContain(T.fieldOptionalNeedsVariable);
+  });
 });

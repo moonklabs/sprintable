@@ -367,8 +367,8 @@ export function EventFormDialog({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {blockView === 'build' ? <span className="text-sm font-medium text-foreground">{`${t('eventBlockTemplateLabel')} (${tc('optional')})`}</span> : <span />}
                   <div role="group" aria-label={tCard('viewLabel')} className="inline-flex gap-1">
-                    <Button type="button" size="sm" variant={blockView === 'build' ? 'secondary' : 'ghost'} aria-pressed={blockView === 'build'} onClick={() => setBlockView('build')}>{tCard('viewBuild')}</Button>
-                    <Button type="button" size="sm" variant={blockView === 'json' ? 'secondary' : 'ghost'} aria-pressed={blockView === 'json'} onClick={() => setBlockView('json')}>{tCard('viewJson')}</Button>
+                    <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'build'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('build')}>{tCard('viewBuild')}</Button>
+                    <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'json'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('json')}>{tCard('viewJson')}</Button>
                   </div>
                 </div>
                 {blockView === 'build' ? (

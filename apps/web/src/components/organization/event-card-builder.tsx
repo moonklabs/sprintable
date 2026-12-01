@@ -67,8 +67,9 @@ function TargetPicker({ value, onPick, choices, label }: { value: string; onPick
   const item = (c: TargetChoice) => (
     <MenuItem key={c.key} disabled={c.state === 'dimmed'} onClick={() => onPick(c.key)} data-testid={`target-${c.key}`}>
       <span className="flex min-w-0 flex-col">
-        <span className="min-w-0 truncate">{c.name}</span>
-        {c.name !== c.key ? <span className="min-w-0 truncate font-mono text-ds-small text-ds-ink-3">{c.key}</span> : null}
+        {/* (what cannot be picked is dimmed — the name and the key; its reason stays at full strength so it can be read) */}
+        <span className={`min-w-0 truncate ${c.state === 'dimmed' ? 'opacity-55' : ''}`}>{c.name}</span>
+        {c.name !== c.key ? <span className={`min-w-0 truncate font-mono text-ds-small text-ds-ink-3 ${c.state === 'dimmed' ? 'opacity-55' : ''}`}>{c.key}</span> : null}
         {c.state === 'dimmed' && c.why ? <span className="text-ds-small text-ds-ink-3">{whyText(t, c.why)}</span> : null}
         {c.state === 'unprovable' ? <span className="text-ds-small text-ds-ink-3">{t('targetMayRefuse')}</span> : null}
       </span>
