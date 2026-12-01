@@ -1160,6 +1160,12 @@ describe('[SID:5074] event dialog — the card shape built with blocks (advanced
     expect(content().querySelector('[data-testid="event-card-builder"]')).not.toBeNull();
     expect(content().querySelector('#event-block-template')).toBeNull();
     expect(content().querySelectorAll('[data-block-id]').length).toBe(3);
+    // the words a first-time person reads (PO): the head says «카드 모양», not the field name · the tab says «고급» (the JSON is the «JSON 보기» button's word)
+    const section = content().querySelector('[data-testid="event-block-template-section"]')!.textContent!;
+    expect(section).toContain(koMessages.eventCardBuilder.cardShapeLabel);
+    expect(section).not.toContain('block_template');
+    expect([koMessages.organization.definerTabAdvanced, koMessages.eventCardBuilder.cardShapeLabel]).toEqual(['고급', '카드 모양']);
+    expect(content().textContent).not.toContain('고급 (JSON)');
     await save();
     expect(patched(calls).block_template).toEqual(OLD_TEMPLATE);
   });

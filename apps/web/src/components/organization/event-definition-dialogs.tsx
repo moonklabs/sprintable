@@ -366,7 +366,7 @@ export function EventFormDialog({
               {/* story 5074 — the card shape is built with blocks first; the JSON text stays one click away and both work on the same text */}
               <div className="space-y-1.5" data-testid="event-block-template-section">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {blockView === 'build' ? <span className="text-sm font-medium text-foreground">{`${t('eventBlockTemplateLabel')} (${tc('optional')})`}</span> : <span />}
+                  {blockView === 'build' ? <span className="text-sm font-medium text-foreground">{`${tCard('cardShapeLabel')} (${tc('optional')})`}</span> : <span />}
                   <div role="group" aria-label={tCard('viewLabel')} className="inline-flex gap-1">
                     <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'build'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('build')}>{tCard('viewBuild')}</Button>
                     <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'json'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('json')}>{tCard('viewJson')}</Button>

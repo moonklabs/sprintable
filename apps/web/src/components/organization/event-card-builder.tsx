@@ -40,6 +40,7 @@ const blockIcon = (b: EventBlock): IconName => (b.kind === 'raw' ? 'code' : KIND
 /** the words of why a target cannot be picked */
 function whyText(t: T, why: TargetWhy): string {
   if (why.code === 'disabled') return t('whyDisabled');
+  if (why.code === 'shadowed') return t('whyShadowed');
   if (why.code === 'required') return t('whyRequired', { key: why.key });
   if (why.code === 'extra') return why.key === '*' ? t('whyExtraAll') : t('whyExtra', { key: why.key });
   if (why.code === 'type') return t('whyType', { key: why.key });

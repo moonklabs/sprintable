@@ -137,6 +137,24 @@ describe('the event card builder', () => {
     expect(changes).toEqual([]);
   });
 
+  it('⭐the SAME key in this organisation and the platform: the covered default row is dimmed with its reason · the warning reads the key as the server does (the organisation\'s own first, whatever the order of the list)', async () => {
+    const NEEDS = { type: 'object', properties: { stage: { type: 'string' }, owner: { type: 'string' }, note: { type: 'string' } }, required: ['stage', 'note'], additionalProperties: false };
+    const FITS = { type: 'object', properties: { stage: { type: 'string' }, owner: { type: 'string' } }, required: ['stage'], additionalProperties: false };
+    // (the platform row is listed FIRST and would fit — the organisation's own row of the same key is the one a press uses, and it does not fit)
+    const defs: TargetDef[] = [def('k.same', FITS, { name: '기본 쪽 이름', org_id: null }), def('k.same', NEEDS, { name: '조직 쪽 이름' })];
+    await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '확인', action: 'publish', definition_key: 'k.same' }] }] }), { defs });
+    expect(q('[data-testid="action-warning-0"]')!.textContent).toContain('이 카드의 칸이 이 이벤트와 맞지 않아요');
+    await act(async () => { (container.querySelector('[data-testid="action-row-0"] button[aria-label^="내보낼 이벤트"]') as HTMLButtonElement).click(); });
+    const rows = Array.from(document.body.querySelectorAll('[data-testid="target-k.same"]')) as HTMLElement[];
+    expect(rows.length).toBe(2); // (both are shown — nothing is hidden)
+    const platformRow = rows.find((r) => r.textContent!.includes('기본 쪽 이름'))!;
+    const orgRow = rows.find((r) => r.textContent!.includes('조직 쪽 이름'))!;
+    expect(platformRow.hasAttribute('data-disabled')).toBe(true);
+    expect(platformRow.textContent).toContain(T.whyShadowed);
+    expect(orgRow.hasAttribute('data-disabled')).toBe(true); // (it is the one used — and it does not fit)
+    expect(orgRow.textContent).toContain('이 이벤트는 note 칸을 꼭 받는데');
+  });
+
   it('⭐the roles of a button are saved AT ONCE (a window closed with Esc keeps what was typed) and the text stays as typed — a comma at the end is not cut away', async () => {
     await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '승인', action: 'publish', definition_key: 'org.acme.ok' }] }] }));
     const roles = () => container.querySelector(`input[aria-label="${T.actionRoles}"]`) as HTMLInputElement;
