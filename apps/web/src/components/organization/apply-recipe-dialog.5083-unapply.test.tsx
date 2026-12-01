@@ -233,6 +233,32 @@ describe('[SID:5083] the apply window — taking an application back', () => {
     expect([...document.body.querySelectorAll('#apply-recipe-project option')].map((o) => o.textContent)).toEqual([O.eventApplyProjectPlaceholder, 'Proj One', 'Proj Two · 적용됨']); // the new event's marks
   });
 
+  it('⭐when the window is CLOSED and OPENED AGAIN (the same event) while an unapply is waited for, its end reads nothing (not the old project)', async () => {
+    let release: (v: unknown) => void = () => {};
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url === '/api/projects') return { ok: true, json: async () => ({ data: [{ id: 'proj-1', name: 'Proj One' }, { id: 'proj-2', name: 'Proj Two' }] }) };
+      if (url.includes('/api/team-members')) return { ok: true, json: async () => ({ data: [] }) };
+      if (url.endsWith('/applied-scopes')) return { ok: true, json: async () => ({ org_wide: false, project_ids: ['proj-1'] }) };
+      if (url.includes('/bindings') && init?.method === 'DELETE') return new Promise((resolve) => { release = resolve; });
+      if (url.includes('/bindings')) return { ok: true, json: async () => ({ bindings: {} }) };
+      throw new Error('unexpected fetch: ' + url);
+    }));
+    const render = (isOpen: boolean) => act(async () => {
+      root.render(wrap(<ApplyRecipeDialog target={TARGET} open={isOpen} onOpenChange={() => {}} t={makeT('ko') as never} tc={((k: string) => k) as never} addToast={(() => {}) as never} />));
+    });
+    await render(true); await flush();
+    await pick('proj-1'); await click(button(O.eventUnapplyCta)!);
+    await act(async () => { button(O.eventUnapplyConfirmCta)!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+    await render(false); await flush();
+    await render(true); await flush(); // (opened again: a fresh set of reads)
+    const before = calls.length;
+    await act(async () => { release(noContent()); await Promise.resolve(); await Promise.resolve(); });
+    await flush();
+    expect(calls.slice(before)).toEqual([]); // the end of the OLD unapply asked for nothing
+  });
+
   it('in English the marks and buttons read in English', async () => {
     await open({ applied: { org_wide: false, project_ids: ['proj-1'] }, deleteAnswer: noContent, calls: [] }, 'en');
     expect([...document.body.querySelectorAll('#apply-recipe-project option')].map((o) => o.textContent)[1]).toBe('Proj One · applied');

@@ -127,6 +127,7 @@ export function ApplyRecipeDialog({
 
   useEffect(() => {
     if (!open) return;
+    opening.current += 1;
     setProjectId('');
     setMembers([]);
     setChannelConnections([]);
@@ -188,9 +189,9 @@ export function ApplyRecipeDialog({
   }, [projectId, target]);
 
   useEffect(() => { loadProjectData(); }, [loadProjectData]);
-  // the LATEST target: an unapply that is waited for is a closure of the render it was started in — when it ends it must do nothing if the window was pointed at another event meanwhile (the picker is shut while it
-  // is waited for, so the chosen project cannot change under it)
-  const targetRef = useRef(target); targetRef.current = target;
+  // which opening of the window an unapply belongs to: it is a closure of the render it was started in — when it ends after the window was closed and opened again (even for the same event) or pointed at another
+  // event, what it would read is not about what is shown now, so it reads nothing (the picker is shut while it is waited for, so the chosen project cannot change under it)
+  const opening = useRef(0);
   useEffect(() => { setUnapplyAsk(null); }, [projectId]);
 
   if (!target) return null;
@@ -252,6 +253,7 @@ export function ApplyRecipeDialog({
   // story 5083 — take an application back: the scope is named (this project · the organisation as a whole); the server decides (a repeat still running there is a 409 in its own sentence)
   const unapply = async (scope: 'project' | 'org') => {
     if (scope === 'project' && !projectId) return;
+    const mine = opening.current;
     setUnapplying(true);
     setError(null);
     try {
@@ -264,7 +266,7 @@ export function ApplyRecipeDialog({
       }
       addToast({ type: 'success', title: t('eventUnapplySuccessToast') });
       setUnapplyAsk(null);
-      if (targetRef.current?.id !== target.id) return; // (the window was pointed at another event while this was going: nothing read here is about it)
+      if (mine !== opening.current) return; // (the window was closed and opened again, or pointed at another event, while this was going: nothing read here is about what is shown now)
       loadApplied();
       loadProjectData(); // (the chosen project's role mapping may have come from the organisation-wide rows too: read it again, whichever scope was unapplied — a no-op when no project is chosen)
     } catch {
