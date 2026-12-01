@@ -881,7 +881,8 @@ export function EmbedCard({
       </div>
     </div>
   ) : (
-    <div className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${colorClass}`}>
+    // story 5085 — the compact row is drawn 38 high and the whole row is the press: on a touch screen it is a 44 high press (the drawn size stays on a mouse)
+    <div className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm touch:min-h-ds-touch ${colorClass}`}>
       <EntityGlyph Icon={resolveEntityIcon(entity_type)} label={label} />
       <span className="font-medium">{label}</span>
       {statusLabel ? (
@@ -919,12 +920,13 @@ export function EmbedCard({
     // 보조 아이콘=미리보기(모달)로 병렬 배치.
     return (
       <>
-        <div className={`flex items-center gap-1 rounded-md border pl-3 pr-1.5 py-2 text-sm ${colorClass}`}>
+        {/*story 5085 — the document row is two presses side by side (open · preview): on a touch screen both stand the row full 44 height (the padding moves into the presses and they reach over the row 1 px border so the row is 44 in all), the eye is 44 wide and stretches to the row */}
+        <div className={`flex items-center gap-1 rounded-md border pl-3 pr-1.5 py-2 text-sm touch:min-h-ds-touch touch:py-0 ${colorClass}`}>
           <button
             type="button"
             onClick={handleDocClick}
             disabled={navigating}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-60"
+            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-60 touch:-my-px touch:min-h-ds-touch touch:self-stretch"
           >
             <EntityGlyph Icon={resolveEntityIcon(entity_type)} label={label} />
             <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
@@ -939,7 +941,7 @@ export function EmbedCard({
               e.stopPropagation();
               setShowModal(true);
             }}
-            className="shrink-0 rounded p-1 opacity-70 transition-opacity hover:bg-overlay-fill-3 hover:opacity-100"
+            className="shrink-0 rounded p-1 opacity-70 transition-opacity hover:bg-overlay-fill-3 hover:opacity-100 touch:-my-px touch:inline-flex touch:min-w-ds-touch touch:items-center touch:justify-center touch:self-stretch"
             aria-label={t('preview')}
             title={t('preview')}
           >
