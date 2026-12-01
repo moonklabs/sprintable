@@ -413,6 +413,20 @@
       "target": { "type": "object" },
       "verdict": "unprovable",
       "payloads": ["x"]
+    },
+    {
+      "name": "current lets a key in through patternProperties (not through properties) — the target types that key: never «fits» (codex: the second false `fits`)",
+      "current": { "type": "object", "patternProperties": { "^x$": { "type": "number" } }, "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "string" } }, "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{}, { "x": 1 }]
+    },
+    {
+      "name": "current has alternatives (oneOf) the properties list does not show — never «fits»",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false, "oneOf": [{ "required": ["a"] }, { "properties": { "a": { "type": "integer" } } }] },
+      "target": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "a": "x" }]
     }
   ]
 }

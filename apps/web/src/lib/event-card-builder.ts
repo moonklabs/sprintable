@@ -342,7 +342,13 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     // (PO: not a misfit — that would shut the common shape; but never «fits» either: current may carry any value under the key, the target would refuse a wrong one)
     unprovable.push({ code: 'unprovable', key: k, keyword: curOpen ? 'type' : 'additionalProperties' });
   }
-  if (misfit.length > 0) return currentUnreadTop ? { verdict: 'unprovable', reasons: [...misfit.map((r) => ({ code: 'unprovable' as const, key: r.key, keyword: 'current' })), ...unprovable] } : { verdict: 'misfit', reasons: misfit };
+  // current says something at the top this function does not read (patternProperties · oneOf · if/then · unevaluatedProperties …): it may let in keys or values the lists above never saw — no counter-example can be named, and «fits» cannot be said
+  if (currentUnreadTop) {
+    const reasons: PublishReason[] = [...misfit.map((r) => ({ code: 'unprovable' as const, key: r.key, keyword: 'current' })), ...unprovable];
+    if (reasons.length === 0) reasons.push({ code: 'unprovable', key: '', keyword: Object.keys(current).find((kw) => !TOP_UNDERSTOOD.has(kw)) });
+    return { verdict: 'unprovable', reasons };
+  }
+  if (misfit.length > 0) return { verdict: 'misfit', reasons: misfit };
   if (unprovable.length > 0) return { verdict: 'unprovable', reasons: unprovable };
   return { verdict: 'fits', reasons: [] };
 }
