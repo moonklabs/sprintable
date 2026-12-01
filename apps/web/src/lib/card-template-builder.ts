@@ -50,7 +50,7 @@ export const leafVariables = (leaf: Leaf): string[] => leaf.filter(isVar).map((p
 
 // ── block specs ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** `object`: a whole OBJECT variable (a `ref` one — a story · a doc · …) taken for two keys at once: `{{name.kind}}` and `{{name.ref}}` */
-export type FieldKind = 'text' | 'word' | 'yesno' | 'int' | 'list' | 'object' | 'strings' | 'grid';
+export type FieldKind = 'text' | 'word' | 'yesno' | 'int' | 'list' | 'object' | 'strings' | 'grid' | 'numbers';
 export interface FieldSpec {
   key: string;
   /** the words for the field's name (an i18n key under `cardTemplates`) */
@@ -77,7 +77,7 @@ export interface ItemSpec {
   uniqueKey?: string;
   atMostOne?: { key: string; is: true | string };
 }
-export type BlockKind = 'header' | 'text' | 'context' | 'code' | 'details' | 'divider' | 'status' | 'next' | 'fields' | 'stat' | 'progress' | 'steps' | 'checklist' | 'choices' | 'actions' | 'ref' | 'table';
+export type BlockKind = 'header' | 'text' | 'context' | 'code' | 'details' | 'divider' | 'status' | 'next' | 'fields' | 'stat' | 'progress' | 'steps' | 'checklist' | 'choices' | 'actions' | 'ref' | 'table' | 'chart';
 export interface BlockSpec {
   kind: BlockKind;
   group: 'text' | 'info' | 'progress' | 'decision';
@@ -93,6 +93,7 @@ export const PROGRESS_WORDS = ['pending', 'active', 'done', 'blocked'] as const;
 export const STEP_WORDS = ['done', 'active', 'pending', 'failed'] as const;
 export const CHECK_WORDS = ['pass', 'fail', 'wait'] as const;
 export const ACTION_WORDS = ['primary', 'danger'] as const;
+export const CHART_WORDS = ['bar', 'line'] as const;
 
 export const BLOCK_SPECS: Record<BlockKind, BlockSpec> = {
   header: { kind: 'header', group: 'text', icon: 'title', labelKey: 'blockHeader', hintKey: 'blockHeaderHint', fields: [{ key: 'text', labelKey: 'fieldTitle', kind: 'text', required: true, max: 120 }] },
@@ -128,15 +129,23 @@ export const BLOCK_SPECS: Record<BlockKind, BlockSpec> = {
   table: { kind: 'table', group: 'info', icon: 'table', labelKey: 'blockTable', hintKey: 'blockTableHint', fields: [
     { key: 'columns', labelKey: 'fieldColumns', kind: 'strings', required: true, strings: { min: 1, max: 6, itemMax: 40 } },
     { key: 'rows', labelKey: 'fieldRows', kind: 'grid', required: true, grid: { max: 20, cellMax: 120, columnsKey: 'columns' } }] },
+  // ── a chart (W3b): the kind · the labels (a plain list of texts) · 1..4 series, each a name and ONE number per label (typed, or the whole list from a `numbers` variable) ──
+  chart: { kind: 'chart', group: 'info', icon: 'monitoring', labelKey: 'blockChart', hintKey: 'blockChartHint', fields: [
+    { key: 'kind', labelKey: 'fieldChartKind', kind: 'word', required: true, words: CHART_WORDS },
+    { key: 'labels', labelKey: 'fieldLabels', kind: 'strings', required: true, strings: { min: 1, max: 12, itemMax: 20 } },
+    { key: 'series', labelKey: 'fieldSeries', kind: 'list', required: true, item: { min: 1, max: 4, fields: [
+      { key: 'name', labelKey: 'seriesName', kind: 'text', required: true, max: 24 }, { key: 'points', labelKey: 'seriesPoints', kind: 'numbers', required: true }] } }] },
   // ── a linked item (W3b · chat_blocks.py `ref`): the card shows the story / doc / … a variable points at; `kind` + `ref` both come from ONE ref variable ──
   ref: { kind: 'ref', group: 'info', icon: 'link', labelKey: 'blockRef', hintKey: 'blockRefHint', fields: [{ key: 'target', labelKey: 'fieldTarget', kind: 'object', required: true }] },
 };
-export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', 'code', 'details', 'fields', 'stat', 'divider', 'table', 'ref', 'progress', 'steps', 'checklist', 'status', 'next', 'choices', 'actions'];
+export const BLOCK_ORDER: readonly BlockKind[] = ['header', 'text', 'context', 'code', 'details', 'fields', 'stat', 'divider', 'table', 'chart', 'ref', 'progress', 'steps', 'checklist', 'status', 'next', 'choices', 'actions'];
 export const isKnownKind = (t: unknown): t is BlockKind => typeof t === 'string' && Object.prototype.hasOwnProperty.call(BLOCK_SPECS, t);
 
 // ── the model ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** one entry of a list field: its fields' values (a leaf for text · word · a yes/no · a whole number; `undefined` = absent) */
-export type ListRow = Record<string, Leaf | boolean | number | undefined>;
+/** a `numbers` field (a chart series' points): the numbers typed here (one per label · `undefined` = not filled yet), or the whole list taken from a `numbers` VARIABLE */
+export type NumbersValue = { mode: 'var'; name: string } | { mode: 'items'; items: (number | undefined)[] };
+export type ListRow = Record<string, Leaf | boolean | number | NumbersValue | undefined>;
 /** a list field: the entries typed here, or the whole list taken from a LIST VARIABLE (`"{{items}}"` on the wire) */
 export type ListValue = { mode: 'var'; name: string } | { mode: 'rows'; rows: ListRow[] };
 /** a field's value: a leaf (text · word — a word may be a variable chip) · a yes/no (`undefined` = the key is absent, which is not the same text as an explicit `false`) · a whole number · a list */
@@ -147,6 +156,7 @@ export type GridValue = { mode: 'var'; name: string } | { mode: 'grid'; rows: Le
 export type FieldValue = Leaf | boolean | number | ListValue | StringsValue | GridValue | string | undefined;
 const modeOf = (v: unknown): string | null => (!!v && typeof v === 'object' && !Array.isArray(v) && 'mode' in v ? String((v as { mode: unknown }).mode) : null);
 export const isListValue = (v: unknown): v is ListValue => modeOf(v) === 'var' || modeOf(v) === 'rows';
+export const isNumbersValue = (v: unknown): v is NumbersValue => modeOf(v) === 'var' || modeOf(v) === 'items';
 export const isStringsValue = (v: unknown): v is StringsValue => modeOf(v) === 'var' || modeOf(v) === 'items';
 export const isGridValue = (v: unknown): v is GridValue => modeOf(v) === 'var' || modeOf(v) === 'grid';
 export interface KnownBlock { id: string; kind: BlockKind; values: Record<string, FieldValue> }
@@ -229,6 +239,11 @@ export function rowToRecipe(item: ItemSpec, row: ListRow): Record<string, unknow
     const v = row[f.key];
     if (f.kind === 'yesno') { if (typeof v === 'boolean') out[f.key] = v; continue; }
     if (f.kind === 'int') { if (typeof v === 'number') out[f.key] = v; continue; }
+    if (f.kind === 'numbers') {
+      const nv = isNumbersValue(v) ? v : { mode: 'items' as const, items: [] };
+      out[f.key] = nv.mode === 'var' ? (nv.name ? `{{${nv.name}}}` : '') : nv.items.map((n) => (typeof n === 'number' ? n : null)); // (an empty point is `null`, never a made-up 0: the save check names it first)
+      continue;
+    }
     const s = Array.isArray(v) ? leafToString(v) : null;
     if (s !== null) out[f.key] = s;
     else if (f.required) out[f.key] = '';
@@ -288,6 +303,9 @@ export function recipeToBlock(json: Record<string, unknown>, id: string = newId(
     if (f.kind === 'list') {
       const lv = recipeToList(f.item!, v);
       if (lv === null) return raw();
+      // a chart: typed points must be as many as the typed labels (the server refuses any other count; never guess) — otherwise the block stays RAW
+      const labels = values.labels;
+      if (type === 'chart' && lv.mode === 'rows' && isStringsValue(labels) && labels.mode === 'items' && lv.rows.some((r) => isNumbersValue(r.points) && r.points.mode === 'items' && r.points.items.length !== labels.items.length)) return raw();
       values[f.key] = lv;
       continue;
     }
@@ -344,6 +362,12 @@ function recipeToList(item: ItemSpec, v: unknown): ListValue | null {
       const x = entry[f.key];
       if (f.kind === 'yesno') { if (x !== undefined && typeof x !== 'boolean') return null; row[f.key] = x as boolean | undefined; continue; }
       if (f.kind === 'int') { if (x !== undefined && !(typeof x === 'number' && Number.isInteger(x))) return null; row[f.key] = x as number | undefined; continue; }
+      if (f.kind === 'numbers') {
+        if (typeof x === 'string') { const m = WHOLE_VAR.exec(x); if (!m) return null; row[f.key] = { mode: 'var', name: m[1]! }; continue; }
+        if (!Array.isArray(x) || x.some((n) => typeof n !== 'number' || !Number.isFinite(n))) return null;
+        row[f.key] = { mode: 'items', items: x as number[] };
+        continue;
+      }
       if (x === undefined) { row[f.key] = []; continue; }
       if (typeof x !== 'string') return null;
       const leaf = stringToLeaf(x);
@@ -385,6 +409,11 @@ export function setField(m: BuilderModel, id: string, key: string, value: FieldV
       const width = value.items.length;
       values.rows = { mode: 'grid', rows: values.rows.rows.map((r) => Array.from({ length: width }, (_, c) => r[c] ?? [])) };
     }
+    // a chart's labels changed: every series' typed points are as many as the labels again (a new label starts empty · a dropped label takes its points with it)
+    if (b.kind === 'chart' && key === 'labels' && isStringsValue(value) && value.mode === 'items' && isListValue(values.series) && values.series.mode === 'rows') {
+      const n = value.items.length;
+      values.series = { mode: 'rows', rows: values.series.rows.map((r) => (isNumbersValue(r.points) && r.points.mode === 'items' ? { ...r, points: { mode: 'items' as const, items: Array.from({ length: n }, (_, i) => (r.points as { items: (number | undefined)[] }).items[i]) } } : r)) };
+    }
     return { ...b, values };
   }) };
 }
@@ -398,9 +427,9 @@ export function updateList(m: BuilderModel, blockId: string, key: string, fn: (l
   }) };
 }
 /** a new, empty entry of a list field (every key absent / empty) */
-export function emptyRow(item: ItemSpec): ListRow {
+export function emptyRow(item: ItemSpec, points = 0): ListRow {
   const row: ListRow = {};
-  for (const f of item.fields) row[f.key] = f.kind === 'yesno' || f.kind === 'int' ? undefined : [];
+  for (const f of item.fields) row[f.key] = f.kind === 'yesno' || f.kind === 'int' ? undefined : f.kind === 'numbers' ? { mode: 'items', items: Array.from({ length: points }, () => undefined) } : [];
   return row;
 }
 export function moveRow(rows: ListRow[], i: number, by: -1 | 1): ListRow[] {
@@ -428,7 +457,7 @@ export function usedVariables(m: BuilderModel): Set<string> {
         else if (modeOf(v) === 'var') { const name = (v as { name: string }).name; if (name) used.add(name); }
         else if (modeOf(v) === 'items') (v as { items: Leaf[] }).items.forEach((l) => leafVariables(l).forEach((n) => used.add(n)));
         else if (modeOf(v) === 'grid') (v as { rows: Leaf[][] }).rows.forEach((r) => r.forEach((l) => leafVariables(l).forEach((n) => used.add(n))));
-        else if (isListValue(v) && v.mode === 'rows') for (const row of v.rows) for (const x of Object.values(row)) if (Array.isArray(x)) leafVariables(x).forEach((n) => used.add(n));
+        else if (isListValue(v) && v.mode === 'rows') for (const row of v.rows) for (const x of Object.values(row)) { if (Array.isArray(x)) leafVariables(x).forEach((n) => used.add(n)); else if (modeOf(x) === 'var') { const name = (x as { name: string }).name; if (name) used.add(name); } }
       }
     }
   }
@@ -459,7 +488,7 @@ function renameInValue(v: FieldValue, from: string, to: string): FieldValue {
   if (modeOf(v) === 'items') return { mode: 'items', items: (v as { items: Leaf[] }).items.map((l) => renameLeaf(l, from, to)) };
   if (modeOf(v) === 'grid') return { mode: 'grid', rows: (v as { rows: Leaf[][] }).rows.map((r) => r.map((l) => renameLeaf(l, from, to))) };
   if (isListValue(v)) {
-    return { mode: 'rows', rows: (v as { rows: ListRow[] }).rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, x]) => [k, Array.isArray(x) ? renameLeaf(x, from, to) : x])) as ListRow) };
+    return { mode: 'rows', rows: (v as { rows: ListRow[] }).rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, x]) => [k, Array.isArray(x) ? renameLeaf(x, from, to) : modeOf(x) === 'var' && (x as { name: string }).name === from ? { mode: 'var', name: to } : x])) as ListRow) };
   }
   return v;
 }
@@ -476,7 +505,7 @@ export function appendVariable(leaf: Leaf, name: string, replace = false): Leaf 
 }
 
 // ── checks before saving (the server checks again — these say it in the screen's own words, next to the block) ─────────────────────────
-export type IssueCode = 'stringEmpty' | 'gridNeedsColumns' | 'maxEntriesInvalid' | 'targetInvalid' | 'valueTwice' | 'valueSpaces' | 'onlyOne' | 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
+export type IssueCode = 'pointInvalid' | 'pointsNeedLabels' | 'stringEmpty' | 'gridNeedsColumns' | 'maxEntriesInvalid' | 'targetInvalid' | 'valueTwice' | 'valueSpaces' | 'onlyOne' | 'listNoItemKeys' | 'listEmpty' | 'listTooLong' | 'rowFieldEmpty' | 'listVariableInvalid' | 'variableUnknown' | 'nameMissing' | 'nameInvalid' | 'titleMissing' | 'noBlocks' | 'fieldEmpty' | 'variableUnused' | 'variableNameInvalid' | 'variableNameTaken' | 'enumNoOptions';
 export interface Issue { code: IssueCode; blockId?: string; blockIndex?: number; field?: string; variable?: string; rowIndex?: number; rowField?: string }
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -532,6 +561,20 @@ export function validateModel(m: BuilderModel, opts: { isNew: boolean }): Issue[
         else if (lv.rows.length > f.item!.max) issues.push({ code: 'listTooLong', ...at });
         else lv.rows.forEach((row, rowIndex) => {
           for (const rf of f.item!.fields) {
+            if (rf.kind === 'numbers') {
+              // a series' points: one number (0 or more) per label — typed, or the whole list from a `numbers` variable
+              const x = isNumbersValue(row[rf.key]) ? (row[rf.key] as NumbersValue) : { mode: 'items' as const, items: [] };
+              const labels = b.values.labels;
+              if (x.mode === 'var') {
+                if (m.slots.find((s) => s.name === x.name)?.kind !== 'numbers') issues.push({ code: 'listVariableInvalid', ...at, rowIndex, rowField: rf.key, variable: x.name });
+              } else if (isStringsValue(labels) && labels.mode === 'var') {
+                issues.push({ code: 'pointsNeedLabels', ...at, rowIndex, rowField: rf.key, variable: labels.name }); // (labels from a variable: how many points is only known when the agent sends them)
+              } else if (x.items.length === 0 || (isStringsValue(labels) && labels.mode === 'items' && x.items.length !== labels.items.length) || x.items.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) {
+                // (the screen keeps the count equal to the labels' — a model edited by hand may not: the server refuses any other count, so it is named here)
+                issues.push({ code: 'pointInvalid', ...at, rowIndex, rowField: rf.key });
+              }
+              continue;
+            }
             if (!rf.required) continue;
             const x = row[rf.key];
             if (!Array.isArray(x) || leafToString(x) === null) issues.push({ code: 'rowFieldEmpty', ...at, rowIndex, rowField: rf.key });
@@ -595,7 +638,7 @@ export function refusalSlotIndex(detail: string): number | null {
 export const builderKey = (name: string | null): string => (name === null ? 'template:new' : `template:edit:${name}`);
 
 /** the variable kinds the screen can edit now (the rest are kept as they are — W3) */
-export const EDITABLE_SLOT_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool', 'list', 'ref', 'strings', 'grid'];
+export const EDITABLE_SLOT_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool', 'list', 'ref', 'strings', 'grid', 'numbers'];
 /** the kinds one KEY of a list variable's entry may have (the server: ITEM_KINDS minus ref — a list inside a list is not allowed) */
 export const ITEM_KEY_KINDS: readonly SlotKind[] = ['text', 'enum', 'int', 'bool'];
 export const MAX_ITEM_KEYS = 8;

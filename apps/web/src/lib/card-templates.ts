@@ -127,9 +127,10 @@ export function sampleValue(s: CardTemplateSlot, mode: 'send' | 'preview' = 'sen
 export function sampleSizes(blocks: Record<string, unknown>[]): Record<string, number> {
   const sizes: Record<string, number> = {};
   for (const b of blocks) {
-    if (b.type !== 'table' || !Array.isArray(b.columns) || typeof b.rows !== 'string') continue;
-    const m = /^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$/.exec(b.rows);
-    if (m) sizes[m[1]!] = b.columns.length;
+    const whole = (x: unknown): string | null => { const m = typeof x === 'string' ? /^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$/.exec(x) : null; return m ? m[1]! : null; };
+    if (b.type === 'table' && Array.isArray(b.columns)) { const g = whole(b.rows); if (g) sizes[g] = b.columns.length; }
+    // a chart with TYPED labels: a series' points taken whole from a `numbers` variable are as many as the labels
+    if (b.type === 'chart' && Array.isArray(b.labels) && Array.isArray(b.series)) for (const s of b.series as Record<string, unknown>[]) { const p = whole(s?.points); if (p) sizes[p] = b.labels.length; }
   }
   return sizes;
 }

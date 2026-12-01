@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
 
-const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }] };
+const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'future_block', x: 1 }] };
 
 describe('카드 템플릿 만들기', () => {
   it('⭐블록 추가 → 변수 추가 → 칩 끼움 → 저장 = POST {이름 · 제목 · 용도 · 변수 · 블록}', async () => {
@@ -95,7 +95,7 @@ describe('카드 템플릿 만들기', () => {
     const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!;
     expect(put[0]).toBe('/api/chat-presets/release_note');
     const body = JSON.parse((put[1] as RequestInit).body as string);
-    expect(body.blocks[1]).toEqual({ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }); // (the block this screen cannot edit yet, untouched)
+    expect(body.blocks[1]).toEqual({ type: 'future_block', x: 1 }); // (the block this screen cannot edit yet, untouched)
     expect(body.blocks[0].text).toContain('{{title}}');
     expect(container.querySelector('input.font-mono[disabled]')).not.toBeNull();
   });
@@ -337,6 +337,42 @@ describe('카드 템플릿 만들기', () => {
     const body = JSON.parse((post[1] as RequestInit).body as string);
     expect(body.blocks).toEqual([{ type: 'table', columns: '{{value_1}}', rows: '{{value_2}}' }]);
     expect(body.slots).toEqual([{ name: 'value_1', kind: 'strings', required: false, max_entries: 10 }, { name: 'value_2', kind: 'grid', required: false, max_entries: 10 }]);
+  });
+
+  it('⭐차트 블록: 모양 · 가로 이름 둘 · 계열 하나(이름 + 라벨마다 숫자) → 저장 = kind · labels · series가 그대로 · 가로 이름을 하나 더 넣으면 숫자 칸이 따라 늘어남', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockChart}`)!);
+    await type(block(0).querySelector('select[aria-label="차트 모양"]')!, 'line');
+    await click(btn('가로 이름 추가')); await click(btn('가로 이름 추가'));
+    await type(block(0).querySelector('input[aria-label="1번째 가로 이름"]')!, '1월');
+    await type(block(0).querySelector('input[aria-label="2번째 가로 이름"]')!, '2월');
+    await click(btn(T.rowAdd));
+    await type(block(0).querySelector('input[aria-label="항목 1: 계열 이름"]')!, '신규');
+    await type(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 1번째"]')!, '3');
+    await type(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 2번째"]')!, '5');
+    await click(btn('가로 이름 추가')); // a third label: the series gets an empty third number
+    expect(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 3번째"]')).not.toBeNull();
+    await type(block(0).querySelector('input[aria-label="3번째 가로 이름"]')!, '3월');
+    await type(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 3번째"]')!, '8');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse((post[1] as RequestInit).body as string).blocks).toEqual([{ type: 'chart', kind: 'line', labels: ['1월', '2월', '3월'], series: [{ name: '신규', points: [3, 5, 8] }] }]);
+  });
+
+  it('⭐차트 블록: 빈 숫자가 있으면 저장 前에 «n번째 항목의 수치가 비었거나 0보다 작아요» · 아무것도 안 보냄', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockChart}`)!);
+    await type(block(0).querySelector('select[aria-label="차트 모양"]')!, 'bar');
+    await click(btn('가로 이름 추가'));
+    await type(block(0).querySelector('input[aria-label="1번째 가로 이름"]')!, '1월');
+    await click(btn(T.rowAdd));
+    await type(block(0).querySelector('input[aria-label="항목 1: 계열 이름"]')!, '신규');
+    await click(btn(T.save));
+    expect(container.textContent).toContain('1번째 블록(차트): 1번째 항목의 수치가 비었거나 0보다 작아요');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
 });
 
