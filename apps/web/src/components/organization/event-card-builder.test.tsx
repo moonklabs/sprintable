@@ -7,7 +7,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import koMessages from '../../../messages/ko.json';
 import { EventCardBuilder } from './event-card-builder';
+import { EventBlockCard } from '@/components/chat/event-block-card';
 import type { TargetDef } from '@/lib/event-card-builder';
+
+const { useDashboardContextMock } = vi.hoisted(() => ({ useDashboardContextMock: vi.fn() }));
+vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => useDashboardContextMock() }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const T = koMessages.eventCardBuilder;
@@ -25,7 +29,7 @@ const DEFS: TargetDef[] = [
 let container: HTMLDivElement; let root: Root;
 const changes: string[] = [];
 const showJson = vi.fn();
-beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); changes.length = 0; showJson.mockClear(); });
+beforeEach(() => { useDashboardContextMock.mockReturnValue({ currentMemberType: 'human', role: 'admin', orgId: 'org-1' }); container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); changes.length = 0; showJson.mockClear(); });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
 
 function Host({ initial, defs = DEFS, schema = SCHEMA, bind }: { initial: string; defs?: TargetDef[]; schema?: string; /** hands the test the text setter (the JSON view changing the text from outside) */ bind?: (set: (v: string) => void) => void }) {
@@ -163,6 +167,32 @@ describe('the event card builder', () => {
     expect(trigger.textContent).toContain('Z 기본 것');
     expect(trigger.textContent).not.toContain('A 조직 것');
     expect(q('[data-testid="action-warning-0"]')).toBeNull(); // (the platform one fits — the off row does not speak for the key)
+  });
+
+  it('⭐PARITY — the preview says what the CHAT card says for the same template and the same example values (a later header · bold · an optional line left out · a marker for what is not given · the button names)', async () => {
+    const template = { blocks: [
+      { type: 'header', text: '**{{payload.stage}}** 단계에 들어왔어요' },
+      { type: 'text', text: '담당은 {{payload.owner}} · 번역 {{t.greeting}}' },
+      { type: 'header', text: '뒤에 오는 제목' },
+      { type: 'fields', fields: [{ label: '단계', value: '{{payload.stage}}' }, { label: '메모', value: '{{payload.note}}', optional: true }, { label: '대상', value: '{{ref.work_item}}' }] },
+      { type: 'actions', actions: [{ label: '승인', action: 'publish', definition_key: 'org.acme.ok' }, { label: '반려', action: 'publish', definition_key: 'org.acme.off' }] },
+    ] };
+    await draw(JSON.stringify(template));
+    const previewBox = q('[data-testid="event-card-preview"]')!;
+    const previewText = (previewBox.textContent ?? '').replace(T.previewTitle, '').replace(T.previewNote, '').replace(/\s+/g, ' ').trim();
+    const chat = document.createElement('div'); document.body.appendChild(chat);
+    const chatRoot = createRoot(chat);
+    try {
+      await act(async () => {
+        chatRoot.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><EventBlockCard template={template as never} payload={{ stage: 'stage', owner: 'owner' }} definition={null} refs={{ work_item: 'work_item' } as never} /></NextIntlClientProvider>);
+      });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const chatText = (chat.textContent ?? '').replace(/\s+/g, ' ').trim();
+      expect(previewText).toBe(chatText);
+      expect(previewBox.querySelectorAll('strong').length).toBe(chat.querySelectorAll('strong').length);
+      expect(previewBox.querySelectorAll('em').length).toBe(chat.querySelectorAll('em').length);
+      expect(previewText).toContain('뒤에 오는 제목'); // (the chat card keeps a later header as a bold line — it is not left out)
+    } finally { await act(async () => { chatRoot.unmount(); }); chat.remove(); }
   });
 
   it('⭐the roles of a button are saved AT ONCE (a window closed with Esc keeps what was typed) and the text stays as typed — a comma at the end is not cut away', async () => {
