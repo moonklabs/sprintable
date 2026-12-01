@@ -150,6 +150,13 @@ describe('a schema that is not a plain object never makes the picker throw', () 
     ];
     for (const [c, t] of odd) expect(() => canPublishWith(c, t)).not.toThrow();
     expect(canPublishWith(odd[2]![0], odd[2]![1]).verdict).toBe('unprovable');
+    // …and each unreadable schema is answered «cannot be proven» (never «fits» · never a made-up misfit), in BOTH loops (a key both list · a key only the target lists)
+    expect(canPublishWith(odd[0]![0], odd[0]![1])).toEqual({ verdict: 'unprovable', reasons: [{ code: 'unprovable', key: 'a', keyword: 'schema' }] });
+    expect(canPublishWith(odd[1]![0], odd[1]![1])).toEqual({ verdict: 'unprovable', reasons: [{ code: 'unprovable', key: 'a', keyword: 'schema' }] });
+    expect(canPublishWith({ type: 'object', properties: { a: false }, additionalProperties: false }, { ...closed, properties: { a: { type: 'string' } } }).verdict).toBe('unprovable');
+    expect(canPublishWith({ type: 'object' }, { type: 'object', properties: { a: false } })).toEqual({ verdict: 'unprovable', reasons: [{ code: 'unprovable', key: 'a', keyword: 'schema' }] });
+    expect(canPublishWith({ type: 'object' }, { type: 'object', properties: { a: null } }).verdict).toBe('unprovable');
+    expect(canPublishWith({ type: 'object' }, { type: 'object', properties: { a: true } }).verdict).toBe('fits'); // (`true` = anything: nothing to check)
     expect(canPublishWith(odd[3]![0], odd[3]![1]).reasons.every((r) => typeof r.key === 'string')).toBe(true);
   });
 });
