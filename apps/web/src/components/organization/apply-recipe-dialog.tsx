@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -72,13 +72,17 @@ export function ApplyRecipeDialog({
   const [unapplyAsk, setUnapplyAsk] = useState<'project' | 'org' | null>(null);
   const [unapplying, setUnapplying] = useState(false);
 
+  // (the newest read wins: an answer that comes back after the window was pointed at another event — or after a newer read — is dropped, it must not paint the wrong marks)
+  const appliedRead = useRef(0);
   const loadApplied = useCallback(() => {
     if (!target) return;
+    const mine = ++appliedRead.current;
     void (async () => {
       try {
         const res = await fetchWithAuth(`/api/events/definitions/${target.id}/applied-scopes`);
         if (!res.ok) return; // (no marks — the window works as before)
         const json = await res.json() as { org_wide?: boolean; project_ids?: string[] };
+        if (mine !== appliedRead.current) return;
         setApplied({ orgWide: !!json.org_wide, projectIds: new Set(json.project_ids ?? []) });
       } catch { /* no marks */ }
     })();
@@ -258,7 +262,7 @@ export function ApplyRecipeDialog({
       addToast({ type: 'success', title: t('eventUnapplySuccessToast') });
       setUnapplyAsk(null);
       loadApplied();
-      if (scope === 'project') loadProjectData();
+      if (projectId) loadProjectData(); // (the chosen project's role mapping may have come from the organisation-wide rows too: read it again either way)
     } catch {
       setError(t('eventApplyErrorGeneric'));
     } finally {

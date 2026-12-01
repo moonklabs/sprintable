@@ -4778,16 +4778,20 @@ async def unapply_recipe_role_bindings(
     if not applied:
         raise _refuse(404, "event_definition_not_applied", "events.definition_not_applied")
 
-    running = [RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key, RecipeRepeatSchedule.status == "active"]
+    # the count and the delete must not be separated by a repeat that starts in between: a publish of this event in flight holds the key's lock (shared) to the end of its transaction and may create the
+    # schedule — wait for it (exclusive), then LOCK the schedule rows of this scope (a resume updates one: it waits until this transaction ends) before counting which of them run
+    await _event_definition_use_lock(db, org_id, definition.key, exclusive=True)
+    in_repeat_scope = [RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key]
     if project_id is not None:
-        running.append(RecipeRepeatSchedule.project_id == project_id)
+        in_repeat_scope.append(RecipeRepeatSchedule.project_id == project_id)
     else:
         # an organisation-wide application serves every project that has no row of its own: a repeat in a project with its own application keeps its recipients
         own = select(RecipeRoleBinding.project_id).where(
             RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key, RecipeRoleBinding.project_id.is_not(None),
         )
-        running.append(RecipeRepeatSchedule.project_id.not_in(own))
-    repeats = (await db.execute(select(func.count()).select_from(RecipeRepeatSchedule).where(*running))).scalar_one()
+        in_repeat_scope.append(RecipeRepeatSchedule.project_id.not_in(own))
+    locked = (await db.execute(select(RecipeRepeatSchedule.status).where(*in_repeat_scope).with_for_update())).scalars().all()
+    repeats = sum(1 for status in locked if status == "active")
     if repeats:
         raise _refuse(409, "event_definition_unapply_repeating", "events.unapply_repeating", repeats=repeats)
 

@@ -159,6 +159,39 @@ describe('[SID:5083] the apply window — taking an application back', () => {
     expect(document.body.querySelectorAll('select').length).toBeGreaterThan(0);
   });
 
+  it('⭐after an organisation-wide unapply the chosen project\'s role mapping is read again too (it may have come from the organisation-wide rows)', async () => {
+    const server: Server = { applied: { org_wide: true, project_ids: [] }, deleteAnswer: noContent, calls: [] };
+    await open(server);
+    await pick('proj-1');
+    const bindingReads = () => server.calls.filter((c) => c.url.includes('/bindings?project_id=') && !c.method).length;
+    const before = bindingReads();
+    expect(before).toBeGreaterThan(0);
+    await click(button(O.eventUnapplyOrgCta)!); await click(button(O.eventUnapplyConfirmCta)!);
+    expect(deletes(server)).toEqual(['/api/events/definitions/def-1/bindings?scope=org']);
+    expect(bindingReads()).toBeGreaterThan(before);
+  });
+
+  it('⭐a late answer about the PREVIOUS event cannot paint its marks on the new one (the newest read wins)', async () => {
+    let releaseFirst: (v: unknown) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/projects') return { ok: true, json: async () => ({ data: [{ id: 'proj-1', name: 'Proj One' }, { id: 'proj-2', name: 'Proj Two' }] }) };
+      if (url.includes('/api/team-members')) return { ok: true, json: async () => ({ data: [] }) };
+      if (url === '/api/events/definitions/def-A/applied-scopes') return new Promise((resolve) => { releaseFirst = resolve; }); // (the first event's answer is slow)
+      if (url === '/api/events/definitions/def-B/applied-scopes') return { ok: true, json: async () => ({ org_wide: false, project_ids: ['proj-2'] }) };
+      if (url.includes('/bindings')) return { ok: true, json: async () => ({ bindings: {} }) };
+      throw new Error('unexpected fetch: ' + url);
+    }));
+    const render = (id: string) => act(async () => {
+      root.render(wrap(<ApplyRecipeDialog target={{ ...TARGET, id }} open onOpenChange={() => {}} t={makeT('ko') as never} tc={((k: string) => k) as never} addToast={(() => {}) as never} />));
+    });
+    await render('def-A'); await flush();
+    await render('def-B'); await flush();
+    await act(async () => { releaseFirst({ ok: true, json: async () => ({ org_wide: true, project_ids: ['proj-1'] }) }); await Promise.resolve(); await Promise.resolve(); });
+    await flush();
+    expect([...document.body.querySelectorAll('#apply-recipe-project option')].map((o) => o.textContent)).toEqual([O.eventApplyProjectPlaceholder, 'Proj One', 'Proj Two · 적용됨']); // def-B's marks, not def-A's
+    expect(document.body.textContent).not.toContain(O.eventUnapplyOrgNote);
+  });
+
   it('in English the marks and buttons read in English', async () => {
     await open({ applied: { org_wide: false, project_ids: ['proj-1'] }, deleteAnswer: noContent, calls: [] }, 'en');
     expect([...document.body.querySelectorAll('#apply-recipe-project option')].map((o) => o.textContent)[1]).toBe('Proj One · applied');

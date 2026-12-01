@@ -394,3 +394,43 @@ def test_the_catalog_has_every_unapply_sentence_in_both_languages_and_the_new_ta
     ko = t("events.definition_delete_in_use_projects", "ko", projects=3, repeats=0)
     assert ko == "프로젝트 3곳에 적용돼 있어 지울 수 없어요 — 적용은 «프로젝트에 적용» 창에서 풀 수 있어요 · 끄기는 바로 돼요"
     assert t("events.definition_delete_in_use_repeats", "ko", projects=0, repeats=4) == "반복 4개가 걸려 있어 지울 수 없어요 — 끄기는 바로 돼요"  # (a repeat has no «unapply» way: it says only what works)
+
+
+@pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요")
+@pytest.mark.anyio
+async def test_the_count_of_running_repeats_and_the_delete_are_not_separated_by_a_publish_or_a_resume():
+    """a repeat that starts between the count and the delete would leave a running repeat with no application: a publish in flight (it holds the key's lock · and may create the schedule) and a resume (it updates a
+    schedule row) both make the unapply WAIT — the holder never lets go during the call, so it is not a race (without the locks the call would not wait at all)"""
+    from sqlalchemy import select, text
+    from sqlalchemy.exc import DBAPIError
+    from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+    from app.routers import events as ev
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as holder, Session() as s:
+            org_id, slug = await _seed_org(s)
+            admin = await _seed_member(s, org_id, role="admin")
+            did, key = await _seed_definition(s, org_id, f"org.{slug}.recipe")
+            p1 = await _seed_project(s, org_id)
+            await _bind(s, org_id, key, p1)
+            await _repeat(s, org_id, p1, key, status="paused")
+            before = await _rows(s, org_id, key)
+            # ① a publish of this key in flight holds the key's lock (shared)
+            await ev._event_definition_use_lock(holder, org_id, key, exclusive=False)
+            await s.execute(text("SET LOCAL lock_timeout = '300ms'"))
+            with pytest.raises(DBAPIError):
+                await _unapply(s, did, user_id=admin, org_id=org_id, project_id=p1)
+            await s.rollback(); await holder.rollback()
+            assert await _rows(s, org_id, key) == before
+            # ② a resume holds the schedule row (an UPDATE in flight)
+            await holder.execute(select(RecipeRepeatSchedule.id).where(RecipeRepeatSchedule.definition_key == key).with_for_update())
+            await s.execute(text("SET LOCAL lock_timeout = '300ms'"))
+            with pytest.raises(DBAPIError):
+                await _unapply(s, did, user_id=admin, org_id=org_id, project_id=p1)
+            await s.rollback(); await holder.rollback()
+            assert await _rows(s, org_id, key) == before
+            # nothing in flight: the paused repeat does not block and the unapply goes
+            assert (await _unapply(s, did, user_id=admin, org_id=org_id, project_id=p1)).status_code == 204
+    finally:
+        await engine.dispose()
