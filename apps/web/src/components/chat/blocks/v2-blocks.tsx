@@ -136,7 +136,7 @@ export function CodeBlockFace({ block }: { block: CodeBlock }) {
     <figure data-block="code" className="m-0 flex min-w-0 flex-col overflow-hidden rounded-ds-control border border-ds-line bg-ds-surface-sunk">
       <figcaption className="flex min-w-0 items-center justify-between gap-2 border-b border-ds-line pl-3 text-ds-small text-ds-ink-3">
         <span className="min-w-0 [overflow-wrap:anywhere]">{block.title ?? ''}</span>
-        <Button type="button" variant="quiet" aria-label={t('blockCopy')} onClick={onCopy} className="size-ds-touch shrink-0 p-0"><Icon name={copied ? 'check' : 'content_copy'} /></Button>
+        <Button type="button" variant="quiet" aria-label={t('blockCopy')} onClick={onCopy} className="size-ds-control-sm touch:size-ds-touch shrink-0 p-0"><Icon name={copied ? 'check' : 'content_copy'} /></Button>
         <span role="status" className="sr-only">{copied ? t('blockCopied') : ''}</span>
       </figcaption>
       <pre className="m-0 whitespace-pre-wrap p-3 font-mono text-ds-mono-md text-ds-ink [overflow-wrap:anywhere]">{block.text}</pre>
@@ -149,7 +149,7 @@ export function DetailsBlockFace({ block }: { block: DetailsBlock }) {
   const t = useTranslations('chats');
   return (
     <details data-block="details" open={block.open} className="group min-w-0 rounded-ds-control border border-ds-line">
-      <summary className="flex min-h-ds-touch cursor-pointer list-none items-center justify-between gap-2 px-3 text-ds-body font-medium text-ds-ink-2 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-ds-control touch:min-h-ds-touch cursor-pointer list-none items-center justify-between gap-2 px-3 text-ds-body font-medium text-ds-ink-2 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 [overflow-wrap:anywhere]">{block.summary ?? t('blockDetails')}</span>
         <Icon name="expand_more" className="shrink-0 transition-transform group-open:rotate-180" />
       </summary>
@@ -178,7 +178,7 @@ export function LinksBlockFace({ block }: { block: LinksBlock }) {
     <ul data-block="links" className="m-0 flex min-w-0 list-none flex-col p-0">
       {block.items.map((it, i) => (
         <li key={i} className="border-t border-ds-line first:border-t-0">
-          <Button type="button" variant="quiet" className="h-auto min-h-ds-touch w-full min-w-0 items-center justify-start gap-2.5 whitespace-normal rounded-none px-0 py-2 text-left font-normal hover:bg-ds-surface-high">
+          <Button type="button" variant="quiet" className="h-auto touch:min-h-ds-touch w-full min-w-0 items-center justify-start gap-2.5 whitespace-normal rounded-none px-0 py-2 text-left font-normal hover:bg-ds-surface-high">
             <Icon name={LINK_ICON[it.kind]} className="shrink-0 text-ds-ink-3" />
             <span className="flex min-w-0 flex-1 flex-col"><span className="min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]">{it.label}</span>{it.meta ? <span className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{it.meta}</span> : null}</span>
             <Icon name="north_east" className="shrink-0 text-ds-ink-3" />
@@ -315,7 +315,7 @@ export function ChartBlockFace({ block }: { block: ChartBlock }) {
 export function ActionsBlockFace({ block }: { block: MockActionsBlock }) {
   return (
     <div data-block="actions" className="flex min-w-0 flex-wrap gap-2">
-      {block.items.map((a, i) => <Button key={i} type="button" variant={a.tone === 'primary' ? 'primary' : a.tone === 'danger' ? 'danger' : 'secondary'} className="min-h-ds-touch">{a.label}</Button>)}
+      {block.items.map((a, i) => <Button key={i} type="button" variant={a.tone === 'primary' ? 'primary' : a.tone === 'danger' ? 'danger' : 'secondary'} className="touch:min-h-ds-touch">{a.label}</Button>)}
     </div>
   );
 }
@@ -328,7 +328,7 @@ export function ChoiceListFace({ block }: { block: MockChoiceListBlock }) {
         const pct = block.total && typeof o.votes === 'number' ? Math.round((o.votes / block.total) * 100) : null;
         return (
           <li key={i}>
-            <Button type="button" variant="secondary" className="h-auto min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border border-ds-line bg-ds-surface-high py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft">
+            <Button type="button" variant="secondary" className="h-auto touch:min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border border-ds-line bg-ds-surface-high py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft">
               <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-current text-ds-small">{i + 1}</span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{o.label}</span>
@@ -348,7 +348,7 @@ export function InputBlockFace({ block }: { block: InputBlock }) {
   return (
     <div data-block="input" className="flex min-w-0 flex-col gap-1.5">
       <span className="text-ds-small font-semibold text-ds-ink-2">{block.label}</span>
-      <div className="flex min-h-ds-touch min-w-0 items-center justify-between gap-2 rounded-ds-control border border-ds-line-control bg-ds-surface px-3 text-ds-body text-ds-ink-3">
+      <div className="flex min-h-ds-control touch:min-h-ds-touch min-w-0 items-center justify-between gap-2 rounded-ds-control border border-ds-line-control bg-ds-surface px-3 text-ds-body text-ds-ink-3">
         <span className="min-w-0 [overflow-wrap:anywhere]">{block.placeholder ?? ''}</span>
         {block.kind === 'date' ? <Icon name="calendar_month" className="shrink-0" /> : block.kind === 'choice' ? <Icon name="expand_more" className="shrink-0" /> : null}
       </div>

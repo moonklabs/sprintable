@@ -57,7 +57,7 @@ export function ChoicesBody({ data, onChoose, padded = true, heading = 'h3' }: {
                   aria-pressed={resolved ? mine : undefined}
                   onClick={onChoose ? () => onChoose(i) : undefined}
                   // every option is the SAME face (one step above the card, one hairline) — «추천» is a chip and a thin line, never a filled button (a filled one reads as already chosen); the strong emphasis comes only on hover / press
-                  className={cn('h-auto min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border border-ds-line bg-ds-surface-high py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft', o.recommended && !resolved && 'border-l-2 border-l-ds-action', mine && 'border-ds-done ring-1 ring-ds-done')}
+                  className={cn('h-auto touch:min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border border-ds-line bg-ds-surface-high py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft', o.recommended && !resolved && 'border-l-2 border-l-ds-action', mine && 'border-ds-done ring-1 ring-ds-done')}
                 >
                   {resolved && mine ? <Icon name="check_circle" className="shrink-0 text-ds-done" /> : <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-current text-ds-small">{i + 1}</span>}
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
