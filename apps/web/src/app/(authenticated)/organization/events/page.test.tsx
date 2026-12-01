@@ -1196,6 +1196,15 @@ describe('[SID:5074] event dialog — the card shape built with blocks (advanced
     expect(document.body.querySelector('[data-testid="target-org.moonklabs.paused"]')!.hasAttribute('data-disabled')).toBe(true); // (shown, with its reason — not hidden)
   });
 
+  it('the dialog head lets the tabs drop to their own line and keeps the title its own width (on a phone the tabs used to eat the title: one letter per line — measured in a real Chrome at 430 → 320 px)', async () => {
+    mockFetches([weird()]);
+    await mount();
+    await rowAction(koMessages.organization.eventEditCta);
+    const head = content().querySelector('[data-testid="event-dialog-head"]') as HTMLElement;
+    expect(head.className).toContain('flex-wrap');
+    expect(head.querySelector('[data-slot="dialog-title"]')!.className).toContain('shrink-0');
+  });
+
   it('every block taken out sends no template at all (null — the same as an empty JSON field)', async () => {
     const calls = mockFetches([weird({ block_template: { blocks: [{ type: 'text', text: '글' }] } })]);
     await mount();

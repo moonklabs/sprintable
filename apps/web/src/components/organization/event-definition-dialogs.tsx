@@ -287,8 +287,9 @@ export function EventFormDialog({
             `contents` keeps the dialog's layout as before. */}
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'basic' | 'advanced')} className="contents">
         <DialogHeader>
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle>{mode === 'create' ? t('eventCreateDialogTitle') : t('eventEditDialogTitle')}</DialogTitle>
+          {/* story 5074 (PO) — on a phone the tab row used to eat the title's width (one letter per line): the title keeps its own width and the tabs drop to their own line when they do not fit beside it */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-testid="event-dialog-head">
+            <DialogTitle className="shrink-0">{mode === 'create' ? t('eventCreateDialogTitle') : t('eventEditDialogTitle')}</DialogTitle>
               <TabsList activateOnFocus className="shrink-0">
                 <TabsTrigger value="basic" disabled={advancedOnly}>
                   {t('definerTabBasic')}
