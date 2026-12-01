@@ -82,6 +82,25 @@ def test_the_save_check_sizes_its_own_sample_to_the_block_that_takes_a_list_whol
     assert ocp.sample_values(slots, only_required=False) == {"body": [["Sample"]]}  # (without the recipe: the one-cell sample, as before)
 
 
+def test_the_save_check_fits_paired_samples_to_each_other_in_any_block_order() -> None:
+    """a numbers slot shared by a chart with TYPED labels (3) and a chart whose labels are a `strings` slot: the labels sample has to be as long as the numbers sample, or the second chart is refused at save
+    («points must be a list of exactly 1 numbers») although an agent sending three labels and three numbers fits both — a wrong refusal. The same for a grid shared by two tables."""
+    title = {"name": "title", "kind": "text", "required": True}
+    chart_slots = [title, {"name": "labels", "kind": "strings", "required": False, "max_entries": 12}, {"name": "trend", "kind": "numbers", "required": False, "max_entries": 12}]
+    table_slots = [title, {"name": "cols", "kind": "strings", "required": False, "max_entries": 6}, {"name": "body", "kind": "grid", "required": False, "max_entries": 20}]
+    typed_chart = {"type": "chart", "kind": "line", "labels": ["1월", "2월", "3월"], "series": [{"name": "a", "points": "{{trend}}"}]}
+    var_chart = {"type": "chart", "kind": "line", "labels": "{{labels}}", "series": [{"name": "b", "points": "{{trend}}"}]}
+    typed_table = {"type": "table", "columns": ["a", "b", "c"], "rows": "{{body}}"}
+    var_table = {"type": "table", "columns": "{{cols}}", "rows": "{{body}}"}
+    head = {"type": "header", "text": "{{title}}"}
+    for slots, blocks in ((chart_slots, [head, typed_chart, var_chart]), (chart_slots, [head, var_chart, typed_chart]), (table_slots, [head, typed_table, var_table]), (table_slots, [head, var_table, typed_table])):
+        assert ocp.check_definition(ocp.slots_from_json(slots), blocks) == blocks
+    fitted = ocp.sample_values(ocp.slots_from_json(chart_slots), only_required=False, template=[head, typed_chart, var_chart])
+    assert fitted["labels"] == ["Sample"] * 3 and fitted["trend"] == [1, 2, 3]
+    fitted = ocp.sample_values(ocp.slots_from_json(table_slots), only_required=False, template=[head, typed_table, var_table])
+    assert fitted["cols"] == ["Sample"] * 3 and fitted["body"] == [["Sample"] * 3]
+
+
 def test_a_sample_the_slots_own_limit_forbids_is_refused_naming_the_slot() -> None:
     """12 typed labels with a numbers slot capped at 5 can never be sent: the save check says so, at that slot (not as a block error)"""
     nums = {"name": "p", "kind": "numbers", "required": True, "max_entries": 5}

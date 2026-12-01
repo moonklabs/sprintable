@@ -123,14 +123,20 @@ export function sampleValue(s: CardTemplateSlot, mode: 'send' | 'preview' = 'sen
   }
 }
 
-/** how wide the sample of a grid variable must be to fit the table that takes it whole: a table with TYPED columns needs rows of exactly that many cells (the server refuses any other width) */
+/** how wide / long the sample of a list-like variable must be to fit the block that takes it whole — and to fit the variable paired with it in that block: a table with TYPED columns needs rows of exactly that many cells · a chart with TYPED labels needs one number per label (the server refuses any other count) */
 export function sampleSizes(blocks: Record<string, unknown>[]): Record<string, number> {
   const sizes: Record<string, number> = {};
+  const whole = (x: unknown): string | null => { const m = typeof x === 'string' ? /^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$/.exec(x) : null; return m ? m[1]! : null; };
+  const seriesPoints = (b: Record<string, unknown>): string[] => (Array.isArray(b.series) ? (b.series as Record<string, unknown>[]).map((s) => whole(s?.points)).filter((p): p is string => p !== null) : []);
+  // 1) TYPED column heads / labels size the list that fills them (a table's grid rows · a chart's series points)
   for (const b of blocks) {
-    const whole = (x: unknown): string | null => { const m = typeof x === 'string' ? /^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$/.exec(x) : null; return m ? m[1]! : null; };
-    if (b.type === 'table' && Array.isArray(b.columns)) { const g = whole(b.rows); if (g) sizes[g] = b.columns.length; }
-    // a chart with TYPED labels: a series' points taken whole from a `numbers` variable are as many as the labels
-    if (b.type === 'chart' && Array.isArray(b.labels) && Array.isArray(b.series)) for (const s of b.series as Record<string, unknown>[]) { const p = whole(s?.points); if (p) sizes[p] = b.labels.length; }
+    if (b.type === 'table' && Array.isArray(b.columns) && b.columns.length > 0) { const g = whole(b.rows); if (g) sizes[g] = b.columns.length; }
+    if (b.type === 'chart' && Array.isArray(b.labels) && b.labels.length > 0) for (const p of seriesPoints(b)) sizes[p] = b.labels.length;
+  }
+  // 2) heads / labels that are themselves a variable are as many words as the list paired with them (a template that uses the same numbers variable in a chart with typed labels AND in one with labels from a variable must fit both)
+  for (const b of blocks) {
+    if (b.type === 'table') { const c = whole(b.columns); const g = whole(b.rows); if (c && g && sizes[g] !== undefined) sizes[c] = sizes[g]!; }
+    if (b.type === 'chart') { const l = whole(b.labels); const p = seriesPoints(b).find((n) => sizes[n] !== undefined); if (l && p) sizes[l] = sizes[p]!; }
   }
   return sizes;
 }

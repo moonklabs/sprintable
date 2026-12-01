@@ -268,22 +268,43 @@ def _whole_slot(slots_by_name: dict[str, Slot], leaf: Any, kind: str) -> Slot | 
 
 
 def _fit_to_blocks(slots: tuple[Slot, ...], template: list[dict[str, Any]], values: dict[str, Any]) -> dict[str, Any]:
-    """a table with TYPED column heads whose rows are a whole `grid` slot: every sample row is as wide as the heads · a chart with TYPED labels whose series points are a whole `numbers` slot: one sample number per label. (Columns / labels
-    taken from a slot are one sample word wide — the one-cell grid and the one-number list already fit.) A sample the SLOT'S OWN limit forbids (12 labels with `max_entries` 5) stays as it is: the save check then names that slot."""
+    """the sample of a list-like slot that a block takes WHOLE must fit that block — and the samples that are paired in a block must fit EACH OTHER:
+    1. a table with TYPED column heads whose rows are a whole `grid` slot: every sample row is as wide as the heads · a chart with TYPED labels whose series points are a whole `numbers` slot: one sample number per label;
+    2. column heads / labels that are THEMSELVES a slot (`strings`): as many sample words as the grid row / points list they are paired with (so a template that uses the same `numbers` slot in a chart with typed labels AND in a chart with labels
+       from a slot saves — the agent who sends three labels and three numbers fits both). Unpaired ones stay one sample wide (the one-cell grid and the one-number list already fit).
+    A sample the SLOT'S OWN limit forbids (12 labels with `max_entries` 5) stays as it is: the save check then names that slot."""
     by_name = {s.name: s for s in slots}
-    out = dict(values)
-    for b in template:
-        if not isinstance(b, dict):
-            continue
-        if b.get("type") == "table" and isinstance(b.get("columns"), list):
+    blocks = [b for b in template if isinstance(b, dict)]
+    size: dict[str, int] = {}  # a `grid` / `numbers` slot -> how many cells / numbers its sample needs
+    for b in blocks:
+        if b.get("type") == "table" and isinstance(b.get("columns"), list) and b["columns"]:
             g = _whole_slot(by_name, b.get("rows"), "grid")
-            if g is not None and g.name in out and b["columns"]:
-                out[g.name] = [["Sample"] * len(b["columns"])]
-        if b.get("type") == "chart" and isinstance(b.get("labels"), list) and isinstance(b.get("series"), list):
+            if g is not None:
+                size[g.name] = len(b["columns"])
+        if b.get("type") == "chart" and isinstance(b.get("labels"), list) and b["labels"] and isinstance(b.get("series"), list):
             for sr in b["series"]:
                 n = _whole_slot(by_name, sr.get("points") if isinstance(sr, dict) else None, "numbers")
-                if n is not None and n.name in out and b["labels"]:
-                    out[n.name] = list(range(1, len(b["labels"]) + 1))
+                if n is not None:
+                    size[n.name] = len(b["labels"])
+    words: dict[str, int] = {}  # a `strings` slot used as heads / labels -> how many sample words it needs
+    for b in blocks:
+        if b.get("type") == "table":
+            c, g = _whole_slot(by_name, b.get("columns"), "strings"), _whole_slot(by_name, b.get("rows"), "grid")
+            if c is not None and g is not None and g.name in size:
+                words[c.name] = size[g.name]
+        if b.get("type") == "chart" and isinstance(b.get("series"), list):
+            lab = _whole_slot(by_name, b.get("labels"), "strings")
+            for sr in b["series"]:
+                n = _whole_slot(by_name, sr.get("points") if isinstance(sr, dict) else None, "numbers")
+                if lab is not None and n is not None and n.name in size:
+                    words[lab.name] = size[n.name]
+    out = dict(values)
+    for name, n in size.items():
+        if name in out:
+            out[name] = [["Sample"] * n] if by_name[name].kind == "grid" else list(range(1, n + 1))
+    for name, n in words.items():
+        if name in out:
+            out[name] = ["Sample"] * n
     return out
 
 

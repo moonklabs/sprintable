@@ -60,6 +60,16 @@ describe('sampleValues — every variable, or only the required ones, by that ru
     expect(sampleValues({ slots: [{ name: 'p', kind: 'numbers', required: false, max_entries: 12 }] as never, blocks })).toEqual({ p: [1, 2, 3] });
     expect(sampleSizes([{ type: 'chart', kind: 'bar', labels: '{{l}}', series: [{ name: 'a', points: '{{p}}' }] }])).toEqual({});
   });
+  it('⭐heads / labels that are themselves a variable are as many words as the list paired with them — a numbers variable shared by a chart with typed labels and a chart with labels from a variable fits BOTH (the same for a grid shared by two tables)', () => {
+    const charts = [{ type: 'chart', kind: 'line', labels: ['1월', '2월', '3월'], series: [{ name: 'a', points: '{{trend}}' }] }, { type: 'chart', kind: 'line', labels: '{{labels}}', series: [{ name: 'b', points: '{{trend}}' }] }];
+    expect(sampleSizes(charts)).toEqual({ trend: 3, labels: 3 });
+    expect(sampleSizes([...charts].reverse())).toEqual({ trend: 3, labels: 3 }); // (the order of the blocks does not matter)
+    const tables = [{ type: 'table', columns: ['a', 'b'], rows: '{{body}}' }, { type: 'table', columns: '{{cols}}', rows: '{{body}}' }];
+    expect(sampleSizes(tables)).toEqual({ body: 2, cols: 2 });
+    expect(sampleSizes([{ type: 'table', columns: '{{cols}}', rows: '{{body}}' }])).toEqual({}); // (nothing sizes either: both stay one sample wide)
+    const slots = [{ name: 'labels', kind: 'strings', required: false, max_entries: 12 }, { name: 'trend', kind: 'numbers', required: false, max_entries: 12 }] as never;
+    expect(sampleValues({ slots, blocks: charts })).toEqual({ labels: ['labels', 'labels', 'labels'], trend: [1, 2, 3] });
+  });
   it('callShape: the text under «에이전트가 보내는 형식» uses the same values', () => {
     const t = { name: 'org.x', title: { ko: 'x', en: 'x' }, about: '', slots, blocks: [], source: 'org' } as never;
     expect(callShape(t)).toBe('preset: "org.x"\nvalues: {\n  "title": "title",\n  "state": "working"\n}');
