@@ -486,7 +486,7 @@ function NumbersEditor({ label, fieldLabel: lbl, value, onChange, m, labelNames 
 const isTypingTarget = (el: EventTarget | null) => el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 
 function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
-  b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1, viaKey?: boolean) => void; onRemove: (viaKey?: boolean) => void;
+  b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onRemove: (viaKey?: boolean) => void;
 }) {
   const t = useTranslations('cardTemplates');
   const scalar = m.slots.filter((s) => s.kind !== 'list' && s.kind !== 'ref' && s.kind !== 'strings' && s.kind !== 'grid' && s.kind !== 'numbers').map((s) => s.name);
@@ -497,7 +497,7 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
     if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isTypingTarget(e.target)) {
       e.preventDefault();
       const by = e.key === 'ArrowUp' ? -1 : 1;
-      if (by === -1 ? index > 0 : !last) onMove(by, true);
+      if (by === -1 ? index > 0 : !last) onMove(by); // (a moved block keeps the focus: React puts it back on the element that had it when that element is still in the page)
       return;
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && e.target === e.currentTarget && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onRemove(true); }
@@ -683,7 +683,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
   const definition = useMemo(() => toDefinition(m), [m]);
   const edit = (next: BuilderModel) => { setM(next); setRefusal(null); };
 
-  // ── hands (story 5064 W3c-3a): the block a key acts on keeps/gets the focus after a move or a delete · ⌘S saves · leaving with unsaved changes asks first
+  // ── hands (story 5064 W3c-3a): after a delete by key the focus goes to the block that took its place (the focused one is gone) · ⌘S saves · leaving with unsaved changes asks first
   const pendingFocus = useRef<string | null>(null);
   useEffect(() => {
     const id = pendingFocus.current;
@@ -810,7 +810,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavig
             <div className="flex min-w-0 flex-col gap-2">
               {m.blocks.map((b, i) => (
                 <BlockRow key={b.id} b={b} index={i} last={i === m.blocks.length - 1} m={m} flagged={flaggedIds.has(b.id) || refusedBlock === i}
-                  onEdit={(key, v) => edit(setField(m, b.id, key, v))} onMove={(by, viaKey) => { if (viaKey) pendingFocus.current = b.id; edit(moveBlock(m, b.id, by)); }}
+                  onEdit={(key, v) => edit(setField(m, b.id, key, v))} onMove={(by) => edit(moveBlock(m, b.id, by))}
                   onRemove={(viaKey) => { if (viaKey) pendingFocus.current = (m.blocks[i + 1] ?? m.blocks[i - 1])?.id ?? null; edit(removeBlock(m, b.id)); }} />
               ))}
             </div>
