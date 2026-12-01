@@ -83,6 +83,8 @@ function fieldLabel(t: T, f: FieldSpec): string {
     case 'fieldStats': return t('fieldStats');
     case 'fieldProgressTitle': return t('fieldProgressTitle');
     case 'fieldItems': return t('fieldItems');
+    case 'fieldSteps': return t('fieldSteps');
+    case 'fieldChecks': return t('fieldChecks');
     case 'itemLabel': return t('itemLabel');
     case 'itemValue': return t('itemValue');
     case 'itemStrike': return t('itemStrike');
@@ -265,10 +267,10 @@ function ListEditor({ label, item, value, onChange, m, blockNo, points = 0, labe
   const setRows = (next: ListRow[]) => onChange({ mode: 'rows', rows: next });
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid={`builder-list-${blockNo}`}>
-      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label })} checked={asVar} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: listSlots[0] ?? '' } : { mode: 'rows', rows: [] })} />
+      <Checkbox label={t('asVariable', { kind: kindLabel(t, 'list') })} aria-label={t('asVariableFor', { label, kind: kindLabel(t, 'list') })} checked={asVar} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: listSlots[0] ?? '' } : { mode: 'rows', rows: [] })} />
       {value.mode === 'var' ? (
         listSlots.length > 0 ? (
-          <NativeSelect aria-label={t('listVariablePick', { label })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+          <NativeSelect aria-label={t('pickVariable', { label, kind: kindLabel(t, 'list') })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
             {value.name === '' || !listSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
             {listSlots.map((n) => <option key={n} value={n}>{n}</option>)}
           </NativeSelect>
@@ -278,14 +280,14 @@ function ListEditor({ label, item, value, onChange, m, blockNo, points = 0, labe
           {rows.map((row, ri) => (
             <div key={ri} className="flex min-w-0 flex-col gap-1.5 rounded-ds-control border border-ds-line bg-ds-surface p-2" data-testid={`builder-row-${blockNo}-${ri}`}>
               <div className="flex min-w-0 items-center gap-1">
-                <span className="min-w-0 flex-1 text-ds-small font-semibold text-ds-ink-2">{t('rowTitle', { n: ri + 1 })}</span>
-                <IconButton variant="quiet" icon="expand_less" label={t('rowUp', { n: ri + 1 })} disabled={ri === 0} onClick={() => setRows(moveRow(rows, ri, -1))} />
-                <IconButton variant="quiet" icon="expand_more" label={t('rowDown', { n: ri + 1 })} disabled={ri === rows.length - 1} onClick={() => setRows(moveRow(rows, ri, 1))} />
-                <IconButton variant="quiet" icon="delete" label={t('rowRemove', { n: ri + 1 })} onClick={() => setRows(rows.filter((_, j) => j !== ri))} />
+                <span className="min-w-0 flex-1 text-ds-small font-semibold text-ds-ink-2">{t('rowTitle', { label, n: ri + 1 })}</span>
+                <IconButton variant="quiet" icon="expand_less" label={t('stringUp', { label, n: ri + 1 })} disabled={ri === 0} onClick={() => setRows(moveRow(rows, ri, -1))} />
+                <IconButton variant="quiet" icon="expand_more" label={t('stringDown', { label, n: ri + 1 })} disabled={ri === rows.length - 1} onClick={() => setRows(moveRow(rows, ri, 1))} />
+                <IconButton variant="quiet" icon="delete" label={t('stringRemove', { label, n: ri + 1 })} onClick={() => setRows(rows.filter((_, j) => j !== ri))} />
               </div>
               {item.fields.map((f) => {
                 const fl = fieldLabel(t, f);
-                const lbl = t('rowFieldLabel', { n: ri + 1, field: fl });
+                const lbl = t('rowFieldLabel', { label, n: ri + 1, field: fl });
                 const x = row[f.key];
                 const set = (v: Leaf | boolean | number | undefined) => setRows(rows.map((r, j) => (j === ri ? { ...r, [f.key]: v } : r)));
                 if (f.kind === 'yesno') return <Checkbox key={f.key} label={fl} aria-label={lbl} checked={x === true} onCheckedChange={(c) => set(c === true ? true : undefined)} />;
@@ -297,7 +299,7 @@ function ListEditor({ label, item, value, onChange, m, blockNo, points = 0, labe
             </div>
           ))}
           <div className="flex min-w-0 items-center gap-2">
-            <Button variant="secondary" disabled={rows.length >= item.max} onClick={() => setRows([...rows, emptyRow(item, points)])}><Icon name="add" />{t('rowAdd')}</Button>
+            <Button variant="secondary" disabled={rows.length >= item.max} onClick={() => setRows([...rows, emptyRow(item, points)])}><Icon name="add" />{t('stringAdd', { label })}</Button>
             {rows.length >= item.max ? <span className="text-ds-small text-ds-ink-3">{t('rowLimit', { max: item.max })}</span> : null}
           </div>
         </div>
@@ -316,10 +318,10 @@ function StringsEditor({ label, spec, value, onChange, m }: { label: string; spe
   const move = (i: number, by: number) => { const next = [...items]; const [x] = next.splice(i, 1); next.splice(i + by, 0, x!); setItems(next); };
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label })} checked={value.mode === 'var'} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: stringsSlots[0] ?? '' } : { mode: 'items', items: [] })} />
+      <Checkbox label={t('asVariable', { kind: kindLabel(t, 'strings') })} aria-label={t('asVariableFor', { label, kind: kindLabel(t, 'strings') })} checked={value.mode === 'var'} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: stringsSlots[0] ?? '' } : { mode: 'items', items: [] })} />
       {value.mode === 'var' ? (
         stringsSlots.length > 0 ? (
-          <NativeSelect aria-label={t('listVariablePick', { label })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+          <NativeSelect aria-label={t('pickVariable', { label, kind: kindLabel(t, 'strings') })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
             {value.name === '' || !stringsSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
             {stringsSlots.map((n) => <option key={n} value={n}>{n}</option>)}
           </NativeSelect>
@@ -356,10 +358,10 @@ function GridEditor({ label, spec, value, onChange, m, columns }: { label: strin
   const asVar = value.mode === 'var';
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label })} checked={asVar} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: gridSlots[0] ?? '' } : { mode: 'grid', rows: [] })} />
+      <Checkbox label={t('asVariable', { kind: kindLabel(t, 'grid') })} aria-label={t('asVariableFor', { label, kind: kindLabel(t, 'grid') })} checked={asVar} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: gridSlots[0] ?? '' } : { mode: 'grid', rows: [] })} />
       {value.mode === 'var' ? (
         gridSlots.length > 0 ? (
-          <NativeSelect aria-label={t('listVariablePick', { label })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+          <NativeSelect aria-label={t('pickVariable', { label, kind: kindLabel(t, 'grid') })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
             {value.name === '' || !gridSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
             {gridSlots.map((n) => <option key={n} value={n}>{n}</option>)}
           </NativeSelect>
@@ -409,10 +411,10 @@ function NumbersEditor({ label, fieldLabel: lbl, value, onChange, m, labelNames 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <span className="text-ds-small text-ds-ink-3">{label}</span>
-      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label: lbl })} checked={value.mode === 'var'} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: numbersSlots[0] ?? '' } : { mode: 'items', items: Array.from({ length: labelNames?.length ?? 0 }, () => undefined) })} />
+      <Checkbox label={t('asVariable', { kind: kindLabel(t, 'numbers') })} aria-label={t('asVariableFor', { label: lbl, kind: kindLabel(t, 'numbers') })} checked={value.mode === 'var'} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: numbersSlots[0] ?? '' } : { mode: 'items', items: Array.from({ length: labelNames?.length ?? 0 }, () => undefined) })} />
       {value.mode === 'var' ? (
         numbersSlots.length > 0 ? (
-          <NativeSelect aria-label={t('listVariablePick', { label: lbl })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+          <NativeSelect aria-label={t('pickVariable', { label: lbl, kind: kindLabel(t, 'numbers') })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
             {value.name === '' || !numbersSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
             {numbersSlots.map((n) => <option key={n} value={n}>{n}</option>)}
           </NativeSelect>
@@ -426,7 +428,7 @@ function NumbersEditor({ label, fieldLabel: lbl, value, onChange, m, labelNames 
           {labelNames.map((ln, i) => (
             <div key={i} className="flex min-w-0 flex-col gap-0.5">
               <span className="text-ds-small text-ds-ink-3">{ln || t('pointUnnamed', { n: i + 1 })}</span>
-              <Input aria-label={t('pointFor', { label: lbl, n: i + 1 })} type="number" min={0} step="any" className="w-24" value={typeof value.items[i] === 'number' ? value.items[i] : ''} onChange={(e) => onChange({ mode: 'items', items: Array.from({ length: labelNames.length }, (_, j) => (j === i ? (e.target.value === '' ? undefined : Number(e.target.value)) : value.items[j])) })} />
+              <Input aria-label={t('rowTitle', { label: lbl, n: i + 1 })} type="number" min={0} step="any" className="w-24" value={typeof value.items[i] === 'number' ? value.items[i] : ''} onChange={(e) => onChange({ mode: 'items', items: Array.from({ length: labelNames.length }, (_, j) => (j === i ? (e.target.value === '' ? undefined : Number(e.target.value)) : value.items[j])) })} />
             </div>
           ))}
         </div>

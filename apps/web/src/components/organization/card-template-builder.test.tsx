@@ -24,7 +24,7 @@ const setNative = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElemen
   Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
 };
 async function type(el: Element, value: string) { await act(async () => { setNative(el as HTMLInputElement, value); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); }); }
-const btn = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label) as HTMLButtonElement;
+const btn = (label: string, root: ParentNode = container) => [...root.querySelectorAll('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label) as HTMLButtonElement;
 async function click(el: Element) { await act(async () => { (el as HTMLElement).click(); }); }
 async function draw(initial = emptyModel(), isNew = true) {
   await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><CardTemplateBuilder initial={initial} isNew={isNew} onSaved={onSaved} onCancel={onCancel} /></NextIntlClientProvider>); });
@@ -189,10 +189,10 @@ describe('카드 템플릿 만들기', () => {
     await draw();
     await fillNames();
     await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockProgress}`)!);
-    await click(btn(T.rowAdd));
-    await type(block(0).querySelector('input[aria-label="항목 1: 이름"]')!, 'API 정리');
-    await type(block(0).querySelector('select[aria-label="항목 1: 상태"]')!, 'done');
-    await type(block(0).querySelector('input[aria-label="항목 1: 진행률(%)"]')!, '60');
+    await click(btn('항목들 추가'));
+    await type(block(0).querySelector('input[aria-label="항목들 1: 이름"]')!, 'API 정리');
+    await type(block(0).querySelector('select[aria-label="항목들 1: 상태"]')!, 'done');
+    await type(block(0).querySelector('input[aria-label="항목들 1: 진행률(%)"]')!, '60');
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
@@ -205,7 +205,7 @@ describe('카드 템플릿 만들기', () => {
     await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockSteps}`)!);
     await click(btn(T.save));
     expect(container.textContent).toContain('1번째 블록(단계): 항목이 하나도 없어요');
-    await click(btn(T.rowAdd));
+    await click(btn('단계 목록 추가'));
     await click(btn(T.save));
     expect(container.textContent).toContain('1번째 블록(단계): 1번 항목의 이름 입력이 비어 있어요');
     expect(container.textContent).toContain('1번째 블록(단계): 1번 항목의 상태 입력이 비어 있어요');
@@ -220,7 +220,7 @@ describe('카드 템플릿 만들기', () => {
     expect(container.querySelector('[data-testid="builder-itemkeys-value_1"]')).not.toBeNull();
     await click(container.querySelector('[data-testid="builder-itemkeys-value_1"]')!.querySelector('button:not([aria-label])') as HTMLButtonElement);
     await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockChecklist}`)!);
-    await click(container.querySelector('[aria-label="항목들: 목록 변수로 받기"]')!);
+    await click(container.querySelector('[aria-label="체크 항목: 목록 변수로 받기"]')!);
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
@@ -258,12 +258,12 @@ describe('카드 템플릿 만들기', () => {
     await fillNames();
     await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockChoices}`)!);
     await type(block(0).querySelector('input[aria-label="질문"]')!, '어디로 배포할까요?');
-    await click(btn(T.rowAdd)); await click(btn(T.rowAdd));
-    await type(block(0).querySelector('input[aria-label="항목 1: 사람에게 보이는 글"]')!, '스테이징');
-    await type(block(0).querySelector('input[aria-label="항목 1: 에이전트가 돌려받는 값"]')!, 'staging');
-    await click(block(0).querySelector('[aria-label="항목 1: 추천하는 답"]')!);
-    await type(block(0).querySelector('input[aria-label="항목 2: 사람에게 보이는 글"]')!, '운영');
-    await type(block(0).querySelector('input[aria-label="항목 2: 에이전트가 돌려받는 값"]')!, 'prod');
+    await click(btn('고를 수 있는 답 추가')); await click(btn('고를 수 있는 답 추가'));
+    await type(block(0).querySelector('input[aria-label="고를 수 있는 답 1: 사람에게 보이는 글"]')!, '스테이징');
+    await type(block(0).querySelector('input[aria-label="고를 수 있는 답 1: 에이전트가 돌려받는 값"]')!, 'staging');
+    await click(block(0).querySelector('[aria-label="고를 수 있는 답 1: 추천하는 답"]')!);
+    await type(block(0).querySelector('input[aria-label="고를 수 있는 답 2: 사람에게 보이는 글"]')!, '운영');
+    await type(block(0).querySelector('input[aria-label="고를 수 있는 답 2: 에이전트가 돌려받는 값"]')!, 'prod');
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
@@ -274,10 +274,10 @@ describe('카드 템플릿 만들기', () => {
     await draw();
     await fillNames();
     await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockActions}`)!);
-    await click(btn(T.rowAdd)); await click(btn(T.rowAdd));
+    await click(btn('누를 수 있는 단추 추가')); await click(btn('누를 수 있는 단추 추가'));
     for (const n of [1, 2]) {
-      await type(block(0).querySelector(`input[aria-label="항목 ${n}: 단추 글자"]`)!, `단추${n}`);
-      await type(block(0).querySelector(`input[aria-label="항목 ${n}: 누르면 돌려받는 값"]`)!, 'same');
+      await type(block(0).querySelector(`input[aria-label="누를 수 있는 단추 ${n}: 단추 글자"]`)!, `단추${n}`);
+      await type(block(0).querySelector(`input[aria-label="누를 수 있는 단추 ${n}: 누르면 돌려받는 값"]`)!, 'same');
     }
     await click(btn(T.save));
     expect(container.textContent).toContain('1번째 블록(단추): 2번 항목 · 누르면 돌려받는 값 — 앞의 항목과 같아요');
@@ -329,8 +329,8 @@ describe('카드 템플릿 만들기', () => {
     await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockTable}`)!);
     const boxes = [...block(0).querySelectorAll('[role="checkbox"]')];
     await click(boxes[0]!); await click(boxes[1]!);
-    await type(block(0).querySelector('select[aria-label="열 이름: 목록 변수 고르기"]')!, 'value_1');
-    await type(block(0).querySelector('select[aria-label="행 내용: 목록 변수 고르기"]')!, 'value_2');
+    await type(block(0).querySelector('select[aria-label="열 이름: 글 목록 변수 지정"]')!, 'value_1');
+    await type(block(0).querySelector('select[aria-label="행 내용: 표 변수 지정"]')!, 'value_2');
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
@@ -347,14 +347,14 @@ describe('카드 템플릿 만들기', () => {
     await click(btn('가로 이름 추가')); await click(btn('가로 이름 추가'));
     await type(block(0).querySelector('input[aria-label="1번째 가로 이름"]')!, '1월');
     await type(block(0).querySelector('input[aria-label="2번째 가로 이름"]')!, '2월');
-    await click(btn(T.rowAdd));
-    await type(block(0).querySelector('input[aria-label="항목 1: 계열 이름"]')!, '신규');
-    await type(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 1번째"]')!, '3');
-    await type(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 2번째"]')!, '5');
+    await click(btn('계열 추가'));
+    await type(block(0).querySelector('input[aria-label="계열 1: 계열 이름"]')!, '신규');
+    await type(block(0).querySelector('input[aria-label="계열 1: 차트 수치 · 1번째"]')!, '3');
+    await type(block(0).querySelector('input[aria-label="계열 1: 차트 수치 · 2번째"]')!, '5');
     await click(btn('가로 이름 추가')); // a third label: the series gets an empty third number
-    expect(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 3번째"]')).not.toBeNull();
+    expect(block(0).querySelector('input[aria-label="계열 1: 차트 수치 · 3번째"]')).not.toBeNull();
     await type(block(0).querySelector('input[aria-label="3번째 가로 이름"]')!, '3월');
-    await type(block(0).querySelector('input[aria-label="항목 1: 차트 수치 · 3번째"]')!, '8');
+    await type(block(0).querySelector('input[aria-label="계열 1: 차트 수치 · 3번째"]')!, '8');
     await click(btn(T.save));
     await act(async () => { await Promise.resolve(); });
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
@@ -368,11 +368,41 @@ describe('카드 템플릿 만들기', () => {
     await type(block(0).querySelector('select[aria-label="차트 모양"]')!, 'bar');
     await click(btn('가로 이름 추가'));
     await type(block(0).querySelector('input[aria-label="1번째 가로 이름"]')!, '1월');
-    await click(btn(T.rowAdd));
-    await type(block(0).querySelector('input[aria-label="항목 1: 계열 이름"]')!, '신규');
+    await click(btn('계열 추가'));
+    await type(block(0).querySelector('input[aria-label="계열 1: 계열 이름"]')!, '신규');
     await click(btn(T.save));
     expect(container.textContent).toContain('1번째 블록(차트): 1번째 항목의 수치가 비었거나 0보다 작아요');
     expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('⭐목록 블록 8종: 줄 이름 · 추가 · 이동 단추가 그 목록의 자기 낱말을 씀 — «계열 · 1번째» · «단계 목록 추가» · «누를 수 있는 단추 1 위로 이동» (모든 줄이 «항목» 하나로 불리던 것)', async () => {
+    const CASES: [string, string][] = [[T.blockFields, '칸 목록'], [T.blockStat, '지표 목록'], [T.blockProgress, '항목들'], [T.blockSteps, '단계 목록'], [T.blockChecklist, '체크 항목'], [T.blockChoices, '고를 수 있는 답'], [T.blockActions, '누를 수 있는 단추'], [T.blockChart, '계열']];
+    await draw();
+    for (const [i, [blockName, noun]] of CASES.entries()) {
+      await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${blockName}`)!);
+      await click(btn(`${noun} 추가`, block(i)));
+      expect(block(i).textContent, blockName).toContain(`${noun} · 1번째`);
+      expect(block(i).querySelector(`button[aria-label="${noun} 1 위로 이동"]`), blockName).not.toBeNull();
+      expect(block(i).querySelector(`button[aria-label="${noun} 1 지우기"]`), blockName).not.toBeNull();
+      expect(block(i).textContent, blockName).not.toContain('1번째 항목'); // (the generic word is gone)
+    }
+  });
+
+  it('⭐«변수로 받기» 문구는 고르는 변수의 종류를 말함 — 열 이름 «글 목록 변수» · 행 내용 «표 변수» · 차트 수치 «숫자 목록 변수» · 진행 항목 «목록 변수»', async () => {
+    await draw();
+    for (const name of [T.blockTable, T.blockChart, T.blockProgress]) await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${name}`)!);
+    expect(block(0).querySelector('[aria-label="열 이름: 글 목록 변수로 받기"]')).not.toBeNull();
+    expect(block(0).querySelector('[aria-label="행 내용: 표 변수로 받기"]')).not.toBeNull();
+    // the VISIBLE words too (what a person reads next to the checkbox — the accessible name above is only part of it)
+    const visible = (root: Element) => [...root.querySelectorAll('[data-slot="ds-checkbox-field"]')].map((l) => (l.querySelector('span[aria-hidden="true"]') ?? l).textContent);
+    expect(visible(block(0))).toEqual(expect.arrayContaining(['글 목록 변수로 받기', '표 변수로 받기']));
+    expect(block(0).textContent).not.toContain('목록 변수로 받기 목록 변수');
+    await click(btn('계열 추가', block(1)));
+    expect(block(1).querySelector('[aria-label="가로 이름: 글 목록 변수로 받기"]')).not.toBeNull();
+    expect(block(1).querySelector('[aria-label="계열 1: 차트 수치: 숫자 목록 변수로 받기"]')).not.toBeNull();
+    expect(visible(block(1))).toEqual(expect.arrayContaining(['글 목록 변수로 받기', '숫자 목록 변수로 받기']));
+    expect(visible(block(2))).toEqual(expect.arrayContaining(['목록 변수로 받기']));
+    expect(block(2).querySelector('[aria-label="항목들: 목록 변수로 받기"]')).not.toBeNull();
   });
 });
 
