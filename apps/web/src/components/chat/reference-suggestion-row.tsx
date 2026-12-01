@@ -145,7 +145,7 @@ export function ReferenceSuggestionRow({ messageId, content, isMine, projectId }
                 <button
                   type="button"
                   onClick={() => handleUndo(c.raw, state.referenceId)}
-                  className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
                 >
                   {t('referenceCandidateUndo')}
                 </button>
@@ -156,7 +156,7 @@ export function ReferenceSuggestionRow({ messageId, content, isMine, projectId }
                 <button
                   type="button"
                   onClick={() => handleRetry(c)}
-                  className="rounded px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft"
+                  className="rounded px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
                 >
                   {t('referenceCandidateRetry')}
                 </button>
@@ -173,7 +173,7 @@ export function ReferenceSuggestionRow({ messageId, content, isMine, projectId }
                   type="button"
                   disabled={state.status === 'confirming' || state.status === 'undoing'}
                   onClick={() => handleConfirm(c)}
-                  className="rounded px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft disabled:pointer-events-none disabled:opacity-50"
+                  className="rounded px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft disabled:pointer-events-none disabled:opacity-50 touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
                 >
                   {t('referenceCandidateConfirm')}
                 </button>
@@ -182,7 +182,7 @@ export function ReferenceSuggestionRow({ messageId, content, isMine, projectId }
                   disabled={state.status === 'confirming' || state.status === 'undoing'}
                   onClick={() => handleReject(c.raw)}
                   aria-label={t('referenceCandidateReject')}
-                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
                 >
                   <X className="size-ds-icon-sm" />
                 </button>
