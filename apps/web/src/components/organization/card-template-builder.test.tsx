@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
 
-const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'table', columns: ['항목'], rows: [['a']] }] };
+const EXISTING = { name: 'org.release_note', title: { ko: '릴리스 노트', en: '릴리스 노트' }, about: '소식', slots: [{ name: 'title', kind: 'text', required: true }] as never, blocks: [{ type: 'header', text: '{{title}}' }, { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }] };
 
 describe('카드 템플릿 만들기', () => {
   it('⭐블록 추가 → 변수 추가 → 칩 끼움 → 저장 = POST {이름 · 제목 · 용도 · 변수 · 블록}', async () => {
@@ -95,7 +95,7 @@ describe('카드 템플릿 만들기', () => {
     const put = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PUT')!;
     expect(put[0]).toBe('/api/chat-presets/release_note');
     const body = JSON.parse((put[1] as RequestInit).body as string);
-    expect(body.blocks[1]).toEqual({ type: 'table', columns: ['항목'], rows: [['a']] }); // (the block this screen cannot edit yet, untouched)
+    expect(body.blocks[1]).toEqual({ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }); // (the block this screen cannot edit yet, untouched)
     expect(body.blocks[0].text).toContain('{{title}}');
     expect(container.querySelector('input.font-mono[disabled]')).not.toBeNull();
   });
@@ -288,6 +288,46 @@ describe('카드 템플릿 만들기', () => {
     const body = JSON.parse((post[1] as RequestInit).body as string);
     expect(body.blocks).toEqual([{ type: 'ref', kind: '{{value_1.kind}}', ref: '{{value_1.ref}}' }]);
     expect(body.slots).toEqual([{ name: 'value_1', kind: 'ref', required: false }]);
+  });
+
+  it('⭐표 블록: 열 이름 둘 · 행 하나(칸마다 열 이름) → 저장 = columns · rows가 그대로 · 열을 하나 더 넣으면 행에 빈 칸이 따라 늘어남', async () => {
+    await draw();
+    await fillNames();
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockTable}`)!);
+    await click(btn('열 이름 추가')); await click(btn('열 이름 추가'));
+    await type(block(0).querySelector('input[aria-label="1번째 열 이름"]')!, '이름');
+    await type(block(0).querySelector('input[aria-label="2번째 열 이름"]')!, '상태');
+    await click(btn(T.gridRowAdd));
+    await type(block(0).querySelector('input[aria-label="1번째 행 · 1번째 열: 이름"]')!, 'API');
+    await type(block(0).querySelector('input[aria-label="1번째 행 · 2번째 열: 상태"]')!, '완료');
+    await click(btn('열 이름 추가')); // a third column: the typed row gets an empty cell for it
+    expect(block(0).querySelector('input[aria-label="1번째 행 · 3번째 열: 이름 없는 열"]')).not.toBeNull();
+    await type(block(0).querySelector('input[aria-label="3번째 열 이름"]')!, '담당');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse((post[1] as RequestInit).body as string).blocks).toEqual([{ type: 'table', columns: ['이름', '상태', '담당'], rows: [['API', '완료', '']] }]);
+  });
+
+  it('⭐표 블록: «글 목록» · «표» 변수를 만들어 열과 행을 통째로 받음 = `{{변수}}` 둘 · 변수 종류 둘에 항목 수 상한이 붙음', async () => {
+    await draw();
+    await fillNames();
+    await click(btn(T.varAdd)); await click(btn(T.varAdd));
+    await type(container.querySelector('[data-testid="builder-var-value_1"] select[aria-label="변수 value_1 종류"]')!, 'strings');
+    await type(container.querySelector('[data-testid="builder-var-value_2"] select[aria-label="변수 value_2 종류"]')!, 'grid');
+    expect((container.querySelector('[data-testid="builder-var-value_1"] input[aria-label="변수 value_1 항목 수 상한"]') as HTMLInputElement).value).toBe('10');
+    expect((container.querySelector('[data-testid="builder-var-value_2"] input[aria-label="변수 value_2 항목 수 상한"]') as HTMLInputElement).value).toBe('10');
+    await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockTable}`)!);
+    const boxes = [...block(0).querySelectorAll('[role="checkbox"]')];
+    await click(boxes[0]!); await click(boxes[1]!);
+    await type(block(0).querySelector('select[aria-label="열 이름: 목록 변수 고르기"]')!, 'value_1');
+    await type(block(0).querySelector('select[aria-label="행 내용: 목록 변수 고르기"]')!, 'value_2');
+    await click(btn(T.save));
+    await act(async () => { await Promise.resolve(); });
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    const body = JSON.parse((post[1] as RequestInit).body as string);
+    expect(body.blocks).toEqual([{ type: 'table', columns: '{{value_1}}', rows: '{{value_2}}' }]);
+    expect(body.slots).toEqual([{ name: 'value_1', kind: 'strings', required: false, max_entries: 10 }, { name: 'value_2', kind: 'grid', required: false, max_entries: 10 }]);
   });
 });
 

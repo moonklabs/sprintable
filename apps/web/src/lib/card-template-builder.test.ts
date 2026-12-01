@@ -76,7 +76,7 @@ describe('recipe → model: what cannot be edited is kept EXACTLY', () => {
     ['a key the spec does not know', { type: 'header', text: 'a', extra: 1 }],
     ['a value that is not text', { type: 'text', text: 5 }],
     ['an object placeholder', { type: 'text', text: '{{target.ref}}' }],
-    ['a block kind this screen cannot edit yet (a table)', { type: 'table', columns: ['a'], rows: [['1']] }],
+    ['a block kind this screen cannot edit yet (a chart)', { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }],
   ])('%s → raw · back out unchanged (and a copy, never the same object)', (_n, json) => {
     const b = recipeToBlock(json as Record<string, unknown>, 'r');
     expect(b.kind).toBe('raw');
@@ -108,7 +108,7 @@ describe('edits return new models', () => {
     const header = base.blocks[0]!;
     const m = setField(base, header.id, 'text', [{ t: 'v1 ' }, { v: 'title' }]);
     expect(toDefinition(m).blocks[0]).toEqual({ type: 'header', text: 'v1 {{title}}' });
-    const withRaw = fromTemplate({ ...TEMPLATE, blocks: [{ type: 'table', columns: ['a'], rows: [['1']] }] } as never, 'release_note');
+    const withRaw = fromTemplate({ ...TEMPLATE, blocks: [{ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }] } as never, 'release_note');
     expect(withRaw.blocks[0]!.kind).toBe('raw');
     expect(setField(withRaw, withRaw.blocks[0]!.id, 'items', [])).toEqual(withRaw);
   });
@@ -258,7 +258,8 @@ describe('W3a — the blocks with a list field', () => {
   it('list variables: editable when every entry key is a plain kind (text · enum · number · yes/no) · a ref key keeps the variable as it is · keys edit as a list', () => {
     expect(isEditableSlot({ name: 'l', kind: 'list', required: false, item: [{ name: 'a', kind: 'text', required: true }] })).toBe(true);
     expect(isEditableSlot({ name: 'l', kind: 'list', required: false, item: [{ name: 'a', kind: 'ref', required: true }] })).toBe(false);
-    expect(isEditableSlot({ name: 'g', kind: 'grid', required: false })).toBe(false);
+    expect(isEditableSlot({ name: 'g', kind: 'grid', required: false })).toBe(true);
+    expect(isEditableSlot({ name: 'n', kind: 'numbers', required: false })).toBe(false); // (the number list comes with the chart)
     const s = withItemKeys({ name: 'l', kind: 'list', required: false, item: [] }, (k) => [...k, { name: 'a', kind: 'text', required: true }]);
     expect(s.item).toEqual([{ name: 'a', kind: 'text', required: true }]);
   });
@@ -381,6 +382,54 @@ describe('K4 fix — the variable shapes the builder writes are the ones the SER
     expect(convertSlotKind(list, 'strings').max_entries).toBe(25);
     expect(convertSlotKind(list, 'text')).toEqual({ name: 'v', kind: 'text', required: false });
     expect(convertSlotKind({ ...list, max_entries: 99 }, 'grid').max_entries).toBe(10);
+  });
+});
+
+describe('W3b — the table block (a plain list of column names · a grid of rows)', () => {
+  const TYPED = { type: 'table', columns: ['이름', '상태'], rows: [['API', '완료'], ['화면', '진행 중']] };
+  const VARS = { type: 'table', columns: '{{cols}}', rows: '{{body}}' };
+  const modelOf = (json: Record<string, unknown>, slots: unknown[] = []) => ({ ...fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots, blocks: [json] } as never, 'abc'), title: 't' });
+  it('⭐typed columns and rows are edited (not raw) and written back exactly · the two variable forms too', () => {
+    for (const json of [TYPED, VARS, { type: 'table', columns: '{{cols}}', rows: [] }, { type: 'table', columns: ['a'], rows: [] }]) {
+      const b = recipeToBlock(json);
+      expect(b.kind).toBe('table');
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('⭐anything the builder cannot show keeps the block RAW (a non-text cell · an object placeholder · an extra key · a table that is not a whole variable · a row that is not as wide as the columns)', () => {
+    for (const json of [{ ...TYPED, extra: 1 }, { type: 'table', columns: ['a'], rows: [[1]] }, { type: 'table', columns: ['a'], rows: [['{{t.ref}}']] }, { type: 'table', columns: ['a'], rows: 'not a variable' }, { type: 'table', columns: [1], rows: [] }, { type: 'table', columns: ['a', 'b'], rows: [['x']] }, { type: 'table', columns: ['a'], rows: [['x', 'y']] }]) {
+      const b = recipeToBlock(json as never);
+      expect(b.kind).toBe('raw');
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('the variables a table uses count as used · a rename reaches columns · rows and the chips inside cells', () => {
+    const json = { type: 'table', columns: '{{cols}}', rows: '{{body}}' };
+    expect([...usedVariables(modelOf(json))].sort()).toEqual(['body', 'cols']);
+    const r = renameSlot(modelOf(json, [{ name: 'cols', kind: 'strings', required: true, max_entries: 6 }, { name: 'body', kind: 'grid', required: true, max_entries: 20 }]), 'body', 'lines');
+    expect(toDefinition(r).blocks[0]).toEqual({ type: 'table', columns: '{{cols}}', rows: '{{lines}}' });
+    const cell = modelOf({ type: 'table', columns: ['a'], rows: [['{{who}}']] }, [{ name: 'who', kind: 'text', required: true }]);
+    expect([...usedVariables(cell)]).toEqual(['who']);
+    expect(toDefinition(renameSlot(cell, 'who', 'owner')).blocks[0]).toEqual({ type: 'table', columns: ['a'], rows: [['{{owner}}']] });
+  });
+  it('⭐changing the columns resizes every typed row (a new column starts empty · a dropped column takes its cells with it)', () => {
+    let m = modelOf(TYPED);
+    const id = m.blocks[0]!.id;
+    m = setField(m, id, 'columns', { mode: 'items', items: [stringToLeaf('이름')!, stringToLeaf('상태')!, stringToLeaf('담당')!] });
+    expect((toDefinition(m).blocks[0] as { rows: string[][] }).rows).toEqual([['API', '완료', ''], ['화면', '진행 중', '']]);
+    m = setField(m, id, 'columns', { mode: 'items', items: [stringToLeaf('이름')!] });
+    expect((toDefinition(m).blocks[0] as { rows: string[][] }).rows).toEqual([['API'], ['화면']]);
+  });
+  it('⭐checks: no column · an empty column · too many columns or rows · a wrong variable · typed rows under columns from a variable — each named; zero rows is fine', () => {
+    const codes = (json: Record<string, unknown>, slots: unknown[] = []) => validateModel(modelOf(json, slots), { isNew: false }).filter((i) => !['variableUnused'].includes(i.code)).map((i) => `${i.code}${i.rowIndex !== undefined ? ':' + i.rowIndex : ''}`);
+    expect(codes({ type: 'table', columns: [], rows: [] })).toEqual(['listEmpty']);
+    expect(codes({ type: 'table', columns: ['a', '', 'c'], rows: [] })).toEqual(['stringEmpty:1']);
+    expect(codes({ type: 'table', columns: ['1', '2', '3', '4', '5', '6', '7'], rows: [] })).toEqual(['listTooLong']);
+    expect(codes({ type: 'table', columns: ['a'], rows: Array.from({ length: 21 }, () => ['x']) })).toEqual(['listTooLong']);
+    expect(codes({ type: 'table', columns: ['a'], rows: [] })).toEqual([]);
+    expect(codes({ type: 'table', columns: '{{cols}}', rows: '{{body}}' }, [{ name: 'cols', kind: 'text', required: true }, { name: 'body', kind: 'grid', required: true, max_entries: 5 }])).toEqual(['listVariableInvalid']);
+    expect(codes({ type: 'table', columns: '{{cols}}', rows: [['x']] }, [{ name: 'cols', kind: 'strings', required: true, max_entries: 5 }])).toEqual(['gridNeedsColumns']);
+    expect(codes({ type: 'table', columns: '{{cols}}', rows: '{{body}}' }, [{ name: 'cols', kind: 'strings', required: true, max_entries: 5 }, { name: 'body', kind: 'grid', required: true, max_entries: 5 }])).toEqual([]);
   });
 });
 
