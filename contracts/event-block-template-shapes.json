@@ -427,6 +427,13 @@
       "target": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false },
       "verdict": "unprovable",
       "payloads": [{ "a": "x" }]
+    },
+    {
+      "name": "the target types a key that is also a word of every object (toString) — it is a key like any other, not «already there»",
+      "current": { "type": "object" },
+      "target": { "type": "object", "properties": { "toString": { "type": "string" } } },
+      "verdict": "unprovable",
+      "payloads": [{}, { "toString": 1 }]
     }
   ]
 }

@@ -242,6 +242,8 @@ const typeTakesValue = (tt: string[], v: unknown): boolean => {
 };
 /** a property's schema as an object: `true` (boolean schema) = anything = `{}` · `false` / null / anything else = not read here (null) */
 const schemaOf = (v: unknown): Schema | null => (isPlain(v) ? (v as Schema) : v === true ? {} : null);
+/** the schemas come from JSON a person wrote: `in` would also find `toString` · `constructor` … on the prototype — only the object's OWN keys are keys */
+const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 /** pairs of words that bound one thing from below and above */
 const RANGES: [string, string][] = [['minimum', 'maximum'], ['exclusiveMinimum', 'exclusiveMaximum'], ['minLength', 'maxLength'], ['minItems', 'maxItems'], ['minProperties', 'maxProperties']];
 /**
@@ -250,7 +252,7 @@ const RANGES: [string, string][] = [['minimum', 'maximum'], ['exclusiveMinimum',
 const unsatisfiable = (p: Schema): boolean => {
   const ct = typesOf(p.type);
   if (Array.isArray(p.enum) && !(p.enum as unknown[]).some((v) => (ct ? typeTakesValue(ct, v) : true))) return true;
-  if ('const' in p) {
+  if (has(p, 'const')) {
     if (ct && !typeTakesValue(ct, p.const)) return true;
     if (Array.isArray(p.enum) && !(p.enum as unknown[]).some((w) => sameJson(w, p.const))) return true;
   }
@@ -273,7 +275,7 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   const tgtReq = Array.isArray(target.required) ? (target.required as unknown[]).filter((x): x is string => typeof x === 'string') : [];
   // a closed current that requires a key it does not list admits NO payload at all — there is no counter-example to name (nor anything to «fit»)
   if (current.additionalProperties === false) {
-    const unlisted = curReq.find((k) => !(k in curProps));
+    const unlisted = curReq.find((k) => !has(curProps, k));
     if (unlisted !== undefined) return { verdict: 'unprovable', reasons: [{ code: 'unprovable', key: unlisted, keyword: 'required' }] };
   }
   for (const k of tgtReq) if (!curReq.includes(k)) misfit.push({ code: 'required', key: k });
@@ -322,20 +324,20 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     }
     for (const kw of Object.keys(tp)) {
       if (PROP_READ.has(kw)) continue;
-      if (!(kw in cp) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
+      if (!has(cp, kw) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
     }
   };
   for (const k of Object.keys(curProps)) {
     const cp = schemaOf(curProps[k]);
     if (!cp || unsatisfiable(cp)) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
-    if (!(k in tgtProps)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
+    if (!has(tgtProps, k)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
     const tp = schemaOf(tgtProps[k]);
     if (!tp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
     fitKey(k, cp, tp);
   }
   // the target's own keys that current does not list: a CLOSED current never carries them · an open one may carry any value · a current with a schema for the rest, some value
   for (const k of Object.keys(tgtProps)) {
-    if (k in curProps || curAdd === false) continue;
+    if (has(curProps, k) || curAdd === false) continue;
     const tp = schemaOf(tgtProps[k]);
     if (!tp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
     if (Object.keys(tp).every((kw) => NOTE_ONLY.has(kw))) continue;
