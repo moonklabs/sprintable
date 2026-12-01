@@ -547,7 +547,8 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
   );
   // a right click / a long press that starts in a text field is the FIELD's (its own menu: paste · spelling …): cut it in the capture phase, before Base UI's trigger handlers (which would open the block menu and, at the document, cancel the browser's menu).
   // The block menu stays for the frame · the head line · the empty places.
-  const keepFieldOwnMenu = (e: React.SyntheticEvent) => { if (isTypingTarget(e.target)) e.stopPropagation(); };
+  // …and so is anything that starts OUTSIDE this frame in the page — the ⋯ menu's popup is a portal: out of the frame in the DOM, yet inside it in React's tree, so its entries' right clicks / long presses would reach this trigger too.
+  const keepFieldOwnMenu = (e: React.SyntheticEvent) => { if (isTypingTarget(e.target) || !(e.target instanceof Node && e.currentTarget.contains(e.target))) e.stopPropagation(); };
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isTypingTarget(e.target)) {
       e.preventDefault();

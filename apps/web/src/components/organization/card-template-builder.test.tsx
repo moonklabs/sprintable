@@ -693,6 +693,23 @@ describe('블록 메뉴는 글자 칸의 자기 메뉴를 빼앗지 않음 — �
     expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
   });
 
+  it('⭐열린 ⋯ 메뉴의 항목에서 우클릭 · 길게 눌러도 블록 메뉴가 하나 더 뜨지 않음(⋯ 메뉴 팝업은 포털 — 화면에선 틀 밖 · React 트리에선 틀 안) — codex 6145', async () => {
+    vi.useFakeTimers();
+    try {
+      await draw(fromTemplate(THREE, 'release_note'), false);
+      await act(async () => { (frame(1).querySelector('button[aria-label$="더 보기"]') as HTMLButtonElement).click(); });
+      expect(menuItems()).toHaveLength(5);
+      const entry = menuItem(T.menuTop)!;
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 });
+      act(() => { entry.dispatchEvent(ev); });
+      await act(async () => { vi.advanceTimersByTime(50); });
+      expect(menuItems()).toHaveLength(5); // still only the ⋯ menu's five (a second, block menu would make ten)
+      touch(entry, 'touchstart');
+      await act(async () => { vi.advanceTimersByTime(900); });
+      expect(menuItems()).toHaveLength(5);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('⭐③ 글자 칸 안 길게 누르기(500ms+) = 블록 메뉴 0 · 머리 줄 길게 누르기 = 메뉴(대조군)', async () => {
     vi.useFakeTimers();
     try {
