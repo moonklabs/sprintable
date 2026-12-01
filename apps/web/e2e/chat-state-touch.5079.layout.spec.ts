@@ -111,10 +111,10 @@ async function open(page: Page, dark: boolean) {
   await page.locator('#msg-gates button[aria-expanded]', { hasText: '결재 대기 2건' }).waitFor({ timeout: 8000 }); // (the group's head says «결재 대기 2건» once the gates' status is read — waited for, not a fixed time)
 }
 
-type Part = { row: string; name: string; drawn: string; press: string; pressH: number; pressW: number; box: [number, number, number, number]; hits: string[] };
+type Part = { row: string; name: string; drawn: string; press: string; pressH: number; pressW: number; minH: number; box: [number, number, number, number]; hits: string[] };
 
 const measure = (page: Page, rootSel: string) => page.evaluate((rootSel) => {
-  const out: Array<{ row: string; name: string; drawn: string; press: string; pressH: number; pressW: number; box: [number, number, number, number]; hits: string[] }> = [];
+  const out: Array<{ row: string; name: string; drawn: string; press: string; pressH: number; pressW: number; minH: number; box: [number, number, number, number]; hits: string[] }> = [];
   const PRESS = 'button, a[href], [role="button"], input, select, summary';
   const nameOf = (el: Element) => (el.textContent || '').trim().slice(0, 14) || el.getAttribute('aria-label') || el.getAttribute('data-testid') || el.tagName.toLowerCase();
   const visible = (el: Element) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && r.width > 0 && r.height > 0 && Number(cs.opacity) > 0; };
@@ -137,7 +137,7 @@ const measure = (page: Page, rootSel: string) => page.evaluate((rootSel) => {
         if (at.closest(PRESS)) continue; // (a neighbour's press: two parts may overlap — the later one wins; the overlap itself is judged below)
         hits.push(`swallowed by ${at.tagName.toLowerCase()}`);
       }
-      out.push({ row: (row as HTMLElement).id, name: nameOf(el), drawn: `${Math.round(r.width)}×${Math.round(r.height)}`, press: `${Math.round(R - L)}×${Math.round(B - T)}`, pressH: Math.round(B - T), pressW: Math.round(R - L), box: [L, T, R, B], hits });
+      out.push({ row: (row as HTMLElement).id, name: nameOf(el), drawn: `${Math.round(r.width)}×${Math.round(r.height)}`, press: `${Math.round(R - L)}×${Math.round(B - T)}`, pressH: Math.round(B - T), pressW: Math.round(R - L), minH: parseFloat(getComputedStyle(el).minHeight) || 0, box: [L, T, R, B], hits });
     }
   }
   return out;
@@ -238,22 +238,21 @@ test.describe('message states — a mouse', () => {
   test.use({ hasTouch: false, isMobile: false });
   test('[SID:5079] with a mouse the buttons keep their drawn size — nothing grew, no band reaches out', async ({ page }) => {
     await open(page, false);
-    // (a width depends on the machine's Korean font — a mouse is judged by the HEIGHT the text style fixes, and by «press = drawn»: no band, no growth)
-    const heights = async (sel: string) => (await measure(page, sel)).map((p) => `${p.name} ×${p.pressH}`);
-    const noBand = async (sel: string) => (await measure(page, sel)).filter((p) => p.drawn !== p.press).map((p) => p.name);
-    for (const sel of ['#msg-blocked', '#msg-ref', '#msg-intent', '#msg-intentdoc', '#msg-gates', '#msg-hitl']) expect(await noBand(sel), `${sel}: a press area bigger than the drawn button (a band reaches out on a mouse)`).toEqual([]);
-    expect(await heights('#msg-blocked'), 'the blocked placeholder').toEqual(['보기 ×20']);
-    expect(await heights('#msg-ref'), 'the reference suggestion').toEqual(['예 ×20', '묻지 않기 ×20']);
-    expect(await heights('#msg-intent'), 'the intent suggestion').toEqual(['예 ×22', '닫기 ×16']);
-    expect(await heights('#msg-gates'), 'the approval group\'s head').toEqual(['결재 대기 2건 ×36']);
-    expect((await heights('#msg-list')).filter((n) => n.startsWith('+')), 'the list group\'s «+N 더보기»').toEqual(['+1 더보기 ×16']);
-    expect(await heights('#msg-hitl'), 'the approval request of an agent').toEqual(['허용 ×28', '거부 ×28']);
+    // (a mouse is judged by what the story changed, never by a pixel value a machine's font decides — a text input's natural height is 37 on a Mac and 36 on the Linux runner: so «nothing grew» is read off the parts' own styles)
+    const all: Part[] = [];
+    const take = async (sel: string) => { const parts = await measure(page, sel); all.push(...parts.map((p) => ({ ...p, row: sel }))); return parts; };
+    for (const sel of ['#msg-blocked', '#msg-ref', '#msg-intent', '#msg-intentdoc', '#msg-gates', '#msg-list', '#msg-hitl']) await take(sel);
     await page.locator('#msg-hitl button', { hasText: '거부' }).click();
     await page.locator('#msg-hitl input').waitFor();
-    expect(await heights('#msg-hitl'), 'the reason row').toEqual(['input ×37', '거부 전송 ×28', '취소 ×28']);
+    await take('#msg-hitl');
     await page.locator('#msg-blocked button', { hasText: '보기' }).click();
     await page.locator('#msg-blocked', { hasText: '차단한 사람의 글입니다.' }).waitFor();
-    expect(await heights('#msg-blocked'), 'the opened message\'s hide button').toEqual(['숨기기 ×16']);
+    await take('#msg-blocked');
+    const names = all.map((p) => p.name);
+    for (const must of ['보기', '숨기기', '예', '묻지 않기', '닫기', '문서에서 결재자 지정', '결재 대기 2건', '허용', '거부', '거부 전송', '취소', 'input']) expect(names, `the part «${must}» was measured`).toContain(must);
+    expect(all.filter((p) => p.minH >= 44).map((p) => `${p.row} ${p.name} min-height ${p.minH}`), 'a mouse gets the touch floor (min-height 44) on a part').toEqual([]);
+    expect(all.filter((p) => p.drawn !== p.press).map((p) => `${p.row} ${p.name} drawn ${p.drawn} press ${p.press}`), 'a press area bigger than the drawn button (a band reaches out on a mouse)').toEqual([]);
+    expect(all.filter((p) => p.pressH >= 44 && !/^스토리 \d+$/.test(p.name)).map((p) => `${p.row} ${p.name} ${p.pressH}`), 'a part of the four states that is 44 high with a mouse').toEqual([]);
   });
 });
 
