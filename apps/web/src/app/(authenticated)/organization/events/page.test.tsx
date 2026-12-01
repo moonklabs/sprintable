@@ -547,6 +547,43 @@ describe('OrganizationEventsPage — 이벤트 정의기(story #2670 A층)', () 
     expect(publishBody.payload.assignee_member_id).toBeUndefined();
   });
 
+  // story 5081 — the definer's own «테스트 발행…» after a save: a refusal is the server's sentence (which field and why), never jsonschema's words · «HTTP 400» · the browser's «Failed to fetch»
+  async function definerTestPublish(give: () => unknown) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url === '/api/events/definitions' && init?.method === 'POST') return { ok: true, json: async () => ({ ...JSON.parse(init.body ?? '{}'), id: 'new-id' }) };
+      if (url === '/api/events/publish' && init?.method === 'POST') return give();
+      return { ok: true, json: async () => [] };
+    }));
+    await mount();
+    const createBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === koMessages.organization.eventCreateCta)!;
+    await act(async () => { createBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { fillName('테스트'); setInputValue(dialogContent().querySelector('#definer-key') as HTMLInputElement, 'x'); });
+    const addStageBtn = [...dialogContent().querySelectorAll('button')].find((b) => b.textContent?.includes(koMessages.organization.definerAddStage))!;
+    await act(async () => { addStageBtn.click(); });
+    await act(async () => { setInputValue(dialogContent().querySelector('input[placeholder="' + koMessages.organization.definerStageNamePlaceholder + '"]') as HTMLInputElement, 'a'); });
+    const submitBtn = [...dialogContent().querySelectorAll('button')].find((b) => b.textContent === koMessages.organization.eventCreateSubmit) as HTMLButtonElement;
+    await act(async () => { submitBtn.click(); });
+    const testBtn = [...dialogContent().querySelectorAll('button')].find((b) => b.textContent === koMessages.organization.definerTestPublishCta) as HTMLButtonElement;
+    await act(async () => { testBtn.click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    return dialogContent().textContent ?? '';
+  }
+
+  it('⭐테스트 발행 refused with a sentence for a person: the dialog shows the server\'s sentence — not the diagnostic, not «HTTP 400»', async () => {
+    const field = 'assignee_member_id 칸이 비어 있어요';
+    const text = await definerTestPublish(() => ({ ok: false, status: 400, json: async () => ({ data: null, error: { code: 'invalid_payload', message: 'payload가 payload_schema를 위반합니다(1건)', user_message: field } }) }));
+    expect(text).toContain(field);
+    expect(text).not.toContain('payload_schema');
+    expect(text).not.toContain('HTTP');
+  });
+
+  it('⭐테스트 발행 refused with no sentence: the plain «try again» — never «HTTP 500» nor the diagnostic', async () => {
+    const text = await definerTestPublish(() => ({ ok: false, status: 500, json: async () => ({ data: null, error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } }) }));
+    expect(text).toContain(koMessages.organization.eventErrorGeneric);
+    expect(text).not.toContain('HTTP');
+    expect(text).not.toContain('Internal server error');
+  });
+
   it('키가 비었으면 저장 버튼이 비활성이다(fail-closed·서버 400 재생산 방지)', async () => {
     mockFetches([]);
     await mount();
@@ -1278,7 +1315,8 @@ describe('[SID:5080] event screen — delete (a rare hand: the row menu + one co
     const calls: { url: string; method?: string }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string }) => {
       calls.push({ url, method: init?.method });
-      if (init?.method === 'DELETE') return { ok: false, status: 409, json: async () => ({ detail: { code: 'event_definition_has_cards', message: sentence, cards: 2 } }) };
+      // (the real shape: the server's HTTPException goes through the global handler → `error` with the code, the diagnostic `message` and the sentence for a person in `user_message`)
+      if (init?.method === 'DELETE') return { ok: false, status: 409, json: async () => ({ data: null, error: { code: 'event_definition_has_cards', message: sentence, user_message: sentence, cards: 2 } }) };
       if (url === '/api/events/definitions') return { ok: true, json: async () => [customWithId({ id: 'def-used', key: 'org.moonklabs.used_one' })] };
       return { ok: true, json: async () => [] };
     }));
@@ -1288,5 +1326,116 @@ describe('[SID:5080] event screen — delete (a rare hand: the row menu + one co
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/events/definitions/def-used')).toBe(true);
     expect(document.body.textContent).toContain(sentence);
+  });
+});
+
+describe('[SID:5081] event screen — a refusal of a hand says what could not be done and why, not «try again»', () => {
+  const TITLE_DELETE = koMessages.organization.eventDeleteRefusedTitle;
+  const TITLE_OFF = koMessages.organization.eventDeactivateRefusedTitle;
+  const GENERIC = koMessages.organization.eventErrorGeneric;
+  const SENTENCE = '이 이벤트로 나간 카드가 2장 있어 지울 수 없어요 — 끄기는 돼요';
+  const confirmBtn = () => [...document.body.querySelectorAll('[data-slot="dialog-content"] button')].find((b) => b.textContent === koMessages.organization.eventDeleteConfirmCta) as HTMLButtonElement;
+
+  async function mountWithToasts() {
+    const { default: OrganizationEventsPage } = await import('./page');
+    const { TopBarProvider } = await import('@/components/nav/top-bar-context');
+    const { ToastProvider, useToast } = await import('@/components/ui/toast');
+    const Watcher = () => { const { toasts } = useToast(); return <ul>{toasts.map((x) => <li key={x.id} data-testid="toast" data-head={x.title} data-body={x.body ?? ''} />)}</ul>; };
+    await act(async () => { root.render(wrap(<ToastProvider><TopBarProvider><OrganizationEventsPage /><Watcher /></TopBarProvider></ToastProvider>)); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    const workflowTab = [...document.body.querySelectorAll('[role="tab"], button')].find((el) => el.textContent?.startsWith(koMessages.organization.recipeGalleryTabWorkflow)) as HTMLElement | undefined;
+    if (workflowTab) { await act(async () => { workflowTab.click(); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); }
+  }
+  const toastsNow = () => [...document.body.querySelectorAll('[data-testid="toast"]')].map((e) => ({ head: e.getAttribute('data-head'), body: e.getAttribute('data-body') }));
+  const settle = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); };
+  /** the page's fetch where one call (`method` on a definition id) answers as given and the rest is the usual list */
+  function answer(method: 'DELETE' | 'PATCH', give: () => unknown) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === method && url.startsWith('/api/events/definitions/')) return give();
+      if (url === '/api/events/definitions') return { ok: true, json: async () => [customWithId({ id: 'def-9', key: 'org.moonklabs.nine', name: '아홉' })] };
+      return { ok: true, json: async () => [] };
+    }));
+  }
+  const refusal = (status: number, error: Record<string, unknown>) => ({ ok: false, status, json: async () => ({ data: null, error }) });
+  async function deleteIt() {
+    await mountWithToasts();
+    await rowAction(koMessages.organization.eventDeleteCta, 'org.moonklabs.nine');
+    await act(async () => { confirmBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+  }
+
+  it('⭐a delete the server refused in a sentence: the head says what could not be done, the body is the server\'s sentence — and «try again» is NOT said', async () => {
+    answer('DELETE', () => refusal(409, { code: 'event_definition_has_cards', message: SENTENCE, user_message: SENTENCE, cards: 2 }));
+    await deleteIt();
+    expect(toastsNow()).toEqual([{ head: TITLE_DELETE, body: SENTENCE }]);
+    expect(TITLE_DELETE).not.toContain('다시 시도');
+  });
+
+  it('⭐a delete that failed WITHOUT a sentence (an error the server has not put in words · a body that is not JSON · the network) is the plain «try again» — and the browser\'s own words never reach the screen', async () => {
+    for (const give of [
+      () => refusal(500, { code: 'INTERNAL_ERROR', message: 'Internal server error' }),
+      () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } }),
+      () => { throw new TypeError('Failed to fetch'); },
+    ]) {
+      answer('DELETE', give);
+      await deleteIt();
+      expect(toastsNow(), String(give)).toEqual([{ head: GENERIC, body: '' }]);
+      await act(async () => { root.unmount(); }); container.remove();
+      container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    }
+  });
+
+  it('⭐turning an event off is the same: a sentence → «이벤트를 끄지 못했어요» + that sentence · none → the plain «try again»', async () => {
+    const why = '이 이벤트를 끌 수 없어요';
+    answer('PATCH', () => refusal(403, { code: 'forbidden', message: 'org admin/owner required', user_message: why }));
+    await mountWithToasts();
+    await rowAction(koMessages.organization.eventDeactivateCta, 'org.moonklabs.nine');
+    const off = [...document.body.querySelectorAll('[data-slot="dialog-content"] button')].find((b) => b.textContent === koMessages.organization.eventDeactivateConfirmCta) as HTMLButtonElement | undefined;
+    await act(async () => { (off ?? ([...document.body.querySelectorAll('[data-slot="dialog-content"] button')].pop() as HTMLButtonElement)).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(toastsNow()).toEqual([{ head: TITLE_OFF, body: why }]);
+  });
+
+  /** «발행 테스트» (the row menu): the admin types a payload and presses send — the dialog shows what the server said */
+  async function testPublishWith(give: () => unknown) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string }) => {
+      if (url === '/api/events/publish' && init?.method === 'POST') return give();
+      if (url === '/api/events/definitions') return { ok: true, json: async () => [customWithId({ id: 'def-9', key: 'org.moonklabs.nine', name: '아홉' })] };
+      return { ok: true, json: async () => [] };
+    }));
+    await mount();
+    await rowAction(koMessages.organization.eventTestPublishCta, 'org.moonklabs.nine');
+    const send = [...document.body.querySelectorAll('[data-slot="dialog-content"] button')].find((b) => b.textContent === koMessages.organization.eventTestPublishSubmit) as HTMLButtonElement;
+    await act(async () => { send.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    return document.body.querySelector('[data-slot="dialog-content"]')!.textContent ?? '';
+  }
+
+  it('⭐«발행 테스트» with a payload the event does not accept: the dialog says WHICH field and why (the server\'s sentence) — not jsonschema\'s words, not «HTTP 400»', async () => {
+    const field = 'stage 칸의 값이 이 이벤트가 받는 꼴과 맞지 않아요';
+    const dialog = await testPublishWith(() => refusal(400, { code: 'invalid_payload', message: 'payload가 payload_schema를 위반합니다(1건)', user_message: field, errors: ["'x' does not match '^[a-z]+$'"] }));
+    expect(dialog).toContain(field);
+    expect(dialog).not.toContain('payload_schema');
+    expect(dialog).not.toContain('does not match');
+    expect(dialog).not.toContain('HTTP');
+  });
+
+  it('⭐«발행 테스트» that failed without a sentence or with the network down: the plain «try again» — never «HTTP 500» and never the browser\'s «Failed to fetch»', async () => {
+    for (const give of [() => refusal(500, { code: 'INTERNAL_ERROR', message: 'Internal server error' }), () => { throw new TypeError('Failed to fetch'); }]) {
+      const dialog = await testPublishWith(give);
+      expect(dialog, String(give)).toContain(GENERIC);
+      expect(dialog).not.toContain('HTTP');
+      expect(dialog).not.toContain('Failed to fetch');
+      expect(dialog).not.toContain('Internal server error');
+      await act(async () => { root.unmount(); }); container.remove();
+      container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    }
+  });
+
+  it('⭐the diagnostic `message` of a refusal is never shown (only `user_message`): a refusal with a developer sentence in `message` and none for a person is the plain «try again»', async () => {
+    answer('DELETE', () => refusal(409, { code: 'something_new', message: 'payload가 payload_schema를 위반합니다(1건)' }));
+    await deleteIt();
+    expect(toastsNow()).toEqual([{ head: GENERIC, body: '' }]);
+    expect(document.body.textContent).not.toContain('payload_schema');
   });
 });

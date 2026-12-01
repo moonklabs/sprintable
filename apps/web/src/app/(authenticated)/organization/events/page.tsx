@@ -26,6 +26,7 @@ import { MarketingRecipeApplyDialog, submitMarketingRecipeApply } from '@/compon
 import { stageRoleLabel } from '@/lib/stage-role';
 import { cyclicStages, isCyclicDefinition, type EventDefinitionResponse } from '@/components/loops/loop-create-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
+import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
 import { publishHistorySenderLabel } from '@/lib/member-display';
 import { useMarketingRecipes } from '@/hooks/use-marketing-recipes';
@@ -107,6 +108,13 @@ export default function OrganizationEventsPage() {
   // 필터에 안 걸린다, customDefs는 무영향.
   const workflowPresetDefs = presetDefs.filter((d) => recipeKeyDomain(d.key) !== 'marketing');
 
+  // story 5081 — a refusal of a hand (turn off · delete): when the server gave a sentence for a person (`error.user_message`), the head says WHAT could not be done and the body is the server's sentence
+  // (the reason) — «try again» is not said, it would not help (a used event stays used). With no sentence (the network · an error the server has not put in words) the head is the plain «try again».
+  const refused = (body: unknown, whatCouldNot: string) => {
+    const sentence = extractBackendErrorMessage(body, t);
+    addToast(sentence ? { type: 'error', title: whatCouldNot, body: sentence } : { type: 'error', title: t('eventErrorGeneric') });
+  };
+
   const deactivate = async (def: EventDefinition) => {
     if (!def.id) return;
     setDeactivateTarget(null);
@@ -117,13 +125,13 @@ export default function OrganizationEventsPage() {
         body: JSON.stringify({ enabled: false }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string }; detail?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+        refused(await res.json().catch(() => null), t('eventDeactivateRefusedTitle'));
+        return;
       }
       addToast({ type: 'success', title: t('eventDeactivateSuccessToast') });
       await refresh();
-    } catch (error) {
-      addToast({ type: 'error', title: t('eventErrorGeneric'), body: error instanceof Error ? error.message : undefined });
+    } catch {
+      refused(null, t('eventDeactivateRefusedTitle'));
     }
   };
 
@@ -134,13 +142,13 @@ export default function OrganizationEventsPage() {
     try {
       const res = await fetch(`/api/events/definitions/${def.id}`, { method: 'DELETE' });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string }; detail?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? body?.detail?.message ?? `HTTP ${res.status}`);
+        refused(await res.json().catch(() => null), t('eventDeleteRefusedTitle'));
+        return;
       }
       addToast({ type: 'success', title: t('eventDeleteSuccessToast') });
       await refresh();
-    } catch (error) {
-      addToast({ type: 'error', title: t('eventErrorGeneric'), body: error instanceof Error ? error.message : undefined });
+    } catch {
+      refused(null, t('eventDeleteRefusedTitle'));
     }
   };
 

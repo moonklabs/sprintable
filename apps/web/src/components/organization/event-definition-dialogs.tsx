@@ -21,6 +21,7 @@ import { type DefinerFormState, deriveDefinition, emptyFormState, tryReversePars
 import { useSampleText } from '@/components/organization/use-sample-text';
 
 import { type EventDefinitionResponse } from '@/components/loops/loop-create-dialog';
+import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { fetchWithAuth } from '@/lib/db/client';
 
 import { useJsonFieldDraft } from '@/hooks/use-json-field-draft';
@@ -262,8 +263,9 @@ export function EventFormDialog({
         body: JSON.stringify({ definition_key: savedKey, payload: publishPayload }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-        setTestPublishResult({ ok: false, message: body?.error?.message ?? `HTTP ${res.status}` });
+        // story 5081 — the server's sentence for a person (`user_message` — which field and why for a payload that does not fit); never jsonschema's words, never a bare «HTTP N»
+        const body = await res.json().catch(() => null);
+        setTestPublishResult({ ok: false, message: extractBackendErrorMessage(body, t) ?? t('eventErrorGeneric') });
         return;
       }
       setTestPublishResult({ ok: true });
@@ -467,13 +469,16 @@ export function TestPublishDialog({
         body: JSON.stringify({ definition_key: target.key, payload: parsedPayload }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string }; detail?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+        // story 5081 — the server's sentence for a person (which field of the payload you typed does not fit · who may publish this) — never jsonschema's words, never a bare «HTTP N»
+        const body = await res.json().catch(() => null);
+        setError(extractBackendErrorMessage(body, t) ?? t('eventErrorGeneric'));
+        return;
       }
       addToast({ type: 'success', title: t('eventTestPublishSuccessToast') });
       onOpenChange(false);
     } catch (e) {
-      setError(e instanceof JsonFieldParseError ? t('eventJsonParseError', { field: e.field }) : e instanceof Error ? e.message : String(e));
+      // (the browser's own exception text — «Failed to fetch» — is English and says nothing to a person)
+      setError(e instanceof JsonFieldParseError ? t('eventJsonParseError', { field: e.field }) : t('eventErrorGeneric'));
     } finally {
       setSending(false);
     }

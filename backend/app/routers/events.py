@@ -49,6 +49,7 @@ from app.services.agent_onboarding_config import resolve_locale_from_request
 from app.services.stream_access import RECHECK_BEFORE_SEND_SEC, AccessRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
 from app.core.error_envelope import human_error
+from app.services.event_refusal_words import action_denied_sentence, payload_refusal_sentence
 from app.services.i18n_catalog import t
 from app.services.member_resolver import (
     assert_caller_is_member,
@@ -2661,7 +2662,7 @@ async def _render_event_message_content(
     return "\n".join(lines)
 
 
-async def _gate_people_only_event(request: Request, db: AsyncSession, auth: AuthContext, org_id: uuid.UUID, agent, definition_key: str, payload: dict):
+async def _gate_people_only_event(request: Request, db: AsyncSession, auth: AuthContext, org_id: uuid.UUID, agent, definition_key: str, payload: dict, resolved_locale: str | None = None):
     """the approval card (or the block) for an agent's publish of a people-only event; None only if the user's setting let it through — which has no slot (`NO_AUTO`), and the core then refuses the agent with its own 403"""
     from app.models.pm import Story
     from app.services import agent_action
@@ -2678,7 +2679,10 @@ async def _gate_people_only_event(request: Request, db: AsyncSession, auth: Auth
             project_id, title = row
     refuse = HTTPException(
         status_code=403,
-        detail={"code": "action_auth_denied", "message": f"이 이벤트({definition_key})는 human 발행자만 허용합니다."},
+        detail=human_error(
+            "action_auth_denied", f"이 이벤트({definition_key})는 human 발행자만 허용합니다.",
+            user_message=action_denied_sentence("human_only", resolved_locale or await resolve_org_locale(db, org_id)),
+        ),
     )
     label = agent_action.card_text(definition_key, "—", 80) + (f" → {agent_action.card_text(title, '—', 80)}" if title else "")
     return await agent_action.gate_agent_for_org(
@@ -2733,7 +2737,7 @@ async def publish_registry_event(
     if _agent is not None:
         _definition = await _enabled_event_definition(db, org_id, body.definition_key)
         if _definition is not None and (_definition.action_auth or {}).get("human_only"):
-            _decision = await _gate_people_only_event(request, db, auth, org_id, _agent, _definition.key, body.payload)
+            _decision = await _gate_people_only_event(request, db, auth, org_id, _agent, _definition.key, body.payload, resolved_locale)
             if _decision is not None:
                 return _decision
     return await _publish_registry_event_core(
@@ -3018,19 +3022,19 @@ async def _publish_registry_event_core(
         if definition.action_auth.get("human_only") and sender.type == "agent":
             raise HTTPException(
                 status_code=403,
-                detail={
-                    "code": "action_auth_denied",
-                    "message": f"이 이벤트({definition.key})는 human 발행자만 허용합니다.",
-                },
+                detail=human_error(
+                    "action_auth_denied", f"이 이벤트({definition.key})는 human 발행자만 허용합니다.",
+                    user_message=action_denied_sentence("human_only", resolved_locale),
+                ),
             )
         allowed_roles = definition.action_auth.get("role")
         if allowed_roles and sender.role not in allowed_roles:
             raise HTTPException(
                 status_code=403,
-                detail={
-                    "code": "action_auth_denied",
-                    "message": f"이 이벤트({definition.key})는 {allowed_roles} role만 허용합니다.",
-                },
+                detail=human_error(
+                    "action_auth_denied", f"이 이벤트({definition.key})는 {allowed_roles} role만 허용합니다.",
+                    user_message=action_denied_sentence("role", resolved_locale, roles=allowed_roles),
+                ),
             )
 
     from app.services.event_definition_registry import InvalidEventPayloadError, validate_event_payload
@@ -3042,9 +3046,10 @@ async def _publish_registry_event_core(
         # {"detail":{"code","message"}} shape으로 맞춘다 — 신규 파싱 분기를 MCP 쪽에 안 만들고
         # 기존 추출 경로를 그대로 타게 하는 것(원칙). errors 배열은 기계가 읽을 상세라 message로
         # 뭉개지 않고 그대로 유지(extractor는 code/message 밖의 여분 키를 무해하게 무시한다).
+        # story 5081 — `message` stays the diagnostic (jsonschema's words · for machines/MCP); `user_message` = which field and why, in words a person reads (names only, never values)
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_payload", "message": str(e), "errors": e.errors},
+            detail=human_error("invalid_payload", str(e), user_message=payload_refusal_sentence(e.details, resolved_locale), errors=e.errors),
         ) from e
 
     # story #4075(FE 실사고 그라운딩, 2026-09-20, 페드루 PO 確定) — «레시피 시작» 버튼이
@@ -3140,9 +3145,15 @@ async def _publish_registry_event_core(
             definition_key=definition.key, context=routing_context,
         )
     except (MissingRoutingPayloadFieldError, InvalidWorkItemReferenceError, UnknownRoutingMemberError) as e:
+        # story 5081 — the diagnostic (`message`, may carry ids) stays for machines; a person gets a fixed sentence per kind
+        _key = (
+            "events.payload_work_item_unknown" if isinstance(e, InvalidWorkItemReferenceError)
+            else "events.payload_extra_members_unknown" if isinstance(e, UnknownRoutingMemberError)
+            else "events.payload_routing_invalid"
+        )
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_payload", "message": str(e), "errors": [str(e)]},
+            detail=human_error("invalid_payload", str(e), user_message=t(_key, resolved_locale), errors=[str(e)]),
         ) from e
 
     # story #3312(M1→M3·마케팅자동화) — routing 해석 직후, 메시지 발송 이전에 게이트 부수효과를
@@ -3224,12 +3235,13 @@ async def _publish_registry_event_core(
         if unknown_extra:
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "code": "invalid_payload",
-                    "message": f"extra_broadcast_member_ids에 이 org의 실존 회원이 아닌 id가 있습니다: "
-                               f"{sorted(str(i) for i in unknown_extra)}",
-                    "errors": [str(i) for i in unknown_extra],
-                },
+                detail=human_error(
+                    "invalid_payload",
+                    f"extra_broadcast_member_ids에 이 org의 실존 회원이 아닌 id가 있습니다: "
+                    f"{sorted(str(i) for i in unknown_extra)}",
+                    user_message=t("events.payload_extra_members_unknown", resolved_locale),
+                    errors=[str(i) for i in unknown_extra],
+                ),
             )
         broadcast_ids |= valid_extra
 
@@ -3238,7 +3250,7 @@ async def _publish_registry_event_core(
     except InvalidWorkItemReferenceError as e:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_payload", "message": str(e), "errors": [str(e)]},
+            detail=human_error("invalid_payload", str(e), user_message=t("events.payload_work_item_unknown", resolved_locale), errors=[str(e)]),
         ) from e
     if project_id is None:
         # story #2674 — «참조 필드 자체가 없음»과 «참조는 있는데 못 풂(dangling)»은 다른
@@ -3998,7 +4010,9 @@ async def create_event_definition(
     from app.services.member_resolver import resolve_member
 
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        # story 5081 — a person who is not an admin reads WHY (the screen shows `user_message`); the organisation's language (these handlers have no request)
+        _m = t("events.definition_edit_not_admin", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=403, detail=human_error("event_definition_admin_required", _m, user_message=_m))
 
     org_slug = await _get_org_slug(db, org_id)
     try:
@@ -4080,7 +4094,9 @@ async def update_event_definition(
     )
 
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        # story 5081 — a person who is not an admin reads WHY (the screen shows `user_message`); the organisation's language (these handlers have no request)
+        _m = t("events.definition_edit_not_admin", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=403, detail=human_error("event_definition_admin_required", _m, user_message=_m))
 
     if (
         body.name is None and body.description is None

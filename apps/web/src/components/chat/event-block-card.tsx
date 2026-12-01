@@ -550,7 +550,7 @@ function EventPublishActionButton({
 }) {
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; status?: number } | null>(null);
   const reasonId = useId(); // (the reason a shut button is shut: tied to the button for a screen reader — a `title` alone is not read on touch)
 
   if (!authorized) {
@@ -585,17 +585,18 @@ function EventPublishActionButton({
         body: JSON.stringify({ definition_key: definitionKey, payload }),
       });
       if (!res.ok) {
-        // story #2637 §범위3/#3037 — 403 action_auth_denied는 BE가 이유를 완성 문장으로
-        // 주므로(예: "이 이벤트(...)는 human 발행자만 허용합니다") FE가 재구성하지 않고
-        // 그대로 보여준다(BE가 실 권위이자 유일한 메시지 출처). story #2647에서
-        // extractBackendErrorMessage로 공통화(DeliveryContractModal과 동형 패턴 공유).
+        // story #2637 §범위3/#3037 — the server is the authority and the only source of the reason: a refusal that carries a sentence for a person (`error.user_message` — story #3615's
+        // contract; extractBackendErrorMessage: #2647) is shown as it is. story 5081 — one that carries none (a code the server has not put in words yet) is NOT shown as «HTTP 400»: it is a
+        // sentence of our own with the number small after it. (The server's `message` is a diagnostic — jsonschema's words · an exception — and is never read here: story #3601.)
         const body = await res.json().catch(() => null);
-        const msg = extractBackendErrorMessage(body, t) ?? `HTTP ${res.status}`;
-        throw new Error(msg);
+        const sentence = extractBackendErrorMessage(body, t);
+        setError(sentence ? { text: sentence } : { text: t('eventActionPublishFailed'), status: res.status });
+        return;
       }
       setPublished(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('eventActionPublishFailed'));
+    } catch {
+      // the network is down / the request never left: the browser's own exception text («Failed to fetch») is English and says nothing to a person
+      setError({ text: t('eventActionPublishFailed') });
     } finally {
       setPublishing(false);
     }
@@ -608,7 +609,8 @@ function EventPublishActionButton({
       </Button>
       {error && (
         <p role="alert" aria-live="assertive" className="m-0 text-ds-small text-ds-failed">
-          {error}
+          {error.text}
+          {error.status !== undefined && <span className="ml-1 text-ds-ink-3">{t('eventActionStatusCode', { status: error.status })}</span>}
         </p>
       )}
     </div>
