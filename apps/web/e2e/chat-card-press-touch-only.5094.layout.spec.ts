@@ -115,7 +115,7 @@ async function open(page: Page, dark: boolean, width: number) {
   await page.locator('[data-testid="decision-option-buttons"] button').first().waitFor({ timeout: 8000 });
 }
 
-/** `box`: a bordered box whose height IS its look (the details header · the input picture) — on a mouse it is the desktop control height 40, not a squashed 20 */
+/** `box`: a part whose own height IS its look (the details header · the input picture · the thread-back link: bare text of 20 px otherwise) — on a mouse it is the desktop control height 40, not a squashed 20 */
 interface Site { name: string; sel: string; copy?: boolean; box?: boolean }
 const SITES: Site[] = [
   { name: 'choices-card-face:60 (a decision card option)', sel: '#p-choices [data-block="choices"] button' },
@@ -127,7 +127,7 @@ const SITES: Site[] = [
   { name: 'v2-blocks:351 (input face)', sel: '#p-blocks [data-block="input"] > div', box: true },
   { name: 'v2-blocks:139 (code copy button)', sel: '#p-blocks [data-block="code"] button', copy: true },
   { name: 'approval-request-card:655 (a decision request option)', sel: '[data-testid="decision-option-buttons"] button' },
-  { name: 'chat-view:1322 (thread back — class string from the source)', sel: '#p-back button' },
+  { name: 'chat-view:1322 (thread back — class string from the source)', sel: '#p-back button', box: true },
 ];
 
 const read = (page: Page, sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => { const r = (e as HTMLElement).getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), minH: getComputedStyle(e).minHeight }; }));
