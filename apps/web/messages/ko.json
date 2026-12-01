@@ -9221,6 +9221,22 @@
     "gridCell": "{row}번째 행 · {col}번째 열: {name}",
     "gridColumnUnnamed": "이름 없는 열",
     "issueStringEmpty": "{n}번째 블록({block}): {field} 중 {row}번째가 비어 있어요",
-    "issueGridNeedsColumns": "{n}번째 블록({block}): 열을 변수로 받을 땐 행도 변수로 받아야 해요: {name}"
+    "issueGridNeedsColumns": "{n}번째 블록({block}): 열을 변수로 받을 땐 행도 변수로 받아야 해요: {name}",
+    "blockChart": "차트",
+    "blockChartHint": "막대 · 꺾은선",
+    "fieldChartKind": "차트 모양",
+    "fieldLabels": "가로 이름",
+    "fieldSeries": "계열",
+    "seriesName": "계열 이름",
+    "seriesPoints": "차트 수치",
+    "wordBar": "막대",
+    "wordLine": "꺾은선",
+    "numbersVariableNone": "숫자 목록 종류의 변수가 아직 없어요 — 아래 변수 목록에서 «숫자 목록» 종류를 추가해 주세요",
+    "pointsNeedLabelsHint": "가로 이름을 변수로 받으면 수치도 변수로 받아야 해요",
+    "pointsNoLabels": "먼저 가로 이름을 하나 이상 넣어 주세요",
+    "pointFor": "{label} · {n}번째",
+    "pointUnnamed": "가로 {n}",
+    "issuePointInvalid": "{n}번째 블록({block}): {row}번째 항목의 수치가 비었거나 0보다 작아요",
+    "issuePointsNeedLabels": "{n}번째 블록({block}): 가로를 변수로 받을 땐 수치도 변수로 받아야 해요: {name}"
   }
 }

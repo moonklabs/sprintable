@@ -54,6 +54,12 @@ describe('sampleValues — every variable, or only the required ones, by that ru
     expect(sampleValues({ slots: [{ name: 'body', kind: 'grid', required: false, max_entries: 20 }] as never, blocks })).toEqual({ body: [['body', 'body', 'body']] });
     expect(sampleSizes([{ type: 'table', columns: '{{cols}}', rows: '{{body}}' }, { type: 'table', columns: ['a'], rows: [['x']] }])).toEqual({});
   });
+  it('⭐a chart with TYPED labels: the numbers variable that fills a series is as long as the labels (the server refuses any other count) · labels from a variable = 1', () => {
+    const blocks = [{ type: 'chart', kind: 'bar', labels: ['1월', '2월', '3월'], series: [{ name: 'a', points: '{{p}}' }, { name: 'b', points: [1, 2, 3] }] }];
+    expect(sampleSizes(blocks)).toEqual({ p: 3 });
+    expect(sampleValues({ slots: [{ name: 'p', kind: 'numbers', required: false, max_entries: 12 }] as never, blocks })).toEqual({ p: [1, 2, 3] });
+    expect(sampleSizes([{ type: 'chart', kind: 'bar', labels: '{{l}}', series: [{ name: 'a', points: '{{p}}' }] }])).toEqual({});
+  });
   it('callShape: the text under «에이전트가 보내는 형식» uses the same values', () => {
     const t = { name: 'org.x', title: { ko: 'x', en: 'x' }, about: '', slots, blocks: [], source: 'org' } as never;
     expect(callShape(t)).toBe('preset: "org.x"\nvalues: {\n  "title": "title",\n  "state": "working"\n}');

@@ -15,9 +15,9 @@ import { NativeSelect } from '@/components/ds/select';
 import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
-  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, leafToString, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
+  BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, isNumbersValue, leafToString, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
   refusalReason, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
-  type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue,
+  type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue, type NumbersValue,
 } from '@/lib/card-template-builder';
 import { CardTemplateError, callShape, previewCardTemplate, sampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
 
@@ -43,6 +43,7 @@ function blockLabel(t: T, kind: BlockKind): string {
     case 'actions': return t('blockActions');
     case 'ref': return t('blockRef');
     case 'table': return t('blockTable');
+    case 'chart': return t('blockChart');
   }
 }
 function blockHint(t: T, kind: BlockKind): string {
@@ -64,6 +65,7 @@ function blockHint(t: T, kind: BlockKind): string {
     case 'actions': return t('blockActionsHint');
     case 'ref': return t('blockRefHint');
     case 'table': return t('blockTableHint');
+    case 'chart': return t('blockChartHint');
   }
 }
 function fieldLabel(t: T, f: FieldSpec): string {
@@ -106,6 +108,11 @@ function fieldLabel(t: T, f: FieldSpec): string {
     case 'fieldTarget': return t('fieldTarget');
     case 'fieldColumns': return t('fieldColumns');
     case 'fieldRows': return t('fieldRows');
+    case 'fieldChartKind': return t('fieldChartKind');
+    case 'fieldLabels': return t('fieldLabels');
+    case 'fieldSeries': return t('fieldSeries');
+    case 'seriesName': return t('seriesName');
+    case 'seriesPoints': return t('seriesPoints');
     default: return t('fieldNextWho');
   }
 }
@@ -118,6 +125,8 @@ function stateLabel(t: T, w: string): string {
     case 'pass': return t('wordPass');
     case 'primary': return t('wordPrimary');
     case 'danger': return t('wordDanger');
+    case 'bar': return t('wordBar');
+    case 'line': return t('wordLine');
     default: return t('blockStateFailed'); // (failed · fail)
   }
 }
@@ -165,6 +174,13 @@ function issueText(t: T, m: BuilderModel, i: Issue): string {
       return t(i.code === 'valueTwice' ? 'issueValueTwice' : 'issueValueSpaces', { n, block, row: (i.rowIndex ?? 0) + 1, field });
     }
     case 'maxEntriesInvalid': return t('issueMaxEntriesInvalid', { name: i.variable ?? '' });
+    case 'pointInvalid': case 'pointsNeedLabels': {
+      const n = (i.blockIndex ?? 0) + 1;
+      const b = m.blocks[i.blockIndex ?? 0];
+      const block = b && b.kind !== 'raw' ? blockLabel(t, b.kind) : '';
+      if (i.code === 'pointsNeedLabels') return t('issuePointsNeedLabels', { n, block, name: i.variable ?? '' });
+      return t('issuePointInvalid', { n, block, row: (i.rowIndex ?? 0) + 1 });
+    }
     case 'stringEmpty': case 'gridNeedsColumns': {
       const b = m.blocks[i.blockIndex ?? 0];
       const n = (i.blockIndex ?? 0) + 1;
@@ -239,7 +255,7 @@ function WordField({ label, words, leaf, onChange, enumSlots }: { label: string;
 }
 
 /** a list field: entries typed in rows, or the whole list taken from a LIST VARIABLE (never both) */
-function ListEditor({ label, item, value, onChange, m, blockNo }: { label: string; item: ItemSpec; value: ListValue; onChange: (v: ListValue) => void; m: BuilderModel; blockNo: number }) {
+function ListEditor({ label, item, value, onChange, m, blockNo, points = 0, labelNames = null }: { label: string; item: ItemSpec; value: ListValue; onChange: (v: ListValue) => void; m: BuilderModel; blockNo: number; points?: number; labelNames?: string[] | null }) {
   const t = useTranslations('cardTemplates');
   const scalar = m.slots.filter((s) => s.kind === 'text' || s.kind === 'enum' || s.kind === 'int' || s.kind === 'bool').map((s) => s.name);
   const enumSlots = m.slots.filter((s) => s.kind === 'enum').map((s) => s.name);
@@ -274,13 +290,14 @@ function ListEditor({ label, item, value, onChange, m, blockNo }: { label: strin
                 const set = (v: Leaf | boolean | number | undefined) => setRows(rows.map((r, j) => (j === ri ? { ...r, [f.key]: v } : r)));
                 if (f.kind === 'yesno') return <Checkbox key={f.key} label={fl} aria-label={lbl} checked={x === true} onCheckedChange={(c) => set(c === true ? true : undefined)} />;
                 if (f.kind === 'int') return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}{f.required ? '' : ` · ${t('optional')}`}</span><Input aria-label={lbl} type="number" className="w-28" min={f.range?.[0]} max={f.range?.[1]} value={typeof x === 'number' ? x : ''} onChange={(e) => set(e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)))} /></div>;
+                if (f.kind === 'numbers') return <NumbersEditor key={f.key} label={fl} fieldLabel={lbl} value={isNumbersValue(x) ? x : { mode: 'items', items: [] }} onChange={(next) => set(next as never)} m={m} labelNames={labelNames} />;
                 if (f.kind === 'word') return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}</span><WordField label={lbl} words={f.words ?? []} leaf={Array.isArray(x) ? x : []} onChange={set} enumSlots={enumSlots} /></div>;
                 return <div key={f.key} className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{fl}{f.required ? '' : ` · ${t('optional')}`}</span><LeafEditor leaf={Array.isArray(x) ? x : []} onChange={set} variables={scalar} label={lbl} /></div>;
               })}
             </div>
           ))}
           <div className="flex min-w-0 items-center gap-2">
-            <Button variant="secondary" disabled={rows.length >= item.max} onClick={() => setRows([...rows, emptyRow(item)])}><Icon name="add" />{t('rowAdd')}</Button>
+            <Button variant="secondary" disabled={rows.length >= item.max} onClick={() => setRows([...rows, emptyRow(item, points)])}><Icon name="add" />{t('rowAdd')}</Button>
             {rows.length >= item.max ? <span className="text-ds-small text-ds-ink-3">{t('rowLimit', { max: item.max })}</span> : null}
           </div>
         </div>
@@ -385,6 +402,39 @@ function GridEditor({ label, spec, value, onChange, m, columns }: { label: strin
   );
 }
 
+/** a series' points: one number per label (typed), or the whole list from a `numbers` VARIABLE — typed points need the labels typed too (their number is the points' number) */
+function NumbersEditor({ label, fieldLabel: lbl, value, onChange, m, labelNames }: { label: string; fieldLabel: string; value: NumbersValue; onChange: (v: NumbersValue) => void; m: BuilderModel; labelNames: string[] | null }) {
+  const t = useTranslations('cardTemplates');
+  const numbersSlots = m.slots.filter((s) => s.kind === 'numbers').map((s) => s.name);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-ds-small text-ds-ink-3">{label}</span>
+      <Checkbox label={t('listAsVariable')} aria-label={t('listAsVariableFor', { label: lbl })} checked={value.mode === 'var'} onCheckedChange={(c) => onChange(c === true ? { mode: 'var', name: numbersSlots[0] ?? '' } : { mode: 'items', items: Array.from({ length: labelNames?.length ?? 0 }, () => undefined) })} />
+      {value.mode === 'var' ? (
+        numbersSlots.length > 0 ? (
+          <NativeSelect aria-label={t('listVariablePick', { label: lbl })} className="w-auto" value={value.name} onChange={(e) => onChange({ mode: 'var', name: e.target.value })}>
+            {value.name === '' || !numbersSlots.includes(value.name) ? <option value={value.name}>{t('pickWord')}</option> : null}
+            {numbersSlots.map((n) => <option key={n} value={n}>{n}</option>)}
+          </NativeSelect>
+        ) : <p className="m-0 text-ds-small text-ds-ink-3">{t('numbersVariableNone')}</p>
+      ) : labelNames === null ? (
+        <p className="m-0 text-ds-small text-ds-ink-3">{t('pointsNeedLabelsHint')}</p>
+      ) : labelNames.length === 0 ? (
+        <p className="m-0 text-ds-small text-ds-ink-3">{t('pointsNoLabels')}</p>
+      ) : (
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {labelNames.map((ln, i) => (
+            <div key={i} className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-ds-small text-ds-ink-3">{ln || t('pointUnnamed', { n: i + 1 })}</span>
+              <Input aria-label={t('pointFor', { label: lbl, n: i + 1 })} type="number" min={0} step="any" className="w-24" value={typeof value.items[i] === 'number' ? value.items[i] : ''} onChange={(e) => onChange({ mode: 'items', items: Array.from({ length: labelNames.length }, (_, j) => (j === i ? (e.target.value === '' ? undefined : Number(e.target.value)) : value.items[j])) })} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
   b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onRemove: () => void;
 }) {
@@ -447,7 +497,7 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
           return (
             <div key={f.key} className="flex min-w-0 flex-col gap-1">
               <span className="text-ds-small text-ds-ink-3">{label}</span>
-              <ListEditor label={label} item={f.item!} value={lv} onChange={(next) => onEdit(f.key, next)} m={m} blockNo={index} />
+              <ListEditor label={label} item={f.item!} value={lv} onChange={(next) => onEdit(f.key, next)} m={m} blockNo={index}{...(known!.kind === 'chart' ? (() => { const lb = (known as KnownBlock).values.labels; const names = isStringsValue(lb) && lb.mode === 'items' ? lb.items.map((l) => leafToString(l) ?? '') : null; return { points: names?.length ?? 0, labelNames: names }; })() : {})} />
             </div>
           );
         }

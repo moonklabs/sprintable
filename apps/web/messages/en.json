@@ -9221,6 +9221,22 @@
     "gridCell": "Row {row} · column {col}: {name}",
     "gridColumnUnnamed": "Unnamed column",
     "issueStringEmpty": "Block {n} ({block}): {field} number {row} is empty",
-    "issueGridNeedsColumns": "Block {n} ({block}): if the column names come from a variable the rows must too: {name}"
+    "issueGridNeedsColumns": "Block {n} ({block}): if the column names come from a variable the rows must too: {name}",
+    "blockChart": "Chart",
+    "blockChartHint": "Bars or a line",
+    "fieldChartKind": "Chart look",
+    "fieldLabels": "Labels",
+    "fieldSeries": "Series",
+    "seriesName": "Series name",
+    "seriesPoints": "Numbers",
+    "wordBar": "Bars",
+    "wordLine": "Line",
+    "numbersVariableNone": "There is no number-list variable yet — add a «Number list» one in the variables below",
+    "pointsNeedLabelsHint": "If the labels come from a variable, the numbers must too",
+    "pointsNoLabels": "Add at least one label first",
+    "pointFor": "{label} · number {n}",
+    "pointUnnamed": "No. {n}",
+    "issuePointInvalid": "Block {n} ({block}): a number of series {row} is empty or below 0",
+    "issuePointsNeedLabels": "Block {n} ({block}): if the labels come from a variable the numbers must too: {name}"
   }
 }

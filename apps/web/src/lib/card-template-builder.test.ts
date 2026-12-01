@@ -76,7 +76,7 @@ describe('recipe → model: what cannot be edited is kept EXACTLY', () => {
     ['a key the spec does not know', { type: 'header', text: 'a', extra: 1 }],
     ['a value that is not text', { type: 'text', text: 5 }],
     ['an object placeholder', { type: 'text', text: '{{target.ref}}' }],
-    ['a block kind this screen cannot edit yet (a chart)', { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }],
+    ['a block kind this screen does not know (a future one)', { type: 'future_block', x: 1 }],
   ])('%s → raw · back out unchanged (and a copy, never the same object)', (_n, json) => {
     const b = recipeToBlock(json as Record<string, unknown>, 'r');
     expect(b.kind).toBe('raw');
@@ -108,7 +108,7 @@ describe('edits return new models', () => {
     const header = base.blocks[0]!;
     const m = setField(base, header.id, 'text', [{ t: 'v1 ' }, { v: 'title' }]);
     expect(toDefinition(m).blocks[0]).toEqual({ type: 'header', text: 'v1 {{title}}' });
-    const withRaw = fromTemplate({ ...TEMPLATE, blocks: [{ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1] }] }] } as never, 'release_note');
+    const withRaw = fromTemplate({ ...TEMPLATE, blocks: [{ type: 'future_block', x: 1 }] } as never, 'release_note');
     expect(withRaw.blocks[0]!.kind).toBe('raw');
     expect(setField(withRaw, withRaw.blocks[0]!.id, 'items', [])).toEqual(withRaw);
   });
@@ -259,7 +259,7 @@ describe('W3a — the blocks with a list field', () => {
     expect(isEditableSlot({ name: 'l', kind: 'list', required: false, item: [{ name: 'a', kind: 'text', required: true }] })).toBe(true);
     expect(isEditableSlot({ name: 'l', kind: 'list', required: false, item: [{ name: 'a', kind: 'ref', required: true }] })).toBe(false);
     expect(isEditableSlot({ name: 'g', kind: 'grid', required: false })).toBe(true);
-    expect(isEditableSlot({ name: 'n', kind: 'numbers', required: false })).toBe(false); // (the number list comes with the chart)
+    expect(isEditableSlot({ name: 'n', kind: 'numbers', required: false })).toBe(true);
     const s = withItemKeys({ name: 'l', kind: 'list', required: false, item: [] }, (k) => [...k, { name: 'a', kind: 'text', required: true }]);
     expect(s.item).toEqual([{ name: 'a', kind: 'text', required: true }]);
   });
@@ -430,6 +430,54 @@ describe('W3b — the table block (a plain list of column names · a grid of row
     expect(codes({ type: 'table', columns: '{{cols}}', rows: '{{body}}' }, [{ name: 'cols', kind: 'text', required: true }, { name: 'body', kind: 'grid', required: true, max_entries: 5 }])).toEqual(['listVariableInvalid']);
     expect(codes({ type: 'table', columns: '{{cols}}', rows: [['x']] }, [{ name: 'cols', kind: 'strings', required: true, max_entries: 5 }])).toEqual(['gridNeedsColumns']);
     expect(codes({ type: 'table', columns: '{{cols}}', rows: '{{body}}' }, [{ name: 'cols', kind: 'strings', required: true, max_entries: 5 }, { name: 'body', kind: 'grid', required: true, max_entries: 5 }])).toEqual([]);
+  });
+});
+
+describe('W3b — the chart block (a look · typed labels · 1..4 series of one number per label)', () => {
+  const TYPED = { type: 'chart', kind: 'bar', labels: ['1월', '2월', '3월'], series: [{ name: '신규', points: [3, 5, 8] }, { name: '이탈', points: [1, 0, 2.5] }] };
+  const modelOf = (json: Record<string, unknown>, slots: unknown[] = []) => ({ ...fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots, blocks: [json] } as never, 'abc'), title: 't' });
+  it('⭐typed labels and points · the variable forms · labels and points from variables — edited (not raw) and written back exactly', () => {
+    for (const json of [TYPED, { type: 'chart', kind: 'line', labels: '{{l}}', series: [{ name: 's', points: '{{p}}' }] }, { type: 'chart', kind: 'line', labels: ['a', 'b'], series: [{ name: 's', points: '{{p}}' }] }]) {
+      const b = recipeToBlock(json);
+      expect(b.kind).toBe('chart');
+      expect(blockToRecipe(b)).toEqual(json);
+    }
+  });
+  it('⭐anything not shown exactly keeps the block RAW — an extra key · a non-number point · a different number of points than labels · points that are not a whole variable · a series entry with an extra key', () => {
+    for (const json of [{ ...TYPED, extra: 1 }, { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: ['x'] }] }, { type: 'chart', kind: 'bar', labels: ['a', 'b'], series: [{ name: 's', points: [1] }] }, { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: 'not a variable' }] }, { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [1], color: 'red' }] }, { type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: [Number.NaN] }] }]) {
+      const b = recipeToBlock(json as never);
+      expect(b.kind, JSON.stringify(json)).toBe('raw');
+    }
+  });
+  it('the variables a chart uses count as used · a rename reaches labels, points and the chips in series names', () => {
+    const json = { type: 'chart', kind: 'bar', labels: '{{l}}', series: [{ name: '{{who}}', points: '{{p}}' }] };
+    const m = modelOf(json, [{ name: 'l', kind: 'strings', required: true, max_entries: 6 }, { name: 'p', kind: 'numbers', required: true, max_entries: 6 }, { name: 'who', kind: 'text', required: true }]);
+    expect([...usedVariables(m)].sort()).toEqual(['l', 'p', 'who']);
+    const r = renameSlot(renameSlot(m, 'p', 'nums'), 'who', 'owner');
+    expect(toDefinition(r).blocks[0]).toEqual({ type: 'chart', kind: 'bar', labels: '{{l}}', series: [{ name: '{{owner}}', points: '{{nums}}' }] });
+  });
+  it('⭐changing the labels resizes every series\' typed points (a new label starts empty · a dropped label takes its points)', () => {
+    let m = modelOf(TYPED);
+    const id = m.blocks[0]!.id;
+    m = setField(m, id, 'labels', { mode: 'items', items: [stringToLeaf('1월')!, stringToLeaf('2월')!, stringToLeaf('3월')!, stringToLeaf('4월')!] });
+    expect((toDefinition(m).blocks[0] as { series: { points: (number | null)[] }[] }).series.map((s) => s.points)).toEqual([[3, 5, 8, null], [1, 0, 2.5, null]]);
+    m = setField(m, id, 'labels', { mode: 'items', items: [stringToLeaf('1월')!] });
+    expect((toDefinition(m).blocks[0] as { series: { points: number[] }[] }).series.map((s) => s.points)).toEqual([[3], [1]]);
+  });
+  it('a new series starts with one empty point per label', () => {
+    const item = SPECS.chart.fields[2]!.item!;
+    expect(emptyRow(item, 3).points).toEqual({ mode: 'items', items: [undefined, undefined, undefined] });
+    expect(emptyRow(item).points).toEqual({ mode: 'items', items: [] });
+  });
+  it('⭐checks: an empty or negative point · labels from a variable under typed points · a wrong variable for the points · no series · too many series · each named with block and series', () => {
+    const codes = (json: Record<string, unknown>, slots: unknown[] = []) => validateModel(modelOf(json, slots), { isNew: false }).filter((i) => i.code !== 'variableUnused').map((i) => `${i.code}${i.rowIndex !== undefined ? ':' + i.rowIndex : ''}`);
+    expect(codes(TYPED)).toEqual([]);
+    expect(codes({ type: 'chart', kind: 'bar', labels: ['a', 'b'], series: [{ name: 's', points: [1, 2] }, { name: 't', points: [3, -1] }] })).toEqual(['pointInvalid:1']);
+    expect(codes({ type: 'chart', kind: 'bar', labels: '{{l}}', series: [{ name: 's', points: [1] }] }, [{ name: 'l', kind: 'strings', required: true, max_entries: 6 }])).toEqual(['pointsNeedLabels:0']);
+    expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: 's', points: '{{p}}' }] }, [{ name: 'p', kind: 'text', required: true }])).toEqual(['listVariableInvalid:0']);
+    expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: [] })).toEqual(['listEmpty']);
+    expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, points: [1] })) })).toEqual(['listTooLong']);
+    expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: '', points: [1] }] })).toEqual(['rowFieldEmpty:0']);
   });
 });
 

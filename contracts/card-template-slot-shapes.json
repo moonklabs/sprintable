@@ -411,6 +411,50 @@
         "variable_name_for_the_value_xxxx": "variable_nam",
         "variable_name_for_the_unit_xxxxx": "variable_nam"
       }
+    },
+    {
+      "why": "a chart with TYPED labels whose series points are a whole numbers variable (one number per label)",
+      "definition": {
+        "slots": [
+          {
+            "name": "p",
+            "kind": "numbers",
+            "required": true,
+            "max_entries": 12
+          }
+        ],
+        "blocks": [
+          {
+            "type": "chart",
+            "kind": "bar",
+            "labels": [
+              "1월",
+              "2월",
+              "3월"
+            ],
+            "series": [
+              {
+                "name": "신규",
+                "points": "{{p}}"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "p": [
+          1,
+          2,
+          3
+        ]
+      },
+      "requiredValues": {
+        "p": [
+          1,
+          2,
+          3
+        ]
+      }
     }
   ]
 }
