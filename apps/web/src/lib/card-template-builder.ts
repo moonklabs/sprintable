@@ -392,6 +392,46 @@ export function fromTemplate(t: Pick<CardTemplate, 'name' | 'title' | 'about' | 
 // ── edits (each returns a NEW model) ────────────────────────────────────────────────────────────────────────────────────────────────────
 export const addBlock = (m: BuilderModel, kind: BlockKind): BuilderModel => ({ ...m, blocks: [...m.blocks, newBlock(kind)] });
 export const removeBlock = (m: BuilderModel, id: string): BuilderModel => ({ ...m, blocks: m.blocks.filter((b) => b.id !== id) });
+
+/** a block put back (or a new one put in) at a place; the place is clamped into the list */
+export function insertBlockAt(m: BuilderModel, block: BuilderBlock, index: number): BuilderModel {
+  const at = Math.max(0, Math.min(index, m.blocks.length));
+  const blocks = [...m.blocks];
+  blocks.splice(at, 0, block);
+  return { ...m, blocks };
+}
+/** a block taken to a place (the others shift by one); out-of-range places are clamped · an unknown id changes nothing */
+export function moveBlockTo(m: BuilderModel, id: string, to: number): BuilderModel {
+  const from = m.blocks.findIndex((b) => b.id === id);
+  if (from < 0) return m;
+  const at = Math.max(0, Math.min(to, m.blocks.length - 1));
+  if (at === from) return m;
+  const blocks = [...m.blocks];
+  const [b] = blocks.splice(from, 1);
+  blocks.splice(at, 0, b!);
+  return { ...m, blocks };
+}
+/** the drag ids: a palette item is `palette:<kind>`, the strip under the last block is `canvas-end`, a block is its own id */
+export const PALETTE_DRAG_PREFIX = 'palette:';
+export const DROP_END = 'canvas-end';
+/**
+ * what a drop does. A block dropped over a block takes that block's place (the others shift) · a block over the strip under the list goes last · a palette item dropped over a block is a NEW block put in front of it ·
+ * over the strip = a new block last · over nothing (or an id that is not in the list · a kind that does not exist) = nothing changes.
+ */
+export function applyDrop(m: BuilderModel, activeId: string, overId: string | null): BuilderModel {
+  if (!overId || activeId === overId) return m;
+  const overIndex = overId === DROP_END ? m.blocks.length : m.blocks.findIndex((b) => b.id === overId);
+  if (overIndex < 0) return m;
+  if (activeId.startsWith(PALETTE_DRAG_PREFIX)) {
+    const kind = activeId.slice(PALETTE_DRAG_PREFIX.length);
+    if (!Object.prototype.hasOwnProperty.call(BLOCK_SPECS, kind)) return m;
+    return insertBlockAt(m, newBlock(kind as BlockKind), overIndex);
+  }
+  const from = m.blocks.findIndex((b) => b.id === activeId);
+  if (from < 0) return m;
+  // moving down over a block = it takes that block's place (index − 0 after the removal shifts everything one up, so the same number is right both ways)
+  return moveBlockTo(m, activeId, overId === DROP_END ? m.blocks.length - 1 : overIndex);
+}
 export function moveBlock(m: BuilderModel, id: string, by: -1 | 1): BuilderModel {
   const i = m.blocks.findIndex((b) => b.id === id);
   const j = i + by;
