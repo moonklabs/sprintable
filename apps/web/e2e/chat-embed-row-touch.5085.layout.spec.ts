@@ -20,6 +20,7 @@ const OUT = path.join(os.homedir(), '.sprintable-shared', 'nwachukwu', '5085', '
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STORIES = [11, 12, 13, 14].map((n) => `[스토리 ${n}](entity:story:${UUID(n)})`).join('\n\n');
 const DOCS = [21, 22].map((n) => `[설계 문서 ${n}](entity:doc:${UUID(n)})`).join('\n\n');
+const ONEDOC = `[설계 문서 41](entity:doc:${UUID(41)})`;
 const ONE = `[스토리 31](entity:story:${UUID(31)})`;
 const GATES = [1, 2].map((n) => `[결재 요청 ${n}](entity:gate:${UUID(100 + n)})`).join('\n\n');
 
@@ -48,6 +49,7 @@ async function build() {
         const MESSAGES = [
           { ...base, id: 'list', created_by: 'ag', sender_name: '미르코', sender_type: 'agent', content: ${JSON.stringify(STORIES)} },
           { ...base, id: 'docs', created_by: 'ag', sender_name: '미르코', sender_type: 'agent', content: ${JSON.stringify(DOCS)} },
+          { ...base, id: 'onedoc', created_by: 'ag', sender_name: '미르코', sender_type: 'agent', content: ${JSON.stringify(ONEDOC)} },
           { ...base, id: 'one', created_by: 'ag', sender_name: '미르코', sender_type: 'agent', content: ${JSON.stringify(ONE)} },
           { ...base, id: 'gates', created_by: 'ag', sender_name: '미르코', sender_type: 'agent', content: ${JSON.stringify(GATES)} },
         ];
@@ -55,7 +57,7 @@ async function build() {
           window.__dashboardCtx = { currentMemberType: 'human', role: 'admin', currentTeamMemberId: 'me', projectId: 'p1' };
           createRoot(document.getElementById('root')).render(React.createElement(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' }, React.createElement(ToastProvider, null,
             React.createElement('div', { id: 'list', style: { padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '16px' }, className: 'bg-ds-background' },
-              ...MESSAGES.map((m) => React.createElement(ChatBubble, { key: m.id, message: m, isMine: false, isGrouped: false, onOpenThread: () => {}, onRespondHitl: async () => {}, hitlAnswer: null, projectId: 'p1', ...(m.id === 'one' ? { onOpenReadingPanel: () => {} } : {}) }))))));
+              ...MESSAGES.map((m) => React.createElement(ChatBubble, { key: m.id, message: m, isMine: false, isGrouped: false, onOpenThread: () => {}, onRespondHitl: async () => {}, hitlAnswer: null, projectId: 'p1', entityStatusByKey: { ['doc:' + ${JSON.stringify(UUID(41))}]: { kind: 'resolved', raw: 'draft' }, ['story:' + ${JSON.stringify(UUID(31))}]: { kind: 'resolved', raw: 'in-progress' } }, ...(m.id === 'one' ? { onOpenReadingPanel: () => {} } : {}) }))))));
         };`,
       resolveDir: WEB, loader: 'tsx',
     },
@@ -137,7 +139,7 @@ const overlapsOf = (parts: Part[]) => { const out: string[] = []; for (let i = 0
 
 
 test.setTimeout(60_000);
-const ROWS = /^(스토리 \d+|설계 문서 \d+|미리보기)$/;
+const ROWS = /^(스토리 \d+|설계 문서 \d+|미리보기)/;
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
   test.describe(`entity rows ${tag}`, () => {
@@ -160,6 +162,10 @@ for (const dark of [false, true]) {
       expect(strips, 'the document rows: nothing of the row is left outside its presses').toEqual([0, 0].map(() => expect.any(Number)));
       expect(strips.every((s) => s >= 0 && s <= 2), `the document rows' height beyond their press: ${strips.join(',')}`).toBe(true);
       expect(await page.locator('#msg-docs').innerText(), 'a source comment drawn as text in the document rows').not.toMatch(/story 5085|\/\//);
+      const onedoc = await take('onedoc', '#msg-onedoc');
+      await page.screenshot({ path: path.join(OUT, `rows-onedoc-390-${tag}.png`), clip: await clipOf(page, '#msg-onedoc') });
+      expect(await page.locator('#msg-onedoc span.bg-overlay-fill-3').count(), 'a lone document row carries its status badge (the row is judged WITH it)').toBeGreaterThanOrEqual(1);
+      expect(onedoc.length, 'the lone document row: its open press and its eye').toBe(2);
       const one = await take('one', '#msg-one');
       await page.screenshot({ path: path.join(OUT, `rows-one-390-${tag}.png`), clip: await clipOf(page, '#msg-one') });
       await page.locator('#msg-gates button[aria-expanded]', { hasText: '결재 대기 2건' }).click();
@@ -167,11 +173,12 @@ for (const dark of [false, true]) {
       await page.locator('#msg-gates button', { hasText: '승인' }).last().waitFor(); // (the opened cards read their gate first — waited for by the last card's own button, not a fixed sleep)
       const gates = await take('gates-open', '#msg-gates');
       await page.screenshot({ path: path.join(OUT, `rows-gates-open-390-${tag}.png`), clip: await clipOf(page, '#msg-gates') });
-      expect(list1.filter((p) => /^스토리 \d+$/.test(p.name)).length, 'the folded list shows three rows').toBe(3);
-      expect(list2.filter((p) => /^스토리 \d+$/.test(p.name)).length, 'the opened list shows four rows').toBe(4);
-      expect(docs.filter((p) => /^설계 문서 \d+$/.test(p.name)).length, 'two document rows (each its open press)').toBe(2);
+      expect(list1.filter((p) => /^스토리 \d+/.test(p.name)).length, 'the folded list shows three rows').toBe(3);
+      expect(list2.filter((p) => /^스토리 \d+/.test(p.name)).length, 'the opened list shows four rows').toBe(4);
+      expect(docs.filter((p) => /^설계 문서 \d+/.test(p.name)).length, 'two document rows (each its open press)').toBe(2);
       expect(docs.filter((p) => p.name === '').length + docs.filter((p) => p.name === '미리보기').length, 'each document row has its eye').toBe(2);
-      expect(one.map((p) => p.name), 'the lone link is one row').toEqual(['스토리 31']);
+      expect(await page.locator('#msg-one span.bg-overlay-fill-3').count(), 'the lone row carries its status badge').toBeGreaterThanOrEqual(1);
+      expect(one.map((p) => p.name), 'the lone link is one row (its name carries the status badge)').toEqual([expect.stringMatching(/^스토리 31/)]);
       expect(gates.length, 'the opened approval group has presses of its own').toBeGreaterThanOrEqual(3);
       expect(all.filter((p) => p.box[0] < -0.5 || p.box[2] > 390.5).map((p) => `${p.row} ${p.name}`), 'a press area leaving the 390 px screen').toEqual([]);
       expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]), 'no sideways scroll').toEqual([390, 390]);
@@ -180,7 +187,7 @@ for (const dark of [false, true]) {
       expect(under44(all), 'presses under 44 × 44 (rows and the approval group\'s own buttons)').toEqual([]);
       expect(rows.filter((p) => p.drawn !== p.press).map((p) => `${p.row} ${p.name} drawn ${p.drawn} press ${p.press}`), 'a row press bigger than the drawn row (a band)').toEqual([]);
       expect(swallowedOf(all), 'a press area covered by something that is no button').toEqual([]);
-      for (const group of ['list', 'list-open', 'docs', 'one', 'gates-open']) expect(overlapsOf(all.filter((p) => p.row === group)), `${group}: press areas that overlap`).toEqual([]);
+      for (const group of ['list', 'list-open', 'docs', 'onedoc', 'one', 'gates-open']) expect(overlapsOf(all.filter((p) => p.row === group)), `${group}: press areas that overlap`).toEqual([]);
     });
   });
 }
@@ -195,13 +202,13 @@ test.describe('entity rows — a mouse', () => {
       await open(page, dark);
       await page.setViewportSize({ width: 1440, height: 2400 }); // (the pictures are of the wide screen: the same rows with a mouse)
       const all: Part[] = [];
-      for (const sel of ['#msg-list', '#msg-docs', '#msg-one']) {
+      for (const sel of ['#msg-list', '#msg-docs', '#msg-onedoc', '#msg-one']) {
         const parts = await measure(page, sel); all.push(...parts.map((p) => ({ ...p, row: sel })));
         await page.screenshot({ path: path.join(OUT, `rows-${sel.slice(5)}-1440-${tag}.png`), clip: await wideClipOf(page, sel) });
       }
-      expect(all.filter((p) => /^(스토리|설계 문서) \d+$/.test(p.name)).length, 'the rows were measured').toBeGreaterThanOrEqual(6);
+      expect(all.filter((p) => /^(스토리|설계 문서) \d+/.test(p.name)).length, 'the rows were measured').toBeGreaterThanOrEqual(7);
       expect(all.filter((p) => p.minH >= 44).map((p) => `${p.row} ${p.name} min-height ${p.minH}`), 'a mouse gets the touch floor (min-height 44) on a row').toEqual([]);
-      expect(all.filter((p) => /^(스토리|설계 문서) \d+$/.test(p.name) && p.pressH >= 44).map((p) => `${p.row} ${p.name} ${p.pressH}`), 'a row that is 44 high with a mouse').toEqual([]);
+      expect(all.filter((p) => /^(스토리|설계 문서) \d+/.test(p.name) && p.pressH >= 44).map((p) => `${p.row} ${p.name} ${p.pressH}`), 'a row that is 44 high with a mouse').toEqual([]);
       expect(all.filter((p) => p.drawn !== p.press).map((p) => `${p.row} ${p.name}`), 'a band reaches out on a mouse').toEqual([]);
     });
   }
