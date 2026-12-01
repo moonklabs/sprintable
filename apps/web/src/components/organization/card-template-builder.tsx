@@ -499,10 +499,10 @@ const dropTarget: CollisionDetection = (args) => {
 /** a palette entry: a click adds the block at the end (as before) · pulling it onto the card list puts a NEW block where it is let go (mouse only — the touch-safe sensor never starts a drag from a finger) */
 function PaletteItem({ kind, onAdd }: { kind: BlockKind; onAdd: () => void }) {
   const t = useTranslations('cardTemplates');
-  const drag = useDraggable({ id: `${PALETTE_DRAG_PREFIX}${kind}` });
+  const { setNodeRef, listeners, transform, isDragging } = useDraggable({ id: `${PALETTE_DRAG_PREFIX}${kind}` });
   return (
-    <Button ref={drag.setNodeRef} variant="secondary" aria-label={t('addBlockAria', { label: blockLabel(t, kind) })} style={{ transform: CSS.Translate.toString(drag.transform), opacity: drag.isDragging ? 0.6 : 1, zIndex: drag.isDragging ? 20 : undefined, position: drag.isDragging ? 'relative' : undefined }}
-      className="h-auto min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={onAdd} {...drag.listeners}>
+    <Button ref={setNodeRef} variant="secondary" aria-label={t('addBlockAria', { label: blockLabel(t, kind) })} style={{ transform: CSS.Translate.toString(transform), opacity: isDragging ? 0.6 : 1, zIndex: isDragging ? 20 : undefined, position: isDragging ? 'relative' : undefined }}
+      className="h-auto min-h-ds-touch w-full min-w-0 justify-start gap-2 whitespace-normal px-3 py-1.5 text-left font-normal" onClick={onAdd} {...listeners}>
       <Icon name={BLOCK_SPECS[kind].icon} className="shrink-0 text-ds-ink-2" />
       <span className="flex min-w-0 flex-col"><span className="text-ds-body text-ds-ink">{blockLabel(t, kind)}</span><span className="text-ds-small text-ds-ink-3">{blockHint(t, kind)}</span></span>
       <Icon name="add" className="ml-auto shrink-0 text-ds-ink-3" />
@@ -513,10 +513,10 @@ function PaletteItem({ kind, onAdd }: { kind: BlockKind; onAdd: () => void }) {
 /** the strip under the last card: dropping on it puts the block last (and is the only place to drop on when the card list is still empty) */
 function DropEnd({ empty }: { empty: boolean }) {
   const t = useTranslations('cardTemplates');
-  const drop = useDroppable({ id: DROP_END });
+  const { setNodeRef, isOver } = useDroppable({ id: DROP_END });
   return (
-    <div ref={drop.setNodeRef} data-testid="builder-drop-end" aria-hidden="true" className={`flex min-w-0 items-center justify-center rounded-ds-control text-ds-small text-ds-ink-3 ${empty ? 'min-h-16 border border-dashed border-ds-line-control' : 'min-h-3'} ${drop.isOver ? 'border border-solid border-ds-action bg-ds-action-soft' : ''}`}>
-      {empty || drop.isOver ? t('dropEnd') : null}
+    <div ref={setNodeRef} data-testid="builder-drop-end" aria-hidden="true" className={`flex min-w-0 items-center justify-center rounded-ds-control text-ds-small text-ds-ink-3 ${empty ? 'min-h-16 border border-dashed border-ds-line-control' : 'min-h-3'} ${isOver ? 'border border-solid border-ds-action bg-ds-action-soft' : ''}`}>
+      {empty || isOver ? t('dropEnd') : null}
     </div>
   );
 }
@@ -528,8 +528,8 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
   b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onMoveEdge: (edge: 'top' | 'bottom') => void; onRemove: (viaKey?: boolean) => void;
 }) {
   const t = useTranslations('cardTemplates');
-  const sortable = useSortable({ id: b.id });
-  const rowStyle = { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition, opacity: sortable.isDragging ? 0.5 : 1 };
+  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: b.id });
+  const rowStyle = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 };
   const scalar = m.slots.filter((s) => s.kind !== 'list' && s.kind !== 'ref' && s.kind !== 'strings' && s.kind !== 'grid' && s.kind !== 'numbers').map((s) => s.name);
   const known = b.kind === 'raw' ? null : (b as KnownBlock);
   const spec = known ? BLOCK_SPECS[known.kind] : null;
@@ -556,10 +556,10 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
   };
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div ref={sortable.setNodeRef} style={rowStyle} role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
+      <ContextMenuTrigger render={<div ref={setNodeRef} style={rowStyle} role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
       className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`} />}>
       <div className="flex min-w-0 items-center gap-2">
-        <IconButton ref={sortable.setActivatorNodeRef} variant="quiet" icon="drag_indicator" label={t('blockDrag', { n: index + 1, label: rowName })} className="cursor-grab touch:hidden" {...sortable.listeners} />
+        <IconButton ref={setActivatorNodeRef} variant="quiet" icon="drag_indicator" label={t('blockDrag', { n: index + 1, label: rowName })} className="cursor-grab touch:hidden" {...listeners} />
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ds-surface-sunk text-ds-small text-ds-ink-2">{index + 1}</span>
         {spec ? <Icon name={spec.icon} className="shrink-0 text-ds-ink-2" /> : <Icon name="code" className="shrink-0 text-ds-ink-2" />}
         <span className="min-w-0 flex-1 text-ds-body font-semibold text-ds-ink">{known ? blockLabel(t, known.kind) : t('blockRaw')}</span>
