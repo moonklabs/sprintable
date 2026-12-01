@@ -31,7 +31,7 @@ function BuilderScreen() {
     <>
       <OrgScreenTitle>{t('title')}</OrgScreenTitle>
       <PageFrame width="wide">
-        {isAdmin ? <BuilderLoader key={builderKey(name)} name={name} back={back} /> : (
+        {isAdmin ? <BuilderLoader key={builderKey(name)} name={name} back={back} go={(href) => router.push(href)} /> : (
           <div className="flex flex-col gap-3"><Banner tone="info">{t('notAdmin')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>
         )}
       </PageFrame>
@@ -40,7 +40,7 @@ function BuilderScreen() {
 }
 
 /** the template to edit is read once per name (the parent keys this by the name, so a new name is a fresh start — no state is set inside the effect's body, only when the answer arrives) */
-function BuilderLoader({ name, back }: { name: string | null; back: () => void }) {
+function BuilderLoader({ name, back, go }: { name: string | null; back: () => void; go: (href: string) => void }) {
   const t = useTranslations('cardTemplates');
   const tc = useTranslations('common');
   const { addToast } = useToast();
@@ -58,7 +58,7 @@ function BuilderLoader({ name, back }: { name: string | null; back: () => void }
   }, [name]);
 
   if (load.kind === 'loading') return <div role="status" aria-busy="true" className="space-y-3"><span className="sr-only">{tc('loading')}</span>{[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>;
-  if (load.kind === 'ready') return <CardTemplateBuilder initial={load.model} isNew={load.isNew} onCancel={back} onSaved={() => { addToast({ type: 'success', title: t('saved') }); back(); }} />;
+  if (load.kind === 'ready') return <CardTemplateBuilder initial={load.model} isNew={load.isNew} onCancel={back} onNavigate={go} onSaved={() => { addToast({ type: 'success', title: t('saved') }); back(); }} />;
   return <div className="flex flex-col gap-3"><Banner tone="failed">{load.kind === 'missing' ? t('templateMissing') : t('errorGeneric')}</Banner><Button variant="secondary" className="self-start" onClick={back}>{t('backToList')}</Button></div>;
 }
 

@@ -9268,6 +9268,12 @@
     "refuseEnumOptions": "변수 «{name}»: 서로 다른 것으로 {max}개까지, 각각 {len}자까지 정할 수 있어요",
     "refuseNothingLeft": "필수 변수만 채운 견본으로는 그릴 블록이 없어요. 필수 변수를 하나 두거나 변수 없는 블록을 더해 주세요",
     "refuseSampleLimit": "변수 «{name}»: 견본 값이 변수의 한도에 맞지 않아요",
-    "refuseTemplateBig": "틀이 너무 크거나 너무 깊어요"
+    "refuseTemplateBig": "틀이 너무 크거나 너무 깊어요",
+    "blockFrame": "{n}번째 블록: {label}",
+    "keysHint": "블록을 Tab으로 고르고 Delete로 지우고 ⌘/Ctrl+↑ · ↓로 옮겨요. ⌘/Ctrl+S로 저장해요.",
+    "leaveTitle": "저장하지 않은 변경이 있어요",
+    "leaveBody": "지금 나가면 여기서 고친 내용이 사라져요.",
+    "leaveConfirm": "나가기",
+    "leaveStay": "계속 고치기"
   }
 }

@@ -7,6 +7,7 @@ import { Button } from '@/components/ds/button';
 import { Checkbox } from '@/components/ds/checkbox';
 import { Chip } from '@/components/ds/chip';
 import { DataText } from '@/components/ds/data-text';
+import { ConfirmDialog } from '@/components/ds/dialog';
 import { Field } from '@/components/ds/field';
 import { Icon } from '@/components/ds/icon';
 import { IconButton } from '@/components/ds/icon-button';
@@ -481,23 +482,36 @@ function NumbersEditor({ label, fieldLabel: lbl, value, onChange, m, labelNames 
   );
 }
 
+/** the keys a block answers to when the BLOCK itself (not a field inside it) has the focus: Delete / Backspace removes it · ⌘ / Ctrl + ↑ ↓ moves it. ⌘↑ ↓ also work from its own buttons but never from a text field (they move the caret there). */
+const isTypingTarget = (el: EventTarget | null) => el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+
 function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onRemove }: {
-  b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1) => void; onRemove: () => void;
+  b: BuilderBlock; index: number; last: boolean; m: BuilderModel; flagged: boolean; onEdit: (key: string, v: FieldValue) => void; onMove: (by: -1 | 1, viaKey?: boolean) => void; onRemove: (viaKey?: boolean) => void;
 }) {
   const t = useTranslations('cardTemplates');
   const scalar = m.slots.filter((s) => s.kind !== 'list' && s.kind !== 'ref' && s.kind !== 'strings' && s.kind !== 'grid' && s.kind !== 'numbers').map((s) => s.name);
   const known = b.kind === 'raw' ? null : (b as KnownBlock);
   const spec = known ? BLOCK_SPECS[known.kind] : null;
   const rowName = known ? blockLabel(t, known.kind) : t('blockRaw');
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isTypingTarget(e.target)) {
+      e.preventDefault();
+      const by = e.key === 'ArrowUp' ? -1 : 1;
+      if (by === -1 ? index > 0 : !last) onMove(by, true);
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && e.target === e.currentTarget && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onRemove(true); }
+  };
   return (
-    <div className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`}>
+    <div role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
+      className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`}>
       <div className="flex min-w-0 items-center gap-2">
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ds-surface-sunk text-ds-small text-ds-ink-2">{index + 1}</span>
         {spec ? <Icon name={spec.icon} className="shrink-0 text-ds-ink-2" /> : <Icon name="code" className="shrink-0 text-ds-ink-2" />}
         <span className="min-w-0 flex-1 text-ds-body font-semibold text-ds-ink">{known ? blockLabel(t, known.kind) : t('blockRaw')}</span>
         <IconButton variant="quiet" icon="expand_less" label={t('moveUp', { n: index + 1, label: rowName })} disabled={index === 0} onClick={() => onMove(-1)} />
         <IconButton variant="quiet" icon="expand_more" label={t('moveDown', { n: index + 1, label: rowName })} disabled={last} onClick={() => onMove(1)} />
-        <IconButton variant="quiet" icon="delete" label={t('blockDelete', { n: index + 1, label: rowName })} onClick={onRemove} />
+        <IconButton variant="quiet" icon="delete" label={t('blockDelete', { n: index + 1, label: rowName })} onClick={() => onRemove()} />
       </div>
       {known && spec ? spec.fields.map((f) => {
         const label = fieldLabel(t, f);
@@ -652,10 +666,12 @@ export interface CardTemplateBuilderProps {
   isNew: boolean;
   onSaved: () => void;
   onCancel: () => void;
+  /** where a click on an in-app link goes once the person has agreed to leave unsaved changes (the page passes its router); default = a plain browser navigation */
+  onNavigate?: (href: string) => void;
 }
 
 /** the builder: pick blocks · fill their text (words + variable chips) · name the variables · see the card both ways · save — an organisation admin's screen (the server refuses anyone else) */
-export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardTemplateBuilderProps) {
+export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel, onNavigate }: CardTemplateBuilderProps) {
   const t = useTranslations('cardTemplates');
   const [m, setM] = useState<BuilderModel>(initial);
   const [shownIssues, setShownIssues] = useState<Issue[]>([]);
@@ -666,6 +682,45 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
   const issues = useMemo(() => validateModel(m, { isNew }), [m, isNew]);
   const definition = useMemo(() => toDefinition(m), [m]);
   const edit = (next: BuilderModel) => { setM(next); setRefusal(null); };
+
+  // ── hands (story 5064 W3c-3a): the block a key acts on keeps/gets the focus after a move or a delete · ⌘S saves · leaving with unsaved changes asks first
+  const pendingFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (!id) return;
+    pendingFocus.current = null;
+    Array.from(document.querySelectorAll<HTMLElement>('[data-block-id]')).find((el) => el.dataset.blockId === id)?.focus();
+  }, [m.blocks]);
+  const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
+  const dirty = useMemo(() => JSON.stringify(m) !== baseline, [m, baseline]);
+  const [leave, setLeave] = useState<{ kind: 'cancel' } | { kind: 'link'; href: string } | null>(null);
+  const saveRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void saveRef.current(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    // closing the tab / reloading: the browser asks once
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    // a click on an in-app link (the sidebar · a breadcrumb): the browser's own warning never fires for a client-side move, so the click is caught here
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target instanceof Element ? e.target.closest('a[href]') : null) as HTMLAnchorElement | null;
+      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if ((a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || (url.pathname === window.location.pathname && url.search === window.location.search)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeave({ kind: 'link', href: url.pathname + url.search + url.hash });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', onClick, true); };
+  }, [dirty]);
 
   // the preview is the SERVER's spread (the same check a save runs) — asked again a moment after the last edit; with local issues there is nothing to ask
   const previewKey = JSON.stringify(definition);
@@ -696,6 +751,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
     setSaving(true);
     try {
       await saveCardTemplate({ name: m.name, title: m.title, about: m.about, definition, isNew });
+      setBaseline(JSON.stringify(m)); // (saved: nothing is unsaved any more — the page moves on)
       onSaved();
     } catch (e) {
       setRefusal({ detail: e instanceof Error ? e.message : t('errorGeneric'), status: e instanceof CardTemplateError ? e.status : 0 });
@@ -706,6 +762,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
   };
 
   const refusalText = (detail: string) => refusalSentence(t, m, detail);
+  saveRef.current = save;
   const refusedBlock = refusal ? refusalBlockIndex(refusal.detail) : preview.kind === 'refused' ? refusalBlockIndex(preview.detail) : null;
   const flaggedIds = new Set(shownIssues.filter((i) => i.blockId).map((i) => i.blockId));
   const pseudo = { name: `org.${m.name || 'name'}`, title: { ko: m.title, en: m.title }, about: m.about, slots: m.slots, blocks: definition.blocks, source: 'org' } as CardTemplate;
@@ -715,10 +772,12 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="card-template-builder">
+      <ConfirmDialog open={leave !== null} onOpenChange={(open) => { if (!open) setLeave(null); }} title={t('leaveTitle')} description={t('leaveBody')} confirmLabel={t('leaveConfirm')} cancelLabel={t('leaveStay')} tone="danger"
+        onConfirm={() => { const to = leave; setLeave(null); setBaseline(JSON.stringify(m)); if (to?.kind === 'link') (onNavigate ?? ((h: string) => window.location.assign(h)))(to.href); else onCancel(); }} />
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5"><span className="text-ds-small text-ds-ink-3">{t('title')}</span><h2 className="m-0 text-ds-card-title font-semibold text-ds-ink">{isNew ? t('builderNewTitle') : m.title || m.name}</h2></div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="quiet" onClick={onCancel}>{t('cancel')}</Button>
+          <Button variant="quiet" onClick={() => (dirty ? setLeave({ kind: 'cancel' }) : onCancel())}>{t('cancel')}</Button>
           <Button variant="primary" disabled={saving} onClick={() => void save()}><Icon name="save" />{t('save')}</Button>
         </div>
       </div>
@@ -747,11 +806,12 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
         </section>
         <div className="flex min-w-0 flex-col gap-4">
           <section className="flex min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3" aria-label={t('composeTitle')}>
-            <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('composeTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('composeHint')}</p></div>
+            <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('composeTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('composeHint')}</p><p className="m-0 hidden text-ds-small text-ds-ink-3 lg:block">{t('keysHint')}</p></div>
             <div className="flex min-w-0 flex-col gap-2">
               {m.blocks.map((b, i) => (
                 <BlockRow key={b.id} b={b} index={i} last={i === m.blocks.length - 1} m={m} flagged={flaggedIds.has(b.id) || refusedBlock === i}
-                  onEdit={(key, v) => edit(setField(m, b.id, key, v))} onMove={(by) => edit(moveBlock(m, b.id, by))} onRemove={() => edit(removeBlock(m, b.id))} />
+                  onEdit={(key, v) => edit(setField(m, b.id, key, v))} onMove={(by, viaKey) => { if (viaKey) pendingFocus.current = b.id; edit(moveBlock(m, b.id, by)); }}
+                  onRemove={(viaKey) => { if (viaKey) pendingFocus.current = (m.blocks[i + 1] ?? m.blocks[i - 1])?.id ?? null; edit(removeBlock(m, b.id)); }} />
               ))}
             </div>
             <details className="lg:hidden">
