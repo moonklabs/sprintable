@@ -2,8 +2,10 @@
 read row, who may ask and read, the header rules, the limits, and what goes with a disconnect. The server holds envelopes only — never a name, a path or a word of what a folder holds. Each test goes red without the line it names."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
+from datetime import timedelta
 
 import pytest
 
@@ -82,6 +84,34 @@ async def _age(sid):
 async def _close(sid):
     await _age(sid)
     await _sql(f"UPDATE desktop_commands SET state = 'done' WHERE setup_id = '{sid}' AND kind IN ('file_list', 'file_read')")
+
+
+@contextlib.asynccontextmanager
+async def _within_the_ask_window(monkeypatch, sid):
+    """«Asked again at once» without the wall clock (story 5075). The rule is `now - the person's last ask < 1 s`, and the last ask's time is the DATABASE's clock at the start of its transaction — so a test that just fires two asks one after the other
+    holds only while the two requests together take under a second; a slow runner took longer, the second ask passed the rate gate and met «the computer is busy» (409) instead (develop b14185ad7, two runs). Inside this block the service's own clock reads
+    0.2 s after that last ask, however long the requests really took; outside it the real clock runs again (the later asks of a test are real-time ones)."""
+    from app.services import desktop_files as df
+
+    kinds = "('file_list', 'file_read', 'file_download')"
+    # the rule is the PERSON's last ask (on any computer): the person who asked last on this computer, and that person's newest ask
+    last = (await _sql(fetch=f"SELECT max(created_at) FROM desktop_commands WHERE kind IN {kinds} AND requested_by = (SELECT requested_by FROM desktop_commands WHERE setup_id = '{sid}' AND kind IN {kinds} ORDER BY created_at DESC LIMIT 1)"))[0][0]
+    assert last is not None, "the first ask of the test is not on the computer yet"
+    with monkeypatch.context() as m:
+        m.setattr(df, "_now", lambda: last + timedelta(milliseconds=200))
+        yield
+
+
+@contextlib.asynccontextmanager
+async def _within_the_poll_gap(monkeypatch, cid):
+    """«Looked again at once» without the wall clock (story 5075): the gap is `now - the row's polled_at < 0.5 s`, and `polled_at` is the service's own clock at the first look — so inside this block the clock reads 0.1 s after it, however long the requests really took."""
+    from app.services import desktop_files as df
+
+    polled = (await _sql(fetch=f"SELECT polled_at FROM desktop_file_reads WHERE command_id = '{cid}'"))[0][0]
+    assert polled is not None, "the first look of the test has not been counted yet"
+    with monkeypatch.context() as m:
+        m.setattr(df, "_now", lambda: polled + timedelta(milliseconds=100))
+        yield
 
 
 async def _asked(c, device, sid, phone, project, **kw):
@@ -169,11 +199,12 @@ async def test_05_the_same_press_key_gives_back_the_first_command_not_a_second(w
         assert len([x for x in await _commands(sid) if x[0] == "file_list"]) == 1
 
 
-async def test_06_limits_one_ask_a_second_per_person_and_one_open_request_per_computer(world):
+async def test_06_limits_one_ask_a_second_per_person_and_one_open_request_per_computer(world, monkeypatch):
     async with _client() as c:
         device, _a, phone, sid, project = await _setup(c, "d4983 mac f")
         assert (await _ask(c, sid, _body(sid, project, phone))).status_code == 201
-        r = await _ask(c, sid, _body(sid, project, phone))
+        async with _within_the_ask_window(monkeypatch, sid):
+            r = await _ask(c, sid, _body(sid, project, phone))
         assert r.status_code == 429 and r.json()["error"]["code"] == "files_too_fast"
         await _age(sid)
         r = await _ask(c, sid, _body(sid, project, phone))
@@ -248,12 +279,13 @@ async def test_10_a_computer_that_ended_without_an_answer_is_the_answer_and_noth
         assert await _rows(sid) == []
 
 
-async def test_11_a_row_past_its_end_is_gone_and_a_tight_poll_costs_a_429(world):
+async def test_11_a_row_past_its_end_is_gone_and_a_tight_poll_costs_a_429(world, monkeypatch):
     async with _client() as c:
         device, _a, phone, sid, project = await _setup(c, "d4983 mac k")
         cid, _key = await _asked(c, device, sid, phone, project)
         assert (await _get(c, sid, cid)).status_code == 200
-        r = await _get(c, sid, cid)
+        async with _within_the_poll_gap(monkeypatch, cid):
+            r = await _get(c, sid, cid)
         assert r.status_code == 429 and r.json()["error"]["code"] == "files_polled_too_fast"
         await _sql(f"UPDATE desktop_file_reads SET expires_at = now() - interval '1 second' WHERE command_id = '{cid}'")
         assert (await _get(c, sid, cid)).status_code == 404
