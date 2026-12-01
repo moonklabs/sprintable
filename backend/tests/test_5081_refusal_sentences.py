@@ -34,6 +34,14 @@ def test_the_sentence_names_the_field_and_why_never_a_value_and_stays_one_short_
     long_key = "k" * 300 + "\n\x07tail"
     odd, _ = sentence({"stage": "ok", "owner": "x", long_key: 1}, "ko")
     assert len(odd) < 90 and "\n" not in odd and "\x07" not in odd and "…" in odd  # a typed key is cut and cleaned
+    # a key the SENDER typed goes into the sentence: Markdown / HTML meta characters must not survive (a client that renders Markdown would draw a link or an image)
+    evil, evil_details = sentence({"stage": "ok", "owner": "x", "[click](https://attacker.example/x)": 1, "<img src=x onerror=1>": 1}, "ko")
+    named = evil.split(" 칸은")[0]  # (the field NAME part of the sentence — the catalog's own «(외 N곳)» has parentheses of its own)
+    for ch in "[]()<>/:=*`~|!\\&#\"'":
+        assert ch not in named, (ch, evil)
+    assert "?" in named and named  # (the syntax is gone — shown as «?» — the sentence is still one short line)
+    keep, _ = sentence({"stage": "ok", "owner": "x", "단계_이름-2.v": 1}, "ko")
+    assert "단계_이름-2.v" in keep  # (a normal key — Korean letters · underscore · dash · dot — is shown as it is)
     # nothing usable → the plain sentence (never empty · never jsonschema's words)
     assert payload_refusal_sentence([], "ko") == "이 이벤트가 받는 값과 맞지 않아요"
     assert payload_refusal_sentence([{"kind": "mismatch", "field": ""}], "en") == "These values don't match what this event accepts"

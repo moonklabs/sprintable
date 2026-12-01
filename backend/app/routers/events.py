@@ -4010,7 +4010,9 @@ async def create_event_definition(
     from app.services.member_resolver import resolve_member
 
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        # story 5081 — a person who is not an admin reads WHY (the screen shows `user_message`); the organisation's language (these handlers have no request)
+        _m = t("events.definition_edit_not_admin", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=403, detail=human_error("event_definition_admin_required", _m, user_message=_m))
 
     org_slug = await _get_org_slug(db, org_id)
     try:
@@ -4092,7 +4094,9 @@ async def update_event_definition(
     )
 
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        # story 5081 — a person who is not an admin reads WHY (the screen shows `user_message`); the organisation's language (these handlers have no request)
+        _m = t("events.definition_edit_not_admin", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=403, detail=human_error("event_definition_admin_required", _m, user_message=_m))
 
     if (
         body.name is None and body.description is None

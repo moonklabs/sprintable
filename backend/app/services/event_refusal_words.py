@@ -22,8 +22,10 @@ _KNOWN_ROLES = {"owner": "events.role_label_owner", "admin": "events.role_label_
 
 
 def _clean(text: object, limit: int) -> str:
-    """one line, no control characters, bounded — a field name can be a key the sender typed"""
+    """one line, bounded, and only letters · digits · `_` `-` `.` and spaces — a field name can be a key the SENDER typed, and the sentence is read by a web screen AND by clients that render
+    Markdown (a key like `[x](https://…)` must not become a link or an image): every other character is shown as `?`"""
     s = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text))).strip()
+    s = "".join(ch if (ch.isalnum() or ch in "_-. ") else "?" for ch in s)
     return s if len(s) <= limit else s[: limit - 1] + "\u2026"
 
 

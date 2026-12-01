@@ -461,6 +461,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     "events.role_label_owner": {"ko": "소유자", "en": "owner"},
     "events.role_label_admin": {"ko": "관리자", "en": "admin"},
     "events.role_label_member": {"ko": "멤버", "en": "member"},
+    "events.definition_edit_not_admin": {
+        "ko": "이벤트는 조직 관리자만 만들거나 고칠 수 있어요",
+        "en": "Only an organisation admin can create or change an event",
+    },
     "events.definition_delete_not_admin": {
         "ko": "이벤트는 조직 관리자만 지울 수 있어요",
         "en": "Only an organisation admin can delete an event",

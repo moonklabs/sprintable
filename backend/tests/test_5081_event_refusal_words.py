@@ -242,3 +242,31 @@ async def test_the_card_an_agent_is_stopped_by_for_a_people_only_event_carries_t
                 assert refuse.status_code == 403 and refuse.detail["code"] == "action_auth_denied" and refuse.detail["user_message"] == want, (locale, refuse.detail)
     finally:
         await engine.dispose()
+
+
+@pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요")
+@pytest.mark.anyio
+async def test_a_person_who_is_not_an_admin_is_told_why_when_creating_or_turning_off_an_event():
+    """the events screen hides these hands from a non-admin, but a stale session still reaches them: the 403 is a sentence (the organisation's language), not the developer string «org admin/owner required»"""
+    from app.routers import events as ev
+    from app.routers.events import UpdateEventDefinitionRequest
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as s:
+            org_id, slug = await _seed_org(s)
+            member = await _seed_member(s, org_id, role="member")
+            key = await _seed_definition(s, org_id, f"org.{slug}.guarded")
+            want = "이벤트는 조직 관리자만 만들거나 고칠 수 있어요"
+            with pytest.raises(HTTPException) as e1:
+                await ev.update_event_definition(uuid.uuid4(), UpdateEventDefinitionRequest(enabled=False), db=s, auth=_auth(member, org_id), org_id=org_id)
+            with pytest.raises(HTTPException) as e2:
+                await ev.create_event_definition(SimpleNamespace(), db=s, auth=_auth(member, org_id), org_id=org_id)
+            for e in (e1, e2):
+                assert e.value.status_code == 403 and e.value.detail["code"] == "event_definition_admin_required"
+                assert e.value.detail["user_message"] == want and e.value.detail["message"] == want
+                body = await _through_the_real_handler(e.value)
+                assert body["user_message"] == want and "org admin/owner required" not in json.dumps(body, ensure_ascii=False)
+            del key
+    finally:
+        await engine.dispose()
