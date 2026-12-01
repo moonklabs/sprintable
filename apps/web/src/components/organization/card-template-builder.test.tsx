@@ -116,13 +116,22 @@ describe('카드 템플릿 만들기', () => {
     expect(block(0).className).toContain('border-ds-failed');
   });
 
-  it('⭐미리 보기는 서버에 둘을 물음 — 변수를 모두 채움(값 없이) · 필수만(필수 변수 견본 값)', async () => {
-    await draw(fromTemplate(EXISTING, 'release_note'), false);
+  it('⭐미리 보기 둘과 «에이전트가 보내는 형식»은 견본을 한 규칙으로 채움 — 변수 이름(보기는 첫 낱말 · 목록은 항목 칸 이름) · 서버의 영어 «Sample» 0 · 둘째는 필수 변수만', async () => {
+    const rich = { ...EXISTING, slots: [{ name: 'title', kind: 'text', required: true }, { name: 'state', kind: 'enum', required: false, options: ['working', 'done'] }, { name: 'items', kind: 'list', required: false, max_entries: 5, item: [{ name: 'label', kind: 'text', required: true }] }], blocks: [{ type: 'header', text: '{{title}}' }, { type: 'status', state: '{{state}}' }, { type: 'progress', items: '{{items}}' }] };
+    await draw(fromTemplate(rich as never, 'release_note'), false);
     await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
     const previews = calls('/api/chat-presets/preview').map((c) => JSON.parse((c[1] as RequestInit).body as string));
     expect(previews).toHaveLength(2);
-    expect(previews.some((b) => b.values === undefined)).toBe(true);
-    expect(previews.some((b) => b.values && Object.keys(b.values).join() === 'title')).toBe(true);
+    const full = previews.find((b) => Object.keys(b.values ?? {}).length === 3)!;
+    const required = previews.find((b) => Object.keys(b.values ?? {}).length === 1)!;
+    expect(full.values).toEqual({ title: 'title', state: 'working', items: [{ label: 'label' }] });
+    expect(required.values).toEqual({ title: 'title' });
+    expect(JSON.stringify(previews)).not.toContain('Sample');
+    // the text under «에이전트가 보내는 형식» is the SAME rule (a linked item aside)
+    const shape = container.textContent ?? '';
+    expect(shape).toContain('"title": "title"');
+    expect(shape).toContain('"state": "working"');
+    expect(shape).toContain('"label": "label"');
   });
 
   it('위 · 아래 · 삭제 단추: 블록 순서가 바뀌고 줄어듦', async () => {

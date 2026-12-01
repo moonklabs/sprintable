@@ -95,25 +95,50 @@ export function copyName(short: string): string {
 /** the server's rule for a template name: a lowercase word (a-z · 0-9 · _), 2..40 characters, starting with a letter (`NAME_RE` in org_chat_presets.py) */
 export const NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
 
-/** one value of each kind, shaped the way an agent would send it — the «what the agent sends» sample */
-export function sampleValue(s: CardTemplateSlot): unknown {
+/**
+ * THE sample rule (one for both previews and for «what the agent sends»): every variable stands in as ITS OWN NAME — the one word on this screen that is never in the wrong language and always says
+ * where the variable lands (a text → `title` · a list of texts → `[cols]` · a list of rows → `[{label: "label"}]`); an enum shows its first word, a number its lowest value. The server's own sample
+ * («Sample» · a fixed id) is not used: it showed an English word on a Korean screen and a different word than the other preview.
+ * `mode: 'preview'` differs in ONE thing — a linked item needs an id the server accepts (a UUID); the shape the agent reads keeps the readable `<id>`.
+ * `width` is how many cells a grid row (or entries a list) needs to fit the block that takes it whole (see `sampleSizes`).
+ */
+export const PREVIEW_SAMPLE_UUID = '00000000-0000-4000-8000-000000000001';
+export function sampleValue(s: CardTemplateSlot, mode: 'send' | 'preview' = 'send', width = 1): unknown {
+  const cells = (): string[] => Array.from({ length: Math.max(1, width) }, () => s.name);
   switch (s.kind) {
-    case 'text': return s.hint || s.name;
+    case 'text': return s.name;
     case 'enum': return s.options?.[0] ?? '';
     case 'int': return s.range?.[0] ?? 1;
     case 'bool': return true;
-    case 'strings': return [s.hint || s.name];
-    case 'numbers': return [1, 2];
-    case 'grid': return [[s.hint || s.name]];
-    case 'ref': return { kind: 'story', ref: '<id>' };
-    case 'list': return [Object.fromEntries((s.item ?? []).map((i) => [i.name, sampleValue(i)]))];
+    case 'strings': return cells();
+    case 'numbers': return Array.from({ length: Math.max(1, width) }, (_, i) => i + 1);
+    case 'grid': return [cells()];
+    case 'ref': return { kind: 'story', ref: mode === 'preview' ? PREVIEW_SAMPLE_UUID : '<id>' };
+    case 'list': return [Object.fromEntries((s.item ?? []).map((i) => [i.name, sampleValue(i, mode)]))];
     default: return null;
   }
 }
 
+/** how wide the sample of a grid variable must be to fit the table that takes it whole: a table with TYPED columns needs rows of exactly that many cells (the server refuses any other width) */
+export function sampleSizes(blocks: Record<string, unknown>[]): Record<string, number> {
+  const sizes: Record<string, number> = {};
+  for (const b of blocks) {
+    if (b.type !== 'table' || !Array.isArray(b.columns) || typeof b.rows !== 'string') continue;
+    const m = /^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$/.exec(b.rows);
+    if (m) sizes[m[1]!] = b.columns.length;
+  }
+  return sizes;
+}
+
+/** the sample values of a template's variables — every variable, or only the required ones (the second preview) — by the one rule above */
+export function sampleValues(definition: TemplateDefinition, opts: { onlyRequired?: boolean; mode?: 'send' | 'preview' } = {}): Record<string, unknown> {
+  const sizes = sampleSizes(definition.blocks);
+  return Object.fromEntries(definition.slots.filter((s) => !opts.onlyRequired || s.required).map((s) => [s.name, sampleValue(s, opts.mode ?? 'send', sizes[s.name])]));
+}
+
 /** the call an agent makes for this template: `preset` + `values` as text */
 export function callShape(t: CardTemplate): string {
-  const values = Object.fromEntries(t.slots.map((s) => [s.name, sampleValue(s)]));
+  const values = sampleValues({ slots: t.slots, blocks: (t.blocks ?? []) as Record<string, unknown>[] });
   return `preset: ${JSON.stringify(t.name)}\nvalues: ${JSON.stringify(values, null, 2)}`;
 }
 
@@ -140,7 +165,3 @@ export async function previewCardTemplate(definition: TemplateDefinition, values
   return (await res.json() as { data: { blocks: Record<string, unknown>[] } }).data.blocks;
 }
 
-/** sample values for the REQUIRED variables only — the «only what must be filled» spread */
-export function requiredSampleValues(slots: CardTemplateSlot[]): Record<string, unknown> {
-  return Object.fromEntries(slots.filter((s) => s.required).map((s) => [s.name, sampleValue(s)]));
-}

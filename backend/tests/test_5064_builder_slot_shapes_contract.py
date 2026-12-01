@@ -43,3 +43,49 @@ def test_all_shapes_together_are_a_valid_slot_list() -> None:
     """the whole list as a save sends it (names must differ)"""
     slots = [{**s, "name": f"v_{s['kind']}"} for s in SHAPES["slots"]]
     assert len(ocp.slots_from_json(slots)) == len(slots)
+
+
+# ── the previews the builder asks for (K4 fix 12-01) ─────────────────────────────────────────────────────────────────────────────────────
+from app.services.chat_presets import expand_with_origin  # noqa: E402
+
+
+def _preview(definition: dict, values: dict) -> list:
+    """exactly what `POST /api/v2/chat-presets/preview` does with a definition and the values the screen sends (routers/chat_presets.py)"""
+    slots = ocp.slots_from_json(definition["slots"])
+    template = ocp.check_definition(slots, definition["blocks"])
+    preset = ocp.to_preset("preview", "", slots, template)
+    blocks, _origin = expand_with_origin("org.preview", values, "en", {"org.preview": preset})
+    return blocks
+
+
+@pytest.mark.parametrize("case", SHAPES["previewCases"], ids=lambda c: c["why"][:48])
+def test_the_server_expands_the_previews_the_builder_asks_for(case: dict) -> None:
+    """both previews (every variable · required only) — the builder's one sample rule must give values the server's preview takes: a table's grid as wide as its typed columns · a linked item with a UUID · a list entry with the item's keys"""
+    full = _preview(case["definition"], case["values"])
+    required = _preview(case["definition"], case["requiredValues"])
+    assert full, case["why"]
+    assert isinstance(required, list), case["why"]  # (a block whose variable is empty is left out: the required-only preview may be shorter, never an error)
+
+
+def test_the_save_check_sizes_its_own_sample_to_the_block_that_takes_a_list_whole() -> None:
+    """the server's save check spreads the recipe with ITS OWN sample values: a `grid` sample is one cell wide, so a table with three typed column heads and its rows from a grid slot used to be refused at save
+    («rows[0] must be a list of exactly 3 cells») — the commonest table. Now the sample is as wide as the heads (and a chart's number list as long as its typed labels)."""
+    grid = {"name": "body", "kind": "grid", "required": True, "max_entries": 20}
+    nums = {"name": "p", "kind": "numbers", "required": True, "max_entries": 12}
+    table = [{"type": "table", "columns": ["항목", "상태", "담당"], "rows": "{{body}}"}]
+    chart = [{"type": "chart", "kind": "bar", "labels": ["a", "b", "c"], "series": [{"name": "s", "points": "{{p}}"}]}]
+    assert ocp.check_definition(ocp.slots_from_json([grid]), table) == table
+    assert ocp.check_definition(ocp.slots_from_json([nums]), chart) == chart
+    # the preview route's default values (no `values` sent) are sized the same way
+    slots = ocp.slots_from_json([grid])
+    assert ocp.sample_values(slots, only_required=False, template=table) == {"body": [["Sample", "Sample", "Sample"]]}
+    assert ocp.sample_values(slots, only_required=False) == {"body": [["Sample"]]}  # (without the recipe: the one-cell sample, as before)
+
+
+def test_a_sample_the_slots_own_limit_forbids_is_refused_naming_the_slot() -> None:
+    """12 typed labels with a numbers slot capped at 5 can never be sent: the save check says so, at that slot (not as a block error)"""
+    nums = {"name": "p", "kind": "numbers", "required": True, "max_entries": 5}
+    chart = [{"type": "chart", "kind": "bar", "labels": [str(i) for i in range(12)], "series": [{"name": "s", "points": "{{p}}"}]}]
+    with pytest.raises(ocp.InvalidOrgPresetError) as e:
+        ocp.check_definition(ocp.slots_from_json([nums]), chart)
+    assert "slots.p" in str(e.value)

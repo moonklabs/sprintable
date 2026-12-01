@@ -88,7 +88,7 @@ async def preview_chat_preset(
     await _require_admin(db, org_id, auth)
     slots, template = _checked(None, body.slots, body.blocks)
     preset = ocp.to_preset("preview", "", slots, template)
-    values = body.values if body.values is not None else ocp.sample_values(slots, only_required=False)
+    values = body.values if body.values is not None else ocp.sample_values(slots, only_required=False, template=template)
     try:
         blocks, _origin = expand_with_origin("org.preview", values, "en", {"org.preview": preset})
     except InvalidPresetError as e:

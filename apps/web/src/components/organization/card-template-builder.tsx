@@ -19,7 +19,7 @@ import {
   refusalReason, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
   type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue,
 } from '@/lib/card-template-builder';
-import { CardTemplateError, callShape, previewCardTemplate, requiredSampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
+import { CardTemplateError, callShape, previewCardTemplate, sampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -578,7 +578,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const [all, required] = await Promise.all([previewCardTemplate(definition), previewCardTemplate(definition, requiredSampleValues(definition.slots))]);
+          const [all, required] = await Promise.all([previewCardTemplate(definition, sampleValues(definition, { mode: 'preview' })), previewCardTemplate(definition, sampleValues(definition, { mode: 'preview', onlyRequired: true }))]);
           if (live) setPreview({ kind: 'ok', all: all as unknown as ChatBlockV2[], required: required as unknown as ChatBlockV2[] });
         } catch (e) {
           if (live) setPreview({ kind: 'refused', detail: e instanceof Error ? e.message : '' });
@@ -608,7 +608,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
 
   const refusedBlock = refusal ? refusalBlockIndex(refusal.detail) : preview.kind === 'refused' ? refusalBlockIndex(preview.detail) : null;
   const flaggedIds = new Set(shownIssues.filter((i) => i.blockId).map((i) => i.blockId));
-  const pseudo = { name: `org.${m.name || 'name'}`, title: { ko: m.title, en: m.title }, about: m.about, slots: m.slots, source: 'org' } as CardTemplate;
+  const pseudo = { name: `org.${m.name || 'name'}`, title: { ko: m.title, en: m.title }, about: m.about, slots: m.slots, blocks: definition.blocks, source: 'org' } as CardTemplate;
   const byGroup: Record<string, BlockKind[]> = {};
   for (const k of BLOCK_ORDER) (byGroup[BLOCK_SPECS[k].group] ??= []).push(k);
   const groupLabel = (g: string) => (g === 'text' ? t('groupText') : g === 'info' ? t('groupInfo') : g === 'decision' ? t('groupDecision') : t('groupProgress'));

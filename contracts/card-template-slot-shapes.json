@@ -1,5 +1,5 @@
 {
-  "_about": "story 5064 (K4 · fix): the variable shapes the card-template BUILDER (apps/web/src/lib/card-template-builder.ts · convertSlotKind) writes for each kind, and the server's own parser (backend/app/services/org_chat_presets.py · slot_from_json) must accept every one. Two sides, one file: backend/tests/test_5064_builder_slot_shapes_contract.py feeds every shape to the real parser; apps/web card-template-builder.test.ts checks the builder still produces exactly these. `refused` are shapes the server rejects (the first is what the builder wrote before this fix: a list variable with no `max_entries` — every list-like kind needs it, 1..30, no default). A server change that makes a shape here invalid fails the backend test; a builder change that drifts from a shape fails the web test.",
+  "_about": "story 5064 (K4 · fix): the variable shapes the card-template BUILDER (apps/web/src/lib/card-template-builder.ts · convertSlotKind) writes for each kind, and the server's own parser (backend/app/services/org_chat_presets.py · slot_from_json) must accept every one. Two sides, one file: backend/tests/test_5064_builder_slot_shapes_contract.py feeds every shape to the real parser; apps/web card-template-builder.test.ts checks the builder still produces exactly these. `refused` are shapes the server rejects (the first is what the builder wrote before this fix: a list variable with no `max_entries` — every list-like kind needs it, 1..30, no default). A server change that makes a shape here invalid fails the backend test; a builder change that drifts from a shape fails the web test. `previewCases` (K4 fix, 12-01): the definitions the builder previews and the values it sends for the two previews (every variable · required only) — the backend test expands each with the server's preview code; the web test checks the builder produces exactly these values.",
   "slots": [
     {
       "name": "v",
@@ -132,6 +132,248 @@
         "max_entries": 31
       },
       "field": "slots[0].max_entries"
+    }
+  ],
+  "previewCases": [
+    {
+      "why": "text · enum · a progress block taking a list variable whole",
+      "definition": {
+        "slots": [
+          {
+            "name": "title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "state",
+            "kind": "enum",
+            "required": false,
+            "options": [
+              "working",
+              "done"
+            ]
+          },
+          {
+            "name": "steps",
+            "kind": "list",
+            "required": false,
+            "max_entries": 5,
+            "item": [
+              {
+                "name": "label",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "name": "status",
+                "kind": "enum",
+                "required": true,
+                "options": [
+                  "pending",
+                  "active",
+                  "done"
+                ]
+              }
+            ]
+          }
+        ],
+        "blocks": [
+          {
+            "type": "header",
+            "text": "{{title}}"
+          },
+          {
+            "type": "status",
+            "state": "{{state}}"
+          },
+          {
+            "type": "progress",
+            "items": "{{steps}}"
+          }
+        ]
+      },
+      "values": {
+        "title": "title",
+        "state": "working",
+        "steps": [
+          {
+            "label": "label",
+            "status": "pending"
+          }
+        ]
+      },
+      "requiredValues": {
+        "title": "title"
+      }
+    },
+    {
+      "why": "a table with TYPED columns taking a grid variable whole (rows as wide as the columns)",
+      "definition": {
+        "slots": [
+          {
+            "name": "body",
+            "kind": "grid",
+            "required": true,
+            "max_entries": 20
+          }
+        ],
+        "blocks": [
+          {
+            "type": "table",
+            "columns": [
+              "항목",
+              "상태",
+              "담당"
+            ],
+            "rows": "{{body}}"
+          }
+        ]
+      },
+      "values": {
+        "body": [
+          [
+            "body",
+            "body",
+            "body"
+          ]
+        ]
+      },
+      "requiredValues": {
+        "body": [
+          [
+            "body",
+            "body",
+            "body"
+          ]
+        ]
+      }
+    },
+    {
+      "why": "a table whose columns and rows both come from variables",
+      "definition": {
+        "slots": [
+          {
+            "name": "cols",
+            "kind": "strings",
+            "required": true,
+            "max_entries": 6
+          },
+          {
+            "name": "body",
+            "kind": "grid",
+            "required": true,
+            "max_entries": 20
+          }
+        ],
+        "blocks": [
+          {
+            "type": "table",
+            "columns": "{{cols}}",
+            "rows": "{{body}}"
+          }
+        ]
+      },
+      "values": {
+        "cols": [
+          "cols"
+        ],
+        "body": [
+          [
+            "body"
+          ]
+        ]
+      },
+      "requiredValues": {
+        "cols": [
+          "cols"
+        ],
+        "body": [
+          [
+            "body"
+          ]
+        ]
+      }
+    },
+    {
+      "why": "a linked item (the server takes only a UUID in the preview)",
+      "definition": {
+        "slots": [
+          {
+            "name": "target",
+            "kind": "ref",
+            "required": true
+          }
+        ],
+        "blocks": [
+          {
+            "type": "ref",
+            "kind": "{{target.kind}}",
+            "ref": "{{target.ref}}"
+          }
+        ]
+      },
+      "values": {
+        "target": {
+          "kind": "story",
+          "ref": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "requiredValues": {
+        "target": {
+          "kind": "story",
+          "ref": "00000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "why": "choices · actions with a variable in a label",
+      "definition": {
+        "slots": [
+          {
+            "name": "q",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "yes",
+            "kind": "text",
+            "required": true
+          }
+        ],
+        "blocks": [
+          {
+            "type": "choices",
+            "question": "{{q}}",
+            "options": [
+              {
+                "label": "{{yes}}",
+                "value": "a"
+              },
+              {
+                "label": "no",
+                "value": "b"
+              }
+            ]
+          },
+          {
+            "type": "actions",
+            "actions": [
+              {
+                "label": "{{yes}}",
+                "value": "go"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "q": "q",
+        "yes": "yes"
+      },
+      "requiredValues": {
+        "q": "q",
+        "yes": "yes"
+      }
     }
   ]
 }

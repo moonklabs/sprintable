@@ -250,8 +250,41 @@ def _sample(slot: Slot) -> Any:
     return [{s.name: _sample(s) for s in slot.item}]  # (list: one entry with every key)
 
 
-def sample_values(slots: tuple[Slot, ...], *, only_required: bool) -> dict[str, Any]:
-    return {s.name: _sample(s) for s in slots if s.required or not only_required}
+def sample_values(slots: tuple[Slot, ...], *, only_required: bool, template: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """one sample per slot — with the recipe given, a list-like slot that a block takes WHOLE is sized to fit THAT block (`_fit_to_blocks`): without it a table with typed column heads and its rows from a `grid` slot could never be saved
+    (the one-cell sample `[["Sample"]]` is not as wide as the heads — «rows[0] must be a list of exactly 3 cells»)"""
+    values = {s.name: _sample(s) for s in slots if s.required or not only_required}
+    return _fit_to_blocks(slots, template, values) if template else values
+
+
+_WHOLE = re.compile(r"^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$")
+
+
+def _whole_slot(slots_by_name: dict[str, Slot], leaf: Any, kind: str) -> Slot | None:
+    """the slot a block value names WHOLE (`"{{name}}"`) when it is a slot of `kind`, else None"""
+    m = _WHOLE.match(leaf) if isinstance(leaf, str) else None
+    s = slots_by_name.get(m.group(1)) if m else None
+    return s if s is not None and s.kind == kind else None
+
+
+def _fit_to_blocks(slots: tuple[Slot, ...], template: list[dict[str, Any]], values: dict[str, Any]) -> dict[str, Any]:
+    """a table with TYPED column heads whose rows are a whole `grid` slot: every sample row is as wide as the heads · a chart with TYPED labels whose series points are a whole `numbers` slot: one sample number per label. (Columns / labels
+    taken from a slot are one sample word wide — the one-cell grid and the one-number list already fit.) A sample the SLOT'S OWN limit forbids (12 labels with `max_entries` 5) stays as it is: the save check then names that slot."""
+    by_name = {s.name: s for s in slots}
+    out = dict(values)
+    for b in template:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "table" and isinstance(b.get("columns"), list):
+            g = _whole_slot(by_name, b.get("rows"), "grid")
+            if g is not None and g.name in out and b["columns"]:
+                out[g.name] = [["Sample"] * len(b["columns"])]
+        if b.get("type") == "chart" and isinstance(b.get("labels"), list) and isinstance(b.get("series"), list):
+            for sr in b["series"]:
+                n = _whole_slot(by_name, sr.get("points") if isinstance(sr, dict) else None, "numbers")
+                if n is not None and n.name in out and b["labels"]:
+                    out[n.name] = list(range(1, len(b["labels"]) + 1))
+    return out
 
 
 def too_deep(node: Any, limit: int = MAX_DEPTH) -> bool:
@@ -311,7 +344,7 @@ def check_definition(slots: tuple[Slot, ...], blocks: Any) -> list[dict[str, Any
     for only_required in (False, True):
         label = "with only the required slots filled" if only_required else "with every slot filled"
         try:
-            clean = check_values(preset, sample_values(slots, only_required=only_required))
+            clean = check_values(preset, sample_values(slots, only_required=only_required, template=template))
         except InvalidPresetError as e:
             raise InvalidOrgPresetError(f"a sample value does not fit its slot ({e})", f"slots.{e.slot}" if e.slot else "slots") from e
         made = build_blocks(template, clean)
