@@ -393,10 +393,15 @@ describe('카드 템플릿 만들기', () => {
     for (const name of [T.blockTable, T.blockChart, T.blockProgress]) await click([...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${name}`)!);
     expect(block(0).querySelector('[aria-label="열 이름: 글 목록 변수로 받기"]')).not.toBeNull();
     expect(block(0).querySelector('[aria-label="행 내용: 표 변수로 받기"]')).not.toBeNull();
+    // the VISIBLE words too (what a person reads next to the checkbox — the accessible name above is only part of it)
+    const visible = (root: Element) => [...root.querySelectorAll('[data-slot="ds-checkbox-field"]')].map((l) => (l.querySelector('span[aria-hidden="true"]') ?? l).textContent);
+    expect(visible(block(0))).toEqual(expect.arrayContaining(['글 목록 변수로 받기', '표 변수로 받기']));
     expect(block(0).textContent).not.toContain('목록 변수로 받기 목록 변수');
     await click(btn('계열 추가', block(1)));
     expect(block(1).querySelector('[aria-label="가로 이름: 글 목록 변수로 받기"]')).not.toBeNull();
     expect(block(1).querySelector('[aria-label="계열 1: 차트 수치: 숫자 목록 변수로 받기"]')).not.toBeNull();
+    expect(visible(block(1))).toEqual(expect.arrayContaining(['글 목록 변수로 받기', '숫자 목록 변수로 받기']));
+    expect(visible(block(2))).toEqual(expect.arrayContaining(['목록 변수로 받기']));
     expect(block(2).querySelector('[aria-label="항목들: 목록 변수로 받기"]')).not.toBeNull();
   });
 });
