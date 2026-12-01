@@ -391,17 +391,18 @@ export function fromTemplate(t: Pick<CardTemplate, 'name' | 'title' | 'about' | 
 
 // ── edits (each returns a NEW model) ────────────────────────────────────────────────────────────────────────────────────────────────────
 export const addBlock = (m: BuilderModel, kind: BlockKind): BuilderModel => ({ ...m, blocks: [...m.blocks, newBlock(kind)] });
-export const removeBlock = (m: BuilderModel, id: string): BuilderModel => ({ ...m, blocks: m.blocks.filter((b) => b.id !== id) });
+/** (the block operations below only read `.blocks[].id`: any model with a block list works — the card builder's, the event dialect's) */
+export const removeBlock = <M extends { blocks: { id: string }[] }>(m: M, id: string): M => ({ ...m, blocks: m.blocks.filter((b) => b.id !== id) });
 
 /** a block put back (or a new one put in) at a place; the place is clamped into the list */
-export function insertBlockAt(m: BuilderModel, block: BuilderBlock, index: number): BuilderModel {
+export function insertBlockAt<B extends { id: string }, M extends { blocks: B[] }>(m: M, block: B, index: number): M {
   const at = Math.max(0, Math.min(index, m.blocks.length));
   const blocks = [...m.blocks];
   blocks.splice(at, 0, block);
   return { ...m, blocks };
 }
 /** a block taken to a place (the others shift by one); out-of-range places are clamped · an unknown id changes nothing */
-export function moveBlockTo(m: BuilderModel, id: string, to: number): BuilderModel {
+export function moveBlockTo<M extends { blocks: { id: string }[] }>(m: M, id: string, to: number): M {
   const from = m.blocks.findIndex((b) => b.id === id);
   if (from < 0) return m;
   const at = Math.max(0, Math.min(to, m.blocks.length - 1));
@@ -418,21 +419,23 @@ export const DROP_END = 'canvas-end';
  * what a drop does. A block dropped over a block takes that block's place (the others shift) · a block over the strip under the list goes last · a palette item dropped over a block is a NEW block put in front of it ·
  * over the strip = a new block last · over nothing (or an id that is not in the list · a kind that does not exist) = nothing changes.
  */
-export function applyDrop(m: BuilderModel, activeId: string, overId: string | null): BuilderModel {
+export function applyDropWith<B extends { id: string }, M extends { blocks: B[] }>(m: M, activeId: string, overId: string | null, create: (kind: string) => B | null): M {
   if (!overId || activeId === overId) return m;
   const overIndex = overId === DROP_END ? m.blocks.length : m.blocks.findIndex((b) => b.id === overId);
   if (overIndex < 0) return m;
   if (activeId.startsWith(PALETTE_DRAG_PREFIX)) {
-    const kind = activeId.slice(PALETTE_DRAG_PREFIX.length);
-    if (!Object.prototype.hasOwnProperty.call(BLOCK_SPECS, kind)) return m;
-    return insertBlockAt(m, newBlock(kind as BlockKind), overIndex);
+    const fresh = create(activeId.slice(PALETTE_DRAG_PREFIX.length)); // (a kind that does not exist = nothing)
+    return fresh ? insertBlockAt(m, fresh, overIndex) : m;
   }
   const from = m.blocks.findIndex((b) => b.id === activeId);
   if (from < 0) return m;
   // moving down over a block = it takes that block's place (index − 0 after the removal shifts everything one up, so the same number is right both ways)
   return moveBlockTo(m, activeId, overId === DROP_END ? m.blocks.length - 1 : overIndex);
 }
-export function moveBlock(m: BuilderModel, id: string, by: -1 | 1): BuilderModel {
+/** the card builder's drop: a palette entry names one of the 18 server blocks */
+export const applyDrop = (m: BuilderModel, activeId: string, overId: string | null): BuilderModel =>
+  applyDropWith<BuilderBlock, BuilderModel>(m, activeId, overId, (kind) => (Object.prototype.hasOwnProperty.call(BLOCK_SPECS, kind) ? newBlock(kind as BlockKind) : null));
+export function moveBlock<M extends { blocks: { id: string }[] }>(m: M, id: string, by: -1 | 1): M {
   const i = m.blocks.findIndex((b) => b.id === id);
   const j = i + by;
   if (i < 0 || j < 0 || j >= m.blocks.length) return m;
