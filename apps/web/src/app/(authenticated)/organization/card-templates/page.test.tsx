@@ -102,7 +102,7 @@ describe('카드 템플릿 목록', () => {
     expect(detail.textContent).toContain(T.kindList);
     const call = detail.querySelector('pre')!.textContent!;
     expect(call).toContain('preset: "org.release_note"');
-    expect(call).toContain('"title": "릴리스 이름 한 줄"');
+    expect(call).toContain('"title": "title"');
     expect(call).toContain('"state": "working"');
     expect(call).toContain('"label"');
     expect(detail.textContent).not.toContain(T.brokenBody);
