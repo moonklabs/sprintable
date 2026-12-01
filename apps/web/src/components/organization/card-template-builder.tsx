@@ -561,11 +561,12 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
     <ContextMenu>
       <ContextMenuTrigger render={<div ref={setNodeRef} style={rowStyle} onContextMenuCapture={keepFieldOwnMenu} onTouchStartCapture={keepFieldOwnMenu} role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
       className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`} />}>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <IconButton ref={setActivatorNodeRef} variant="quiet" icon="drag_indicator" label={t('blockDrag', { n: index + 1, label: rowName })} className="cursor-grab touch:hidden" {...listeners} />
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ds-surface-sunk text-ds-small text-ds-ink-2">{index + 1}</span>
         {spec ? <Icon name={spec.icon} className="shrink-0 text-ds-ink-2" /> : <Icon name="code" className="shrink-0 text-ds-ink-2" />}
-        <span className="min-w-0 flex-1 text-ds-body font-semibold text-ds-ink">{known ? blockLabel(t, known.kind) : t('blockRaw')}</span>
+        <span className="min-w-[4.5rem] flex-1 text-ds-body font-semibold text-ds-ink">{known ? blockLabel(t, known.kind) : t('blockRaw')}</span>
+        <div className="ml-auto flex shrink-0 items-center">
         <IconButton variant="quiet" icon="expand_less" label={t('moveUp', { n: index + 1, label: rowName })} disabled={index === 0} onClick={() => onMove(-1)} />
         <IconButton variant="quiet" icon="expand_more" label={t('moveDown', { n: index + 1, label: rowName })} disabled={last} onClick={() => onMove(1)} />
         <IconButton variant="quiet" icon="delete" label={t('blockDelete', { n: index + 1, label: rowName })} onClick={() => onRemove()} />
@@ -573,6 +574,7 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
           <MenuTrigger render={<IconButton variant="quiet" icon="more_horiz" label={t('blockMore', { n: index + 1, label: rowName })} />} />
           <MenuContent align="end">{menuItems}</MenuContent>
         </Menu>
+        </div>
       </div>
       {known && spec ? spec.fields.map((f) => {
         const label = fieldLabel(t, f);
