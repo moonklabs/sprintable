@@ -173,6 +173,7 @@ async def test_who_may_not_a_member_403_an_agent_403_and_the_row_stays():
             with pytest.raises(HTTPException) as e1:
                 await _delete(s, d.id, user_id=member, org_id=org_id)
             assert e1.value.status_code == 403
+            assert _detail(e1.value)["code"] == "event_definition_delete_not_admin" and "조직 관리자만" in _detail(e1.value)["message"]  # a person gets words, not «HTTP 403»
             # an AGENT's call (even a key that belongs to an admin's account) is a 403 in a sentence — a person's hand
             real = agent_action.calling_agent
 
@@ -253,10 +254,20 @@ async def test_applied_to_a_project_or_with_a_repeat_is_a_409_in_numbers_and_tur
             d1 = _detail(e1.value)
             assert e1.value.status_code == 409 and d1["code"] == "event_definition_in_use" and d1["projects"] == 2 and d1["repeats"] == 0
             assert "프로젝트 2곳에 적용" in d1["message"] and "끄기는 돼요" in d1["message"]
+            assert "반복" not in d1["message"] and "0" not in d1["message"]  # only the part that is not zero
             with pytest.raises(HTTPException) as e2:
                 await _delete(s, repeating.id, user_id=admin, org_id=org_id)
             d2 = _detail(e2.value)
             assert e2.value.status_code == 409 and d2["repeats"] == 1 and d2["projects"] == 0 and "반복 1개" in d2["message"]
+            assert "프로젝트" not in d2["message"] and "0" not in d2["message"]
+            both = await _seed_definition(s, org_id, f"org.{slug}.both")
+            s.add(RecipeRoleBinding(id=uuid.uuid4(), org_id=org_id, project_id=p1, event_definition_key=both.key, stage="draft", agent_member_id=uuid.uuid4()))
+            s.add(RecipeRepeatSchedule(id=uuid.uuid4(), org_id=org_id, project_id=p1, definition_key=both.key, work_item_type="story", anchor_time=now, next_run_at=now, repeat="weekly", last_payload_snapshot={}))
+            await s.commit()
+            with pytest.raises(HTTPException) as e3:
+                await _delete(s, both.id, user_id=admin, org_id=org_id)
+            d3 = _detail(e3.value)
+            assert d3["projects"] == 1 and d3["repeats"] == 1 and "프로젝트 1곳에 적용" in d3["message"] and "반복 1개" in d3["message"]
             assert await _row(s, applied.id) is not None and await _row(s, repeating.id) is not None
             # turning it off is unchanged
             off = await update_event_definition(applied.id, UpdateEventDefinitionRequest(enabled=False), db=s, auth=_auth(admin, org_id), org_id=org_id)
@@ -267,7 +278,7 @@ async def test_applied_to_a_project_or_with_a_repeat_is_a_409_in_numbers_and_tur
 
 @pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요")
 @pytest.mark.anyio
-async def test_a_card_already_sent_is_a_409_with_the_number_and_a_deleted_message_does_not_count():
+async def test_a_card_already_sent_is_a_409_with_the_number_and_a_message_deleted_from_a_room_still_counts():
     engine, Session = await _realdb_session()
     try:
         async with Session() as s:
@@ -276,17 +287,20 @@ async def test_a_card_already_sent_is_a_409_with_the_number_and_a_deleted_messag
             used = await _seed_definition(s, org_id, f"org.{slug}.used")
             await _seed_card(s, org_id, used.key)
             await _seed_card(s, org_id, used.key)
-            await _seed_card(s, org_id, used.key, deleted=True)  # (a message that was deleted draws nothing)
+            await _seed_card(s, org_id, used.key, deleted=True)  # (deleted from a room — it is still a publish of this event in its history: `publish-history` lists it)
             with pytest.raises(HTTPException) as e:
                 await _delete(s, used.id, user_id=admin, org_id=org_id)
             d = _detail(e.value)
-            assert e.value.status_code == 409 and d["code"] == "event_definition_has_cards" and d["cards"] == 2
-            assert "이 이벤트로 나간 카드가 2장 있어 지울 수 없어요 — 끄기는 돼요" == d["message"]
+            assert e.value.status_code == 409 and d["code"] == "event_definition_has_cards" and d["cards"] == 3
+            assert "이 이벤트로 나간 카드가 3장 있어 지울 수 없어요 — 끄기는 돼요" == d["message"]
             assert await _row(s, used.id) is not None
-            # only deleted cards → nothing is on a screen: it can go
+            # even when the only card was deleted from its room it was a use (the history still lists it): turning it off is the road
             gone = await _seed_definition(s, org_id, f"org.{slug}.only_deleted")
             await _seed_card(s, org_id, gone.key, deleted=True)
-            assert (await _delete(s, gone.id, user_id=admin, org_id=org_id)).status_code == 204
+            with pytest.raises(HTTPException) as e_gone:
+                await _delete(s, gone.id, user_id=admin, org_id=org_id)
+            assert e_gone.value.status_code == 409 and _detail(e_gone.value)["cards"] == 1
+            assert await _row(s, gone.id) is not None
             # another organisation's card of the same-looking key does not count (the count is of THIS organisation's rooms)
             other_org, _ = await _seed_org(s)
             lonely = await _seed_definition(s, org_id, f"org.{slug}.lonely")
@@ -330,6 +344,81 @@ def test_the_catalog_has_every_sentence_in_both_languages_with_the_numbers_in_pl
     for lang in ("ko", "en"):
         assert "k.x" in t("events.definition_unavailable", lang, event="k.x")
         assert t("events.definition_delete_default", lang) and t("events.definition_delete_agent", lang) and t("events.definition_not_found", lang)
+        assert t("events.definition_delete_not_admin", lang)
         in_use = t("events.definition_delete_in_use", lang, projects=3, repeats=4)
         assert "3" in in_use and "4" in in_use
+        only_projects = t("events.definition_delete_in_use_projects", lang, projects=3, repeats=0)
+        only_repeats = t("events.definition_delete_in_use_repeats", lang, projects=0, repeats=4)
+        assert "3" in only_projects and "4" not in only_projects and "0" not in only_projects
+        assert "4" in only_repeats and "3" not in only_repeats and "0" not in only_repeats
         assert "7" in t("events.definition_delete_has_cards", lang, cards=7)
+
+
+async def _set_short_lock_timeout(s):
+    """the call waits for a lock held by ANOTHER session: give it 300ms to give up (the holder never lets go during the call, so it is not a race — without the lock the call would never wait at all)"""
+    from sqlalchemy import text
+
+    await s.execute(text("SET LOCAL lock_timeout = '300ms'"))
+
+
+@pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요")
+@pytest.mark.anyio
+async def test_a_delete_waits_for_a_publish_of_the_same_key_in_flight_and_goes_through_when_it_is_over():
+    """⭐a publish that landed between the count and the delete would leave a card of a deleted definition: a publish holds the key's lock (shared) to the end of ITS transaction, a delete takes it exclusively before it counts"""
+    from sqlalchemy.exc import DBAPIError
+    from app.routers import events as ev
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as holder, Session() as s:
+            org_id, slug = await _seed_org(s)
+            admin = await _seed_member(s, org_id, role="admin")
+            d = await _seed_definition(s, org_id, f"org.{slug}.racing")
+            d_id, d_key = d.id, d.key  # (a rollback expires the objects of the session)
+            await ev._event_definition_use_lock(holder, org_id, d_key, exclusive=False)  # a publish in flight
+            await _set_short_lock_timeout(s)
+            with pytest.raises(DBAPIError):
+                await _delete(s, d_id, user_id=admin, org_id=org_id)
+            await s.rollback()
+            assert await _row(s, d_id) is not None
+            await holder.rollback()  # the publish ended
+            assert (await _delete(s, d_id, user_id=admin, org_id=org_id)).status_code == 204
+            assert await _row(s, d_id) is None
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요")
+@pytest.mark.anyio
+async def test_a_publish_waits_for_a_delete_in_flight_and_publishes_do_not_wait_for_each_other(monkeypatch):
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    from app.routers import events as ev
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as holder, Session() as other, Session() as s:
+            org_id, slug = await _seed_org(s)
+            admin = await _seed_member(s, org_id, role="admin")
+            d = await _seed_definition(s, org_id, f"org.{slug}.publishing")
+            d_key = d.key  # (a rollback expires the objects of the session)
+
+            async def _resolve_member(*a, **k):
+                return SimpleNamespace(id=uuid.uuid4(), type="human", role="admin")
+
+            monkeypatch.setattr("app.services.member_resolver.resolve_member", _resolve_member)
+            # two publishes of one key at the same time: the second takes the (shared) lock at once
+            await ev._event_definition_use_lock(holder, org_id, d_key, exclusive=False)
+            got = (await other.execute(text("SELECT pg_try_advisory_xact_lock_shared(hashtextextended(:k, 0))"), {"k": f"event_definition_use:{org_id}:{d_key}"})).scalar_one()
+            assert got is True
+            await other.rollback()
+            await holder.rollback()
+            # a delete in flight (holding the lock exclusively) is waited for by a publish — before the publish reads the definition
+            await ev._event_definition_use_lock(holder, org_id, d_key, exclusive=True)
+            await _set_short_lock_timeout(s)
+            with pytest.raises(DBAPIError):
+                await ev._publish_registry_event_core(s, org_id, _auth(admin, org_id), d_key, {"stage": "x"}, BackgroundTasks(), resolved_locale="ko")
+            await s.rollback()
+            await holder.rollback()
+    finally:
+        await engine.dispose()

@@ -417,6 +417,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "ko": "기본 이벤트는 지울 수 없어요",
         "en": "A default event can't be deleted",
     },
+    "events.definition_delete_not_admin": {
+        "ko": "이벤트는 조직 관리자만 지울 수 있어요",
+        "en": "Only an organisation admin can delete an event",
+    },
     "events.definition_delete_agent": {
         "ko": "이벤트는 사람 관리자만 지울 수 있어요",
         "en": "Only a person who is an admin can delete an event",
@@ -424,6 +428,15 @@ _CATALOG: dict[str, dict[str, str]] = {
     "events.definition_delete_in_use": {
         "ko": "프로젝트 {projects}곳에 적용 · 반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 돼요",
         "en": "It is applied in projects ({projects}) and has repeats ({repeats}), so it can't be deleted — turning it off still works",
+    },
+    # (the PO's rule: say only the part that is not zero — «프로젝트 0곳에 적용 · 반복 2개» makes a first-time reader ask «0 places, then why?»; the numbers stay in the body)
+    "events.definition_delete_in_use_projects": {
+        "ko": "프로젝트 {projects}곳에 적용돼 있어 지울 수 없어요 — 끄기는 돼요",
+        "en": "It is applied in projects ({projects}), so it can't be deleted — turning it off still works",
+    },
+    "events.definition_delete_in_use_repeats": {
+        "ko": "반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 돼요",
+        "en": "It has repeats ({repeats}), so it can't be deleted — turning it off still works",
     },
     "events.definition_delete_has_cards": {
         "ko": "이 이벤트로 나간 카드가 {cards}장 있어 지울 수 없어요 — 끄기는 돼요",

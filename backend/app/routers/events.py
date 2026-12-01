@@ -2931,6 +2931,15 @@ async def _stage_publish_rejection_detail(db: AsyncSession, definition, rejectio
     }
 
 
+async def _event_definition_use_lock(db: AsyncSession, org_id: uuid.UUID, definition_key: str, *, exclusive: bool) -> None:
+    """story 5080 — «never used» has to be true at the moment of the delete, not only when it was counted: a publish landing between the count and the
+    delete would leave a card of a deleted definition (a bare text, no buttons). So every publish of a key takes this lock SHARED — before it reads the
+    definition, held to the end of its transaction (the publishers do not wait for each other) — and a delete takes it EXCLUSIVE before it counts (it waits
+    for the publishes in flight, sees their cards, and a publish that comes after finds the definition gone). Transaction-scoped: it is let go on commit/rollback."""
+    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    await db.execute(text(f"SELECT {fn}(hashtextextended(:k, 0))"), {"k": f"event_definition_use:{org_id}:{definition_key}"})
+
+
 async def _enabled_event_definition(db: AsyncSession, org_id: uuid.UUID, definition_key: str):
     """the enabled definition of a key for this organisation (its own over the preset one) — the publish core and the people-only card gate read it the same way"""
     from app.models.event_definition import EventDefinition
@@ -2991,6 +3000,7 @@ async def _publish_registry_event_core(
 
     sender = await resolve_member(auth, org_id, db)
 
+    await _event_definition_use_lock(db, org_id, definition_key, exclusive=False)  # story 5080 — before the read, so a delete in flight is waited for (see the helper)
     definition = await _enabled_event_definition(db, org_id, definition_key)
     if definition is None:
         # story 5080 — a sentence a person reads (a card's button that names a deleted / turned-off event shows it as it is), with a `code`
@@ -4245,7 +4255,8 @@ async def delete_event_definition(
     - a person who is an org admin/owner; an AGENT's call is refused 403 (a person's hand);
     - a default (platform) definition — 403; another organisation's — 404 (nothing is told);
     - applied to projects / with repeat schedules (they name the definition by its KEY, and there is no way to take an application back) — 409;
-    - a card of it already sent (a chat message tagged `event.event_key`, the same read as `publish-history`; a card is drawn from the LIVE definition's template, so a deleted one would fall back to a bare text) — 409.
+    - a card of it already sent (a chat message tagged `event.event_key`, the same read as `publish-history` — a message deleted from a room counts too; a card is drawn from the LIVE definition's template, so a deleted one would fall back to a bare text) — 409.
+    A publish and a delete of the same key are serialised by an advisory lock (`_event_definition_use_lock`), so a publish cannot land between the count and the delete.
     Turning it off (PATCH enabled=false) is unchanged and always works. The sentences are the request's language (the organisation's when the request has none)."""
     from app.models.conversation import Conversation, ConversationMessage
     from app.models.event_definition import EventDefinition
@@ -4259,13 +4270,22 @@ async def delete_event_definition(
         _m = t("events.definition_delete_agent", locale)
         raise HTTPException(status_code=403, detail=human_error("event_definition_delete_agent", _m, user_message=_m))
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        _m = t("events.definition_delete_not_admin", locale)
+        raise HTTPException(status_code=403, detail=human_error("event_definition_delete_not_admin", _m, user_message=_m))
 
     definition = (await db.execute(select(EventDefinition).where(EventDefinition.id == definition_id))).scalar_one_or_none()
     if definition is not None and definition.org_id is None:
         _m = t("events.definition_delete_default", locale)
         raise HTTPException(status_code=403, detail=human_error("event_definition_is_default", _m, user_message=_m))
     if definition is None or definition.org_id != org_id:
+        _m = t("events.definition_not_found", locale)
+        raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
+    # wait for the publishes of this key in flight, then read the row again (a delete that came first may have removed it) — see `_event_definition_use_lock`
+    await _event_definition_use_lock(db, org_id, definition.key, exclusive=True)
+    definition = (await db.execute(
+        select(EventDefinition).where(EventDefinition.id == definition_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if definition is None:
         _m = t("events.definition_not_found", locale)
         raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
 
@@ -4278,16 +4298,22 @@ async def delete_event_definition(
         select(func.count()).select_from(RecipeRepeatSchedule).where(RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key)
     )).scalar_one()
     if applied_scopes or repeats:
-        _m = t("events.definition_delete_in_use", locale, projects=len(applied_scopes), repeats=repeats)
+        # only the part that is not zero (applied only · repeats only · both)
+        _m = t(
+            "events.definition_delete_in_use" if applied_scopes and repeats
+            else "events.definition_delete_in_use_projects" if applied_scopes
+            else "events.definition_delete_in_use_repeats",
+            locale, projects=len(applied_scopes), repeats=repeats,
+        )
         raise HTTPException(status_code=409, detail=human_error("event_definition_in_use", _m, user_message=_m, projects=len(applied_scopes), repeats=repeats))
-    # (the same predicate as `publish-history` — text() so the 0384 expression index is used — but only the cards still on a screen: a deleted message draws nothing)
+    # (the same predicate as `publish-history` — text() so the 0384 expression index is used — and the same rows: a message deleted from a room is still a publish of this
+    # event in its history, so it counts as a use)
     cards = (await db.execute(
         select(func.count())
         .select_from(ConversationMessage)
         .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
         .where(
             Conversation.org_id == org_id,
-            ConversationMessage.deleted_at.is_(None),
             text("conversation_messages.metadata->'event'->>'event_key' = :event_lookup_definition_key"),
         )
         .params(event_lookup_definition_key=definition.key)
