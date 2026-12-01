@@ -399,6 +399,20 @@
       "target": { "type": "object", "properties": { "k": { "type": "string", "enum": ["a"] } }, "required": ["k"], "additionalProperties": false },
       "verdict": "unprovable",
       "payloads": [{ "k": "a" }]
+    },
+    {
+      "name": "a current that does not say «object» takes a word as a payload — the target that takes only objects refuses it, so never «fits» (codex: the one false `fits`)",
+      "current": {},
+      "target": { "type": "object" },
+      "verdict": "unprovable",
+      "payloads": [{}, "x"]
+    },
+    {
+      "name": "a current of type string against a target of type object",
+      "current": { "type": "string" },
+      "target": { "type": "object" },
+      "verdict": "unprovable",
+      "payloads": ["x"]
     }
   ]
 }

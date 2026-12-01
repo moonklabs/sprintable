@@ -286,6 +286,11 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   if (closed && curOpen) misfit.push({ code: 'extra', key: '*' });
   else if (closed && curSchemaAdd) unprovable.push({ code: 'unprovable', key: '*', keyword: 'additionalProperties' });
   if (target.type !== undefined && target.type !== 'object') unprovable.push({ code: 'unprovable', key: '', keyword: 'type' });
+  // a target that takes only objects: a current that does not say «object» at the top lets through values that are not objects (`{}` takes «x») — never «fits»
+  if (target.type === 'object') {
+    const cty = typesOf(current.type);
+    if (!cty || !cty.every((x) => x === 'object')) unprovable.push({ code: 'unprovable', key: '', keyword: 'type' });
+  }
   for (const kw of Object.keys(target)) if (!TOP_UNDERSTOOD.has(kw)) unprovable.push({ code: 'unprovable', key: '', keyword: kw });
   if (target.additionalProperties !== undefined && typeof target.additionalProperties !== 'boolean') unprovable.push({ code: 'unprovable', key: '', keyword: 'additionalProperties' });
   const currentUnreadTop = Object.keys(current).some((kw) => !TOP_UNDERSTOOD.has(kw));
