@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import date, datetime
 
 from mcp.types import TextContent
 
 from .api_client import SprintableApiError, _split_code_message
+
+logger = logging.getLogger(__name__)
 
 
 def _default_serializer(obj: object) -> str:
@@ -48,6 +51,14 @@ def err(exc: str | BaseException) -> list[TextContent]:
     출력은 두 겹: 1행은 기존 그대로 `Error: {code}: {message}`(fleet의 `startswith
     ("Error:")`류 파싱 무변 — 블라스트 반경 흡수) + 그 뒤 JSON 블록
     `{"code","message","hint"?,"detail"?}`(기계가 읽는 구조, hint/detail은 있을 때만).
+
+    story 5095 — an exception that is no `SprintableApiError` and whose text is EMPTY (the transport ones of httpx — a read
+    timeout · a connection that went away · … — have no text) is told by its CLASS NAME, never by an empty message: before, the
+    answer was `{"code": "UNKNOWN", "message": ""}` and nobody could tell a timeout from a broken answer. The class name is
+    logged too (the name only — never the text, which a transport error may build from an address). A caller that knows
+    «what to do now» (e.g. a send's «it may have been saved») hangs it on the exception as `mcp_hint` before `return err(exc)` —
+    story #3933's guard keeps every tool's except block a plain `return err(exc)` — and it is carried in the JSON block like the
+    code's own hint.
     """
     if isinstance(exc, SprintableApiError):
         code = exc.code or "UNKNOWN"
@@ -55,8 +66,10 @@ def err(exc: str | BaseException) -> list[TextContent]:
         detail = exc.detail
     elif isinstance(exc, BaseException):
         code = "UNKNOWN"
-        message = str(exc)
+        message = str(exc) or type(exc).__name__  # (story 5095: never an empty message)
         detail = None
+        if not str(exc) and not getattr(exc, "mcp_hint", None):  # (only the text-less ones are named here — an ordinary «bad argument» error says what it is itself; a caller that hung a hint has logged it already)
+            logger.warning("MCP tool error with no text: %s", type(exc).__name__)
     else:
         code, message = _split_code_message(exc)
         code = code or "UNKNOWN"
@@ -65,7 +78,7 @@ def err(exc: str | BaseException) -> list[TextContent]:
     first_line = f"Error: {code}: {message}" if code != "UNKNOWN" else f"Error: {message}"
 
     payload: dict[str, object] = {"code": code, "message": message}
-    hint = _ERROR_HINTS.get(code)
+    hint = (getattr(exc, "mcp_hint", None) if isinstance(exc, BaseException) else None) or _ERROR_HINTS.get(code)
     if hint:
         payload["hint"] = hint
     if detail is not None:
