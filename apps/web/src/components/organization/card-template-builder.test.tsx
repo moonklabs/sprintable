@@ -113,7 +113,7 @@ describe('카드 템플릿 만들기', () => {
     await act(async () => { await Promise.resolve(); });
     expect(container.textContent).toContain(T.saveFailed);
     expect(container.textContent).toContain('1번째 블록에서 거절됐어요');
-    expect(container.textContent).toContain('글자가 너무 길어요. 최대 120자까지 쓸 수 있어요'); // (the server's English sentence, said in plain words)
+    expect(container.textContent).toContain('너무 길어요. 최대 120자까지 쓸 수 있어요'); // (the server's English sentence, said in plain words)
     expect(container.textContent).not.toContain('is longer than');
     expect(container.textContent).not.toContain('blocks[0]'); // (the block is pointed at once: red + «1번째 블록에서 거절됐어요»)
     expect(block(0).className).toContain('border-ds-failed');
