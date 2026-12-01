@@ -9274,6 +9274,16 @@
     "leaveTitle": "You have unsaved changes",
     "leaveBody": "If you leave now, what you changed here is lost.",
     "leaveConfirm": "Leave",
-    "leaveStay": "Keep editing"
+    "leaveStay": "Keep editing",
+    "blockDrag": "Drag block {n} ({label}) to move it",
+    "blockMore": "More for block {n} ({label})",
+    "menuUp": "Move up",
+    "menuDown": "Move down",
+    "menuTop": "Send to the top",
+    "menuBottom": "Send to the bottom",
+    "menuRemove": "Remove this block",
+    "blockRemoved": "Block removed. ⌘/Ctrl+Z also brings it back.",
+    "undoRemove": "Undo",
+    "dropEnd": "Drop here to put it last"
   }
 }

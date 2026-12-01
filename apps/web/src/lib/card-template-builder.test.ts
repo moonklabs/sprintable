@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BLOCK_ORDER, BLOCK_SPECS, addBlock, appendVariable, blockToRecipe, emptyModel, fromTemplate, leafToString, moveBlock, newBlock, recipeToBlock, refusalBlockIndex, refusalSlotIndex,
-  plainRefusal, convertSlotKind, LIST_SLOT_KINDS, isValidMaxEntries, builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
+  plainRefusal, insertBlockAt, moveBlockTo, applyDrop, DROP_END, PALETTE_DRAG_PREFIX, convertSlotKind, LIST_SLOT_KINDS, isValidMaxEntries, builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
 } from './card-template-builder';
 
 const SLOTS = [
@@ -530,6 +530,44 @@ describe('W3c — the server\'s refusals in the builder\'s own words (plainRefus
   it('⭐a sentence this table does not know → null (the screen shows the server\'s own text, as before)', () => {
     expect(plainRefusal(model, 'blocks[0]: something the server says that is new')).toBeNull();
     expect(plainRefusal(model, 'the form \'org.x\' already exists')).toBeNull();
+  });
+});
+
+describe('W3c — blocks put in / taken to a place · what a drop does', () => {
+  const three = () => ({ ...emptyModel(), blocks: [newBlock('header', 'a'), newBlock('text', 'b'), newBlock('context', 'c')] });
+  const ids = (m: { blocks: { id: string }[] }) => m.blocks.map((b) => b.id).join('');
+  it('insertBlockAt puts a block at a place (clamped) · moveBlockTo takes one to a place (clamped · unknown id = same model)', () => {
+    expect(ids(insertBlockAt(three(), newBlock('stat', 'x'), 1))).toBe('axbc');
+    expect(ids(insertBlockAt(three(), newBlock('stat', 'x'), 99))).toBe('abcx');
+    expect(ids(insertBlockAt(three(), newBlock('stat', 'x'), -5))).toBe('xabc');
+    expect(ids(moveBlockTo(three(), 'a', 2))).toBe('bca');
+    expect(ids(moveBlockTo(three(), 'c', 0))).toBe('cab');
+    expect(ids(moveBlockTo(three(), 'a', 99))).toBe('bca');
+    const m = three();
+    expect(moveBlockTo(m, 'zz', 1)).toBe(m);
+    expect(moveBlockTo(m, 'b', 1)).toBe(m);
+  });
+  it('⭐a block dropped over a block takes that block\'s place (down and up) · over the strip = last · over nothing / itself / an unknown id = nothing', () => {
+    expect(ids(applyDrop(three(), 'a', 'c'))).toBe('bca'); // dragged down onto the last
+    expect(ids(applyDrop(three(), 'c', 'a'))).toBe('cab'); // dragged up onto the first
+    expect(ids(applyDrop(three(), 'a', 'b'))).toBe('bac');
+    expect(ids(applyDrop(three(), 'a', DROP_END))).toBe('bca');
+    const m = three();
+    expect(applyDrop(m, 'a', null)).toBe(m);
+    expect(applyDrop(m, 'a', 'a')).toBe(m);
+    expect(applyDrop(m, 'a', 'nope')).toBe(m);
+    expect(applyDrop(m, 'nope', 'b')).toBe(m);
+  });
+  it('⭐a palette item dropped over a block = a NEW block in front of it · over the strip = last · a kind that does not exist = nothing', () => {
+    const over = applyDrop(three(), `${PALETTE_DRAG_PREFIX}stat`, 'b');
+    expect(over.blocks).toHaveLength(4);
+    expect(over.blocks[1]!.kind).toBe('stat');
+    expect(ids({ blocks: [over.blocks[0]!, over.blocks[2]!, over.blocks[3]!] })).toBe('abc');
+    const last = applyDrop(three(), `${PALETTE_DRAG_PREFIX}divider`, DROP_END);
+    expect(last.blocks[3]!.kind).toBe('divider');
+    const m = three();
+    expect(applyDrop(m, `${PALETTE_DRAG_PREFIX}__proto__`, 'b')).toBe(m);
+    expect(applyDrop(m, `${PALETTE_DRAG_PREFIX}nonsense`, 'b')).toBe(m);
   });
 });
 

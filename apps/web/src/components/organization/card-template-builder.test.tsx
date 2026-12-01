@@ -587,3 +587,141 @@ describe('이탈 경고 — 저장하지 않은 변경이 있을 때만', () => 
     document.querySelectorAll('body > a').forEach((n) => n.remove());
   });
 });
+
+// ── story 5064 W3c-3b — the menu (right click + ⋯) · taking a removed block back · the parts a drag needs
+const menuItems = () => [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+const menuItem = (label: string) => menuItems().find((el) => el.textContent?.includes(label));
+async function rightClick(el: Element) { await act(async () => { el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 })); }); }
+const pickItem = async (label: string) => { const it = menuItem(label); expect(it, `menu item «${label}»`).toBeTruthy(); await act(async () => { it!.click(); }); };
+
+describe('메뉴 — 우클릭 · ⋯ 단추 (같은 항목)', () => {
+  it('⭐우클릭하면 블록 메뉴가 열리고(위로 · 아래로 · 맨 위로 · 맨 아래로 · 지우기) 맨 아래로 보내기가 먹음 · 맨 위 블록의 «위로 · 맨 위로»는 비활성', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    await rightClick(frame(0));
+    expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
+    expect(menuItem(T.menuUp)!.getAttribute('aria-disabled') ?? menuItem(T.menuUp)!.getAttribute('data-disabled')).not.toBeNull();
+    expect(menuItem(T.menuTop)!.getAttribute('aria-disabled') ?? menuItem(T.menuTop)!.getAttribute('data-disabled')).not.toBeNull();
+    await pickItem(T.menuBottom);
+    expect(order()).toEqual([before[1], before[2], before[0]]);
+  });
+
+  it('⭐⋯ 단추는 우클릭과 같은 항목 · 이 블록 지우기 = 지움(되돌리기 줄이 뜸)', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    const more = frame(1).querySelector('button[aria-label$="더 보기"]') as HTMLButtonElement;
+    expect(more).not.toBeNull();
+    await click(more);
+    expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
+    await pickItem(T.menuRemove);
+    expect(order()).toEqual([before[0], before[2]]);
+    expect(container.querySelector('[data-testid="builder-removed"]')).not.toBeNull();
+  });
+});
+
+describe('지운 블록 되돌리기 — ⌘/Ctrl+Z · 되돌리기 단추', () => {
+  it('⭐키로 지운 블록은 ⌘Z로 제자리에 돌아오고 포커스를 받음 · 글자 칸 안의 ⌘Z는 칸의 되돌리기 몫이라 안 먹음 · 한 번 되돌리면 더 없음', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    act(() => { frame(1).focus(); });
+    press(frame(1), 'Delete');
+    expect(order()).toEqual([before[0], before[2]]);
+    expect(container.querySelector('[data-testid="builder-removed"]')!.textContent).toContain(T.undoRemove);
+    const inField = press(frame(0).querySelector('input, textarea') as HTMLElement, 'z', { metaKey: true });
+    expect(inField.defaultPrevented).toBe(false);
+    expect(order()).toEqual([before[0], before[2]]);
+    const w = watchFocus();
+    const back = press(window, 'z', { ctrlKey: true });
+    expect(back.defaultPrevented).toBe(true);
+    expect(order()).toEqual(before);
+    expect(w.asked).toContain(frame(1).getAttribute('data-block-id'));
+    w.done();
+    expect(container.querySelector('[data-testid="builder-removed"]')).toBeNull();
+    expect(press(window, 'z', { metaKey: true }).defaultPrevented).toBe(false); // nothing left to take back
+  });
+
+  it('⭐되돌리기 단추도 같음(단추로 지운 블록도) · 맨 끝 블록도 제자리로 · 두 번째 지움이 첫째를 대신함(한 단계)', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const before = order();
+    await click(frame(2).querySelector('button[aria-label$="삭제"]') as HTMLButtonElement);
+    expect(order()).toEqual([before[0], before[1]]);
+    await click(btn(T.undoRemove));
+    expect(order()).toEqual(before);
+    await click(frame(0).querySelector('button[aria-label$="삭제"]') as HTMLButtonElement);
+    await click(frame(0).querySelector('button[aria-label$="삭제"]') as HTMLButtonElement); // the former second block, now first
+    expect(order()).toEqual([before[2]]);
+    await click(btn(T.undoRemove));
+    expect(order()).toEqual([before[1], before[2]]); // only the LAST removal came back
+  });
+});
+
+describe('끌기 부품 — 손잡이 · 팔레트 항목 · 놓는 띠', () => {
+  it('⭐블록마다 끌기 손잡이(접근 이름 «n번째 블록(이름) 끌어서 옮기기») · 목록 아래 놓는 띠 · 팔레트 항목은 끌 수 있어도 누르면 그대로 맨 아래에 더함', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    for (let i = 0; i < 3; i += 1) expect(frame(i).querySelector('button[aria-label$="끌어서 옮기기"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="builder-drop-end"]')).not.toBeNull();
+    const add = [...palette().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === `블록 추가: ${T.blockHeader}`)!;
+    await click(add);
+    expect(order()).toHaveLength(4);
+  });
+  it('빈 템플릿에는 놓는 띠가 안내 글과 함께 크게 보임', async () => {
+    await draw(emptyModel(), true);
+    expect(container.querySelector('[data-testid="builder-drop-end"]')!.textContent).toContain(T.dropEnd);
+  });
+});
+
+// ── the block menu must not swallow a text field's own right click / long press (PO 6145 · Base UI's trigger listens on the whole frame)
+describe('블록 메뉴는 글자 칸의 자기 메뉴를 빼앗지 않음 — 우클릭 · 길게 누르기', () => {
+  const touch = (el: Element, type: 'touchstart' | 'touchend') => {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? [{ clientX: 12, clientY: 12 }] : [] });
+    act(() => { el.dispatchEvent(ev); });
+  };
+  const ctx = (el: Element) => { const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 30, clientY: 30 }); act(() => { el.dispatchEvent(ev); }); return ev; };
+  const field = () => frame(0).querySelector('input, textarea') as HTMLElement;
+  const header = () => frame(0).querySelector('[data-testid="builder-block-0"] > div') as HTMLElement | null ?? frame(0).firstElementChild as HTMLElement;
+
+  it('⭐① 글자 칸 안 우클릭 = 블록 메뉴 0 · defaultPrevented false(브라우저의 칸 메뉴가 그대로) ② 틀 · 머리 줄 우클릭 = 메뉴 5항목', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const inField = ctx(field());
+    expect(inField.defaultPrevented).toBe(false);
+    await act(async () => { await Promise.resolve(); });
+    expect(menuItems()).toHaveLength(0);
+    const onHeader = ctx(header());
+    expect(onHeader.defaultPrevented).toBe(true);
+    await act(async () => { await Promise.resolve(); });
+    expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
+  });
+
+  it('⭐열린 ⋯ 메뉴의 항목에서 우클릭 · 길게 눌러도 블록 메뉴가 하나 더 뜨지 않음(⋯ 메뉴 팝업은 포털 — 화면에선 틀 밖 · React 트리에선 틀 안) — codex 6145', async () => {
+    vi.useFakeTimers();
+    try {
+      await draw(fromTemplate(THREE, 'release_note'), false);
+      await act(async () => { (frame(1).querySelector('button[aria-label$="더 보기"]') as HTMLButtonElement).click(); });
+      expect(menuItems()).toHaveLength(5);
+      const entry = menuItem(T.menuTop)!;
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 });
+      act(() => { entry.dispatchEvent(ev); });
+      await act(async () => { vi.advanceTimersByTime(50); });
+      expect(menuItems()).toHaveLength(5); // still only the ⋯ menu's five (a second, block menu would make ten)
+      touch(entry, 'touchstart');
+      await act(async () => { vi.advanceTimersByTime(900); });
+      expect(menuItems()).toHaveLength(5);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('⭐③ 글자 칸 안 길게 누르기(500ms+) = 블록 메뉴 0 · 머리 줄 길게 누르기 = 메뉴(대조군)', async () => {
+    vi.useFakeTimers();
+    try {
+      await draw(fromTemplate(THREE, 'release_note'), false);
+      touch(field(), 'touchstart');
+      await act(async () => { vi.advanceTimersByTime(900); });
+      expect(menuItems()).toHaveLength(0);
+      touch(field(), 'touchend');
+      touch(header(), 'touchstart');
+      await act(async () => { vi.advanceTimersByTime(900); });
+      expect(menuItems().length).toBeGreaterThan(0); // (the control: the same long press on the head line does open the block menu)
+    } finally { vi.useRealTimers(); }
+  });
+});
+
