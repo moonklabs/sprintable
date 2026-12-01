@@ -134,7 +134,7 @@ export function IntentSuggestionCard({ messageId, content, isMine, entityStatusB
           // 대상-프로젝트: 의도 제안 참조는 문서 id뿐이라 대상 프로젝트를 모른다(문서 페이지가 착지 뒤 자기 프로젝트로 연다).
           href={flatHref(`/docs?id=${suggestion.ref.id}`)}
           onClick={handleDismiss}
-          className="rounded border border-ds-line-control px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft"
+          className="rounded border border-ds-line-control px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
         >
           {t('intentSuggestionGoToDoc')}
         </Link>
@@ -143,12 +143,12 @@ export function IntentSuggestionCard({ messageId, content, isMine, entityStatusB
           type="button"
           onClick={() => void handleConfirm()}
           disabled={state.status === 'submitting'}
-          className="rounded border border-ds-line-control px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft disabled:opacity-60"
+          className="rounded border border-ds-line-control px-1.5 py-0.5 font-medium text-primary hover:bg-ds-action-soft disabled:opacity-60 touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
         >
           {state.status === 'submitting' ? t('intentSuggestionSubmitting') : t('intentSuggestionConfirm')}
         </button>
       )}
-      <button type="button" onClick={handleDismiss} className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t('intentSuggestionDismiss')}>
+      <button type="button" onClick={handleDismiss} className="shrink-0 text-muted-foreground hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center" aria-label={t('intentSuggestionDismiss')}>
         <X className="size-ds-icon-sm" aria-hidden />
       </button>
     </div>

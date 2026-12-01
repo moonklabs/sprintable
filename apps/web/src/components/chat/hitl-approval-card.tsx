@@ -96,7 +96,7 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
             onChange={(e) => setReason(e.target.value)}
             placeholder={t('hitlDenyReasonPlaceholder')}
             disabled={locked}
-            className="h-8 flex-1"
+            className="h-8 flex-1 touch:min-h-ds-touch"
             autoFocus
           />
           <div className="flex gap-1.5">
@@ -106,11 +106,11 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
               variant="destructive"
               onClick={() => void respond(formatHitlReply('deny', reason))}
               disabled={locked}
-              className="flex-1 sm:flex-none"
+              className="flex-1 touch:min-h-ds-touch sm:flex-none"
             >
               {t('hitlDenySubmit')}
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setShowDenyInput(false)} disabled={submitting}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setShowDenyInput(false)} disabled={submitting} className="touch:min-h-ds-touch touch:min-w-ds-touch">
               {t('hitlCancel')}
             </Button>
           </div>
@@ -122,8 +122,9 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
             size="sm"
             onClick={() => void respond(formatHitlReply('allow'))}
             disabled={locked}
-            className="flex-1"
+            className="flex-1 touch:min-h-ds-touch"
           >
+            {/* story 5079 — the person answers an agent's approval request with these two: on a touch screen each is a 44 high press (the drawn size stays on a mouse) */}
             <Check className="size-ds-icon-sm" aria-hidden />
             {t('hitlAllow')}
           </Button>
@@ -133,7 +134,7 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
             variant="destructive"
             onClick={() => setShowDenyInput(true)}
             disabled={locked}
-            className="flex-1"
+            className="flex-1 touch:min-h-ds-touch"
           >
             <X className="size-ds-icon-sm" aria-hidden />
             {t('hitlDeny')}

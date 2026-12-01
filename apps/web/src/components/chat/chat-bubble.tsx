@@ -880,8 +880,9 @@ export function ChatBubble({
               <button
                 type="button"
                 onClick={() => setBlockedMessageRevealed(true)}
-                className="not-italic underline underline-offset-2 hover:text-foreground"
+                className="not-italic underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
               >
+                {/* story 5079 — «보기» ends the placeholder's sentence: on a touch screen it is a 44 × 44 button (a taller box, not a transparent band — a band would lie over the sentence's last words and take a long press that starts a text selection) */}
                 {t('blockedSenderMessageReveal')}
               </button>
             </div>
@@ -1021,8 +1022,9 @@ export function ChatBubble({
             <button
               type="button"
               onClick={() => setBlockedMessageRevealed(false)}
-              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
             >
+              {/* story 5079 — «숨기기» stands on its own line under the message: on a touch screen it is a taller button (a band would lie over the time line's «⋯» · reply buttons just below it) */}
               {t('blockedSenderMessageHide')}
             </button>
           )}
