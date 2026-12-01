@@ -399,12 +399,15 @@ def test_the_catalog_has_every_unapply_sentence_in_both_languages_and_the_new_ta
 @pytest.mark.skipif(not _REAL_DB_URL, reason="real Postgres 필요")
 @pytest.mark.anyio
 async def test_the_count_of_running_repeats_and_the_delete_are_not_separated_by_a_publish_or_a_resume():
-    """a repeat that starts between the count and the delete would leave a running repeat with no application: a publish in flight (it holds the key's lock · and may create the schedule) and a resume (it updates a
-    schedule row) both make the unapply WAIT — the holder never lets go during the call, so it is not a race (without the locks the call would not wait at all)"""
-    from sqlalchemy import select, text
+    """a repeat that starts between the count and the delete would leave a running repeat with no application. A publish of the key (it may create the schedule) and a RESUME of a schedule of the key both hold the
+    key's lock shared to the end of their transaction, so the unapply (exclusive) WAITS for them, and a resume WAITS for an unapply in flight. The holder never lets go during the call, so it is not a race (without the
+    locks the call would not wait at all). No schedule row is locked by the unapply (the scheduler holds a batch of due rows and publishes in one transaction: a row lock here would deadlock with it)."""
+    from sqlalchemy import text
     from sqlalchemy.exc import DBAPIError
     from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
     from app.routers import events as ev
+    from app.routers.recipe_repeat_schedules import resume_repeat_schedule
+    from sqlalchemy import select
 
     engine, Session = await _realdb_session()
     try:
@@ -415,22 +418,24 @@ async def test_the_count_of_running_repeats_and_the_delete_are_not_separated_by_
             p1 = await _seed_project(s, org_id)
             await _bind(s, org_id, key, p1)
             await _repeat(s, org_id, p1, key, status="paused")
+            schedule_id = (await s.execute(select(RecipeRepeatSchedule.id).where(RecipeRepeatSchedule.definition_key == key))).scalar_one()
             before = await _rows(s, org_id, key)
-            # ① a publish of this key in flight holds the key's lock (shared)
+            # ① a publish / a resume of this key in flight holds the key's lock (shared): the unapply waits
             await ev._event_definition_use_lock(holder, org_id, key, exclusive=False)
             await s.execute(text("SET LOCAL lock_timeout = '300ms'"))
             with pytest.raises(DBAPIError):
                 await _unapply(s, did, user_id=admin, org_id=org_id, project_id=p1)
             await s.rollback(); await holder.rollback()
             assert await _rows(s, org_id, key) == before
-            # ② a resume holds the schedule row (an UPDATE in flight)
-            await holder.execute(select(RecipeRepeatSchedule.id).where(RecipeRepeatSchedule.definition_key == key).with_for_update())
+            # ② an unapply in flight holds it exclusively: a RESUME of a schedule of this key waits (so it cannot slip in after the count)
+            await ev._event_definition_use_lock(holder, org_id, key, exclusive=True)
             await s.execute(text("SET LOCAL lock_timeout = '300ms'"))
             with pytest.raises(DBAPIError):
-                await _unapply(s, did, user_id=admin, org_id=org_id, project_id=p1)
+                await resume_repeat_schedule(p1, schedule_id, auth=_auth(admin, org_id), session=s)
             await s.rollback(); await holder.rollback()
-            assert await _rows(s, org_id, key) == before
-            # nothing in flight: the paused repeat does not block and the unapply goes
+            status = (await s.execute(select(RecipeRepeatSchedule.status).where(RecipeRepeatSchedule.id == schedule_id))).scalar_one()
+            assert status == "paused"  # (the resume did not go through)
+            # ③ nothing in flight: the paused repeat does not block and the unapply goes
             assert (await _unapply(s, did, user_id=admin, org_id=org_id, project_id=p1)).status_code == 204
     finally:
         await engine.dispose()

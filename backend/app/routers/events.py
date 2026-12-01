@@ -49,6 +49,7 @@ from app.services.agent_onboarding_config import resolve_locale_from_request
 from app.services.stream_access import RECHECK_BEFORE_SEND_SEC, AccessRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
 from app.core.error_envelope import human_error
+from app.services.event_definition_lock import event_definition_use_lock as _event_definition_use_lock
 from app.services.event_refusal_words import action_denied_sentence, payload_refusal_sentence
 from app.services.i18n_catalog import t
 from app.services.member_resolver import (
@@ -2935,15 +2936,6 @@ async def _stage_publish_rejection_detail(db: AsyncSession, definition, rejectio
     }
 
 
-async def _event_definition_use_lock(db: AsyncSession, org_id: uuid.UUID, definition_key: str, *, exclusive: bool) -> None:
-    """story 5080 — «never used» has to be true at the moment of the delete, not only when it was counted: a publish landing between the count and the
-    delete would leave a card of a deleted definition (a bare text, no buttons). So every publish of a key takes this lock SHARED — before it reads the
-    definition, held to the end of its transaction (the publishers do not wait for each other) — and a delete takes it EXCLUSIVE before it counts (it waits
-    for the publishes in flight, sees their cards, and a publish that comes after finds the definition gone). Transaction-scoped: it is let go on commit/rollback."""
-    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
-    await db.execute(text(f"SELECT {fn}(hashtextextended(:k, 0))"), {"k": f"event_definition_use:{org_id}:{definition_key}"})
-
-
 async def _enabled_event_definition(db: AsyncSession, org_id: uuid.UUID, definition_key: str):
     """the enabled definition of a key for this organisation (its own over the preset one) — the publish core and the people-only card gate read it the same way"""
     from app.models.event_definition import EventDefinition
@@ -4778,8 +4770,9 @@ async def unapply_recipe_role_bindings(
     if not applied:
         raise _refuse(404, "event_definition_not_applied", "events.definition_not_applied")
 
-    # the count and the delete must not be separated by a repeat that starts in between: a publish of this event in flight holds the key's lock (shared) to the end of its transaction and may create the
-    # schedule — wait for it (exclusive), then LOCK the schedule rows of this scope (a resume updates one: it waits until this transaction ends) before counting which of them run
+    # the count and the delete must not be separated by a repeat that starts in between: a publish of this event (it may create the schedule) and a RESUME of one both hold the key's lock (shared) to the end
+    # of their transaction — wait for them (exclusive) before counting. No schedule row is locked here on purpose: the repeat scheduler holds a batch of due rows and publishes (taking this same lock) in
+    # that transaction, so «lock → wait for a row» in this order would meet «row → wait for lock» there and deadlock
     await _event_definition_use_lock(db, org_id, definition.key, exclusive=True)
     in_repeat_scope = [RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key]
     if project_id is not None:
@@ -4790,8 +4783,8 @@ async def unapply_recipe_role_bindings(
             RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key, RecipeRoleBinding.project_id.is_not(None),
         )
         in_repeat_scope.append(RecipeRepeatSchedule.project_id.not_in(own))
-    locked = (await db.execute(select(RecipeRepeatSchedule.status).where(*in_repeat_scope).with_for_update())).scalars().all()
-    repeats = sum(1 for status in locked if status == "active")
+    statuses = (await db.execute(select(RecipeRepeatSchedule.status).where(*in_repeat_scope))).scalars().all()
+    repeats = sum(1 for status in statuses if status == "active")
     if repeats:
         raise _refuse(409, "event_definition_unapply_repeating", "events.unapply_repeating", repeats=repeats)
 
