@@ -41,8 +41,8 @@ def normalize_under_refs(raw: Any) -> list[dict[str, str]] | None:
 
 
 # story 5082 (PO 12-01) — a REPORT of several objects: the words of an agent that tells a person how the team's work stands. Only the SHAPE of the words says it is a report (never a word like «done» or «progress» — that depends on the way somebody writes):
-# (a) two or more LIST lines (a bullet · a number · a table row) that each point at exactly ONE object, the objects being different — one object per line; or (b) three or more different objects anywhere in the words. Two objects named in passing inside a sentence
-# («look at A and B») are not a report. The objects are the story / task links of the words, and — for the hint, when the server could not make a link of a «#N» — the bare «#N» too.
+# (a) two or more LIST lines (a bullet · a number · a table row) that each point at exactly ONE object, the objects being different — one object per line; or (b) `min_objects` or more different objects anywhere in the words: THREE in a room of agents only (two objects named in passing
+# inside a sentence — «look at A and B» — are not a report there), TWO in a room that has a PERSON in it (PO 12-01: the teacher's own report was two stories named inside the words — a person who reads a message about two objects is told by the card how they stand). The objects are the story / task links of the words, and — for the hint, when the server could not make a link of a «#N» — the bare «#N» too.
 _ITEM_LINE_RE = re.compile(r"^\s*(?:[-*+\u2022]\s|\d{1,2}[.)]\s|[\u2460-\u2473]\s?|\(?[A-Da-d][.)]\s|\|)")
 _BARE_NUMBER_RE = re.compile(r"(?<!#)#(\d{1,6})(?![A-Za-z0-9_])")  # (as the promoter reads a number: a Korean particle right after it is fine — «#5074를» — a Latin letter is not: a hex colour «#74747c»)
 _CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
@@ -89,7 +89,7 @@ def _objects_of(line: str, only: "set[tuple[str, str]] | None") -> set[tuple[str
     return found | bare
 
 
-def progress_report_shape(content: str, *, only: "set[tuple[str, str]] | None" = None) -> bool:
+def progress_report_shape(content: str, *, only: "set[tuple[str, str]] | None" = None, min_objects: int = 3) -> bool:
     """do the words have the shape of a REPORT of several objects (see above)? `only` = judge only the objects the server could point at; None = every story / task link and bare «#N» of the words (the hint's reading)."""
     if not content:
         return False
@@ -101,10 +101,10 @@ def progress_report_shape(content: str, *, only: "set[tuple[str, str]] | None" =
         every |= objs
         if len(objs) == 1 and _ITEM_LINE_RE.match(line):
             item_objects |= objs
-    return len(item_objects) >= 2 or len(every) >= 3
+    return len(item_objects) >= 2 or len(every) >= min_objects
 
 
-async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content: str, resolved_refs: list[dict[str, Any]]) -> list[dict[str, str]] | None:
+async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content: str, resolved_refs: list[dict[str, Any]], min_objects: int = 3) -> list[dict[str, str]] | None:
     """The objects of the agent's words that were GIVEN to the agent — as pointers — when there are at least UNDER_REFS_MIN of them; None otherwise (then the one-object `unfurl` is chosen as before).
     «given» = the sender is the story's assignee (`assignee_id` or a `story_assignees` row — the agent delegates are among them) or the task's assignee; «may see» = the sender's own access to the object's project."""
     from sqlalchemy import select
@@ -162,7 +162,7 @@ async def choose_under_refs(db: Any, *, org_id: uuid.UUID, sender: Any, content:
     if len(mine) >= UNDER_REFS_MIN:  # (story 5063: the objects GIVEN to the agent — as before, whatever the shape of the words)
         return normalize_under_refs(mine[:UNDER_REFS_MAX])
     # story 5082: an agent that tells a person how the TEAM's work stands names objects other members hold. They are pointed at too — when the words are a REPORT (not two objects named in passing) and the sender may see them.
-    if len(visible) >= UNDER_REFS_MIN and progress_report_shape(content, only={(k[0], str(k[1]).lower()) for k, _ in visible}):
+    if len(visible) >= UNDER_REFS_MIN and progress_report_shape(content, only={(k[0], str(k[1]).lower()) for k, _ in visible}, min_objects=min_objects):
         return normalize_under_refs([{"kind": k[0], "ref": str(k[1])} for k, _ in visible][:UNDER_REFS_MAX])
     return None
 
@@ -213,9 +213,9 @@ def lifted_number_hint(content: str, auto_story_ids: frozenset[uuid.UUID] | set[
     }
 
 
-def progress_card_hint(content: str) -> dict[str, str] | None:
+def progress_card_hint(content: str, *, min_objects: int = 3) -> dict[str, str] | None:
     """story 5082 — the words are the shape of a REPORT of several objects (see `progress_report_shape`) but the server attached no progress card (the numbers did not become links, or the objects are not ones the sender may see): say what makes the card come. None otherwise."""
-    if not progress_report_shape(content):
+    if not progress_report_shape(content, min_objects=min_objects):
         return None
     return {
         "code": "progress_card",
@@ -225,7 +225,7 @@ def progress_card_hint(content: str) -> dict[str, str] | None:
     }
 
 
-def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_story_ids: frozenset[uuid.UUID] | set[uuid.UUID], has_under_refs: bool = False) -> list[dict[str, Any]]:
+def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_story_ids: frozenset[uuid.UUID] | set[uuid.UUID], has_under_refs: bool = False, min_objects: int = 3) -> list[dict[str, Any]]:
     """the `hints` of a send's answer (an agent's own words only; a message that already carries blocks gets no «use choices»)."""
     if not sender_is_agent:
         return []
@@ -238,7 +238,7 @@ def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_st
     if lifted:
         out.append(lifted)
     if not has_blocks and not has_under_refs:
-        out_card = progress_card_hint(content)
+        out_card = progress_card_hint(content, min_objects=min_objects)
         if out_card:
             out.append(out_card)
     return out

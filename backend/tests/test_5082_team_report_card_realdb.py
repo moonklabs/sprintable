@@ -53,15 +53,48 @@ async def test_three_different_team_stories_anywhere_in_the_words_get_the_card()
         await engine.dispose()
 
 
-async def test_two_team_stories_named_in_passing_in_one_sentence_get_no_card_and_no_hint():
+async def _send_to(Session, w, room, caller, content):
+    return await _as(Session, w, caller, "POST", f"/api/v2/conversations/{room}/messages", {"content": content, "mentioned_ids": []})
+
+
+async def test_two_team_stories_named_in_passing_get_no_card_and_no_hint_in_a_room_of_agents_only():
     engine, Session, w = await _world()
     try:
         a = await _story(Session, w, w.p1, assignee=w.h_b)
         b = await _story(Session, w, w.p1, assignee=w.h_b)
-        r = await _send(Session, w, "agent_participant", f"{_tok('story', a)} 랑 {_tok('story', b)} 좀 봐 주길 바라는.")
+        r = await _send_to(Session, w, w.r_agents, "agent_participant", f"{_tok('story', a)} 랑 {_tok('story', b)} 좀 봐 주길 바라는.")  # (P1 · the room has agents only)
         body = _data(r)
         assert body["under_refs"] is None, body
-        assert not (_hints(r) or []), _hints(r)  # (not the shape of a report: nothing to say)
+        assert not (_hints(r) or []), _hints(r)  # (not the shape of a report there: nothing to say)
+    finally:
+        await engine.dispose()
+
+
+async def test_two_team_stories_named_inside_the_words_get_the_card_in_a_room_that_has_a_person_in_it():
+    """PO 12-01: the teacher's own report named two stories inside its words and the card did not come — that was the defect. A person who reads about two objects is told by the card how they stand."""
+    engine, Session, w = await _world()
+    try:
+        a = await _story(Session, w, w.p1, assignee=w.h_b)
+        b = await _story(Session, w, w.p1, assignee=w.h_b)
+        r = await _send_to(Session, w, w.r_human, "agent_participant", f"{_tok('story', a)} 는 끝났고 {_tok('story', b)} 는 리뷰 중인.")  # (the room has people in it)
+        assert _data(r)["under_refs"] == _ptr(a, b)
+        assert not [h for h in (_hints(r) or []) if h["code"] == "progress_card"]
+        one = await _send_to(Session, w, w.r_human, "agent_participant", f"{_tok('story', a)} 는 끝났고 다른 건 아직인.")  # (one object is never a card)
+        assert _data(one)["under_refs"] is None
+    finally:
+        await engine.dispose()
+
+
+async def test_the_hint_has_the_same_threshold_two_with_a_person_in_the_room_three_among_agents_only():
+    engine, Session, w = await _world()
+    try:
+        hidden1 = await _story(Session, w, w.p2, assignee=w.h_b)  # (the agent may not see P2: no card — so the hint is what is asked)
+        hidden2 = await _story(Session, w, w.p2, assignee=w.h_b)
+        words = f"{_tok('story', hidden1)} 랑 {_tok('story', hidden2)} 는 끝난."
+        human = await _send_to(Session, w, w.r_human, "agent_participant", words)
+        assert [h for h in (_hints(human) or []) if h["code"] == "progress_card"], _hints(human)
+        agents = await _send_to(Session, w, w.r_agents, "agent_participant", words)
+        assert not [h for h in (_hints(agents) or []) if h["code"] == "progress_card"], _hints(agents)
     finally:
         await engine.dispose()
 
@@ -144,8 +177,13 @@ def test_the_report_shape_reads_the_real_messages_of_the_po_to_the_teacher():
     why_not = "제품 결함인. 까닭 둘을 코드와 제 보고 글로 잼 — #5082로 열었고, 미르코가 마무리 중인 #5079 바로 다음에 잡는."
     assert progress_report_shape(remaining) is True  # (three different stories — one list line on its own)
     assert progress_report_shape(four_hours) is True  # (two list lines, one story each · and two more in the sentences)
-    assert progress_report_shape(closing) is False  # (two stories named in sentences)
-    assert progress_report_shape(why_not) is False  # (two stories named in a sentence)
+    assert progress_report_shape(closing) is False and progress_report_shape(why_not) is False  # (two stories named in sentences: not a report among agents)
+    assert progress_report_shape(closing, min_objects=2) is True and progress_report_shape(why_not, min_objects=2) is True  # (…but the teacher's own two reports — a room with a person in it — are)
+    # the two messages of 15:47Z and 15:50Z name THREE stories each: a report under either threshold (PO's recount)
+    delete_report = "이벤트 지우기 #5080을 dev 진짜 서버에서 재고 닫았는. 지울 수 없는 것은 까닭을 말하며 거절되는.\n남은 손질 둘은 #5081에서: 거절 알림 제목이 어긋나는 것.\n오늘 닫은 장 10개인. 폰 단추 44 크기 #5079는 이어서 dev에서 재는 중인."
+    touch_report = "폰 단추 44 크기 #5079도 dev에서 재고 닫았는.\n결재 묶음 머리 · 차단 글 «숨기기»는 dev에서 그 장면을 못 만들어 자동 화면 시험으로만 잰 것인.\n오늘 닫은 장 11개 — 지금 남은 일은 카드 거절을 사람 말로 #5081 · 팀 보고에 카드 붙이기 #5082."
+    for text in (delete_report, touch_report):
+        assert progress_report_shape(text) is True and progress_report_shape(text, min_objects=2) is True
     assert progress_report_shape("색은 #74747c 로 한다") is False and progress_report_shape("행 #12 와 #13") is False
 
 

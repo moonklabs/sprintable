@@ -4406,6 +4406,15 @@ async def send_message_core(
 
     # story 5059 (A): an AGENT's words that point at an object are shown WITH it — the server chooses the object (the first reference it resolved that the agent itself may see), nobody has to ask for a card. Written next to
     # the words in the same transaction (the message is not yet serialized: the answer · the live frames · every later read carry it). Any failure of the CHOICE leaves the message as it was (no unfurl), never fails the send.
+    # story 5082 (PO 12-01): the threshold of a «report» — two different objects in a room that has a PERSON in it, three in a room of agents only (read once; the hints below use the same)
+    _report_min_objects = 3
+    if getattr(sender, "type", None) == "agent":
+        try:
+            async with db.begin_nested():  # (a read in a savepoint: a database error here must not leave the send's own transaction aborted)
+                if await _conversation_has_human_participant(msg.conversation_id, db, org_id):
+                    _report_min_objects = 2
+        except Exception:  # noqa: BLE001 — the stricter threshold stays
+            logger.warning("report threshold read failed message=%s", msg.id, exc_info=True)
     if body.event_context is None and msg_references and getattr(sender, "type", None) == "agent":
         try:
             from app.services.chat_agent_help import choose_under_refs
@@ -4414,7 +4423,7 @@ async def send_message_core(
             async with db.begin_nested():  # (reads only — a savepoint so that a failed read cannot poison the send's own transaction)
                 # story 5063 (K3): words that point at TWO OR MORE objects GIVEN to this agent are shown as a progress card under them — the POINTERS only (kind · id): the title and the state are read for each viewer
                 # when the screen draws it. Then no single `unfurl` (the card holds those objects).
-                _under = await choose_under_refs(db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references) if not body.blocks and not getattr(body, "preset", None) else None
+                _under = await choose_under_refs(db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, min_objects=_report_min_objects) if not body.blocks and not getattr(body, "preset", None) else None
                 _unfurl = None if _under is not None else await choose_unfurl(
                     db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, auto_story_ids=frozenset(_auto_story_ids), extra_story_ids=_pr_story_ids,
                 )
@@ -5138,7 +5147,7 @@ async def send_message_core(
 
         _hints = send_hints(
             content=msg.content or "", sender_is_agent=getattr(sender, "type", None) == "agent", has_blocks=bool(body.blocks) or bool(getattr(body, "preset", None)),
-            auto_story_ids=frozenset(_auto_story_ids), has_under_refs=bool((msg.msg_metadata or {}).get("under_refs")),
+            auto_story_ids=frozenset(_auto_story_ids), has_under_refs=bool((msg.msg_metadata or {}).get("under_refs")), min_objects=_report_min_objects,
         )
         if _hints:
             response["hints"] = _hints
