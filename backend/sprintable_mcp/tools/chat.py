@@ -281,6 +281,30 @@ class GetChatMessageInput(ConversationScopedInput):
     message_id: str
 
 
+# story 5089 — a story is linked ONCE in a message. The server lifts a bare «#N» of the words into the story's link (and, from 5089, only the first of a story); this tool appends the `mentions` tokens at the END —
+# so a mention whose story is already in the words (its `entity:` token, or its bare number that the server will lift) would put the same story in the message twice. The bare-number reading below is a HEURISTIC of
+# the words (code spans and «PR #N» are not counted — the server leaves those alone, and a mention skipped for them would lose its link); the token check by id is exact.
+_CODE_SPAN_RE = re.compile(r"```.*?```|`[^`\n]+`", re.DOTALL)
+_PR_BEFORE_RE = re.compile(r"(?:\b[Pp][Rr]s?|\b[Pp]ull(?:[\s_-]*[Rr]equest)?|\b[Mm][Rr]s?)[\s:]*$")
+
+
+def _mention_already_in_content(content: str, mention_type: str, mention_id: str, story_number: int | None = None) -> bool:
+    """story 5089 — is this mention's entity already a part of the words? By its `entity:<type>:<id>` token (exact), or — for a story whose number is known — by its bare «#N» outside code spans and pull-request mentions."""
+    if not content:
+        return False
+    if f"entity:{mention_type}:{mention_id}".lower() in content.lower():
+        return True
+    if story_number is None or mention_type != "story":
+        return False
+    plain = _CODE_SPAN_RE.sub(lambda m: " " * len(m.group(0)), content)
+    # (the server's own reading of a bare number: digits — any Unicode digit, `int()` reads them — and NOT followed by a Latin letter (`#46abc` is a hex colour, not a story): the same boundary here; a number glued after a word or a path is left to the
+    # server as «not sure» — then the mention is appended as before)
+    for m in re.finditer(r"(?<![\w#/])#(\d+)(?![A-Za-z])", plain):
+        if int(m.group(1)) == story_number and not _PR_BEFORE_RE.search(plain[max(0, m.start() - 24):m.start()]):
+            return True
+    return False
+
+
 async def _resolve_mention_content(args: SendChatInput) -> str:
     """story 1995 + #2283 후속: mentions → `[title](entity:<type>:id) ` 토큰을 합성해 content에
     붙인다.
@@ -306,12 +330,20 @@ async def _resolve_mention_content(args: SendChatInput) -> str:
     "see this [My Doc](entity:doc:<uuid>) ".
     """
     tokens: list[str] = []
+    added: set[tuple[str, str]] = set()  # story 5089 — (type, id) already appended: the same entity named twice in `mentions` is one token
     for mention in args.mentions or []:
+        key = (mention.type, str(mention.id).lower())
+        if key in added or _mention_already_in_content(args.content, mention.type, mention.id):
+            continue  # (its token is in the words already — nothing to look up either)
         if mention.title is not None:
             tokens.append(f"[{escape_mention_title(mention.title)}](entity:{mention.type}:{mention.id}) ")
+            added.add(key)
             continue
         endpoint = _MENTION_ENTITY_ENDPOINTS[mention.type].format(id=mention.id)
         entity = await client.get(endpoint)
+        number = entity.get("story_number") if isinstance(entity, dict) else None
+        if isinstance(number, int) and _mention_already_in_content(args.content, mention.type, mention.id, number):
+            continue  # (its bare number is in the words: the server lifts that one into the link)
         token = (entity.get("reference_token") if isinstance(entity, dict) else None) or None
         if token is None:
             # ⛔PO 지적(2026-07-28, #2585 리뷰): "경고만"으로는 이 폴백이 실제로 얼마나
@@ -331,7 +363,10 @@ async def _resolve_mention_content(args: SendChatInput) -> str:
                 mention.type, mention.id,
             )
         tokens.append(f"{token} ")
+        added.add(key)
     token_block = "".join(tokens)
+    if not token_block:
+        return args.content  # (everything named is in the words already: the words as they are)
     return f"{args.content} {token_block}" if args.content else token_block
 
 

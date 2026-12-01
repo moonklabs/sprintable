@@ -472,15 +472,26 @@ async def promote_bare_story_refs(
     if not story_by_number:
         return result, promoted_ids
 
-    # 뒤에서부터 치환 — 앞쪽 매치의 인덱스가 뒤 치환으로 밀리지 않게.
-    for start, end, number in sorted(candidates, key=lambda c: c[0], reverse=True):
+    # story 5089 (PO 12-01) — a story is LINKED ONCE in a message. Measured on 12-01: the same «#N» four times became four long title links (54 → 506 characters), an explicit link of the story + its bare number kept both, and
+    # an agent's report grew several times over. Now: a bare «#N» of a story whose link is ALREADY in the words (typed by the sender · or lifted just above from `repo#N`) is left exactly as written, and of the bare
+    # numbers of one story only the FIRST (in the order of the words) becomes the link — the rest stay `#N`, short. The rule reads the words, so a message written again (an edit) never grows: its own link is «already there».
+    from app.services.mention_parser import extract_chat_entity_mentions  # (a function-local import: mention_parser imports the other way at module level)
+    already_linked: set[uuid.UUID] = {eid for etype, eid in extract_chat_entity_mentions(result) if etype == "story"}
+    chosen: list[tuple[int, int, uuid.UUID, str]] = []
+    for start, end, number in sorted(candidates, key=lambda c: c[0]):  # (the order of the words: the FIRST of a story is the one that is linked)
         found = story_by_number.get(number)
         if found is None:
             continue
         story_id, title = found
+        if story_id in already_linked:
+            continue
         token = build_reference_token("story", story_id, f"#{number} {title}")
         if token is None:
             continue
+        already_linked.add(story_id)
+        chosen.append((start, end, story_id, token))
+    # 뒤에서부터 치환 — 앞쪽 매치의 인덱스가 뒤 치환으로 밀리지 않게.
+    for start, end, story_id, token in sorted(chosen, key=lambda c: c[0], reverse=True):
         result = result[:start] + token + result[end:]
         promoted_ids.add(story_id)
     return result, promoted_ids
