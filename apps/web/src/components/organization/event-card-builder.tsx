@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { BlockCard } from '@/components/chat/blocks/block-card';
+import { renderTextWithMissingMarkers } from '@/components/chat/event-block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
@@ -112,11 +113,24 @@ function ActionRowEditor({ row, index, blockId, edit, model, choices, defs, curr
       {warning ? <p role="status" className="flex items-start gap-1.5 text-ds-small text-ds-ink-2" data-testid={`action-warning-${index}`}><Icon name="warning" size="sm" className="mt-0.5 shrink-0" />{warning}</p> : null}
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
         <Checkbox label={t('actionHumanOnly')} checked={row.auth?.humanOnly === true} onCheckedChange={(c) => edit(updateActionRow(model, blockId, index, { humanOnly: c === true }))} />
-        {/* (the text is the person's own while typing — it is cut into roles when the field is left; the key changes with the saved roles so a removed row never shows a neighbour's text) */}
-        <Input key={`${index}:${roles.join('|')}`} aria-label={t('actionRoles')} placeholder={t('actionRoles')} className="min-w-40 flex-1" defaultValue={roles.join(', ')}
-          onBlur={(e) => edit(updateActionRow(model, blockId, index, { roles: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) }))} />
+        <RolesInput roles={roles} label={t('actionRoles')} onChange={(next) => edit(updateActionRow(model, blockId, index, { roles: next }))} />
       </div>
     </div>
+  );
+}
+
+const parseRoles = (text: string): string[] => text.split(',').map((x) => x.trim()).filter(Boolean);
+
+/**
+ * the roles that may press a button, typed as «pm, qa». The roles are saved on EVERY change (a window closed with Esc keeps what was typed); the text stays as typed — a comma at the end is not cut away while the person is still writing the next role —
+ * and when the roles change from somewhere else (a row removed above · the JSON view) the field shows those roles instead of its old text.
+ */
+function RolesInput({ roles, label, onChange }: { roles: string[]; label: string; onChange: (roles: string[]) => void }) {
+  const [typed, setTyped] = useState(() => roles.join(', '));
+  const same = parseRoles(typed).join('\u0000') === roles.join('\u0000');
+  return (
+    <Input aria-label={label} placeholder={label} className="min-w-40 flex-1" value={same ? typed : roles.join(', ')}
+      onChange={(e) => { setTyped(e.target.value); onChange(parseRoles(e.target.value)); }} />
   );
 }
 
@@ -215,7 +229,7 @@ export function EventCardBuilder({ value, onChange, payloadSchemaText, definitio
       {preview ? (
         <div className="flex min-w-0 flex-col gap-1" data-testid="event-card-preview">
           <span className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-3"><Icon name="visibility" size="sm" />{t('previewTitle')}</span>
-          <BlockCard blocks={preview.blocks} renderBlock={(block) => (preview.actions.get(block) ? <PreviewButtons labels={preview.actions.get(block)!} /> : undefined)} />
+          <BlockCard blocks={preview.blocks} renderText={(text) => renderTextWithMissingMarkers(text, (href) => href)} renderBlock={(block) => (preview.actions.get(block) ? <PreviewButtons labels={preview.actions.get(block)!} /> : undefined)} />
           <span className="text-ds-small text-ds-ink-3">{t('previewNote')}</span>
         </div>
       ) : null}

@@ -137,13 +137,31 @@ describe('the event card builder', () => {
     expect(changes).toEqual([]);
   });
 
-  it('the auth of a button: «only people» and the roles (cut into a list when the field is left)', async () => {
+  it('⭐the roles of a button are saved AT ONCE (a window closed with Esc keeps what was typed) and the text stays as typed — a comma at the end is not cut away', async () => {
     await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '승인', action: 'publish', definition_key: 'org.acme.ok' }] }] }));
-    const roles = container.querySelector(`input[aria-label="${T.actionRoles}"]`) as HTMLInputElement;
-    await typeInto(roles, 'pm, qa');
-    expect(changes).toEqual([]); // (still typing)
-    await act(async () => { roles.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); roles.blur(); });
+    const roles = () => container.querySelector(`input[aria-label="${T.actionRoles}"]`) as HTMLInputElement;
+    await typeInto(roles(), 'pm,');
+    expect(lastTemplate().blocks[0]).toEqual({ type: 'actions', actions: [{ label: '승인', action: 'publish', definition_key: 'org.acme.ok', auth: { role: ['pm'] } }] });
+    expect(roles().value).toBe('pm,'); // (the person is still writing the next role)
+    await typeInto(roles(), 'pm, qa');
     expect(lastTemplate().blocks[0]).toEqual({ type: 'actions', actions: [{ label: '승인', action: 'publish', definition_key: 'org.acme.ok', auth: { role: ['pm', 'qa'] } }] });
+    expect(roles().value).toBe('pm, qa');
+  });
+
+  it('a removed row never shows its neighbour\'s roles', async () => {
+    await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '하나', action: 'publish', definition_key: 'org.acme.ok', auth: { role: ['pm'] } }, { label: '둘', action: 'publish', definition_key: 'org.acme.ok', auth: { role: ['qa'] } }] }] }));
+    const all = () => Array.from(container.querySelectorAll(`input[aria-label="${T.actionRoles}"]`)) as HTMLInputElement[];
+    expect(all().map((i) => i.value)).toEqual(['pm', 'qa']);
+    await act(async () => { (container.querySelector('button[aria-label="1번째 단추 빼기"]') as HTMLButtonElement).click(); });
+    expect(all().map((i) => i.value)).toEqual(['qa']);
+  });
+
+  it('⭐the preview draws its words like the chat card: **bold** is bold (not two asterisks) · a missing value is marked', async () => {
+    await draw(JSON.stringify({ blocks: [{ type: 'header', text: '**{{payload.stage}}** 단계' }, { type: 'text', text: '번역 {{t.greeting}}' }] }));
+    const preview = q('[data-testid="event-card-preview"]')!;
+    expect(preview.textContent).not.toContain('**');
+    expect(preview.querySelector('strong')?.textContent).toBe('stage'); // (the example value of the field: its name)
+    expect(preview.querySelector('em')?.textContent).toContain('missing'); // (an argument that is not given is marked, never invented)
   });
 
   it('⭐the preview\'s buttons do nothing — the chat card publishes an event on a press, a preview must never', async () => {
