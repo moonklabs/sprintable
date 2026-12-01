@@ -280,12 +280,12 @@ def _fit_to_blocks(slots: tuple[Slot, ...], template: list[dict[str, Any]], valu
         if b.get("type") == "table" and isinstance(b.get("columns"), list) and b["columns"]:
             g = _whole_slot(by_name, b.get("rows"), "grid")
             if g is not None:
-                size[g.name] = len(b["columns"])
+                size.setdefault(g.name, len(b["columns"]))  # (the FIRST block that sizes a slot wins: two blocks that need different sizes cannot both be met by any value — the later one is the one the save check names)
         if b.get("type") == "chart" and isinstance(b.get("labels"), list) and b["labels"] and isinstance(b.get("series"), list):
             for sr in b["series"]:
                 n = _whole_slot(by_name, sr.get("points") if isinstance(sr, dict) else None, "numbers")
                 if n is not None:
-                    size[n.name] = len(b["labels"])
+                    size.setdefault(n.name, len(b["labels"]))
     words: dict[str, int] = {}  # a `strings` slot used as heads / labels -> how many sample words it needs
     for b in blocks:
         if b.get("type") == "table":

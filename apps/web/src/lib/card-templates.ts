@@ -130,8 +130,8 @@ export function sampleSizes(blocks: Record<string, unknown>[]): Record<string, n
   const seriesPoints = (b: Record<string, unknown>): string[] => (Array.isArray(b.series) ? (b.series as Record<string, unknown>[]).map((s) => whole(s?.points)).filter((p): p is string => p !== null) : []);
   // 1) TYPED column heads / labels size the list that fills them (a table's grid rows · a chart's series points)
   for (const b of blocks) {
-    if (b.type === 'table' && Array.isArray(b.columns) && b.columns.length > 0) { const g = whole(b.rows); if (g) sizes[g] = b.columns.length; }
-    if (b.type === 'chart' && Array.isArray(b.labels) && b.labels.length > 0) for (const p of seriesPoints(b)) sizes[p] = b.labels.length;
+    if (b.type === 'table' && Array.isArray(b.columns) && b.columns.length > 0) { const g = whole(b.rows); if (g) sizes[g] ??= b.columns.length; } // (the FIRST block that sizes a variable wins — two blocks that need different sizes cannot both be met by any value: the later one is the one the server names)
+    if (b.type === 'chart' && Array.isArray(b.labels) && b.labels.length > 0) for (const p of seriesPoints(b)) sizes[p] ??= b.labels.length;
   }
   // 2) heads / labels that are themselves a variable are as many words as the list paired with them (a template that uses the same numbers variable in a chart with typed labels AND in one with labels from a variable must fit both)
   for (const b of blocks) {

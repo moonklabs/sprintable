@@ -101,6 +101,20 @@ def test_the_save_check_fits_paired_samples_to_each_other_in_any_block_order() -
     assert fitted["cols"] == ["Sample"] * 3 and fitted["body"] == [["Sample"] * 3]
 
 
+def test_two_blocks_that_need_different_sizes_of_one_list_are_refused_and_the_later_block_is_named_in_either_order() -> None:
+    """a numbers slot used by a chart with 3 typed labels and a chart with 5: no value fits both, so the save check refuses — and it names the LATER block whichever order they stand in (the first block that sizes the slot wins)"""
+    slots = [{"name": "title", "kind": "text", "required": True}, {"name": "p", "kind": "numbers", "required": False, "max_entries": 12}]
+    head = {"type": "header", "text": "{{title}}"}
+    three = {"type": "chart", "kind": "bar", "labels": ["a", "b", "c"], "series": [{"name": "s", "points": "{{p}}"}]}
+    five = {"type": "chart", "kind": "bar", "labels": ["a", "b", "c", "d", "e"], "series": [{"name": "s", "points": "{{p}}"}]}
+    for blocks, named in (([head, three, five], "blocks[2]"), ([head, five, three], "blocks[2]")):
+        with pytest.raises(ocp.InvalidOrgPresetError) as e:
+            ocp.check_definition(ocp.slots_from_json(slots), blocks)
+        assert named in str(e.value), (blocks, str(e.value))
+    assert ocp.sample_values(ocp.slots_from_json(slots), only_required=False, template=[head, three, five])["p"] == [1, 2, 3]
+    assert ocp.sample_values(ocp.slots_from_json(slots), only_required=False, template=[head, five, three])["p"] == [1, 2, 3, 4, 5]
+
+
 def test_a_sample_the_slots_own_limit_forbids_is_refused_naming_the_slot() -> None:
     """12 typed labels with a numbers slot capped at 5 can never be sent: the save check says so, at that slot (not as a block error)"""
     nums = {"name": "p", "kind": "numbers", "required": True, "max_entries": 5}

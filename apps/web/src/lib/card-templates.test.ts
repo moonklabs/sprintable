@@ -70,6 +70,12 @@ describe('sampleValues — every variable, or only the required ones, by that ru
     const slots = [{ name: 'labels', kind: 'strings', required: false, max_entries: 12 }, { name: 'trend', kind: 'numbers', required: false, max_entries: 12 }] as never;
     expect(sampleValues({ slots, blocks: charts })).toEqual({ labels: ['labels', 'labels', 'labels'], trend: [1, 2, 3] });
   });
+  it('two blocks that need different sizes of one variable: the FIRST wins (the later block is the one the server names) — the same in either order of the same two blocks', () => {
+    const three = { type: 'chart', kind: 'bar', labels: ['a', 'b', 'c'], series: [{ name: 's', points: '{{p}}' }] };
+    const five = { type: 'chart', kind: 'bar', labels: ['a', 'b', 'c', 'd', 'e'], series: [{ name: 's', points: '{{p}}' }] };
+    expect(sampleSizes([three, five])).toEqual({ p: 3 });
+    expect(sampleSizes([five, three])).toEqual({ p: 5 });
+  });
   it('callShape: the text under «에이전트가 보내는 형식» uses the same values', () => {
     const t = { name: 'org.x', title: { ko: 'x', en: 'x' }, about: '', slots, blocks: [], source: 'org' } as never;
     expect(callShape(t)).toBe('preset: "org.x"\nvalues: {\n  "title": "title",\n  "state": "working"\n}');
