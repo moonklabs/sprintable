@@ -474,17 +474,42 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Only a person who is an admin can delete an event",
     },
     "events.definition_delete_in_use": {
-        "ko": "프로젝트 {projects}곳에 적용 · 반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 돼요",
-        "en": "It is applied in projects ({projects}) and has repeats ({repeats}), so it can't be deleted — turning it off still works",
+        "ko": "프로젝트 {projects}곳에 적용 · 반복 {repeats}개가 걸려 있어 지울 수 없어요 — 적용은 «프로젝트에 적용» 창에서 풀 수 있어요 · 끄기는 바로 돼요",
+        "en": "It is applied in projects ({projects}) and has repeats ({repeats}), so it can't be deleted — you can unapply it in the «Apply to project» window · turning it off works right away",
     },
     # (the PO's rule: say only the part that is not zero — «프로젝트 0곳에 적용 · 반복 2개» makes a first-time reader ask «0 places, then why?»; the numbers stay in the body)
     "events.definition_delete_in_use_projects": {
-        "ko": "프로젝트 {projects}곳에 적용돼 있어 지울 수 없어요 — 끄기는 돼요",
-        "en": "It is applied in projects ({projects}), so it can't be deleted — turning it off still works",
+        "ko": "프로젝트 {projects}곳에 적용돼 있어 지울 수 없어요 — 적용은 «프로젝트에 적용» 창에서 풀 수 있어요 · 끄기는 바로 돼요",
+        "en": "It is applied in projects ({projects}), so it can't be deleted — you can unapply it in the «Apply to project» window · turning it off works right away",
     },
     "events.definition_delete_in_use_repeats": {
-        "ko": "반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 돼요",
-        "en": "It has repeats ({repeats}), so it can't be deleted — turning it off still works",
+        "ko": "반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 바로 돼요",
+        "en": "It has repeats ({repeats}), so it can't be deleted — turning it off works right away",
+    },
+    # story 5083 — taking back an application (the «프로젝트에 적용» window): every refusal in words
+    "events.unapply_scope_required": {
+        "ko": "어느 범위의 적용을 풀지 알려 주세요",
+        "en": "Say which scope's application to unapply",
+    },
+    "events.unapply_agent": {
+        "ko": "적용은 사람 관리자만 풀 수 있어요",
+        "en": "Only a person who is an admin can unapply an event",
+    },
+    "events.unapply_not_admin": {
+        "ko": "적용은 조직 관리자만 풀 수 있어요",
+        "en": "Only an organisation admin can unapply an event",
+    },
+    "events.unapply_project_not_found": {
+        "ko": "프로젝트를 찾지 못했어요",
+        "en": "That project can't be found",
+    },
+    "events.definition_not_applied": {
+        "ko": "적용돼 있지 않아요",
+        "en": "It is not applied there",
+    },
+    "events.unapply_repeating": {
+        "ko": "반복 {repeats}개가 돌고 있어요 — 먼저 멈춰 주세요",
+        "en": "{repeats} repeat(s) are still running — pause them first",
     },
     "events.definition_delete_has_cards": {
         "ko": "이 이벤트로 나간 카드가 {cards}장 있어 지울 수 없어요 — 끄기는 돼요",

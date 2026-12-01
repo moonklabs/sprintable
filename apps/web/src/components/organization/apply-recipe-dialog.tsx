@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { fetchWithAuth } from '@/lib/db/client';
+import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 import { cyclicStages, type EventDefinitionResponse } from '@/components/loops/loop-create-dialog';
 import { RecipeRoleMappingFields, type ChannelConnectionOption, type GenerationConnectorOption } from '@/components/organization/recipe-role-mapping-fields';
@@ -65,6 +66,23 @@ export function ApplyRecipeDialog({
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // story 5083 — where this event is already applied (the delete refusal says only «N places»; the admin has to find WHICH project to unapply): the organisation as a whole · the projects
+  const [applied, setApplied] = useState<{ orgWide: boolean; projectIds: Set<string> }>({ orgWide: false, projectIds: new Set() });
+  // the one confirm of taking an application back (inside the window — no second dialog): which scope is being asked about
+  const [unapplyAsk, setUnapplyAsk] = useState<'project' | 'org' | null>(null);
+  const [unapplying, setUnapplying] = useState(false);
+
+  const loadApplied = useCallback(() => {
+    if (!target) return;
+    void (async () => {
+      try {
+        const res = await fetchWithAuth(`/api/events/definitions/${target.id}/applied-scopes`);
+        if (!res.ok) return; // (no marks — the window works as before)
+        const json = await res.json() as { org_wide?: boolean; project_ids?: string[] };
+        setApplied({ orgWide: !!json.org_wide, projectIds: new Set(json.project_ids ?? []) });
+      } catch { /* no marks */ }
+    })();
+  }, [target]);
 
   const loadChannelConnections = useCallback(() => {
     if (!orgId) { setChannelConnectionsStatus('loaded'); return; }
@@ -112,6 +130,9 @@ export function ApplyRecipeDialog({
     setRoleMapping({});
     setError(null);
     setWarnings([]);
+    setUnapplyAsk(null);
+    setApplied({ orgWide: false, projectIds: new Set() });
+    loadApplied();
     void (async () => {
       const res = await fetchWithAuth('/api/projects');
       if (!res.ok) return;
@@ -120,7 +141,7 @@ export function ApplyRecipeDialog({
     })();
     loadChannelConnections();
     loadGenerationConnectors();
-  }, [open, orgId, loadChannelConnections, loadGenerationConnectors]);
+  }, [open, orgId, loadChannelConnections, loadGenerationConnectors, loadApplied]);
 
   const loadProjectData = useCallback(() => {
     if (!projectId || !target) { setMembers([]); setRoleMapping({}); setAgentsLoadFailed(false); return; }
@@ -163,6 +184,7 @@ export function ApplyRecipeDialog({
   }, [projectId, target]);
 
   useEffect(() => { loadProjectData(); }, [loadProjectData]);
+  useEffect(() => { setUnapplyAsk(null); }, [projectId]);
 
   if (!target) return null;
   const stages = cyclicStages(target);
@@ -220,6 +242,49 @@ export function ApplyRecipeDialog({
     }
   };
 
+  // story 5083 — take an application back: the scope is named (this project · the organisation as a whole); the server decides (a repeat still running there is a 409 in its own sentence)
+  const unapply = async (scope: 'project' | 'org') => {
+    if (scope === 'project' && !projectId) return;
+    setUnapplying(true);
+    setError(null);
+    try {
+      const query = scope === 'project' ? `project_id=${encodeURIComponent(projectId)}` : 'scope=org';
+      const res = await fetchWithAuth(`/api/events/definitions/${target.id}/bindings?${query}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(extractBackendErrorMessage(body, t) ?? t('eventApplyErrorGeneric'));
+        return;
+      }
+      addToast({ type: 'success', title: t('eventUnapplySuccessToast') });
+      setUnapplyAsk(null);
+      loadApplied();
+      if (scope === 'project') loadProjectData();
+    } catch {
+      setError(t('eventApplyErrorGeneric'));
+    } finally {
+      setUnapplying(false);
+    }
+  };
+
+  const unapplyBox = (scope: 'project' | 'org') => (
+    <div className="space-y-2 rounded-md border border-input px-2.5 py-2 text-xs" data-testid={`apply-recipe-unapply-${scope}`}>
+      {scope === 'org' ? <p className="text-muted-foreground">{t('eventUnapplyOrgNote')}</p> : null}
+      {unapplyAsk === scope ? (
+        <>
+          <p className="text-foreground">{scope === 'project' ? t('eventUnapplyConfirmBody') : t('eventUnapplyOrgConfirmBody')}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setUnapplyAsk(null)} disabled={unapplying}>{tc('cancel')}</Button>
+            <Button variant="destructive" size="sm" onClick={() => void unapply(scope)} disabled={unapplying}>{t('eventUnapplyConfirmCta')}</Button>
+          </div>
+        </>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => setUnapplyAsk(scope)} disabled={unapplying || applying}>
+          {scope === 'project' ? t('eventUnapplyCta') : t('eventUnapplyOrgCta')}
+        </Button>
+      )}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!applying) onOpenChange(next); }}>
       <DialogContent>
@@ -240,10 +305,13 @@ export function ApplyRecipeDialog({
           >
             <option value="">{t('eventApplyProjectPlaceholder')}</option>
             {projects.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
+              <option key={p.id} value={p.id}>{applied.projectIds.has(p.id) ? t('eventApplyProjectApplied', { name: p.name }) : p.name}</option>
             ))}
           </select>
         </div>
+
+        {applied.orgWide ? unapplyBox('org') : null}
+        {projectId && applied.projectIds.has(projectId) ? unapplyBox('project') : null}
 
         {!projectId ? (
           <p className="text-xs text-muted-foreground">{t('eventApplySelectProjectHint')}</p>
