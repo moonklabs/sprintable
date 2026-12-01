@@ -52,7 +52,7 @@ import { parseCardRef } from './cards/card-kinds';
 import { EventBlockCard, isMachineEventContent } from './event-block-card';
 import { EventTextFallback } from './event-text-fallback';
 import { parseBlockTemplate, type EventDefinitionSummary } from '@/lib/block-template';
-import { segmentMessageContent } from './message-segments';
+import { dropGroupsCoveredByCard, segmentMessageContent } from './message-segments';
 import { classifyChatHref, HAS_MENTION_RE, MENTION_RE, splitPlainUrls } from './chat-link-rules';
 import { EmbedGroup } from './embed-group';
 import { toEmbedCardOpenPanel } from './embed-card-open-panel-adapter';
@@ -271,8 +271,10 @@ function CopyableCode({ raw, inline, className, onMine = false }: { raw: string;
 
 // story #ec57c80c(v2 3호) — report-message-summary.tsx가 「전문 보기」 펼침 상태에서 이
 // 컴포넌트를 그대로 재사용한다(사본 분화 금지 — 접힘 해제 시 원래 렌더 경로와 완전히 동일).
-export function ChatMarkdown({ content: rawContent, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey }: {
+export function ChatMarkdown({ content: rawContent, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, coveredByCard }: {
   content: string; isMine: boolean; references: ChatMessage['references'];
+  /** story 5091 — the pointers of the progress card drawn under these words: a link group whose objects are all among them is not drawn twice (see `dropGroupsCoveredByCard`) */
+  coveredByCard?: ReadonlyArray<{ kind: string; ref: string }> | null;
   entityStatusByKey?: Record<string, EntityStatusFetchState>;
   onOpenReadingPanel?: (target: ReadingPanelTarget) => void;
   /** story #2905(S2c②) — gate 단건 sole-link 참조가 ApprovalRequestCard(Block Kit 리치 블록,
@@ -456,7 +458,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
   // 회귀 0)로 흘러가고, 2개↑ 연속 sole-link 세그먼트만 EmbedGroup(캐러셀/간결 리스트/gate
   // 접힘)으로 대체된다. references(유령·asset 판정)는 그룹 판별에도 같은 SSOT를 쓴다
   // (message-segments.ts가 resolveEmbedDecision을 직접 호출).
-  const segments = segmentMessageContent(prepared, references);
+  const segments = dropGroupsCoveredByCard(segmentMessageContent(prepared, references), coveredByCard);
 
   return (
     <>
@@ -575,6 +577,11 @@ export function ChatBubble({
   // 삭제·차단·승인·이벤트·서버 커맨드·HITL·커맨드 분기가 먼저 이긴다(그 메시지는 본문이 비어도 카드로 그려진다).
   const noVisibleText = hasNoVisibleText(displayContent);
   const hasAttachments = (message.attachments?.length ?? 0) > 0;
+  // story 5091 (PO 12-01): the progress card the SERVER put under the words is drawn ONLY in the shapes below (one predicate — the card and the dedupe read the same one); when it is drawn, a link group of the words that it already shows is not
+  // drawn twice (`dropGroupsCoveredByCard` — every object of the group among the card's pointers; a partial overlap draws both). Words that are only such groups leave no text block at all (no empty bubble).
+  const underRefsShown = underRefs !== null && !approvalTarget && !serverCommand && !hitlRequest && !isCmd && !(eventTarget && eventBlockTemplate) && !eventTextFallback && !chatBlocks;
+  const coveredByCard = underRefsShown ? underRefs : null;
+  const wordsAllCovered = coveredByCard !== null && !noVisibleText && dropGroupsCoveredByCard(segmentMessageContent(displayContent, message.references), coveredByCard).length === 0;
   const cmdName = isCmd ? commandName(message.content) : null;
   const args = isCmd ? commandArgs(message.content) : '';
   const displayName = isMine ? t('you') : (senderLabel || message.sender_name || t('team'));
@@ -967,7 +974,7 @@ export function ChatBubble({
                 {t('emptyMessagePlaceholder')}
               </div>
             )
-          ) : (
+          ) : wordsAllCovered ? null : (
             /* story #2921 S4(유나 확定) — 버블=무채 panel(내 메시지=blue-soft). 옛
                bg-primary(solid 채색)+text-primary-foreground(흰 글자)를 proof-blue-soft
                (밝은 틴트)+text-foreground(어두운 ink)로 — Proof Capsule과 같은 어휘(옅은
@@ -988,7 +995,7 @@ export function ChatBubble({
                   이면 곧바로 ChatMarkdown으로 폴백하므로 인간 메시지 경로는 항상 원본 그대로. */}
               {isAgent ? (
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine}
+                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
@@ -998,7 +1005,7 @@ export function ChatBubble({
             </div>
           )}
 
-          {underRefs && !approvalTarget && !serverCommand && !hitlRequest && !isCmd && !(eventTarget && eventBlockTemplate) && !eventTextFallback && !chatBlocks && (
+          {underRefsShown && underRefs && (
             <div data-testid="chat-bubble-under-refs" className="min-w-0 max-w-full"><UnderRefsCard refs={underRefs} /></div>
           )}
 
