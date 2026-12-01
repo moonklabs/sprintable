@@ -363,6 +363,13 @@
       "target": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
       "verdict": "unprovable",
       "payloads": []
+    },
+    {
+      "name": "a closed current that requires a key it does not list admits no payload — no counter-example exists for the key the target requires",
+      "current": { "type": "object", "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "y": { "type": "string" } }, "required": ["y"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
     }
   ]
 }

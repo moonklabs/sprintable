@@ -257,6 +257,11 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   const tgtProps = isPlain(target.properties) ? (target.properties as Record<string, unknown>) : {};
   const curReq = Array.isArray(current.required) ? (current.required as unknown[]).filter((x): x is string => typeof x === 'string') : [];
   const tgtReq = Array.isArray(target.required) ? (target.required as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  // a closed current that requires a key it does not list admits NO payload at all — there is no counter-example to name (nor anything to «fit»)
+  if (current.additionalProperties === false) {
+    const unlisted = curReq.find((k) => !(k in curProps));
+    if (unlisted !== undefined) return { verdict: 'unprovable', reasons: [{ code: 'unprovable', key: unlisted, keyword: 'required' }] };
+  }
   for (const k of tgtReq) if (!curReq.includes(k)) misfit.push({ code: 'required', key: k });
   const closed = target.additionalProperties === false;
   // how current treats a key it does not list: closed = never carried · open (absent / true) = any value · a schema = some values (beyond this check)
