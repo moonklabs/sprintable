@@ -545,6 +545,9 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
       <MenuItem icon="delete" variant="danger" onClick={() => onRemove()}>{t('menuRemove')}</MenuItem>
     </>
   );
+  // a right click / a long press that starts in a text field is the FIELD's (its own menu: paste · spelling …): cut it in the capture phase, before Base UI's trigger handlers (which would open the block menu and, at the document, cancel the browser's menu).
+  // The block menu stays for the frame · the head line · the empty places.
+  const keepFieldOwnMenu = (e: React.SyntheticEvent) => { if (isTypingTarget(e.target)) e.stopPropagation(); };
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if ((e.metaKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isTypingTarget(e.target)) {
       e.preventDefault();
@@ -556,7 +559,7 @@ function BlockRow({ b, index, last, m, flagged, onEdit, onMove, onMoveEdge, onRe
   };
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div ref={setNodeRef} style={rowStyle} role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
+      <ContextMenuTrigger render={<div ref={setNodeRef} style={rowStyle} onContextMenuCapture={keepFieldOwnMenu} onTouchStartCapture={keepFieldOwnMenu} role="group" tabIndex={0} aria-label={t('blockFrame', { n: index + 1, label: rowName })} aria-keyshortcuts="Delete Control+ArrowUp Control+ArrowDown Meta+ArrowUp Meta+ArrowDown" data-block-id={b.id} onKeyDown={onKeyDown}
       className={`flex min-w-0 flex-col gap-2 rounded-ds-control border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background ${flagged ? 'border-ds-failed bg-ds-failed-soft' : 'border-ds-line bg-ds-surface-high'}`} data-testid={`builder-block-${index}`} />}>
       <div className="flex min-w-0 items-center gap-2">
         <IconButton ref={setActivatorNodeRef} variant="quiet" icon="drag_indicator" label={t('blockDrag', { n: index + 1, label: rowName })} className="cursor-grab touch:hidden" {...listeners} />

@@ -670,3 +670,41 @@ describe('끌기 부품 — 손잡이 · 팔레트 항목 · 놓는 띠', () => 
   });
 });
 
+// ── the block menu must not swallow a text field's own right click / long press (PO 6145 · Base UI's trigger listens on the whole frame)
+describe('블록 메뉴는 글자 칸의 자기 메뉴를 빼앗지 않음 — 우클릭 · 길게 누르기', () => {
+  const touch = (el: Element, type: 'touchstart' | 'touchend') => {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? [{ clientX: 12, clientY: 12 }] : [] });
+    act(() => { el.dispatchEvent(ev); });
+  };
+  const ctx = (el: Element) => { const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 30, clientY: 30 }); act(() => { el.dispatchEvent(ev); }); return ev; };
+  const field = () => frame(0).querySelector('input, textarea') as HTMLElement;
+  const header = () => frame(0).querySelector('[data-testid="builder-block-0"] > div') as HTMLElement | null ?? frame(0).firstElementChild as HTMLElement;
+
+  it('⭐① 글자 칸 안 우클릭 = 블록 메뉴 0 · defaultPrevented false(브라우저의 칸 메뉴가 그대로) ② 틀 · 머리 줄 우클릭 = 메뉴 5항목', async () => {
+    await draw(fromTemplate(THREE, 'release_note'), false);
+    const inField = ctx(field());
+    expect(inField.defaultPrevented).toBe(false);
+    await act(async () => { await Promise.resolve(); });
+    expect(menuItems()).toHaveLength(0);
+    const onHeader = ctx(header());
+    expect(onHeader.defaultPrevented).toBe(true);
+    await act(async () => { await Promise.resolve(); });
+    expect(menuItems().map((el) => el.textContent?.trim())).toEqual([T.menuUp, T.menuDown, T.menuTop, T.menuBottom, T.menuRemove]);
+  });
+
+  it('⭐③ 글자 칸 안 길게 누르기(500ms+) = 블록 메뉴 0 · 머리 줄 길게 누르기 = 메뉴(대조군)', async () => {
+    vi.useFakeTimers();
+    try {
+      await draw(fromTemplate(THREE, 'release_note'), false);
+      touch(field(), 'touchstart');
+      await act(async () => { vi.advanceTimersByTime(900); });
+      expect(menuItems()).toHaveLength(0);
+      touch(field(), 'touchend');
+      touch(header(), 'touchstart');
+      await act(async () => { vi.advanceTimersByTime(900); });
+      expect(menuItems().length).toBeGreaterThan(0); // (the control: the same long press on the head line does open the block menu)
+    } finally { vi.useRealTimers(); }
+  });
+});
+
