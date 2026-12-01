@@ -245,8 +245,8 @@ const NOTE_ONLY = new Set(['title', 'description', 'default', 'examples']);
 
 /**
  * `current` = the schema of the event the card is (its payload is what the button posts) · `target` = the event the button publishes.
- * `misfit` is claimed only when a counter-example exists (a payload `current` allows that `target` refuses): a key the target requires but current does not always carry · a key current may carry that a closed target does not know · a key current may carry (any value, when it does not list the key and is not closed) that the target types or enumerates · a type or an enum the target does not take.
- * `fits` only when nothing the target checks can fail: every condition of a shared key is a type / enum read above, or the very same condition current already puts on it. Otherwise `unprovable` — also when current itself says something this function does not read (a counter-example could be ruled out by it).
+ * `misfit` is claimed only when a counter-example exists (a payload `current` allows that `target` refuses): a key the target requires but current does not always carry · a key current may carry that a closed target does not know · a type or an enum the target does not take.
+ * a key only the target lists, with conditions of its own, is `unprovable` when current is not closed (it may carry any value there) · `fits` only when nothing the target checks can fail: every condition of a shared key is a type / enum read above, or the very same condition current already puts on it. Otherwise `unprovable` — also when current itself says something this function does not read (a counter-example could be ruled out by it).
  */
 export function canPublishWith(current: Schema, target: Schema): PublishFit {
   const misfit: PublishReason[] = [];
@@ -268,12 +268,12 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   for (const kw of Object.keys(target)) if (!TOP_UNDERSTOOD.has(kw)) unprovable.push({ code: 'unprovable', key: '', keyword: kw });
   if (target.additionalProperties !== undefined && typeof target.additionalProperties !== 'boolean') unprovable.push({ code: 'unprovable', key: '', keyword: 'additionalProperties' });
   const currentUnreadTop = Object.keys(current).some((kw) => !TOP_UNDERSTOOD.has(kw));
-  // one shared key (cp = current's schema of it · null = current does not list it, so its value is whatever current lets through for an unlisted key)
-  const fitKey = (k: string, cp: Schema | null, tp: Schema) => {
-    const ct = cp ? typesOf(cp.type) : null; const tt = typesOf(tp.type);
+  // one key both schemas list (cp = current's schema of it · tp = the target's)
+  const fitKey = (k: string, cp: Schema, tp: Schema) => {
+    const ct = typesOf(cp.type); const tt = typesOf(tp.type);
     // (current's own other conditions — const · pattern · … — could leave no value outside the target's: then no counter-example is claimed)
-    const cpOnlyNotes = !cp || Object.keys(cp).every((kw) => PROP_READ.has(kw));
-    if (cp && Array.isArray(cp.enum)) {
+    const cpOnlyNotes = Object.keys(cp).every((kw) => PROP_READ.has(kw));
+    if (Array.isArray(cp.enum)) {
       // current lists its values: each one is a payload value
       const bad = (cp.enum as unknown[]).some((v) => (tt ? !typeTakesValue(tt, v) : false) || (Array.isArray(tp.enum) && !(tp.enum as unknown[]).some((w) => sameJson(v, w))));
       if (bad) { misfit.push({ code: Array.isArray(tp.enum) && (cp.enum as unknown[]).some((v) => !(tp.enum as unknown[]).some((w) => sameJson(v, w))) ? 'enum' : 'type', key: k }); return; }
@@ -294,7 +294,7 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     }
     for (const kw of Object.keys(tp)) {
       if (PROP_READ.has(kw)) continue;
-      if (!cp || !(kw in cp) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
+      if (!(kw in cp) || !sameJson(cp[kw], tp[kw])) unprovable.push({ code: 'unprovable', key: k, keyword: kw });
     }
   };
   for (const k of Object.keys(curProps)) {
@@ -307,8 +307,8 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     if (k in curProps || curAdd === false) continue;
     const tp = tgtProps[k]!;
     if (Object.keys(tp).every((kw) => NOTE_ONLY.has(kw))) continue;
-    if (curOpen) fitKey(k, null, tp);
-    else unprovable.push({ code: 'unprovable', key: k, keyword: 'additionalProperties' });
+    // (PO: not a misfit — that would shut the common shape; but never «fits» either: current may carry any value under the key, the target would refuse a wrong one)
+    unprovable.push({ code: 'unprovable', key: k, keyword: curOpen ? 'type' : 'additionalProperties' });
   }
   if (misfit.length > 0) return currentUnreadTop ? { verdict: 'unprovable', reasons: [...misfit.map((r) => ({ code: 'unprovable' as const, key: r.key, keyword: 'current' })), ...unprovable] } : { verdict: 'misfit', reasons: misfit };
   if (unprovable.length > 0) return { verdict: 'unprovable', reasons: unprovable };

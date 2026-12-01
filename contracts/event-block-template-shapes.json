@@ -278,12 +278,12 @@
       "payloads": [{ "stage": "review" }]
     },
     {
-      "name": "an open current may carry a key the target types — the target refuses a value of another type",
-      "current": { "type": "object" },
-      "target": { "type": "object", "properties": { "x": { "type": "string" } } },
-      "verdict": "misfit",
-      "reasons": [{ "code": "type", "key": "x" }],
-      "payloads": [{}, { "x": 1 }]
+      "name": "an open current may carry a key only the target lists (PO case: target `note` integer) — the server refuses a wrong value, so never «fits»",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"] },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "integer" } }, "required": ["stage"] },
+      "verdict": "unprovable",
+      "reasons": [{ "code": "unprovable", "key": "note" }],
+      "payloads": [{ "stage": "review" }, { "stage": "review", "note": "x" }]
     },
     {
       "name": "both require x · current says nothing of x except «the rest are numbers» — the target wants a string",
