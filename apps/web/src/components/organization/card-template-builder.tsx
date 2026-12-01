@@ -16,7 +16,7 @@ import { BlockCard } from '@/components/chat/blocks/block-card';
 import type { ChatBlockV2 } from '@/components/chat/blocks/block-types';
 import {
   BLOCK_ORDER, BLOCK_SPECS, stringToLeaf, convertSlotKind, LIST_SLOT_KINDS, MAX_ENTRIES, emptyRow, isListValue, moveRow, withItemKeys, ITEM_KEY_KINDS, MAX_ITEM_KEYS, EDITABLE_SLOT_KINDS, isStringsValue, isGridValue, isNumbersValue, leafToString, addBlock, addSlot, appendVariable, isEditableSlot, mergeText, moveBlock, refusalBlockIndex, removeBlock, removeSlot, renameSlot,
-  refusalReason, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
+  refusalReason, plainRefusal, setField, toDefinition, updateSlot, usedVariables, validateModel, isVar,
   type BlockKind, type BuilderBlock, type BuilderModel, type FieldSpec, type FieldValue, type Issue, type ItemSpec, type KnownBlock, type Leaf, type ListRow, type ListValue, type StringsValue, type GridValue, type NumbersValue,
 } from '@/lib/card-template-builder';
 import { CardTemplateError, callShape, previewCardTemplate, sampleValues, saveCardTemplate, type CardTemplate, type CardTemplateSlot, type SlotKind } from '@/lib/card-templates';
@@ -132,6 +132,50 @@ function stateLabel(t: T, w: string): string {
     default: return t('blockStateFailed'); // (failed · fail)
   }
 }
+/** a refusal in plain words — `null` when the table does not know the sentence (the screen then shows the server's own text under «자세한 내용:») */
+function refusalSentence(t: T, m: BuilderModel, detail: string): string | null {
+  const r = plainRefusal(m, detail);
+  if (!r) return null;
+  const f = r.field;
+  let where = '';
+  if (f?.top) {
+    const top = fieldLabel(t, f.top);
+    const base = f.n ? t('rowTitle', { label: top, n: f.n }) : top;
+    const cell = f.m ? `${base} · ${f.m}` : base;
+    where = f.sub ? `${cell}: ${fieldLabel(t, f.sub)}` : cell;
+  }
+  const p = { where, ...r.params } as Record<string, string | number>;
+  switch (r.code) {
+    case 'tooLong': return t('refuseTooLong', p);
+    case 'spaces': return t('refuseSpaces', p);
+    case 'empty': return t('refuseEmpty', p);
+    case 'emptyList': return t('refuseEmptyList', p);
+    case 'tooMany': return t('refuseTooMany', p);
+    case 'listSize': return t('refuseListSize', p);
+    case 'oneOf': return t('refuseOneOf', p);
+    case 'yesNo': return t('refuseYesNo', p);
+    case 'rowWidth': return t('refuseRowWidth', p);
+    case 'pointsCount': return t('refusePointsCount', p);
+    case 'pointValue': return t('refusePointValue', p);
+    case 'valueTwice': return t('refuseValueTwice', p);
+    case 'oneRecommended': return t('refuseOneRecommended', p);
+    case 'onePrimary': return t('refuseOnePrimary', p);
+    case 'percent': return t('refusePercent', p);
+    case 'refMissing': return t('refuseRefMissing', p);
+    case 'unknownBlock': return t('refuseUnknownBlock', p);
+    case 'varUnknown': return t('refuseVarUnknown', p);
+    case 'varUnused': return t('refuseVarUnused', p);
+    case 'varName': return t('refuseVarName', p);
+    case 'varReserved': return t('refuseVarReserved', p);
+    case 'varTwice': return t('refuseVarTwice', p);
+    case 'enumOptions': return t('refuseEnumOptions', p);
+    case 'nothingLeft': return t('refuseNothingLeft', p);
+    case 'sampleLimit': return t('refuseSampleLimit', p);
+    case 'templateBig': return t('refuseTemplateBig', p);
+    default: return null;
+  }
+}
+
 function kindLabel(t: T, kind: SlotKind): string {
   switch (kind) {
     case 'text': return t('kindText');
@@ -550,6 +594,8 @@ function ItemKeys({ slot, onChange }: { slot: CardTemplateSlot; onChange: (s: Ca
 function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: BuilderModel) => void }) {
   const t = useTranslations('cardTemplates');
   const used = usedVariables(m);
+  // the «can't delete — a block uses it» sentence is said only when someone TRIES to delete (the button stays a plain, clickable button — the ds one with `aria-disabled` takes no pointer events) — not under every variable that a block uses
+  const [blocked, setBlocked] = useState<string | null>(null);
   const addNew = () => {
     let n = m.slots.length + 1;
     while (m.slots.some((s) => s.name === `value_${n}`)) n += 1;
@@ -587,8 +633,8 @@ function VariablesSection({ m, onChange }: { m: BuilderModel; onChange: (m: Buil
                 </div>
               ) : null}
               {editable && s.kind === 'list' ? <ItemKeys slot={s} onChange={(next) => onChange({ ...m, slots: m.slots.map((x) => (x.name === s.name ? next : x)) })} /> : null}
-              <IconButton variant="quiet" icon="delete" label={t('varRemove', { name: s.name })} disabled={inUse} aria-describedby={inUse ? `var-inuse-${s.name}` : undefined} onClick={() => onChange(removeSlot(m, s.name).model)} />
-              {inUse ? <span id={`var-inuse-${s.name}`} className="basis-full text-ds-small text-ds-ink-3">{t('varInUse')}</span> : null}
+              <IconButton variant="quiet" icon="delete" label={t('varRemove', { name: s.name })} aria-describedby={inUse && blocked === s.name ? `var-inuse-${s.name}` : undefined} onClick={() => { if (inUse) setBlocked(s.name); else onChange(removeSlot(m, s.name).model); }} />
+              {inUse && blocked === s.name ? <span id={`var-inuse-${s.name}`} role="status" className="basis-full text-ds-small text-ds-ink-3">{t('varInUse')}</span> : null}
             </div>
           );
         })}
@@ -658,6 +704,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
     }
   };
 
+  const refusalText = (detail: string) => refusalSentence(t, m, detail);
   const refusedBlock = refusal ? refusalBlockIndex(refusal.detail) : preview.kind === 'refused' ? refusalBlockIndex(preview.detail) : null;
   const flaggedIds = new Set(shownIssues.filter((i) => i.blockId).map((i) => i.blockId));
   const pseudo = { name: `org.${m.name || 'name'}`, title: { ko: m.title, en: m.title }, about: m.about, slots: m.slots, blocks: definition.blocks, source: 'org' } as CardTemplate;
@@ -680,7 +727,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
         <Field label={`${t('aboutLabel')} (${t('aboutHint')})`}>{(c) => <Input {...c} value={m.about} onChange={(e) => edit({ ...m, about: e.target.value })} />}</Field>
       </div>
       {shownIssues.length > 0 ? <Banner tone="failed"><ul className="m-0 list-none p-0">{shownIssues.map((i, k) => <li key={k}>{issueText(t, m, i)}</li>)}</ul></Banner> : null}
-      {refusal ? <Banner tone="failed">{refusal.status === 409 ? t('copyExists') : t('saveFailed')} {refusedBlock !== null ? t('refusedAtBlock', { n: refusedBlock + 1 }) : null} {t('brokenDetail')} <DataText>{refusalReason(refusal.detail)}</DataText></Banner> : null}
+      {refusal ? <Banner tone="failed">{refusal.status === 409 ? t('copyExists') : t('saveFailed')} {refusedBlock !== null ? t('refusedAtBlock', { n: refusedBlock + 1 }) : null} {refusalText(refusal.detail) ?? <>{t('brokenDetail')} <DataText>{refusalReason(refusal.detail)}</DataText></>}</Banner> : null}
       <div className="grid min-w-0 gap-4 lg:grid-cols-[250px_minmax(0,1fr)_minmax(0,390px)]">
         <section className="hidden min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3 lg:flex" aria-label={t('paletteTitle')}>
           <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('paletteTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('paletteHint')}</p></div>
@@ -723,7 +770,7 @@ export function CardTemplateBuilder({ initial, isNew, onSaved, onCancel }: CardT
                 <div className="flex min-w-0 flex-col gap-1"><span className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-3"><Icon name="visibility" size="sm" />{t('previewAll')}</span><BlockCard blocks={preview.all} /></div>
                 <div className="flex min-w-0 flex-col gap-1"><span className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-3"><Icon name="visibility" size="sm" />{t('previewRequired')}</span><BlockCard blocks={preview.required} /></div>
               </>
-            ) : preview.kind === 'refused' ? <Banner tone="failed">{t('brokenDetail')} <DataText>{refusalReason(preview.detail)}</DataText></Banner> : <p className="m-0 text-ds-small text-ds-ink-3">{preview.kind === 'blocked' ? t('previewBlocked') : t('previewLoading')}</p>}
+            ) : preview.kind === 'refused' ? <Banner tone="failed">{refusalText(preview.detail) ?? <>{t('brokenDetail')} <DataText>{refusalReason(preview.detail)}</DataText></>}</Banner> : <p className="m-0 text-ds-small text-ds-ink-3">{preview.kind === 'blocked' ? t('previewBlocked') : t('previewLoading')}</p>}
           </section>
           <section className="flex min-w-0 flex-col gap-2 rounded-ds-control border border-ds-line bg-ds-surface p-3" aria-label={t('callTitle')}>
             <div className="flex min-w-0 flex-col gap-0.5"><h3 className="m-0 text-ds-body font-semibold text-ds-ink">{t('callTitle')}</h3><p className="m-0 text-ds-small text-ds-ink-3">{t('callHint')}</p></div>

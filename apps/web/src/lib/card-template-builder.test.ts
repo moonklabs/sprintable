@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BLOCK_ORDER, BLOCK_SPECS, addBlock, appendVariable, blockToRecipe, emptyModel, fromTemplate, leafToString, moveBlock, newBlock, recipeToBlock, refusalBlockIndex, refusalSlotIndex,
-  convertSlotKind, LIST_SLOT_KINDS, isValidMaxEntries, builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
+  plainRefusal, convertSlotKind, LIST_SLOT_KINDS, isValidMaxEntries, builderKey, emptyRow, isListValue, moveRow, updateList, withItemKeys, isEditableSlot, BLOCK_SPECS as SPECS, refusalReason, removeBlock, removeSlot, renameSlot, setField, stringToLeaf, toDefinition, usedVariables, validateModel, type BuilderModel, type KnownBlock,
 } from './card-template-builder';
 
 const SLOTS = [
@@ -486,6 +486,44 @@ describe('W3b — the chart block (a look · typed labels · 1..4 series of one 
     expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: [] })).toEqual(['listEmpty']);
     expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, points: [1] })) })).toEqual(['listTooLong']);
     expect(codes({ type: 'chart', kind: 'bar', labels: ['a'], series: [{ name: '', points: [1] }] })).toEqual(['rowFieldEmpty:0']);
+  });
+});
+
+describe('W3c — the server\'s refusals in the builder\'s own words (plainRefusal)', () => {
+  const m = (blocks: Record<string, unknown>[], slots: unknown[] = []) => fromTemplate({ name: 'org.abc', title: { ko: 't', en: 't' }, about: '', slots, blocks } as never, 'abc');
+  const model = m([{ type: 'header', text: '{{title}}' }, { type: 'chart', kind: 'bar', labels: ['a', 'b'], series: [{ name: 's', points: [1, 2] }] }, { type: 'fields', fields: [{ label: 'x', value: 'y' }] }, { type: 'table', columns: ['a'], rows: [['x']] }], [{ name: 'title', kind: 'text', required: true }]);
+  const keys = (d: string) => { const r = plainRefusal(model, d); return r ? `${r.code}|${r.field?.top?.key ?? ''}${r.field?.sub ? '.' + r.field.sub.key : ''}${r.field?.n ? '#' + r.field.n : ''}${r.field?.m ? ':' + r.field.m : ''}|${JSON.stringify(r.params)}` : null; };
+  it('⭐the length limits name the FIELD from the block\'s own spec — a header text · a series name · a label in a list · a table cell', () => {
+    expect(keys('blocks[0]: text is longer than 120 characters')).toBe('tooLong|text|{"max":120}');
+    expect(keys('blocks[1]: series[0].name is longer than 24 characters')).toBe('tooLong|series.name#1|{"max":24}');
+    expect(keys('blocks[1]: labels[1] is longer than 20 characters')).toBe('tooLong|labels#2|{"max":20}');
+    expect(keys('blocks[2]: fields[0].label is longer than 40 characters')).toBe('tooLong|fields.label#1|{"max":40}');
+    expect(keys('blocks[3]: rows[2][1] is longer than 120 characters')).toBe('tooLong|rows#3:2|{"max":120}');
+  });
+  it('the list and word rules · the width and count rules · the answer rules', () => {
+    expect(keys('blocks[1]: labels must be a non-empty list')).toBe('emptyList|labels|{}');
+    expect(keys('blocks[1]: labels has more than 12 entries')).toBe('tooMany|labels|{"max":12}');
+    expect(keys('blocks[2]: fields has more than 10 pairs')).toBe('tooMany|fields|{"max":10}');
+    expect(keys("blocks[1]: kind must be one of ['bar', 'line']")).toBe('oneOf|kind|{}');
+    expect(keys('blocks[3]: rows[0] must be a list of exactly 3 cells')).toBe('rowWidth||{"row":1,"cols":3}');
+    expect(keys('blocks[1]: series[1].points must be a list of exactly 3 numbers')).toBe('pointsCount||{"row":2,"count":3}');
+    expect(keys('blocks[1]: series[0].points[2] must be a finite number, 0 or more')).toBe('pointValue||{"row":1,"point":3}');
+    expect(keys("blocks[0]: options[1].value 'a' is used twice")).toBe('valueTwice||{"row":2}');
+    expect(keys('blocks[0]: at most one option may be recommended')).toBe('oneRecommended||{}');
+    expect(keys('blocks[0]: at most one action may be primary')).toBe('onePrimary||{}');
+    expect(keys('blocks[0]: options must be a list of 2..6 entries')).toBe('listSize||{"min":2,"max":6}');
+  });
+  it('the template\'s own rules: a variable the blocks do not use · a name the server refuses · one a form already has · a sample the variable\'s own limit forbids', () => {
+    expect(keys('slots.p: is not used by any block')).toBe('varUnused||{"name":"p"}');
+    expect(keys('slots[0].name: name must be a lowercase word (a-z, 0-9, _) of at most 32 characters')).toBe('varName||{}');
+    expect(keys("slots[0].name: 'next' is a part every form already has — pick another name")).toBe('varReserved||{"name":"next"}');
+    expect(keys('slots: a slot name is used twice')).toBe('varTwice||{}');
+    expect(keys('slots.p: a sample value does not fit its slot (values.p: has more than 5 entries)')).toBe('sampleLimit||{"name":"p"}');
+    expect(keys('blocks: nothing is left to draw with only the required slots filled — make a slot required or add a block without a placeholder')).toBe('nothingLeft||{}');
+  });
+  it('⭐a sentence this table does not know → null (the screen shows the server\'s own text, as before)', () => {
+    expect(plainRefusal(model, 'blocks[0]: something the server says that is new')).toBeNull();
+    expect(plainRefusal(model, 'the form \'org.x\' already exists')).toBeNull();
   });
 });
 

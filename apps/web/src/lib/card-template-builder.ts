@@ -629,6 +629,64 @@ export function refusalBlockIndex(detail: string): number | null {
 export function refusalReason(detail: string): string {
   return detail.replace(/^blocks\[\d+\]:\s*/, '');
 }
+/**
+ * a server refusal in the builder's own words: WHICH rule broke (a short code the screen turns into a plain Korean/English sentence) and WHERE (the block's field, resolved from the block's spec — never a guess). `null` for any sentence this table does not
+ * know: the screen then shows the server's own text, as before. Every sentence below was read from the raise sites of `chat_blocks.py` (the block vocabulary) and `org_chat_presets.py` (the save check); the builder's own checks catch most of them first —
+ * this is for what only the server can say (a text over its length limit · a variable name the server refuses · a count the variable's own limit forbids).
+ */
+export interface FieldRef { top?: FieldSpec; sub?: FieldSpec; n?: number; m?: number }
+export interface PlainRefusal { code: string; field?: FieldRef; params: Record<string, string | number> }
+const bareField = (m: BuilderModel, blockIndex: number | null, what: string): FieldRef | undefined => {
+  const b = blockIndex === null ? undefined : m.blocks[blockIndex];
+  if (!b || b.kind === 'raw') return undefined;
+  const mm = /^([a-z_]+)(?:\[(\d+)\])?(?:\[(\d+)\])?(?:\.([a-z_]+))?$/.exec(what);
+  if (!mm) return undefined;
+  const top = BLOCK_SPECS[b.kind].fields.find((f) => f.key === mm[1]);
+  if (!top) return undefined;
+  const sub = mm[4] ? top.item?.fields.find((f) => f.key === mm[4]) : undefined;
+  return { top, ...(sub ? { sub } : {}), ...(mm[2] !== undefined ? { n: Number(mm[2]) + 1 } : {}), ...(mm[3] !== undefined ? { m: Number(mm[3]) + 1 } : {}) };
+};
+export function plainRefusal(m: BuilderModel, detail: string): PlainRefusal | null {
+  let blockIndex: number | null = null;
+  let body = detail;
+  const bh = /^blocks\[(\d+)\]:\s*([\s\S]*)$/.exec(detail);
+  if (bh) { blockIndex = Number(bh[1]); body = bh[2]!; }
+  const slot = /^slots(?:\[(\d+)\]|\.([a-z][a-z0-9_]*))?(?:\.([a-z_]+))?:\s*([\s\S]*)$/.exec(detail);
+  const slotName = slot ? (slot[2] ?? (slot[1] !== undefined ? m.slots[Number(slot[1])]?.name : undefined) ?? '') : '';
+  if (slot) body = slot[4]!;
+  else if (!bh) { const plain = /^(?:blocks|name|title|about)(?:\.[a-z_]+)?:\s*([\s\S]*)$/.exec(detail); if (plain) body = plain[1]!; } // (the server's `field: reason` for the template as a whole)
+  const f = (what: string) => bareField(m, blockIndex, what);
+  let r: RegExpExecArray | null;
+  // ── the text / number / list limits of a block (blocks[n]: …)
+  if ((r = /^(.+?) is longer than (\d+) characters$/.exec(body))) return { code: 'tooLong', field: f(r[1]!), params: { max: Number(r[2]) } };
+  if ((r = /^(.+?) must be a non-empty string without spaces at its ends$/.exec(body))) return { code: 'spaces', field: f(r[1]!), params: {} };
+  if ((r = /^(.+?) must be a non-empty string$/.exec(body))) return { code: 'empty', field: f(r[1]!), params: {} };
+  if ((r = /^(.+?) must be a non-empty list$/.exec(body))) return { code: 'emptyList', field: f(r[1]!), params: {} };
+  if ((r = /^(.+?) has more than (\d+) (?:entries|pairs)$/.exec(body))) return { code: 'tooMany', field: f(r[1]!), params: { max: Number(r[2]) } };
+  if ((r = /^(options|actions) must be a list of (\d+)\.\.(\d+) entries$/.exec(body))) return { code: 'listSize', field: f(r[1]!), params: { min: Number(r[2]), max: Number(r[3]) } };
+  if ((r = /^(.+?) must be one of \[.*\]$/.exec(body))) return { code: 'oneOf', field: f(r[1]!), params: {} };
+  if ((r = /^(.+?) must be true or false$/.exec(body))) return { code: 'yesNo', field: f(r[1]!), params: {} };
+  if ((r = /^rows\[(\d+)\] must be a list of exactly (\d+) cells$/.exec(body))) return { code: 'rowWidth', params: { row: Number(r[1]) + 1, cols: Number(r[2]) } };
+  if ((r = /^series\[(\d+)\]\.points must be a list of exactly (\d+) numbers$/.exec(body))) return { code: 'pointsCount', params: { row: Number(r[1]) + 1, count: Number(r[2]) } };
+  if ((r = /^series\[(\d+)\]\.points\[(\d+)\] must be a finite number, 0 or more$/.exec(body))) return { code: 'pointValue', params: { row: Number(r[1]) + 1, point: Number(r[2]) + 1 } };
+  if ((r = /^(?:options|actions)\[(\d+)\]\.value .+ is used twice$/.exec(body))) return { code: 'valueTwice', params: { row: Number(r[1]) + 1 } };
+  if (/^at most one option may be recommended$/.test(body)) return { code: 'oneRecommended', params: {} };
+  if (/^at most one action may be primary$/.test(body)) return { code: 'onePrimary', params: {} };
+  if ((r = /^items\[(\d+)\]\.percent must be an integer 0\.\.100$/.exec(body))) return { code: 'percent', params: { row: Number(r[1]) + 1 } };
+  if (/^the .+ does not exist or you may not see it$/.test(body)) return { code: 'refMissing', params: {} };
+  if ((r = /^type '(.*)' is not in the vocabulary/.exec(body))) return { code: 'unknownBlock', params: { type: r[1]! } };
+  // ── the template's own rules (variables · names · size)
+  if ((r = /^\{\{(.+?)\}\} names no slot/.exec(body))) return { code: 'varUnknown', params: { name: r[1]! } };
+  if (/is not used by any block$/.test(body)) return { code: 'varUnused', params: { name: slotName } };
+  if (/^name must be a lowercase word/.test(body)) return { code: 'varName', params: {} };
+  if ((r = /^'?(.+?)'? is a part every form already has/.exec(body))) return { code: 'varReserved', params: { name: r[1]!.replace(/^'|'$/g, '') } };
+  if (/^a slot name is used twice$/.test(body)) return { code: 'varTwice', params: {} };
+  if ((r = /^options must be 1\.\.(\d+) different words of at most (\d+) characters$/.exec(body))) return { code: 'enumOptions', params: { max: Number(r[1]), len: Number(r[2]), name: slotName } };
+  if (/^nothing is left to draw/.test(body)) return { code: 'nothingLeft', params: {} };
+  if (/^a sample value does not fit its slot/.test(body)) return { code: 'sampleLimit', params: { name: slotName } };
+  if (/is nested more than|^is larger than|^must be plain JSON/.test(body)) return { code: 'templateBig', params: {} };
+  return null;
+}
 export function refusalSlotIndex(detail: string): number | null {
   const m = /^slots\[(\d+)\]/.exec(detail);
   return m ? Number(m[1]) : null;
