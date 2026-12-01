@@ -167,3 +167,21 @@ describe('MessageContextMenu — story 4855 clamping by the menu\'s measured siz
     expect(onCopySelection).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('MessageContextMenu — story 5071 폰에서 모든 항목이 44', () => {
+  it('⭐메뉴의 모든 항목(답글 · 선택 복사 · 전체 복사 · 차단 · 인용 · 삭제)이 터치에서 44(touch:min-h-ds-touch) — 마우스 크기는 그대로', async () => {
+    const f = () => {};
+    await act(async () => {
+      root.render(wrap(<MessageContextMenu x={10} y={10} isMine={false} onReply={f} onCopy={f} selectedText="글" onCopySelection={f} onDelete={f} onClose={f} citeAction={{ kind: 'start', onSelect: f }} onBlock={f} />));
+    });
+    const other = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    expect(other.length, '답글 · 선택 복사 · 전체 복사 · 차단 · 인용').toBe(5);
+    for (const el of other) expect(el.className, el.textContent ?? '').toContain('touch:min-h-ds-touch');
+    await act(async () => {
+      root.render(wrap(<MessageContextMenu x={10} y={10} isMine onReply={f} onCopy={f} onDelete={f} onClose={f} />));
+    });
+    const mine = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    expect(mine.length, '답글 · 전체 복사 · 삭제').toBe(3);
+    for (const el of mine) expect(el.className, el.textContent ?? '').toContain('touch:min-h-ds-touch');
+  });
+});

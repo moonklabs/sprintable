@@ -80,7 +80,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
         type="button"
         role="menuitem"
         onClick={() => { onReply(); onClose(); }}
-        className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted"
+        className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted touch:min-h-ds-touch"
       >
         <MessageSquareReply className="size-ds-icon-sm text-muted-foreground" />
         {tChats('replyToMessage')}
@@ -91,7 +91,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
           variant="ghost"
           role="menuitem"
           onClick={() => { onCopySelection?.(); onClose(); }}
-          className="flex h-auto min-h-0 w-full min-w-0 justify-start gap-2.5 whitespace-nowrap rounded-none border-0 px-3 py-2 text-sm font-normal"
+          className="flex h-auto min-h-0 w-full min-w-0 justify-start gap-2.5 whitespace-nowrap rounded-none border-0 px-3 py-2 text-sm font-normal touch:min-h-ds-touch"
         >
           <Copy className="size-ds-icon-sm text-muted-foreground" />
           {tChats('copySelection')}
@@ -101,7 +101,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
         type="button"
         role="menuitem"
         onClick={() => { onCopy(); onClose(); }}
-        className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted"
+        className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted touch:min-h-ds-touch"
       >
         <Copy className="size-ds-icon-sm text-muted-foreground" />
         {tChats('copyMessage')}
@@ -111,7 +111,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
           type="button"
           role="menuitem"
           onClick={() => { onBlock(); onClose(); }}
-          className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted"
+          className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted touch:min-h-ds-touch"
         >
           <ShieldOff className="size-ds-icon-sm text-muted-foreground" />
           {tChats('blockUserConfirmConfirm')}
@@ -122,7 +122,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
           type="button"
           role="menuitem"
           onClick={() => { citeAction.onSelect(); onClose(); }}
-          className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted"
+          className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm hover:bg-muted touch:min-h-ds-touch"
         >
           <Quote className="size-ds-icon-sm text-muted-foreground" />
           {citeAction.kind === 'start' ? tChats('citeFromHere') : tChats('citeToHere')}
@@ -135,7 +135,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
             type="button"
             role="menuitem"
             onClick={() => { onDelete(); onClose(); }}
-            className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm text-foreground hover:bg-destructive-tint"
+            className="flex w-full items-center gap-2.5 whitespace-nowrap px-3 py-2 text-sm text-foreground hover:bg-destructive-tint touch:min-h-ds-touch"
           >
             <Trash2 className="size-ds-icon-sm" />
             {tc('delete')}

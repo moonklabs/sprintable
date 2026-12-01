@@ -249,7 +249,7 @@ function CopyableCode({ raw, inline, className, onMine = false }: { raw: string;
   }
 
   return (
-    <span className="group/code relative block">
+    <span className="group/code relative block touch:min-h-8">
       <code className={className}>{raw}</code>
       <button
         type="button"
@@ -258,6 +258,8 @@ function CopyableCode({ raw, inline, className, onMine = false }: { raw: string;
         title={copyFailed ? tc('copyFailedSelectManually') : copied ? t('copied') : t('copyCode')}
         className="absolute right-1 top-1 rounded p-1 opacity-60 transition hover:bg-overlay-fill-3 group-hover/code:opacity-100"
       >
+        {/* story 5071 — the copy button is drawn 24 px: on a touch screen a transparent band inside it reaches 10 px out on every side → a 44 px press (the drawn button is unchanged; the code beneath keeps its look). The block is at least 32 px high on touch: a ONE-line block is ~18 px and the <pre> clips (overflow-x-auto) what lies below its 10 px padding — the band's lower 10 px would be cut (codex 11-30) */}
+        <span aria-hidden="true" data-testid="chat-bubble-code-copy-hit" className="absolute -inset-2.5 hidden touch:block" />
         {copied ? <Check className="size-ds-icon-sm" /> : <Copy className={copyFailed ? 'size-ds-icon-sm text-destructive' : 'size-ds-icon-sm'} />}
       </button>
     </span>

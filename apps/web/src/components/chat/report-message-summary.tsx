@@ -45,7 +45,7 @@ export function ReportMessageSummary({
             type="button"
             onClick={() => setExpanded(false)}
             data-copy-ui=""
-            className={`mt-1 text-editorial-meta font-medium hover:underline ${isMine ? 'text-ds-on-mine-link' : 'text-primary'}`}
+            className={`mt-1 text-editorial-meta font-medium hover:underline touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center ${isMine ? 'text-ds-on-mine-link' : 'text-primary'}`}
           >
             {t('reportCollapse')}
           </button>
@@ -114,7 +114,7 @@ export function ReportMessageSummary({
         type="button"
         onClick={() => setExpanded(true)}
         data-copy-ui=""
-        className={`mt-1.5 text-editorial-meta font-semibold hover:underline ${viewFullClass}`}
+        className={`mt-1.5 text-editorial-meta font-semibold hover:underline touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center ${viewFullClass}`}
       >
         {t('reportViewFull')}
       </button>

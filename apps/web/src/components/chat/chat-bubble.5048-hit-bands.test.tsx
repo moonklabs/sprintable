@@ -84,3 +84,17 @@ describe('[SID:5048] 누름 띠 — 눈에 보이는 크기는 그대로, 누름
   });
 });
 
+
+describe('[SID:5071] 코드 블록 복사 단추 · 그림 확대 조작', () => {
+  it('⭐코드 블록 복사 단추(그려진 24)는 터치에서 44 — 자기 안의 투명 띠(`-inset-2.5` · `hidden touch:block`)', async () => {
+    await act(async () => {
+      root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><ChatBubble message={{ ...message(), content: '```\nconst a = 1;\nconsole.log(a);\n```' }} isMine={false} /></NextIntlClientProvider>);
+    });
+    const band = q('chat-bubble-code-copy-hit')!;
+    expect(band).not.toBeNull();
+    expect(band.getAttribute('aria-hidden')).toBe('true');
+    for (const c of ['absolute', '-inset-2.5', 'hidden', 'touch:block']) expect(band.className, c).toContain(c);
+    expect(band.closest('button'), 'the band is inside the copy button').not.toBeNull();
+    expect(band.closest('[class*="group/code"]')!.className, 'a ONE-line block is at least 32 high on touch so the <pre> does not clip the band').toContain('touch:min-h-8');
+  });
+});
