@@ -242,6 +242,20 @@ const typeTakesValue = (tt: string[], v: unknown): boolean => {
 };
 /** a property's schema as an object: `true` (boolean schema) = anything = `{}` · `false` / null / anything else = not read here (null) */
 const schemaOf = (v: unknown): Schema | null => (isPlain(v) ? (v as Schema) : v === true ? {} : null);
+/** pairs of words that bound one thing from below and above */
+const RANGES: [string, string][] = [['minimum', 'maximum'], ['exclusiveMinimum', 'exclusiveMaximum'], ['minLength', 'maxLength'], ['minItems', 'maxItems'], ['minProperties', 'maxProperties']];
+/**
+ * does this property's schema contradict ITSELF so that no value can satisfy it? Only the contradictions that can be seen from the words read here (type · enum · const · a lower bound above its upper bound). `misfit` is a claim of a counter-example — a value `current` allows — so it is never claimed for a key whose schema is plainly empty. (Deeper contradictions — a pattern no enum value matches … — are not seen: the known limit.)
+ */
+const unsatisfiable = (p: Schema): boolean => {
+  const ct = typesOf(p.type);
+  if (Array.isArray(p.enum) && !(p.enum as unknown[]).some((v) => (ct ? typeTakesValue(ct, v) : true))) return true;
+  if ('const' in p) {
+    if (ct && !typeTakesValue(ct, p.const)) return true;
+    if (Array.isArray(p.enum) && !(p.enum as unknown[]).some((w) => sameJson(w, p.const))) return true;
+  }
+  return RANGES.some(([lo, hi]) => typeof p[lo] === 'number' && typeof p[hi] === 'number' && (p[lo] as number) > (p[hi] as number));
+};
 /** the words of a property that say nothing about which values are allowed */
 const NOTE_ONLY = new Set(['title', 'description', 'default', 'examples']);
 
@@ -281,9 +295,9 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
     // (current's own other conditions — const · pattern · … — could leave no value outside the target's: then no counter-example is claimed)
     const cpOnlyNotes = Object.keys(cp).every((kw) => PROP_READ.has(kw));
     if (Array.isArray(cp.enum)) {
-      // current lists its values: each one its own type takes is a payload value. No such value (a contradiction) or other conditions of its own (they may rule values out) = no counter-example can be named
+      // current lists its values: each one its own type takes is a payload value. Other conditions of its own (they may rule values out) = no counter-example can be named
       const vals = (cp.enum as unknown[]).filter((v) => (ct ? typeTakesValue(ct, v) : true));
-      if (vals.length === 0 || !cpOnlyNotes) { unprovable.push({ code: 'unprovable', key: k, keyword: 'enum' }); return; }
+      if (!cpOnlyNotes) { unprovable.push({ code: 'unprovable', key: k, keyword: 'enum' }); return; }
       const outOfList = Array.isArray(tp.enum) && vals.some((v) => !(tp.enum as unknown[]).some((w) => sameJson(v, w)));
       if (outOfList || (tt && vals.some((v) => !typeTakesValue(tt, v)))) { misfit.push({ code: outOfList ? 'enum' : 'type', key: k }); return; }
     } else {
@@ -308,7 +322,7 @@ export function canPublishWith(current: Schema, target: Schema): PublishFit {
   };
   for (const k of Object.keys(curProps)) {
     const cp = schemaOf(curProps[k]);
-    if (!cp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
+    if (!cp || unsatisfiable(cp)) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }
     if (!(k in tgtProps)) { if (closed) misfit.push({ code: 'extra', key: k }); continue; }
     const tp = schemaOf(tgtProps[k]);
     if (!tp) { unprovable.push({ code: 'unprovable', key: k, keyword: 'schema' }); continue; }

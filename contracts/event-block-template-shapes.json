@@ -370,6 +370,28 @@
       "target": { "type": "object", "properties": { "y": { "type": "string" } }, "required": ["y"], "additionalProperties": false },
       "verdict": "unprovable",
       "payloads": []
+    },
+    {
+      "name": "a key that must be a number and the word x at once (const against type) admits nothing — no counter-example for the key the closed target does not know",
+      "current": { "type": "object", "properties": { "x": { "type": "number", "const": "x" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": {}, "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
+    },
+    {
+      "name": "a key whose lower bound is above its upper bound admits nothing",
+      "current": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 9, "maximum": 3 } }, "required": ["n"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "n": { "type": "string" } }, "required": ["n"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
+    },
+    {
+      "name": "a key with a satisfiable bound still counts: integer 1..5 against a string target is a misfit",
+      "current": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 1, "maximum": 5 } }, "required": ["n"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "n": { "type": "string" } }, "required": ["n"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "type", "key": "n" }],
+      "payloads": [{ "n": 3 }]
     }
   ]
 }
