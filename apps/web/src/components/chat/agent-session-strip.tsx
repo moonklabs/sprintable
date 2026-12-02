@@ -429,14 +429,18 @@ function Strip({ view, readAt, agentId, conversationId, reread, head, onRecordsO
         : <Button size="sm" variant="outline" disabled={busy} onClick={() => setEndOpen(true)}>{t('button.endSession')}</Button>)
       : null;
   const roomFacts = head ? headFacts(head) : null; // the agent's connection words and the «+» — the room's facts, kept out of the row (PO 12-02: «연결됨» in the disclosure only)
-  const hasDetails = Boolean(view.run) || Boolean(roomFacts); // the chip opens something only when there is something in it
+  // story 5106 (PO 12-02 ruling C): the computer's NAME is what gives way on a phone — the strip without the room head (the phone app · below lg) keeps [상태 칩] [바뀐 파일] [멈춤] [지금 지시] on ONE row and writes the name in the chip's disclosure instead; the room head (lg up) has room and keeps it on the row
+  const deviceName = view.device_name?.trim() ? view.device_name : null;
+  const deviceInRow = head ? deviceName : null;
+  const deviceInDetails = head ? null : deviceName;
+  const hasDetails = Boolean(view.run) || Boolean(roomFacts) || Boolean(deviceInDetails); // the chip opens something only when there is something in it
   const chipClass = unknown ? 'inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-muted-foreground'
     : 'inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-foreground';
   const chipInner = (
     <>
-      <Shape className={`${view.state === 'idle' || shapeState === 'paused_limit' ? 'size-2' : 'size-3'} ${tone}${view.state === 'working' ? ' animate-spin' : ''}`} aria-hidden />
-      {label}
-      {hasDetails ? <ChevronDown className={`size-3 text-muted-foreground transition-transform ${detailsOpen ? 'rotate-180' : ''}`} aria-hidden /> : null}
+      <Shape className={`shrink-0 ${view.state === 'idle' || shapeState === 'paused_limit' ? 'size-2' : 'size-3'} ${tone}${view.state === 'working' ? ' animate-spin' : ''}`} aria-hidden />
+      <span className="min-w-0 truncate">{label}</span>
+      {hasDetails ? <ChevronDown className={`size-3 shrink-0 text-muted-foreground transition-transform ${detailsOpen ? 'rotate-180' : ''}`} aria-hidden /> : null}
     </>
   );
   return (
@@ -450,7 +454,8 @@ function Strip({ view, readAt, agentId, conversationId, reread, head, onRecordsO
               type="button"
               variant="outline"
               size="sm"
-              className={`${chipClass} h-auto shrink-0 font-normal touch:min-h-ds-touch touch:px-3`}
+              title={label}
+              className={`${chipClass} h-auto min-w-0 shrink font-normal touch:min-h-ds-touch touch:px-3`}
               aria-expanded={detailsOpen}
               aria-controls={detailsOpen ? detailsId : undefined}
               aria-label={`${label} — ${t('details.toggle')}`}
@@ -460,9 +465,9 @@ function Strip({ view, readAt, agentId, conversationId, reread, head, onRecordsO
               {chipInner}
             </Button>
           ) : (
-            <span className={`${chipClass} shrink-0`} data-testid="agent-session-chip">{chipInner}</span>
+            <span className={`${chipClass} min-w-0 shrink`} title={label} data-testid="agent-session-chip">{chipInner}</span>
           )}
-          {view.device_name ? <span className="min-w-0 truncate text-muted-foreground" title={view.device_name} data-testid="agent-session-device">{view.device_name}</span> : null}
+          {deviceInRow ? <span className="min-w-0 truncate text-muted-foreground" title={deviceInRow} data-testid="agent-session-device">{deviceInRow}</span> : null}
           {head ? <HeadPeople head={head} withState={false} /> : null}
           {changesButton || stopOrCheck ? <span className="ml-auto flex shrink-0 gap-2" data-testid="agent-session-buttons">{changesButton}{stopOrCheck}</span> : null}
           {head?.trailing ? <span className={`${changesButton || stopOrCheck ? '' : 'ml-auto '}flex shrink-0 items-center gap-1`} data-testid="agent-session-trailing">{head.trailing}</span> : null}
@@ -471,6 +476,7 @@ function Strip({ view, readAt, agentId, conversationId, reread, head, onRecordsO
       </div>
       {detailsOpen && hasDetails ? (
         <div id={detailsId} className="mt-2 flex flex-col gap-1.5 rounded-md border border-border bg-card p-3" data-testid="agent-session-details">
+          {deviceInDetails ? <p className="min-w-0 break-words text-muted-foreground" data-testid="agent-session-device">{t('details.computer', { name: deviceInDetails })}</p> : null}
           <RunLine run={view.run ?? null} wrap />
           {roomFacts}
         </div>

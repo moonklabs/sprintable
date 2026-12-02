@@ -5690,7 +5690,8 @@
     },
     "agentSession": {
       "details": {
-        "toggle": "Show status details"
+        "toggle": "Show status details",
+        "computer": "Computer {name}"
       },
       "widened": "Permissions widened in the terminal · {time} · {mode}",
       "widenedMode": {

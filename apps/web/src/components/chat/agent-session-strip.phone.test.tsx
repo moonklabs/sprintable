@@ -78,7 +78,6 @@ async function render(locale: 'ko' | 'en' = 'ko', onRecordsOpener?: (open: (() =
   });
   await settle();
 }
-const strip = () => container.querySelector('[data-testid="agent-session-strip"]')!;
 // story 5106: the row's buttons are two groups — [바뀐 파일] and [멈춤] first (always on the first row), [지금 지시] · [세션 끝내기] · [결과 확인] after (they wrap to a second row only when the first has no room); in document order
 const buttons = () => [...container.querySelectorAll('[data-testid="agent-session-buttons"] button, [data-testid="agent-session-more-buttons"] button')].map((b) => b.textContent);
 const press = async (name: string) => {

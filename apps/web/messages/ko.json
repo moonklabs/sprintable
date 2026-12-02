@@ -5690,7 +5690,8 @@
     },
     "agentSession": {
       "details": {
-        "toggle": "상태 자세히 보기"
+        "toggle": "상태 자세히 보기",
+        "computer": "컴퓨터 {name}"
       },
       "widened": "터미널에서 권한을 넓힘 · {time} · {mode}",
       "widenedMode": {

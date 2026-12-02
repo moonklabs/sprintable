@@ -4,8 +4,7 @@
  *
  * Before (12-02, develop 1d03b6e12, measured by the same harness): lg up = the room head 91 (two rows: tag · facts · «⋯» / the people chips) + the strip 65–85 (state · computer · «바뀐 파일» / model · depth · account) = 156–176 high;
  * a phone = the strip alone 65–91 (the shell's own bar 48 carries the name · people · «⋯»).
- * Rule (this file): lg up the head is one row (≤ 62: py-2 + a 28-high control) with the tag · facts · state · computer · people · «바뀐 파일» · «⋯» ON it; a phone's strip is one row (≤ 64 — 49 with today's 32-high buttons, 60 with the 44-high
- * buttons story 5105 brings) with [멈춤] always on it while the agent works ([지금 지시] may take a second row, never an overflow); nothing overlaps; no sideways scroll; the state chip is the disclosure key (a real 44 press on a phone) and opens
+ * Rule (this file): lg up the head is one row (≤ 62: py-2 + a 28-high control) with the tag · facts · state · computer · people · «바뀐 파일» · «⋯» ON it; a phone's strip is one row (≤ 64 — 61 measured on develop f0659594 with 5105's 44-high buttons) with [상태 칩] [바뀐 파일] [멈춤] [지금 지시] all on it at 390 (PO ruling C: the COMPUTER'S NAME gives way — it is in the chip's disclosure; at 320 only [지금 지시] may take a second row, never an overflow); nothing overlaps; no sideways scroll; the state chip is the disclosure key (a real 44 press on a phone) and opens
  * the model · thinking depth · account and the agent's connection — and does NOT write the state or the computer again; the «기록» button is not on the row.
  */
 import { readFileSync } from 'node:fs';
@@ -35,7 +34,7 @@ async function build() {
     stdin: {
       contents: `
         import React from 'react'; import { createRoot } from 'react-dom/client'; import { NextIntlClientProvider } from 'next-intl';
-        import ko from './messages/ko.json';
+        import ko from './messages/ko.json'; import en from './messages/en.json';
         import { AgentSessionStrip } from './src/components/chat/agent-session-strip';
         import { PhoneBridgeContext } from './src/components/providers/phone-bridge-context';
         import { phoneCall } from '@/lib/phone-bridge';
@@ -49,7 +48,7 @@ async function build() {
             addLabel: '참가자 추가', onAdd: () => {},
             trailing: h('button', { type: 'button', className: 'size-10 touch:size-11', 'data-testid': 'room-head-menu' }, '⋯'),
           } : undefined;
-          root.render(h(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' },
+          root.render(h(NextIntlClientProvider, { locale: spec.locale === 'en' ? 'en' : 'ko', messages: spec.locale === 'en' ? en : ko, timeZone: 'Asia/Seoul' },
             h(PhoneBridgeContext.Provider, { value: { inPhoneApp: !!window.__phone, phoneCall } },
               h('div', { 'data-testid': 'stack' }, h(AgentSessionStrip, { agentId: 'a1', conversationId: 'c1', head })))));
         };`,
@@ -68,12 +67,12 @@ async function build() {
 const RUN = { model: 'claude-opus-5-5', model_set: true, effort: 'xhigh', account: 'syj••••@moonklabs.com (Max)' };
 const VIEWS: Record<string, Record<string, unknown>> = {
   idle: { device_name: 'SYJ-MacBook-Pro', state: 'idle', can_read_changes: true, session_key: 's-1', remote_control: true, pending_permission_request_id: null, run: RUN },
-  working: { device_name: 'SYJ-MacBook-Pro-with-a-very-long-computer-name-that-cannot-fit', state: 'working', can_read_changes: true, session_key: 's-1', remote_control: true, instruct_now: true, can_command: true, pending_permission_request_id: null, run: RUN },
-  waiting: { device_name: 'SYJ-MacBook-Pro', state: 'waiting_permission', remote_control: true, can_command: true, pending_permission_request_id: 'r1', run: RUN },
+  working: { device_name: ['SYJ-MacBook-Pro-with-a-very-long-computer-name-that-cannot-fit', 'and-keeps-going-on-and-on-for-a-whole-sentence', 'so-no-lg-row-can-hold-it'].join('-'), state: 'working', can_read_changes: true, session_key: 's-1', remote_control: true, instruct_now: true, can_command: true, pending_permission_request_id: null, run: RUN },
+  waiting: { device_name: 'SYJ-MacBook-Pro', state: 'waiting_permission', can_read_changes: true, session_key: 's-1', remote_control: true, can_command: true, pending_permission_request_id: 'r1', run: RUN },
 };
 type Scene = keyof typeof VIEWS;
 
-async function open(page: Page, o: { width: number; scene: Scene; dark: boolean; head: boolean; phoneApp?: boolean }) {
+async function open(page: Page, o: { width: number; scene: Scene; dark: boolean; head: boolean; phoneApp?: boolean; locale?: 'ko' | 'en' }) {
   const { js, css } = await build();
   await page.setViewportSize({ width: o.width, height: o.width < 500 ? 844 : 900 });
   await page.unrouteAll();
@@ -91,7 +90,7 @@ async function open(page: Page, o: { width: number; scene: Scene; dark: boolean;
   await page.goto('about:blank'); await page.goto('http://preview.test/');
   if (o.phoneApp) await page.evaluate(() => { (window as unknown as { __phone: boolean }).__phone = true; });
   await page.addScriptTag({ content: js });
-  await page.evaluate((s) => (window as unknown as { __mount: (s: unknown) => void }).__mount(s), { head: o.head });
+  await page.evaluate((s) => (window as unknown as { __mount: (s: unknown) => void }).__mount(s), { head: o.head, locale: o.locale ?? 'ko' });
   await page.waitForSelector('[data-testid="agent-session-chip"]', { timeout: 8000 });
   await frames(page);
 }
@@ -128,8 +127,8 @@ test.setTimeout(120_000);
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
   for (const scene of ['idle', 'working', 'waiting'] as const) {
-    test(`[SID:5106] lg up (1440, ${tag}, ${scene}): the head of a DM with an agent is ONE row — tag · facts · state · computer · people · «바뀐 파일» · «⋯» — and nothing overlaps`, async ({ page }) => {
-      await open(page, { width: 1440, scene, dark, head: true });
+    for (const lgWidth of [1440, 1024]) test(`[SID:5106] lg up (${lgWidth}, ${tag}, ${scene}): the head of a DM with an agent is ONE row — tag · facts · state · computer · people · «바뀐 파일» · «⋯» — and nothing overlaps`, async ({ page }) => {
+      await open(page, { width: lgWidth, scene, dark, head: true });
       const m = await rowBoxes(page);
       expect(m.head, 'the head is the room-head').not.toBeNull();
       expect(m.row!.h, 'the ONE row (it was 156–176 as the room head + the strip)').toBeLessThanOrEqual(HEAD_ROW_MAX_LG);
@@ -139,11 +138,12 @@ for (const dark of [false, true]) {
       // one row: the first row's parts share one band (the centres within 6 px of each other)
       const centres = (['room-head-tag', 'room-head-subline', 'agent-session-chip', 'agent-session-device', 'room-head-people', 'agent-session-trailing'] as const).map((k) => m.parts[k]).filter(Boolean).map((b) => b!.y + b!.h / 2);
       expect(Math.max(...centres) - Math.min(...centres), 'every part of the row on one line').toBeLessThanOrEqual(6);
+      if (m.parts['agent-session-device']) expect(m.parts['agent-session-device']!.h, 'the computer\'s name is ONE line («…» when it does not fit), never wrapped into two').toBeLessThanOrEqual(20);
       expect(noOverlap(m), 'no part overlaps another').toEqual([]);
       expect(m.side, 'no sideways page scroll').toBe(false);
       expect(m.recordsButton, 'no «기록» button on the row (the ⋯ menu holds it)').toBe(false);
       expect(await page.locator('[data-testid="agent-session-row"]').textContent(), 'the agent\'s connection word is in the disclosure, not on the row').not.toContain('연결됨');
-      await shoot(page, `head-1440-${tag}-${scene}`);
+      await shoot(page, `head-${lgWidth}-${tag}-${scene}`);
       if (scene !== 'waiting') expect(m.stop.map((b) => b.t), 'the changes button is on the row').toContain('바뀐 파일');
     });
   }
@@ -166,26 +166,32 @@ for (const dark of [false, true]) {
     await page.locator('[data-testid="agent-session-chip"]').click();
     await expect(details).toHaveCount(0);
   });
-  for (const width of [390, 320]) for (const scene of ['idle', 'working', 'waiting'] as const) {
-    test.describe(`phone ${width} ${tag} ${scene}`, () => {
+  for (const locale of ['ko', 'en'] as const) for (const width of [390, 320]) for (const scene of ['idle', 'working', 'waiting'] as const) {
+    const W = locale === 'en' ? { stop: 'Stop', instruct: 'Instruct now' } : { stop: '멈춤', instruct: '지금 지시' };
+    test.describe(`phone ${width} ${tag} ${scene} ${locale}`, () => {
       test.use({ hasTouch: true, isMobile: true });
-      test(`[SID:5106] a phone (${width}, ${tag}, ${scene}, in the app): the strip's first row is one row; [멈춤] is always on it while the agent works; the computer's name is cut with «…»; no overflow · no overlap — not even button on button (codex: at 320 the shrink-0 buttons of the first group overran the second group)`, async ({ page }) => {
-        await open(page, { width, scene, dark, head: false, phoneApp: true });
+      test(`[SID:5106] a phone (${width}, ${tag}, ${scene}, ${locale}, in the app — the English words are the long ones: codex round 2): the strip's first row is one row; [멈춤] is always on it while the agent works; the computer's name is NOT on the row (it gave way — ruling C); no overflow · no overlap — not even button on button (codex: at 320 the shrink-0 buttons of the first group overran the second group)`, async ({ page }) => {
+        await open(page, { width, scene, dark, head: false, phoneApp: true, locale });
         const m = await rowBoxes(page);
-        expect(m.row!.h, 'the strip\'s row').toBeLessThanOrEqual(scene === 'working' ? PHONE_WORKING_ROW_MAX : STRIP_ROW_MAX_PHONE);
+        // PO ruling C (12-02): at 390 even the working agent is ONE row — [상태 칩] [바뀐 파일] [멈춤] [지금 지시] — the computer's name gave way (it is in the chip's disclosure); only at 320 may [지금 지시] take a second row
+        expect(m.row!.h, 'the strip\'s row').toBeLessThanOrEqual(scene === 'working' && (width < 390 || locale === 'en') ? PHONE_WORKING_ROW_MAX : STRIP_ROW_MAX_PHONE); // a long English «Instruct now» may take the second row even at 390 — [Stop] never leaves the first
+        expect(m.parts['agent-session-device'], 'the computer\'s name is not on the phone row').toBeNull();
+        if (scene === 'working' && width >= 390 && locale === 'ko') {
+          expect(m.more.map((b) => b.t), '[지금 지시] is drawn').toContain(W.instruct);
+          for (const b of m.more) expect(b.b - m.row!.y, `${b.t} is on the FIRST row`).toBeLessThanOrEqual(STRIP_ROW_MAX_PHONE);
+        }
         expect(noOverlap(m)).toEqual([]);
         expect(m.side, 'no sideways page scroll').toBe(false);
         expect(m.recordsButton, 'no «기록» button on the row').toBe(false);
         const rowBottom = m.row!.b;
         if (scene !== 'idle') {
-          const stop = m.stop.find((b) => b.t === '멈춤');
+          const stop = m.stop.find((b) => b.t === W.stop);
           expect(stop, '[멈춤] is drawn').toBeTruthy();
           expect(stop!.b, '[멈춤] is on the FIRST row (never pushed under)').toBeLessThanOrEqual(m.parts['agent-session-chip']!.b + 8);
           expect(stop!.b - m.row!.y, '[멈춤] sits inside the first row\'s height').toBeLessThanOrEqual(STRIP_ROW_MAX_PHONE);
           expect(stop!.r, '[멈춤] is inside the screen').toBeLessThanOrEqual(width);
         }
         if (scene === 'working') {
-          expect(m.deviceCut, 'a long computer name is cut, not overflowing').toBe(true);
           for (const b of [...m.stop, ...m.more]) { expect(b.r, `${b.t} inside the screen`).toBeLessThanOrEqual(width); expect(b.x, `${b.t} inside the screen`).toBeGreaterThanOrEqual(0); }
         }
         const all = [...m.stop, ...m.more];
@@ -193,10 +199,11 @@ for (const dark of [false, true]) {
         for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (overlaps(all[i]!, all[j]!)) hit.push(`${all[i]!.t} × ${all[j]!.t}`);
         expect(hit, 'no button overlaps another').toEqual([]);
         expect(rowBottom).toBeGreaterThan(0);
-        await shoot(page, `phone-${width}-${tag}-${scene}`);
+        await shoot(page, `phone-${width}-${tag}-${scene}-${locale}`);
         // the state chip is the disclosure key: a real 44 press on a phone (touch)
         const chip = m.parts['agent-session-chip']!;
         expect(chip.h, 'the chip is a 44-high press on a phone').toBeGreaterThanOrEqual(44);
+        expect(chip.r, 'the chip ends before the buttons start (it gives way, they do not)').toBeLessThanOrEqual(m.stop[0] ? m.stop[0].x + 0.5 : width);
       });
     });
   }
@@ -210,7 +217,7 @@ for (const dark of [false, true]) {
       await expect(details).toBeVisible();
       const text = (await details.textContent()) ?? '';
       expect(text).toContain('claude-opus-5-5');
-      expect(text).not.toContain('SYJ-MacBook-Pro');
+      expect(text, 'the computer\'s name moved here from the row').toContain('SYJ-MacBook-Pro');
       expect(text).not.toContain('다음 일 기다림');
       const m = await rowBoxes(page);
       expect(m.side).toBe(false);
