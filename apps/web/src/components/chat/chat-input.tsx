@@ -922,7 +922,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       )}
 
       {/* story 4887 (UI-4 screen PR · the approved composer): the controls and the field are ONE bordered box — the clip (+ its ▾), the steer compass when there is someone to steer, the text and a «⏎ 보내기» at the right end. */}
-      <div className={`relative flex items-end gap-0.5 max-sm:flex-wrap @max-2xs:flex-wrap rounded-ds-control border border-ds-line-control ${LAYER.field} px-0.5 py-1.5 ${FIELD_FOCUS_WITHIN}`} data-testid="chat-composer-box">
+      <div className={`relative flex items-end gap-0.5 max-sm:flex-wrap @max-2xs:flex-wrap rounded-ds-control border border-ds-line-control ${LAYER.field} px-0.5 py-1.5 touch:py-0.5 ${FIELD_FOCUS_WITHIN}`} data-testid="chat-composer-box">
         {/* Command dropdown (선생님 B·mockup #3) — mention/entity 셸·키보드 nav 동일·command 활성=info 신호 토큰 */}
         {/* story #92f00dc4 — w-72→w-80: 서버 카탈로그 인자 힌트(예: `<스토리#> <멤버명>`)가
             추가되며 한 줄에 명령+힌트+설명이 안 맞아 줄바꿈되던 것 보정. */}
@@ -1147,7 +1147,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           placeholder={steerMode ? t('steerPanelInstructionPlaceholder') : (placeholder ?? t('inputPlaceholderMobile'))}
           // story 5031 (C1 2b): the same two-row layout applies in a NARROW CONTAINER (`@max-2xs` = under 288 px — the kit's 256 thread slot, whose slot wrapper is the `@container`): a 256 px slot left the field 87 px wide beside the buttons.
           // story 4906 (Yuna lap 3): on a phone the text is written FROM THE LEFT AT THE TOP of the box — the field takes the whole first row (`max-sm:order-first` + `flex-[1_1_100%]`) and the clip · ▾ · compass row sits under it with the send button at the right end; from `sm` up the one row is as before
-          className="min-h-9 max-h-40 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%] @max-2xs:order-first @max-2xs:flex-[1_1_100%]"
+          className="min-h-9 touch:min-h-ds-touch max-h-40 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%] @max-2xs:order-first @max-2xs:flex-[1_1_100%]"
         />
 
         {/* Send — a words button at the right end of the box (the Enter key still sends; Shift+Enter breaks the line) */}

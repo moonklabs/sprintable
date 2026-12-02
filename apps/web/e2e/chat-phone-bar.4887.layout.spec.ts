@@ -150,7 +150,7 @@ test.describe('the room head on a touch phone', () => {
       expect(m.overflowX, 'nothing runs past the screen sideways').toBe(false);
       expect(m.small, `presses under 44 px: ${m.small.join(' · ')}`).toEqual([]);
       // story 4906: what this line means is «the HINT is not wrapped» (5612 found it wrapping to two lines: the region was 122) — so it is asked of the FIELD, not of the whole region (below 640 px the buttons sit in a second row under the field, which is taller than one line of text by design)
-      expect(m.taH!, `the composer is one line of text even at ${w} (the hint is cut with an ellipsis, never wrapped): the field is ${m.taH}px`).toBeLessThanOrEqual(40);
+      expect(m.taH!, `the composer is one line of text even at ${w} (the hint is cut with an ellipsis, never wrapped): the field is ${m.taH}px`).toBeLessThanOrEqual(44); // story 5108: the one-line field is a 44 press on a phone (was ≤ 40 — it was 36); the box pays for it with its own padding, so the reading column floor below does not move
       expect(m.taScroll!, 'and nothing of the hint is hidden below the first line').toBeLessThanOrEqual(m.taH! + 1);
     });
   }
@@ -159,7 +159,7 @@ test.describe('the room head on a touch phone', () => {
     await open(page, 390, 844, '시스템 발행');
     const m = await measure(page);
     expect(m.timeline!.h, `the reading column is ${m.timeline!.h}px (floor 619 — 4906 PO 11-14, was 635 before 5612; on dev after 5612: 482). Any less is RED.`).toBeGreaterThanOrEqual(619);
-    expect(m.taH!, `the field is ${m.taH}px — one line of text, the hint not wrapped (before 5612 the whole region was 104; below 640 px the buttons are a second row now, see 4906)`).toBeLessThanOrEqual(40);
+    expect(m.taH!, `the field is ${m.taH}px — one line of text, the hint not wrapped (before 5612 the whole region was 104; below 640 px the buttons are a second row now, see 4906)`).toBeLessThanOrEqual(44); // story 5108: 44 (one line, a 44 press) — the floor of 619 above is unchanged
   });
 
   // story 5048 T0 AC4 (PO phone run po-ac4-ios6): the group room's name button on the phone — «방 이름 편집» was a 131 x 20 box at x 56 under the people button at x 96 (94 wide, drawn above): nine sample points, none answered, and a press at the box's middle opened the participants

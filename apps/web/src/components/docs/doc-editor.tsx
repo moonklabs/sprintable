@@ -414,7 +414,7 @@ export function DocEditor({
             placeholder={titlePlaceholder ?? tEditor('titlePlaceholder')}
             autoFocus={titleAutoFocus}
             rows={1}
-            className="min-w-[7rem] flex-1 resize-none overflow-hidden whitespace-nowrap bg-transparent text-lg font-bold leading-snug outline-none placeholder:text-muted-foreground"
+            className="min-w-[7rem] flex-1 resize-none overflow-hidden whitespace-nowrap bg-transparent text-lg font-bold leading-snug outline-none placeholder:text-muted-foreground touch:py-2.5"
           />
         ) : null}
         {metaSlot ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline-flex">{metaSlot}</span> : null}
