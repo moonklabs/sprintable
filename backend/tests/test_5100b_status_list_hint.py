@@ -72,3 +72,27 @@ def test_who_gets_the_hint_agents_only_without_blocks_or_a_card_and_the_objects_
 def test_a_plain_short_answer_stays_hintless():
     for text in ("총 4개예요.", "done 처리했어요.", "- 한 줄\n- 두 줄", "상태는 in-progress예요."):
         assert _codes(text) == [], text
+
+
+def test_a_state_word_inside_prose_is_not_a_state():
+    """codex 12-02: «pending migration» · «blocked by …» · «대기업» · «완료되지 않은» — four such lines are instructions or a review, not a status list"""
+    prose = (
+        "리뷰 메모:\n- pending migration 먼저 확인\n- blocked by the auth bug 인지 보기\n- 대기업 고객 문의 정리\n- 완료되지 않은 항목 다시 열기\n- 대기실 예약 확인"
+    )
+    assert status_list_shape(prose) is False
+    assert report_card_hint(prose) is None
+    assert status_list_shape("- done with the review of the plan\n- todo list cleanup\n- in progress notes\n- backlog grooming agenda") is False
+
+
+def test_a_state_word_in_the_states_place_counts():
+    ends = "현황:\n- 결제 화면 — done\n- 알림 — (in-review)\n- 검색 — Blocked.\n- 온보딩 — 완료됨"  # exactly four: every one of them has to count
+    assert status_list_shape(ends) is True
+    assert status_list_shape("현황:\n- 결제 — in progress\n- 알림 — Pending\n- 검색 — todo\n- 로그인 — ready for dev") is True
+    labels = "현황:\n- done: 결제 화면\n- **in-progress** — 알림\n- backlog 1개\n- 완료 — 로그인\n- 1) 막힘: 검색"
+    assert status_list_shape(labels) is True
+    ko_tail = "현황:\n- 결제: 대기 중\n- 알림: 진행 중\n- 검색: 검토 중\n- 로그인: 보류예요"
+    assert status_list_shape(ko_tail) is True
+
+
+def test_a_word_that_merely_ends_like_a_state_is_not_one():
+    assert status_list_shape("점검:\n- 결과는 undone\n- 목록은 unblocked\n- 항목은 predone\n- 분류는 sub-todo") is False

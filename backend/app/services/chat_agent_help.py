@@ -295,9 +295,16 @@ def long_report_shape(content: str) -> bool:
 # — the hint is a suggestion («if this was not a report, ignore this»), and the question regression is measured on dev (v4 question), not argued here.
 STATUS_LIST_MIN_LINES = 4
 _LABEL_NUMBER_RE = re.compile(r"[:\uff1a][ \t]*\d+(?:[ \t]*$|[ \t]*[\u00b7,/])")  # («label: 3» at the end of a line, or before a separator)
+# a state word counts only IN THE STATE'S PLACE (codex 12-02): at the END of the line («— done» · «(in-review)» · «진행 중» · «완료됨») or as the line's LABEL («- done: …» · «- 백로그 1개»). Anywhere else it is prose — «pending migration»,
+# «blocked by the auth bug», «대기업», «완료되지 않은» are not states. English words have word boundaries; Korean words (no boundary exists) must END the line or be followed by a label mark / a number.
+_STATES_EN = r"(?:done|in[- ]progress|in[- ]review|backlog|ready[- ]for[- ]dev|blocked|todo|pending)"
+_STATES_KO = r"(?:\uc644\ub8cc|\uc9c4\ud589 \uc911|\uac80\ud1a0 \uc911|\ub300\uae30|\ub9c9\ud798|\ubcf4\ub958|\ubc31\ub85c\uadf8)"  # (완료 · 진행 중 · 검토 중 · 대기 · 막힘 · 보류 · 백로그)
+_KO_TAIL = r"(?:\ub428|\ud568|\s?\uc911|\uc774\uc5d0\uc694|\uc608\uc694|\uc785\ub2c8\ub2e4|\uc774\ub2e4|\uc784)?"  # (됨 · 함 · 중 · 이에요 · 예요 · 입니다 · 이다 · 임)
+_LINE_END = r"[\s.,;:!)\]*~\u2026]*$"
 _STATE_WORD_RE = re.compile(
-    r"(?i)\b(?:done|in[- ]progress|in[- ]review|backlog|ready[- ]for[- ]dev|blocked|todo|pending)\b"
-    r"|\uc644\ub8cc|\uc9c4\ud589 \uc911|\uac80\ud1a0 \uc911|\ub300\uae30|\ub9c9\ud798|\ubcf4\ub958|\ubc31\ub85c\uadf8"  # (완료 · 진행 중 · 검토 중 · 대기 · 막힘 · 보류 · 백로그)
+    r"(?i)(?<![A-Za-z0-9_-])" + _STATES_EN + r"(?![A-Za-z0-9_-])" + _LINE_END
+    + r"|" + _STATES_KO + _KO_TAIL + _LINE_END
+    + r"|^\s*(?:[-*+\u2022\u2023\u25aa\u25ab\u25e6\u2013\u00b7]|\d{1,2}[.)])\s*[*\[(]*(?:" + _STATES_EN + r"|" + _STATES_KO + r")[*\])]*(?:\s*[:\uff1a\-\u2013\u2014\u00b7(]|\s+\d)"
 )
 
 
