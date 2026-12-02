@@ -2554,7 +2554,7 @@ export default function ChannelPostEditPage() {
               {/* AC2 — needs_check(dead_letter 안의 needsRecheck 포함)만 2단계:
                   체크 前엔 확認 버튼 비활성. */}
               {isNeedsCheckGate ? (
-                <label className="mt-2 flex items-center gap-2 text-sm text-foreground">
+                <label className="mt-2 flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
                   <input
                     type="checkbox" checked={retryChecklistConfirmed}
                     onChange={(e) => setRetryChecklistConfirmed(e.target.checked)}

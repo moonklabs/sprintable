@@ -46,7 +46,7 @@
     "app/(authenticated)/[ws]/[proj]/sprints/sprints-client.tsx::w-full rounded-xl border border-border bg-background px-3 py-2 pr-8 text-base lg:text-sm text-foreground tabular-nums placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary",
     "app/(authenticated)/[ws]/[proj]/sprints/sprints-client.tsx::w-full rounded-xl border border-border bg-background px-3 py-2 text-base lg:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary",
     "app/(authenticated)/[ws]/[proj]/sprints/sprints-client.tsx::w-full rounded-xl border border-border bg-background px-3 py-2 text-base lg:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary",
-    "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-2.5 transition hover:bg-ds-surface-high",
+    "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-2.5 transition hover:bg-ds-surface-high touch:min-h-ds-touch",
     "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::rounded-xl border border-border bg-background",
     "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::rounded-xl border border-border bg-background p-6",
     "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::rounded-xl border border-border bg-background p-4 shadow-[var(--elev-card)]",

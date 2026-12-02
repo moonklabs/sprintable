@@ -205,7 +205,7 @@ export function FacebookPageSelectCard({
           return (
           <label
             key={id}
-            className="flex cursor-pointer items-center gap-2 rounded-md border border-border p-2 text-sm has-[:checked]:border-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary"
+            className="flex cursor-pointer items-center gap-2 rounded-md border border-border p-2 text-sm touch:min-h-ds-touch has-[:checked]:border-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary"
           >
             <input
               type="radio" name={`facebook-page-select-${pendingId}`} value={id}

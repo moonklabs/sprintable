@@ -153,7 +153,7 @@ export function LoopQueueClient() {
           <h1 className="text-base font-semibold text-foreground">{t('title')}</h1>
           <p className="text-xs text-muted-foreground">{t('subtitle')}</p>
         </div>
-        <label className="flex shrink-0 items-center gap-2 text-xs text-foreground">
+        <label className="flex shrink-0 items-center gap-2 text-xs text-foreground touch:min-h-ds-touch">
           <input
             type="checkbox"
             checked={unclaimedOnly}

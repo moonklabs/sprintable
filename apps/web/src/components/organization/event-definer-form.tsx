@@ -141,7 +141,7 @@ export function EventDefinerForm({
 
         {/* ⑤ 발행 권한 */}
         <Section title={t('definerAuthSectionTitle')} badge={t('definerDerivedBadge')}>
-          <label className="mb-2 flex items-center gap-2 text-sm text-foreground">
+          <label className="mb-2 flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
             <input type="checkbox" checked={state.humanOnly} onChange={(e) => set('humanOnly', e.target.checked)} className="size-4" />
             {t('definerAuthHumanOnlyLabel')}
           </label>
@@ -295,7 +295,7 @@ function SignalSection({
         placeholder={t('definerSignalKindsPlaceholder')}
         className="mb-2.5"
       />
-      <label className="flex items-center gap-2 text-sm text-foreground">
+      <label className="flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
         <input type="checkbox" checked={includeSummary} onChange={(e) => onSummaryChange(e.target.checked)} className="size-4" />
         {t('definerSignalSummaryToggle')}
       </label>
@@ -311,11 +311,11 @@ function MeasureSection({
 }) {
   return (
     <Section title={t('definerMeasureSectionTitle')} badge={t('definerDerivedBadge')} hint={t('definerMeasureSectionHint')}>
-      <label className="mb-2 flex items-center gap-2 text-sm text-foreground">
+      <label className="mb-2 flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
         <input type="checkbox" checked={includeUnit} onChange={(e) => onUnitChange(e.target.checked)} className="size-4" />
         {t('definerMeasureUnitToggle')}
       </label>
-      <label className="flex items-center gap-2 text-sm text-foreground">
+      <label className="flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
         <input type="checkbox" checked={includeSource} onChange={(e) => onSourceChange(e.target.checked)} className="size-4" />
         {t('definerMeasureSourceToggle')}
       </label>
