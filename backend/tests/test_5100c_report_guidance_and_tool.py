@@ -110,12 +110,12 @@ def test_the_card_it_builds_is_one_the_server_accepts():
 
 
 @pytest.mark.anyio
-async def test_it_posts_through_send_chat_message_with_the_headline_as_content():
+async def test_it_posts_through_send_chat_message_with_no_words_of_its_own_the_headline_is_the_header_block():
     with patch.object(chat_mod.client, "post_full", new=AsyncMock(return_value={"data": {"id": "m1", "blocks": [{}, {}, {}]}})) as m:
         result = await send_progress_report(_args())
         args, kwargs = m.call_args
         payload = kwargs["json"]
-        assert payload["content"] == "오늘 스토리 현황"  # the one-line head
+        assert payload["content"] == ""  # no words of its own: the SERVER writes them (the card alone is drawn · no second headline) — see test_5100c_progress_report_words_realdb.py
         assert [b["type"] for b in payload["blocks"]] == ["header", "stat", "progress"]
         assert "preset" not in payload and "values" not in payload
         assert "conv-1" in str(args) + str(kwargs.get("path", ""))  # the room it was meant for

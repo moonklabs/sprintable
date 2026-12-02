@@ -4,8 +4,10 @@ Measured on dev (12-01 · 5100 probes v4/v5): bare Claude and bare Codex agents 
 (6171 merged · 6174 closed). So the guidance has to stand BEFORE the send: the `content` argument's first line, the send tool's first sentence — and this tool, whose arguments ARE the card
 (headline · items · stats), so that calling it is the shortest road for such a report (like `request_decision` for a question).
 
-It posts through the SAME `send_chat_message` code (the nonce · retry · hints · outcome-unknown handling are all there): `content` = the headline (one line), `blocks` = header · stat · progress — the closed
-block list the server already checks (services/chat_blocks.py). It is built from BLOCKS, not from the `progress_report` preset, on purpose: that preset has no `stats` slot (only story_closed · ci_result · review_result
+It posts through the SAME `send_chat_message` code (the nonce · retry · hints · outcome-unknown handling are all there): `content` is EMPTY on purpose, `blocks` = header · stat · progress — the closed
+block list the server already checks (services/chat_blocks.py). WHY `content` is empty (PO 12-02): words the agent gives are the agent's OWN — the send route marks them `summary_filled: False`, `words_are_summary` is false, and the room draws them beside the card; with the
+headline both as `content` and as the header block, a person sees the same head twice. With no words of its own the SERVER writes the message's words (the card's summary: head · first text · item count) and marks them `summary_filled: True` — the room then draws the card alone and
+the list preview is the card's summary (conversations.py `if not (body.content or "").strip()`, story 5066 K5c · 5101). It is built from BLOCKS, not from the `progress_report` preset, on purpose: that preset has no `stats` slot (only story_closed · ci_result · review_result
 have), and the measurement before a deploy runs against the dev server as it is today."""
 from __future__ import annotations
 
@@ -101,7 +103,7 @@ async def send_progress_report(args: SendProgressReportInput) -> list[TextConten
             SendChatInput(
                 conversation_id=args.conversation_id,
                 project_id=args.project_id,
-                content=args.headline,
+                content="",  # (on purpose: the server fills the words from the card — see the module note; the headline is the header block)
                 blocks=build_report_blocks(args),
             )
         )
