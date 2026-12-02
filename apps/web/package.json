@@ -47,6 +47,7 @@
     "verify:no-muted-on-tint": "tsx scripts/verify-no-muted-on-tint.ts",
     "verify:no-hardcoded-design-values": "tsx scripts/verify-no-hardcoded-design-values.ts",
     "verify:touch-floor-prefixed": "tsx scripts/verify-touch-floor-prefixed.ts",
+    "verify:login-family-ds-controls": "tsx scripts/verify-login-family-ds-controls.ts",
     "verify:v3-token-diff-scope": "tsx scripts/verify-v3-token-diff-scope.ts",
     "verify:muted-foreground-contrast": "tsx scripts/verify-muted-foreground-contrast.ts",
     "verify:no-muted-foreground-alpha": "tsx scripts/verify-no-muted-foreground-alpha.ts",

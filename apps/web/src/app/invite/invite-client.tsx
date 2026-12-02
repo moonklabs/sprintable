@@ -7,7 +7,8 @@ import { Loader2 } from 'lucide-react';
 import { SprintableLogo } from '@/components/brand/sprintable-logo';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ds/button';
+import { Input } from '@/components/ds/input';
 import { InviteError, inviteErrorMessage } from '@/lib/invite-error-message';
 import { fetchWithAuth } from '@/lib/db/client';
 import { orgRoleLabel } from '@/lib/org-member-role';
@@ -176,7 +177,7 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
           <div className="text-display">✕</div>
           <p className="text-sm text-destructive">{errorMsg}</p>
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- story a539c649 S2 오탐, invite-accept-client.tsx 주석 참고 */}
-          <a href="/login" className="text-sm font-medium text-brand-text hover:text-ds-ink-2">
+          <a href="/login" className="inline-flex touch:min-h-ds-touch items-center text-sm font-medium text-brand-text hover:text-ds-ink-2">
             {t('backToLogin')}
           </a>
         </div>
@@ -255,7 +256,7 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
                   aria-pressed={authMode === mode}
                   onClick={() => { setAuthMode(mode); setErrorMsg(''); }}
                   className={cn(
-                    'relative -mb-px px-3 py-2 text-sm font-medium transition-colors',
+                    'relative -mb-px px-3 py-2 text-sm font-medium transition-colors touch:min-h-ds-touch',
                     authMode === mode
                       ? 'text-foreground'
                       : 'text-muted-foreground hover:text-ds-ink-2',
@@ -275,7 +276,6 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
                   type="text"
                   placeholder={t('namePlaceholder')}
                   autoComplete="name"
-                  className="h-auto bg-background px-4 py-3 dark:bg-background"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   disabled={submitting}
@@ -285,7 +285,6 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
                 type="email"
                 placeholder={t2('email')}
                 autoComplete="email"
-                className="h-auto bg-background px-4 py-3 dark:bg-background"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={submitting}
@@ -294,7 +293,6 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
                 type="password"
                 placeholder={t2('password')}
                 autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                className="h-auto bg-background px-4 py-3 dark:bg-background"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void handleSubmit()}
@@ -321,17 +319,19 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
               <p role="alert" aria-live="assertive" aria-atomic="true" className="text-sm text-destructive">{errorMsg}</p>
             )}
 
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="lg"
+              className="w-full"
+              loading={submitting}
               onClick={() => void handleSubmit()}
               disabled={submitting || (authMode === 'signup'
                 ? (!displayName.trim() || !email.trim() || !password.trim() || !tosAccepted)
                 : (!email.trim() || !password.trim()))}
-              className="flex w-full touch:min-h-ds-touch items-center justify-center gap-2 rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-ds-ink-2 disabled:opacity-50"
             >
-              {submitting ? <Loader2 className="size-ds-icon-sm animate-spin" /> : null}
               {submitting ? t('joining') : t('submit')}
-            </button>
+            </Button>
           </div>
 
           <div className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-400 fill-mode-backwards">
@@ -340,13 +340,12 @@ export function InviteClient({ chatsHref }: InviteClientProps) {
               <span className="mx-3 flex-shrink text-xs text-muted-foreground">{t2('orContinueWith')}</span>
               <div className="flex-grow border-t border-border" />
             </div>
-            <a
-              href={`/auth/login?provider=google&invite_token=${encodeURIComponent(token!)}&tos_accepted=true`}
-              className="flex w-full touch:min-h-ds-touch items-center justify-center gap-3 rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-ds-ink-2 transition hover:bg-ds-surface-high"
-            >
-              <GoogleIcon />
-              {t2('google')}
-            </a>
+            <Button asChild variant="secondary" size="lg" className="w-full gap-3">
+              <a href={`/auth/login?provider=google&invite_token=${encodeURIComponent(token!)}&tos_accepted=true`}>
+                <GoogleIcon />
+                {t2('google')}
+              </a>
+            </Button>
           </div>
         </div>
       )}

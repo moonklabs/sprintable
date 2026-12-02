@@ -16,6 +16,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { appReturnUrl } from '@/lib/auth/native-return-app';
+import { Button } from '@/components/ds/button';
 
 // story #4626: the button opens the app the sign-in started in (`app` — closed table · none = `ai.sprintable`, as before)
 export default function NativeOauthReturnPage() {
@@ -30,12 +31,9 @@ export default function NativeOauthReturnPage() {
         <p className="mb-6 text-sm text-muted-foreground">
           {t('body')}
         </p>
-        <a
-          href={href}
-          className="inline-flex touch:min-h-ds-touch w-full items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-ds-ink-2"
-        >
-          {t('returnButton')}
-        </a>
+        <Button asChild variant="primary" size="lg" className="w-full">
+          <a href={href}>{t('returnButton')}</a>
+        </Button>
       </div>
     </div>
   );

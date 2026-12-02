@@ -2495,6 +2495,11 @@ jobs:
       - name: "Verify touch floor is touch:-prefixed only (story 5094 guard)"
         run: pnpm --filter web verify:touch-floor-prefixed
 
+      # story 5103 — 로그인류 화면(login · register · forgot-password · reset-password · reset-required · verify-email · invite · native)의 단추 · 입력칸은 ds Button · ds Input만:
+      # 손으로 지은 `py-3` 단추 높이(마우스 44~46)나 `@/components/ui/input` import가 다시 생기면 FAIL(까닭 주석 `login-family-allow:` 없이는).
+      - name: "Verify login-family screens use the ds Button / ds Input only (story 5103 guard)"
+        run: pnpm --filter web verify:login-family-ds-controls
+
       # story #3826(UX-v3·FE 2) AC1 diff 가드 — globals.css 원시 토큰(--proof-*) 값 교체
       # PR의 diff가 그 파일의 --proof-* 값·radius 값에만 있는지(alias·.dark·tsx diff 0).
       - name: "Verify v3 raw-token PR diff scope (story #3826 AC1)"
