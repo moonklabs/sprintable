@@ -76,7 +76,7 @@ function FolderNode({
         <span
           // story 5113 — the fold arrow is its own press inside the row (it stops the row's «pick the folder»): on a phone its hand area is 44 × 44 from the row's
           // left edge, while the 16 px drawn arrow and the layout stay where they were (negative margins give back the extra width; -my gives back the height).
-          className="grid w-ds-icon-sm place-items-center text-xs opacity-55 touch:-ml-2 touch:-mr-5 touch:-my-[6px] touch:h-ds-touch touch:w-ds-touch"
+          className="grid w-ds-icon-sm place-items-center text-xs opacity-55 touch:-ml-2 touch:-mr-5 touch:-my-1.5 touch:h-ds-touch touch:w-ds-touch"
           aria-hidden="true"
           onClick={(e) => {
             if (hasChildren) {
