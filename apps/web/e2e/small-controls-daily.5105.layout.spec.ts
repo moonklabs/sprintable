@@ -107,8 +107,11 @@ async function open(page: Page, o: { kind: Kind; width: number; dark: boolean; a
   await page.addScriptTag({ content: js });
   if (!(await page.evaluate(() => typeof (window as unknown as { __mount?: unknown }).__mount === 'function'))) throw new Error(`the bundle did not start: ${thrown.join(' | ') || 'no page error'}`);
   await page.evaluate(([k, l]) => (window as unknown as { __mount: (k: string, l: string) => void }).__mount(k!, l!), [o.kind, 'ko']);
-  await page.waitForTimeout(900); // (the components read their answers, then draw)
-  if (o.click) { await page.getByRole('button', { name: o.click }).first().click(); await page.waitForTimeout(300); }
+  // the components read their answers, then draw: wait for the first press to exist (no fixed sleep), then two frames for the paint
+  await page.locator('#root button, #root a[href], #root textarea').first().waitFor({ state: 'attached', timeout: 8000 }); // (attached, not visible: a bubble row's first button is the one a phone hides)
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))));
+  await frames();
+  if (o.click) { await page.getByRole('button', { name: o.click }).first().click(); await page.locator('#root input').first().waitFor({ timeout: 8000 }); await frames(); }
 }
 /** every press of the screen: its box, its computed min-height, and the pairs that overlap */
 const measure = (page: Page) => page.evaluate(() => {
