@@ -789,26 +789,6 @@
       "count": 2,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
-    "src/components/storage/storage-asset-row.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
-    "src/components/storage/storage-detail-panel.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
-    "src/components/storage/storage-folder-tree.tsx": {
-      "count": 8,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
-    "src/components/storage/storage-source-usage-list.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
-    "src/components/storage/storage-view.tsx": {
-      "count": 2,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
     "src/components/support-widget/support-widget-panel.tsx": {
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
