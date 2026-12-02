@@ -108,6 +108,14 @@ async def test_every_read_road_tells_whose_words_a_card_carries_story_5101():
             await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{summary_filled}', 'false') WHERE id = :a"), {"a": summary["id"]})
             await s.commit()
         assert (await told())[summary["id"]] is False  # a stored False says «the agent's own» — even when the words happen to read like the summary
+        # the answer of an in-place update carries the flag too (an update keeps whose words they are)
+        new = [{"type": "header", "text": "Updated"}]
+        mine = _data(await _as(Session, w, "agent_participant", "PATCH", f"/api/v2/conversations/{w.r_human}/messages/{own['id']}", {"blocks": new}))
+        assert mine["words_are_summary"] is False, mine
+        theirs = _data(await _send(Session, w, "agent_participant", {"blocks": _BLOCKS}))
+        assert theirs["words_are_summary"] is True
+        upd = _data(await _as(Session, w, "agent_participant", "PATCH", f"/api/v2/conversations/{w.r_human}/messages/{theirs['id']}", {"blocks": new}))
+        assert upd["words_are_summary"] is True and upd["content"].startswith("Updated"), upd
     finally:
         await engine.dispose()
 

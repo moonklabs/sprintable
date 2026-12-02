@@ -3364,7 +3364,7 @@ async def update_message(
         msg.content = new_words
     await db.commit()
     await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, updated_at=updated_at)
-    out: dict = {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}}
+    out: dict = {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}, "words_are_summary": server_words}  # (story 5101: the same flag every other read of the card carries — a consumer that takes this answer as the message must not lose the agent's own words)
     if _degraded:  # story 5064 K4: the organisation's form could not be spread — the card is now words; the sender hears why
         out["preset_degraded"] = {"reason": _degraded[0]}
     return out
