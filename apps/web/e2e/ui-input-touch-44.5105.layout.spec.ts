@@ -2,7 +2,7 @@
  * story 5105 — `ui/input` (the old Input, 91 uses) is the desktop control height on a MOUSE (`h-ds-control` 40 — a caller's own height still wins) and a 44 box on a FINGER (`touch:h-ds-touch`), the text 16 px on a phone (iOS zoom rule).
  * Real Chromium, real Tailwind build of globals.css, the REAL component: default · a caller `h-8` · `h-7` · `h-10` · `h-auto py-3` (the 39 padding-built inputs: 46–50 → 44 on a finger) · number · date · datetime-local · search; 390 touch · 1440 mouse × light / dark.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';

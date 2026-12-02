@@ -4,7 +4,7 @@
  * The storage-capacity and AU-usage banners are mounted for REAL (their own fetch answered by a route); the activation banner draws too many hooks for this harness, so its kind uses a stand-in Alert that takes the padding class READ FROM THE BANNER SOURCE (revert it there → red).
  * Pictures → ~/.sprintable-shared/nwachukwu/5105-shots/.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -88,8 +88,8 @@ async function open(page: Page, kind: string, width: number, dark: boolean) {
   await page.addScriptTag({ content: js });
   await page.evaluate((k) => (window as unknown as { __mount: (k: string) => void }).__mount(k), kind);
   await page.locator('[data-slot$="-close"], [data-testid="banner-close"], [role="alert"] > button[aria-label]').first().waitFor({ timeout: 8000 }).catch(() => { throw new Error('the popup did not open: ' + thrown.join(' | ')); });
-  // the popup's own enter animation: wait for every running animation to end (no fixed sleep), then two frames for the paint
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))));
+  // the popup's own enter animation: wait for every running FINITE animation to end (an endless one, e.g. a spinner, never finishes; no fixed sleep), then two frames for the paint
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))));
 }
 const measure = (page: Page) => page.evaluate(() => {
   const close = document.querySelector('[data-slot$="-close"], [data-testid="banner-close"], [role="alert"] > button[aria-label]') as HTMLElement; const cr = close.getBoundingClientRect();
