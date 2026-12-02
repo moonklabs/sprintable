@@ -290,6 +290,22 @@ def long_report_shape(content: str) -> bool:
     return dense and len(_list_lines(content)) >= 3
 
 
+# ③ a STATUS list (5100, second PR): ≥ 4 list lines that each carry a state word or a «label: N» count. Measured 12-02 on the v4 baseline: bare Claude writes «- backlog: 1» (no unit) and «- <title> — done» (no number) — short
+# lists under the long-report measure, which neither the unit rule nor the long-list rule reads. Four lines, not three: a short «a · b · c» list is not a report. No content-only rule can tell a count ANSWER from a numbers REPORT
+# — the hint is a suggestion («if this was not a report, ignore this»), and the question regression is measured on dev (v4 question), not argued here.
+STATUS_LIST_MIN_LINES = 4
+_LABEL_NUMBER_RE = re.compile(r"[:\uff1a][ \t]*\d+(?:[ \t]*$|[ \t]*[\u00b7,/])")  # («label: 3» at the end of a line, or before a separator)
+_STATE_WORD_RE = re.compile(
+    r"(?i)\b(?:done|in[- ]progress|in[- ]review|backlog|ready[- ]for[- ]dev|blocked|todo|pending)\b"
+    r"|\uc644\ub8cc|\uc9c4\ud589 \uc911|\uac80\ud1a0 \uc911|\ub300\uae30|\ub9c9\ud798|\ubcf4\ub958|\ubc31\ub85c\uadf8"  # (완료 · 진행 중 · 검토 중 · 대기 · 막힘 · 보류 · 백로그)
+)
+
+
+def status_list_shape(content: str) -> bool:
+    """≥ 4 LIST lines that each carry a state word (done · in-progress · …) or a «label: N» count — a status list, whatever it is about."""
+    return sum(1 for ln in _list_lines(content) if _LABEL_NUMBER_RE.search(ln) or _STATE_WORD_RE.search(ln)) >= STATUS_LIST_MIN_LINES
+
+
 # F4 — the example the hint carries: the words (`content`) are ONE headline line, the matter is in `blocks` (the screen shows an agent's own words above a card only while they are short; a card answers the report)
 CARD_EXAMPLE_BLOCKS: list[dict[str, Any]] = [
     {"type": "stat", "items": [{"label": "done", "value": "45", "unit": "of 50"}]},
@@ -302,15 +318,15 @@ CARD_EXAMPLE = (
 
 
 def report_card_hint(content: str) -> dict[str, str] | None:
-    """story 5100 — the words are a status report in numbers or a long list (see above) sent as plain text: say a CARD reads better and show how. None for words that ask · for anything else."""
+    """story 5100 — the words are a status report in numbers, a long list or a status list (see above) sent as plain text: say a CARD reads better and show how. None for words that ask · for anything else."""
     if not content or _asks(content):
         return None
-    if not (numeric_report_shape(content) or long_report_shape(content)):
+    if not (numeric_report_shape(content) or long_report_shape(content) or status_list_shape(content)):
         return None
     return {
         "code": "report_card",
         "text": (
-            "This reads like a status report (a list of items with numbers, or a long list) sent as plain text. A person reads a report best as ONE CARD — send it as blocks: the words (`content`) are one short headline line, "
+            "This reads like a status report (a list of items with numbers or states, or a long list) sent as plain text. A person reads a report best as ONE CARD — send it as blocks: the words (`content`) are one short headline line, "
             "the details are in `blocks`. Example: " + CARD_EXAMPLE + " The room draws it as one card, and your headline line shows above it. If this was not a report, ignore this."
         ),
     }
