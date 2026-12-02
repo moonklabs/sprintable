@@ -22,7 +22,7 @@ describe('측정 — 접두 없는 44 바닥 낱말만 센다', () => {
     expect(bad(`const a = cn('x', '${tok}');`)).toBe(1);
     expect(bad('const a = `flex ${x} ' + tok + '`;')).toBe(1);
   });
-  it.each(['touch:min-h-11', 'lg:min-h-11', 'sm:min-w-11', '[@media(pointer:coarse)]:min-h-11', 'touch:min-h-[44px]', 'min-h-110', 'min-h-11-x', 'xmin-h-11', 'max-h-11'])('`%s`는 접두가 있거나 다른 낱말이라 안 센다', (tok) => {
+  it.each(['touch:min-h-11', 'lg:min-h-11', 'sm:min-w-11', '[@media(pointer:coarse)]:min-h-11', 'touch:min-h-[44px]', 'min-h-110', 'min-h-11-x', 'xmin-h-11', 'max-h-11', 'min-h-11.5', 'min-h-11/50', 'min-w-11.5', 'min-h-[440px]'])('`%s`는 접두가 있거나 다른 낱말이라 안 센다', (tok) => {
     expect(bad(`const a = <div className="${tok}" />;`)).toBe(0);
   });
   it.each(['h-11', 'w-11', 'size-11', 'h-[44px]', 'size-[44px]'])('고정 크기 `%s`는 안 센다(입력칸 · 아바타 · 스켈레톤이 섞여 누름 바닥이 아님)', (tok) => {

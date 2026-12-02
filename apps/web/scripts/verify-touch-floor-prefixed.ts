@@ -27,7 +27,7 @@ const EXT = /\.(ts|tsx)$/;
 export const CHAT_PREFIX = 'src/components/chat/';
 
 /** 앞에 `:`(변형) · 낱말 글자 · `-`가 없는 44 바닥 낱말 — `touch:min-h-ds-touch` · `sm:h-ds-touch` · `max-h-ds-touch-x`는 안 걸린다. story 5099: 숫자 꼴 «바닥» `min-h-11` · `min-w-11`(· `min-h-[44px]` · `min-w-[44px]`)도 센다 — 고정 크기 `h-11` · `w-11` · `size-11`은 안 센다(입력칸 · 아바타 · 스켈레톤이 섞여 누름 바닥이 아님) */
-const BARE = /(?<![:\w-])(?:(?:min-h|min-w|h|w|size)-ds-touch|min-[hw]-(?:11|\[44px\]))(?![\w-])/g;
+const BARE = /(?<![:\w-])(?:(?:min-h|min-w|h|w|size)-ds-touch|min-[hw]-(?:11|\[44px\]))(?![\w./-])/g; // (story 5099: `.` and `/` after the word are NOT a word end — `min-h-11.5` (46 px) and `min-h-11/50` are other utilities)
 /** story 5099 — the cheap «can this file hold a hit at all» test (the prefilter below): every word BARE can match carries one of these pieces */
 const HAS_WORD = /ds-touch|min-[hw]-(?:11|\[44px\])/;
 const RELEASED = /\[@media\(pointer:fine\)\]:min-h-0/;
