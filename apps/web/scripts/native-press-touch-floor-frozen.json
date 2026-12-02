@@ -450,8 +450,8 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/docs/doc-editor.tsx": {
-      "count": 7,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 1,
+      "why": "자동저장 스위치(30×18) 하나 — 5112(미르코)가 5111 병합 뒤 얹어 줄임"
     },
     "src/components/docs/doc-search-results.tsx": {
       "count": 1,
