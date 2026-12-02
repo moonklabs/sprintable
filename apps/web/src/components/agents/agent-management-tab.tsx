@@ -355,6 +355,7 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
                       return next;
                     })}
                     label={<span className="sr-only">{ta('runProfileChooseAria', { name: label ?? agent.name })}</span>}
+                    labelHidden
                   />
                 ) : <span className="size-4 shrink-0" aria-hidden />
               ) : undefined,

@@ -449,7 +449,7 @@ export function DocEditor({
               onClick={() => onAutosaveToggle(!autosave)}
               title={labels.autosave}
               aria-label={labels.autosave}
-              className="flex shrink-0 items-center"
+              className="flex shrink-0 items-center touch:relative touch:after:absolute touch:after:-inset-x-2 touch:after:-inset-y-3.25"
             >
               <span
                 className={`relative inline-flex h-[18px] w-[30px] flex-shrink-0 items-center rounded-full transition-colors ${

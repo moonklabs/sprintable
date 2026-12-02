@@ -552,7 +552,7 @@ export default function InboxPage() {
               type="button"
               onClick={() => router.replace(flatHref(`/inbox${key === 'notifications' ? '' : `?tab=${key}`}`), { scroll: false })}
               aria-current={activeTab === key ? 'page' : undefined}
-              className={`border-b-2 px-4 py-2.5 text-xs font-medium transition-colors ${
+              className={`border-b-2 px-4 py-2.5 touch:min-h-ds-touch text-xs font-medium transition-colors ${
                 activeTab === key
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground'

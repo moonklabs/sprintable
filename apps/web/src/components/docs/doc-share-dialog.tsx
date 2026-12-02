@@ -122,7 +122,7 @@ function DocShareForm({ docId, labels }: { docId: string; labels: ShareLabels })
           aria-label={labels.shareToWeb}
           disabled={busy || enabled === null}
           onClick={() => { if (busy || enabled === null) return; void (isOn ? disable() : enable()); }}
-          className={`relative inline-flex h-[22px] w-[38px] flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${isOn ? 'bg-success' : 'bg-ds-line-strong'}`}
+          className={`relative inline-flex h-[22px] w-[38px] flex-shrink-0 items-center rounded-full transition-colors touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.75 disabled:opacity-50 ${isOn ? 'bg-success' : 'bg-ds-line-strong'}`}
         >
           <span className={`inline-block h-4 w-4 transform rounded-full bg-background shadow-sm transition-transform ${isOn ? 'translate-x-[18px]' : 'translate-x-[3px]'}`} />
         </button>
