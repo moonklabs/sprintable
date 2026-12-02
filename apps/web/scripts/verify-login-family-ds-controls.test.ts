@@ -10,6 +10,11 @@ describe('verify-login-family-ds-controls — the two forbidden forms', () => {
     ['a hand button with py-3 + font-medium', '<button className="flex w-full items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground">x</button>'],
     ['py-3 + bg-brand without font-medium', 'const a = "rounded-lg bg-brand px-4 py-3";'],
     ['a template literal', 'const a = `inline-flex py-3 font-medium ${x}`;'],
+    ['the OLD invite/accept page button (py-2 with a bg-primary fill)', 'const a = "inline-block rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground";'],
+    ['py-2.5 with a brand fill', 'const a = "rounded-lg bg-brand px-4 py-2.5";'],
+    ['class pieces in one clsx() call', "const a = clsx('flex py-3', 'text-sm', 'font-medium');"],
+    ['class pieces in one twMerge() call', "const a = twMerge('py-3 font-medium', 'text-sm');"],
+    ['a template literal with a substitution inside className', '<a className={`flex py-3 ${x} font-medium`}>x</a>'],
     ['a ui/input import', "import { Input } from '@/components/ui/input';"],
     ['bg-primary hand button (the invite/accept page form)', 'const a = "inline-block rounded-lg bg-primary px-4 py-3 text-sm font-medium";'],
     ['class pieces in one cn() call', "const a = cn('flex py-3', 'text-sm', cond && 'font-medium', 'bg-brand');"],
@@ -18,6 +23,8 @@ describe('verify-login-family-ds-controls — the two forbidden forms', () => {
 
   it.each([
     ['py-3 alone (a panel · an alert box)', 'const a = "rounded-lg border bg-muted px-4 py-3 text-sm";'],
+    ['py-2 without a fill (the invite tabs: px-3 py-2 font-medium)', 'const a = "relative -mb-px px-3 py-2 text-sm font-medium";'],
+    ['a fill without a vertical padding step', 'const a = "rounded-lg bg-brand px-4";'],
     ['font-medium alone (a text link)', 'const a = "font-medium text-brand-text";'],
     ['two unrelated class lists in different elements', '<><div className="py-3">a</div><div className="font-medium bg-brand">b</div></>'],
     ['a prefixed py-3 (not the base height)', 'const a = "lg:py-3 font-medium";'],

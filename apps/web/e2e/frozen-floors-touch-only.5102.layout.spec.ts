@@ -45,12 +45,72 @@ const PLACES: Place[] = [
   P('components/desktop/phone-first-screen.tsx', 387, 'justify-between gap-2', 'ui', 54, { variant: 'outline', kids: 'two' }),
   P('components/desktop/phone-first-screen.tsx', 410, 'justify-between px-3', 'ui', 40, { variant: 'ghost', kids: 'one' }),
 ];
+/**
+ * WHERE each place stands in its file is found by an ANCHOR (a piece of the line that is unique in the file, or a shared piece + its ordinal and how many lines carry it), never by a line number — a line number made
+ * every other PR that touched one of these 13 files turn this spec red (5103 moved login/page.tsx's lines). `of` = how many lines of the file carry the anchor: if it is missing (0) or the count changed, the spec is red
+ * and says so (a new line carrying the same anchor means a new place to look at) — a stale anchor can never pass silently on another line. The `:<line>` in a place's id is only its name (its line when it was written).
+ */
+const ANCHORS: Record<string, { anchor: string; nth: number; of: number }> = {
+  "components/nav/context-switcher-chip.tsx:182": { anchor: "w-full justify-start gap-2.5", nth: 0, of: 4 },
+  "components/nav/context-switcher-chip.tsx:296": { anchor: "${isActive", nth: 0, of: 1 },
+  "components/nav/context-switcher-chip.tsx:199": { anchor: "hover:text-brand-text\"", nth: 0, of: 1 },
+  "components/nav/context-switcher-chip.tsx:239": { anchor: "w-full justify-start", nth: 2, of: 9 },
+  "components/nav/context-switcher-chip.tsx:251": { anchor: "hover:text-muted-foreground", nth: 0, of: 1 },
+  "components/nav/context-switcher-chip.tsx:266": { anchor: "hover:bg-accent\"", nth: 0, of: 1 },
+  "components/nav/context-switcher-chip.tsx:321": { anchor: "w-full justify-start", nth: 6, of: 9 },
+  "components/nav/context-switcher-chip.tsx:332": { anchor: "w-full justify-start", nth: 7, of: 9 },
+  "components/nav/context-switcher-chip.tsx:343": { anchor: "w-full justify-start", nth: 8, of: 9 },
+  "components/nav/context-switcher-chip.tsx:119": { anchor: "touch:@[40rem]:min-w-[7.5rem]", nth: 0, of: 1 },
+  "components/desktop/agent-usage-sheet.tsx:103": { anchor: "data-testid=\"agent-usage-reload\">{t('retry')}</Button", nth: 0, of: 1 },
+  "components/desktop/agent-usage-sheet.tsx:104": { anchor: "data-testid=\"agent-usage-close\">{t('close')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:433": { anchor: "data-testid=\"phone-sessions-end-all\">{t('endAll')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:505": { anchor: "data-testid=\"phone-sessions-submit\"", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:508": { anchor: "data-testid=\"phone-sessions-cancel\">{t('panel.cancel')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:608": { anchor: "data-testid=\"phone-sessions-edit-save\">{busy", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:609": { anchor: "data-testid=\"phone-sessions-edit-close\">{t('edit.close')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:627": { anchor: "data-testid=\"phone-sessions-start-all\">{t('startAll')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:92": { anchor: "onClick={readList}>{t('retry')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:349": { anchor: "touch:min-h-ds-touch", nth: 1, of: 8 },
+  "components/desktop/phone-session-management.tsx:388": { anchor: "data-testid=\"phone-sessions-usage\">{t('usage.button')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:407": { anchor: "touch:min-h-ds-touch", nth: 3, of: 8 },
+  "components/desktop/phone-session-management.tsx:414": { anchor: "data-testid=\"phone-sessions-check\">{t('result.checkResult')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:446": { anchor: "onEndOne(a.agent_member_id)}>{t('endOne')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:455": { anchor: "onStartOne(a.agent_member_id)}>{t('startOne')}</Button", nth: 0, of: 1 },
+  "components/desktop/phone-session-management.tsx:571": { anchor: "aria-label={t(fill", nth: 0, of: 1 },
+  "app/login/page.tsx:278": { anchor: "hover:text-ds-ink\">{t('termsOfService')}</a", nth: 0, of: 1 },
+  "app/login/page.tsx:280": { anchor: "hover:text-ds-ink\">{t('privacyPolicy')}</a", nth: 0, of: 1 },
+  "app/login/page.tsx:287": { anchor: "href=\"/forgot-password\"", nth: 0, of: 1 },
+  "app/login/page.tsx:298": { anchor: "items-center font-medium", nth: 1, of: 2 },
+  "app/register/page.tsx:178": { anchor: "id={consentIds.terms", nth: 0, of: 1 },
+  "app/register/page.tsx:182": { anchor: "id={consentIds.privacy", nth: 0, of: 1 },
+  "app/register/page.tsx:308": { anchor: "href=\"/login\"", nth: 0, of: 1 },
+  "app/login/mac-app-offer.tsx:39": { anchor: "href=\"/desktop/get/macos\"", nth: 0, of: 1 },
+  "app/login/mac-app-offer.tsx:43": { anchor: "underline-offset-2\"", nth: 0, of: 1 },
+  "components/settings/set-password-section.tsx:156": { anchor: "className=\"inline-flex", nth: 0, of: 1 },
+  "app/(authenticated)/[ws]/[proj]/goals/goals-head.tsx:49": { anchor: "className=\"focus-inset", nth: 0, of: 1 },
+  "components/kanban/kanban-board.tsx:90": { anchor: "lg:[@media(max-height:600px)]:min-h-9", nth: 0, of: 1 },
+  "components/canvas/comment-compose-popover.tsx:116": { anchor: "text-muted-foreground", nth: 0, of: 1 },
+  "components/canvas/comment-compose-popover.tsx:123": { anchor: "text-primary-foreground", nth: 0, of: 1 },
+  "ee/components/billing/pricing-plan-card.tsx:93": { anchor: "touch:min-h-ds-touch", nth: 0, of: 1 },
+  "app/(authenticated)/channel/page.tsx:306": { anchor: "className=\"min-h-ds-control", nth: 0, of: 1 },
+  "components/desktop/phone-first-screen.tsx:336": { anchor: "data-testid=\"onboarding-phone-agent-fixed\"", nth: 0, of: 1 },
+  "components/desktop/phone-first-screen.tsx:387": { anchor: "font-normal\"", nth: 0, of: 1 },
+  "components/desktop/phone-first-screen.tsx:410": { anchor: "className={`h-auto", nth: 0, of: 1 }
+};
+function lineOf(pl: Place): number {
+  const a = ANCHORS[`${pl.file.replace(/^src\//, '')}:${pl.line}`];
+  if (!a) throw new Error(`${pl.id}: no anchor row — add one to ANCHORS`);
+  const lines = readFileSync(path.join(WEB, pl.file), 'utf8').split('\n');
+  const hits: number[] = []; lines.forEach((l, k) => { if (l.includes(a.anchor)) hits.push(k + 1); });
+  if (hits.length !== a.of) throw new Error(`${pl.id}: the anchor «${a.anchor}» is on ${hits.length} line(s) of ${pl.file}, expected ${a.of} — the file changed under this place (look at it and update ANCHORS)`);
+  return hits[a.nth]!;
+}
 const BARE_FLOOR = /(?<![:\w-])min-[hw]-(?:11|\[44px\])(?![\w./-])/;
 /** the class string of the source line (the quoted segment that holds the part's classes), `${…}` parts dropped */
 function classOf(pl: Place): string {
   const lines = readFileSync(path.join(WEB, pl.file), 'utf8').split('\n');
   // BOARD_HEAD_CLASS is a constant: its own line holds the string; other places: the className on the line
-  const l = lines[pl.line - 1]!;
+  const l = lines[lineOf(pl) - 1]!;
   const seg = /className=(?:"([^"]*)"|\{`([^`]*)`\}|\{'([^']*)'\})/.exec(l);
   if (pl.file.endsWith('kanban-board.tsx')) return /'([^']*)'/.exec(l)![1]!;
   const cls = seg?.[1] ?? seg?.[2] ?? seg?.[3];
@@ -58,7 +118,7 @@ function classOf(pl: Place): string {
   return cls.replace(/\$\{[^}]*\}/g, '');
 }
 // a place without its own className (a Button whose repeated floor is gone) takes the Button's own classes
-const CLS = PLACES.map((pl) => { const l = readFileSync(path.join(WEB, pl.file), 'utf8').split('\n')[pl.line - 1]!; if (!l.includes(pl.anchor)) throw new Error(`${pl.id}: the anchor «${pl.anchor}» is not on the source line`); let c = ''; try { c = classOf(pl); } catch { c = ''; } return c; });
+const CLS = PLACES.map((pl) => { lineOf(pl); let c = ''; try { c = classOf(pl); } catch { c = ''; } return c; });
 
 let built: { js: string; css: string } | null = null;
 async function build() {

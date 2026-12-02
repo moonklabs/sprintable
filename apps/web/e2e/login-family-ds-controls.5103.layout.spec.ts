@@ -30,13 +30,17 @@ const classNear = (file: string, anchor: string): string => {
   for (let k = i; k <= i + 6; k++) { const m = /'(relative -mb-px[^']*)'/.exec(lines[k] ?? ''); if (m) return m[1]!; }
   throw new Error(`${file}: no className near «${anchor}»`);
 };
-type E = { id: string; kind: 'dsbtn' | 'dsbtnlink' | 'dsinput' | 'link' | 'tab'; variant?: string; cls: string; text?: string; expect: 'press40' | 'input40' | 'link' | 'tab' };
+const acceptSrc = readFileSync(path.join(WEB, 'src', 'app', 'invite', 'accept', 'page.tsx'), 'utf8');
+const acceptBtn = /<Button asChild variant="(\w+)" size="(\w+)"([^>]*)>/.exec(acceptSrc);
+if (!acceptBtn) throw new Error('invite/accept/page.tsx: the CTA is no longer a ds Button asChild');
+type E = { id: string; kind: 'dsbtn' | 'dsbtnlink' | 'dsinput' | 'link' | 'tab'; variant?: string; size?: string; cls: string; text?: string; expect: 'press40' | 'input40' | 'link' | 'tab' };
 const APPLE = classNear('app/login/page.tsx', 'variant="primary" size="lg" className="w-full gap-2');  // (the Apple Button's own className — read from the login page source)
 const ENTRIES: E[] = [
   { id: 'ds Button primary lg (the 8 brand buttons)', kind: 'dsbtn', variant: 'primary', cls: 'w-full', text: '계속하기', expect: 'press40' },
   { id: 'ds Button asChild primary lg (the brand links)', kind: 'dsbtnlink', variant: 'primary', cls: 'w-full', text: '계속하기', expect: 'press40' },
   { id: 'ds Button asChild Apple (black/white override)', kind: 'dsbtnlink', variant: 'primary', cls: APPLE, text: 'Apple로 계속하기', expect: 'press40' },
   { id: 'ds Button asChild secondary gap-3 (Google)', kind: 'dsbtnlink', variant: 'secondary', cls: 'w-full gap-3', text: 'Google로 계속', expect: 'press40' },
+  { id: 'ds Button asChild (invite/accept server page CTA — props read from its source)', kind: 'dsbtnlink', variant: acceptBtn[1]!, size: acceptBtn[2]!, cls: (/className="([^"]*)"/.exec(acceptBtn[3]!)?.[1] ?? ''), text: '채팅으로 가기', expect: 'press40' },
   { id: 'ds Input (the five inputs)', kind: 'dsinput', cls: '', expect: 'input40' },
   { id: 'link forgot-password:block', kind: 'link', cls: classNear('app/forgot-password/page.tsx', 'href="/login" className="flex'), expect: 'link' },
   { id: 'link forgot-password:inline', kind: 'link', cls: classNear('app/forgot-password/page.tsx', 'href="/login" className="inline-flex'), expect: 'link' },
@@ -63,7 +67,7 @@ async function build() {
             ...ENTRIES.map((e) => {
               let el;
               if (e.kind === 'dsbtn') el = h(DsButton, { 'data-key': e.id, variant: e.variant, size: 'lg', className: e.cls }, e.text);
-              else if (e.kind === 'dsbtnlink') el = h(DsButton, { asChild: true, variant: e.variant, size: 'lg', className: e.cls }, h('a', { 'data-key': e.id, href: '#' }, e.text));
+              else if (e.kind === 'dsbtnlink') el = h(DsButton, { asChild: true, variant: e.variant, size: e.size || 'lg', className: e.cls }, h('a', { 'data-key': e.id, href: '#' }, e.text));
               else if (e.kind === 'dsinput') el = h(DsInput, { 'data-key': e.id, type: 'password', placeholder: '비밀번호' });
               else if (e.kind === 'tab') el = h('button', { 'data-key': e.id, type: 'button', className: e.cls }, e.text);
               else el = h('a', { 'data-key': e.id, href: '#', className: e.cls }, '로그인으로 돌아가기');

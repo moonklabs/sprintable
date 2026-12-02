@@ -6,7 +6,7 @@
  * 패딩 + 글줄 높이라 5094 · 5099 · 5102의 바닥 가드가 못 봤다. 이 가드가 그 두 꼴이 이 파일들에 다시 생기는 것을 막는다.
  *
  * 금지 꼴 둘(이 파일들의 문자열 · 템플릿 조각 · import 안):
- *   ① 손으로 지은 단추 높이 — 한 클래스 글에 `py-3`와 `font-medium`(또는 `bg-brand`)이 같이 있는 것. 단추는 ds `<Button size="lg">`(링크는 `asChild`)로 쓴다.
+ *   ① 손으로 지은 단추 높이 — 한 클래스 글에 `py-3`와 `font-medium`(또는 `bg-brand`/`bg-primary`)이 같이 있거나, 어떤 세로 패딩(`py-2` · `py-2.5` · `py-3`)과 브랜드/주색 채움(`bg-brand` · `bg-primary`)이 같이 있는 것. 단추는 ds `<Button size="lg">`(링크는 `asChild`)로 쓴다.
  *   ② `@/components/ui/input` import — 입력칸은 ds `Input`(마우스 40 · 폰 44 · 폰 글자 16)으로 쓴다.
  * 통과하는 길(둘 다 아니면 RED): 그 줄 또는 앞 두 줄의 `login-family-allow: <까닭>`(까닭 6자 이상) 주석.
  * 이 가드가 «못 잡는» 것(선언): 파일 목록 밖 화면 · `py-2.5` 같은 다른 손 패딩 꼴 · 폰 44 미달(글자 링크 · 탭은 `touch:min-h-ds-touch`로 시험이 잡는다).
@@ -35,6 +35,8 @@ export const FAMILY_FILES = [
 ] as const;
 
 const PY3 = /(?<![:\w-])py-3(?![\w./-])/;
+const PY_STEP = /(?<![:\w-])py-(?:2|2\.5|3)(?![\w./-])/;
+const FILL_WORD = /(?<![:\w-])(?:bg-brand|bg-primary)(?![\w./-])/;
 const PRESS_WORD = /(?<![:\w-])(?:font-medium|bg-brand|bg-primary)(?![\w./-])/;
 const REASON = /login-family-allow:\s*\S.{5,}/;
 const UI_INPUT = /^@\/components\/ui\/input$/;
@@ -51,7 +53,8 @@ export function findHits(text: string, fileName = 'x.tsx'): Hit[] {
   const isText = (n: ts.Node) => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n);
   /** every class-text literal under one node, joined — `cn('py-3', 'font-medium', 'bg-brand')` and a className built from pieces read as ONE class list */
   const joined = (node: ts.Node): string => { const parts: string[] = []; const walk = (n: ts.Node) => { if (isText(n) && !ts.isImportDeclaration(n.parent)) parts.push(n.getText(sf)); ts.forEachChild(n, walk); }; walk(node); return parts.join(' '); };
-  const isHand = (raw: string) => PY3.test(raw) && PRESS_WORD.test(raw);
+  // a hand-built button: `py-3` with a press word (font-medium · a brand/primary fill), or ANY padding step (`py-2` · `py-2.5` · `py-3`) with a brand/primary FILL (the old invite/accept page: `bg-primary px-4 py-2`)
+  const isHand = (raw: string) => (PY3.test(raw) && PRESS_WORD.test(raw)) || (PY_STEP.test(raw) && FILL_WORD.test(raw));
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && UI_INPUT.test(node.moduleSpecifier.text)) {
       add(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line, 'ui-input');
