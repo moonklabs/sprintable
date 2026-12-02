@@ -247,7 +247,58 @@ def progress_card_hint(content: str, *, min_objects: int = 3) -> dict[str, str] 
     return {
         "code": "progress_card",
         "text": (
-            "This reads like a progress report of several objects, but no progress card was attached under it. The server attaches the card when the words point at two or more stories / tasks that YOU may see (a «#N» of this project becomes a link by itself — unless words like «PR» stand before it, which say it is a pull request's number). Write each object as a story link or send the report as a `progress` block (blocks=[{\"type\":\"progress\",…}]) and the person sees the state of each at a glance."
+            "This reads like a progress report of several objects, but no progress card was attached under it. The server attaches the card when the words point at two or more stories / tasks that YOU may see (a «#N» of this project becomes a link by itself — unless words like «PR» stand before it, which say it is a pull request's number). Write each object as a story link or send the report as a `progress` block (blocks=[{\"type\":\"progress\",…}]) and the person sees the state of each at a glance. Example: " + CARD_EXAMPLE
+        ),
+    }
+
+
+# ── story 5100 — a report that is NOT about stories ──────────────────────────────────────────────────────────────────────────────────────
+# Measured 12-02 (the PO agent's report to a person, 02:27Z): a goal · «45 of 50» · a percentage · four dash lines with no story number was sent as plain words and the send answer had no hint — `progress_report_shape` above
+# counts OBJECTS (story / task links · «#N»), and a report of numbers has none. Two more shapes of a report that is words where a card would read better: ① ≥ 2 list lines that each carry a number with a unit (a %, «N» + a counting word);
+# ② a LONG list — the screen's own «long report» measure (the web folds a message of ≥ 8 lines or ≥ 400 characters: apps/web/src/lib/chat-report-density.ts REPORT_DENSITY_MIN_LINES · REPORT_DENSITY_MIN_CHARS) with ≥ 3 list lines.
+# Never for words that ASK (a question · a request to choose — `_asks`) and never over code (a fenced block / span is blanked first). Korean words as \u escapes (the BE Korean-strings guard reads a Hangul literal as a user sentence).
+REPORT_DENSITY_MIN_LINES = 8  # (the web's constant — chat-report-density.ts)
+REPORT_DENSITY_MIN_CHARS = 400  # (the web's constant — chat-report-density.ts)
+# a number with a unit: «90%» · «45» + «\uac74/\uac1c/\uc7a5/\uba85/\uace1/\ubc88» (case · piece · sheet · person · place · time), «50\uc7a5 \uc911 45\uc7a5» has two
+_NUMERIC_FACT_RE = re.compile(r"\d+(?:\.\d+)?[ \t]*%|\d+[ \t]*(?:\uac74|\uac1c|\uc7a5|\uba85|\uace1|\ubc88)")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+\u2022]\s|\d{1,2}[.)]\s|[\u2460-\u2473]\s?|\(?[A-Da-d][.)]\s)")  # (a list line; a table row «| a | b |» is not one — a table has its own card)
+
+
+def _list_lines(content: str) -> list[str]:
+    return [ln for ln in _CODE_RE.sub(" ", content or "").split("\n") if _LIST_ITEM_RE.match(ln)]
+
+
+def numeric_report_shape(content: str) -> bool:
+    """two or more LIST lines that each carry a number with a unit (a % · «N» + a counting word) — a status report in numbers, whatever it is about (no story or task needed)."""
+    return sum(1 for ln in _list_lines(content) if _NUMERIC_FACT_RE.search(ln)) >= 2
+
+
+def long_report_shape(content: str) -> bool:
+    """a LONG list: the words are as long as the screen folds as a report (≥ 8 non-empty lines or ≥ 400 characters) and have ≥ 3 list lines."""
+    text = _CODE_RE.sub(" ", content or "")
+    dense = sum(1 for ln in text.split("\n") if ln.strip()) >= REPORT_DENSITY_MIN_LINES or len(text) >= REPORT_DENSITY_MIN_CHARS
+    return dense and len(_list_lines(content)) >= 3
+
+
+# F4 — the example the hint carries: the words (`content`) are ONE headline line, the matter is in `blocks` (the screen shows an agent's own words above a card only while they are short; a card answers the report)
+CARD_EXAMPLE = (
+    'send_chat_message(content="<one headline line>", blocks=[{"type":"stat","items":[{"label":"done","value":"45","unit":"of 50"}]},'
+    '{"type":"progress","title":"<what>","items":[{"label":"<item>","status":"done|active|pending|blocked","percent":90,"detail":"<one line>"}]}]) '
+    '— or preset="progress_report" with `values` (the forms: sprintable_list_chat_presets).'
+)
+
+
+def report_card_hint(content: str) -> dict[str, str] | None:
+    """story 5100 — the words are a status report in numbers or a long list (see above) sent as plain text: say a CARD reads better and show how. None for words that ask · for anything else."""
+    if not content or _asks(content):
+        return None
+    if not (numeric_report_shape(content) or long_report_shape(content)):
+        return None
+    return {
+        "code": "report_card",
+        "text": (
+            "This reads like a status report (a list of items with numbers, or a long list) sent as plain text. A person reads a report best as ONE CARD — send it as blocks: the words (`content`) are one short headline line, "
+            "the details are in `blocks`. Example: " + CARD_EXAMPLE + " The room draws it as one card. If this was not a report, ignore this."
         ),
     }
 
@@ -265,7 +316,7 @@ def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_st
     if lifted:
         out.append(lifted)
     if not has_blocks and not has_under_refs:
-        out_card = progress_card_hint(content, min_objects=min_objects)
+        out_card = progress_card_hint(content, min_objects=min_objects) or report_card_hint(content)  # (one card hint at most: the objects' own first, then the numbers' / the long list's — story 5100)
         if out_card:
             out.append(out_card)
     return out
