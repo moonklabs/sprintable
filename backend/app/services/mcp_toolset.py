@@ -32,7 +32,8 @@ _GROUP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     # 채로 조용히 회귀한다 — 이 스토리가 고치려던 "발견 못 함"과 결이 같은 새 차단이라 미리 막는다.
     ("docs", ("doc", "search_docs", "submit_for_approval")),
     # story #4430: "user_block" — an agent's own block list (list · remove) belongs with chat: blocks only act on messages.
-    ("chat", ("chat", "message", "conversation", "user_block")),
+    # story 5100 (다): "progress_report" — sprintable_send_progress_report posts a chat message (through the same send route) but its name has none of the words above: it would be «core» = always allowed, a way around the chat scope
+    ("chat", ("chat", "message", "conversation", "user_block", "progress_report")),
     ("sprints", ("sprint",)),
     ("hypotheses", ("hypothes",)),
     # 계층 리네이밍 B1(story 1925): "goal" 추가 — sprintable_add_goal 등 신 이름도 이 그룹으로
@@ -529,7 +530,7 @@ ALL_TOOL_NAMES: tuple[str, ...] = (
     "sprintable_lock_files", "sprintable_mark_all_notifications_read",
     "sprintable_mark_notification_read", "sprintable_my_dashboard", "sprintable_poll_events",
     "sprintable_save_standup", "sprintable_search_docs", "sprintable_search_stories",
-    "sprintable_send_chat_message", "sprintable_update_chat_message", "sprintable_sprint_summary", "sprintable_standup_history",
+    "sprintable_send_chat_message", "sprintable_send_progress_report", "sprintable_update_chat_message", "sprintable_sprint_summary", "sprintable_standup_history",
     "sprintable_standup_missing",
     "sprintable_submit_for_approval",
     # story #2010: sprintable_transition_goal — 목표 lifecycle 전이 전용 신설(구 _epic 별칭
