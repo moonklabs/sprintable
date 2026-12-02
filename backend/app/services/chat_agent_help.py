@@ -316,19 +316,22 @@ def report_card_hint(content: str) -> dict[str, str] | None:
     }
 
 
-def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_story_ids: frozenset[uuid.UUID] | set[uuid.UUID], has_under_refs: bool = False, min_objects: int = 3) -> list[dict[str, Any]]:
-    """the `hints` of a send's answer (an agent's own words only; a message that already carries blocks gets no «use choices»)."""
+def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_story_ids: frozenset[uuid.UUID] | set[uuid.UUID], has_under_refs: bool = False, min_objects: int = 3, room_has_person: bool = True) -> list[dict[str, Any]]:
+    """the `hints` of a send's answer (an agent's own words only; a message that already carries blocks gets no «use choices»).
+    story 5110 (PO 12-02): the three CARD hints — «use choices» · the objects' progress card · the numbers' / long list's report card — tell an agent to send what a PERSON reads as a card. In a room with no person in it (agents only) nobody reads a card:
+    measured on dev 12-02 (24 h · 817 agent messages with digits): 41 of 65 `report_card` hints (63%) went to PO ↔ lane DMs — decisions · instructions · status lines between agents — and followed they would have lanes trade cards. So they are for
+    `room_has_person` only. (`lifted_number_hint` is no card hint — it says what a «#N» became — and stays.) The caller reads `room_has_person` once (the room's participants); unknown stays True: a hint is advisory, a failed read must not take it from a person's room."""
     if not sender_is_agent:
         return []
     out: list[dict[str, Any]] = []
-    if not has_blocks:
+    if not has_blocks and room_has_person:
         h = numbered_options_hint(content)
         if h:
             out.append(h)
     lifted = lifted_number_hint(content, auto_story_ids)
     if lifted:
         out.append(lifted)
-    if not has_blocks and not has_under_refs:
+    if not has_blocks and not has_under_refs and room_has_person:
         out_card = progress_card_hint(content, min_objects=min_objects) or report_card_hint(content)  # (one card hint at most: the objects' own first, then the numbers' / the long list's — story 5100)
         if out_card:
             out.append(out_card)

@@ -4467,12 +4467,16 @@ async def send_message_core(
     # the words in the same transaction (the message is not yet serialized: the answer · the live frames · every later read carry it). Any failure of the CHOICE leaves the message as it was (no unfurl), never fails the send.
     # story 5082 (PO 12-01): the threshold of a «report» — two different objects in a room that has a PERSON in it, three in a room of agents only (read once; the hints below use the same)
     _report_min_objects = 3
+    # story 5110 (PO 12-02): the same read also says whether the room has a PERSON — the three card hints (use choices · progress card · report card) are for rooms that have one; an unknown stays «yes» (a hint is advisory — a failed read must not take it from a person's room)
+    _room_has_person = True
     if getattr(sender, "type", None) == "agent":
         try:
             async with db.begin_nested():  # (a read in a savepoint: a database error here must not leave the send's own transaction aborted)
-                if await _conversation_has_human_participant(msg.conversation_id, db, org_id):
+                _room_has_person = await _conversation_has_human_participant(msg.conversation_id, db, org_id)
+                if _room_has_person:
                     _report_min_objects = 2
-        except Exception:  # noqa: BLE001 — the stricter threshold stays
+        except Exception:  # noqa: BLE001 — the stricter threshold stays · the room stays «has a person»
+            _room_has_person = True
             logger.warning("report threshold read failed message=%s", msg.id, exc_info=True)
     if body.event_context is None and msg_references and getattr(sender, "type", None) == "agent":
         try:
@@ -5242,7 +5246,7 @@ async def send_message_core(
 
         _hints = send_hints(
             content=msg.content or "", sender_is_agent=getattr(sender, "type", None) == "agent", has_blocks=bool(body.blocks) or bool(getattr(body, "preset", None)),
-            auto_story_ids=frozenset(_auto_story_ids), has_under_refs=bool((msg.msg_metadata or {}).get("under_refs")), min_objects=_report_min_objects,
+            auto_story_ids=frozenset(_auto_story_ids), has_under_refs=bool((msg.msg_metadata or {}).get("under_refs")), min_objects=_report_min_objects, room_has_person=_room_has_person,
         )
         if _hints:
             response["hints"] = _hints
