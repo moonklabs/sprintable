@@ -67,7 +67,7 @@ export function ProjectAccessPicker({ selected, onChange, disabled = false, idPr
       ) : agents.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="project-access-empty">{t('switcherAccessEmpty')}</p>
       ) : (
-        <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-input p-2" data-testid="project-access-list">
+        <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-input p-2 touch:px-4" data-testid="project-access-list">
           {agents.map((a) => {
             const id = `${idPrefix}-agent-${a.id}`;
             return (
@@ -80,7 +80,7 @@ export function ProjectAccessPicker({ selected, onChange, disabled = false, idPr
                   data-testid="project-access-checkbox"
                   data-agent-id={a.id}
                 />
-                <label htmlFor={id} className="min-w-0 flex-1 truncate text-sm">{a.name}</label>
+                <label htmlFor={id} className="min-w-0 flex-1 truncate text-sm touch:py-3">{a.name}</label>
               </li>
             );
           })}
