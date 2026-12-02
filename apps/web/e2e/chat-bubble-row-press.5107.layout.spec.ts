@@ -1,10 +1,10 @@
 /**
- * story 5107 — the chat bubble row's presses at 390 / 360 on a phone: each is a real 44 × 44 box (the control's own box PLUS the transparent hit bands drawn inside it) and NO TWO OVERLAP (the «⋯» menu · the «답글 달기» reply twin · the «N개의 답글» thread button), nor do rows overlap each other; nothing leaves the screen sideways.
+ * story 5107 — the chat bubble row's presses at 390 / 360 / 320 on a phone: each is a real 44 × 44 box (the control's own box PLUS the transparent hit bands drawn inside it) and NO TWO OVERLAP (the «⋯» menu · the «답글 달기» reply twin · the «N개의 답글» thread button), nor do rows overlap each other; nothing leaves the screen sideways.
  * The REAL ChatBubble (13 rows: another person's · mine · an agent's · a plain agent row · a continuation · with replies · inside a thread, where there is no reply twin), the real Tailwind build of globals.css, in real Chromium × light / dark.
  * A mouse (1440) draws only the controls it drew before: the 14 presses stay and none overlap.
  * Before the fix (5099 made the «⋯» body 44 while the twin's place and the thread button's margin were still laid out for 32 + 6 px bands): 17 overlapping pairs on every phone width. Pictures → ~/.sprintable-shared/nwachukwu/5107-shots/.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -36,6 +36,7 @@ async function build() {
         import { phoneCall } from '@/lib/phone-bridge';
         const h = React.createElement;
         const MSG = (id, who, type, content, extra) => ({ id, memo_id: 'c1', conversation_id: 'c1', created_by: who, sender_name: type === 'agent' ? '개발 에이전트' : (who === 'me-1' ? '나' : '김하나'), sender_type: type, sender_avatar_url: null, sender_runtime_type: null, content, attachments: [], created_at: '2026-12-02T01:00:00.000Z', ...extra });
+        const LONGTEXT = '아주 긴 글이라 폰 폭에서 말풍선 칸이 줄의 72퍼센트까지 차오르는 경우 — a very long message so the bubble column reaches its maximum width on a 320 phone and the buttons beside it are put to the test.';
         const T = (n) => ({ last_reply_at: '2026-12-02T02:00:00.000Z', reply_count: n });
         const row = (id, who, type, text, mine, extra, props) => h(ChatBubble, { key: id, message: MSG(id, who, type, text, extra || {}), isMine: mine, onOpenThread: () => {}, onMenuReply: () => {}, onDelete: () => {}, projectId: 'p1', ...(props || {}) });
         const bubbles = () => h('div', { id: 'room', style: { display: 'flex', flexDirection: 'column' } },
@@ -51,7 +52,10 @@ async function build() {
           row('r10', 'a-1', 'agent', '에이전트 · 답글 1', false, T(1)),
           row('r11', 'a-1', 'agent', '에이전트 · 평문 줄(plainRow)', false, {}, { plainRow: true }),
           row('r12', 'u-2', 'human', '스레드 안 줄(답글 단추 없음)', false, {}, { onOpenThread: undefined }),
-          row('r13', 'me-1', 'human', '스레드 안 내 줄', true, {}, { onOpenThread: undefined }));
+          row('r13', 'me-1', 'human', '스레드 안 내 줄', true, {}, { onOpenThread: undefined }),
+          row('r14', 'u-2', 'human', LONGTEXT, false, T(2)),
+          row('r15', 'me-1', 'human', LONGTEXT, true, T(1)),
+          row('r16', 'a-1', 'agent', LONGTEXT, false));
         const composer = () => h('div', { id: 'composer', style: { width: '100%' } }, h(ChatInput, { onSend: async () => {}, onUploadFile: async (f) => ({ url: 'u', name: f.name, content_type: f.type, size: f.size }), threadId: 't1', projectId: 'p1', currentTeamMemberId: 'me-1', participants: [{ member_id: 'me-1', name: '나' }, { member_id: 'a-1', name: '개발 에이전트' }] }));
         const pick = (kind) => kind === 'strip' ? h(AgentSessionStrip, { agentId: 'a1', conversationId: 'c1' }) : kind === 'bubbles' ? bubbles() : kind === 'composer' ? composer() : kind === 'paused' ? h(AgentsPausedBand, { conversationId: 'c1', onResumed: () => {}, state: { opened_at: '2026-12-02T01:00:00.000Z', release_mode: 'manual', can_release: true } }) : h(AgentPermissionRequests);
         window.__mount = (kind, locale) => {
@@ -79,29 +83,6 @@ async function build() {
 }
 
 
-const NAMES3 = ['송윤재', '윤도선', '김하나'];
-const org = (o: { owner: boolean; names?: string[]; setups?: number; on?: boolean }) => ({
-  'GET /api/organizations/org-1/remote-control': { data: {
-    enabled: !!o.on, enabled_at: o.on ? '2026-10-07T01:00:00Z' : null, can_change: o.owner,
-    owner_names: o.names ?? NAMES3, connected_setups: o.setups ?? 1,
-  } },
-});
-const REQUEST = {
-  id: 'r1', request_id: 'q1', setup_id: 's1', device_name: 'SYJ-MacBook-Pro', agent_member_id: 'a1', agent_name: 'Dev', role: '개발',
-  tool: 'Bash', summary: 'npm install', masked: false, truncated: false, workdir: '~/Sprintable/블로그 글',
-  created_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 1_800_000).toISOString(), state: 'pending',
-  answered_by_name: null, decision: null, device_reachable: true, recipient_reason: 'paired', answerable: true, session_key: 's-1',
-  input_hash: `sha256:${'a'.repeat(64)}`,
-};
-const stripApi = (o: Parameters<typeof org>[0], state = 'working') => ({
-  ...org(o),
-  'GET /api/agents/a1/desktop-session': { device_name: 'SYJ-MacBook-Pro', state, remote_control: !!o.on, pending_permission_request_id: null },
-});
-const inboxApi = (o: Parameters<typeof org>[0]) => ({ ...org(o), 'GET /api/agent-permission-requests': { requests: [REQUEST] } });
-
-
-
-type Kind = 'bubbles';
 async function open(page: Page, width: number, dark: boolean) {
   const { js, css } = await build();
   await page.setViewportSize({ width, height: 1500 });
@@ -142,13 +123,13 @@ const overlaps = (bx: Awaited<ReturnType<typeof read>>) => {
   return res;
 };
 const OUT = path.join(os.homedir(), '.sprintable-shared', 'nwachukwu', '5107-shots');
-// the 13 rows of `bubbles()` above: 11 rows draw «⋯» + the reply twin (22) · 3 of them also the thread button · the two in-thread rows draw «⋯» only (2)
-const EXPECT_TOUCH = { menu: 13, reply: 11, 'thread-count': 3 };
+// the 16 rows of `bubbles()` above (the last three carry a maximum-width bubble): 14 rows draw «⋯» + the reply twin · 5 of them also the thread button · the two in-thread rows draw «⋯» only
+const EXPECT_TOUCH = { menu: 16, reply: 14, 'thread-count': 5 };
 
 test.setTimeout(90_000);
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
-  for (const width of [390, 360]) {
+  for (const width of [390, 360, 320]) {
     test.describe(`touch ${width} ${tag}`, () => {
       test.use({ hasTouch: true, isMobile: true });
       test(`[SID:5107] ${width} touch: the bubble row's presses are 44 × 44 · none overlaps another · nothing past the screen (${tag})`, async ({ page }) => {
@@ -175,7 +156,7 @@ for (const dark of [false, true]) {
     await open(page, 1440, dark);
     const bx = await read(page);
     await page.screenshot({ path: path.join(OUT, `bubble-row-1440-${tag}.png`) });
-    expect(bx.length, 'the mouse presses (the «⋯» · reply twin of a phone are not drawn)').toBe(14);
+    expect(bx.length, 'the mouse presses: 14 for the first 13 rows (the same as before the fix, measured on develop) + 5 for the three maximum-width rows; the «⋯» · reply twin of a phone are not drawn').toBe(19);
     expect(overlaps(bx).map((o) => `${o.a} × ${o.b}`)).toEqual([]);
   });
 }

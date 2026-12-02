@@ -1162,7 +1162,7 @@ export function ChatBubble({
               className={`absolute top-1/2 hidden h-8 min-h-0 w-8 min-w-0 -translate-y-1/2 items-center justify-center rounded-full border-0 p-0 text-muted-foreground touch:inline-flex ${isMine && !plainRow ? 'right-full mr-1' : 'left-full ml-1'}`}
             >
               <MoreHorizontal className="size-ds-icon-sm" aria-hidden="true" />
-              {/* story 5048 T0 AC4 2차 고침 — the button is drawn 32 px (the «⋯» is 16): its PRESS area is 44 on touch — a transparent band inside it reaches 6 px out on every side, so a press on the band IS a press on the button. Nothing is moved: it overlaps the 4 px gap and the reply twin's first 2 px, where the later one (the reply) wins. */}
+              {/* story 5107 — the «⋯» body is already a 44 box on touch (ui Button `touch:min-h/min-w-ds-touch` beats `min-h-0 min-w-0`): no press band is drawn (story 5048's 6 px band made it a 56 box that lay over the reply twin). The twin starts 4 px beyond it (ml/mr-13). */}
             </Button>
             {onOpenThread && (
               <Button
