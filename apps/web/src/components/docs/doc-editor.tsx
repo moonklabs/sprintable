@@ -588,7 +588,7 @@ export function DocEditor({
             onDragOver={(e) => { if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault(); }}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            className="tiptap-editor-wrapper relative h-full overflow-y-auto p-3 pl-9 max-md:pb-20 max-md:min-h-[50vh]"
+            className="tiptap-editor-wrapper relative h-full overflow-y-auto p-3 pl-9 touch:pl-12 max-md:pb-20 max-md:min-h-[50vh]"
           >
             <EditorContent editor={editor} className="tiptap-content h-full outline-none" />
 
@@ -603,7 +603,7 @@ export function DocEditor({
             {editable && gutterTop !== null ? (
               <div
                 contentEditable={false}
-                className="absolute left-1.5 z-20"
+                className="absolute left-1.5 touch:left-0 z-20"
                 style={{ top: gutterTop }}
                 onMouseDown={(e) => e.preventDefault()}
               >
@@ -614,11 +614,12 @@ export function DocEditor({
                   {...insertKeys.triggerProps}
                   onKeyDown={insertKeys.onTriggerKeyDown}
                   onClick={(e) => { e.stopPropagation(); setInsertMenuOpen((v) => !v); }}
-                  className="flex size-6 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="flex size-6 touch:size-ds-touch items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <Plus className="size-ds-icon-sm" />
                 </button>
                 {insertMenuOpen ? (
+                  // native-press-allow: a shell around the two menu items that only stops the click from reaching the editor — not a press target itself
                   <div
                     ref={insertMenuRef}
                     {...insertKeys.popoverProps}
@@ -631,7 +632,7 @@ export function DocEditor({
                       type="button"
                       role="menuitem"
                       onClick={openImagePicker}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 touch:min-h-ds-touch text-left text-sm text-foreground transition-colors hover:bg-muted"
                     >
                       <ImageIcon className="size-ds-icon-sm text-muted-foreground" />
                       {tEditor('attachImage')}
@@ -640,7 +641,7 @@ export function DocEditor({
                       type="button"
                       role="menuitem"
                       onClick={openFilePicker}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 touch:min-h-ds-touch text-left text-sm text-foreground transition-colors hover:bg-muted"
                     >
                       <Paperclip className="size-ds-icon-sm text-muted-foreground" />
                       {tEditor('attachFile')}
@@ -772,7 +773,7 @@ export function BubbleButton({
       title={title}
       // [SID:4379] 서식은 켜고 끄는 것 — 켜짐을 색으로만 보이던 것을 보조기기에도(눌림 상태).
       aria-pressed={active}
-      className={`rounded-md p-1.5 transition-colors ${
+      className={`rounded-md p-1.5 transition-colors touch:min-h-ds-touch touch:min-w-ds-touch ${
         active
           ? 'bg-ds-action-soft text-primary'
           : 'text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -783,6 +784,7 @@ export function BubbleButton({
   );
 }
 
+// story 5111 — the phone's bottom toolbar buttons (and the selection bubble's, for a touch-capable desktop) are a 44 press on a finger: `touch:min-h/min-w-ds-touch` (a mouse keeps the 26 / 28). The row is already a one-line `overflow-x-auto` swipe row; the bar grows 43 → 61, inside the 80 the content reserves (`max-md:pb-20`).
 export function ToolbarButton({
   active,
   onClick,
@@ -804,7 +806,7 @@ export function ToolbarButton({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-pressed={active}
-      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition touch:min-h-ds-touch touch:min-w-ds-touch ${
         disabled
           ? 'cursor-not-allowed border-border bg-card text-muted-foreground opacity-50'
           : active
