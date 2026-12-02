@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CHAT_PREFIX, compare, findBare, loadFrozen, measureTree, type FrozenEntry } from './verify-touch-floor-prefixed';
+import { CHAT_PREFIX, compare, findBare, findBareAst, loadFrozen, measureTree, type FrozenEntry } from './verify-touch-floor-prefixed';
 
 const bad = (src: string) => findBare(src).filter((h) => h.ok === null).length;
 
@@ -37,6 +37,28 @@ describe('측정 — 접두 없는 44 바닥 낱말만 센다', () => {
   });
 });
 
+describe('거름 — `ds-touch`가 없는 파일은 파싱을 건너뛰어도 결과가 같다(story 5098)', () => {
+  const CASES = [
+    'export const a = 1;',
+    '// min-h-ds-touch in a comment only\nexport const a = 2;',
+    'const a = <p>min-h-ds-touch in jsx text</p>;',
+    'const a = "min-h-ds-touch";',
+    'const a = "touch:min-h-ds-touch";',
+    'const a = `flex ${x} size-ds-touch`;',
+    '// all-pointers-44: 눈금 견본이라 마우스에서도 44\nconst a = "h-ds-touch";',
+    "const l = 'flex min-h-ds-touch [@media(pointer:fine)]:min-h-0';",
+    'const b = "ds-touch";',
+    '',
+  ];
+  it.each(CASES.map((c, i) => [i, c] as const))('사례 %i — 거른 판이 거르지 않은 판(AST 전부)과 같다', (_i, src) => {
+    expect(findBare(src)).toEqual(findBareAst(src));
+  });
+  it('`ds-touch`가 없는 글은 빈 목록(파싱 없이) · 있는 글은 AST까지 간다', () => {
+    expect(findBare('export const a = 1;')).toEqual([]);
+    expect(findBare('const a = "min-h-ds-touch";').length).toBe(1);
+  });
+});
+
 describe('비교 — 채팅은 0 · 얼림은 늘어도 줄어도 RED', () => {
   const frozen: Record<string, FrozenEntry> = { 'src/app/x.tsx': { count: 2, why: '채팅 밖 후보 — 아직 안 걷음' } };
   it('얼림과 같으면 통과', () => expect(compare({ 'src/app/x.tsx': 2 }, frozen)).toEqual([]));
@@ -55,7 +77,9 @@ describe('비교 — 채팅은 0 · 얼림은 늘어도 줄어도 RED', () => {
   });
 });
 
-describe('실 저장소 — 지금 소스가 얼림 목록과 맞고 채팅 카드 부품은 0', () => {
+// 실 저장소 전체 훑기(3800여 파일)는 같은 꼴의 이웃 시험들(verify-design-base · small-text-input · declared-imports)처럼 자기 상한을 따로 둔다 — 기본 5초는 바쁜 CI 일꾼에서 흔들린다(story 5098 · PR 6166 5178ms)
+const REAL = { timeout: 30_000 };
+describe('실 저장소 — 지금 소스가 얼림 목록과 맞고 채팅 카드 부품은 0', REAL, () => {
   it('compare(measureTree(), loadFrozen())이 비었다', () => {
     const actual = measureTree();
     expect(compare(actual, loadFrozen())).toEqual([]);
