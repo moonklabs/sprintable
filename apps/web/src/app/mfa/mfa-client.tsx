@@ -6,7 +6,8 @@ import { useTranslations } from 'next-intl';
 import { useAdoptPrehydrationValues } from '@/hooks/use-adopt-prehydration-values';
 import { useSubmitLatch } from '@/hooks/use-submit-latch';
 import { SprintableLogo } from '@/components/brand/sprintable-logo';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ds/button';
+import { Input } from '@/components/ds/input';
 
 interface MfaClientProps {
   // story #4017 CHANGES 2(페드루 PO 지적, 2026-09-17 15:44Z/15:56Z) — 이 컴포넌트는
@@ -81,7 +82,7 @@ export function MfaClient({ chatsHref }: MfaClientProps) {
             inputMode="numeric"
             maxLength={6}
             placeholder="000000"
-            className="h-auto px-4 py-3 text-center text-xl font-mono tracking-widest lg:text-xl"
+            className="text-center font-mono text-lg tracking-widest lg:text-lg"
             ref={codeRef}
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -91,13 +92,9 @@ export function MfaClient({ chatsHref }: MfaClientProps) {
           {/* story #2105 2차 — handleVerify가 재시도 전 setError(null)을 먼저 호출해(위 정의)
               매 시도마다 언마운트→리마운트된다(#2096/#2105 1차와 동일 원칙). */}
           {error && <p role="alert" aria-live="assertive" aria-atomic="true" className="text-sm text-destructive">{error}</p>}
-          <button
-            onClick={handleVerify}
-            disabled={loading || code.length !== 6}
-            className="w-full rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-ds-ink-2 disabled:opacity-50"
-          >
+          <Button variant="primary" size="lg" className="w-full" onClick={handleVerify} disabled={loading || code.length !== 6}>
             {loading ? t('verifying') : t('verify')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
