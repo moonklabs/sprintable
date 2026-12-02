@@ -96,3 +96,9 @@ def test_a_state_word_in_the_states_place_counts():
 
 def test_a_word_that_merely_ends_like_a_state_is_not_one():
     assert status_list_shape("점검:\n- 결과는 undone\n- 목록은 unblocked\n- 항목은 predone\n- 분류는 sub-todo") is False
+
+
+def test_korean_words_that_only_start_like_a_state_are_not_one():
+    """four lines, every one of them Korean prose that begins with or contains a state's letters — each has to be read as prose, none of them may hide behind another"""
+    lines = "메모:\n- 대기업 고객 문의 정리\n- 대기실 예약 확인\n- 완료되지 않은 항목 다시 열기\n- 보류 사유 설명 보기"
+    assert status_list_shape(lines) is False
