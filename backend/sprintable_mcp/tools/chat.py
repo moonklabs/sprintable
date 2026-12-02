@@ -5,10 +5,11 @@ import logging
 import re
 from typing import Literal
 
+import httpx
 from mcp.types import TextContent
 from pydantic import Field, model_validator
 
-from ..api_client import client
+from ..api_client import SprintableApiError, UnsafeRequestPath, client
 from ..response import err, ok
 from ..schemas import SprintableInput
 from .attachments import upload_attachments
@@ -370,6 +371,44 @@ async def _resolve_mention_content(args: SendChatInput) -> str:
     return f"{args.content} {token_block}" if args.content else token_block
 
 
+# story 5095 — a send whose request WAS made but whose answer never came back (a read timeout · a connection that went away · an unreadable answer) is not a failure the server confirmed: the message may be saved already
+# (measured 12-01: the answer was an empty «UNKNOWN», the message was in the room, the agent sent it again and the room held it twice). What to do now is said in the answer, not guessed by the agent.
+_SEND_OUTCOME_UNKNOWN_HINT = (
+    "서버가 이 글을 이미 저장했을 수 있어요(답이 오기 前에 끊겼어요) — 다시 보내기 前에 sprintable_list_chat_messages로 이 방의 최근 글을 읽어 같은 글이 이미 있는지 확인하세요."
+)
+
+
+# (a REPLY is not in the room's list of latest messages — `sprintable_list_chat_messages` lists the top level only — so a reply is checked on the message it answers)
+_SEND_OUTCOME_UNKNOWN_REPLY_HINT = (
+    "서버가 이 답을 이미 저장했을 수 있어요(답이 오기 前에 끊겼어요) — 답은 방의 최근 글 목록에 안 나와요. 다시 보내기 前에 sprintable_get_chat_message로 답을 단 그 글의 reply_count · last_reply_at을 보고 같은 답이 이미 달렸는지 확인하세요."
+)
+
+
+# story 5095 (PO 12-01 review of PR 6163): did the request reach the app? Three kinds of failure say «no» or «the app judged it»:
+#  · a failure while CONNECTING (ConnectError · ConnectTimeout · PoolTimeout) — the request body never went out, nothing can be saved;
+#  · a path refused before any request (UnsafeRequestPath);
+#  · an answer the APP gave — a JSON body (4xx, a 5xx the app raised itself). The front (Cloud Run's) answers 502 · 503 · 504 with HTML or plain text or
+#    nothing: that is NOT the app's answer — the app may have saved before the front gave up — so only those three codes with a non-JSON body are «unknown».
+#  · …and the app's OWN «unhandled exception» 500 (JSON, code INTERNAL_ERROR — main.py unhandled_exception_handler): send_message commits BEFORE it
+#    is done (`await db.commit()` at conversations.py:4903, then `db.refresh(msg)` · `_msg_payload` · the SSE push · `_announce_message_updated` · the answer
+#    itself — none of them caught), so that 500 can be «saved, then the error». An HTTPException 500 («event dispatch failed» → code HTTP_500) is raised
+#    BEFORE the commit and stays «not told as unknown».
+# Everything else that came back after the request went out (read timeout, a dropped connection, a body that would not parse …) is unknown.
+_NOT_SENT_TRANSPORT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+_FRONT_ANSWER_STATUSES = frozenset({502, 503, 504})
+_APP_UNHANDLED_ERROR_CODE = "INTERNAL_ERROR"  # (the code of main.py's unhandled-exception envelope — an uncaught exception, which can come AFTER the commit)
+
+
+def _send_outcome_unknown(exc: BaseException) -> bool:
+    if isinstance(exc, (UnsafeRequestPath, *_NOT_SENT_TRANSPORT_ERRORS)):
+        return False
+    if isinstance(exc, SprintableApiError):
+        if exc.status == 500 and exc.code == _APP_UNHANDLED_ERROR_CODE:
+            return True
+        return exc.status in {500, *_FRONT_ANSWER_STATUSES} and not isinstance(exc.body, dict)
+    return True
+
+
 async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     """conversation thread에 채팅 메시지 발송.
 
@@ -377,6 +416,7 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     conversation_id입니다). 회신이 아닌 메시지는 보통 null입니다.
     """
     uploaded_urls: list[str] = []
+    request_made = False  # story 5095: the POST was sent (an answer that did not come back is then «outcome unknown», not «not sent»)
     try:
         if not args.content and not args.blocks and not args.preset:
             raise ValueError("content, blocks, preset 중 하나는 있어야 합니다.")
@@ -415,6 +455,7 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         # 원본을 받아 여기서 명시적으로 재구성한다 — 기존 MCP 호출부가 기대하는 평탄한
         # 메시지 필드 모양은 그대로 유지하면서 sibling 키만 얹는다(회귀 0: sibling이 없는
         # 평문 메시지는 이전과 byte-identical).
+        request_made = True
         raw = await client.post_full(f"/api/v2/conversations/{args.conversation_id}/messages", json=payload)
         result: dict = dict(raw.get("data") or {}) if isinstance(raw, dict) else raw
         if isinstance(raw, dict):
@@ -436,6 +477,9 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
                 "send_chat_message: message create failed after %d attachment upload(s) — "
                 "orphaned object(s): %s", len(uploaded_urls), uploaded_urls,
             )
+        if request_made and _send_outcome_unknown(exc):
+            logger.warning("send_chat_message: the app's answer did not come back (%s%s) — the message may be saved (conversation %s)", type(exc).__name__, f" {exc.status}" if isinstance(exc, SprintableApiError) else "", args.conversation_id)
+            exc.mcp_hint = _SEND_OUTCOME_UNKNOWN_REPLY_HINT if args.reply_thread_id else _SEND_OUTCOME_UNKNOWN_HINT  # type: ignore[attr-defined]  # (carried by err() — the except block's return stays the plain `return err(exc)` of story #3933's guard)
         return err(exc)
 
 
