@@ -91,7 +91,7 @@ describe('정상 첨부 카드 = 진짜 button([SID:4331] AC1)', () => {
     await render('<div data-type="fileAttachment" data-filename="a.txt" data-size="3" data-asset-id="as-1"></div>');
     const button = container.querySelector('[data-type="fileAttachment"] button') as HTMLElement;
     const ghost = buttonVariants({ variant: 'ghost' }).split(/\s+/);
-    for (const token of ['focus-visible:ring-3', 'focus-visible:ring-proof-citron', 'focus-visible:border-proof-citron', 'outline-none', 'min-h-11']) {
+    for (const token of ['focus-visible:ring-3', 'focus-visible:ring-proof-citron', 'focus-visible:border-proof-citron', 'outline-none', 'touch:min-h-ds-touch']) { // (story 5099: the Button's minimum size is the FINGER's — `touch:min-h-ds-touch`; it used to be `min-h-11` for every pointer)
       expect(ghost, `버튼 토큰 원천에 ${token}`).toContain(token);
       expect(button.classList.contains(token), `${token} · ${button.className}`).toBe(true);
     }

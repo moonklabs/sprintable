@@ -6,6 +6,8 @@
  * 11-30에 규칙 뒤에 접두 없이 들어왔다. 이 가드가 그 «소스 쪽»을 지킨다.
  *
  * 세는 것: src 아래 .ts/.tsx(시험 · stories · 가드 제외)의 문자열 · 템플릿 조각 속 클래스 낱말 `min-h-ds-touch` · `min-w-ds-touch` · `h-ds-touch` · `w-ds-touch` · `size-ds-touch`가 «앞에 변형 접두(`:`)가 없을 때».
+ * (story 5099: 숫자 꼴 «바닥» `min-h-11` · `min-w-11`(· `min-h-[44px]` · `min-w-[44px]`)도 같은 규칙으로 센다 — 옛 `ui/button`이 `h-9 min-h-11 min-w-11`로 모든 포인터에 44를 줬던 꼴이다. 고정 크기 `h-11` · `w-11` · `size-11`은 안 센다: 입력칸 · 아바타 · 스켈레톤 ·
+ *  아이콘 타일이 섞여 «누름 바닥»이 아니다 → 그 구분은 사람이 한다.)
  * 통과하는 두 길(둘 다 아니면 RED):
  *   ㉮ 까닭 주석 — 그 줄 또는 앞 두 줄에 `all-pointers-44: <까닭>`(마우스에서도 44여야 하는 일부러 쓴 자리 · 까닭 6자 이상).
  *   ㉯ 같은 문자열에서 마우스를 풀어 둠 — `[@media(pointer:fine)]:min-h-0`(correction-lines.tsx 꼴).
@@ -24,8 +26,10 @@ const SKIP_FILE = /(\.test\.|\.spec\.|\.guard\.|\.stories\.|\/__tests__\/|\.d\.t
 const EXT = /\.(ts|tsx)$/;
 export const CHAT_PREFIX = 'src/components/chat/';
 
-/** 앞에 `:`(변형) · 낱말 글자 · `-`가 없는 44 바닥 낱말 — `touch:min-h-ds-touch` · `sm:h-ds-touch` · `max-h-ds-touch-x`는 안 걸린다 */
-const BARE = /(?<![:\w-])(?:min-h|min-w|h|w|size)-ds-touch(?![\w-])/g;
+/** 앞에 `:`(변형) · 낱말 글자 · `-`가 없는 44 바닥 낱말 — `touch:min-h-ds-touch` · `sm:h-ds-touch` · `max-h-ds-touch-x`는 안 걸린다. story 5099: 숫자 꼴 «바닥» `min-h-11` · `min-w-11`(· `min-h-[44px]` · `min-w-[44px]`)도 센다 — 고정 크기 `h-11` · `w-11` · `size-11`은 안 센다(입력칸 · 아바타 · 스켈레톤이 섞여 누름 바닥이 아님) */
+const BARE = /(?<![:\w-])(?:(?:min-h|min-w|h|w|size)-ds-touch|min-[hw]-(?:11|\[44px\]))(?![\w./-])/g; // (story 5099: `.` and `/` after the word are NOT a word end — `min-h-11.5` (46 px) and `min-h-11/50` are other utilities)
+/** story 5099 — the cheap «can this file hold a hit at all» test (the prefilter below): every word BARE can match carries one of these pieces */
+const HAS_WORD = /ds-touch|min-[hw]-(?:11|\[44px\])/;
 const RELEASED = /\[@media\(pointer:fine\)\]:min-h-0/;
 const REASON = /all-pointers-44:\s*\S.{5,}/;
 
@@ -58,7 +62,7 @@ export function findBareAst(text: string, fileName = 'x.tsx'): Hit[] {
 export function findBare(text: string, fileName = 'x.tsx'): Hit[] {
   // story 5098 — the AST parse of ~3800 files was the whole cost of the real-tree run (1.1–1.6 s alone · 5.2 s on a busy CI worker = the default 5 s test limit). The word this guard looks for is `<utility>-ds-touch`, so a file whose text has no `ds-touch` at all cannot hold a hit:
   // skipping its parse is EXACT (same hits · same order — a test pins it against `findBareAst`), not a weaker check; a file that does carry the word still goes through the AST.
-  if (!text.includes('ds-touch')) return [];
+  if (!HAS_WORD.test(text)) return [];
   return findBareAst(text, fileName);
 }
 

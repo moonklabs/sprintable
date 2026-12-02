@@ -1,9 +1,61 @@
 {
-  "_comment": "story 5094 — `verify:touch-floor-prefixed` 얼림 목록. 채팅 밖에 «지금 있는» 접두 없는 44 바닥(min-h/min-w/h/w/size-ds-touch)을 파일 이름 + 개수 + 까닭으로 얼린다. 늘면 RED(새 자리 — `touch:` 접두로 쓸 것) · 줄어도 RED(고쳤으면 개수를 맞출 것 · 줄기만 하게). 채팅 카드 부품(src/components/chat/)은 0이어야 하고 여기 못 오른다. 이 목록을 올리는 diff는 PO 확인 대상.",
+  "_comment": "story 5094 · 5099 — `verify:touch-floor-prefixed` 얼림 목록. 채팅 밖에 «지금 있는» 접두 없는 44 바닥(`min-h`/`min-w`/`h`/`w`/`size`-`ds-touch` + 숫자 꼴 `min-h-11`/`min-w-11` · `min-h-[44px]`/`min-w-[44px]`)을 파일 이름 + 개수 + 까닭으로 얼린다. 늘면 RED(새 자리 — `touch:` 접두로 쓸 것) · 줄어도 RED(고쳤으면 개수를 맞출 것 · 줄기만 하게). 채팅 카드 부품(src/components/chat/)은 0이어야 하고 여기 못 오른다. 이 목록을 올리는 diff는 PO 확인 대상.",
   "files": {
+    "src/app/(authenticated)/[ws]/[proj]/goals/goals-head.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5099에서 안 고침 — 숫자 꼴 바닥 `min-h-11` 한 곳(다음 장 후보 · 줄별로 가름) · goals-head div"
+    },
+    "src/app/(authenticated)/channel/page.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5099에서 안 고침 — 숫자 꼴 바닥 `min-h-11` 한 곳(다음 장 후보 · 줄별로 가름) · 채널 글쓰기 입력칸(textarea)"
+    },
+    "src/app/login/mac-app-offer.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5099에서 안 고침 — 페이지 큰 링크의 `min-h-11` · `min-w-11`(숫자 꼴 바닥 · 5097과 같은 «화면 폭 링크» · 다음 장 후보)"
+    },
+    "src/app/login/page.tsx": {
+      "count": 6,
+      "why": "채팅 밖 · 5099에서 안 고침 — 페이지 큰 링크의 `min-h-11` · `min-w-11`(숫자 꼴 바닥 · 5097과 같은 «화면 폭 링크» · 다음 장 후보)"
+    },
+    "src/app/register/page.tsx": {
+      "count": 6,
+      "why": "채팅 밖 · 5099에서 안 고침 — 페이지 큰 링크의 `min-h-11` · `min-w-11`(숫자 꼴 바닥 · 5097과 같은 «화면 폭 링크» · 다음 장 후보)"
+    },
+    "src/components/canvas/comment-compose-popover.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5099에서 안 고침 — 숫자 꼴 바닥 `min-h-11` 한 곳(다음 장 후보 · 줄별로 가름) · 댓글 쓰기 팝오버 단추 둘"
+    },
+    "src/components/desktop/agent-usage-sheet.tsx": {
+      "count": 2,
+      "why": "채팅 밖 · 5099에서 안 고침 — Button에 되풀이로 얹은 `min-h-11`(숫자 꼴 바닥 · 다음 장 후보 · ui/button 기본이 40으로 바뀌어도 이 줄이 44를 계속 박아 마우스 그대로)"
+    },
+    "src/components/desktop/phone-first-screen.tsx": {
+      "count": 3,
+      "why": "채팅 밖 · 5099에서 안 고침 — Button에 되풀이로 얹은 `min-h-11`(숫자 꼴 바닥 · 다음 장 후보 · ui/button 기본이 40으로 바뀌어도 이 줄이 44를 계속 박아 마우스 그대로)"
+    },
+    "src/components/desktop/phone-session-management.tsx": {
+      "count": 14,
+      "why": "채팅 밖 · 5099에서 안 고침 — Button에 되풀이로 얹은 `min-h-11`(숫자 꼴 바닥 · 다음 장 후보 · ui/button 기본이 40으로 바뀌어도 이 줄이 44를 계속 박아 마우스 그대로)"
+    },
     "src/components/ds/showcase/showcase-tokens.tsx": {
       "count": 1,
       "why": "ds 쇼케이스의 눈금 견본 — `h-ds-touch` 막대로 44 높이를 그려 보이는 것(누르는 자리가 아님) · 일부러 모든 포인터"
+    },
+    "src/components/kanban/kanban-board.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5099에서 안 고침 — 숫자 꼴 바닥 `min-h-11` 한 곳(다음 장 후보 · 줄별로 가름) · BOARD_HEAD_CLASS(칸반 머리 상수)"
+    },
+    "src/components/nav/context-switcher-chip.tsx": {
+      "count": 10,
+      "why": "채팅 밖 · 5099에서 안 고침 — Button에 되풀이로 얹은 `min-h-11`(숫자 꼴 바닥 · 다음 장 후보 · ui/button 기본이 40으로 바뀌어도 이 줄이 44를 계속 박아 마우스 그대로)"
+    },
+    "src/components/settings/set-password-section.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5099에서 안 고침 — 페이지 큰 링크의 `min-h-11` · `min-w-11`(숫자 꼴 바닥 · 5097과 같은 «화면 폭 링크» · 다음 장 후보)"
+    },
+    "src/ee/components/billing/pricing-plan-card.tsx": {
+      "count": 1,
+      "why": "채팅 밖 · 5099에서 안 고침 — 숫자 꼴 바닥 `min-h-11` 한 곳(다음 장 후보 · 줄별로 가름) · 요금 카드 div"
     }
   }
 }

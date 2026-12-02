@@ -16,6 +16,23 @@ describe('측정 — 접두 없는 44 바닥 낱말만 센다', () => {
   it.each(['touch:min-h-ds-touch', 'touch:size-ds-touch', 'sm:h-ds-touch', '[@media(pointer:coarse)]:min-h-ds-touch', 'max-h-ds-touch-x', 'min-h-ds-touch-x', 'xmin-h-ds-touch'])('`%s`는 접두가 있거나 다른 낱말이라 안 센다', (tok) => {
     expect(bad(`const a = <div className="${tok}" />;`)).toBe(0);
   });
+  // story 5099 — 숫자 꼴 «바닥»(옛 `ui/button`이 `h-9 min-h-11 min-w-11`로 모든 포인터에 44를 주던 꼴)도 센다 · 고정 크기는 안 센다
+  it.each(['min-h-11', 'min-w-11', 'min-h-[44px]', 'min-w-[44px]'])('숫자 꼴 바닥 `%s`가 접두 없이 있으면 센다', (tok) => {
+    expect(bad(`const a = <button className="flex ${tok} items-center" />;`)).toBe(1);
+    expect(bad(`const a = cn('x', '${tok}');`)).toBe(1);
+    expect(bad('const a = `flex ${x} ' + tok + '`;')).toBe(1);
+  });
+  it.each(['touch:min-h-11', 'lg:min-h-11', 'sm:min-w-11', '[@media(pointer:coarse)]:min-h-11', 'touch:min-h-[44px]', 'min-h-110', 'min-h-11-x', 'xmin-h-11', 'max-h-11', 'min-h-11.5', 'min-h-11/50', 'min-w-11.5', 'min-h-[440px]'])('`%s`는 접두가 있거나 다른 낱말이라 안 센다', (tok) => {
+    expect(bad(`const a = <div className="${tok}" />;`)).toBe(0);
+  });
+  it.each(['h-11', 'w-11', 'size-11', 'h-[44px]', 'size-[44px]'])('고정 크기 `%s`는 안 센다(입력칸 · 아바타 · 스켈레톤이 섞여 누름 바닥이 아님)', (tok) => {
+    expect(bad(`const a = <div className="${tok}" />;`)).toBe(0);
+  });
+  it('숫자 꼴 바닥도 까닭 주석 · 같은 문자열의 마우스 풀기 길로 통과한다', () => {
+    expect(bad('// all-pointers-44: 폰 앱 화면이라 마우스가 없음\nconst a = "min-h-11";')).toBe(0);
+    expect(bad("const l = 'flex min-h-11 [@media(pointer:fine)]:min-h-0';")).toBe(0);
+    expect(bad('const a = "min-h-11";')).toBe(1);
+  });
   it('한 문자열에 접두 있는 것과 없는 것이 섞이면 없는 것만 센다', () => {
     expect(bad('const a = "touch:min-h-ds-touch min-h-ds-touch";')).toBe(1);
   });
@@ -48,6 +65,10 @@ describe('거름 — `ds-touch`가 없는 파일은 파싱을 건너뛰어도 �
     '// all-pointers-44: 눈금 견본이라 마우스에서도 44\nconst a = "h-ds-touch";',
     "const l = 'flex min-h-ds-touch [@media(pointer:fine)]:min-h-0';",
     'const b = "ds-touch";',
+    'const a = "min-h-11";',
+    'const a = "h-11 w-11 size-11";',
+    '// min-h-11 in a comment only\nexport const a = 3;',
+    'const a = "min-w-[44px] touch:min-h-11";',
     '',
   ];
   it.each(CASES.map((c, i) => [i, c] as const))('사례 %i — 거른 판이 거르지 않은 판(AST 전부)과 같다', (_i, src) => {
