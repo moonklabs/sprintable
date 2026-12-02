@@ -67,7 +67,7 @@ function SheetContent({
       <SheetPrimitive.Popup data-modal-popup=""
         data-slot="sheet-content"
         data-side={side}
-        // story 5105 — the corner close (absolute · 28 on a mouse · 44 on a finger) sits over the header's right end: `group/sheet` + this mark let the header row and a bare title leave its room (the dialog's rule, story #4210)
+        // story 5105 — the corner close (absolute · 28 on a mouse · 44 on a finger) sits over the header's right end: `group/sheet` + this mark let the header row and a bare title leave its room (the dialog's rule, story #4210) — on a PHONE only: a mouse keeps the sheet's own header exactly as it was (story 5105 changes no mouse shape)
         data-close-button={showCloseButton ? "" : undefined}
         // story #2969 §2 PR-4(doc proofline-system-layer-2969) — shadow-lg→--elev-overlay.
         // 기존 방향별 border(border-t/-r/-b/-l)를 proof-line-strong으로 정련(§1.2 "항상
@@ -104,7 +104,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-4 group-data-[close-button]/sheet:pr-12 touch:group-data-[close-button]/sheet:pr-16", className)}
+      className={cn("flex flex-col gap-0.5 p-4 touch:group-data-[close-button]/sheet:pr-16", className)}
       {...props}
     />
   )
@@ -125,7 +125,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "font-heading text-base font-medium text-foreground group-data-[close-button]/sheet:not-in-data-[slot=sheet-header]:pr-12 touch:group-data-[close-button]/sheet:not-in-data-[slot=sheet-header]:pr-16",
+        "font-heading text-base font-medium text-foreground touch:group-data-[close-button]/sheet:not-in-data-[slot=sheet-header]:pr-16",
         className
       )}
       {...props}
