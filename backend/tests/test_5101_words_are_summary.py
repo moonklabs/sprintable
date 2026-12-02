@@ -10,7 +10,7 @@ import pytest
 
 from app.models.conversation import ConversationMessage
 from app.routers import conversations as conv
-from app.routers.conversations import _msg_payload, words_are_server_summary
+from app.routers.conversations import _NO_MARKER, _msg_payload, words_are_server_summary
 from app.services.chat_blocks import normalize_blocks, summary_text
 
 BLOCKS = normalize_blocks([{"type": "header", "text": "결제 정리"}, {"type": "steps", "items": [{"label": "CI", "state": "done"}, {"label": "QA", "state": "active"}]}])
@@ -57,12 +57,14 @@ def test_edit_road_uses_the_same_rule_function():
     src = inspect.getsource(conv.update_message) if hasattr(conv, "update_message") else ""
     assert src, "the edit road function was renamed — point this test at it"
     assert "words_are_server_summary(" in src
-    assert 'get("summary_filled"' not in src
+    assert "marker is True" not in src and "summary_text(" not in src.split("server_words =")[1].split("\n")[0]  # (no inline copy of the decision)
     assert "words_are_server_summary(" in inspect.getsource(conv._blocks_payload)
 
 
 def test_rule_function_direct():
-    assert words_are_server_summary("x", {"summary_filled": True}, BLOCKS) is True
-    assert words_are_server_summary(SRV_KO, {}, BLOCKS) is True
-    assert words_are_server_summary(SRV_KO, None, BLOCKS) is True
-    assert words_are_server_summary("x", {}, BLOCKS) is False
+    assert words_are_server_summary("x", True, BLOCKS) is True
+    assert words_are_server_summary(SRV_KO, _NO_MARKER, BLOCKS) is True
+    assert words_are_server_summary(SRV_EN, _NO_MARKER, BLOCKS) is True
+    assert words_are_server_summary("x", _NO_MARKER, BLOCKS) is False
+    assert words_are_server_summary(SRV_KO, False, BLOCKS) is False
+    assert words_are_server_summary(SRV_KO, None, BLOCKS) is False  # a stored null is no marker and not the old rule either

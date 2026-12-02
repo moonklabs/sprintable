@@ -1020,7 +1020,7 @@ def _blocks_payload(msg: "ConversationMessage") -> dict:
     # (story 5066 K5: the form name — only beside blocks that still fit, and only a NAME: a short lowercase word with underscores, never a stored string of another shape served raw)
     preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"(?:org\.)?[a-z][a-z0-9_]{0,63}", raw_preset) else None
     # story 5101: whose words are on this message — `False` = the agent's own (the room shows them beside the card) · `True` = the server's summary (the card alone) · None = no blocks. The same rule the edit road uses.
-    words_are_summary = words_are_server_summary(getattr(msg, "content", None) or "", meta, blocks) if blocks is not None else None
+    words_are_summary = words_are_server_summary(getattr(msg, "content", None) or "", meta.get("summary_filled", _NO_MARKER), blocks) if blocks is not None else None
     return {"blocks": blocks, "preset": preset, "words_are_summary": words_are_summary}
 
 
@@ -3233,13 +3233,13 @@ class UpdateMessageRequest(BaseModel):
 _NO_MARKER = object()  # (the key `summary_filled` is not on the row at all — a message from before the marker existed)
 
 
-def words_are_server_summary(words: str, meta: dict | None, blocks: list) -> bool:
+def words_are_server_summary(words: str, marker: object, blocks: list) -> bool:
     """story 5101 — whose words stand on a message that carries blocks? `True` = the SERVER's summary of the blocks (the card says it all) · `False` = the agent's OWN words (they must be shown beside the card).
     ONE rule for the edit road (`update_message_blocks`) and the read payload (`_blocks_payload`) so they can never tell two different stories: the stored marker `summary_filled` when the row has one (`True` only for a real
-    `True`; `False` or a stored null = the agent's words); a row from before the marker existed (the key is NOT there) is the server's words only when they equal the summary of its blocks, in either locale."""
+    `True`; `False` or a stored null = the agent's words); a row from before the marker existed (the key is NOT there) is the server's words only when they equal the summary of its blocks, in either locale.
+    `marker` = the KEYED read of the stored column by the caller — `meta.get("summary_filled", _NO_MARKER)` — never the whole column (the story 5032 ratchet: no road hands the whole `msg_metadata` on)."""
     from app.services.chat_blocks import summary_text
 
-    marker = (meta or {}).get("summary_filled", _NO_MARKER)  # (a keyed read with a default: «the key is not there» is told from «the key is null»)
     return marker is True or (marker is _NO_MARKER and words in (summary_text(blocks, "ko"), summary_text(blocks, "en")))
 _UPDATED_N_MAX = 999_999  # (the read serves `updated` only below 1_000_000 — the counter stops here)
 _ISO_MOMENT = r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)"  # (a moment with a time AND a zone, every part in its range — never a bare date, never `T24:00`; `fromisoformat` then judges the calendar day)
@@ -3310,7 +3310,7 @@ async def update_message(
         raise HTTPException(status_code=409, detail="A block that has been answered must stay where it is, exactly as it is")
 
     old_words = msg.content or ""
-    server_words = words_are_server_summary(old_words, msg.msg_metadata, old_blocks)  # (an agent's own words carry `False` · a stored null is no marker either: neither is ever mistaken for the summary)
+    server_words = words_are_server_summary(old_words, (msg.msg_metadata or {}).get("summary_filled", _NO_MARKER), old_blocks)  # (an agent's own words carry `False` · a stored null is no marker either: neither is ever mistaken for the summary)
     prev = (msg.msg_metadata or {}).get("updated")
     prev_n = prev.get("n") if isinstance(prev, dict) else None
     n = min((prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1, _UPDATED_N_MAX)  # (stops at the largest number the read serves — it never wraps back to 1)
