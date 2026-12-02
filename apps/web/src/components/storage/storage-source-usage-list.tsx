@@ -106,7 +106,7 @@ export function StorageSourceUsageList({ links, compact = false }: StorageSource
 
         if (isLinked && href) {
           return (
-            <Link key={`${link.type}-${link.id}-${idx}`} href={href} className={cn(baseClass, 'cursor-pointer hover:bg-muted')}>
+            <Link key={`${link.type}-${link.id}-${idx}`} href={href} className={cn(baseClass, 'cursor-pointer touch:min-h-ds-touch hover:bg-muted')}>
               {inner}
             </Link>
           );

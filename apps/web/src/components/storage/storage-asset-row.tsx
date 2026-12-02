@@ -134,6 +134,7 @@ export function StorageAssetRow({ asset, selected, folderLabel, onSelect, onDele
         </div>
 
         {/* (6) 케밥 — 우클릭 메뉴와 같은 항목(폰 · 키보드는 이 단추로만 닿는다: 우클릭 전용 동작 0) */}
+        {/* native-press-allow: a shell that only stops the click reaching the row — the press is the ⋯ button inside (26 drawn, 44 by its ::after band) */}
         <div className="flex justify-end" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <Menu>
             <MenuTrigger

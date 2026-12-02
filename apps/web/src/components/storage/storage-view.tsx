@@ -490,6 +490,7 @@ export function StorageView({ projectId }: { projectId: string }) {
       </div>
 
       {/* story #4277 — lg 미만 폴더 서랍(문서 화면 docs-client-layout의 모바일 스와이프 서랍과 같은 모양 · 같은 훅). */}
+      {/* native-press-allow: the whole-screen scrim behind the folder drawer — a tap outside closes it; it is not a target to aim at */}
       <div
         className="fixed inset-0 z-40 bg-ds-scrim lg:hidden"
         style={{
@@ -542,6 +543,7 @@ export function StorageView({ projectId }: { projectId: string }) {
           aria-modal="true"
           aria-label={t('title')}
         >
+          {/* native-press-allow: the whole-screen scrim behind the detail drawer — a tap outside closes it; it is not a target to aim at */}
           <button
             type="button"
             aria-label={t('cancel')}
