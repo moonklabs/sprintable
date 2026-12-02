@@ -282,10 +282,16 @@ def _patch_payload_failing():
     return _both()
 
 
+PUSHES: list = []
+
+
 def _patch_push_failing():
     from app.routers import conversations as c
 
+    PUSHES.clear()
+
     def _push(*a, **k):
+        PUSHES.append(a)
         raise RuntimeError("live push failed")
 
     return patch.object(c, "_push_to_agent", _push)
@@ -297,13 +303,16 @@ async def test_a_step_that_fails_after_the_commit_still_answers_made_with_one_me
     engine, Session = await _realdb_session()
     try:
         async with Session() as s:
-            org_id, _p, conv_id, agents, user = await _room(s, agents=1, person=(who == "person"))
+            org_id, _p, conv_id, agents, user = await _room(s, agents=1 if who == "person" else 2, person=(who == "person"))  # the sender is never its own recipient: an agent sends to ANOTHER member
             auth = _human_auth(user, org_id) if who == "person" else _agent_auth(agents[0], org_id)
             ctx = {"refresh": _patch_refresh_failing, "payload": _patch_payload_failing, "push": _patch_push_failing}[failing]()
+            extra = {"mentioned_ids": [agents[1]]} if who == "agent" else {}  # an agent in a group room is told only the words that mention it — the push the test breaks must exist
             with ctx:
-                out = await _send(s, conv_id, org_id, auth, PROBE)
+                out = await _send(s, conv_id, org_id, auth, PROBE, **extra)
             assert out["data"]["id"] and out["data"]["conversation_id"] == str(conv_id)
             assert await _count(s, conv_id, PROBE) == 1
+            if failing == "push":
+                assert PUSHES, "the injected push failure was never reached — the test would prove nothing"
     finally:
         await engine.dispose()
 
@@ -376,3 +385,100 @@ async def test_a_failure_of_the_activity_record_after_the_commit_still_answers_m
             assert out["data"]["id"] and await _count(s, conv_id, PROBE) == 1
     finally:
         await engine.dispose()
+
+
+async def test_a_refresh_that_fails_once_is_tried_again_and_the_send_goes_on_with_its_deliveries():
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.models.conversation import ConversationMessage
+
+    original = AsyncSession.refresh
+    calls = {"n": 0}
+
+    async def _once(self, instance, *a, **k):
+        if isinstance(instance, ConversationMessage) and instance.content == PROBE:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("connection went away once")
+        return await original(self, instance, *a, **k)
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as s:
+            org_id, _p, conv_id, (a,), _u = await _room(s)
+            with patch.object(AsyncSession, "refresh", _once):
+                out = await _send(s, conv_id, org_id, _agent_auth(a, org_id), PROBE)
+            assert calls["n"] == 2 and out["data"]["created_at"] and out["data"]["sender"]["id"] == str(a)  # the full answer, not the minimal one
+            assert await _count(s, conv_id, PROBE) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_the_same_token_for_another_card_is_refused_not_answered_with_the_first_card():
+    from app.routers.conversations import SendReplay
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as s:
+            org_id, _p, conv_id, (a,), _u = await _room(s)
+            auth = _agent_auth(a, org_id)
+            first = await _send(s, conv_id, org_id, auth, "", blocks=[{"type": "divider"}], client_nonce="card-nonce-1")
+            same = await _send(s, conv_id, org_id, auth, "", blocks=[{"type": "divider"}], client_nonce="card-nonce-1")
+            assert isinstance(same, SendReplay) and same["data"]["id"] == first["data"]["id"]
+            with pytest.raises(HTTPException) as ei:
+                await _send(s, conv_id, org_id, auth, "", blocks=[{"type": "header", "text": "another card"}], client_nonce="card-nonce-1")
+            assert ei.value.status_code == 409
+    finally:
+        await engine.dispose()
+
+
+async def test_two_sends_of_the_same_agent_token_at_the_same_moment_make_one_message():
+    import asyncio
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as s0:
+            org_id, _p, conv_id, (a,), _u = await _room(s0)
+        auth = _agent_auth(a, org_id)
+
+        async def _one():
+            async with Session() as s:
+                return await _send(s, conv_id, org_id, auth, "at the same moment", client_nonce="agent-race-1")
+
+        r1, r2 = await asyncio.gather(_one(), _one())
+        assert r1["data"]["id"] == r2["data"]["id"]
+        async with Session() as s:
+            assert await _count(s, conv_id, "at the same moment") == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_a_server_issued_send_that_holds_the_transaction_still_hears_of_a_late_failure():
+    """`after_commit` — nothing is committed by this call: a late failure (here: queueing the activity record) is the caller's to hear of; the guards that answer «made» apply where this call committed"""
+    from fastapi import BackgroundTasks as _BT
+
+    class _FailingTasks(_BT):
+        def add_task(self, func, *a, **k):
+            if getattr(func, "__name__", "") == "record_activity_bg":
+                raise RuntimeError("the activity record could not be queued")
+            return super().add_task(func, *a, **k)
+
+    engine, Session = await _realdb_session()
+    try:
+        async with Session() as s:
+            org_id, _p, conv_id, (a,), _u = await _room(s)
+            from app.routers.conversations import SendMessageRequest, send_message_core
+
+            with pytest.raises(RuntimeError):
+                await send_message_core(conv_id, SendMessageRequest(content=PROBE), _FailingTasks(), db=s, auth=_agent_auth(a, org_id), org_id=org_id, after_commit=[])
+            # …and the same failure in an ordinary send (this call committed) is only logged: the answer is «made», one message
+            out = await _send_with(s, conv_id, org_id, _agent_auth(a, org_id), PROBE + "-2", _FailingTasks())
+            assert out["data"]["id"] and await _count(s, conv_id, PROBE + "-2") == 1
+    finally:
+        await engine.dispose()
+
+
+async def _send_with(s, conv_id, org_id, auth, content, tasks):
+    from app.routers.conversations import SendMessageRequest, send_message
+
+    return await send_message(conv_id, SendMessageRequest(content=content), tasks, db=s, auth=auth, org_id=org_id)

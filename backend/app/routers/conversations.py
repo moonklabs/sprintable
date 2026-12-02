@@ -619,33 +619,33 @@ def sender_org_id_of(sender: "ResolvedMember | TeamMember | None") -> str | None
     return str(org)
 
 
-def _made_answer_data_minimal(msg: ConversationMessage) -> dict:
-    """story 5095 (B ⑤): the part of a stored message's answer that is certain without a read — `id` · `conversation_id` (known from the write) · the words; `created_at` only when it is loaded (a server-set value that a failed
-    refresh leaves unread — never made up)."""
-    data: dict = {"id": str(msg.id), "conversation_id": str(msg.conversation_id), "content": msg.content}
-    try:
-        created = msg.created_at
-        if created is not None:
-            data["created_at"] = created.isoformat()
-    except Exception:  # noqa: BLE001 — an unloaded attribute (a failed refresh): left out
-        pass
+def _made_answer_data_minimal(made: dict, msg: ConversationMessage | None = None) -> dict:
+    """story 5095 (B ⑤): the part of a stored message's answer that is certain without a read — `id` · `conversation_id` · the words (plain values taken before the commit); `created_at` only when it is loaded on `msg` (a server-set value
+    that a failed refresh leaves unread — never made up)."""
+    data: dict = dict(made)
+    if msg is not None:
+        try:
+            created = msg.created_at
+            if created is not None:
+                data["created_at"] = created.isoformat()
+        except Exception:  # noqa: BLE001 — an unloaded attribute (a failed refresh): left out
+            pass
     return data
 
 
-async def _made_answer_without_refresh(msg: ConversationMessage) -> dict:
+async def _made_answer_without_refresh(made: dict) -> dict:
     """story 5095 (B ⑤): the commit succeeded and the refresh after it did not — the message is in the room, and the answer says «made» with `id` · `conversation_id` · the words · `created_at` (read in a session of its own; left out
     when that read fails too). No deliveries are made from here (they need the values the refresh was to read); the log line carries the id."""
-    data = _made_answer_data_minimal(msg)
-    if "created_at" not in data:
-        try:
-            from app.core.database import async_session_factory
+    data = _made_answer_data_minimal(made)
+    try:
+        from app.core.database import async_session_factory
 
-            async with async_session_factory() as _s:
-                created = (await _s.execute(select(ConversationMessage.created_at).where(ConversationMessage.id == msg.id))).scalar_one_or_none()
-            if created is not None:
-                data["created_at"] = created.isoformat()
-        except Exception:  # noqa: BLE001
-            logger.warning("send_message: created_at could not be read after the commit message_id=%s", msg.id, exc_info=True)
+        async with async_session_factory() as _s:
+            created = (await _s.execute(select(ConversationMessage.created_at).where(ConversationMessage.id == uuid.UUID(made["id"])))).scalar_one_or_none()
+        if created is not None:
+            data["created_at"] = created.isoformat()
+    except Exception:  # noqa: BLE001
+        logger.warning("send_message: created_at could not be read after the commit message_id=%s", made["id"], exc_info=True)
     return {"data": data}
 
 
@@ -3902,6 +3902,15 @@ def _content_sha(content: str) -> str:
     return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
 
 
+def _request_sha(body: "SendMessageRequest") -> str:
+    """story 5095 (B): the digest of a send AS IT CAME. For words alone it is `_content_sha` — the digest 5043 stored, unchanged. An agent's card (`blocks` · `preset` · `values`) is part of what the token stands for: the same token for another
+    card (even with the same or empty words) is another message, refused — not answered with the first card."""
+    card = {"blocks": body.blocks, "preset": body.preset, "values": body.values}
+    if not any(card.values()):
+        return _content_sha(body.content)
+    return hashlib.sha256((_content_sha(body.content) + "\x00" + json.dumps(card, sort_keys=True, ensure_ascii=False, default=str)).encode("utf-8")).hexdigest()
+
+
 async def _replay_of_nonce(db: AsyncSession, conversation_id: uuid.UUID, org_id: uuid.UUID, sender, nonce: str, request_sha: str | None = None) -> SendReplay | None:
     """story 5043: the message this sender already made in this room with this token, answered as the send's own answer (`data` as the first answer had it) — or None. The first call's side effects (events · notes · wake)
     happened once, with the first call; the second one only reads."""
@@ -4045,7 +4054,7 @@ async def send_message_core(
     # would walk around an open breaker): a person's replay is answered where it always was (the breaker is not a person's), an agent's right after the breaker gate, before anything is written or any side effect runs.
     replayable = bool(body.client_nonce) and after_commit is None
     replays_before_breaker = replayable and sender.type != "agent"
-    request_sha = _content_sha(body.content)  # the words as the send CAME — the server rewrites a bare story number in `body.content` below
+    request_sha = _request_sha(body)  # the words (and an agent's card) as the send CAME — the server rewrites a bare story number in `body.content` below
     requested_conversation_id = conversation_id  # (a DM send that forks a group changes `conversation_id` below; the token stays with the room it was asked of)
 
     # 참여자 검증
@@ -4938,6 +4947,8 @@ async def send_message_core(
     # conversation updated_at 갱신
     conv.updated_at = datetime.now(timezone.utc)
 
+    # story 5095 (B ⑤): what is certain of the message before the commit — plain values, not attributes (a refresh that fails can leave the instance's attributes unreadable)
+    _made = {"id": str(msg.id), "conversation_id": str(msg.conversation_id), "content": msg.content}
     if after_commit is None:
         await db.commit()
     else:
@@ -4945,13 +4956,18 @@ async def send_message_core(
         await db.flush()
     # story 5095 (B ⑤): from the commit above on, THE MESSAGE EXISTS. Nothing after it may answer «failed» — the sender (a person's screen · an agent's tool) would offer / make a second send of words that are already in the room. A step
     # that fails here is logged by its name and the message id (no words) and the send goes on; the answer is «made». (A caller that holds the transaction — `after_commit` — has committed nothing: its failure is still its own.)
-    try:
-        await db.refresh(msg)
-    except Exception:  # noqa: BLE001
-        if after_commit is not None:
-            raise
-        logger.warning("send_message: refresh after the commit failed — answering «made» message_id=%s", msg.id, exc_info=True)
-        return await _made_answer_without_refresh(msg)
+    for _attempt in (1, 2):  # a refresh that fails once is usually a connection that went away — the second one gets a fresh connection; the deliveries below need what it reads
+        try:
+            await db.refresh(msg)
+            break
+        except Exception:  # noqa: BLE001
+            if after_commit is not None:
+                raise
+            logger.warning("send_message: refresh after the commit failed (try %d of 2) message_id=%s", _attempt, _made["id"], exc_info=True)
+            if _attempt == 2:
+                # the message is stored and cannot be read back: the answer says «made»; the deliveries (live pushes · webhooks · …) need the values the refresh was to read and are NOT made — said in the log, with the id
+                logger.error("send_message: refresh after the commit failed twice — answering «made» WITHOUT deliveries message_id=%s", _made["id"])
+                return await _made_answer_without_refresh(_made)
 
     # Phase 6-1: human 발신 메시지 → process_event 훅
     # agent sender는 제외 — agent 응답이 다시 트리거해 무한 루프 생기는 것 방지
@@ -5162,13 +5178,17 @@ async def send_message_core(
                 },
             )
         except Exception:  # noqa: BLE001
+            if after_commit is not None:  # nothing was committed here — the caller that holds the transaction hears of it
+                raise
             logger.warning("send_message: the activity record could not be queued after the commit message_id=%s", msg.id, exc_info=True)
 
     try:
         _answer_data = _msg_payload(msg, sender, references=msg_references)
     except Exception:  # noqa: BLE001 — story 5095 (B ⑤): the message is stored; the answer says so with what is certain of it
+        if after_commit is not None:  # nothing was committed here — the caller that holds the transaction hears of it
+            raise
         logger.warning("send_message: the answer could not be built after the commit — answering with the message's own fields message_id=%s", msg.id, exc_info=True)
-        _answer_data = _made_answer_data_minimal(msg)
+        _answer_data = _made_answer_data_minimal(_made, msg)
     response: dict = {"data": _answer_data}
     if body._preset_degraded:  # story 5064 K4: the organisation's form could not be spread — the card went out as words; the sender hears why
         response["preset_degraded"] = {"reason": body._preset_degraded}
