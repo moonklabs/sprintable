@@ -7,7 +7,7 @@ import json
 import logging
 import time
 from collections import OrderedDict
-from typing import get_type_hints
+from typing import Annotated, get_type_hints
 
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -21,7 +21,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.tools.base import Tool as _FastMCPTool
 from mcp.types import ImageContent, TextContent
 from mcp.types import Tool as MCPTool
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.fields import PydanticUndefined
 
 from .api_client import (
@@ -61,6 +61,7 @@ from .tools.site_posts import (
 from .tools.content_rules import GetContentRulesInput, get_content_rules
 from .tools.watches import ListWatchesInput, UnwatchInput, WatchInput, list_watches, unwatch, watch
 from .tools.decisions import RequestDecisionInput, request_decision
+from .tools.progress_report import SendProgressReportInput, send_progress_report
 from .tools.evidence import AddEvidenceInput, add_evidence
 from .tools.judgments import AddJudgmentInput, ListJudgmentsInput, add_judgment, list_judgments
 from .tools.session_context import SessionContextInput, get_session_context
@@ -297,6 +298,12 @@ def _flat(name: str, doc: str, input_cls: type[BaseModel], fn):
     params = []
     for field_name, field_info in input_cls.model_fields.items():
         ann = resolved.get(field_name, inspect.Parameter.empty)
+        # story 5100 (가): the field's DESCRIPTION goes into the schema the client reads. Measured 12-02 on the list a client gets (`mcp.list_tools()`): `content` of the send tool came out as
+        # {"default": "", "title": "Content", "type": "string"} — every `Field(description=…)` of every tool was dropped here (this signature carried only the type and the default), so the argument guidance
+        # written for agents (stories 5061 · 5063 · 5066: the `blocks` vocabulary, the `preset` forms, the `content` first line) never reached one. Only the description is kept — NOT the constraints (ge · le · min/max length):
+        # a client's own argument check would then answer before our model does, in another error shape (see the 4129 note below).
+        if field_info.description and ann is not inspect.Parameter.empty:
+            ann = Annotated[ann, Field(description=field_info.description)]
         default = (
             inspect.Parameter.empty
             if field_info.default is PydanticUndefined
@@ -524,6 +531,8 @@ mcp = SprintableMCPServer(
         "(conversation_id = the room it came from); an event, a result or a line for others needs none. An answer written only in the terminal never reaches them. "
         "Sprintable chat: to report progress, ask a person to choose, or show a table, send a CARD with send_chat_message "
         "(blocks: progress · choices · table …, or preset — see sprintable_list_chat_presets); a person answers choices with a button and you receive the pick. "
+        # story 5100 (다): the shortest road for a report of numbers · states · progress — said once at connect time too (the tool is always loaded; this names it)
+        "To report numbers, states or progress to a person, call sprintable_send_progress_report (headline · items · stats) instead of writing it as text. "
         # story 5093 (PO 12-01 · AC0) — the THIRD sentence: a FACT and a WAY (not a ban). Measured on dev 12-01 (probe v3, decision shape): 2 of 10 bare Claude runs answered «ask me» with Claude Code's own question tool (AskUserQuestion) — no Sprintable
         # tool called, nothing in the room (in `-p` the tool is refused; in a real host session the question shows in the terminal and the host only sets `waiting_input`). The sentence sits AFTER the card sentence: story 5063's first-512-characters
         # reading (CARD · progress · choices · button · preset) stays as it is, and the whole text stays inside the 2048 characters Claude Code keeps of a server's instructions.
@@ -1022,7 +1031,7 @@ _TOOL_DEFS: list[tuple] = [
      " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
      ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
-     "[조직] conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다 · 자기 질문 도구(AskUserQuestion)도 이 방 사람에게 닿지 않으니 사람에게 물을 때는 선택지 카드나 request_decision으로) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
+     "[조직] 사람에게 숫자 · 상태 · 진행 · 목록을 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다 · 자기 질문 도구(AskUserQuestion)도 이 방 사람에게 닿지 않으니 사람에게 물을 때는 선택지 카드나 request_decision으로) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
      " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로 — 또는 틀 이름 + 값(preset · values)으로 서버가 펼치게, 목록은 sprintable_list_chat_presets). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
@@ -1032,6 +1041,12 @@ _TOOL_DEFS: list[tuple] = [
      " 짓지 말 것: 제목에 `]`가 들어가면(예: \"[TAG] 제목\" 관례) 파서가 못 읽는다) — agent 발신"
      " 메시지에서도 링크/backlink가 동작하게 한다.",
      SendChatInput, send_chat_message),
+    # story 5100 (다): the shortest road for the report a bare agent writes as plain text — its arguments ARE the card (headline · items · stats); it posts through send_chat_message.
+    ("sprintable_send_progress_report",
+     "[조직] 사람에게 숫자 · 상태 · 진행 · 목록을 보고할 때 이 도구를 쓴다 — headline(머리말 한 줄) · items(항목별 상태: label · status pending|active|done|blocked · percent? · detail?) ·"
+     " stats(맨 위 수치: label · value)를 주면 방에 한 장의 카드(머리말 · 수치 · 진행 목록)로 간다. 긴 글을 send_chat_message의 content에 쓰는 대신 이걸 부른다"
+     " (conversation_id = 보고를 받을 방 · 보내는 길 · 응답은 send_chat_message와 같다). 사람에게 하나를 고르게 하려면 선택지 카드나 request_decision을 쓴다.",
+     SendProgressReportInput, send_progress_report),
     ("sprintable_create_conversation",
      "[조직] 새 conversation thread **생성**(조회 아님 — dedup 없이 매 호출 신규 방을 만든다,"
      " story #3331). 이 방이 이미 있는지 확인하고 싶으면 먼저 `sprintable_list_conversations`를"
@@ -1298,7 +1313,7 @@ _TOOL_DEFS: list[tuple] = [
 
 # story 5059 (D): a tool the client should have in hand from the start of a session, not only after it searches for it (Claude Code reads `anthropic/alwaysLoad`; a client that does not know the key ignores it)
 # story 5063 (K3): the send tool and the list of forms too — a bare agent that has to SEARCH for «how do I send a card» never does
-_TOOL_META: dict[str, dict] = {name: {"anthropic/alwaysLoad": True} for name in ("sprintable_show_in_chat", "sprintable_send_chat_message", "sprintable_list_chat_presets")}
+_TOOL_META: dict[str, dict] = {name: {"anthropic/alwaysLoad": True} for name in ("sprintable_show_in_chat", "sprintable_send_chat_message", "sprintable_list_chat_presets", "sprintable_send_progress_report")}
 
 for _name, _doc, _cls, _fn in _TOOL_DEFS:
     mcp.tool(meta=_TOOL_META.get(_name))(_flat(_name, _doc, _cls, _fn))

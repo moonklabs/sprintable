@@ -59,8 +59,8 @@ async def test_show_in_chat_is_loaded_from_the_start_and_says_when_it_is_needed(
 
     tools = {t.name: t for t in await mcp.list_tools()}
     assert tools["sprintable_show_in_chat"].meta == {"anthropic/alwaysLoad": True}
-    # story 5063 (K3): the send tool and the list of forms are loaded from the start too (a bare agent that must SEARCH for «how do I send a card» never does) — three tools, not all
-    always = {"sprintable_show_in_chat", "sprintable_send_chat_message", "sprintable_list_chat_presets"}
+    # story 5063 (K3): the send tool and the list of forms are loaded from the start too (a bare agent that must SEARCH for «how do I send a card» never does) — four tools since story 5100, not all
+    always = {"sprintable_show_in_chat", "sprintable_send_chat_message", "sprintable_list_chat_presets", "sprintable_send_progress_report"}  # story 5100 (다): the dedicated report tool is loaded from the start too — a bare agent must not have to SEARCH for it
     assert all(t.meta == {"anthropic/alwaysLoad": True} for n, t in tools.items() if n in always)
     assert all(t.meta is None or "anthropic/alwaysLoad" not in t.meta for n, t in tools.items() if n not in always)
     doc = {n: d for n, d, _c, _f in _TOOL_DEFS}["sprintable_show_in_chat"]
