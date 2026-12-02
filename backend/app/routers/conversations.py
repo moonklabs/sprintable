@@ -619,6 +619,36 @@ def sender_org_id_of(sender: "ResolvedMember | TeamMember | None") -> str | None
     return str(org)
 
 
+def _made_answer_data_minimal(msg: ConversationMessage) -> dict:
+    """story 5095 (B ⑤): the part of a stored message's answer that is certain without a read — `id` · `conversation_id` (known from the write) · the words; `created_at` only when it is loaded (a server-set value that a failed
+    refresh leaves unread — never made up)."""
+    data: dict = {"id": str(msg.id), "conversation_id": str(msg.conversation_id), "content": msg.content}
+    try:
+        created = msg.created_at
+        if created is not None:
+            data["created_at"] = created.isoformat()
+    except Exception:  # noqa: BLE001 — an unloaded attribute (a failed refresh): left out
+        pass
+    return data
+
+
+async def _made_answer_without_refresh(msg: ConversationMessage) -> dict:
+    """story 5095 (B ⑤): the commit succeeded and the refresh after it did not — the message is in the room, and the answer says «made» with `id` · `conversation_id` · the words · `created_at` (read in a session of its own; left out
+    when that read fails too). No deliveries are made from here (they need the values the refresh was to read); the log line carries the id."""
+    data = _made_answer_data_minimal(msg)
+    if "created_at" not in data:
+        try:
+            from app.core.database import async_session_factory
+
+            async with async_session_factory() as _s:
+                created = (await _s.execute(select(ConversationMessage.created_at).where(ConversationMessage.id == msg.id))).scalar_one_or_none()
+            if created is not None:
+                data["created_at"] = created.isoformat()
+        except Exception:  # noqa: BLE001
+            logger.warning("send_message: created_at could not be read after the commit message_id=%s", msg.id, exc_info=True)
+    return {"data": data}
+
+
 def _msg_payload(
     msg: ConversationMessage, sender: "ResolvedMember | TeamMember | None",
     *, references: list[dict[str, str]] | None = None,
@@ -4009,10 +4039,12 @@ async def send_message_core(
     if after_commit is not None and sender.type != "agent":
         raise ValueError("send_message_core(after_commit=...) is for server-issued (agent) messages only")
 
-    # story 5043 (C10): a send that comes again with the token of a message this sender already made in this room is that message — answered, not made twice (the first answer may have been lost on its way back). Only a PERSON's send
-    # (an agent's send never carries a token, and the circuit-breaker gate below is the agents'); and only AFTER the room's seat checks below — a person who has since lost the seat (left · removed · the project channel's access gone) is
-    # refused as before, not handed their old message.
-    replayable = bool(body.client_nonce) and after_commit is None and sender.type != "agent"
+    # story 5043 (C10): a send that comes again with the token of a message this sender already made in this room is that message — answered, not made twice (the first answer may have been lost on its way back). Only AFTER the room's
+    # seat checks below — a person who has since lost the seat (left · removed · the project channel's access gone) is refused as before, not handed their old message.
+    # story 5095 (B): an AGENT's send may carry the token too (the MCP makes one per call). The agent's replay stands at the SAME gates as a new message — the seat checks AND the circuit-breaker gate below (a replay placed before it
+    # would walk around an open breaker): a person's replay is answered where it always was (the breaker is not a person's), an agent's right after the breaker gate, before anything is written or any side effect runs.
+    replayable = bool(body.client_nonce) and after_commit is None
+    replays_before_breaker = replayable and sender.type != "agent"
     request_sha = _content_sha(body.content)  # the words as the send CAME — the server rewrites a bare story number in `body.content` below
     requested_conversation_id = conversation_id  # (a DM send that forks a group changes `conversation_id` below; the token stays with the room it was asked of)
 
@@ -4031,7 +4063,7 @@ async def send_message_core(
             db, is_project_channel=True, project_id=conv.project_id, org_id=org_id, member_ids={sender.id},
         ):
             raise HTTPException(status_code=403, detail="Not a participant")
-    if participant is not None and replayable:
+    if participant is not None and replays_before_breaker:
         replay = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
         if replay is not None:
             return replay
@@ -4055,7 +4087,7 @@ async def send_message_core(
             and await has_project_access(db, uuid.UUID(auth.user_id), conv.project_id, org_id)
         )
         if may_join:
-            if replayable:  # a person who may still join (project access) and sent this token before: that message, before anything is written
+            if replays_before_breaker:  # a person who may still join (project access) and sent this token before: that message, before anything is written
                 replay = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
                 if replay is not None:
                     return replay
@@ -4118,6 +4150,13 @@ async def send_message_core(
                     "circuit_breaker_id": str(open_breaker_id),
                 },
             )
+
+    # story 5095 (B): an agent's send that comes again with the token of a message it already made here — answered with that message, AFTER the seat checks and the breaker gate above (an open breaker still refuses it: 423),
+    # BEFORE the working-clear and every other side effect below (a replay only reads — the first call made the events, notes and wake once).
+    if replayable and sender.type == "agent":
+        replay = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
+        if replay is not None:
+            return replay
 
     # 1aeecdde P2: sender 가 이 conversation 에 메시지를 보냄 = 답장 생성 종료 → working clear.
     # fork 분기(아래) 전 **원본 conversation_id** 기준 — working 은 그 conversation 에 set 됐다.
@@ -4904,7 +4943,15 @@ async def send_message_core(
     else:
         # story #4230 — 호출자 트랜잭션 참여: 커밋은 전이를 연 쪽이 한 번.
         await db.flush()
-    await db.refresh(msg)
+    # story 5095 (B ⑤): from the commit above on, THE MESSAGE EXISTS. Nothing after it may answer «failed» — the sender (a person's screen · an agent's tool) would offer / make a second send of words that are already in the room. A step
+    # that fails here is logged by its name and the message id (no words) and the send goes on; the answer is «made». (A caller that holds the transaction — `after_commit` — has committed nothing: its failure is still its own.)
+    try:
+        await db.refresh(msg)
+    except Exception:  # noqa: BLE001
+        if after_commit is not None:
+            raise
+        logger.warning("send_message: refresh after the commit failed — answering «made» message_id=%s", msg.id, exc_info=True)
+        return await _made_answer_without_refresh(msg)
 
     # Phase 6-1: human 발신 메시지 → process_event 훅
     # agent sender는 제외 — agent 응답이 다시 트리거해 무한 루프 생기는 것 방지
@@ -4933,25 +4980,31 @@ async def send_message_core(
     # the sending tab's nonce. An agent sender is still left out (its own message must not wake it). The sending tab drops
     # its own echo by the nonce or the id.
     if sender.type != "agent":
-        _echo = {
-            "event_type": "conversation.message_created",
-            **_msg_payload(msg, sender, references=msg_references, viewer_member_id=sender.id),
-            "recipient_id": str(sender.id),
-        }
-        if body.client_nonce:
-            _echo["client_nonce"] = body.client_nonce
-        pending_sse_pushes.append((str(sender.id), _echo))
-        for _card in server_command_cards:  # after the echo of their own line: the card answers it — to the person who typed it too (the recipients above leave the sender out)
-            pending_sse_pushes.append((str(sender.id), {
+        try:  # story 5095 (B ⑤): after the commit — the echo to the person's other tabs is best effort; a failure to build it never turns «made» into «failed»
+            _echo = {
                 "event_type": "conversation.message_created",
-                **_msg_payload(_card, sender, viewer_member_id=sender.id),
+                **_msg_payload(msg, sender, references=msg_references, viewer_member_id=sender.id),
                 "recipient_id": str(sender.id),
-            }))
+            }
+            if body.client_nonce:
+                _echo["client_nonce"] = body.client_nonce
+            pending_sse_pushes.append((str(sender.id), _echo))
+            for _card in server_command_cards:  # after the echo of their own line: the card answers it — to the person who typed it too (the recipients above leave the sender out)
+                pending_sse_pushes.append((str(sender.id), {
+                    "event_type": "conversation.message_created",
+                    **_msg_payload(_card, sender, viewer_member_id=sender.id),
+                    "recipient_id": str(sender.id),
+                }))
+        except Exception:  # noqa: BLE001
+            logger.warning("send_message: the sender's echo could not be built after the commit message_id=%s", msg.id, exc_info=True)
 
     # commit 완료 후 SSE push — Event가 DB에 커밋된 상태에서 push해야 race condition 없음
     def _push_pending_sse() -> None:
         for pid_str, sse_payload in pending_sse_pushes:
-            _push_to_agent(pid_str, sse_payload)
+            try:  # story 5095 (B ⑤): one push that fails does not stop the others, and none of them turns a stored message into «failed»
+                _push_to_agent(pid_str, sse_payload)
+            except Exception:  # noqa: BLE001
+                logger.warning("send_message: a live push failed after the commit message_id=%s", msg.id, exc_info=True)
 
     if after_commit is None:
         _push_pending_sse()
@@ -4964,7 +5017,10 @@ async def send_message_core(
             await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=seen[0], sender_id=seen[1], thread_id=seen[2], created_at=seen[3], updated_at=at)
 
         if after_commit is None:
-            await _announce_corrected()
+            try:  # story 5095 (B ⑤): the earlier message is already stamped and committed — a failed announcement is a log line, not a failed send
+                await _announce_corrected()
+            except Exception:  # noqa: BLE001
+                logger.warning("send_message: the «corrected» announcement failed after the commit message_id=%s", msg.id, exc_info=True)
         else:
             after_commit.append(_announce_corrected)
     # story #2090 정정(2026-07-22, 까심 발견 — 2026-07-21 PR #2375의 착오 정정) + #2132(2026-07-23
@@ -5089,23 +5145,31 @@ async def send_message_core(
 
     # S-C2: agent sender인 경우에만 message_sent 기록 (AC2, AC4, AC5, AC6)
     if sender.type == "agent":
-        from app.services.activity_log import record_activity_bg
-        background_tasks.add_task(
-            record_activity_bg,
-            org_id=org_id,
-            action="message_sent",
-            actor_id=sender.id,
-            actor_type="agent",
-            project_id=conv.project_id,
-            entity_type="conversation",
-            entity_id=conversation_id,
-            context={
-                "message_id": str(msg.id),
-                "content_preview": plain_text_preview(_preview_content(msg), _SUMMARY_PREVIEW_MAX),
-            },
-        )
+        try:  # story 5095 (B ⑤): building the log line's preview happens after the commit — it never fails the send
+            from app.services.activity_log import record_activity_bg
+            background_tasks.add_task(
+                record_activity_bg,
+                org_id=org_id,
+                action="message_sent",
+                actor_id=sender.id,
+                actor_type="agent",
+                project_id=conv.project_id,
+                entity_type="conversation",
+                entity_id=conversation_id,
+                context={
+                    "message_id": str(msg.id),
+                    "content_preview": plain_text_preview(_preview_content(msg), _SUMMARY_PREVIEW_MAX),
+                },
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("send_message: the activity record could not be queued after the commit message_id=%s", msg.id, exc_info=True)
 
-    response: dict = {"data": _msg_payload(msg, sender, references=msg_references)}
+    try:
+        _answer_data = _msg_payload(msg, sender, references=msg_references)
+    except Exception:  # noqa: BLE001 — story 5095 (B ⑤): the message is stored; the answer says so with what is certain of it
+        logger.warning("send_message: the answer could not be built after the commit — answering with the message's own fields message_id=%s", msg.id, exc_info=True)
+        _answer_data = _made_answer_data_minimal(msg)
+    response: dict = {"data": _answer_data}
     if body._preset_degraded:  # story 5064 K4: the organisation's form could not be spread — the card went out as words; the sender hears why
         response["preset_degraded"] = {"reason": body._preset_degraded}
     if fork_info:
