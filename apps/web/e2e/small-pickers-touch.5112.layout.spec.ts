@@ -121,15 +121,15 @@ const MEASURE = ({ scene, sel }: { scene: string; sel: string }) => {
 };
 
 /** the mouse numbers (hit area, measured on develop ac34210af BEFORE the change) — the change adds `touch:` words only, so none of these may move */
-/** `dw`·`dh` = the PICTURE (drawn box) — a mouse must see the same picture as before (codex LOW: hit numbers alone could pass with a changed picture and compensating insets) */
-const MOUSE_HIT: Record<string, { sel: string; w?: number; h: number; dw: number; dh: number }[]> = {
+/** `dw`·`dh` = the PICTURE (drawn box) — a mouse must see the same picture as before (codex LOW: hit numbers alone could pass with a changed picture and compensating insets). `dw` is given ONLY for parts whose width is fixed by a class (a text's width follows the machine's font: Mac 58 ↔ Linux CI 62 — lane rule §4); a text-wide part (tabs · the inbox tab) is held by its height `dh` and its hit height `h` */
+const MOUSE_HIT: Record<string, { sel: string; w?: number; h: number; dw?: number; dh: number }[]> = {
   'ui-checkbox': [{ sel: '[data-slot="checkbox"]', w: 30, h: 30, dw: 16, dh: 16 }],
   'ui-switch-default': [{ sel: '[data-slot="switch"]', w: 54, h: 33, dw: 32, dh: 18 }],
   'ui-switch-sm': [{ sel: '[data-slot="switch"]', w: 46, h: 29, dw: 24, dh: 14 }],
-  'ui-tabs-default': [{ sel: '[data-slot="tabs-trigger"]', h: 35, dw: 58, dh: 31 }],
-  'ui-tabs-line': [{ sel: '[data-slot="tabs-trigger"]', h: 35, dw: 58, dh: 31 }],
+  'ui-tabs-default': [{ sel: '[data-slot="tabs-trigger"]', h: 35, dh: 31 }],
+  'ui-tabs-line': [{ sel: '[data-slot="tabs-trigger"]', h: 35, dh: 31 }],
   'ds-checkbox-nameless': [{ sel: 'label[data-slot="ds-checkbox-field"]', w: 24, h: 41, dw: 24, dh: 40 }],
-  'hand-inbox-tab': [{ sel: 'button', h: 39, dw: 53, dh: 38 }],
+  'hand-inbox-tab': [{ sel: 'button', h: 39, dh: 38 }],
   'hand-share-switch': [{ sel: '[role="switch"]', w: 38, h: 23, dw: 38, dh: 22 }],
   'hand-autosave-switch': [{ sel: '[role="switch"]', w: 30, h: 19, dw: 30, dh: 18 }],
 };
@@ -200,7 +200,8 @@ for (const dark of [false, true]) {
         console.log(`[5112 mouse ${tag}] ${scene} ${sel}: press ${m.hitW}×${m.hitH}`);
         if (w !== undefined) expect.soft(m.hitW, `${scene} ${sel} press width (mouse)`).toBe(w);
         expect.soft(m.hitH, `${scene} ${sel} press height (mouse)`).toBe(h);
-        expect.soft(`${m.drawnW}×${m.drawnH}`, `${scene} ${sel} the picture (mouse)`).toBe(`${dw}×${dh}`);
+        expect.soft(m.drawnH, `${scene} ${sel} the picture's height (mouse)`).toBe(dh);
+        if (dw !== undefined) expect.soft(m.drawnW, `${scene} ${sel} the picture's width (mouse)`).toBe(dw);
       }
       // the stacked rows keep their pitch (nothing grew for a mouse): the access picker's label row and the tool picker's rows
       const labels = await page.evaluate(MEASURE, { scene: 'screen-access-picker', sel: 'label[for]' });
