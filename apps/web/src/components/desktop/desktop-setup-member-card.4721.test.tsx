@@ -135,7 +135,7 @@ describe('story 4721 — the member card', () => {
     await act(async () => { buttonOf('내 조직 만들어 시작하기')!.click(); });
     await submitDialog();
     expect(calls.map((c) => [c.url, c.body])).toEqual([
-      ['/api/organizations', { name: '김지우의 조직' }], // no slug key: the server derives it
+      ['/api/organizations', { name: '김지우의 조직', timezone: expect.any(String) }], // no slug key: the server derives it · story 5115: + the browser's zone
       ['/api/switch-org', { org_id: 'o-mine' }],
     ]);
     expect(window.sessionStorage.getItem(TAB_PROJECT_STORAGE_KEY)).toBeNull();
@@ -147,7 +147,7 @@ describe('story 4721 — the member card', () => {
     await act(async () => { buttonOf('내 조직 만들어 시작하기')!.click(); });
     await act(async () => { setNativeValue(document.body.querySelector('#org-slug') as HTMLInputElement, 'my-org'); });
     await submitDialog();
-    expect(calls[0]).toEqual({ url: '/api/organizations', body: { name: '김지우의 조직', slug: 'my-org' } });
+    expect(calls[0]).toEqual({ url: '/api/organizations', body: { name: '김지우의 조직', slug: 'my-org', timezone: expect.any(String) } }); // story 5115: + the browser's zone
   });
 
   it('the plan says no (402): the dialog\'s limit line, nothing switched, no reload', async () => {

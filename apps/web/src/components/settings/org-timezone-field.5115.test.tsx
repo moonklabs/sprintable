@@ -54,7 +54,7 @@ describe('OrgTimezoneField', () => {
     expect(select().options[0]!.textContent).toContain('정하지 않음');
     expect(Array.from(select().options).some((o) => o.value === 'Asia/Seoul')).toBe(true);
     expect(saveButton().disabled).toBe(true);
-    expect(container.textContent).toContain('UTC 날짜로 세어져'); // the not-set hint says what it costs
+    expect(container.textContent).toContain('세계 표준시 날짜로 세어져'); // the not-set hint says what it costs
   });
 
   it('this browser\'s zone is OFFERED as one press — a press picks it into the select, it does not save', async () => {

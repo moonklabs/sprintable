@@ -16,7 +16,8 @@ import { useToast } from '@/components/ui/toast';
 import { fetchWithAuth } from '@/lib/db/client';
 import { useViewerTimeZone } from '@/components/viewer-time-zone';
 
-const FALLBACK_ZONES = ['UTC', 'Asia/Seoul', 'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Singapore', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney'];
+// a browser that cannot list its zones offers UTC, the stored zone and this browser's own zone (below) — no hand-typed city list
+const FALLBACK_ZONES = ['UTC'];
 
 function knownZones(): string[] {
   try {
@@ -46,8 +47,9 @@ export function OrgTimezoneField({ orgId, timezone, canEdit, onSaved }: {
 
   const zones = useMemo(() => {
     const all = knownZones();
-    return timezone && !all.includes(timezone) ? [timezone, ...all] : all;
-  }, [timezone]);
+    const extra = [timezone, viewerZone].filter((z): z is string => !!z && !all.includes(z));
+    return [...new Set(extra), ...all];
+  }, [timezone, viewerZone]);
 
   if (!canEdit) {
     return <ReadOnlyField label={t('orgTimezoneLabel')} hint={timezone ? undefined : t('orgTimezoneNotSetHint')}>{timezone ?? t('orgTimezoneNotSet')}</ReadOnlyField>;
@@ -89,7 +91,7 @@ export function OrgTimezoneField({ orgId, timezone, canEdit, onSaved }: {
           </div>
           {viewerZone && viewerZone !== draft ? (
             <div>
-              <Button variant="secondary" size="sm" onClick={() => setDraft(viewerZone)} data-testid="org-timezone-use-browser">
+              <Button variant="secondary" onClick={() => setDraft(viewerZone)} data-testid="org-timezone-use-browser">
                 {t('orgTimezoneUseBrowser', { zone: viewerZone })}
               </Button>
             </div>

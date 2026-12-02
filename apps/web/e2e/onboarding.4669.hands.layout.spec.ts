@@ -133,10 +133,12 @@ test('Google → first screen: the hands on our side (AC4: ≤ 3), counted by pr
   console.log(`[4669 AC4] hands before the first screen: ${hands} (bound ${MAX_HANDS})`);
   expect(hands, `hands before the first screen: ${hands} (AC4 allows ${MAX_HANDS})`).toBeLessThanOrEqual(MAX_HANDS);
 
-  // the count is honest only if nothing was typed: the organization was made by the page, with a made name, the name only
+  // the count is honest only if nothing was typed: the organization was made by the page, with a made name — and (story 5115) the zone of this browser, which nobody typed either
   const made = requests.filter((r) => r.method === 'POST' && r.path === '/api/organizations');
   expect(made, 'the organization is made once, by arrival').toHaveLength(1);
-  expect(JSON.parse(made[0]!.body ?? '{}')).toEqual({ name: '송윤재의 조직' });
+  const sent = JSON.parse(made[0]!.body ?? '{}') as Record<string, unknown>;
+  expect(sent).toEqual({ name: '송윤재의 조직', timezone: expect.any(String) });
+  expect('slug' in sent).toBe(false);
   // the invites were read BEFORE the organization was made (never make one while the invites are unknown)
   const order = requests.map((r) => `${r.method} ${r.path}`);
   expect(order.indexOf('GET /api/invites/mine')).toBeGreaterThanOrEqual(0);

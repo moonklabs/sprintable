@@ -25,14 +25,15 @@ async function build() {
         import ko from './messages/ko.json';
         import { OrganizationSection, OrgDangerSection } from './src/components/settings/organization-section';
         import { OrgGatePolicySection } from './src/components/settings/org-gate-policy-section';
+        import { ToastProvider } from './src/components/ui/toast'; // story 5115: the card's time zone field toasts a save
         window.__mount = (scene) => {
           const info = { id: 'o1', name: '문클랩스', slug: 'moonklabs', plan: 'pro' };
           const calls = (window.__calls = []);
           createRoot(document.getElementById('root')).render(React.createElement(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' },
-            React.createElement('div', { style: { padding: '16px', display: 'grid', gap: '12px' } },
+            React.createElement(ToastProvider, null, React.createElement('div', { style: { padding: '16px', display: 'grid', gap: '12px' } },
               React.createElement(OrganizationSection, { orgInfo: scene === 'loading' ? null : info, role: scene === 'member' ? 'member' : 'owner', name: window.__name || '문클랩스', onNameChange: (v) => calls.push('name:' + v), onSave: () => calls.push('save'), saving: false, nameError: scene === 'error' ? '이미 있는 이름이에요' : null }),
               scene === 'loading' ? null : React.createElement(OrgGatePolicySection, { canEdit: scene !== 'member' }),
-              scene === 'owner' ? React.createElement(OrgDangerSection, { onOpenDelete: () => calls.push('delete') }) : null)));
+              scene === 'owner' ? React.createElement(OrgDangerSection, { onOpenDelete: () => calls.push('delete') }) : null))));
         };`,
       resolveDir: WEB, loader: 'tsx',
     },
@@ -95,13 +96,13 @@ async function expectClean(page: Page, label: string) {
 }
 
 test.describe('on a touch phone (390 × 844)', () => {
-  test.use({ hasTouch: true, isMobile: true });
+  test.use({ hasTouch: true, isMobile: true, timezoneId: 'Asia/Seoul' }); // (story 5115: the time zone field offers THIS browser's zone — pinned so the press count does not depend on the machine)
 
   test('[SID:4891] the owner: rename field + [저장], the policy card (3 posture buttons · 2 approver selects · [저장]) and the danger button stand clean', async ({ page }) => {
     await open(page, 'owner');
     const m = await expectClean(page, 'owner');
-    // 1 rename input + 1 save + 3 posture + 2 selects + 1 policy save + 1 danger = 9
-    expect(m.presses).toBe(9);
+    // 1 rename input + 1 save + 1 time-zone select + 1 time-zone save + 1 «use this browser's zone» (story 5115) + 3 posture + 2 selects + 1 policy save + 1 danger = 12
+    expect(m.presses).toBe(12);
   });
 
   test('[SID:4891] a member: read-only rows (no field, no button besides none) and the read-only policy', async ({ page }) => {
