@@ -172,8 +172,8 @@ def test_a_request_with_a_preset_is_checked_early_and_spread_later_the_stored_me
     assert _combined_msg_metadata(_req(blocks=[{"type": "text", "text": "x"}])) == {"blocks": [{"type": "text", "text": "x"}], "summary_filled": False}
     served = _blocks_payload(SimpleNamespace(msg_metadata=meta))
     assert served["preset"] == "progress_report" and served["blocks"] == r.blocks
-    assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": [{"type": "html"}], "preset": "progress_report"})) == {"blocks": None, "preset": None}  # (a form is named only beside blocks that still fit)
-    assert _blocks_payload(SimpleNamespace(msg_metadata=None)) == {"blocks": None, "preset": None}
+    assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": [{"type": "html"}], "preset": "progress_report"})) == {"blocks": None, "preset": None, "words_are_summary": None}  # (a form is named only beside blocks that still fit)
+    assert _blocks_payload(SimpleNamespace(msg_metadata=None)) == {"blocks": None, "preset": None, "words_are_summary": None}
     assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": r.blocks, "preset": 5}))["preset"] is None
     for forged in ("x" * 1000, "Bad Name!", "<script>", "", "a" * 65, "9lives", "progress report"):
         assert _blocks_payload(SimpleNamespace(msg_metadata={"blocks": r.blocks, "preset": forged}))["preset"] is None, forged  # (a stored string of another shape is not served)

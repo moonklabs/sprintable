@@ -571,6 +571,8 @@ export function ChatBubble({
   // words and the other fields as a readable list — never the machine header line («[이벤트] preset.x») or raw key names, and the content is not dropped (PO 11-13 18:3xZ). Cards and ordinary messages are untouched.
   const eventTextFallback = !eventBlockTemplate && !approvalTarget && !chatCard && !serverCommand && !isDeleted && isMachineEventContent(message.content);
   const displayContent = isLiteral ? dequoteLiteral(message.content) : message.content;
+  // story 5101: the agent's OWN words that came with the card — shown above it. Only when the server says so (`words_are_summary === false`): a summary the server wrote for the card (`true`) · an older server that does not tell (null) · empty words stay the card alone, as before.
+  const ownWordsBesideCard = blocksCardShown && message.words_are_summary === false && displayContent.trim() !== '';
   // story #4197·#4200(유나 결정) — 보여 줄 글자 0(빈 문자열·공백뿐·주석뿐, 단일 술어 hasNoVisibleText)이면 기본 텍스트
   // 말풍선 자리에서: 첨부가 있으면 말풍선을 생략하고 첨부만, 첨부가 없으면 «표시할 내용이 없는 메시지예요».
   // references 메타는 조건에 없다 — 참조 카드는 본문 안 entity 토큰이 있어야 그려지고, 토큰이 있으면 글자가 0이 아니다.
@@ -908,7 +910,18 @@ export function ChatBubble({
               <span className="min-w-0">{t('blockChoicesBy', { name: displayName, label: blockAnswerLine.label })}</span>
             </p>
           ) : chatBlocks && !eventTarget ? (
+            <>
+            {ownWordsBesideCard && (
+              <div data-testid="chat-bubble-blocks-words" className={`min-w-0 max-w-full text-sm leading-normal ${isMine ? 'text-ds-on-mine' : 'text-foreground'} [overflow-wrap:anywhere]`}>
+                <ReportMessageSummary
+                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
+                  references={message.references} entityStatusByKey={entityStatusByKey}
+                  onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
+                />
+              </div>
+            )}
             <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} conversationId={message.conversation_id ?? message.memo_id} messageId={message.id} answers={blockAnswers} preset={message.preset ?? null} updated={message.updated ?? null} /></div>
+            </>
           ) : eventTarget && eventBlockTemplate ? (
             <EventBlockCard
               template={eventBlockTemplate}
