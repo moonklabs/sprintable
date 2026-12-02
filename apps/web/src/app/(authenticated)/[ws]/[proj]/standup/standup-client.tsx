@@ -829,7 +829,7 @@ export default function StandupPage({ projectId, embedded = false }: StandupClie
                                   {storyPickerStories.map((story) => {
                                     const checked = planStoryIds.includes(story.id);
                                     return (
-                                      <label key={story.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-2.5 transition hover:bg-ds-surface-high">
+                                      <label key={story.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-2.5 transition hover:bg-ds-surface-high touch:min-h-ds-touch">
                                         <input
                                           type="checkbox"
                                           checked={checked}

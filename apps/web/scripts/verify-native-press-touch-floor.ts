@@ -36,7 +36,7 @@ const ONCLICK_TAGS = /^(div|span|li|tr|td|summary|label|section|article)$/;
 const ROLES = /^(button|switch|checkbox|tab|menuitem|option|link)$/;
 const BUTTON_COMPONENTS = new Set(['Button', 'IconButton', 'DsButton', 'UiButton']);
 
-export interface Hit { line: number; what: string; ok: 'floor' | 'reason' | 'button-asChild' | 'render-prop' | null }
+export interface Hit { line: number; what: string; ok: 'floor' | 'label-floor' | 'reason' | 'button-asChild' | 'render-prop' | null }
 
 export function findHits(text: string, fileName = 'x.tsx'): Hit[] {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -70,7 +70,17 @@ export function findHits(text: string, fileName = 'x.tsx'): Hit[] {
         const parentIsAsChildButton = !!parentEl && BUTTON_COMPONENTS.has(parentEl.openingElement.tagName.getText(sf)) && parentEl.openingElement.attributes.properties.some((p) => ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'asChild');
         // an element inside a `render={<… />}` prop (a menu item / trigger supplies the interactive shell and its floor) is not a stand-alone press
         let inRenderProp = false; for (let p: ts.Node | undefined = node.parent; p; p = p.parent) { if (ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'render') { inRenderProp = true; break; } }
-        const ok: Hit['ok'] = FLOOR.test(cls) ? 'floor' : reasoned(line0) ? 'reason' : parentIsAsChildButton ? 'button-asChild' : inRenderProp ? 'render-prop' : null;
+        // story 5114 — a raw checkbox / radio inside a `<label>` is pressed THROUGH that label (the whole label row is the hand): when the NEAREST wrapping label carries a phone floor word, the input is floored.
+        // (A floor word on any other element does not count: the label itself is the press the finger lands on.)
+        let inFlooredLabel = false;
+        if (what.startsWith('input[')) for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {
+          if (ts.isJsxElement(p) && p.openingElement.tagName.getText(sf) === 'label') {
+            const lc = p.openingElement.attributes.properties.find((a) => ts.isJsxAttribute(a) && ts.isIdentifier(a.name) && a.name.text === 'className');
+            inFlooredLabel = !!lc && ts.isJsxAttribute(lc) && FLOOR.test(classText(lc.initializer));
+            break;
+          }
+        }
+        const ok: Hit['ok'] = FLOOR.test(cls) ? 'floor' : inFlooredLabel ? 'label-floor' : reasoned(line0) ? 'reason' : parentIsAsChildButton ? 'button-asChild' : inRenderProp ? 'render-prop' : null;
         hits.push({ line: line0 + 1, what, ok });
       }
     }

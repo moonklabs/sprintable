@@ -1364,7 +1364,7 @@ export default function ContentPostEditPage() {
                 </span>
                 <span className="block" data-testid="content-retry-confirm-reversible">{t('channelPostsRetryConfirmReversible')}</span>
                 {isExternalNeedsCheckGate ? (
-                  <label className="mt-2 flex items-center gap-2 text-sm text-foreground">
+                  <label className="mt-2 flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
                     <input
                       type="checkbox" checked={retryChecklistConfirmed}
                       onChange={(e) => setRetryChecklistConfirmed(e.target.checked)}

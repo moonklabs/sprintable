@@ -58,8 +58,8 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx": {
-      "count": 4,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 3,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/app/(authenticated)/campaigns/[campaignId]/page.tsx": {
       "count": 2,
@@ -74,12 +74,12 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/app/(authenticated)/content/[draftId]/page.tsx": {
-      "count": 10,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 9,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/app/(authenticated)/content/channel-posts/[draftId]/page.tsx": {
-      "count": 11,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 10,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/app/(authenticated)/content/channel-posts/calendar/page.tsx": {
       "count": 1,
@@ -110,8 +110,8 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/app/(authenticated)/organization/content-rules/page.tsx": {
-      "count": 3,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 1,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/app/(authenticated)/organization/events/page.tsx": {
       "count": 1,
@@ -266,8 +266,8 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/channel-connect/facebook-page-select-card.tsx": {
-      "count": 2,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 1,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/components/chat-v3/chat-v3-context-panel.tsx": {
       "count": 3,
@@ -646,8 +646,8 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/loop-queue/loop-queue-client.tsx": {
-      "count": 6,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 5,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/components/loops/context-pack-panel.tsx": {
       "count": 1,
@@ -718,12 +718,8 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/organization/event-definer-form.tsx": {
-      "count": 12,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
-    "src/components/organization/event-definition-dialogs.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+      "count": 8,
+      "why": "5114에서 날것 체크박스 · 라디오는 감싼 label 바닥으로 고침 — 남은 곳은 다른 종류의 누름(영역별 장에서)"
     },
     "src/components/organization/marketing-recipe-apply-dialog.tsx": {
       "count": 2,

@@ -547,7 +547,7 @@ export default function ContentRulesPage() {
                       saving={savingField === 'require_utm'} t={t}
                     >
                       {(draft, setDraft) => (
-                        <label className="flex items-center gap-2 text-ds-body text-ds-ink">
+                        <label className="flex items-center gap-2 text-ds-body text-ds-ink touch:min-h-ds-touch">
                           <input type="checkbox" className="size-4 accent-ds-action" checked={draft} onChange={(e) => setDraft(e.target.checked)} data-testid="content-rules-require-utm" />
                           {t('requireUtmLabel')}
                         </label>
@@ -834,7 +834,7 @@ function UtmRulesEditForm({ value, onSave, onCancel, saving, t }: {
   const labelClass = 'text-ds-small font-semibold text-ds-ink';
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-ds-body text-ds-ink">
+      <label className="flex items-center gap-2 text-ds-body text-ds-ink touch:min-h-ds-touch">
         <input
           type="checkbox" className="size-4 accent-ds-action" checked={draft.enabled}
           onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))}

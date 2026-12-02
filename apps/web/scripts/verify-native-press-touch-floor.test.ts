@@ -66,6 +66,30 @@ describe('verify-native-press-touch-floor — what is a bare native press', () =
   });
 });
 
+describe('verify-native-press-touch-floor — a raw checkbox / radio inside a floored <label> (story 5114)', () => {
+  it('inside a <label> whose className has a phone floor word: floored (the label row is the hand)', () => {
+    expect(bad('<label className="flex items-center gap-2 text-sm touch:min-h-ds-touch"><input type="checkbox" className="size-4" /> x</label>')).toBe(0);
+    expect(bad('<label className="flex gap-2 touch:min-h-11"><input type="radio" name="a" /> x</label>')).toBe(0);
+    expect(findHits('<label className="touch:min-h-ds-touch"><input type="checkbox" /></label>').map((h) => h.ok)).toEqual(['label-floor']);
+  });
+  it('inside a <label> WITHOUT a floor word: still bare', () => {
+    expect(bad('<label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" /> x</label>')).toBe(1);
+  });
+  it('with no <label> at all: still bare', () => {
+    expect(bad('<div><input type="checkbox" className="size-4" /></div>')).toBe(1);
+  });
+  it('the floor word on ANOTHER element (not the wrapping label) does not count', () => {
+    expect(bad('<div className="touch:min-h-ds-touch"><label className="flex gap-2"><input type="checkbox" /> x</label></div>')).toBe(1);
+    expect(bad('<label className="flex gap-2"><span className="touch:min-h-ds-touch"><input type="radio" name="a" /></span> x</label>')).toBe(1);
+  });
+  it('only the NEAREST label counts (a floored outer label does not floor an input in a bare inner label)', () => {
+    expect(bad('<label className="touch:min-h-ds-touch"><label className="flex"><input type="checkbox" /></label></label>')).toBe(1);
+  });
+  it('a button inside a floored label is NOT floored by it (the rule is for checkbox / radio inputs only)', () => {
+    expect(bad('<label className="touch:min-h-ds-touch"><button type="button" className="size-6">x</button></label>')).toBe(1);
+  });
+});
+
 describe('verify-native-press-touch-floor — the frozen list ratchets', () => {
   const frozen = { 'src/a.tsx': { count: 3, why: 'census freeze (5109)' }, 'src/b.tsx': { count: 1, why: 'census freeze (5109)' } };
   it('equal = pass', () => { expect(compare({ 'src/a.tsx': 3, 'src/b.tsx': 1 }, frozen)).toEqual([]); });

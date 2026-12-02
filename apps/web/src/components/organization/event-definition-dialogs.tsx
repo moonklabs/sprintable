@@ -381,7 +381,7 @@ export function EventFormDialog({
                 )}
               </div>
               <div className="space-y-1.5">
-                <label className="flex items-center gap-2 text-sm text-foreground">
+                <label className="flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
                   <input type="checkbox" checked={humanOnly} onChange={(e) => setHumanOnly(e.target.checked)} className="size-4" />
                   {t('eventActionAuthHumanOnlyLabel')}
                 </label>
