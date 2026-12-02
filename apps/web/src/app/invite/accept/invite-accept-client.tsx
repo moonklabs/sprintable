@@ -114,7 +114,7 @@ export function InviteAcceptClient({ token, orgName, role, email, projects, chat
                 story #4017 CHANGES 2 — 목적지 모듈 경유(chatsHref prop). */}
             <Link
               href={chatsHref}
-              className="block text-center text-sm text-muted-foreground hover:text-ds-ink-2"
+              className="flex touch:min-h-ds-touch items-center justify-center text-sm text-muted-foreground hover:text-ds-ink-2"
             >
               {tInvite('decline')}
             </Link>

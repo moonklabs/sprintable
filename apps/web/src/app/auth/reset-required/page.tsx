@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ShieldCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { SprintableLogo } from '@/components/brand/sprintable-logo';
+import { Button } from '@/components/ds/button';
 
 /**
  * story TBD(E-AUTH-REBUILD Phase2-FE·doc firebase-auth-login-ux-blueprint §2 S2·§4 카피 SSOT):
@@ -38,12 +39,9 @@ export default function AuthResetRequiredPage() {
           </p>
         </div>
 
-        <Link
-          href="/forgot-password"
-          className="flex w-full touch:min-h-ds-touch items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-ds-ink-2"
-        >
-          {t('resetButton')}
-        </Link>
+        <Button asChild variant="primary" size="lg" className="w-full">
+          <Link href="/forgot-password">{t('resetButton')}</Link>
+        </Button>
       </div>
     </div>
   );

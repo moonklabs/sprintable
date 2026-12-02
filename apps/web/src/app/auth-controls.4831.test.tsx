@@ -91,20 +91,18 @@ describe('인증 코드 칸 — 큰 글자 · 입력 정리 · 자동 초점', (
 });
 
 describe('비밀번호 재설정 칸 — 오류 테두리', () => {
-  it('규칙을 못 채우면 오류 테두리(border-destructive), 채우면 사라진다 · 부품 기본 테두리와 겹쳐 남지 않는다', async () => {
+  it('규칙을 못 채우면 오류 상태(aria-invalid → ds 입력칸의 오류 테두리), 채우면 사라진다 — 손으로 얹은 border-destructive 없음(story 5103: ds Input)', async () => {
     const { default: ResetPage } = await import('./reset-password/page');
     await act(async () => { root.render(wrap(<ResetPage />)); });
-    const pw = container.querySelector<HTMLInputElement>('input[data-slot="input"][type="password"]')!;
+    const pw = container.querySelector<HTMLInputElement>('input[data-slot="ds-input"][type="password"]')!;
     expect(pw).toBeTruthy();
-    expect(pw.className.split(/\s+/)).not.toContain('border-destructive'); // 건드리기 전
+    expect(pw.getAttribute('aria-invalid')).toBeNull(); // 건드리기 전
     await act(async () => { setNative(pw, 'a'); });
-    const bad = pw.className.split(/\s+/);
-    expect(bad).toContain('border-destructive');
-    expect(bad).not.toContain('border-input');
+    expect(pw.getAttribute('aria-invalid')).toBe('true');
+    expect(pw.className).toContain('aria-invalid:border-ds-failed'); // 오류 테두리는 ds 부품이 aria-invalid로 그린다
+    expect(pw.className.split(/\s+/)).not.toContain('border-destructive');
     await act(async () => { setNative(pw, 'Str0ng!Passw0rd#2026'); });
-    const good = pw.className.split(/\s+/);
-    expect(good).not.toContain('border-destructive');
-    expect(good).toContain('border-input');
+    expect(pw.getAttribute('aria-invalid')).toBeNull();
   });
 });
 
