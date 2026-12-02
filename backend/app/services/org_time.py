@@ -136,6 +136,6 @@ async def org_time_block(session: AsyncSession, org_id: uuid.UUID, now: datetime
     try:
         zone = await get_org_timezone(session, org_id)
     except Exception:  # noqa: BLE001 — the block is an add-on to someone else's answer: a failed lookup is «no zone», not a 500
-        logger.warning("org time zone lookup failed — the time block falls back to UTC", exc_info=False)
+        logger.warning("org time zone lookup failed — the time block falls back to UTC", exc_info=True)  # the cause (a real DB error) must be readable in the log
         zone = None
     return time_block(zone, now)

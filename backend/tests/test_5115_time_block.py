@@ -119,6 +119,16 @@ async def test_a_failed_zone_lookup_never_takes_the_answer_down(failure):
 
 
 @pytest.mark.anyio
+async def test_a_failed_zone_lookup_logs_its_cause(caplog):
+    """the fallback is silent for the caller but not for the operator: the warning carries the exception (a real DB error must be readable)."""
+    with patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock, side_effect=RuntimeError("replica gone")):
+        with caplog.at_level("WARNING", logger="app.services.org_time"):
+            await org_time_block(object(), uuid.UUID(int=1), _utc(2026, 12, 2, 17, 31))
+    rec = [r for r in caplog.records if "lookup failed" in r.getMessage()]
+    assert rec and rec[0].exc_info and "replica gone" in str(rec[0].exc_info[1])
+
+
+@pytest.mark.anyio
 async def test_a_good_lookup_is_passed_through_to_the_block():
     with patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock, return_value="Asia/Seoul"):
         b = await org_time_block(object(), uuid.UUID(int=1), _utc(2026, 12, 2, 17, 31))
