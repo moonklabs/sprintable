@@ -1,8 +1,11 @@
 """채팅 MCP 도구 (5개)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
+import uuid
 from typing import Literal
 
 import httpx
@@ -409,6 +412,28 @@ def _send_outcome_unknown(exc: BaseException) -> bool:
     return True
 
 
+# story 5095 (B): when the answer of a send did not come back (the outcome unknown, as `_send_outcome_unknown` tells), it is sent ONCE more with the SAME token — the server answers a repeat with the message it already made. Only when the
+# server said it takes an agent's token (`client.agent_send_nonce`, from /auth/me): an older server would make a second message. The whole send stays inside one budget — the shortest tool-call limit a host sets by default is Codex's 300 s
+# (openai/codex codex-rs/codex-mcp/src/rmcp_client.rs DEFAULT_TOOL_TIMEOUT, tag rust-v0.160.1 line 106; Claude Code's default is 1e8 ms, MCP_TOOL_TIMEOUT overrides), a user may set it lower — so 55 s in all: the first try as ever
+# (30 s a step), the second only for what is left of the budget, and not at all when less than 5 s is left.
+SEND_TOTAL_BUDGET_S = 55.0
+SEND_MIN_RETRY_S = 5.0
+
+
+async def _post_send(path: str, payload: dict, *, may_send_again: bool):
+    started = time.monotonic()
+    try:
+        return await client.post_full(path, json=payload)
+    except Exception as first_failure:  # noqa: BLE001
+        if not may_send_again or not _send_outcome_unknown(first_failure):
+            raise
+        remaining = SEND_TOTAL_BUDGET_S - (time.monotonic() - started)
+        if remaining < SEND_MIN_RETRY_S:
+            raise
+        logger.warning("send_chat_message: the answer did not come back (%s) — sending once more with the same token (%.0f s left)", type(first_failure).__name__, remaining)
+    return await asyncio.wait_for(client.post_full(path, json=payload), timeout=remaining)
+
+
 async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     """conversation thread에 채팅 메시지 발송.
 
@@ -455,8 +480,11 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         # 원본을 받아 여기서 명시적으로 재구성한다 — 기존 MCP 호출부가 기대하는 평탄한
         # 메시지 필드 모양은 그대로 유지하면서 sibling 키만 얹는다(회귀 0: sibling이 없는
         # 평문 메시지는 이전과 byte-identical).
+        may_send_again = client.agent_send_nonce  # story 5095 (B): a token per call, and a second send of it, only against a server that said it takes one
+        if may_send_again:
+            payload["client_nonce"] = uuid.uuid4().hex
         request_made = True
-        raw = await client.post_full(f"/api/v2/conversations/{args.conversation_id}/messages", json=payload)
+        raw = await _post_send(f"/api/v2/conversations/{args.conversation_id}/messages", payload, may_send_again=may_send_again)
         result: dict = dict(raw.get("data") or {}) if isinstance(raw, dict) else raw
         if isinstance(raw, dict):
             # story #4430 — `delivery` (participants a block kept the message from: a count and a closed reason) must reach
