@@ -19,7 +19,7 @@ from sprintable_mcp.tools.progress_report import (
     ProgressItemInput, SendProgressReportInput, build_report_blocks, send_progress_report,
 )
 
-WORDS = "여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)에는 답이 값 하나이면 카드 없이 글 한 줄로 답한다(항목별 값이 여럿이면 카드)."
+WORDS = "여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 카드 없이 글 한 줄로 답하되 그 글도 이 대화방에 보낸다(터미널에만 쓰지 않는다)."
 TOOL = "sprintable_send_progress_report"
 
 
@@ -290,7 +290,7 @@ def test_percent_zero_and_a_hundred_are_integers_and_pass():
 
 
 # ── 5100 measurement (12-02 · PO): the question «how many stories does this project have?» got a card 5/5 (Claude and Codex) — the words hung on the word «numbers»; the four
-#    texts now say: SEVERAL items' states · progress · figures → a card; ONE short question (how many · who · when) → one line of text ─────────────────────────────────
+#    texts now say: SEVERAL items' states · progress · figures → a card; TWO OR MORE values (even the count per status, even on one line) → a card; a short question whose answer is ONE value (how many · who · when) → one line of text, still sent to the room ──
 ONE_QUESTION = "하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)"
 
 
@@ -300,7 +300,8 @@ def test_all_four_texts_send_a_one_line_question_to_text_not_a_card():
     assert ONE_QUESTION in _doc(TOOL)
     assert ONE_QUESTION in (SendProgressReportInput.__doc__ or "") or ONE_QUESTION in (send_progress_report.__doc__ or "")
     ins = server.mcp.instructions or ""
-    assert "ONE question (how many · who · when) is one line of text — no card" in ins
+    assert "Two or more values (e.g. the count per status) are a card even when they fit on one line" in ins
+    assert "ONE value (how many · who · when) is one line of text, no card, still sent to the room with send_chat_message" in ins
     assert len(ins) < 2048
 
 
@@ -318,7 +319,7 @@ def test_the_first_card_sentence_of_the_connect_text_is_qualified_and_sits_in_th
     first = "to report several items' progress"
     assert first in ins[:512], ins[:300]
     assert "to report progress, ask a person" not in ins
-    assert "SEVERAL items" in ins and "an answer of several values is a card" in ins
+    assert "SEVERAL items" in ins and "Two or more values (e.g. the count per status) are a card" in ins
 
 
 def test_the_one_line_exception_is_for_an_answer_of_ONE_value():
@@ -326,3 +327,24 @@ def test_the_one_line_exception_is_for_an_answer_of_ONE_value():
     assert "답이 값 하나이면" in (SendChatInput.model_fields["content"].description or "")
     assert "답이 값 하나이면" in _doc("sprintable_send_chat_message") and "답이 값 하나이면" in _doc(TOOL)
     assert "답이 값 하나이면" in (send_progress_report.__doc__ or "")
+
+
+# ── 5100 dev probe (12-03 · PO): numbers on dev Claude 8/10 — two runs answered «전체 4개 — in-progress 1 · in-review 1 · done 1 · backlog 1» as ONE LINE of text (list_stories called once, sent at once).
+#    The one-line exception read «a short question → a line»; the count PER STATUS is several values → a card even when it fits on one line. And the one line must still go to the ROOM (a probe run once answered only in the terminal) ──────
+MANY_VALUES = "값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 카드"  # the COMPLETE rule incl. its verb (codex MEDIUM: a prefix alone would pass a text that says «…fit on one line → plain text»)
+MANY_VALUES_TOOL = "값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 이 도구로 카드"
+
+
+def test_several_values_are_a_card_even_when_they_fit_on_one_line_in_every_text():
+    assert MANY_VALUES in (SendChatInput.model_fields["content"].description or "")
+    assert MANY_VALUES in _doc("sprintable_send_chat_message")
+    assert MANY_VALUES_TOOL in _doc(TOOL)
+    assert MANY_VALUES_TOOL in (send_progress_report.__doc__ or "")
+
+
+def test_the_one_line_answer_is_still_sent_to_the_room_not_only_written_in_the_terminal():
+    """the second fix must not slide «answer in one line» into «do not send» (dev probe: a question run answered in the terminal only)"""
+    room = "그 글도 이 대화방에 보낸다"
+    assert room in (SendChatInput.model_fields["content"].description or "")
+    assert room in _doc("sprintable_send_chat_message") and room in _doc(TOOL) and room in (send_progress_report.__doc__ or "")
+    assert "still sent to the room with send_chat_message" in (server.mcp.instructions or "")
