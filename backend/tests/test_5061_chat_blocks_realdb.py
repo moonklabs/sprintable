@@ -86,6 +86,32 @@ async def test_the_agents_own_words_are_kept_and_a_message_without_blocks_is_unc
         await engine.dispose()
 
 
+async def test_every_read_road_tells_whose_words_a_card_carries_story_5101():
+    """story 5101 — `words_are_summary`: False = the agent's own words (the room shows them beside the card) · True = the server's summary · an old row without the marker is told apart by the same rule the edit road uses"""
+    engine, Session, w = await _world()
+    try:
+        own = _data(await _send(Session, w, "agent_participant", {"blocks": _BLOCKS}, content="my own words"))
+        summary = _data(await _send(Session, w, "agent_participant", {"blocks": _BLOCKS}))
+        assert own["words_are_summary"] is False and summary["words_are_summary"] is True, (own, summary)  # the answer of the send itself
+        # an old row: the marker key is not on it at all (a message from before the marker existed)
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = metadata - 'summary_filled' WHERE id IN (:a, :b)"), {"a": own["id"], "b": summary["id"]})
+            await s.commit()
+
+        async def told():
+            listed = await _as(Session, w, "participant", "GET", f"/api/v2/conversations/{w.r_human}/messages")
+            rows = listed.json().get("data") or listed.json()
+            return {m["id"]: m["words_are_summary"] for m in rows if m["blocks"]}
+
+        assert await told() == {own["id"]: False, summary["id"]: True}  # an old row: the words that equal the summary are the server's · other words are the agent's
+        async with Session() as s:
+            await s.execute(text("UPDATE conversation_messages SET metadata = jsonb_set(metadata, '{summary_filled}', 'false') WHERE id = :a"), {"a": summary["id"]})
+            await s.commit()
+        assert (await told())[summary["id"]] is False  # a stored False says «the agent's own» — even when the words happen to read like the summary
+    finally:
+        await engine.dispose()
+
+
 async def test_a_person_cannot_write_blocks():
     engine, Session, w = await _world()
     try:
