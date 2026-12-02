@@ -58,7 +58,7 @@ function classOf(pl: Place): string {
   return cls.replace(/\$\{[^}]*\}/g, '');
 }
 // a place without its own className (a Button whose repeated floor is gone) takes the Button's own classes
-const CLS = PLACES.map((pl) => { const l = readFileSync(path.join(WEB, pl.file), 'utf8').split('\n')[pl.line - 1]!; if (!l.includes(pl.anchor) && !l.includes('className')) throw new Error(`${pl.id}: the anchor «${pl.anchor}» is not on the source line`); let c = ''; try { c = classOf(pl); } catch { c = ''; } return c; });
+const CLS = PLACES.map((pl) => { const l = readFileSync(path.join(WEB, pl.file), 'utf8').split('\n')[pl.line - 1]!; if (!l.includes(pl.anchor)) throw new Error(`${pl.id}: the anchor «${pl.anchor}» is not on the source line`); let c = ''; try { c = classOf(pl); } catch { c = ''; } return c; });
 
 let built: { js: string; css: string } | null = null;
 async function build() {
