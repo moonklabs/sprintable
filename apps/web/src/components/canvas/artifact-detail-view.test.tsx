@@ -90,8 +90,10 @@ describe('ArtifactDetailView — standalone 상세(story #2713)', () => {
     const bar = container.querySelector('[data-testid="top-bar-slot-stub"]')!;
     expect(bar.querySelector('a')?.getAttribute('href')).toBe('/artifacts');
     expect(bar.querySelector('a')?.textContent).toBe('산출물');
-    // 폰에서 갤러리로 돌아가는 길 — 눌림 44 이상(코덱스 1차 LOW).
-    expect(bar.querySelector('a')?.classList.contains('min-h-ds-touch')).toBe(true);
+    // 폰에서 갤러리로 돌아가는 길 — 눌림 44 × 44(코덱스 1차 LOW · 5096: 44는 `touch:`로만 · 마우스는 조작 높이 40 · 폰 폭 31이라 `touch:min-w`도).
+    const galleryLink = bar.querySelector('a')!;
+    for (const c of ['min-h-ds-control', 'touch:min-h-ds-touch', 'touch:min-w-ds-touch']) expect(galleryLink.classList.contains(c), c).toBe(true);
+    expect(galleryLink.classList.contains('min-h-ds-touch')).toBe(false); // (a floor for every pointer would grow the mouse's 16 px link to 44)
     expect(bar.querySelector('h1')?.textContent).toBe('흐름판 재설계 시안');
     expect(container.querySelectorAll('h1').length).toBe(1);
     expect(container.querySelector('[data-testid="artifact-detail-panel"]')!.textContent).not.toContain('갤러리로 돌아가기');
@@ -435,7 +437,9 @@ describe('ArtifactDetailView — «← 채팅으로» and the parent link (story
     await mount('artifact-1', 'p-1', BACK);
     expect(back()?.getAttribute('href')).toBe(BACK_HREF);
     expect(back()?.textContent).toContain('채팅으로');
-    expect(back()?.classList.contains('min-h-ds-touch')).toBe(true);
+    // 5096: the 44 is the PHONE's (`touch:`) — a mouse gets the desktop control height 40, never a floor of 44 for every pointer
+    for (const c of ['min-h-ds-control', 'touch:min-h-ds-touch']) expect(back()?.classList.contains(c), c).toBe(true);
+    expect(back()?.classList.contains('min-h-ds-touch')).toBe(false);
     expect(parentLink()).toBeNull(); // no parent: nothing drawn for it
   });
 
