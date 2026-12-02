@@ -46,9 +46,9 @@ describe('인증 코드 칸 — 큰 글자 · 입력 정리 · 자동 초점', (
   async function mountMfa() {
     const { MfaClient } = await import('./mfa/mfa-client');
     await act(async () => { root.render(wrap(<MfaClient chatsHref="/chats" />)); });
-    return container.querySelector<HTMLInputElement>('input[data-slot="input"][inputmode="numeric"]')!;
+    return container.querySelector<HTMLInputElement>('input[data-slot="ds-input"][inputmode="numeric"]')!;
   }
-  it('MFA 코드 칸: 바탕 Input이고, 모바일 · 데스크톱 모두 20px(부품의 lg:text-sm에 덮이지 않음) · 숫자만 6자 · 자동 초점', async () => {
+  it('MFA 코드 칸: ds Input이고(story 5104 — 로그인 TOTP 칸과 같은 클래스), 모바일 · 데스크톱 모두 18px(부품의 lg:text-sm에 덮이지 않음) · 숫자만 6자 · 자동 초점', async () => {
     const code = await mountMfa();
     expect(code).toBeTruthy();
     expect(code.maxLength).toBe(6);
@@ -58,7 +58,7 @@ describe('인증 코드 칸 — 큰 글자 · 입력 정리 · 자동 초점', (
     for (const viewportWidth of [390, 1280]) {
       const cascade = await loadTailwindCascade(container, { viewportWidth });
       expect(cascade.unparsable()).toEqual([]);
-      expect(toPx(cascade.computed(code, 'font-size', 'light')), `폭 ${viewportWidth}`).toBe(20);
+      expect(toPx(cascade.computed(code, 'font-size', 'light')), `폭 ${viewportWidth}`).toBe(18);
     }
   });
 
