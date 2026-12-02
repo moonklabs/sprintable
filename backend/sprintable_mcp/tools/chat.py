@@ -420,10 +420,10 @@ SEND_TOTAL_BUDGET_S = 55.0
 SEND_MIN_RETRY_S = 5.0
 
 
-async def _post_send(path: str, payload: dict, *, may_send_again: bool):
+async def _post_send(conversation_id: str, payload: dict, *, may_send_again: bool):  # (the path is built HERE from the id — a literal the MCP path contract guard reads, not a path handed in)
     started = time.monotonic()
     try:
-        return await client.post_full(path, json=payload)
+        return await client.post_full(f"/api/v2/conversations/{conversation_id}/messages", json=payload)
     except Exception as first_failure:  # noqa: BLE001
         if not may_send_again or not _send_outcome_unknown(first_failure):
             raise
@@ -431,7 +431,7 @@ async def _post_send(path: str, payload: dict, *, may_send_again: bool):
         if remaining < SEND_MIN_RETRY_S:
             raise
         logger.warning("send_chat_message: the answer did not come back (%s) — sending once more with the same token (%.0f s left)", type(first_failure).__name__, remaining)
-    return await asyncio.wait_for(client.post_full(path, json=payload), timeout=remaining)
+    return await asyncio.wait_for(client.post_full(f"/api/v2/conversations/{conversation_id}/messages", json=payload), timeout=remaining)
 
 
 async def send_chat_message(args: SendChatInput) -> list[TextContent]:
@@ -484,7 +484,7 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         if may_send_again:
             payload["client_nonce"] = uuid.uuid4().hex
         request_made = True
-        raw = await _post_send(f"/api/v2/conversations/{args.conversation_id}/messages", payload, may_send_again=may_send_again)
+        raw = await _post_send(args.conversation_id, payload, may_send_again=may_send_again)
         result: dict = dict(raw.get("data") or {}) if isinstance(raw, dict) else raw
         if isinstance(raw, dict):
             # story #4430 — `delivery` (participants a block kept the message from: a count and a closed reason) must reach
