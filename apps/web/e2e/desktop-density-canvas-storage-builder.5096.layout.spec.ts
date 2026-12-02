@@ -119,6 +119,10 @@ const PLACES = [...REAL.map((r) => ({ name: r.name, sel: r.sel, mode: r.mode, mi
 const read = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => { const b = (e as HTMLElement).getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), minH: parseFloat(getComputedStyle(e).minHeight) || 0 }; });
 
 test.setTimeout(90_000);
+test('the three `lg:hidden` places really sit inside an `lg:hidden` wrapper in the source (so the 900 px mouse run is the width they are drawn at)', () => {
+  const wrapped = (file: string, line: number) => readFileSync(path.join(WEB, 'src', 'components', file), 'utf8').split('\n').slice(Math.max(0, line - 8), line).some((l) => /\blg:hidden\b/.test(l));
+  for (const x of STANDS.filter((x) => /lg:hidden/.test(x.id))) expect(wrapped(x.file, x.line), `${x.id} is inside an lg:hidden wrapper`).toBe(true);
+});
 test('12 places are measured (the nine files that left the 5094 guard\'s frozen list)', () => { expect(PLACES.length).toBe(12); });
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
@@ -145,6 +149,8 @@ for (const dark of [false, true]) {
           const r = await read(page, p.sel);
           expect(r.minH, `${p.name} min-height`).not.toBe(44);
           if (p.mode === 'ctl') { expect(r.minH, `${p.name} min-height`).toBe(40); expect(r.h, `${p.name} height`).toBe(40); }
+          // (the premise of the `touch:`-only places: they are ≥ 44 high on a mouse WITHOUT the floor — the real parts R3 · R4 hold it for real, the stand-ins state it)
+          else expect(r.h, `${p.name} natural height on a mouse`).toBeGreaterThanOrEqual(44);
         }
         await page.locator('#list').screenshot({ path: path.join(OUT, `places-${width}-${tag}.png`) });
       });
