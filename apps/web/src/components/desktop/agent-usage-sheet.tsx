@@ -100,8 +100,8 @@ export function AgentUsageSheet({ agentId, open, onOpenChange, deps }: {
           {view ? <Body view={view} now={now} t={t} tStrip={tStrip} /> : null}
         </div>
         <DialogFooter>
-          {state ? <Button variant="outline" className="min-h-11" onClick={start} data-testid="agent-usage-reload">{t('retry')}</Button> : null}
-          <Button variant="outline" className="min-h-11" onClick={() => onOpenChange(false)} data-testid="agent-usage-close">{t('close')}</Button>
+          {state ? <Button variant="outline" onClick={start} data-testid="agent-usage-reload">{t('retry')}</Button> : null}
+          <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="agent-usage-close">{t('close')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

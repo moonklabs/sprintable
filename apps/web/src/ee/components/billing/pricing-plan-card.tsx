@@ -90,7 +90,7 @@ export function PricingPlanCard({
       <div className="text-base font-semibold">{t(`tierName_${tier.id}`)}</div>
       <div className="mt-1 min-h-8 text-xs text-muted-foreground">{t(`tierPositioning_${tier.id}`)}</div>
 
-      <div className="mt-3 flex min-h-11 items-baseline gap-1">
+      <div className="mt-3 flex touch:min-h-ds-touch items-baseline gap-1">
         {isPricePublic ? (
           <>
             <span className="text-2xl font-extrabold tracking-tight">{formatKrw(displayPriceMonthlyKrw)}</span>

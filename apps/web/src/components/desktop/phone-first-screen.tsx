@@ -333,7 +333,7 @@ function StartCard({ computer, agents, chatHref, onRemoteOff, onListChanged, not
         {agents.length > 1 ? (
           <PickRow label={t('start.agentLabel')} value={agent?.name ?? null} onOpen={() => setSheet('agent')} disabled={frozen} testId="onboarding-phone-agent" />
         ) : (
-          <div className="flex min-h-11 flex-col justify-center" data-testid="onboarding-phone-agent-fixed">
+          <div className="flex touch:min-h-ds-touch flex-col justify-center" data-testid="onboarding-phone-agent-fixed">
             <span className="text-xs text-muted-foreground">{t('start.agentLabel')}</span>
             <span className="text-sm font-medium text-foreground">{agents[0].name}</span>
           </div>
@@ -384,7 +384,7 @@ function StartCard({ computer, agents, chatHref, onRemoteOff, onListChanged, not
 function PickRow({ label, value, onOpen, disabled = false, testId }: { label: string; value: string | null; onOpen: () => void; disabled?: boolean; testId: string }) {
   return (
     <Button type="button" variant="outline" disabled={disabled} onClick={onOpen} data-testid={testId}
-      className="h-auto min-h-11 w-full justify-between gap-2 px-3 py-2 text-left font-normal">
+      className="h-auto w-full justify-between gap-2 px-3 py-2 text-left font-normal">
       <span className="flex min-w-0 flex-col items-start">
         <span className="text-xs text-muted-foreground">{label}</span>
         <span className="max-w-full truncate text-sm font-medium text-foreground">{value ?? '—'}</span>
@@ -407,7 +407,7 @@ function PickSheet({ title, rows, selected, onPick, onClose }: { title: string; 
           {rows.map((r) => (
             <li key={r.id}>
               <Button type="button" variant="ghost" role="option" aria-selected={r.id === selected} onClick={() => onPick(r.id)} data-testid="onboarding-phone-sheet-row"
-                className={`h-auto min-h-11 w-full justify-between px-3 py-2 text-left text-sm ${r.id === selected ? 'bg-muted font-semibold' : 'font-normal'}`}>
+                className={`h-auto min-h-ds-control touch:min-h-ds-touch w-full justify-between px-3 py-2 text-left text-sm ${r.id === selected ? 'bg-muted font-semibold' : 'font-normal'}`}>
                 <span className="truncate">{r.name}</span>
                 {r.id === selected ? <span aria-hidden="true">✓</span> : null}
               </Button>

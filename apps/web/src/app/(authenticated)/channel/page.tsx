@@ -303,7 +303,7 @@ export default function ChannelPage() {
               rows={2}
               aria-label={t('inputLabel')}
               placeholder={t('inputPlaceholder')}
-              className="min-h-11 flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ds-ink outline-none placeholder:text-ds-ink-3 lg:text-ds-body"
+              className="min-h-ds-control touch:min-h-ds-touch flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ds-ink outline-none placeholder:text-ds-ink-3 lg:text-ds-body"
             />
             <input
               ref={fileInputRef}

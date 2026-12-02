@@ -660,20 +660,20 @@ describe('[4733 S4b] «started elsewhere» (Yuna §5) — only where it is true'
 });
 
 describe('[4733 S4b] touch targets (Yuna: 44 px)', () => {
-  it('every `size="sm"` button of this screen carries `min-h-11` (the list-step «다시 시도» was missed once) — read off the source, so a new small button without it turns this red', async () => {
+  it('every `size="sm"` button of this screen carries `touch:min-h-ds-touch` — 44 for the phone only, never a bare `min-h-11` (story 5102: a mouse keeps the small size) (the list-step «다시 시도» was missed once) — read off the source, so a new small button without it turns this red', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const src = fs.readFileSync(path.join(__dirname, 'phone-session-management.tsx'), 'utf8');
     const smalls = src.split('\n').filter((l) => l.includes('size="sm"'));
     expect(smalls.length).toBeGreaterThanOrEqual(6);
-    for (const l of smalls) expect(l, l.trim().slice(0, 80)).toContain('min-h-11');
+    for (const l of smalls) { expect(l, l.trim().slice(0, 80)).toContain('touch:min-h-ds-touch'); expect(l, l.trim().slice(0, 80)).not.toMatch(/(?<![:\w-])min-h-11(?![\w-])/); }
   });
 
   it('the list-step read failure draws its [다시 시도] at 44 px', async () => {
     phoneCall.mockImplementation(async () => ({ id: 'k', ok: false, code: 'failed' }));
     await screen();
     const retry = byId('phone-sessions-read-failed')?.querySelector('button');
-    expect(retry?.className).toContain('min-h-11');
+    expect(retry?.className).toContain('touch:min-h-ds-touch');
   });
 });
 
