@@ -180,7 +180,7 @@ export default function VerifyEmailPage() {
         {status === 'error' && (
           <div className="space-y-4">
             <p className="text-sm text-destructive" role="alert" aria-live="assertive" aria-atomic="true">{message}</p>
-            <Link href="/login" className="flex touch:min-h-ds-touch items-center text-sm font-medium text-brand-text hover:text-ds-ink-2">
+            <Link href="/login" className="flex touch:min-h-ds-touch items-center justify-center text-sm font-medium text-brand-text hover:text-ds-ink-2">
               {t('backToLogin')}
             </Link>
           </div>

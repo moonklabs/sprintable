@@ -11,11 +11,15 @@ describe('verify-login-family-ds-controls — the two forbidden forms', () => {
     ['py-3 + bg-brand without font-medium', 'const a = "rounded-lg bg-brand px-4 py-3";'],
     ['a template literal', 'const a = `inline-flex py-3 font-medium ${x}`;'],
     ['a ui/input import', "import { Input } from '@/components/ui/input';"],
+    ['bg-primary hand button (the invite/accept page form)', 'const a = "inline-block rounded-lg bg-primary px-4 py-3 text-sm font-medium";'],
+    ['class pieces in one cn() call', "const a = cn('flex py-3', 'text-sm', cond && 'font-medium', 'bg-brand');"],
+    ['class pieces in one className attribute', '<button className={cond ? \'py-3 text-sm\' : \'font-medium bg-brand\'}>x</button>'],
   ])('%s is RED', (_n, src) => { expect(bad(src)).toBe(1); });
 
   it.each([
     ['py-3 alone (a panel · an alert box)', 'const a = "rounded-lg border bg-muted px-4 py-3 text-sm";'],
     ['font-medium alone (a text link)', 'const a = "font-medium text-brand-text";'],
+    ['two unrelated class lists in different elements', '<><div className="py-3">a</div><div className="font-medium bg-brand">b</div></>'],
     ['a prefixed py-3 (not the base height)', 'const a = "lg:py-3 font-medium";'],
     ['the ds Input import', "import { Input } from '@/components/ds/input';"],
     ['the ds Button import', "import { Button } from '@/components/ds/button';"],
@@ -31,8 +35,9 @@ describe('verify-login-family-ds-controls — the two forbidden forms', () => {
 });
 
 describe('verify-login-family-ds-controls — the real tree', () => {
-  it('lists 11 files and every one exists and is clean', () => {
-    expect(FAMILY_FILES.length).toBeGreaterThanOrEqual(11);
+  it('lists 12 files (the invite/accept server page too) and every one exists and is clean', () => {
+    expect(FAMILY_FILES.length).toBeGreaterThanOrEqual(12);
+    expect(FAMILY_FILES).toContain('app/invite/accept/page.tsx');
     expect(check()).toEqual([]);
   });
   it('a missing listed file is reported (a rename must not turn the guard into a silent pass)', () => {

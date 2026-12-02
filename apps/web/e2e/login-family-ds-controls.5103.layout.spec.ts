@@ -67,7 +67,7 @@ async function build() {
               else if (e.kind === 'dsinput') el = h(DsInput, { 'data-key': e.id, type: 'password', placeholder: '비밀번호' });
               else if (e.kind === 'tab') el = h('button', { 'data-key': e.id, type: 'button', className: e.cls }, e.text);
               else el = h('a', { 'data-key': e.id, href: '#', className: e.cls }, '로그인으로 돌아가기');
-              return h('div', { key: e.id, style: { margin: '8px 0' } }, el);
+              return h('div', { key: e.id, 'data-card': e.id, className: 'text-center', style: { margin: '8px 0' } }, el);  // (the real cards of these screens are text-center — a link that is not a plain block must still sit in the middle)
             })));
         };`,
       resolveDir: WEB, loader: 'tsx',
@@ -99,8 +99,8 @@ async function open(page: Page, width: number, dark: boolean) {
   await page.evaluate(() => (window as unknown as { __mount: () => void }).__mount());
   await page.locator('#list').waitFor({ timeout: 8000 });
 }
-type M = { h: number; fs: number; minH: number; bg: string; fg: string };
-const measure = (page: Page) => page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-key]')).map((e) => { const el = e as HTMLElement; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return [el.getAttribute('data-key')!, { h: Math.round(r.height * 10) / 10, fs: parseFloat(cs.fontSize), minH: parseFloat(cs.minHeight) || 0, bg: cs.backgroundColor, fg: cs.color }]; }))) as Promise<Record<string, M>>;
+type M = { h: number; fs: number; minH: number; bg: string; fg: string; mid: number };
+const measure = (page: Page) => page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-key]')).map((e) => { const el = e as HTMLElement; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); const card = el.closest('[data-card]') as HTMLElement; const cr = card.getBoundingClientRect(); const rg = document.createRange(); rg.selectNodeContents(el); const tr = rg.getBoundingClientRect(); return [el.getAttribute('data-key')!, { h: Math.round(r.height * 10) / 10, fs: parseFloat(cs.fontSize), minH: parseFloat(cs.minHeight) || 0, bg: cs.backgroundColor, fg: cs.color, mid: Math.round(Math.abs((tr.left + tr.right) / 2 - (cr.left + cr.right) / 2) * 10) / 10 }]; }))) as Promise<Record<string, M>>;
 const rgb = (s: string) => s.replace(/\s+/g, '');
 
 test.setTimeout(120_000);
@@ -115,7 +115,7 @@ for (const dark of [false, true]) {
     for (const e of ENTRIES) {
       const r = m[e.id]!;
       if (e.expect === 'press40' || e.expect === 'input40') { if (Math.abs(r.h - 40) > 0.6) wrong.push(`${e.id}: ${r.h} high on a mouse (expected 40)`); }
-      else { if (Math.round(r.minH) === 44) wrong.push(`${e.id}: a 44 floor on a mouse`); if (e.expect === 'link' && r.h >= 40) wrong.push(`${e.id}: ${r.h} high (a text link keeps its line)`); if (e.expect === 'tab' && Math.abs(r.h - 36) > 0.6) wrong.push(`${e.id}: ${r.h} high (the tab keeps its 36)`); }
+      else { if (e.expect === 'link' && r.mid > 2) wrong.push(`${e.id}: the link text is ${r.mid}px off the card's middle (a flex link needs justify-center in a text-center card)`); if (Math.round(r.minH) === 44) wrong.push(`${e.id}: a 44 floor on a mouse`); if (e.expect === 'link' && r.h >= 40) wrong.push(`${e.id}: ${r.h} high (a text link keeps its line)`); if (e.expect === 'tab' && Math.abs(r.h - 36) > 0.6) wrong.push(`${e.id}: ${r.h} high (the tab keeps its 36)`); }
     }
     // Apple HIG: the button is BLACK on a light page and WHITE on a dark one by its own classes (the brand colour happens to be the same today — a theme change must not move Apple's button)
     for (const w of ['bg-black', 'text-white', 'dark:bg-white', 'dark:text-black']) if (!APPLE.split(/\s+/).includes(w)) wrong.push(`the Apple Button's own className lost «${w}»`);
@@ -132,7 +132,7 @@ for (const dark of [false, true]) {
       const m = await measure(page);
       await page.locator('#list').screenshot({ path: path.join(OUT, `family-390-${tag}.png`) });
       const wrong: string[] = [];
-      for (const e of ENTRIES) { const r = m[e.id]!; if (r.h < 43.5) wrong.push(`${e.id}: ${r.h} high on touch`); if (e.expect === 'input40' && r.fs !== 16) wrong.push(`${e.id}: input text ${r.fs}px on a phone (expected 16)`); }
+      for (const e of ENTRIES) { const r = m[e.id]!; if (e.expect === 'link' && r.mid > 2) wrong.push(`${e.id}: the link text is ${r.mid}px off the card's middle`); if (r.h < 43.5) wrong.push(`${e.id}: ${r.h} high on touch`); if (e.expect === 'input40' && r.fs !== 16) wrong.push(`${e.id}: input text ${r.fs}px on a phone (expected 16)`); }
       expect(wrong, wrong.join('\n')).toEqual([]);
     });
   });

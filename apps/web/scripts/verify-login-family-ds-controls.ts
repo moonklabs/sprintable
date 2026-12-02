@@ -28,13 +28,14 @@ export const FAMILY_FILES = [
   'app/auth/reset-required/page.tsx',
   'app/verify-email/page.tsx',
   'app/invite/invite-client.tsx',
+  'app/invite/accept/page.tsx',
   'app/invite/accept/invite-accept-client.tsx',
   'app/native/oauth-return/page.tsx',
   'app/native/continue/page.tsx',
 ] as const;
 
 const PY3 = /(?<![:\w-])py-3(?![\w./-])/;
-const PRESS_WORD = /(?<![:\w-])(?:font-medium|bg-brand)(?![\w./-])/;
+const PRESS_WORD = /(?<![:\w-])(?:font-medium|bg-brand|bg-primary)(?![\w./-])/;
 const REASON = /login-family-allow:\s*\S.{5,}/;
 const UI_INPUT = /^@\/components\/ui\/input$/;
 
@@ -44,20 +45,23 @@ export function findHits(text: string, fileName = 'x.tsx'): Hit[] {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const lines = text.split('\n');
   const hits: Hit[] = [];
+  const seen = new Set<string>();
   const reasoned = (line0: number) => [lines[line0], lines[line0 - 1], lines[line0 - 2]].filter((l): l is string => typeof l === 'string').some((l) => REASON.test(l));
+  const add = (line0: number, kind: Hit['kind']) => { const key = `${line0}:${kind}`; if (seen.has(key)) return; seen.add(key); hits.push({ line: line0 + 1, kind, ok: reasoned(line0) }); };
+  const isText = (n: ts.Node) => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n);
+  /** every class-text literal under one node, joined — `cn('py-3', 'font-medium', 'bg-brand')` and a className built from pieces read as ONE class list */
+  const joined = (node: ts.Node): string => { const parts: string[] = []; const walk = (n: ts.Node) => { if (isText(n) && !ts.isImportDeclaration(n.parent)) parts.push(n.getText(sf)); ts.forEachChild(n, walk); }; walk(node); return parts.join(' '); };
+  const isHand = (raw: string) => PY3.test(raw) && PRESS_WORD.test(raw);
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && UI_INPUT.test(node.moduleSpecifier.text)) {
-      const line0 = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
-      hits.push({ line: line0 + 1, kind: 'ui-input', ok: reasoned(line0) });
-    } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
-      if (!(ts.isImportDeclaration(node.parent))) {
-        const raw = node.getText(sf);
-        if (PY3.test(raw) && PRESS_WORD.test(raw)) {
-          const line0 = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
-          hits.push({ line: line0 + 1, kind: 'hand-height', ok: reasoned(line0) });
-        }
-      }
+      add(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line, 'ui-input');
+    } else if (isText(node) && !ts.isImportDeclaration(node.parent)) {
+      if (isHand(node.getText(sf))) add(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line, 'hand-height');
     }
+    // a whole className attribute / a cn() · clsx() · twMerge() call: the literals inside it are ONE class list
+    const isClassAttr = ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === 'className' && node.initializer !== undefined;
+    const isClassCall = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && /^(cn|clsx|twMerge)$/.test(node.expression.text);
+    if ((isClassAttr || isClassCall) && isHand(joined(node))) add(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line, 'hand-height');
     ts.forEachChild(node, visit);
   };
   visit(sf);
