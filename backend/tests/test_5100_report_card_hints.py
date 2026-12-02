@@ -92,6 +92,7 @@ def test_the_hint_shows_how_the_headline_in_content_and_the_matter_in_blocks():
     assert CARD_EXAMPLE in h["text"]
     assert 'content="<one headline line>"' in CARD_EXAMPLE and '"type":"progress"' in CARD_EXAMPLE and '"type":"stat"' in CARD_EXAMPLE and "progress_report" in CARD_EXAMPLE
     assert "one short headline line" in h["text"]
+    assert "your headline line shows above it" in h["text"]  # (5101: the room shows an agent's words above its card — the hint says so)
     # the objects' own hint carries the same example (the agent that wrote story numbers learns the direct way too)
     obj = progress_card_hint("진행:\n- #5095 병합 대기\n- #5093 완료\n- #5091 완료")
     assert obj is not None and CARD_EXAMPLE in obj["text"]
@@ -108,3 +109,48 @@ def test_the_long_report_measure_is_the_screens_own_not_a_copy_that_can_drift():
     lines = int(re.search(r"export const REPORT_DENSITY_MIN_LINES\s*=\s*(\d+)", ts).group(1))
     chars = int(re.search(r"export const REPORT_DENSITY_MIN_CHARS\s*=\s*(\d+)", ts).group(1))
     assert (REPORT_DENSITY_MIN_LINES, REPORT_DENSITY_MIN_CHARS) == (lines, chars)
+
+
+def test_the_example_an_agent_copies_is_accepted_by_the_servers_own_block_validator():
+    """codex 12-02: the first example said `"status":"done|active|pending|blocked"` — a pipe string the server refuses (one exact word). The blocks of the example now come from a structure the server's `normalize_blocks` accepts, and the hint says which words a status takes."""
+    from app.services.chat_agent_help import CARD_EXAMPLE_BLOCKS
+    from app.services.chat_blocks import normalize_blocks
+
+    made = normalize_blocks(CARD_EXAMPLE_BLOCKS)
+    assert [b["type"] for b in made] == ["stat", "progress"]
+    assert '"status":"done"' in CARD_EXAMPLE and "done|active|pending|blocked" not in CARD_EXAMPLE
+    assert "pending | active | done | blocked" in CARD_EXAMPLE
+
+
+def test_other_list_markers_and_counting_units_are_read_too():
+    for bullet in ("▪", "–", "·", "•", "◦"):
+        assert numeric_report_shape(f"진척:\n{bullet} 로그인 화면 90%\n{bullet} 시험 41건 통과") is True, bullet
+    assert numeric_report_shape("1) 시험 41건 통과\n2) 변이 25개") is True
+    assert numeric_report_shape("걸린 시간:\n- 배포 30분\n- 검증 2시간") is True
+    assert numeric_report_shape("비용:\n- 서버 5000원\n- 도구 12달러") is True
+    assert numeric_report_shape("- 본문 120줄\n- 시험 40줄") is True
+
+
+def test_a_word_that_only_starts_like_a_unit_is_not_a_count():
+    assert numeric_report_shape("- 3개발자 합류\n- 2건물 점검") is False  # «3개발자» (developers) · «2건물» (buildings) are not counts
+    assert numeric_report_shape("- 5개월 걸림\n- 2건설사 접촉") is False  # months · construction firms
+    assert numeric_report_shape("- 3건이 닫힘\n- 2개가 남음") is True  # a particle after the unit is still a count
+    # every word the unit's boundary names, ALONE in both lines (one word does not hide behind another)
+    for word in ("개발", "개월", "건물", "건설", "건강", "명령", "명단", "명확", "장면", "장소", "장애", "장점", "번역", "번호"):
+        assert numeric_report_shape(f"- 3{word}\n- 2{word}") is False, word
+
+
+def test_a_code_span_that_lists_numbers_is_no_report_either():
+    span = "로그: `- 시험 41건 통과` 와 `- 변이 25개` 만 봤어요\n- 막힘 없음"
+    assert numeric_report_shape(span) is False
+
+
+def test_the_long_measure_counts_the_way_the_web_does_an_emoji_is_two():
+    from app.services.chat_agent_help import REPORT_DENSITY_MIN_CHARS
+
+    # 3 list lines, 399 code points but 401 UTF-16 units (2 emoji outside the BMP) — the web folds it, so the hint says «report» too
+    body = "- a\n- b\n- c\n"
+    filler = "x" * (REPORT_DENSITY_MIN_CHARS - 1 - len(body) - 2) + "\U0001f600\U0001f600"
+    text = body + filler
+    assert len(text) == REPORT_DENSITY_MIN_CHARS - 1  # (code points: under the limit)
+    assert long_report_shape(text) is True

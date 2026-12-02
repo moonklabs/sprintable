@@ -10,6 +10,7 @@ Three small, separate things — none of them rewrites the agent's words, none i
 """
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from typing import Any
@@ -260,8 +261,12 @@ def progress_card_hint(content: str, *, min_objects: int = 3) -> dict[str, str] 
 REPORT_DENSITY_MIN_LINES = 8  # (the web's constant — chat-report-density.ts)
 REPORT_DENSITY_MIN_CHARS = 400  # (the web's constant — chat-report-density.ts)
 # a number with a unit: «90%» · «45» + «\uac74/\uac1c/\uc7a5/\uba85/\uace1/\ubc88» (case · piece · sheet · person · place · time), «50\uc7a5 \uc911 45\uc7a5» has two
-_NUMERIC_FACT_RE = re.compile(r"\d+(?:\.\d+)?[ \t]*%|\d+[ \t]*(?:\uac74|\uac1c|\uc7a5|\uba85|\uace1|\ubc88)")
-_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+\u2022]\s|\d{1,2}[.)]\s|[\u2460-\u2473]\s?|\(?[A-Da-d][.)]\s)")  # (a list line; a table row «| a | b |» is not one — a table has its own card)
+_NUMERIC_FACT_RE = re.compile(
+    r"\d+(?:\.\d+)?[ \t]*%"
+    r"|\d+[ \t]*(?:\uac74|\uac1c|\uc7a5|\uba85|\uace1|\ubc88|\ubd84|\uc2dc\uac04|\ub2ec\ub7ec|\uc6d0|\uc904)"
+    r"(?![\ubc1c\uc6d4\ubb3c\uc124\uac15\ub839\ub2e8\ud655\uba74\uc18c\uc560\uc810\uc5ed\ud638])"  # (a word that only STARTS like a unit: «3개발» · «5개월» · «건물» · «건설» · «건강» · «명령» · «명단» · «명확» · «장면» · «장소» · «장애» · «장점» · «번역» · «번호» — not a count)
+)
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+\u2022\u2023\u25aa\u25ab\u25e6\u2013\u00b7]\s|\d{1,2}[.)]\s|[\u2460-\u2473]\s?|\(?[A-Da-d][.)]\s)")  # (a list line; a table row «| a | b |» is not one — a table has its own card)
 
 
 def _list_lines(content: str) -> list[str]:
@@ -273,18 +278,26 @@ def numeric_report_shape(content: str) -> bool:
     return sum(1 for ln in _list_lines(content) if _NUMERIC_FACT_RE.search(ln)) >= 2
 
 
+def _js_length(text: str) -> int:
+    """the length the web measures (JavaScript `content.length` counts UTF-16 code units — an emoji is 2): the screen and the hint fold at the same message."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def long_report_shape(content: str) -> bool:
     """a LONG list: the words are as long as the screen folds as a report (≥ 8 non-empty lines or ≥ 400 characters) and have ≥ 3 list lines."""
     text = _CODE_RE.sub(" ", content or "")
-    dense = sum(1 for ln in text.split("\n") if ln.strip()) >= REPORT_DENSITY_MIN_LINES or len(text) >= REPORT_DENSITY_MIN_CHARS
+    dense = sum(1 for ln in text.split("\n") if ln.strip()) >= REPORT_DENSITY_MIN_LINES or _js_length(text) >= REPORT_DENSITY_MIN_CHARS
     return dense and len(_list_lines(content)) >= 3
 
 
 # F4 — the example the hint carries: the words (`content`) are ONE headline line, the matter is in `blocks` (the screen shows an agent's own words above a card only while they are short; a card answers the report)
+CARD_EXAMPLE_BLOCKS: list[dict[str, Any]] = [
+    {"type": "stat", "items": [{"label": "done", "value": "45", "unit": "of 50"}]},
+    {"type": "progress", "title": "<what>", "items": [{"label": "<item>", "status": "done", "percent": 90, "detail": "<one line>"}]},
+]  # (the server's own block shapes — tests/test_5100 runs them through `normalize_blocks`: the example an agent copies must be accepted)
 CARD_EXAMPLE = (
-    'send_chat_message(content="<one headline line>", blocks=[{"type":"stat","items":[{"label":"done","value":"45","unit":"of 50"}]},'
-    '{"type":"progress","title":"<what>","items":[{"label":"<item>","status":"done|active|pending|blocked","percent":90,"detail":"<one line>"}]}]) '
-    '— or preset="progress_report" with `values` (the forms: sprintable_list_chat_presets).'
+    'send_chat_message(content="<one headline line>", blocks=' + json.dumps(CARD_EXAMPLE_BLOCKS, ensure_ascii=False, separators=(",", ":")) + ') '
+    '(an item\'s status is one of: pending | active | done | blocked) — or preset="progress_report" with `values` (the forms: sprintable_list_chat_presets).'
 )
 
 
@@ -298,7 +311,7 @@ def report_card_hint(content: str) -> dict[str, str] | None:
         "code": "report_card",
         "text": (
             "This reads like a status report (a list of items with numbers, or a long list) sent as plain text. A person reads a report best as ONE CARD — send it as blocks: the words (`content`) are one short headline line, "
-            "the details are in `blocks`. Example: " + CARD_EXAMPLE + " The room draws it as one card. If this was not a report, ignore this."
+            "the details are in `blocks`. Example: " + CARD_EXAMPLE + " The room draws it as one card, and your headline line shows above it. If this was not a report, ignore this."
         ),
     }
 
