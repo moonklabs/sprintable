@@ -588,7 +588,7 @@ export function DocEditor({
             onDragOver={(e) => { if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault(); }}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            className="tiptap-editor-wrapper relative h-full overflow-y-auto p-3 pl-9 touch:pl-12 max-md:pb-20 max-md:min-h-[50vh]"
+            className="tiptap-editor-wrapper relative h-full overflow-y-auto p-3 pl-9 touch:pl-12 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))] max-md:min-h-[50vh]"
           >
             <EditorContent editor={editor} className="tiptap-content h-full outline-none" />
 

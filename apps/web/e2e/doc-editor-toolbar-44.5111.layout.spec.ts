@@ -77,8 +77,10 @@ async function build() {
 
 const OUT = path.join(os.homedir(), '.sprintable-shared', 'nwachukwu', '5111-shots');
 const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))));
-async function openEditor(page: Page, width: number, dark: boolean) {
-  const { js, css } = await build();
+async function openEditor(page: Page, width: number, dark: boolean, bottomInset = 0) {
+  const { js, css: builtCss } = await build();
+  // (Chromium has no safe-area inset to set: a notched phone's inset is stood in for by the same length in px, wherever the page's own css reads `env(safe-area-inset-bottom)`.)
+  const css = builtCss.replaceAll('env(safe-area-inset-bottom)', `${bottomInset}px`);
   await page.setViewportSize({ width, height: 844 });
   await page.unrouteAll();
   await page.route('http://preview.test/**', async (route) => {
@@ -102,6 +104,22 @@ const overlapPairs = (bx: Array<{ n: string; l: number; t: number; r: number; b:
 };
 
 test.setTimeout(120_000);
+// the toolbar grows by the notch's bottom inset (its own padding) — the content must reserve that too, or the last line sits under the bar (codex, 5111: 61 + 34 inset = 95 > the old fixed 80)
+for (const dark of [false, true]) {
+  test.describe(`editor phone notch ${dark ? 'dark' : 'light'}`, () => {
+    test.use({ hasTouch: true, isMobile: true });
+    test(`[SID:5111] 390 touch + a 34 px bottom inset: the last line stays above the taller toolbar (${dark ? 'dark' : 'light'})`, async ({ page }) => {
+      await openEditor(page, 390, dark, 34);
+      await page.locator('.ProseMirror p').first().tap();
+      await page.locator('[role="toolbar"]').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => { const b = document.querySelector('[role="toolbar"]') as HTMLElement | null; return !!b && b.getBoundingClientRect().top < window.innerHeight - 20; });
+      const m = await page.evaluate(() => { const w = document.querySelector('.tiptap-editor-wrapper') as HTMLElement; w.scrollTop = w.scrollHeight; const bar = (document.querySelector('[role="toolbar"]') as HTMLElement).getBoundingClientRect(); const p = Array.from(document.querySelectorAll('.ProseMirror p')).pop() as HTMLElement; return { barH: Math.round(bar.height), pad: parseFloat(getComputedStyle(w).paddingBottom), lastBottom: p.getBoundingClientRect().bottom, barTop: bar.top }; });
+      expect(m.barH, 'the bar is the 61 of buttons plus the 34 inset').toBe(95);
+      expect(m.pad, 'the content reserves at least the whole bar').toBeGreaterThanOrEqual(m.barH);
+      expect(m.lastBottom, 'the last line stays above the toolbar on a notched phone').toBeLessThanOrEqual(m.barTop);
+    });
+  });
+}
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
   for (const width of [390, 360, 320]) {
