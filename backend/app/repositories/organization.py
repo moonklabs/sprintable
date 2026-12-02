@@ -75,10 +75,12 @@ class OrganizationRepository:
         )
         return result.scalar_one_or_none()
 
-    async def create(self, name: str, slug: str, owner_member_id: uuid.UUID | None) -> Organization | None:
+    async def create(
+        self, name: str, slug: str, owner_member_id: uuid.UUID | None, timezone: str | None = None,
+    ) -> Organization | None:
         if await self.slug_exists(slug):
             return None
-        org = Organization(name=name, slug=slug)
+        org = Organization(name=name, slug=slug, timezone=timezone)
         self.session.add(org)
         await self.session.flush()
         await self.session.refresh(org)

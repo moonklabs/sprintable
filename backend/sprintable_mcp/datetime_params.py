@@ -16,6 +16,27 @@ OFFSET_REQUIRED_DESCRIPTION = (
 )
 
 
+TIME_BASIS_NOTE = (
+    "⏱ Timestamps are UTC (`Z`). Before you say “today / yesterday / this week”, use `time.org_today` (the organization's calendar day "
+    "in `time.org_timezone`; `time.basis` says whether that zone is the organization's setting or a UTC fallback) and name the "
+    "time zone you used — do not mix your computer's date with these UTC dates."
+)
+TIME_BASIS_LIST_NOTE = (
+    "⏱ Timestamps are UTC (`Z`) and this answer has no `time` field — call `sprintable_get_session_context` for "
+    "`time.org_today` (the organization's calendar day) before you say “today / yesterday”."
+)
+
+
+def time_basis_note() -> str:
+    """도구 설명 끝에 붙이는 한 줄 — 응답이 dict인 «오늘» 도구용(`time` 덩어리를 쓰라고 말한다)."""
+    return " " + TIME_BASIS_NOTE
+
+
+def time_basis_list_note() -> str:
+    """도구 설명 끝에 붙이는 한 줄 — 응답이 list라 `time`이 없는 도구용(어디서 «오늘»을 얻는지 가리킨다)."""
+    return " " + TIME_BASIS_LIST_NOTE
+
+
 def offset_required_note(*params: str) -> str:
     """도구 설명 끝에 붙이는 한 줄 — 어떤 파라미터가 오프셋을 요구하는지 이름으로 적는다."""
     names = " · ".join(f"`{p}`" for p in params)

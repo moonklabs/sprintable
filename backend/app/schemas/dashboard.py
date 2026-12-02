@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.schemas.time_block import TimeBlock
+
 
 class StoryItem(BaseModel):
     id: uuid.UUID
@@ -29,3 +31,5 @@ class DashboardResponse(BaseModel):
     my_stories: list[StoryItem]
     my_tasks: list[TaskItem]
     open_memos: list[MemoItem]
+    # story 5115 — the time basis (`now_utc` · the organization's zone · its «today»)
+    time: TimeBlock

@@ -24,6 +24,7 @@ import { resolveOnboardingLandingHref } from '@/lib/onboarding-landing-href';
 import { usePhoneBridge } from '@/components/providers/phone-bridge-context';
 import { desktopApp } from '@/lib/desktop-app';
 import { writeLineProject } from '@/lib/onboarding/line-project';
+import { newOrgBody } from '@/lib/new-org-body';
 
 // story 4715 (UX-1 · plan yuna/4715-plan-1016.md): no organization-name step and no fork. On arrival the page finds the person's
 // organization, or their pending invites, or makes the organization with a made name («{name}의 조직» / «내 조직»).
@@ -243,7 +244,8 @@ export function OnboardingForm({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // story 4669: no slug — the server derives it from the name (ASCII part, or `workspace-<8 hex>` for a Korean-only name)
-        body: JSON.stringify({ name }),
+        // story 5115: the zone of THIS browser is the new organization's starting time zone (a new organization starts empty; an existing one is never filled in)
+        body: JSON.stringify(newOrgBody({ name })),
       });
       const json = await res.json();
 

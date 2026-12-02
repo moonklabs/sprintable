@@ -116,7 +116,7 @@ describe('[SID:4715] AC1 — no organization-name step: the organization is made
     await mount();
     expect(orgPosts()).toHaveLength(1);
     // reverted (the name field back) → no POST on arrival and a text input on screen
-    expect(orgPosts()[0]!.body).toEqual({ name: '김지우의 조직' });
+    expect(orgPosts()[0]!.body).toEqual({ name: '김지우의 조직', timezone: expect.any(String) }); // story 5115: + the browser's zone
     expect(container.querySelector('input[type="text"]')).toBeNull();
     expect(h1()).toBe(line.connectTitle);
     // story 4891: which organization the app attaches to stays — as «시작 조직 [이름]» (one chip), not a sentence
@@ -127,7 +127,7 @@ describe('[SID:4715] AC1 — no organization-name step: the organization is made
   it('T1b no display name → «내 조직» · already a member → nothing made and no organization line (the name is not known here)', async () => {
     stubFetch({ me: { member_id: 'u-1', email_verified: true, org_id: null, org_member_id: null, display_name: null } });
     await mount();
-    expect(orgPosts()[0]!.body).toEqual({ name: koMessages.desktopOnboarding.defaultOrgName });
+    expect(orgPosts()[0]!.body).toEqual({ name: koMessages.desktopOnboarding.defaultOrgName, timezone: expect.any(String) }); // story 5115: + the browser's zone
     await act(async () => { root.render(wrap(<div />)); });
 
     stubFetch({ me: { member_id: 'u-1', email_verified: true, org_id: 'org-1', org_member_id: 'om-1' } });

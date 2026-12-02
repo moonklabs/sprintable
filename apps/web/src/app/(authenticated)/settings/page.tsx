@@ -217,7 +217,7 @@ export default function SettingsPage() {
   const [projectOrgId, setProjectOrgId] = useState<string | null>(null);
   const orgId = ctxOrgId ?? projectOrgId;
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
-  const [orgInfo, setOrgInfo] = useState<{ id: string; name: string; slug: string; plan?: string; role?: string } | null>(null);
+  const [orgInfo, setOrgInfo] = useState<{ id: string; name: string; slug: string; plan?: string; role?: string; timezone?: string | null } | null>(null);
   const [editOrgName, setEditOrgName] = useState('');
   const [savingOrgName, setSavingOrgName] = useState(false);
   const [orgNameError, setOrgNameError] = useState('');
@@ -527,7 +527,7 @@ export default function SettingsPage() {
       // org 상세 정보 로드 — list API에서 orgId로 필터 (단건 API 미구현)
       const orgListRes = await fetchWithAuth('/api/organizations').catch(() => null);
       if (cancelled || !orgListRes?.ok) return;
-      const orgListJson = await orgListRes.json() as { data?: Array<{ id: string; name: string; slug: string; plan?: string; role?: string }> };
+      const orgListJson = await orgListRes.json() as { data?: Array<{ id: string; name: string; slug: string; plan?: string; role?: string; timezone?: string | null }> };
       if (cancelled) return;
       const found = (orgListJson.data ?? []).find((o) => o.id === orgId);
       if (found) {
@@ -984,6 +984,7 @@ export default function SettingsPage() {
                   onSave={() => void handleSaveOrgName()}
                   saving={savingOrgName}
                   nameError={orgNameError}
+                  onTimezoneSaved={(timezone) => setOrgInfo((prev) => (prev ? { ...prev, timezone } : prev))}
                 />
                 {/* S-GATE-4: 조직 게이트 정책(기본값) surface. #1571 clean org-PUT(/organizations/{id})로
                     org-scoped 설정 — 대표 project 경유 워크어라운드·project-0 엣지 제거. canEdit=org admin/owner. */}

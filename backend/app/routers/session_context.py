@@ -23,6 +23,7 @@ from app.dependencies.auth import AuthContext, get_current_user, get_verified_or
 from app.dependencies.database import get_db
 from app.routers.judgments import JudgmentListResponse
 from app.schemas.dashboard import StoryItem, TaskItem
+from app.schemas.time_block import TimeBlock
 from app.services.dashboard_core import MemberNotFoundError
 from app.services.session_context_core import DEFAULT_RECENT_ACTIVITY_LIMIT, get_session_context
 
@@ -57,6 +58,8 @@ class SessionContextResponse(BaseModel):
     # 이 둘을 같은 값으로 섞지 않는다.
     recent_activity_since: datetime | None
     recent_activity_by_work_item: dict[str, RecentActivityForItem] | None
+    # story 5115 — the time basis (`now_utc` · the organization's zone · its «today»): every timestamp in this answer is UTC
+    time: TimeBlock
 
 
 @router.get("", response_model=SessionContextResponse)

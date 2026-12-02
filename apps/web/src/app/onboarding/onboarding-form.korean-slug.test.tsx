@@ -68,12 +68,14 @@ describe.each([
     expect(container.textContent).not.toContain('slug');
   });
 
-  it('POST /api/organizations carries the made name only — the slug is the server\'s', async () => {
+  it('POST /api/organizations carries the made name and this browser\'s zone (story 5115) — and no slug: that is the server\'s', async () => {
     await act(async () => { root.render(wrap(locale)); });
     await flush();
     const orgCall = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/organizations');
     expect(orgCall).not.toBeUndefined();
-    expect(JSON.parse((orgCall![1] as RequestInit).body as string)).toEqual({ name: made }); // reverted → has `slug`
+    const sent = JSON.parse((orgCall![1] as RequestInit).body as string) as Record<string, unknown>;
+    expect(sent).toEqual({ name: made, timezone: expect.any(String) }); // reverted → has `slug` · the zone is the new organization's starting time zone
+    expect('slug' in sent).toBe(false);
     // and on to the connect step (4715 · 5036) — the three ways; a Mac or not changes only what the two app ways say, not the title
     expect(container.querySelector('h1')?.textContent).toBe(messages.onboarding.line.connectTitle);
   });

@@ -58,6 +58,7 @@ async def create_organization(
     await check_org_create_allowed(session, auth.user_id)
     org = await create_org_with_owner(
         session, name=body.name, slug=body.slug, user_id=auth.user_id, owner_member_id=body.owner_member_id, repo=repo,
+        timezone=body.timezone,
     )
     if body.owner_member_id is None and auth.user_id:
         await session.commit()

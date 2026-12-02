@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,6 +69,49 @@ def org_date_sql(column: ColumnElement, org_timezone: str | None) -> ColumnEleme
     그대로 받아(ZoneInfo 키와 동일 포맷) 별도 변환이 필요 없다."""
     tz_name = org_timezone or "UTC"
     return func.date(func.timezone(tz_name, column))
+
+
+TIME_FALLBACK_NOTE = (
+    "The organization has no time zone set, so org_today is the UTC date. If you know the person's local date, "
+    "convert “today / yesterday” to it and say which time zone you used."
+)
+
+
+def is_valid_iana(name: str | None) -> bool:
+    """True when `name` is an IANA zone name this server can load (the same check the organization PATCH route does)."""
+    if not name:
+        return False
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return False
+    return True
+
+
+def time_block(org_timezone: str | None, now: datetime | None = None) -> dict:
+    """story 5115 — the time basis an agent needs before it says «today / yesterday» to a person.
+
+    Every timestamp a tool returns is UTC (`…Z`); an agent that takes «today» from its own computer's clock (the person's
+    zone) and the day of an activity from that UTC text mixes two zones (a Korean person asking at 00–09 h gets «nothing
+    today» for what was done minutes ago). This block says, in one place, what time it is NOW and which calendar day it is
+    FOR THE ORGANIZATION — `org_today` is `org_today()` above (story 3674's rule, no new computation), `org_now` the same
+    instant with the zone's offset. A zone the organization has not set (or one that cannot be loaded) is NOT guessed:
+    `basis` says `utc_fallback`, the zone is null and the date is the UTC one — with a note that says so.
+
+    `now` is injectable (the clock is a parameter, never read twice) so the boundary hours can be tested."""
+    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+    zone_name = org_timezone if is_valid_iana(org_timezone) else None
+    local = now_utc.astimezone(ZoneInfo(zone_name) if zone_name else _UTC)
+    block: dict = {
+        "now_utc": now_utc,
+        "org_timezone": zone_name,
+        "org_today": local.date(),
+        "org_now": local,
+        "basis": "org_setting" if zone_name else "utc_fallback",
+    }
+    if not zone_name:
+        block["note"] = TIME_FALLBACK_NOTE
+    return block
 
 
 async def get_org_timezone(session: AsyncSession, org_id: uuid.UUID) -> str | None:

@@ -26,6 +26,7 @@ from app.schemas.analytics import (
     SprintVelocityItem,
     SprintVelocityResponse,
 )
+from app.services.org_time import get_org_timezone, time_block
 from app.services.project_auth import has_project_access
 
 router = APIRouter(prefix="/api/v2", tags=["analytics", "Work"])
@@ -91,6 +92,8 @@ async def get_recent_activity(
 ) -> RecentActivityResponse:
     await _assert_project_access(repo, auth, project_id)
     data = await repo.get_recent_activity(project_id, limit)
+    # story 5115 — the time basis an agent needs before it says «today / yesterday» (every timestamp here is UTC)
+    data = {**data, "time": time_block(await get_org_timezone(repo.session, repo.org_id))}
     return RecentActivityResponse.model_validate(data)
 
 
