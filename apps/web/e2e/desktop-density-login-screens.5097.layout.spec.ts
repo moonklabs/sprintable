@@ -1,8 +1,9 @@
 /**
- * story 5097 — the press floor of the login-family screens (login · forgot-password · reset-password · reset-required · verify-email · invite · native/oauth-return) is the PHONE's (`touch:`). These 11 buttons are full-width screen buttons whose height the `py-3` padding already makes 44 (py-3 24 + text-sm line 20),
- * so the floor changes nothing on a mouse; the PO ruled «`touch:min-h-ds-touch` only — the mouse picture stays as it is» (12-02). Measured in real Chromium with the real Tailwind build of globals.css; the whole screens need their auth layers, so the CLASS STRING IS READ OUT OF THE SOURCE LINE of each button and put on the
- * same kind of element (`a` · `button`) with the real label (verify-email:177 = the real `buttonVariants({ variant: 'outline' })` plus the source's own suffix).
- * Judgement: 390 touch → every place is min-height 44, ≥ 44 high and wide · 1440 mouse → no place has min-height 44 and every place is still ≥ 44 high (the padding keeps it — nothing shrank) · light and dark. Pictures → `~/.sprintable-shared/nwachukwu/5097-shots/`.
+ * story 5097 (rewritten by story 5103) — the press floor of the login-family screens is the PHONE's (`touch:`): a phone press is a real 44 box, a MOUSE carries no 44 floor. Story 5097 measured ten hand-built `py-3` buttons
+ * (44 on a mouse by padding); story 5103 moved all ten to the ds `<Button size="lg">` (mouse 40 · phone 44), so this spec now measures the REAL ds Button with the props THE SCREEN'S SOURCE passes (variant · size · asChild · className are read from
+ * the `<Button …>` tag that holds each place's label key — revert a screen to a hand button and the tag is gone, this goes red). verify-email's «앱으로 돌아가기» stays the real `buttonVariants({ variant: 'outline' })` plus the source's own suffix
+ * (found by its text, not by a line number). Judgement: 390 touch → every place is min-height 44, ≥ 44 high and wide · 1440 mouse → no place has a computed min-height of 44, and every place is the desktop control height 40 · light and dark.
+ * The ds Button / ds Input heights, colours and the input text size are the 5103 spec's (login-family-ds-controls.5103). Pictures → ~/.sprintable-shared/nwachukwu/5097-shots/.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -18,52 +19,64 @@ const WEB = path.join(__dirname, '..');
 const APP = path.join(WEB, 'src', 'app');
 const OUT = path.join(os.homedir(), '.sprintable-shared', 'nwachukwu', '5097-shots');
 
-/** verify-email:177 is a template literal `${buttonVariants({ variant: 'outline' })} w-full touch:min-h-ds-touch` — the part after the call, read from THIS source line */
-const verifySuffix = (file: string, line: number): string => {
-  const text = readFileSync(path.join(WEB, 'src', 'app', file), 'utf8').split('\n')[line - 1] ?? '';
+/** the verify-email «앱으로 돌아가기» link is a template literal `${buttonVariants({ variant: 'outline' })} w-full touch:min-h-ds-touch` — the part after the call, found by the call itself (no line number) */
+const verifySuffix = (file: string): string => {
+  const text = readFileSync(path.join(WEB, 'src', 'app', file), 'utf8').split('\n').find((l) => l.includes("buttonVariants({ variant: 'outline' })")) ?? '';
   const m = /\}\s+([^`]*?min-h-ds-touch[^`]*)`/.exec(text);
-  if (!m) throw new Error(`no template suffix with the floor on ${file}:${line}`);
+  if (!m) throw new Error(`no template suffix with the floor after buttonVariants() in ${file}`);
   return m[1]!;
 };
-const classAt = (file: string, line: number): string => {
-  const text = readFileSync(path.join(WEB, 'src', 'app', file), 'utf8').split('\n')[line - 1] ?? '';
-  const m = /(["'`])([^"'`]*(?<![\w-])(?:touch:)?min-h-ds-touch(?![\w-])[^"'`]*)\1/.exec(text);
-  if (!m) throw new Error(`no class string with the floor on ${file}:${line}`);
-  return m[2]!;
+/** the `<Button …>` tag of a screen that holds the label key `anchor` (the opening tag is at most 14 lines above it): its variant · size · asChild · className, read from the source */
+const dsProps = (file: string, anchor: string): { variant?: string; size?: string; asChild: boolean; className?: string } => {
+  const lines = readFileSync(path.join(WEB, 'src', 'app', file), 'utf8').split('\n');
+  const at = lines.findIndex((l) => l.includes(anchor));
+  if (at < 0) throw new Error(`${file}: the label «${anchor}» is not in the source`);
+  for (let k = at; k >= Math.max(0, at - 14); k--) {
+    if (!/<Button\b/.test(lines[k]!)) continue;
+    let tag = ''; for (let m = k; m <= at; m++) { tag += ' ' + lines[m]!; if (/>\s*$/.test(lines[m]!) && !lines[m]!.includes('=>') ) break; }
+    return { variant: /variant="(\w+)"/.exec(tag)?.[1], size: /size="(\w+)"/.exec(tag)?.[1], asChild: /\basChild\b/.test(tag), className: /className="([^"]*)"/.exec(tag)?.[1] };
+  }
+  throw new Error(`${file}: «${anchor}» is not inside a ds <Button> any more (a hand-built button is back?)`);
 };
 
-interface Stand { id: string; file: string; line: number; text: string; el: 'a' | 'button' | 'verify' }
+interface Stand { id: string; file: string; anchor: string; text: string; el: 'ds' | 'verify' }
 const STANDS: Stand[] = [
-  { id: 'L1 login/page.tsx:254 Apple button', file: 'login/page.tsx', line: 254, text: 'Apple로 계속하기', el: 'a' },
-  { id: 'L2 forgot-password/page.tsx:67 submit', file: 'forgot-password/page.tsx', line: 67, text: '재설정 링크 보내기', el: 'button' },
-  { id: 'L3 reset-password/page.tsx:110 button', file: 'reset-password/page.tsx', line: 110, text: '로그인으로 돌아가기', el: 'button' },
-  { id: 'L4 reset-password/page.tsx:147 submit', file: 'reset-password/page.tsx', line: 147, text: '비밀번호 바꾸기', el: 'button' },
-  { id: 'L5 auth/reset-required/page.tsx:43 button', file: 'auth/reset-required/page.tsx', line: 43, text: '비밀번호 재설정', el: 'button' },
-  { id: 'L6 verify-email/page.tsx:158 button', file: 'verify-email/page.tsx', line: 158, text: '인증 메일 다시 보내기', el: 'button' },
-  { id: 'L7 verify-email/page.tsx:168 button', file: 'verify-email/page.tsx', line: 168, text: '확인', el: 'button' },
-  { id: 'L8 verify-email/page.tsx:177 «앱으로 돌아가기» (buttonVariants outline)', file: 'verify-email/page.tsx', line: 177, text: '앱으로 돌아가기', el: 'verify' },
-  { id: 'L9 invite/invite-client.tsx:330 submit', file: 'invite/invite-client.tsx', line: 330, text: '초대 수락', el: 'button' },
-  { id: 'L10 invite/invite-client.tsx:345 Google button', file: 'invite/invite-client.tsx', line: 345, text: 'Google로 계속하기', el: 'a' },
-  { id: 'L11 native/oauth-return/page.tsx:35 return button', file: 'native/oauth-return/page.tsx', line: 35, text: '앱으로 돌아가기', el: 'a' },
+  { id: 'L1 login/page.tsx Apple button', file: 'login/page.tsx', anchor: "{t('apple')}", text: 'Apple로 계속하기', el: 'ds' },
+  { id: 'L2 forgot-password/page.tsx submit', file: 'forgot-password/page.tsx', anchor: "t('submitButton')", text: '재설정 링크 보내기', el: 'ds' },
+  { id: 'L3 reset-password/page.tsx back button', file: 'reset-password/page.tsx', anchor: "{t2('signIn')}", text: '로그인으로 돌아가기', el: 'ds' },
+  { id: 'L4 reset-password/page.tsx submit', file: 'reset-password/page.tsx', anchor: "t('submitting') : t('submit')", text: '비밀번호 바꾸기', el: 'ds' },
+  { id: 'L5 auth/reset-required/page.tsx button', file: 'auth/reset-required/page.tsx', anchor: "t('resetButton')", text: '비밀번호 재설정', el: 'ds' },
+  { id: 'L6 verify-email/page.tsx login-here button', file: 'verify-email/page.tsx', anchor: "t('loginHere')", text: '여기서 로그인', el: 'ds' },
+  { id: 'L7 verify-email/page.tsx start button', file: 'verify-email/page.tsx', anchor: "t('startButton')", text: '확인', el: 'ds' },
+  { id: 'L8 verify-email/page.tsx «앱으로 돌아가기» (buttonVariants outline)', file: 'verify-email/page.tsx', anchor: '', text: '앱으로 돌아가기', el: 'verify' },
+  { id: 'L9 invite/invite-client.tsx submit', file: 'invite/invite-client.tsx', anchor: "t('joining') : t('submit')", text: '초대 수락', el: 'ds' },
+  { id: 'L10 invite/invite-client.tsx Google button', file: 'invite/invite-client.tsx', anchor: "{t2('google')}", text: 'Google로 계속하기', el: 'ds' },
+  { id: 'L11 native/oauth-return/page.tsx return button', file: 'native/oauth-return/page.tsx', anchor: "t('returnButton')", text: '앱으로 돌아가기', el: 'ds' },
 ];
 
 let built: { js: string; css: string } | null = null;
 async function build() {
   if (built) return built;
   const esbuild = req('esbuild') as typeof import('esbuild');
-  const standData = STANDS.map((s) => ({ ...s, cls: s.el === 'verify' ? verifySuffix(s.file, s.line) : classAt(s.file, s.line) }));
+  const standData = STANDS.map((s) => ({ ...s, cls: s.el === 'verify' ? verifySuffix(s.file) : '', props: s.el === 'ds' ? dsProps(s.file, s.anchor) : null }));
   const out = await esbuild.build({
     stdin: {
       contents: `
         import React from 'react'; import { createRoot } from 'react-dom/client'; import { NextIntlClientProvider } from 'next-intl';
         import ko from './messages/ko.json';
         import { buttonVariants } from './src/components/ui/button';
+        import { Button as DsButton } from './src/components/ds/button';
         const STANDS = ${JSON.stringify(standData)};
         const h = React.createElement;
         function Stand({ s }) {
-          const cls = s.el === 'verify' ? buttonVariants({ variant: 'outline' }) + ' ' + s.cls : s.cls;
-          const common = { 'data-site': s.id, className: cls };
-          return h(s.el === 'button' || s.el === 'verify' && false ? 'button' : (s.el === 'verify' ? 'a' : s.el), { ...common, ...(s.el === 'button' ? { type: 'button' } : { href: '#' }) }, s.text);
+          if (s.el === 'ds') {
+            const p = s.props;
+            const cls = p.className || undefined;
+            return p.asChild
+              ? h(DsButton, { asChild: true, variant: p.variant, size: p.size, className: cls }, h('a', { 'data-site': s.id, href: '#' }, s.text))
+              : h(DsButton, { 'data-site': s.id, variant: p.variant, size: p.size, className: cls }, s.text);
+          }
+          return h('a', { 'data-site': s.id, href: '#', className: buttonVariants({ variant: 'outline' }) + ' ' + s.cls }, s.text);
         }
         window.__mount = () => {
           createRoot(document.getElementById('root')).render(h(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' },
@@ -104,7 +117,7 @@ async function open(page: Page, width: number, dark: boolean) {
 const read = (page: Page, id: string) => page.locator(`[data-site="${id}"]`).first().evaluate((e) => { const b = (e as HTMLElement).getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), minH: parseFloat(getComputedStyle(e).minHeight) || 0 }; });
 
 test.setTimeout(90_000);
-test('11 places are measured (the seven files that left the 5094 guard\'s frozen list)', () => { expect(STANDS.length).toBe(11); });
+test('11 places are measured (ten ds Buttons the screens pass + verify-email\'s outline link)', () => { expect(STANDS.length).toBe(11); });
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
   test.describe(`5097 phone 390 touch ${tag}`, () => {
@@ -122,15 +135,14 @@ for (const dark of [false, true]) {
     });
   });
   test.describe(`5097 mouse 1440 ${tag}`, () => {
-    test(`[SID:5097] no login-family button carries a 44 floor on a mouse; the padding still keeps it ≥ 44 high (${tag})`, async ({ page }) => {
+    test(`[SID:5097] no login-family button carries a 44 floor on a mouse; every one is the desktop control height 40 (${tag})`, async ({ page }) => {
       mkdirSync(OUT, { recursive: true });
       await open(page, 1440, dark);
       for (const x of STANDS) {
         const r = await read(page, x.id);
         expect(r.minH, `${x.id} min-height`).not.toBe(44); // (story 5099: verify-email:177's `buttonVariants()` is no longer the old all-pointer 44 either — the exemption is gone)
-        // the ten `py-3` buttons keep their 44 (the padding makes it); L8 is the old ui Button's `buttonVariants()` — since story 5099 it is the desktop control height 40 on a mouse (it used to be lifted to 44 by the old all-pointer floor)
-        if (x.el === 'verify') expect(r.h, `${x.id} height on a mouse (ui/button: the desktop control height)`).toBe(40);
-        else expect(r.h, `${x.id} natural height on a mouse (the py-3 padding)`).toBeGreaterThanOrEqual(44);
+        // story 5103: the ten hand-built `py-3` buttons are the ds Button now, and L8 is the ui Button's `buttonVariants()` — both are the desktop control height 40 on a mouse
+        expect(r.h, `${x.id} height on a mouse (the desktop control height)`).toBe(40);
       }
       await page.locator('#list').screenshot({ path: path.join(OUT, `buttons-1440-${tag}.png`) });
     });
