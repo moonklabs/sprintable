@@ -3082,6 +3082,9 @@ class AuthMeResponse(BaseModel):
     resolved_default_project_id: str | None = None
     is_project_ambiguous: bool = False
     accessible_project_ids: list[str] = []
+    # story 5095 (B): this server takes an AGENT's send with a `client_nonce` and answers a send that comes again with the same token with the message it already made (never a second copy). The MCP reads it at connection and
+    # sends again after a lost answer ONLY when it is true — an older server has no such field (false for the reader), and a second send there would be a second message. Always true on a server that has this field.
+    agent_send_nonce: bool = True
     # story #3195(온보딩·FE) — 온보딩 1/4가 "이메일 인증 필요"를 제출(400) 前에 선제 고지하려면
     # 이 신호가 필요했다. api_key 컨텍스트(에이전트)는 User 행이 없어 None(무의미 — 온보딩 게이트
     # 자체가 인간 전용이라 agent 소비처는 이 필드를 참조하지 않는다).
