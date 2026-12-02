@@ -124,7 +124,7 @@ async def test_get_recent_activity_200():
         }
         # story 5115 — the answer now carries the time basis; the repository is a mock here, so the organization's zone is stubbed too
         with patch("app.repositories.analytics.AnalyticsRepository.get_recent_activity", new_callable=AsyncMock) as mock_fn, \
-                patch("app.routers.analytics.get_org_timezone", new_callable=AsyncMock) as mock_tz:
+                patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock) as mock_tz:
             mock_fn.return_value = mock_data
             mock_tz.return_value = "Asia/Seoul"
 

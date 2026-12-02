@@ -16,6 +16,7 @@ null org.timezone(미설정, 백필 없음)은 UTC로 폴백 — 3665가 명시�
 UTC 고정 동작을 이 폴백 분기 안으로 그대로 흡수한다(기존 동작 보존, 회귀 0)."""
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -27,6 +28,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.models.organization import Organization
 
 _UTC = ZoneInfo("UTC")
+
+logger = logging.getLogger(__name__)
 
 
 def org_tz(org_timezone: str | None) -> ZoneInfo:
@@ -78,12 +81,15 @@ TIME_FALLBACK_NOTE = (
 
 
 def is_valid_iana(name: str | None) -> bool:
-    """True when `name` is an IANA zone name this server can load (the same check the organization PATCH route does)."""
-    if not name:
+    """True when `name` is an IANA zone name this server can load (the same check the organization PATCH route does).
+
+    Anything that is not a non-empty string is NOT a zone (a value of the wrong type — e.g. a test double's first scalar, a UUID — never
+    reaches `ZoneInfo`, which would raise a TypeError): the `time` block added to an answer must never be able to take the answer down."""
+    if not isinstance(name, str) or not name:
         return False
     try:
         ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError, OSError):
+    except (ZoneInfoNotFoundError, ValueError, OSError, TypeError):
         return False
     return True
 
@@ -121,3 +127,15 @@ async def get_org_timezone(session: AsyncSession, org_id: uuid.UUID) -> str | No
     return (
         await session.execute(select(Organization.timezone).where(Organization.id == org_id))
     ).scalar_one_or_none()
+
+
+async def org_time_block(session: AsyncSession, org_id: uuid.UUID, now: datetime | None = None) -> dict:
+    """story 5115 — `time_block` for an organization, built so it can NEVER take down the answer it is added to: if the organization's
+    zone cannot be read (a database hiccup, a value of the wrong type) the block says `utc_fallback` — the original answer still goes out.
+    Only the lookup is guarded; `time_block` itself never raises."""
+    try:
+        zone = await get_org_timezone(session, org_id)
+    except Exception:  # noqa: BLE001 — the block is an add-on to someone else's answer: a failed lookup is «no zone», not a 500
+        logger.warning("org time zone lookup failed — the time block falls back to UTC", exc_info=False)
+        zone = None
+    return time_block(zone, now)

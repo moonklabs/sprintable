@@ -4,12 +4,20 @@ Pure (no DB): the clock is the `now` parameter. The boundary samples are the hou
 between 00:00 and 09:00 KST, when the UTC date is still the day before (`15:00Z` … `24:00Z`)."""
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timezone
 
 import pytest
 
 from app.schemas.time_block import TimeBlock
-from app.services.org_time import TIME_FALLBACK_NOTE, is_valid_iana, time_block
+from unittest.mock import AsyncMock, patch
+
+from app.services.org_time import TIME_FALLBACK_NOTE, is_valid_iana, org_time_block, time_block
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
 
 
 def _utc(y, mo, d, h, mi=0, s=0, us=0):
@@ -82,6 +90,44 @@ def test_the_block_fits_the_response_schema_and_serialises_utc_with_z():
     assert f["basis"] == "utc_fallback" and f["note"] == TIME_FALLBACK_NOTE
 
 
+@pytest.mark.parametrize(
+    "stored",
+    [uuid.UUID(int=7), 7, 3.5, b"Asia/Seoul", ["Asia/Seoul"], {"zone": "Asia/Seoul"}, object(), True],
+    ids=["uuid", "int", "float", "bytes", "list", "dict", "object", "bool"],
+)
+def test_a_value_of_the_wrong_type_is_utc_fallback_and_never_raises(stored):
+    """CI caught it: a fake session's first scalar was a UUID, `ZoneInfo(<UUID>)` raised TypeError and the whole dashboard answer
+    died with 500. The added block must never kill the answer it rides on — a non-string is «no zone», said plainly."""
+    assert is_valid_iana(stored) is False
+    b = time_block(stored, _utc(2026, 12, 2, 17, 31))
+    assert b["org_timezone"] is None and b["basis"] == "utc_fallback" and b["org_today"] == date(2026, 12, 2)
+
+
 def test_is_valid_iana():
     assert is_valid_iana("Asia/Seoul") and is_valid_iana("UTC")
     assert not is_valid_iana(None) and not is_valid_iana("") and not is_valid_iana("Mars/Olympus")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", [RuntimeError("replica gone"), TypeError("expected str"), ConnectionError("reset")], ids=["runtime", "type", "connection"])
+async def test_a_failed_zone_lookup_never_takes_the_answer_down(failure):
+    """the block is an add-on to dashboard / session-context / activity answers: when the organization's zone cannot be read the block
+    says utc_fallback and the original answer still goes out (it used to be a 500 for the whole answer)."""
+    with patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock, side_effect=failure):
+        b = await org_time_block(object(), uuid.UUID(int=1), _utc(2026, 12, 2, 17, 31))
+    assert b["basis"] == "utc_fallback" and b["org_timezone"] is None and b["org_today"] == date(2026, 12, 2)
+
+
+@pytest.mark.anyio
+async def test_a_good_lookup_is_passed_through_to_the_block():
+    with patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock, return_value="Asia/Seoul"):
+        b = await org_time_block(object(), uuid.UUID(int=1), _utc(2026, 12, 2, 17, 31))
+    assert b["basis"] == "org_setting" and b["org_today"] == date(2026, 12, 3)
+
+
+@pytest.mark.anyio
+async def test_a_lookup_that_returns_the_wrong_type_is_utc_fallback():
+    """the CI case: the fake session's first scalar was a UUID"""
+    with patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock, return_value=uuid.UUID(int=9)):
+        b = await org_time_block(object(), uuid.UUID(int=1), _utc(2026, 12, 2, 17, 31))
+    assert b["basis"] == "utc_fallback" and b["org_timezone"] is None

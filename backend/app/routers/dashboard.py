@@ -7,7 +7,7 @@ from app.dependencies.auth import AuthContext, get_current_user, get_verified_or
 from app.dependencies.database import get_read_db
 from app.schemas.dashboard import DashboardResponse
 from app.services.dashboard_core import MemberNotFoundError, get_my_work
-from app.services.org_time import get_org_timezone, time_block
+from app.services.org_time import org_time_block
 
 router = APIRouter(prefix="/api/v2/dashboard", tags=["dashboard", "Work"])
 
@@ -45,5 +45,5 @@ async def get_dashboard(
 
     # story 5115 — the time basis an agent needs before it says «today / yesterday»
     return DashboardResponse(
-        my_stories=my_stories, my_tasks=my_tasks, open_memos=[], time=time_block(await get_org_timezone(session, org_id)),
+        my_stories=my_stories, my_tasks=my_tasks, open_memos=[], time=await org_time_block(session, org_id),
     )
