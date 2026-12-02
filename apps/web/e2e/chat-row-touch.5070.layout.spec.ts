@@ -165,7 +165,8 @@ for (const dark of [false, true]) {
 test('[SID:5070] mouse: the press bands are not drawn at all', async ({ page }) => {
   await open(page, false);
   const shown = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid$="-hit"]')).map((el) => el.getClientRects().length)); // (drawn = has a box; a band inside a `display: none` parent has none)
-  expect(shown.length, 'the bands exist in the DOM (they are only hidden)').toBeGreaterThanOrEqual(7); // (the avatars' and «⋯»'s)
+  expect(shown.length, 'the bands exist in the DOM (they are only hidden)').toBeGreaterThanOrEqual(6); // (the avatars' — story 5107: «⋯» has no band any more, its body is already a 44 box on a phone)
+  expect(await page.locator('[data-testid="chat-bubble-menu-hit"]').count(), 'no «⋯» band (story 5107)').toBe(0);
   expect(shown.filter((n) => n > 0), 'a band drawn for a mouse').toEqual([]);
   const names = await page.evaluate(() => Array.from(document.querySelectorAll('span[role="button"]')).filter((s) => !s.querySelector('svg') && (s.getAttribute('class') || '').includes('text-editorial-meta')).map((s) => getComputedStyle(s).pointerEvents));
   expect(names.length).toBe(6);

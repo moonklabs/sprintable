@@ -46,14 +46,12 @@ describe('[SID:5070] 폰에서 보낸 사람 이름 · «N개의 답글»', () =
 });
 
 describe('[SID:5048] 누름 띠 — 눈에 보이는 크기는 그대로, 누름 영역만 44', () => {
-  it('⭐「⋯」 메시지 메뉴 단추(32) 안에 투명 띠(사방 6px → 44)가 있다 — 띠는 단추의 것이고 읽는 도구에 안 보인다', async () => {
+  it('⭐story 5107 — 「⋯」 메시지 메뉴 단추는 투명 띠가 없다: 폰에서 단추 몸통이 이미 44(ui Button `touch:min-h/min-w-ds-touch`가 `min-h-0 min-w-0`을 이김)라 띠(사방 6px)는 56 × 56으로 부풀려 옆 답글 단추를 덮을 뿐이었다', async () => {
     await render(false);
-    const btn = q('chat-bubble-menu-button')!; const hit = q('chat-bubble-menu-hit')!;
-    expect(btn.className).toMatch(/(^|\s)h-8(\s|$)/); expect(btn.className).toMatch(/(^|\s)w-8(\s|$)/); // 그려진 크기 32 그대로(옮기지 않음)
-    expect(btn.contains(hit)).toBe(true);
-    expect(hit.getAttribute('aria-hidden')).toBe('true');
-    expect(hit.className).toContain('-inset-1.5'); // 32 + 6 + 6 = 44
-    expect(hit.className).toContain('absolute');
+    const btn = q('chat-bubble-menu-button')!;
+    expect(q('chat-bubble-menu-hit'), 'no band any more').toBeNull();
+    expect(btn.className).toContain('touch:min-h-ds-touch'); expect(btn.className).toContain('touch:min-w-ds-touch'); // the 44 body (the ui Button default floor) — the band's only job
+    expect(btn.className).toMatch(/(^|\s)touch:inline-flex(\s|$)/); expect(btn.className).toMatch(/(^|\s)hidden(\s|$)/); // a phone-only button: a mouse never draws it, so the band's removal changes nothing on a mouse
   });
   it('⭐상대 아바타(28 · 프로필을 여는 누름)는 터치에서만 사방 8px → 44 띠를 갖는다(마우스에선 숨김)', async () => {
     await render(false);
@@ -69,18 +67,18 @@ describe('[SID:5048] 누름 띠 — 눈에 보이는 크기는 그대로, 누름
     await render(true);
     expect(q('chat-bubble-avatar-hit')).toBeNull();
   });
-  it('⭐the two presses do not overlap: «⋯» (ml-1 · w-8 · band 6 px) ends at 4 + 32 + 6 = 42 px and the touch reply twin starts at 42 px (ml-10.5) — each is a full 44 × 44 press (a reply twin at 40 left the «⋯» a 42-wide press)', async () => {
+  it('⭐the two presses do not overlap (story 5107): «⋯» is a 44 body (ml-1 → ends at 4 + 44 = 48 px) and the touch reply twin starts at 52 px (ml-13 — a 4 px gap); a twin at 42 (story 5048: a 32 body + 6 px bands) left a 12 px overlap once the body became 44', async () => {
     await render(false);
     const menu = q('chat-bubble-menu-button')!;
-    expect(menu.className).toContain('ml-1'); expect(menu.className).toMatch(/(^|\s)w-8(\s|$)/);
-    expect(q('chat-bubble-menu-hit')!.className).toContain('-inset-1.5');
+    expect(menu.className).toContain('ml-1'); expect(menu.className).toContain('touch:min-w-ds-touch');
+    expect(q('chat-bubble-menu-hit')).toBeNull();
     const reply = container.querySelector('[data-testid="chat-bubble-reply-button-touch"]') as HTMLElement | null;
     expect(reply, 'the reply twin is drawn (a thread can be opened) — a test that skips it would pass on a revert').not.toBeNull();
-    expect(reply!.className).toContain('left-full'); expect(reply!.className).toContain('ml-10.5');
+    expect(reply!.className).toContain('left-full'); expect(reply!.className).toContain('ml-13'); expect(reply!.className).not.toContain('ml-10.5');
     await render(true);
     const mine = container.querySelector('[data-testid="chat-bubble-reply-button-touch"]') as HTMLElement | null;
     expect(mine).not.toBeNull();
-    expect(mine!.className).toContain('right-full'); expect(mine!.className).toContain('mr-10.5');
+    expect(mine!.className).toContain('right-full'); expect(mine!.className).toContain('mr-13'); expect(mine!.className).not.toContain('mr-10.5');
   });
 });
 
