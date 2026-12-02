@@ -108,9 +108,12 @@ const MEASURE = ({ scene, sel }: { scene: string; sel: string }) => {
     el.scrollIntoView({ block: 'center' });
     const r = el.getBoundingClientRect();
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (let y = Math.floor(r.top - 50); y <= r.bottom + 50; y++) for (let x = Math.floor(r.left - 50); x <= r.right + 50; x++) {
-      const at = document.elementFromPoint(x, y); if (at && el.contains(at)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    }
+    // the press area of every part here is a RECTANGLE that holds the part's centre (an `::after` inset, a wrapping label, a row's own height) — so its outer box is
+    // read from two lines through the centre (±50 px around the part: ≈ 300 points) instead of a 1 px grid of ≈ 15 000 (that grid made this spec the slowest layout spec:
+    // 150 s of the 1100 s a layout run takes — story 5116). A centre that another press answers gives 0 (and is reported as `stolen` below anyway).
+    const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
+    for (let x = Math.floor(r.left - 50); x <= r.right + 50; x++) { const at = document.elementFromPoint(x, cy); if (at && el.contains(at)) { if (x < x0) x0 = x; if (x > x1) x1 = x; } }
+    for (let y = Math.floor(r.top - 50); y <= r.bottom + 50; y++) { const at = document.elementFromPoint(cx, y); if (at && el.contains(at)) { if (y < y0) y0 = y; if (y > y1) y1 = y; } }
     const own = (at: Element | null) => !!at && (el.contains(at) || (el.id !== '' && !!at.closest(`label[for="${el.id}"]`)) || !!at.closest('label')?.contains(el) || (el instanceof HTMLLabelElement && !!at && !!at.closest('[data-slot="checkbox"]') && !!el.parentElement?.contains(at)));
     const inset = Math.min(3, r.width / 3, r.height / 3);
     const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + inset, r.top + inset], [r.right - inset, r.top + inset], [r.left + inset, r.bottom - inset], [r.right - inset, r.bottom - inset]];
