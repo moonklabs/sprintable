@@ -96,8 +96,8 @@ def build_report_blocks(args: SendProgressReportInput) -> list[dict]:
 
 
 async def send_progress_report(args: SendProgressReportInput) -> list[TextContent]:
-    """사람에게 숫자 · 상태 · 진행 · 목록을 보고할 때 쓴다 — `headline`(머리말 한 줄) · `items`(항목별 상태) · `stats`(수치)를 주면 한 장의 카드로 간다.
-    긴 글을 `send_chat_message`의 content에 쓰는 대신 이 도구를 부른다(보내는 길은 같다 — 응답도 같다)."""
+    """여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 쓴다 — `headline`(머리말 한 줄) · `items`(항목별 상태) · `stats`(수치)를 주면 한 장의 카드로 간다.
+    긴 글을 `send_chat_message`의 content에 쓰는 대신 이 도구를 부른다(보내는 길은 같다 — 응답도 같다). 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 쓰지 않는다 — 글 한 줄로 답한다."""
     try:
         return await send_chat_message(
             SendChatInput(

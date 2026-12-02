@@ -159,7 +159,7 @@ class SendChatInput(ConversationScopedInput):
         default="",
         description=(
             # story 5100 (가): the FIRST line of the argument an agent fills — the words are the PO's (12-02): a report of numbers · states · progress · a list goes to a person as a card, and `content` is only its one-line head.
-            "사람에게 숫자 · 상태 · 진행 · 목록을 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). "
+            "여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)에는 답이 값 하나이면 카드 없이 글 한 줄로 답한다(항목별 값이 여럿이면 카드). "
             "메시지 본문(`blocks`를 보내면 비워도 된다 — 서버가 머리·첫 글·항목 수로 채운다). 「#24」처럼 맨 스토리 번호만 써도(코드블록/인라인코드 제외) "
             "서버가 발신 시점에 자동으로 entity 임베드 카드로 승격한다 — 문법을 몰라도 됨. "
             "doc/epic 등 다른 엔티티나 커스텀 표시 문구가 필요하면 `mentions` 필드로 "

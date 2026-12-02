@@ -19,7 +19,7 @@ from sprintable_mcp.tools.progress_report import (
     ProgressItemInput, SendProgressReportInput, build_report_blocks, send_progress_report,
 )
 
-WORDS = "사람에게 숫자 · 상태 · 진행 · 목록을 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset)"
+WORDS = "여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)에는 답이 값 하나이면 카드 없이 글 한 줄로 답한다(항목별 값이 여럿이면 카드)."
 TOOL = "sprintable_send_progress_report"
 
 
@@ -64,7 +64,7 @@ def test_the_connect_time_instructions_name_the_tool_and_keep_their_limits():
 def test_the_tool_is_registered_loaded_from_the_start_and_says_what_it_is_for_in_its_first_words():
     assert server._TOOL_META[TOOL] == {"anthropic/alwaysLoad": True}  # a bare client does not have to search for it
     doc = _doc(TOOL)
-    assert doc.startswith("[조직] 사람에게 숫자 · 상태 · 진행 · 목록을 보고할 때"), doc[:80]
+    assert doc.startswith("[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때"), doc[:80]
     for word in ("headline", "items", "stats", "pending|active|done|blocked"):
         assert word in doc, word
     cls = next(c for n, _d, c, _f in server._TOOL_DEFS if n == TOOL)
@@ -287,3 +287,42 @@ def test_percent_is_an_integer_not_a_bool_or_a_float_like_the_servers_rule(pct):
 def test_percent_zero_and_a_hundred_are_integers_and_pass():
     for p in (0, 1, 99, 100):
         assert build_report_blocks(_args(items=[{"label": "a", "status": "done", "percent": p}]))[-1]["items"][0]["percent"] == p
+
+
+# ── 5100 measurement (12-02 · PO): the question «how many stories does this project have?» got a card 5/5 (Claude and Codex) — the words hung on the word «numbers»; the four
+#    texts now say: SEVERAL items' states · progress · figures → a card; ONE short question (how many · who · when) → one line of text ─────────────────────────────────
+ONE_QUESTION = "하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)"
+
+
+def test_all_four_texts_send_a_one_line_question_to_text_not_a_card():
+    assert ONE_QUESTION in (SendChatInput.model_fields["content"].description or "")
+    assert ONE_QUESTION in _doc("sprintable_send_chat_message")
+    assert ONE_QUESTION in _doc(TOOL)
+    assert ONE_QUESTION in (SendProgressReportInput.__doc__ or "") or ONE_QUESTION in (send_progress_report.__doc__ or "")
+    ins = server.mcp.instructions or ""
+    assert "ONE question (how many · who · when) is one line of text — no card" in ins
+    assert len(ins) < 2048
+
+
+def test_no_text_sends_every_number_to_a_card_any_more():
+    """the old first words — «숫자 · 상태 · 진행 · 목록» for any report — are gone from all four (the word «숫자» alone pulled a one-number answer into a card)"""
+    old = "사람에게 숫자 · 상태 · 진행 · 목록을"
+    assert old not in (SendChatInput.model_fields["content"].description or "")
+    assert old not in _doc("sprintable_send_chat_message") and old not in _doc(TOOL)
+    assert "report numbers, states or progress to a person" not in (server.mcp.instructions or "")
+
+
+def test_the_first_card_sentence_of_the_connect_text_is_qualified_and_sits_in_the_first_512_characters():
+    """codex HIGH (12-02): the connect text's FIRST card sentence said «to report progress … send a CARD» for any progress — a client that keeps only the first 512 characters never saw the exception"""
+    ins = server.mcp.instructions or ""
+    first = "to report several items' progress"
+    assert first in ins[:512], ins[:300]
+    assert "to report progress, ask a person" not in ins
+    assert "SEVERAL items" in ins and "an answer of several values is a card" in ins
+
+
+def test_the_one_line_exception_is_for_an_answer_of_ONE_value():
+    """codex MEDIUM: «how many stories in EACH project?» is one short question with several values — a card; only a one-value answer is a line of text"""
+    assert "답이 값 하나이면" in (SendChatInput.model_fields["content"].description or "")
+    assert "답이 값 하나이면" in _doc("sprintable_send_chat_message") and "답이 값 하나이면" in _doc(TOOL)
+    assert "답이 값 하나이면" in (send_progress_report.__doc__ or "")
