@@ -351,7 +351,7 @@ export function ActivationChecklistBanner({ placement = 'shell' }: { placement?:
   }
 
   return (
-    <Alert variant="info" className="relative" data-testid="activation-banner">
+    <Alert variant="info" className="relative touch:pr-14" data-testid="activation-banner">
       <AlertTitle>{t(localWords ? 'bannerTitleLocal' : 'bannerTitle')}</AlertTitle>
       <AlertDescription>{t('bannerProgress', { completed: state.completed, total: state.total })}</AlertDescription>
 

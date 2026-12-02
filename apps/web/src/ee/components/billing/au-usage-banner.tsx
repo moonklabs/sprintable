@@ -135,7 +135,7 @@ export function AuUsageBanner() {
   };
 
   return (
-    <Alert variant={isPaused ? 'destructive' : 'warning'}>
+    <Alert variant={isPaused ? 'destructive' : 'warning'} className={isPaused ? undefined : 'touch:pr-14'}>  {/* story 5105: the dismiss button (absolute · 44 on a finger) lies over the right end — the text leaves its room */}
       {isPaused ? <AlertOctagon className="size-ds-icon-sm text-destructive" /> : <AlertTriangle className="size-ds-icon-sm" />}
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>{desc}</AlertDescription>

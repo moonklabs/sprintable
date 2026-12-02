@@ -36,18 +36,18 @@ const buttonVariants = cva(
         glass: "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
       },
       // story 5099 — the PRESS floor is the phone's: default · lg · icon · icon-lg are the desktop control height 40 on a mouse (`h-ds-control` · `size-ds-control` — the same value as the ds Button) and 44 on a finger (`touch:`). They used to be
-      // `h-9 min-h-11 min-w-11` / `size-11`: a 36 that every pointer got lifted to 44. xs · sm · icon-xs · icon-sm are the dense sizes and carry no floor (unchanged).
+      // `h-9 min-h-11 min-w-11` / `size-11`: a 36 that every pointer got lifted to 44. xs · sm · icon-xs · icon-sm are the dense sizes: they keep their own small size on a mouse (24 · 28 · 24 · 28) and, since story 5105, are a 44 press on a finger too (`touch:min-h-ds-touch touch:min-w-ds-touch` · `touch:size-ds-touch`).
       size: {
         default:
           "h-ds-control touch:min-h-ds-touch touch:min-w-ds-touch gap-1.5 px-3 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-        xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-editorial-ui in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-ds-icon-sm",
+        xs: "h-6 touch:min-h-ds-touch touch:min-w-ds-touch gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 touch:min-h-ds-touch touch:min-w-ds-touch gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-editorial-ui in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-ds-icon-sm",
         lg: "h-ds-control touch:min-h-ds-touch touch:min-w-ds-touch gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         icon: "size-ds-control touch:size-ds-touch",
         "icon-xs":
-          "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
+          "size-6 touch:size-ds-touch rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
         "icon-sm":
-          "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
+          "size-7 touch:size-ds-touch rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-ds-control touch:size-ds-touch",
       },
     },

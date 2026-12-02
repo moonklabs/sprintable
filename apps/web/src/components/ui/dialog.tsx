@@ -112,7 +112,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
       // story #4210 후속(배포 20 라이브 · 1440 X가 «Apply to project» 위에 겹침 · 유나 규격) — 닫기(X)가 있으면 **머리 줄 전체**
       // (제목 · 머리 액션 · 배지 · 라벨)가 X 자리를 비운다. 예전엔 DialogTitle만 비켜서 같은 줄의 버튼·배지·라벨이 X 밑에 깔렸다.
       // 첫 자식 전체에 거는 규칙은 쓰지 않는다 — 내용 전체를 한 래퍼로 감싼 다이얼로그(레시피 상세)는 본문까지 32px을 잃는다(PO 리뷰).
-      className={cn("flex flex-col gap-2 group-data-[close-button]/dialog:pr-8", className)}
+      className={cn("flex flex-col gap-2 group-data-[close-button]/dialog:pr-8 touch:group-data-[close-button]/dialog:pr-14", className)}  // (story 5105: the corner close is a 44 box on a finger — the header row leaves 56 px, not 32)
       {...props}
     />
   )
@@ -153,7 +153,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
       className={cn(
         // story #4210 — 닫기(X, absolute top-2 right-2 · 28px)가 떠 있을 때만 제목 오른쪽을 비워 긴 제목(en)이 X 밑으로
         // 들어가지 않게. 닫기 버튼이 없는 다이얼로그는 제목 폭 그대로. DialogHeader 안이면 머리 줄이 이미 비우므로 제목은 안 비운다(이중 32px 방지).
-        "font-heading text-base leading-none font-medium group-data-[close-button]/dialog:not-in-data-[slot=dialog-header]:pr-8",
+        "font-heading text-base leading-none font-medium group-data-[close-button]/dialog:not-in-data-[slot=dialog-header]:pr-8 touch:group-data-[close-button]/dialog:not-in-data-[slot=dialog-header]:pr-14",
         className
       )}
       {...props}
