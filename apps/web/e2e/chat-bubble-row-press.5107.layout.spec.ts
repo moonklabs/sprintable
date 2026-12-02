@@ -140,7 +140,7 @@ for (const dark of [false, true]) {
         await page.screenshot({ path: path.join(OUT, `bubble-row-${width}-${tag}.png`) });
         const kinds: Record<string, number> = {};
         for (const b of bx) kinds[b.kind] = (kinds[b.kind] ?? 0) + 1;
-        expect(kinds, 'the 13 rows drew the presses they should (a test that finds none passes on a revert)').toEqual(EXPECT_TOUCH);
+        expect(kinds, 'the 16 rows drew the presses they should (a test that finds none passes on a revert)').toEqual(EXPECT_TOUCH);
         const small = bx.filter((b) => b.w < 43.5 || b.h < 43.5).map((b) => `r${b.row}:${b.kind} ${Math.round(b.w)}×${Math.round(b.h)}`);
         expect(small, `presses under 44: ${small.join(' | ')}`).toEqual([]);
         expect(ov.map((o) => `${o.a} × ${o.b} ${o.ow}×${o.oh}`), 'overlapping presses').toEqual([]);

@@ -116,7 +116,11 @@ for (const dark of [false, true]) {
         const bx = await read(page);
         await page.screenshot({ path: path.join(OUT, `goal-rows-${width}-${tag}.png`) });
         expect(bx.length, `the 4 rows drew a grip and a delete each (${bx.map((b) => b.kind).join(' | ')})`).toBeGreaterThanOrEqual(8);
-        expect(bx.filter((b) => /삭제|Delete|delete/.test(b.kind)).length, 'a delete in each of the 4 rows (the human-only action is drawn)').toBe(4);
+        for (const row of [1, 2, 3, 4]) {
+          const mine = bx.filter((b) => b.row === row);
+          expect(mine.filter((b) => /삭제|Delete|delete/.test(b.kind)).length, `row ${row}: a delete (the human-only action is drawn)`).toBe(1);
+          expect(mine.length, `row ${row}: its grip and its delete (${mine.map((b) => b.kind).join(' | ')})`).toBeGreaterThanOrEqual(2);
+        }
         const small = bx.filter((b) => b.w < 43.5 || b.h < 43.5).map((b) => `r${b.row}:${b.kind} ${Math.round(b.w)}×${Math.round(b.h)}`);
         expect(small, `presses under 44: ${small.join(' | ')}`).toEqual([]);
         expect(overlaps(bx).map((o) => `${o.a} × ${o.b} ${o.ow}×${o.oh}`), 'overlapping presses').toEqual([]);
