@@ -61,6 +61,8 @@ async function build() {
 
 
 
+// the project line's ⌄ count, read ONLY from the copy of the tree that is drawn (the view mounts the tree twice — the desktop aside and the phone drawer — and the hidden copy comes first in the DOM)
+const projectBoxSvgs = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll('aside span')).filter((e) => e.textContent === '프로젝트' && e.getClientRects().length > 0).map((e) => e.parentElement!.querySelectorAll('svg').length));
 const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))));
 const OUT = path.join(os.homedir(), '.sprintable-shared', 'nwachukwu', '5113-shots');
 const FOLDERS = [{ id: 'f1', name: '문서', parent_id: null, project_id: 'p1' }, { id: 'f2', name: '이미지', parent_id: null, project_id: 'p1' }, { id: 'f3', name: '하위 폴더', parent_id: 'f1', project_id: 'p1' }];
@@ -143,7 +145,9 @@ for (const dark of [false, true]) {
         expect(sharing(tree), 'folder drawer presses sharing ground').toEqual([]);
         expect(await page.getByRole('button', { name: '프로젝트' }).count(), 'the project box is not a button (it never had a handler)').toBe(0);
         expect(await page.getByText('프로젝트', { exact: true }).count(), 'the project name is still drawn').toBeGreaterThan(0);
-        expect(await page.getByText('프로젝트', { exact: true }).first().evaluate((e) => e.parentElement!.querySelectorAll('svg').length), 'the project box draws no ⌄ (nothing opens from it)').toBe(0);
+        const phoneSvgs = await projectBoxSvgs(page);
+        expect(phoneSvgs.length, 'the drawn project line is found').toBeGreaterThanOrEqual(1);
+        expect(phoneSvgs.every((n) => n === 0), 'the project box draws no ⌄ (nothing opens from it)').toBe(true);
         // the arrow lands on «fold», the rest of the row on «pick the folder»
         const arrow = await page.locator('[data-fold-arrow]').filter({ has: page.locator('svg') }).first().boundingBox();
         const row = await treeRow(page, '문서').boundingBox();
@@ -213,7 +217,9 @@ for (const dark of [false, true]) {
       expect(m.newFolder, 'new-folder keeps 30 × 30').toEqual([30, 30]);
       expect(m.arrow, 'the fold arrow keeps its 16 × 16').toEqual([16, 16]);
       expect(await page.getByRole('button', { name: '프로젝트' }).count(), 'no project button on a desktop either').toBe(0);
-      expect(await page.getByText('프로젝트', { exact: true }).first().evaluate((e) => e.parentElement!.querySelectorAll('svg').length), 'no ⌄ in the project box on a desktop either').toBe(0);
+      const deskSvgs = await projectBoxSvgs(page);
+      expect(deskSvgs.length, 'the drawn project line is found').toBeGreaterThanOrEqual(1);
+      expect(deskSvgs.every((n) => n === 0), 'no ⌄ in the project box on a desktop either').toBe(true);
     });
   });
 }
