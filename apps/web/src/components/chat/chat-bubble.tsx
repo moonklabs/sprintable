@@ -1163,7 +1163,6 @@ export function ChatBubble({
             >
               <MoreHorizontal className="size-ds-icon-sm" aria-hidden="true" />
               {/* story 5048 T0 AC4 2차 고침 — the button is drawn 32 px (the «⋯» is 16): its PRESS area is 44 on touch — a transparent band inside it reaches 6 px out on every side, so a press on the band IS a press on the button. Nothing is moved: it overlaps the 4 px gap and the reply twin's first 2 px, where the later one (the reply) wins. */}
-              <span aria-hidden="true" data-testid="chat-bubble-menu-hit" className="absolute -inset-1.5" />
             </Button>
             {onOpenThread && (
               <Button
@@ -1172,7 +1171,7 @@ export function ChatBubble({
                 data-testid="chat-bubble-reply-button-touch"
                 aria-label={isMine ? t('replyToMyMessage') : t('replyToMessageFrom', { name: displayName })}
                 onClick={handleOpenThread}
-                className={`absolute top-1/2 hidden h-11 min-h-0 w-11 min-w-0 -translate-y-1/2 items-center justify-center rounded-full border-0 p-0 text-muted-foreground touch:inline-flex ${isMine && !plainRow ? 'right-full mr-10.5' : 'left-full ml-10.5'}`}
+                className={`absolute top-1/2 hidden h-11 min-h-0 w-11 min-w-0 -translate-y-1/2 items-center justify-center rounded-full border-0 p-0 text-muted-foreground touch:inline-flex ${isMine && !plainRow ? 'right-full mr-13' : 'left-full ml-13'}`}
               >
                 <MessageSquareReply className="size-ds-icon-sm" aria-hidden="true" />
               </Button>
@@ -1186,7 +1185,7 @@ export function ChatBubble({
               onClick={handleOpenThread}
               data-chat-meta=""
               // story 5070 — «N개의 답글» is a real 44 px target on a touch screen (a taller button, not a band: a band here would lie over the «⋯» · reply buttons of the time line above — the row is only as tall as it needs, 20 px more on a row that has replies)
-              className="mt-0.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-ds-action-soft touch:min-h-ds-touch"
+              className="mt-0.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-ds-action-soft touch:mt-2.5 touch:min-h-ds-touch"
             >
               <MessageSquare className="h-3 w-3" />
               {t('replyCount', { count: replyCount })}
