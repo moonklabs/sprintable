@@ -331,7 +331,7 @@ export default function FlowPageClient({ projectId, wsSlug, projSlug }: FlowPage
             지시는 «그 수»를 이름 없이 빼는 것이었다(영역은 남긴다). 새 라벨은 숫자 없이
             "승인 흐름에서 멈춘 것"만 말한다 — 두 「막힘」이 더는 안 겹친다. */}
         <details className="rounded-lg border border-border">
-          <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-foreground">
+          <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-foreground touch:flex touch:min-h-ds-touch touch:items-center">
             {t('drawerHeadingNoCount')}
           </summary>
           <div className="border-t border-border p-3">

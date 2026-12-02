@@ -156,14 +156,14 @@ export function KanbanColumn({
 
       {/* 컬럼 헤더 */}
       <div className={`mb-3 flex flex-col gap-2 lg:[@media(max-height:600px)]:mb-2 ${collapsed ? 'items-center' : ''}`}>
-        <div className={`flex gap-3 ${collapsed ? 'flex-col items-center' : 'items-center justify-between'}`}>
+        <div className={`flex gap-3 ${collapsed ? 'flex-col items-center' : 'items-center justify-between touch:flex-wrap'}`}> {/* story 5109 ⓒ: on a phone the header's three icon buttons are 44 boxes — the actions group drops under a long title instead of squeezing it (touch:flex-wrap · touch:ml-auto below) */}
           {collapsed ? (
             <>
               <button
                 type="button"
                 aria-label={t('expandDoneColumn')}
                 onClick={onToggleCollapse} aria-expanded={!collapsed}
-                className={`flex h-5 w-5 items-center justify-center rounded transition ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
+                className={`flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded transition ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
               >
                 <ChevronDown className="size-ds-icon-sm" />
               </button>
@@ -187,7 +187,7 @@ export function KanbanColumn({
                 <span className={`size-1.5 shrink-0 rounded-full ${statusColor.dot}`} aria-hidden="true" />
                 <span className="truncate" title={label}>{label}</span>
               </h3>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5 touch:ml-auto">
                 {/* AC1: WIP 초과 배지 */}
                 {wipExceeded && (
                   <Badge variant="destructive" className="text-micro">
@@ -212,7 +212,7 @@ export function KanbanColumn({
                   aria-label={t('wipLimitSet')}
                   title={t('wipLimitSet')}
                   onClick={onWipLimitEdit}
-                  className={`flex h-5 w-5 items-center justify-center rounded transition ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
+                  className={`flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded transition ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   <svg width="12" height="12" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <path d="M11.013 1.427a1.75 1.75 0 012.474 2.474L4.92 12.47l-3.265.905.905-3.265 8.453-8.683z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
@@ -224,7 +224,7 @@ export function KanbanColumn({
                     type="button"
                     aria-label={t('collapseDoneColumn')}
                     onClick={onToggleCollapse} aria-expanded={!collapsed}
-                    className={`flex h-5 w-5 items-center justify-center rounded transition ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
+                    className={`flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded transition ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
                   >
                     <ChevronUp className="size-ds-icon-sm" />
                   </button>
@@ -235,7 +235,7 @@ export function KanbanColumn({
                     aria-label={t('addStory')}
                     title={t('addStory')}
                     onClick={startCompose}
-                    className={`flex h-5 w-5 items-center justify-center rounded transition hover:bg-muted ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
+                    className={`flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded transition hover:bg-muted ${wipExceeded ? 'text-foreground' : 'text-muted-foreground'}`}
                   >
                     <Plus className="size-ds-icon-sm" />
                   </button>

@@ -2499,6 +2499,10 @@ jobs:
       # 손으로 지은 `py-3` 단추 높이(마우스 44~46)나 `@/components/ui/input` import가 다시 생기면 FAIL(까닭 주석 `login-family-allow:` 없이는).
       - name: "Verify login-family screens use the ds Button / ds Input only (story 5103 guard)"
         run: pnpm --filter web verify:login-family-ds-controls
+      # story 5109 — 손으로 지은 네이티브 누름 요소(button · a · role=… · onClick div · 체크박스)가 폰(터치) 바닥(`touch:min-h-ds-touch` 류)도 `native-press-allow: <까닭>` 주석도 없이 새로 생기면 FAIL.
+      # 지금 있는 자리는 scripts/native-press-touch-floor-frozen.json에 얼려 늘면 RED(줄면 개수를 맞추게 RED). 5109 AC0 센서스가 드러낸 빈칸(5105 대본이 [data-slot] 부품만 읽었다).
+      - name: "Verify new native press elements carry a phone 44 floor (story 5109 guard)"
+        run: pnpm --filter web verify:native-press-touch-floor
 
       # story #3826(UX-v3·FE 2) AC1 diff 가드 — globals.css 원시 토큰(--proof-*) 값 교체
       # PR의 diff가 그 파일의 --proof-* 값·radius 값에만 있는지(alias·.dark·tsx diff 0).
