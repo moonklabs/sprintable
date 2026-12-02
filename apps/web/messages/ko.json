@@ -5689,6 +5689,9 @@
       "failed": "풀지 못했어요 — 다시 시도해 주세요"
     },
     "agentSession": {
+      "details": {
+        "toggle": "상태 자세히 보기"
+      },
       "widened": "터미널에서 권한을 넓힘 · {time} · {mode}",
       "widenedMode": {
         "default": "기본 모드",

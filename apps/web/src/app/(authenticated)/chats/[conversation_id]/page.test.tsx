@@ -243,6 +243,10 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
     expect(chips[1]!.textContent).toContain('페드루');
     expect(chips[1]!.querySelector('[data-status="online"]')?.textContent, 'the agent\'s connection word').toBe(koMessages.chats.presenceOnline);
     expect(chips[0]!.querySelector('[data-slot="ds-status-label"]'), 'a person has no connection word (no presence exists for people)').toBeNull();
+    // story 5106: from lg up the head of a DM with an agent is the strip's ONE row — no second head above it (the room head's own two rows + the strip's two were the «세 줄»)
+    expect(container.querySelectorAll('[data-testid="room-head"]'), 'one head').toHaveLength(1);
+    expect(container.querySelectorAll('[data-testid="room-head-chips"]'), 'one people row').toHaveLength(1);
+    expect(head.querySelector('[data-testid="agent-session-strip"]'), 'the head IS the strip\'s row').not.toBeNull();
   });
 
   it('⭐ while the room\'s data is not there (the lookup fails) the head draws no «+» — a button that does nothing is not drawn', async () => {

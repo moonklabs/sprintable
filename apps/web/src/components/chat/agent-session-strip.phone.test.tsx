@@ -68,18 +68,19 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root.unmount(); }); __resetDirectKeepForTest(); /* (the direct road's keeper is one per computer for the page's life: a test's screen must not leave it — or its timers — for the next; reset while the fake timers are still the ones it used) */ vi.useRealTimers(); container.remove(); document.body.innerHTML = ''; });
 
 async function settle(n = 6) { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); }
-async function render(locale: 'ko' | 'en' = 'ko') {
+async function render(locale: 'ko' | 'en' = 'ko', onRecordsOpener?: (open: (() => void) | null) => void) {
   await act(async () => {
     root.render(
       <PhoneBridgeClaim><NextIntlClientProvider locale={locale} messages={locale === 'ko' ? koMessages : enMessages} timeZone="Asia/Seoul">
-        <AgentSessionStrip agentId={AGENT} conversationId={CONV} />
+        <AgentSessionStrip agentId={AGENT} conversationId={CONV} onRecordsOpener={onRecordsOpener} />
       </NextIntlClientProvider></PhoneBridgeClaim>,
     );
   });
   await settle();
 }
 const strip = () => container.querySelector('[data-testid="agent-session-strip"]')!;
-const buttons = () => [...container.querySelectorAll('[data-testid="agent-session-buttons"] button')].map((b) => b.textContent);
+// story 5106: the row's buttons are two groups — [바뀐 파일] and [멈춤] first (always on the first row), [지금 지시] · [세션 끝내기] · [결과 확인] after (they wrap to a second row only when the first has no room); in document order
+const buttons = () => [...container.querySelectorAll('[data-testid="agent-session-buttons"] button, [data-testid="agent-session-more-buttons"] button')].map((b) => b.textContent);
 const press = async (name: string) => {
   const b = [...document.querySelectorAll('button')].find((x) => x.textContent === name) as HTMLButtonElement | undefined;
   if (!b) throw new Error(`no button ${name}`);
@@ -873,19 +874,22 @@ describe('[4733 S4b] the hard end\'s dialog points at the phone\'s own [세션 �
 });
 
 describe('the «바뀐 파일» button next to the stop / instruct buttons (story 4951 ①c)', () => {
-  it('joins THEIR group — one right-aligned group in the strip, not two (two `ml-auto` groups split the free space and the button floats mid-row)', async () => {
+  it('[바뀐 파일] and [멈춤] stand together in the ONE right-aligned group of the first row; [지금 지시] follows in its own group (it wraps to a second row only when the first has no room) — two `ml-auto` groups would split the free space and float a button mid-row', async () => {
     sessionView = { ...sessionView, can_read_changes: true, session_key: 's-1' };
     server(res(201, { command_id: CMD }));
     await render();
     expect(buttons()).toEqual(['바뀐 파일', '멈춤', '지금 지시']);
-    expect([...strip().children].filter((c) => c.classList.contains('ml-auto'))).toHaveLength(1);
+    const primary = container.querySelector('[data-testid="agent-session-primary"]')!;
+    expect([...primary.children].filter((c) => c.classList.contains('ml-auto'))).toHaveLength(1);
+    expect([...container.querySelectorAll('[data-testid="agent-session-buttons"] button')].map((b) => b.textContent)).toEqual(['바뀐 파일', '멈춤']); // the stop handle is in the FIRST group, always
+    expect([...container.querySelectorAll('[data-testid="agent-session-more-buttons"] button')].map((b) => b.textContent)).toEqual(['지금 지시']);
     // with nothing else to press it stands alone at the right end — still one group
     sessionView = { ...sessionView, state: 'idle', can_read_changes: true, session_key: 's-1' };
     await act(async () => { root.unmount(); }); root = createRoot(container);
     server(res(201, { command_id: CMD }));
     await render();
     expect(container.querySelector('[data-testid="agent-changes-open"]')).not.toBeNull();
-    expect([...strip().children].filter((c) => c.classList.contains('ml-auto'))).toHaveLength(1);
+    expect([...container.querySelector('[data-testid="agent-session-primary"]')!.children].filter((c) => c.classList.contains('ml-auto'))).toHaveLength(1);
   });
 });
 
@@ -925,10 +929,13 @@ describe('[4983] the files line of the «바뀐 파일» sheet', () => {
 });
 
 // (last in the file: its open sheet is a dialog, and a dialog left to the unmount must not be the one the earlier dialog tests start from)
-describe('[4977] the «기록» button of the strip', () => {
+describe('[4977 · 5106] the strip\'s «기록» sheet — opened from the room\'s «⋯» menu through the strip\'s opener, no button on the row', () => {
   const SETUP = '55555555-6666-4777-8888-999999999999';
   const caps = (records: unknown) => phoneCall.mockImplementation(async (type: string) => (type === 'shell.caps' ? { id: 'c', ok: true, caps: records === undefined ? {} : { records } } : { id: 'c', ok: false, code: 'bad_request' }));
   const recordsButton = () => container.querySelector('[data-testid="agent-records-open"]') as HTMLButtonElement | null;
+  const opener = vi.fn();
+  const lastOpener = () => { const calls = opener.mock.calls.filter((c) => c[0] !== undefined); return calls.length ? calls[calls.length - 1]![0] as (() => void) | null : null; };
+  beforeEach(() => { opener.mockClear(); });
 
   // story 4993 (PO ⓐ): the strip is a screen of that computer — in the phone app, with a shell that says `direct: 1` + `direct_keep: 1`, its room keeps the computer's direct road (`direct.keep` with THAT computer's id); outside the phone app, or with a session that names no computer, nothing is asked
   it('the direct road: the strip of a session that names its computer asks `direct.keep` for that computer — only inside the phone app', async () => {
@@ -950,22 +957,23 @@ describe('[4977] the «기록» button of the strip', () => {
     expect(phoneCall.mock.calls.filter((c) => c[0] === 'direct.keep' || c[0] === 'direct.status' || c[0] === 'direct.close' || c[0] === 'shell.caps')).toEqual([]); // (outside the phone app: not even the capability probe)
   });
 
-  it('the phone app · a shell that says `records: 1` · a session that names its computer → [기록] sits with the other buttons', async () => {
+  it('the phone app · a shell that says `records: 1` · a session that names its computer → NO button on the row; the strip hands the page an opener', async () => {
     server(res(201, {}));
     sessionView = { ...sessionView, setup_id: SETUP };
     caps(1);
-    await render();
-    expect(recordsButton()?.textContent).toBe(ko.records.button);
-    expect(buttons()).toEqual([ko.records.button, ko.button.stop, ko.button.instruct]);
-    expect(phoneCall.mock.calls.filter((c) => c[0] === 'shell.caps')).toHaveLength(2); // read ONCE by the strip's records button, and ONCE by the direct road's keeper (story 4993 · PO ⓐ: a different question, once per computer) — neither at every render
+    await render('ko', opener);
+    expect(recordsButton()).toBeNull(); // (PO 12-02: the «기록» button left the one-line head — the «⋯» menu holds it)
+    expect(buttons()).toEqual([ko.button.stop, ko.button.instruct]);
+    expect(typeof lastOpener()).toBe('function');
+    expect(phoneCall.mock.calls.filter((c) => c[0] === 'shell.caps')).toHaveLength(2); // read ONCE by the strip's records opener, and ONCE by the direct road's keeper (story 4993 · PO ⓐ: a different question of the same shell)
   });
 
-  it('[기록] opens the sheet of THIS chat (its title and its lead) and reads through the shell\'s own words only', async () => {
+  it('the opener opens the sheet of THIS chat (its title and its lead) and reads through the shell\'s own words only', async () => {
     server(res(201, {}));
     sessionView = { ...sessionView, setup_id: SETUP };
     caps(1);
-    await render();
-    await act(async () => { recordsButton()!.click(); });
+    await render('ko', opener);
+    await act(async () => { lastOpener()!(); });
     await settle();
     expect(document.querySelector('[data-testid="agent-records-sheet"]')).not.toBeNull();
     expect(document.body.textContent).toContain(ko.records.title);
@@ -973,79 +981,74 @@ describe('[4977] the «기록» button of the strip', () => {
     expect(document.querySelector('[data-testid="agent-records-computer"]')!.textContent).toBe(ko.records.computer.replace('{name}', 'SYJ-MacBook-Pro')); // whose history it is: the session's own computer
   });
 
-  it('no button: an older shell (no `records`, or a word that is not 1) · a session that names no computer · the browser — and the browser never asks the shell', async () => {
+  it('no opener: an older shell (no `records`, or a word that is not 1) · a session that names no computer · the browser — and the browser never asks the shell', async () => {
     server(res(201, {}));
     sessionView = { ...sessionView, setup_id: SETUP };
     for (const records of [undefined, 0, 2, true, '1']) {
       await act(async () => { root.unmount(); });
       root = createRoot(container);
+      opener.mockClear();
       caps(records);
-      await render();
-      expect(recordsButton(), String(records)).toBeNull();
+      await render('ko', opener);
+      expect(lastOpener(), String(records)).toBeNull();
     }
     sessionView = { ...sessionView, setup_id: null };
     await act(async () => { root.unmount(); });
     root = createRoot(container);
+    opener.mockClear();
     caps(1);
-    await render();
-    expect(recordsButton()).toBeNull();
+    await render('ko', opener);
+    expect(lastOpener()).toBeNull();
     sessionView = { ...sessionView, setup_id: SETUP };
     phone = false;
     phoneCall.mockClear();
     await act(async () => { root.unmount(); });
     root = createRoot(container);
+    opener.mockClear();
     caps(1);
-    await render();
-    expect(recordsButton()).toBeNull();
+    await render('ko', opener);
+    expect(lastOpener()).toBeNull();
     expect(phoneCall.mock.calls.filter((c) => c[0] === 'shell.caps')).toEqual([]);
   });
 
-  it('the button goes when a later read of the session no longer names its computer (the shell\'s earlier answer is not enough)', async () => {
+  it('the opener goes when a later read of the session no longer names its computer (the shell\'s earlier answer is not enough)', async () => {
     vi.useFakeTimers();
     server(res(201, {}));
     sessionView = { ...sessionView, setup_id: SETUP };
     caps(1);
-    await render();
-    expect(recordsButton()).not.toBeNull();
+    await render('ko', opener);
+    expect(lastOpener()).not.toBeNull();
     sessionView = { ...sessionView, setup_id: null };
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     await settle();
-    expect(recordsButton()).toBeNull();
+    expect(lastOpener()).toBeNull();
   });
 
-  it('a session that loses its computer and gets one back does not reopen the sheet by itself, and the button waits for the shell to say again', async () => {
+  it('a session that loses its computer and gets one back does not reopen the sheet by itself, and the opener waits for the shell to say again', async () => {
     vi.useFakeTimers();
     server(res(201, {}));
     sessionView = { ...sessionView, setup_id: SETUP };
     caps(1);
-    await render();
-    await act(async () => { recordsButton()!.click(); });
+    await render('ko', opener);
+    await act(async () => { lastOpener()!(); });
     await settle();
     expect(document.querySelector('[data-testid="agent-records-sheet"]')).not.toBeNull();
     sessionView = { ...sessionView, setup_id: null };
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     await settle();
-    expect(recordsButton()).toBeNull();
+    expect(lastOpener()).toBeNull();
     expect(document.querySelector('[data-testid="agent-records-sheet"]')).toBeNull();
     let release: (v: unknown) => void = () => {};
     phoneCall.mockImplementation(() => new Promise((r) => { release = r; })); // the shell has not answered yet
     sessionView = { ...sessionView, setup_id: SETUP };
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     await settle();
-    expect(recordsButton()).toBeNull(); // not before the shell says it again
+    expect(lastOpener()).toBeNull(); // not before the shell says it again
     expect(document.querySelector('[data-testid="agent-records-sheet"]')).toBeNull();
     await act(async () => { release({ id: 'c', ok: true, caps: { records: 1 } }); });
     await settle();
-    expect(recordsButton()).not.toBeNull();
+    expect(lastOpener()).not.toBeNull();
     expect(document.querySelector('[data-testid="agent-records-sheet"]')).toBeNull(); // and the sheet stays shut
-  });
-
-  it('with no other button (the agent is idle) [기록] stands alone at the right end', async () => {
-    server(res(201, {}));
-    sessionView = { ...sessionView, setup_id: SETUP, state: 'idle' };
-    caps(1);
-    await render();
-    expect(container.querySelector('[data-testid="agent-changes-buttons"] [data-testid="agent-records-open"]')).not.toBeNull();
   });
 });
 

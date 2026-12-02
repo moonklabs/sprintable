@@ -320,27 +320,43 @@ describe('AgentSessionStrip — a permission widened at the terminal (story #464
 // story 4686 (AC2 · Yuna run-info-1014 (2)): one muted line UNDER the status — what the session really runs on; nothing when the server tells none
 describe('AgentSessionStrip — what it runs on (story 4686)', () => {
   const runLine = () => container.querySelector('[data-testid="agent-session-run"]');
+  // story 5106: the run line lives in the state chip's disclosure — the chip is the key (aria-expanded), the line is drawn only once it is open
+  const openDetails = async () => { await act(async () => { (container.querySelector('[data-testid="agent-session-chip"]') as HTMLButtonElement).click(); }); };
   const RUN = { model: 'claude-fable-5-1', model_set: false, effort: 'high', account: 'moonklabs (Max)' };
 
-  it('says the model (+ «· 런타임 기본값» when nobody chose it) · thinking depth · account, under the status line, whole in its title', async () => {
+  it('says the model (+ «· 런타임 기본값» when nobody chose it) · thinking depth · account — in the chip\'s disclosure, not on the row — whole in its title; the state and the computer are NOT written again there', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'working', run: RUN }));
     await render();
+    expect(runLine(), 'closed: the row carries no run line').toBeNull();
+    expect(container.querySelector('[data-testid="agent-session-chip"]')!.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-testid="agent-session-chip"]')!.getAttribute('aria-controls'), 'closed: it names no region that is not there').toBeNull();
+    await openDetails();
+    const chipEl = container.querySelector('[data-testid="agent-session-chip"]')!;
+    expect(chipEl.getAttribute('aria-controls'), 'open: it names the region it opened').toBe(container.querySelector('[data-testid="agent-session-details"]')!.id);
+    expect(container.querySelector('[data-testid="agent-session-chip"]')!.getAttribute('aria-expanded')).toBe('true');
     expect(runLine()?.textContent).toBe('claude-fable-5-1 · 런타임 기본값 · 생각 깊이 높게 · moonklabs (Max)');
     expect(runLine()?.getAttribute('title')).toBe('claude-fable-5-1 · 런타임 기본값 · 생각 깊이 높게 · moonklabs (Max)');
-    // under the status: the status line comes first in the document
-    const status = container.querySelector('[data-testid="agent-session-line"]')!;
-    expect(status.compareDocumentPosition(runLine()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // the disclosure sits right under the ROW (the state and the computer are the row's — never written again inside it: PO 12-02)
+    const details = container.querySelector('[data-testid="agent-session-details"]')!;
+    expect(details.contains(runLine())).toBe(true);
+    expect(details.textContent).not.toContain('SYJ-MacBook-Pro'); // the computer's name is on the row
+    expect(details.textContent).not.toContain('작업 중'); // and so is the state's word
+    // …and a second press closes it
+    await openDetails();
+    expect(runLine()).toBeNull();
   });
 
   it('English words; a named model carries no suffix; no account → no tail', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'idle', run: { model: 'gpt-5-codex', model_set: true, effort: 'medium' } }));
     await render('en');
+    await openDetails();
     expect(runLine()?.textContent).toBe('gpt-5-codex · Thinking depth Medium');
   });
 
   it('a thinking depth this page does not know is left out of the line — never shown as «기본값»', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'working', run: { model: 'claude-fable-5-1', model_set: true, effort: 'turbo', account: 'moonklabs (Max)' } }));
     await render();
+    await openDetails();
     expect(runLine()?.textContent).toBe('claude-fable-5-1 · moonklabs (Max)');
   });
 

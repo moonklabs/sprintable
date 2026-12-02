@@ -5689,6 +5689,9 @@
       "failed": "Couldn't resume — please try again"
     },
     "agentSession": {
+      "details": {
+        "toggle": "Show status details"
+      },
       "widened": "Permissions widened in the terminal · {time} · {mode}",
       "widenedMode": {
         "default": "Default mode",
