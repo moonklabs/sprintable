@@ -30,9 +30,14 @@ const classNear = (file: string, anchor: string): string => {
   for (let k = i; k <= i + 6; k++) { const m = /'(relative -mb-px[^']*)'/.exec(lines[k] ?? ''); if (m) return m[1]!; }
   throw new Error(`${file}: no className near «${anchor}»`);
 };
-const acceptSrc = readFileSync(path.join(WEB, 'src', 'app', 'invite', 'accept', 'page.tsx'), 'utf8');
-const acceptBtn = /<Button asChild variant="(\w+)" size="(\w+)"([^>]*)>/.exec(acceptSrc);
-if (!acceptBtn) throw new Error('invite/accept/page.tsx: the CTA is no longer a ds Button asChild');
+const acceptLines = readFileSync(path.join(WEB, 'src', 'app', 'invite', 'accept', 'page.tsx'), 'utf8').split('\n');
+// the CTA is the ds Button asChild that holds the «goToChatButton» label (its opening tag is at most 4 lines above) — not just any Button in the file
+const acceptBtn = (() => {
+  const at = acceptLines.findIndex((l) => l.includes("t('goToChatButton')"));
+  if (at < 0) throw new Error("invite/accept/page.tsx: the «goToChatButton» label is gone");
+  for (let k = at; k >= Math.max(0, at - 4); k--) { const m = /<Button asChild variant="(\w+)" size="(\w+)"([^>]*)>/.exec(acceptLines[k]!); if (m) return m; }
+  throw new Error('invite/accept/page.tsx: the «goToChatButton» CTA is no longer a ds <Button asChild variant size>');
+})();
 type E = { id: string; kind: 'dsbtn' | 'dsbtnlink' | 'dsinput' | 'link' | 'tab'; variant?: string; size?: string; cls: string; text?: string; expect: 'press40' | 'input40' | 'link' | 'tab' };
 const APPLE = classNear('app/login/page.tsx', 'variant="primary" size="lg" className="w-full gap-2');  // (the Apple Button's own className — read from the login page source)
 const ENTRIES: E[] = [
