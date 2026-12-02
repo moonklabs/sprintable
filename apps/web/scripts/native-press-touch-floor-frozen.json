@@ -1,0 +1,869 @@
+{
+  "_comment": "story 5109 — `verify:native-press-touch-floor` 얼림 목록. src 아래 «폰(터치) 바닥 낱말도 `native-press-allow: <까닭>` 주석도 없는» 손 네이티브 누름 요소(button · a · Link · input[checkbox|radio] · role=button/switch/checkbox/tab/menuitem/option/link · onClick 달린 div/span/li/tr/td/summary/label/section/article)를 파일 이름 + 개수 + 까닭으로 얼린다. 늘면 RED(새 자리 — 폰 바닥을 달 것) · 줄어도 RED(고쳤으면 개수를 맞출 것 · 줄기만 하는 톱니). 이 목록의 개수를 올리는 diff는 PO 확인 대상. 영역별 고침(5109 ⓒ 칸반 칼럼 헤더 · 후속: 문서 편집기 · 저장 · 체크박스 · 스위치)이 이 개수를 줄인다.",
+  "files": {
+    "src/app/(authenticated)/[ws]/[proj]/docs/[slug]/inline-save-indicator.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/docs/[slug]/view/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/docs/docs-client-layout.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/docs/docs-index.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/goals/[id]/page.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/goals/goal-detail-column.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/goals/goal-list-row.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/goals/goals-client.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/goals/steer-dispatch-modal.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/loops/[id]/loop-detail-client.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/loops/loops-client.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/retro/[id]/page.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/retro/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/sprints/sprints-client.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/campaigns/[campaignId]/page.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/channel/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/chats/layout.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/content/[draftId]/page.tsx": {
+      "count": 10,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/content/channel-posts/[draftId]/page.tsx": {
+      "count": 11,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/content/channel-posts/calendar/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/content/channel-posts/engagement/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/content/channel-posts/page.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/content/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/gates/[id]/page.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/inbox/page.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/more/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/organization/content-rules/page.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/organization/events/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/organization/insights-board/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/organization/workforce/[id]/page.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx": {
+      "count": 14,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/settings/integrations/page.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/(authenticated)/settings/settings-nav-list.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/onboarding/connect-step.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/onboarding/first-instruction/first-instruction-redirect.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/privacy/page.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/quick/quick-ask.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/refund-policy/page.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/register/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/set-password/confirm/page.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/terms/page.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/app/unsubscribe/page.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/activity/dashboard-activity-timeline.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/activity/team-activity-view.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/agents/agent-limit-banner.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/agents/computer-summary-value.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/agents/member-notification-preferences-summary.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/agents/messaging-policy-section.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/agents/tool-permission-picker.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/agents/workforce-frame.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/attention-queue/attention-queue-view.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/cage/boost-execution-control.tsx": {
+      "count": 7,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/cage/gate-evidence.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/cage/newsletter-send-status.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/cage/production-workbench-evidence.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/artifact-expand-dialog.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/artifact-gallery-timeline.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/artifact-stage.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/artifact-viewer.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/commit-bar.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/component-palette.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/edit-canvas.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/export-dialog.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/property-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/canvas/story-picker-dialog.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/channel-connect/facebook-page-select-card.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat-v3/chat-v3-context-panel.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/add-participant-modal.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/agent-session-strip.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/agent-wake-notice.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/asset-embed-card.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/asset-picker-popover.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/attachment-image.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/attachment-media.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/chat-bubble.tsx": {
+      "count": 7,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/chat-input.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/chat-view.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/citation-compose-bar.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/connection-lost-banner.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/delivery-contract-modal.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/embed-card.tsx": {
+      "count": 11,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/event-block-card.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/file-viewer.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/image-lightbox.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/new-conversation-modal.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/now-strip.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/reading-panel.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/reference-drop-notice.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/sender-profile-popover.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/chat/toss-sheet.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/connect-rules-v3/connect-rules-v3-agents.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/connect-rules-v3/connect-rules-v3-channels.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/connect-rules-v3/connect-rules-v3-events.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/connect-rules-v3/connect-rules-v3-rules.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/channel-post-card.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/comment-convert-to-task-dialog.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/comment-reply-failure-note.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/comments-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/content-rule-violation.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/failure-action-badge.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/content/insight-snapshot-block.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/dashboard/activation-checklist-banner.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/desktop/desktop-devices.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/desktop/desktop-remote-devices.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/desktop/desktop-setup-progress.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/desktop/desktop-setup-quick.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/desktop/desktop-setup.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/dispatch/entity-dispatch-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-assignee-control.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-breadcrumb.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-content-renderer.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-editor.tsx": {
+      "count": 7,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-search-results.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-share-dialog.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-tree.tsx": {
+      "count": 8,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-url-chip.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/doc-url-dialog.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/code-block-copy.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/column-layout.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/embed-node.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/file-node.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/image-node.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/page-embed-node.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/slash-command.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/toggle-block.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/extensions/wiki-link.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/policy-doc-browser.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/docs/recents-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/epics/epic-swimlane-board.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/epics/hypothesis-declaration-card.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/epics/hypothesis-declaration-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/flow-canvas-resize-pane.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/flow-map-canvas.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/goal-stem-card.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/guided-hypothesis-form.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/hypothesis-earth-layer.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/hypothesis-narrative-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/next-maker-header.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/orphan-stories-panel.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/scale-ladder.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/stem-row.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/flow/unattached-bucket.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/glance/exception-stream.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/goals/goal-outcome-dialog.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/home/home-detail.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/hypotheses/hypothesis-resolve-dialog.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/hypotheses/story-hypotheses-section.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/inbox/approvals-queue.tsx": {
+      "count": 5,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/insights-board/follow-up-dialog.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/insights-board/insights-board-comments-cell.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/insights-board/results-summary-cards.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/insights-board/story-insights-compare-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/integrations/pr-link-section.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/kanban/concept-card-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/kanban/kanban-column.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/kanban/kanban-list-view.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/kanban/recipe-start-section.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/kanban/story-card.tsx": {
+      "count": 9,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/kanban/story-detail-panel.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/locale-switcher.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/loop-queue/loop-queue-client.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/loops/context-pack-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/loops/loop-create-dialog.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/meetings/ai-summarize-button.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/meetings/audio-recorder.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/business-info-disclosure.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/create-organization-dialog.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/nav-rail.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/nav-v3-item-list.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/project-limit-banner.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/sidebar-nav-parts.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/theme-toggle.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/top-bar-path.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/nav/unified-switcher.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/org-briefing/agent-state-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/org-briefing/control-board/control-board.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/org-briefing/today-sections.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/organization/apply-recipe-dialog.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/organization/event-definer-form.tsx": {
+      "count": 12,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/organization/event-definition-dialogs.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/organization/marketing-recipe-apply-dialog.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/outcome/outcome-intent-fields.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/presence/team-presence-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/proof-capsule/proof-capsule.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/release-notes/release-notes-dialog.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/retro/sprint-close-cockpit.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/settings/integration-card.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/settings/workflow-execution-history-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/settings/workflow-template-gallery-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/shared/avatar-edit-card.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/shared/entity-aware-textarea.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/shared/rejected-relations-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/shared/story-origin-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/sprints/hypothesis-declaration-card.tsx": {
+      "count": 6,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/standup/board-bridge-modal.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/standup/standup-feedback-dialog.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/storage/storage-asset-row.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/storage/storage-detail-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/storage/storage-folder-tree.tsx": {
+      "count": 8,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/storage/storage-source-usage-list.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/storage/storage-view.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/support-widget/support-widget-panel.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/team/team-tabs.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/ui/sidebar.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/ui/toast.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/ui/upgrade-modal.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/verify/chat-proof-embed.tsx": {
+      "count": 2,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/verify/chat-proof-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/verify/evidence-section.tsx": {
+      "count": 9,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/work-list/work-list-detail-panel.tsx": {
+      "count": 3,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/work-list/work-list-row.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/workcell/workcell.tsx": {
+      "count": 4,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/components/workspace/workspace-frame-tabs.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/ee/components/billing/billing-tab.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    },
+    "src/ee/components/billing/order-history-section.tsx": {
+      "count": 1,
+      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
+    }
+  }
+}
