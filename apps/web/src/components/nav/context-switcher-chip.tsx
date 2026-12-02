@@ -116,7 +116,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
           // shrink-[10000]: 제목(기준 폭 = 글자 폭 · shrink 1)과 비례로 줄면 제목도 소수점 픽셀만큼 줄어 고밀도 화면(DPR 2 · 3)에서 «실…»이 된다(캡처 실측).
           // 비율을 1만 배로 두면 제목 몫이 레이아웃 단위(1/64px) 아래라 사실상 0 — 칩이 최소 폭에 닿은 뒤에야 제목이 남은 부족분을 떠안는다.
           // 유나 판단 ②: 태블릿 폭(상단바 막대 640px 이상)에선 칩이 머리글자까지 접히지 않게 120px 바닥 — 그 뒤 모자란 폭은 제목이 말줄임. 폰은 44px 그대로.
-          className="h-11 min-h-0 min-w-11 @[40rem]:min-w-[7.5rem] max-w-[190px] shrink-[10000] justify-start gap-2 overflow-hidden rounded-xl border border-border bg-card px-2 py-1.5 text-left font-normal hover:bg-muted disabled:opacity-60 lg:hidden"
+          className="h-11 min-h-0 @[40rem]:min-w-[7.5rem] touch:@[40rem]:min-w-[7.5rem] max-w-[190px] shrink-[10000] justify-start gap-2 overflow-hidden rounded-xl border border-border bg-card px-2 py-1.5 text-left font-normal hover:bg-muted disabled:opacity-60 lg:hidden"
           aria-label={t('switcherMobileTriggerAria')}
         >
           <OrgInitial name={s.displayOrg} className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-brand text-xs font-semibold text-brand-foreground" />
@@ -179,7 +179,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                     disabled={s.pending}
                     onClick={() => void s.switchProject(project.projectId)}
                     aria-current={isCurrent ? 'true' : undefined}
-                    className={`min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isCurrent ? 'bg-brand/10' : ''}`}
+                    className={`w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isCurrent ? 'bg-brand/10' : ''}`}
                   >
                     <OrgInitial
                       name={project.projectName}
@@ -196,7 +196,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
               type="button"
               variant="ghost"
               onClick={() => s.setCreateProjectOpen(true)}
-              className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text"
+              className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text"
             >
               <Plus className="size-ds-icon-md shrink-0" />
               <span className="text-sm">{t('switcherNewProject')}</span>
@@ -236,7 +236,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                         variant="ghost"
                         disabled={s.pending}
                         onClick={() => void s.switchOrgAndProject(org.orgId, project.projectId)}
-                        className="min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60"
+                        className="w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60"
                       >
                         <span className="min-w-0 flex-1 truncate text-editorial-ui">{project.projectName}</span>
                         <ChevronRight className="size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
@@ -248,7 +248,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                       variant="ghost"
                       disabled={s.pending}
                       onClick={() => void s.switchOrg(org.orgId)}
-                      className="min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal text-muted-foreground hover:bg-accent hover:text-muted-foreground disabled:opacity-60"
+                      className="w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal text-muted-foreground hover:bg-accent hover:text-muted-foreground disabled:opacity-60"
                     >
                       <span className="flex-1 text-editorial-ui">{t('switcherSwitchToOrg')}</span>
                       <ChevronRight className="size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
@@ -263,7 +263,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                 type="button"
                 variant="ghost"
                 onClick={() => s.setCreateOrgOpen(true)}
-                className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent"
+                className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent"
               >
                 <Plus className="size-ds-icon-md shrink-0" />
                 <span className="text-sm">{t('switcherNewOrganization')}</span>
@@ -293,7 +293,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                       disabled={acc.busy !== null || isActive}
                       onClick={() => void acc.handleSwitch(account)}
                       aria-current={isActive ? 'true' : undefined}
-                      className={`min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isActive ? 'bg-brand/10' : ''}`}
+                      className={`w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isActive ? 'bg-brand/10' : ''}`}
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
                         {firstGraphemes(label, 1).toUpperCase()}
@@ -318,7 +318,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                   variant="ghost"
                   disabled={acc.atCap || acc.busy !== null}
                   onClick={() => void acc.handleAdd()}
-                  className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text disabled:opacity-60"
+                  className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text disabled:opacity-60"
                 >
                   {acc.busy === 'add' ? <Loader2 className="size-ds-icon-md animate-spin" /> : <Plus className="size-ds-icon-md" />}
                   <span className="flex-1 text-sm">{acc.t('addAccount')}</span>
@@ -329,7 +329,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                   variant="ghost"
                   disabled={acc.busy !== null}
                   onClick={() => void acc.handleSignOut('this')}
-                  className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
+                  className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
                 >
                   <LogOut className="size-ds-icon-md" />
                   <span className="text-sm">{acc.others.length > 0 ? acc.t('signOutThis') : acc.tc('logout')}</span>
@@ -340,7 +340,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                     variant="ghost"
                     disabled={acc.busy !== null}
                     onClick={() => void acc.handleSignOut('all')}
-                    className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
+                    className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
                   >
                     <LogOut className="size-ds-icon-md" />
                     <span className="text-sm">{acc.t('signOutAll')}</span>

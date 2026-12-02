@@ -46,7 +46,7 @@ export function GoalsHead({
         </div>
         <div
           data-testid="goals-head-controls"
-          className="focus-inset flex min-h-11 w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto lg:ml-auto lg:min-h-0 lg:w-auto lg:flex-wrap lg:overflow-visible"
+          className="focus-inset flex touch:min-h-ds-touch w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto lg:ml-auto lg:min-h-0 lg:w-auto lg:flex-wrap lg:overflow-visible"
         >
           <div className="flex shrink-0 items-center gap-1" role="group" aria-label={t('viewLabel')} data-testid="goals-view-switch">
             <span className="text-ds-small text-ds-ink-3">{t('viewLabel')}</span>

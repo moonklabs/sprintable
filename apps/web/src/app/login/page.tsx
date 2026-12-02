@@ -275,16 +275,16 @@ export default function LoginPage() {
             {/* the notice for the button above: continuing with Google (or Apple) on a first visit makes the account and records the terms (tos_accepted=true) — it stays the next sibling of those buttons */}
             <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-ds-small text-ds-ink-3" data-testid="login-terms-line">
               <span>{t('termsPrefix')}</span>
-              <a href="/terms" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-ds-ink">{t('termsOfService')}</a>
+              <a href="/terms" target="_blank" className="inline-flex touch:min-h-ds-touch touch:min-w-ds-touch items-center justify-center underline hover:text-ds-ink">{t('termsOfService')}</a>
               <span>{t('and')}</span>
-              <a href="/privacy" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-ds-ink">{t('privacyPolicy')}</a>
+              <a href="/privacy" target="_blank" className="inline-flex touch:min-h-ds-touch touch:min-w-ds-touch items-center justify-center underline hover:text-ds-ink">{t('privacyPolicy')}</a>
             </p>
 
           </div>
         )}
 
         <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-ds-body text-ds-ink-3">
-          <Link href="/forgot-password" className="inline-flex min-h-11 items-center font-medium text-brand-text hover:text-ds-ink-2">
+          <Link href="/forgot-password" className="inline-flex touch:min-h-ds-touch items-center font-medium text-brand-text hover:text-ds-ink-2">
             {t('forgotPassword')}
           </Link>
         </p>
@@ -295,7 +295,7 @@ export default function LoginPage() {
               "회원가입"으로 넘어가는 순간 버려짐). OAuth 버튼들(위)과 동일 패턴으로 전파. */}
           <Link
             href={nextParam ? `/register?next=${encodeURIComponent(nextParam)}` : '/register'}
-            className="inline-flex min-h-11 items-center font-medium text-brand-text hover:text-ds-ink-2"
+            className="inline-flex touch:min-h-ds-touch items-center font-medium text-brand-text hover:text-ds-ink-2"
           >
             {t('signUp')}
           </Link>
