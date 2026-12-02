@@ -31,7 +31,8 @@ const REASON = /all-pointers-44:\s*\S.{5,}/;
 
 export interface Hit { line: number; token: string; ok: 'reason' | 'released' | null }
 
-export function findBare(text: string, fileName = 'x.tsx'): Hit[] {
+/** the whole AST reading of one file — no shortcut (the reference the pre-filter must equal) */
+export function findBareAst(text: string, fileName = 'x.tsx'): Hit[] {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, fileName.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const lines = text.split('\n');
   const hits: Hit[] = [];
@@ -52,6 +53,13 @@ export function findBare(text: string, fileName = 'x.tsx'): Hit[] {
   };
   visit(sf);
   return hits;
+}
+
+export function findBare(text: string, fileName = 'x.tsx'): Hit[] {
+  // story 5098 — the AST parse of ~3800 files was the whole cost of the real-tree run (1.1–1.6 s alone · 5.2 s on a busy CI worker = the default 5 s test limit). The word this guard looks for is `<utility>-ds-touch`, so a file whose text has no `ds-touch` at all cannot hold a hit:
+  // skipping its parse is EXACT (same hits · same order — a test pins it against `findBareAst`), not a weaker check; a file that does carry the word still goes through the AST.
+  if (!text.includes('ds-touch')) return [];
+  return findBareAst(text, fileName);
 }
 
 function listFiles(dir: string): string[] {
