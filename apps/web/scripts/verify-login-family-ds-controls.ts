@@ -32,6 +32,7 @@ export const FAMILY_FILES = [
   'app/invite/accept/invite-accept-client.tsx',
   'app/native/oauth-return/page.tsx',
   'app/native/continue/page.tsx',
+  'app/mfa/mfa-client.tsx',
 ] as const;
 
 const PY3 = /(?<![:\w-])py-3(?![\w./-])/;

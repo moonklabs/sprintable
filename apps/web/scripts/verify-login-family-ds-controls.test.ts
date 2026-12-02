@@ -42,9 +42,10 @@ describe('verify-login-family-ds-controls — the two forbidden forms', () => {
 });
 
 describe('verify-login-family-ds-controls — the real tree', () => {
-  it('lists 12 files (the invite/accept server page too) and every one exists and is clean', () => {
-    expect(FAMILY_FILES.length).toBeGreaterThanOrEqual(12);
+  it('lists 13 files (the invite/accept server page and the MFA screen too) and every one exists and is clean', () => {
+    expect(FAMILY_FILES.length).toBeGreaterThanOrEqual(13);
     expect(FAMILY_FILES).toContain('app/invite/accept/page.tsx');
+    expect(FAMILY_FILES).toContain('app/mfa/mfa-client.tsx');
     expect(check()).toEqual([]);
   });
   it('a missing listed file is reported (a rename must not turn the guard into a silent pass)', () => {
