@@ -75,8 +75,9 @@ function FolderNode({
       >
         <span
           // story 5113 — the fold arrow is its own press inside the row (it stops the row's «pick the folder»): on a phone its hand area is 44 × 44 from the row's
-          // left edge, while the 16 px drawn arrow and the layout stay where they were (negative margins give back the extra width; -my gives back the height).
-          className="grid w-ds-icon-sm place-items-center text-xs opacity-55 touch:-ml-2 touch:-mr-5 touch:-my-1.5 touch:h-ds-touch touch:w-ds-touch"
+          // left edge, while the 16 px drawn arrow (kept at its old spot by `justify-items-start` + `pl-2`) and the layout stay where they were (negative margins give back the extra width; -my gives back the height).
+          // The folder icon right after it lies under the box's right 13 px: on a phone it lets taps through (`touch:pointer-events-none` below), so the whole 44 folds.
+          className="grid w-ds-icon-sm place-items-center text-xs opacity-55 touch:-ml-2 touch:-mr-5 touch:-my-1.5 touch:h-ds-touch touch:w-ds-touch touch:justify-items-start touch:pl-2"
           aria-hidden="true"
           onClick={(e) => {
             if (hasChildren) {
@@ -87,7 +88,7 @@ function FolderNode({
         >
           {hasChildren ? (expanded ? <ChevronDown className="size-ds-icon-sm" /> : <ChevronRight className="size-ds-icon-sm" />) : null}
         </span>
-        <span className="grid size-ds-icon-sm place-items-center opacity-80">
+        <span className="grid size-ds-icon-sm place-items-center opacity-80 touch:pointer-events-none">
           <FolderIcon className="size-ds-icon-sm" />
         </span>
         <span className="truncate">{folder.name}</span>
@@ -187,12 +188,11 @@ export function StorageFolderTree({
     <aside className="flex min-h-0 w-full flex-col border-r border-ds-line bg-ds-surface">
       {/* 프로젝트 필터(어포던스 — 전환은 앱 레벨 switcher 담당) */}
       <div className="px-3 pb-2 pt-3">
-        {/* story 5113 — it never had a press handler (the switch lives in the app-level switcher), so it is a plain box, not a button that looks pressable and does nothing. */}
+        {/* story 5113 — it never had a press handler (the switch lives in the app-level switcher), so it is a plain box, not a button that looks pressable and does nothing — and it no longer draws the ⌄ that said «press to open». */}
         <div className="flex w-full items-center gap-2 rounded-[0.5rem] border border-ds-line bg-ds-surface px-[10px] py-2 text-xs text-ds-ink">
           {/* story #2023 ⓑ: 상태 점=L5, 브랜드 아님 */}
           <span className="size-2 shrink-0 rounded-full bg-ds-action" />
           <span className="truncate">{projectName ?? 'Sprintable'}</span>
-          <ChevronDown className="ml-auto size-ds-icon-sm shrink-0 opacity-50" />
         </div>
       </div>
 

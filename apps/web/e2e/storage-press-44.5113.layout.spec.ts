@@ -143,6 +143,7 @@ for (const dark of [false, true]) {
         expect(sharing(tree), 'folder drawer presses sharing ground').toEqual([]);
         expect(await page.getByRole('button', { name: '프로젝트' }).count(), 'the project box is not a button (it never had a handler)').toBe(0);
         expect(await page.getByText('프로젝트', { exact: true }).count(), 'the project name is still drawn').toBeGreaterThan(0);
+        expect(await page.getByText('프로젝트', { exact: true }).first().evaluate((e) => e.parentElement!.querySelectorAll('svg').length), 'the project box draws no ⌄ (nothing opens from it)').toBe(0);
         // the arrow lands on «fold», the rest of the row on «pick the folder»
         const arrow = await page.locator('[data-fold-arrow]').filter({ has: page.locator('svg') }).first().boundingBox();
         const row = await treeRow(page, '문서').boundingBox();
@@ -152,7 +153,15 @@ for (const dark of [false, true]) {
         expect(row!.height, 'the row is 44 tall, not taller (the arrow hand gives its extra height back)').toBeLessThan(46);
         const labelLeft = await treeRow(page, '문서').locator('span.truncate').evaluate((e) => e.getBoundingClientRect().left);
         expect(Math.round(labelLeft - row!.x), 'the bigger arrow hand does not push the folder name (it stays 54 px in from the row edge)').toBe(54);
+        const glyphLeft = await treeRow(page, '문서').locator('span[aria-hidden="true"] svg').first().evaluate((e) => e.getBoundingClientRect().left);
+        expect(Math.round(glyphLeft - row!.x), 'the drawn arrow stays where it was (8 px in from the row edge), not centred in its bigger hand').toBe(8);
         expect(await page.getByText('하위 폴더').count(), 'the child is shown before folding').toBeGreaterThan(0);
+        await page.touchscreen.tap(arrow!.x + arrow!.width - 4, arrow!.y + arrow!.height / 2); // (the far RIGHT end of the 44 hand — it lies over the folder icon's left part and must still fold)
+        await frames(page);
+        expect(await page.getByText('하위 폴더').count(), 'the far right end of the arrow hand folds too').toBe(0);
+        expect(await treeRow(page, '문서').getAttribute('aria-pressed'), 'and does not pick the folder').toBe('false');
+        await page.touchscreen.tap(arrow!.x + 6, arrow!.y + 6); await frames(page);
+        expect(await page.getByText('하위 폴더').count(), 'unfolded again for the next taps').toBeGreaterThan(0);
         await page.touchscreen.tap(arrow!.x + 6, arrow!.y + arrow!.height - 6); // (the arrow's hand area but NOT on the drawn 16 px glyph: it must still fold)
         await frames(page);
         expect(await page.getByText('하위 폴더').count(), 'the arrow hand folds the child away').toBe(0);
@@ -204,6 +213,7 @@ for (const dark of [false, true]) {
       expect(m.newFolder, 'new-folder keeps 30 × 30').toEqual([30, 30]);
       expect(m.arrow, 'the fold arrow keeps its 16 × 16').toEqual([16, 16]);
       expect(await page.getByRole('button', { name: '프로젝트' }).count(), 'no project button on a desktop either').toBe(0);
+      expect(await page.getByText('프로젝트', { exact: true }).first().evaluate((e) => e.parentElement!.querySelectorAll('svg').length), 'no ⌄ in the project box on a desktop either').toBe(0);
     });
   });
 }
