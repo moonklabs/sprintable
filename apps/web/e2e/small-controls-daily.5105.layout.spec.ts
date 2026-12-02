@@ -126,16 +126,12 @@ const measure = (page: Page) => page.evaluate(() => {
   return { presses, overlaps, outside: presses.filter((p) => p.r > vw + 0.5 || p.l < -0.5).map((p) => p.name), scroll: [document.documentElement.scrollWidth, vw] };
 });
 
-/**
- * KNOWN, not from this story (measured on the ORIGINAL ui/button — the composer's text box is the chat's own `<textarea>`, not `ui/input` and not a Button, so the 5105 rule does not reach it): its single line is 36 high on a phone. Only that one is allowed; every other press of the composer is still held to 44.
- */
-const COMPOSER_TEXT = /^TEXTAREA$/;
-const SCENES: Array<{ id: Kind; min: number; api: Record<string, Answer>; allowSmall?: RegExp; click?: string; label?: string }> = [
+const SCENES: Array<{ id: Kind; min: number; api: Record<string, Answer>; click?: string; label?: string }> = [
   { id: 'paused', min: 1, api: {}, label: 'paused band' },
   { id: 'paused', min: 3, api: {}, click: '멈춤 풀기', label: 'paused band · confirming (input + two buttons)' },
   { id: 'strip', min: 3, api: { ...stripApi({ owner: true, on: true }, 'working'), 'GET /api/agents/a1/desktop-session': { device_name: 'SYJ-MacBook-Pro', state: 'working', remote_control: true, can_command: true, instruct_now: true, can_read_changes: true, session_key: 's-1', setup_id: 'setup-1', pending_permission_request_id: null } } as Record<string, Answer> },
   { id: 'bubbles', min: 1, api: {} }, // (story 5107: the bubble row's side buttons no longer overlap — no allowed pair any more)
-  { id: 'composer', min: 2, api: {}, allowSmall: COMPOSER_TEXT },
+  { id: 'composer', min: 2, api: {} }, // (story 5108: the composer's textarea is a 44 box on a phone — no allowed small box any more)
   { id: 'inbox', min: 2, api: inboxApi({ owner: true, on: true }) as Record<string, Answer> },
 ];
 
@@ -151,7 +147,7 @@ for (const dark of [false, true]) {
         const m = await measure(page);
         await page.screenshot({ path: path.join(OUT, `daily-${(sc.label ?? sc.id).replace(/[^a-z0-9]+/gi, '-')}-390-${tag}.png`) });
         expect(m.presses.length, `the scene drew its presses (${m.presses.map((p) => p.name).join(' | ')})`).toBeGreaterThanOrEqual(sc.min);
-        const small = m.presses.filter((p) => !p.inline && !(sc.allowSmall && sc.allowSmall.test(p.name)) && (p.h < 43.5 || p.w < 43.5)).map((p) => `${p.name} ${p.w}×${p.h}`);
+        const small = m.presses.filter((p) => !p.inline && (p.h < 43.5 || p.w < 43.5)).map((p) => `${p.name} ${p.w}×${p.h}`);
         expect(small, `presses under 44: ${small.join(' | ')}`).toEqual([]);
         expect(m.overlaps, `overlapping presses: ${m.overlaps.join(' | ')}`).toEqual([]);
         expect(m.outside, `presses past the screen: ${m.outside.join(' | ')}`).toEqual([]);
