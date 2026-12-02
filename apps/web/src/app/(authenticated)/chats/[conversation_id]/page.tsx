@@ -151,6 +151,9 @@ export default function ConversationPage() {
   const headMenuTriggerRef = useRef<HTMLButtonElement>(null); // the «⋯» button: where focus returns after the notification-settings window closes (the menu item that opened it is gone)
   // story 4977 (B3-3): the «기록» sheet of an agent's DM — also for a room whose session is over. It is open for ONE room (the room's id, not a bare flag): a page reused for another room opens nothing by itself
   const [recordsOpenFor, setRecordsOpenFor] = useState<string | null>(null);
+  // story 5106: the agent strip's «기록» sheet (it goes through THIS session's computer) opens from the «⋯» menu now — the strip hands over the opener while it has one
+  const [stripRecordsOpen, setStripRecordsOpen] = useState<(() => void) | null>(null);
+  const takeStripRecordsOpener = useCallback((open: (() => void) | null) => setStripRecordsOpen(() => open), []);
   const [headMenuOpen, setHeadMenuOpen] = useState(false); // story 4887 (UI-4 P3-a) — the room head's «⋯» menu (controlled: the library closes it through onOpenChange after an item is chosen)
   const [editingTitle, setEditingTitle] = useState(false);
   // story 5031 (5b): the desktop head's rename pencil — where the focus returns when Enter / Esc closes the rename input (never after a blur: the person clicked elsewhere)
@@ -538,8 +541,8 @@ export default function ConversationPage() {
             <Icon name={meta.muted ? 'notifications' : 'notifications_off'} size="sm" className="text-muted-foreground" />
             {meta.muted ? t('unmuteNotifications') : t('muteNotifications')}
           </DropdownMenuItem>
-          {recordsEntry ? (
-            <DropdownMenuItem onClick={() => { cancelPendingRename(); setRecordsOpenFor(conversation_id); }} data-testid="room-head-records">
+          {recordsEntry || stripRecordsOpen ? (
+            <DropdownMenuItem onClick={() => { cancelPendingRename(); if (stripRecordsOpen) stripRecordsOpen(); else setRecordsOpenFor(conversation_id); }} data-testid="room-head-records">
               <Icon name="history" size="sm" className="text-muted-foreground" />
               {t('agentSession.records.button')}
             </DropdownMenuItem>
@@ -580,7 +583,7 @@ export default function ConversationPage() {
           actions={meta ? headTrailing : null}
         />
       ) : null}
-      {isBelowLg ? null : (
+      {isBelowLg || (headerAvatarParticipant?.type === 'agent' && !blocked) ? null : (
         <RoomHead
           rename={renameControl}
           tag={headTag}
@@ -611,7 +614,15 @@ export default function ConversationPage() {
         ) : (
           <>
           {/* story #4534 — a DM with an agent: its session on the computer (the web looks · inside the phone app: [멈춤] [지금 지시]) */}
-          {headerAvatarParticipant?.type === 'agent' ? <AgentSessionStrip agentId={headerAvatarParticipant.member_id} conversationId={conversation_id} /> : null}
+          {headerAvatarParticipant?.type === 'agent' ? (
+            <AgentSessionStrip
+              agentId={headerAvatarParticipant.member_id}
+              conversationId={conversation_id}
+              onRecordsOpener={takeStripRecordsOpener}
+              // story 5106 (PO 12-02): from lg up the strip IS the head of a DM with an agent — ONE row: tag · state · computer · people · «바뀐 파일» · «⋯» (it was the room head's two rows + the strip's two)
+              head={isBelowLg ? undefined : { tag: headTag, subline: headSubline, chips: headChips, moreCount: headMoreCount, addLabel: t('addParticipants'), onAdd: meta ? () => setShowAddParticipant(true) : undefined, trailing: meta ? headTrailing : null }}
+            />
+          ) : null}
           {recordsEntry && recordsAgentId ? <AgentRecordsSheet key={conversation_id} conversationId={conversation_id} setupId={null} agentId={recordsAgentId} open={recordsOpenFor === conversation_id} onOpenChange={(o) => setRecordsOpenFor(o ? conversation_id : null)} /> : null}
           {/* story #4631 C · D — agent messages paused: the band (and an owner/admin's [멈춤 풀기]) — one per conversation */}
           {metaFailed && !meta ? (

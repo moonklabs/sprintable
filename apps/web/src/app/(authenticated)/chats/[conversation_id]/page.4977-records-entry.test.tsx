@@ -37,7 +37,17 @@ const sheetProps = vi.hoisted(() => ({ last: null as null | Record<string, unkno
 vi.mock('@/components/chat/agent-records-sheet', () => ({
   AgentRecordsSheet: (p: Record<string, unknown>) => { sheetProps.last = p; return p.open ? <div data-testid="records-sheet-stub" /> : null; },
 }));
-vi.mock('@/components/chat/agent-session-strip', () => ({ AgentSessionStrip: () => null }));
+// story 5106: from lg up the strip IS the head of a DM with an agent — it draws the page's «⋯» menu (head.trailing); the stub keeps that and nothing else (no session · no opener)
+const strip = vi.hoisted(() => ({ opener: null as null | (() => void) }));
+vi.mock('@/components/chat/agent-session-strip', async () => {
+  const React = await import('react');
+  return {
+    AgentSessionStrip: ({ head, onRecordsOpener }: { head?: { trailing?: unknown }; onRecordsOpener?: (open: (() => void) | null) => void }) => {
+      React.useEffect(() => { onRecordsOpener?.(strip.opener); return () => onRecordsOpener?.(null); }, [onRecordsOpener]);
+      return (head?.trailing ?? null) as never;
+    },
+  };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -148,6 +158,18 @@ describe('ConversationPage — «기록» in the room head menu (story 4977 · B
     expect(document.querySelector('[data-testid="records-sheet-stub"]')).not.toBeNull();
     expect(sheetProps.last).toMatchObject({ conversationId: 'conv-1', setupId: null, agentId: 'them-1', open: true });
     expect(capsCalls()).toBe(1); // asked once
+  });
+
+  it('⭐ story 5106: the strip hands the page its opener (a session that names its computer) → the «⋯» menu\'s «기록» calls IT, not the page\'s sheet with no computer — and in the browser too (the opener exists only where the strip drew a button before)', async () => {
+    strip.opener = vi.fn();
+    bridge.inPhoneApp = false; // the page's own entry would not show here: the item is the strip's
+    stubFetch('agent'); await mount(); await openMenu();
+    const item = recordsItem();
+    expect(item, 'the item comes from the strip\'s opener').not.toBeNull();
+    await act(async () => { item!.click(); });
+    expect(strip.opener).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="records-sheet-stub"]'), 'the page\'s own sheet stays shut').toBeNull();
+    strip.opener = null;
   });
 
   it('no item: the browser (and it never asks the shell) · an older shell (no `records`, 0, 2, a word) · a group · a person', async () => {
