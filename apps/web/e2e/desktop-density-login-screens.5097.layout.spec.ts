@@ -104,10 +104,6 @@ async function open(page: Page, width: number, dark: boolean) {
 const read = (page: Page, id: string) => page.locator(`[data-site="${id}"]`).first().evaluate((e) => { const b = (e as HTMLElement).getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), minH: parseFloat(getComputedStyle(e).minHeight) || 0 }; });
 
 test.setTimeout(90_000);
-test('TRIPWIRE: the old ui Button default size still carries the all-pointer floor `min-h-11` (the reason L8 is exempt from the mouse min-height check) — when this fails, ui/button.tsx was fixed: remove the L8 exemption above', () => {
-  const src = readFileSync(path.join(WEB, 'src', 'components', 'ui', 'button.tsx'), 'utf8');
-  expect(/default:\s*\n?\s*"[^"]*\bh-9 min-h-11 min-w-11\b/.test(src)).toBe(true);
-});
 test('11 places are measured (the seven files that left the 5094 guard\'s frozen list)', () => { expect(STANDS.length).toBe(11); });
 for (const dark of [false, true]) {
   const tag = dark ? 'dark' : 'light';
@@ -131,9 +127,10 @@ for (const dark of [false, true]) {
       await open(page, 1440, dark);
       for (const x of STANDS) {
         const r = await read(page, x.id);
-        // L8 = the old ui Button's default size (`h-9 min-h-11 min-w-11`: a 44 floor for EVERY pointer that belongs to that component, not to this line) — its mouse min-height stays 44 until ui/button.tsx itself is fixed (see the tripwire below)
-        if (x.el !== 'verify') expect(r.minH, `${x.id} min-height`).not.toBe(44);
-        expect(r.h, `${x.id} natural height on a mouse (the py-3 padding)`).toBeGreaterThanOrEqual(44);
+        expect(r.minH, `${x.id} min-height`).not.toBe(44); // (story 5099: verify-email:177's `buttonVariants()` is no longer the old all-pointer 44 either — the exemption is gone)
+        // the ten `py-3` buttons keep their 44 (the padding makes it); L8 is the old ui Button's `buttonVariants()` — since story 5099 it is the desktop control height 40 on a mouse (it used to be lifted to 44 by the old all-pointer floor)
+        if (x.el === 'verify') expect(r.h, `${x.id} height on a mouse (ui/button: the desktop control height)`).toBe(40);
+        else expect(r.h, `${x.id} natural height on a mouse (the py-3 padding)`).toBeGreaterThanOrEqual(44);
       }
       await page.locator('#list').screenshot({ path: path.join(OUT, `buttons-1440-${tag}.png`) });
     });

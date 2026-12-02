@@ -35,18 +35,20 @@ const buttonVariants = cva(
         hero: "bg-primary text-primary-foreground hover:bg-ds-ink-2",
         glass: "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
       },
+      // story 5099 — the PRESS floor is the phone's: default · lg · icon · icon-lg are the desktop control height 40 on a mouse (`h-ds-control` · `size-ds-control` — the same value as the ds Button) and 44 on a finger (`touch:`). They used to be
+      // `h-9 min-h-11 min-w-11` / `size-11`: a 36 that every pointer got lifted to 44. xs · sm · icon-xs · icon-sm are the dense sizes and carry no floor (unchanged).
       size: {
         default:
-          "h-9 min-h-11 min-w-11 gap-1.5 px-3 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+          "h-ds-control touch:min-h-ds-touch touch:min-w-ds-touch gap-1.5 px-3 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-editorial-ui in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-ds-icon-sm",
-        lg: "h-9 min-h-11 min-w-11 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-        icon: "size-11",
+        lg: "h-ds-control touch:min-h-ds-touch touch:min-w-ds-touch gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        icon: "size-ds-control touch:size-ds-touch",
         "icon-xs":
           "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
-        "icon-lg": "size-11",
+        "icon-lg": "size-ds-control touch:size-ds-touch",
       },
     },
     defaultVariants: {
