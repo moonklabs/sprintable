@@ -185,10 +185,6 @@
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
-    "src/components/agents/agent-runs-list.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
     "src/components/agents/computer-summary-value.tsx": {
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
@@ -330,7 +326,7 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/chat/embed-card.tsx": {
-      "count": 12,
+      "count": 11,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/chat/event-block-card.tsx": {
@@ -538,7 +534,7 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/flow/flow-map-canvas.tsx": {
-      "count": 5,
+      "count": 4,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/flow/goal-stem-card.tsx": {
@@ -685,10 +681,6 @@
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
-    "src/components/nav/profile-menu.tsx": {
-      "count": 2,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
     "src/components/nav/project-limit-banner.tsx": {
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
@@ -797,10 +789,6 @@
       "count": 2,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
-    "src/components/storage/storage-asset-grid.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
     "src/components/storage/storage-asset-row.tsx": {
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
@@ -826,10 +814,6 @@
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
     "src/components/team/team-tabs.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
-    },
-    "src/components/ui/operator-dropdown-select.tsx": {
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },

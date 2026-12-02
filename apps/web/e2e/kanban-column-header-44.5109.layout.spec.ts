@@ -3,7 +3,7 @@
  * The REAL KanbanColumn and KanbanTrustColumn in a real DndContext, inside the board's own 280 px column, at 390 · 360 · 320 touch and 1440 mouse × light / dark: every header press ≥ 44 × 44 · none overlaps another · none leaves its column · the column does not run past its box;
  * a mouse keeps the 20 × 20 buttons on ONE row with the title (nothing wrapped). Pictures → ~/.sprintable-shared/nwachukwu/5109-shots/.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';

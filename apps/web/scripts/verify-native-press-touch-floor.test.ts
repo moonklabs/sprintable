@@ -19,6 +19,9 @@ describe('verify-native-press-touch-floor — what is a bare native press', () =
     ['a summary with onClick', '<summary onClick={x} className="px-3 py-2">x</summary>'],
     ['a mouse-only floor prefix (sm:) is no phone floor', '<button className="sm:min-h-ds-touch h-6">x</button>'],
     ['a base h-10 (40 · not a 44 floor)', '<button className="h-10 px-3">x</button>'],
+    ['touch:py-2.5 is NOT a floor word (padding does not make 44 on every element)', '<div role="button" className="touch:py-2.5">x</div>'],
+    ['touch:py-3 on a button', '<button className="touch:py-3">x</button>'],
+    ['an after: stretch WITHOUT the touch: prefix is no phone floor', '<a href="/x" className="after:absolute after:-inset-3">x</a>'],
     ['class pieces that carry no floor word', "<button className={cn('flex size-6', cond && 'rounded')}>x</button>"],
   ])('%s is RED', (_n, src) => { expect(bad(src)).toBe(1); });
 
@@ -27,7 +30,6 @@ describe('verify-native-press-touch-floor — what is a bare native press', () =
     ['touch:size-ds-touch', '<button className="flex h-5 w-5 touch:size-ds-touch">x</button>'],
     ['touch:min-h-11', '<a href="/x" className="touch:min-h-11 touch:inline-flex">x</a>'],
     ['touch:h-11', '<button className="h-7 touch:h-11">x</button>'],
-    ['touch:py-2.5 (a one-line text box)', '<button className="touch:py-2.5">x</button>'],
     ['a stretched ::after hit (touch:after:absolute)', '<a href="/x" className="block hover:underline touch:after:absolute touch:after:-inset-3">x</a>'],
     ['a fixed 44 box (all pointers)', '<button className="size-11">x</button>'],
     ['min-h-11 (all pointers)', '<button className="min-h-11 px-3">x</button>'],
@@ -43,6 +45,12 @@ describe('verify-native-press-touch-floor — what is a bare native press', () =
     expect(bad('<Button asChild><button className="h-5">x</button></Button>')).toBe(0);
     expect(bad('<Button variant="outline"><a href="/x">x</a></Button>')).toBe(1);
     expect(bad('<div><a href="/x">x</a></div>')).toBe(1);
+  });
+
+  it('an element inside a render={<… />} prop (a menu item supplies the shell and the floor) is not a stand-alone press; the same element outside it is', () => {
+    expect(bad('<DropdownMenuItem render={<Link href="/x">x</Link>} />')).toBe(0);
+    expect(bad('<DropdownMenuTrigger render={<button type="button" className="size-7">x</button>}>x</DropdownMenuTrigger>')).toBe(0);
+    expect(bad('<DropdownMenuItem><Link href="/x">x</Link></DropdownMenuItem>')).toBe(1);
   });
 
   it('a reason comment («native-press-allow: <reason>») on the line or two above lets a deliberate place through; a short reason or a far one does not', () => {

@@ -7,11 +7,13 @@
  * 세는 것(src 아래 .tsx · 시험 · stories · showcase · internal-dogfood 제외 · AST):
  *   JSX 요소 `button` · `a` · `Link` · `input[type=checkbox|radio]` · `role="button|switch|checkbox|tab|menuitem|option|link"` · `onClick`이 달린 `div|span|li|tr|td|summary|label|section|article`.
  *   그 요소의 className(문자열 · 템플릿 조각 · `cn(...)` 인자 속 낱말을 한 줄로 이은 것)에 **폰 바닥 낱말이 하나도 없으면** «바닥 없는 누름»으로 센다.
- * 폰 바닥 낱말(이 중 하나면 통과): `touch:min-h-(11|12|ds-touch|[44px])` · `touch:h-(11|12|ds-touch)` · `touch:size-(11|12|ds-touch)` · `touch:py-(2.5|3)`(한 줄 글 칸) · `touch:after:(absolute|inset…)`(누름 자리를 ::after로 넓힌 꼴) ·
+ * 폰 바닥 낱말(이 중 하나면 통과): `touch:min-h-(11|12|ds-touch|[44px])` · `touch:h-(11|12|ds-touch)` · `touch:size-(11|12|ds-touch)` · `touch:after:(absolute|inset…)`(누름 자리를 ::after로 넓힌 꼴 · 앞에 변형이 더 붙어도 됨) ·
  *   마우스에도 44인 `min-h-(11|12|ds-touch)` · `h-(11|12|ds-touch)` · `size-(11|12|ds-touch)`. 아니면 그 줄 또는 앞 두 줄의 `native-press-allow: <까닭>`(까닭 6자 이상 — 줄글 속 링크 · 더 큰 누름 칸 안의 자리 · 부품이 바닥을 대신 주는 자리).
  *   ds/ui `Button`의 `asChild` 아래 있는 `<a>` · `<button>`은 그 Button이 바닥을 주므로 안 센다.
  * 지금 있는 «바닥 없는 자리»는 `native-press-touch-floor-frozen.json`에 파일 이름 + 개수 + 까닭으로 얼린다(5094 방식) — 늘면 RED(새 자리 · 바닥을 달 것) · 줄어도 RED(고쳤으면 목록에서 개수를 맞출 것 · 줄기만 하는 톱니).
  * 목록을 올리는 diff는 PO 확인 대상.
+ * 이 가드는 `<textarea>`를 세지 않는다(손 한 줄 입력칸 둘은 5108이 시험으로 잠금). `touch:py-*`는 바닥 낱말이 아니다(패딩은 줄 높이에 따라 44가 안 될 수 있다 — 한 줄 글 칸이 아닌 요소는 `touch:min-h-…`를 쓰거나 허용 주석으로 까닭을 밝힌다).
+ * 이미 알고 있는 눈 밖(선언): 펼침 속성(`{...props}`)이 숨기는 `onClick` · `role` · `className` · `type` · `React.createElement('button', …)` · 이름 바꿔 가져온 `Link as RouterLink`는 AST에 안 보인다. `render={<Link … />}`(메뉴 항목 등이 껍질 · 바닥을 주는 렌더 속성) 안의 요소는 껍질이 바닥을 대신 주므로 안 센다.
  * 못 잡는 것(선언): 한 파일 안에서 «바닥 없는 자리 하나를 고치고 다른 하나를 새로 만든» 경우(개수 같음) · 줄 높이 + 패딩이 우연히 44 이상인 자리(바닥 낱말이 없으면 센다 — 그건 허용 주석으로 밝힌다) · className이 변수에서만 오는 요소(센다).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -25,7 +27,7 @@ const FROZEN_PATH = path.join(HERE, 'native-press-touch-floor-frozen.json');
 const SKIP_FILE = /(\.test\.|\.spec\.|\.guard\.|\.stories\.|\/__tests__\/|\.d\.ts$|showcase|internal-dogfood)/;
 
 /** a phone floor word: a `touch:`-prefixed floor, a hit stretched by `touch:after:…`, or a fixed 44+ box (a mouse gets it too) */
-const TOUCH_FLOOR = /(?<![\w-])(?:[\w@()[\].-]+:)*touch:(?:min-h-(?:11|12|ds-touch|\[4[4-9]px\])|h-(?:11|12|ds-touch)|size-(?:11|12|ds-touch)|py-(?:2\.5|3)|after:(?:absolute|-?inset))(?![\w./-])/;
+const TOUCH_FLOOR = /(?<![\w-])(?:[\w@()[\].-]+:)*touch:(?:min-h-(?:11|12|ds-touch|\[4[4-9]px\])|h-(?:11|12|ds-touch)|size-(?:11|12|ds-touch)|after:(?:absolute|-?inset))(?![\w./-])/;
 /** a fixed 44+ box with NO variant in front (`sm:h-11` is a mouse-width rule, not a floor everywhere) */
 const ALL_POINTERS = /(?<![\w:-])(?:min-h-(?:11|12|ds-touch)|h-(?:11|12|ds-touch)|size-(?:11|12|ds-touch))(?![\w./-])/;
 export const FLOOR = { test: (cls: string) => TOUCH_FLOOR.test(cls) || ALL_POINTERS.test(cls) };
@@ -34,7 +36,7 @@ const ONCLICK_TAGS = /^(div|span|li|tr|td|summary|label|section|article)$/;
 const ROLES = /^(button|switch|checkbox|tab|menuitem|option|link)$/;
 const BUTTON_COMPONENTS = new Set(['Button', 'IconButton', 'DsButton', 'UiButton']);
 
-export interface Hit { line: number; what: string; ok: 'floor' | 'reason' | 'button-asChild' | null }
+export interface Hit { line: number; what: string; ok: 'floor' | 'reason' | 'button-asChild' | 'render-prop' | null }
 
 export function findHits(text: string, fileName = 'x.tsx'): Hit[] {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -66,7 +68,9 @@ export function findHits(text: string, fileName = 'x.tsx'): Hit[] {
         const opening = ts.isJsxOpeningElement(node) ? node.parent : node;
         const parentEl = opening.parent && ts.isJsxElement(opening.parent) ? opening.parent : null;
         const parentIsAsChildButton = !!parentEl && BUTTON_COMPONENTS.has(parentEl.openingElement.tagName.getText(sf)) && parentEl.openingElement.attributes.properties.some((p) => ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'asChild');
-        const ok: Hit['ok'] = FLOOR.test(cls) ? 'floor' : reasoned(line0) ? 'reason' : parentIsAsChildButton ? 'button-asChild' : null;
+        // an element inside a `render={<… />}` prop (a menu item / trigger supplies the interactive shell and its floor) is not a stand-alone press
+        let inRenderProp = false; for (let p: ts.Node | undefined = node.parent; p; p = p.parent) { if (ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'render') { inRenderProp = true; break; } }
+        const ok: Hit['ok'] = FLOOR.test(cls) ? 'floor' : reasoned(line0) ? 'reason' : parentIsAsChildButton ? 'button-asChild' : inRenderProp ? 'render-prop' : null;
         hits.push({ line: line0 + 1, what, ok });
       }
     }
