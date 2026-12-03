@@ -608,6 +608,36 @@ async def _end_session_family(session: AsyncSession, user_id: uuid.UUID, family_
     return ended.rowcount or 0
 
 
+async def _retire_orphan_branches(session: AsyncSession, user_id: uuid.UUID, family_id: uuid.UUID | None, keep_id: uuid.UUID, now: datetime) -> int:
+    """story 4915 — end the orphan branches of a sign-in: the LIVE tokens of this family that were never rotated (`replaced_by` NULL) and were made more than `auth_orphan_branch_min_age_seconds` ago, `keep_id`
+    (the token this very rotation just made) excepted. They are what a rotation race LOSER's fork (§2449) and a lost answer leave behind: no cookie holds them any more, yet each lives 30 days (dev: 1,565
+    such branches · one family with 879 live tokens). Called only by a refresh WINNER, in the same transaction as the rotation, so a family cleans itself on its own next refresh.
+    What it does NOT touch: a token younger than the age (a second hand may rest for hours — two hands that both go on using the cookie they were given exist in the data, one rested 125 minutes — so the age is 24 h) · another
+    family · another person (`user_id` is part of the key) · rows already ended · `keep_id`. The end is the EXPLICIT one (`_explicit_revoke_values`): a rotation-style end would leave the §2449 grace window
+    open and the orphan could fork one more branch. Rows another transaction holds are skipped (`SKIP LOCKED`), never waited for: two rotations of one family that meet each other's rows would deadlock.
+    Returns how many it ended."""
+    min_age = settings.auth_orphan_branch_min_age_seconds
+    if min_age <= 0 or family_id is None:  # a row without a family (before migration 0468) belongs to no family: `family_id IS NULL` would be every such row of the person
+        return 0
+    orphans = (
+        select(RefreshToken.id)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.family_id == family_id,
+            RefreshToken.id != keep_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.replaced_by.is_(None),
+            RefreshToken.expires_at > now,
+            RefreshToken.created_at < now - timedelta(seconds=min_age),
+        )
+        .with_for_update(skip_locked=True)
+    )
+    ended = await session.execute(
+        update(RefreshToken).where(RefreshToken.id.in_(orphans)).values(**_explicit_revoke_values(now))
+    )
+    return ended.rowcount or 0
+
+
 async def _was_superseded_by_a_switch(session: AsyncSession, row: object | None, now: datetime) -> bool:
     """story 4778 (AC2b) · 4782 — was this token ended by a SWITCH a moment ago, with a session that lives on at the end of its chain?
 
@@ -1207,6 +1237,7 @@ async def _store_refresh_token(
     token_id: uuid.UUID | None = None,
     replaces_token_hash: str | None = None,
     parent_token_hash: str | None = None,
+    retire_orphan_branches: bool = False,
 ) -> uuid.UUID:
     """story #4400 — the refresh token carries its session's org and project (the app_metadata the tokens were issued
     with). A refresh re-issues that session's context (`_refresh_session_context`), so each session keeps its own org:
@@ -1242,6 +1273,19 @@ async def _store_refresh_token(
         # missing exactly when they look. (`replaced_by` is a deferred foreign key; the row is flushed first, so it exists when the link is written.)
         await session.flush()
         await session.execute(update(RefreshToken).where(RefreshToken.token_hash == replaces_token_hash).values(replaced_by=row.id))
+    if retire_orphan_branches and family_id is not None:
+        # story 4915: a refresh WINNER ends its family's orphan branches in the SAME transaction (after its own row is flushed, so `row.id` is excepted by id)
+        await session.flush()
+        # best effort, inside a SAVEPOINT: the cleanup is housekeeping, the rotation is the request. If it fails (a statement timeout on a huge family · a lock error) only the cleanup is rolled back — the revoke, the
+        # new row and the `replaced_by` link above still commit and the person gets their new token; a later refresh tries again. Without the savepoint a failed cleanup would roll back the WHOLE refresh (500, the old
+        # token left unspent) on every try.
+        try:
+            async with session.begin_nested():
+                retired = await _retire_orphan_branches(session, user.id, family_id, row.id, datetime.now(timezone.utc))
+            if retired:
+                logger.info("auth.refresh orphan_branches_retired count=%s user_id=%s", retired, user.id)
+        except Exception:
+            logger.warning("auth.refresh orphan_branches_cleanup_failed user_id=%s", user.id, exc_info=True)
     await session.commit()
     return row.id
 
@@ -1838,6 +1882,7 @@ async def refresh_token(
     await _store_refresh_token(
         session, user, tokens["refresh_token"], refresh_exp, app_metadata=_md,
         replaces_token_hash=token_hash if won_atomic_rotation else None,
+        retire_orphan_branches=won_atomic_rotation,  # story 4915: only the WINNER cleans; a fork (the loser) makes no more orphans than it is
         parent_token_hash=token_hash,  # story 4782 (third PR): the winner AND the race loser's fork belong to the session of the token they were made from
     )
     # #2124(관측성 보강): 성공 회전도 old_key→new_key로 로깅 — 지금까지 성공 경로엔 로그가
