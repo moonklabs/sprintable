@@ -13,6 +13,9 @@ class CreateOrganization(BaseModel):
     # A slug that is sent is still validated and refused as before (format · reserved · taken).
     slug: str | None = None
     owner_member_id: uuid.UUID | None = None
+    # story 5115 — the zone the creating browser is in (IANA). Optional; only a NEW organization takes it (it starts empty) and a
+    # name this server cannot load is ignored (the organization is created without a zone — a default must never block creation).
+    timezone: str | None = Field(default=None, max_length=64)
 
     @field_validator("name")
     @classmethod

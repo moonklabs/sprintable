@@ -10,10 +10,11 @@ import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { SettingsSection } from './settings-section';
 import { ReadOnlyField } from './settings-parts';
 import { orgRoleLabel } from '@/lib/org-member-role';
+import { OrgTimezoneField } from './org-timezone-field';
 
-export interface OrganizationInfo { id: string; name: string; slug: string; plan?: string | null }
+export interface OrganizationInfo { id: string; name: string; slug: string; plan?: string | null; timezone?: string | null }
 
-export function OrganizationSection({ orgInfo, role, name, onNameChange, onSave, saving, nameError }: {
+export function OrganizationSection({ orgInfo, role, name, onNameChange, onSave, saving, nameError, onTimezoneSaved }: {
   /** null while the organization is being read */
   orgInfo: OrganizationInfo | null;
   role: string | null;
@@ -22,6 +23,8 @@ export function OrganizationSection({ orgInfo, role, name, onNameChange, onSave,
   onSave: () => void;
   saving: boolean;
   nameError: string | null;
+  /** story 5115 — the organization's time zone was saved (the page keeps the stored value) */
+  onTimezoneSaved?: (timezone: string | null) => void;
 }) {
   const t = useTranslations('settings');
   const tc = useTranslations('common');
@@ -57,6 +60,8 @@ export function OrganizationSection({ orgInfo, role, name, onNameChange, onSave,
             </>
           )}
           <ReadOnlyField label={t('orgSlugLabel')} mono hint={t('orgSlugImmutable')}>{orgInfo.slug}</ReadOnlyField>
+          {/* story 5115 — the zone the organization's «today» is counted in (an owner / admin sets it) */}
+          <OrgTimezoneField orgId={orgInfo.id} timezone={orgInfo.timezone ?? null} canEdit={canRename} onSaved={(tz) => onTimezoneSaved?.(tz)} />
           {orgInfo.plan && <ReadOnlyField label={t('orgPlanLabel')} className="capitalize">{orgInfo.plan}</ReadOnlyField>}
           {role && <ReadOnlyField label={t('orgMyRoleLabel')}>{orgRoleLabel(role, t)}</ReadOnlyField>}
         </div>

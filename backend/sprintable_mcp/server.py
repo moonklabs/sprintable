@@ -34,7 +34,7 @@ from .api_client import (
     set_tool_name_override,
 )
 from .config import settings
-from .datetime_params import offset_required_note
+from .datetime_params import offset_required_note, time_basis_list_note, time_basis_note
 from .removed_args import removed_arg_hints
 from .response import err, ok
 from .schemas import SprintableInput
@@ -802,7 +802,7 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 미완료 태스크 목록.",
      OverdueMemberInput, get_overdue_tasks),
     ("sprintable_get_recent_activity",
-     "[일감] 최근 프로젝트 활동 조회.",
+     "[일감] 최근 프로젝트 활동 조회." + time_basis_note(),
      ActivityInput, get_recent_activity),
     ("sprintable_get_goal_progress",
      "[일감] 목표 진행 현황 조회.",
@@ -821,7 +821,7 @@ _TOOL_DEFS: list[tuple] = [
      "프로젝트 팀 멤버 목록 조회.",
      SprintableInput, list_team_members),
     ("sprintable_my_dashboard",
-     "팀원 대시보드 요약 조회.",
+     "팀원 대시보드 요약 조회." + time_basis_note(),
      DashboardInput, my_dashboard),
     ("sprintable_list_projects",
      "이 키(멤버)가 접근 가능한 프로젝트 목록 조회(id·이름·org) — 무권한/타조직 미노출.",
@@ -900,7 +900,8 @@ _TOOL_DEFS: list[tuple] = [
      " 활동만 옴 — 안 주면 recent_activity는 null(모름, 빈 목록 아님). progress.txt 같은"
      " 제품 밖 파일 대신 이 도구가 그 자리를 대신한다."
      # story #4294 AC3 — 서버 422 규칙을 에이전트가 보는 도구 목록에 싣는다(docstring · 필드 주석은 목록에 안 닿음).
-     + offset_required_note("since"),
+     + offset_required_note("since")
+     + time_basis_note(),
      SessionContextInput, get_session_context),
     # Visual artifacts (12) — E-CANVAS C1-S3 + C2-S6(코멘트) + C3-S7(편집) + C4-S8(정본 제안) +
     # 핀 저작(story 7fe16274) + story #1922(delete_artifact, soft delete·생성자 전용)
@@ -1112,7 +1113,7 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 스탠드업 미제출 멤버 조회.",
      StandupDateInput, standup_missing),
     ("sprintable_standup_history",
-     "[일감] 최근 스탠드업 히스토리 조회.",
+     "[일감] 최근 스탠드업 히스토리 조회." + time_basis_list_note(),
      StandupHistoryInput, standup_history),
     ("sprintable_get_standup",
      "[일감] 멤버+날짜 기준 스탠드업 조회.",
@@ -1121,7 +1122,7 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 스탠드업 저장/업데이트.",
      SaveStandupInput, save_standup),
     ("sprintable_list_standup_entries",
-     "[일감] 날짜 기준 스탠드업 목록 조회.",
+     "[일감] 날짜 기준 스탠드업 목록 조회." + time_basis_list_note(),
      ListStandupEntriesInput, list_standup_entries),
     ("sprintable_get_retro_session_by_sprint",
      "[일감] 스프린트 레트로 세션 조회 (없으면 생성).",

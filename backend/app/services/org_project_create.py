@@ -29,6 +29,7 @@ from app.services.entity_slug import (
     resolve_unique_workspace_slug,
     slugify_ascii_or_fallback,
 )
+from app.services.org_time import is_valid_iana
 
 
 SLUG_RACE_ATTEMPTS = 3
@@ -81,6 +82,7 @@ async def create_org_with_owner(
     user_id: str | None,
     owner_member_id: uuid.UUID | None,
     repo: OrganizationRepository | None = None,
+    timezone: str | None = None,
 ) -> Organization:
     """The organization, its participation roles (repository), and its owner: `owner_member_id` when given (repository),
     else the calling person (`user_id`) as an `org_members` owner plus their human member anchor. Never commits.
@@ -109,7 +111,9 @@ async def create_org_with_owner(
     for _attempt in range(SLUG_RACE_ATTEMPTS):
         try:
             async with session.begin_nested():
-                org = await repo.create(name=name, slug=slug, owner_member_id=owner_member_id)
+                org = await repo.create(
+                    name=name, slug=slug, owner_member_id=owner_member_id, timezone=timezone if is_valid_iana(timezone) else None,
+                )
         except IntegrityError as exc:
             if "uq_organizations_slug" not in str(exc.orig):
                 raise

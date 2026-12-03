@@ -675,7 +675,7 @@ describe('[SID:4721] the member card on the first-setup page keeps the setup val
     await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); });
     expect(calls.filter((c) => c.url === '/api/organizations' || c.url === '/api/switch-org').map((c) => [c.url, c.body])).toEqual([
-      ['/api/organizations', { name: '김지우의 조직' }],
+      ['/api/organizations', { name: '김지우의 조직', timezone: expect.any(String) }], // story 5115: + the browser's zone
       ['/api/switch-org', { org_id: 'o-mine' }],
     ]);
     expect(r.order).toEqual(['replace', 'reload']);
@@ -735,7 +735,7 @@ describe('[SID:4721] the member card on the first-setup page keeps the setup val
     const form = document.body.querySelector('form') as HTMLFormElement;
     await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); });
-    expect(calls.find((c) => c.url === '/api/organizations')!.body).toEqual({ name: "Jiwoo's organization" });
+    expect(calls.find((c) => c.url === '/api/organizations')!.body).toEqual({ name: "Jiwoo's organization", timezone: expect.any(String) }); // story 5115: + the browser's zone
   });
 });
 
