@@ -313,7 +313,7 @@ async def test_a_row_without_a_family_belongs_to_no_family_and_asking_for_none_e
 
 
 def test_the_default_age_is_a_day_not_the_hour_the_first_draft_assumed():
-    """PO read 2026-12-03: a second hand of the owner's family rested 125 minutes and came back. An age near an hour would have logged them out; the default is 24 h (86400 s) and a lower value needs a measured reason"""
+    """PO read 2026-12-03: one of the four pairs rested 125 minutes and came back. An age near an hour would have logged them out; the default is 24 h (86400 s) and a lower value needs a measured reason"""
     from app.core.config import Settings
 
     assert Settings.model_fields["auth_orphan_branch_min_age_seconds"].default == 86400
