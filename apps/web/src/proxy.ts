@@ -555,6 +555,8 @@ const ACTIVE_ACCOUNT_COOKIE = 'sp_active_account';
 // account-vault.ts와 동일 값 — 그 모듈은 next/headers(cookies())를 임포트해 middleware/proxy
 // 런타임에서 못 씀(ACTIVE_ACCOUNT_COOKIE와 동일 이유로 이미 로컬 재정의된 관례를 따름).
 const VAULT_PREFIX = 'sp_acct_rt_';
+/** story 5131 — the pointer cookie is client-controlled and becomes part of a cookie NAME the proxy writes: only the characters an account id really has (a uuid · a slug) are accepted, anything else is not named (the dead vault cookie then stays — as before this story) */
+const VAULT_ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * RC2(stale Set-Cookie suppression): refresh 결과를 sp_at/sp_rt 에 적용해도 되는지 판정.
@@ -697,7 +699,7 @@ async function tryRefreshViaFastapi(request: NextRequest): Promise<RefreshOutcom
   // story 5131 — BOTH tries were refused (401, not superseded): the vault token is dead too, so its cookie goes with sp_at/sp_rt. clearAuthCookies used to leave it, and the NEXT request (no sp_rt now) took this very
   // fallback again with the same dead token — one backend call per request, for as long as the page kept asking (dev 11-27: 79 refusals of one key in 5 minutes, ua=node = this server). A vault token that is
   // ALIVE is never reached here (it returns `ok` above), and another account's vault cookie is not named.
-  return vaultOutcome.kind === 'invalid' ? { kind: 'invalid', deadVault: `${VAULT_PREFIX}${activeAccountId}` } : { kind: 'invalid' };
+  return vaultOutcome.kind === 'invalid' && VAULT_ACCOUNT_ID.test(activeAccountId) ? { kind: 'invalid', deadVault: `${VAULT_PREFIX}${activeAccountId}` } : { kind: 'invalid' };
 }
 
 // story cd10e123(P0) 근본 수정 — AC1(551bbbee)이 만든 single-flight in-memory dedupe(아래 옛
@@ -733,9 +735,9 @@ function applyTokenCookies(
 // 없이 나가 브라우저가 다른 쿠키로 취급 — 삭제가 조용히 no-op되고 죽은 sp_rt가 남아 401이
 // 무한 재생산됐다(1·2차 fix가 못 잡은 진짜 근본). SET과 완전히 동일한 속성(...cookieBase())
 // 으로 값 빈 문자열+maxAge=0 — 반드시 동일 쿠키로 매칭되게 한다.
-function clearAuthCookies(response: NextResponse, deadVault?: string): void {
+function clearAuthCookies(response: NextResponse, deadVault?: string, keepAccessToken = false): void {
   const base = cookieBase();
-  response.cookies.set(SP_AT_COOKIE, '', { ...base, maxAge: 0 });
+  if (!keepAccessToken) response.cookies.set(SP_AT_COOKIE, '', { ...base, maxAge: 0 });
   response.cookies.set(SP_RT_COOKIE, '', { ...base, maxAge: 0 });
   // story 5131 — the account-vault cookie whose token the backend refused too (same attributes as when it was set: a clear with other attributes is another cookie to the browser, see above). Only that one:
   // a pointer (sp_active_account) and the vault entries of other accounts are not touched — switching accounts works as before.
@@ -895,6 +897,11 @@ async function resolveAndRespond(
     // 문제 없음 — 실패해도 clearAuthCookies 대상 아님, 다음 요청이 다시 시도).
     if (outcome.kind === 'ok' && (await refreshMatchesActive(request, outcome.accessToken))) {
       applyTokenCookies(response, outcome.accessToken, outcome.refreshToken);
+    } else if (outcome.kind === 'invalid') {
+      // story 5131 — the backend REFUSED the refresh token (and the vault one): they are dead for good, so they go — the still-valid ACCESS cookie stays (this request, and the ones until it runs out, are fine without
+      // them: the session ends at its expiry exactly as before). Left in the browser they were presented on EVERY request of the access cookie's last five minutes: dev 11-27 08:41:47–08:46:46Z, 79 refusals of
+      // one key two seconds apart — the loop ended by itself at the access cookie's expiry, when the missing-access branch above cleared them. «Not confirmed» (transient) and «superseded» answers keep everything.
+      clearAuthCookies(response, outcome.deadVault, true);
     }
   }
 

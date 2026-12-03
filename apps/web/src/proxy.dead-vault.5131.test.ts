@@ -130,6 +130,69 @@ describe('a dead vault token is not presented again (story 5131)', () => {
     expect(cleared(res, 'sp_rt')).toBe(false);
   });
 
+  // ── the proactive renewal: a still-valid access cookie in its last five minutes (the loop of dev 11-27 08:41:47–08:46:46Z was exactly that window) ──
+  const nearlyExpired = () => accessToken('user-123', 120);
+
+  it('⭐a valid access cookie in its last five minutes with a DEAD sp_rt: ONE refusal clears sp_rt (and the dead vault) — the access cookie stays — and the next request asks nothing', async () => {
+    mockFetch.mockResolvedValue(answer(401, { error: { code: 'TOKEN_REVOKED' } }));
+    const at = await nearlyExpired();
+    const first = await middleware(req('/dashboard', { sp_at: at, sp_rt: 'dead-rt', [VAULT]: 'dead-vault-rt', sp_active_account: ACTIVE }));
+    expect(refreshCalls().length).toBe(2); // sp_rt, then the vault token — once
+    expect(first.status).toBe(200); // this request is fine: the access cookie is still valid
+    expect(cleared(first, 'sp_rt')).toBe(true);
+    expect(cleared(first, VAULT)).toBe(true);
+    expect(cleared(first, 'sp_at'), 'a valid access cookie is not this fix\'s to clear').toBe(false);
+    mockFetch.mockClear();
+    // what the browser sends next: the clears applied, the access cookie still there (and still in its last five minutes)
+    for (let i = 0; i < 5; i += 1) {
+      const next = await middleware(req('/dashboard', { sp_at: at, sp_active_account: ACTIVE }));
+      expect(next.status).toBe(200);
+    }
+    expect(refreshCalls().length, 'five more requests inside the window: not one more refusal').toBe(0);
+  });
+
+  it('the same without a vault: a dead sp_rt alone is cleared on the first refusal of the proactive renewal and not presented again', async () => {
+    mockFetch.mockResolvedValue(answer(401, { error: { code: 'TOKEN_REVOKED' } }));
+    const at = await nearlyExpired();
+    const first = await middleware(req('/dashboard', { sp_at: at, sp_rt: 'dead-rt' }));
+    expect(refreshCalls().length).toBe(1);
+    expect(cleared(first, 'sp_rt')).toBe(true);
+    expect(cleared(first, 'sp_at')).toBe(false);
+    mockFetch.mockClear();
+    await middleware(req('/dashboard', { sp_at: at }));
+    expect(refreshCalls().length).toBe(0);
+  });
+
+  it('the proactive renewal clears nothing when the answer is «not confirmed» or «superseded», and a good answer still replaces the cookies', async () => {
+    const at = await nearlyExpired();
+    for (const [status, code] of [[503, 'UNAVAILABLE'], [429, 'RATE'], [401, 'TOKEN_SUPERSEDED']] as const) {
+      mockFetch.mockResolvedValue(answer(status, { error: { code } }));
+      const res = await middleware(req('/dashboard', { sp_at: at, sp_rt: 'rt', [VAULT]: 'vault-rt', sp_active_account: ACTIVE }));
+      expect(setCookies(res).filter((c) => /^(sp_at|sp_rt|sp_acct_rt_)/.test(c)), `${status} ${code}`).toEqual([]);
+    }
+    const fresh = await accessToken('user-123');
+    mockFetch.mockResolvedValue(answer(200, { data: { access_token: fresh, refresh_token: 'new-rt' } }));
+    const ok = await middleware(req('/dashboard', { sp_at: at, sp_rt: 'rt' }));
+    expect(setCookies(ok).join('\n')).toContain('sp_rt=new-rt');
+  });
+
+  it('an access cookie with plenty of life left asks nothing (the proactive renewal is only the last five minutes)', async () => {
+    mockFetch.mockResolvedValue(answer(401, { error: { code: 'TOKEN_REVOKED' } }));
+    const res = await middleware(req('/dashboard', { sp_at: await accessToken('user-123', 1800), sp_rt: 'dead-rt' }));
+    expect(refreshCalls().length).toBe(0);
+    expect(setCookies(res).filter((c) => /^(sp_at|sp_rt)=/.test(c))).toEqual([]);
+  });
+
+  it('the pointer is client-controlled and becomes part of a cookie NAME: one that is not a plain account id is never turned into a name to clear (sp_rt is cleared as always)', async () => {
+    mockFetch.mockResolvedValue(answer(401, { error: { code: 'TOKEN_REVOKED' } }));
+    for (const weird of ['a.b', 'a%20b', 'x'.repeat(200), 'ünï']) {
+      mockFetch.mockClear();
+      const res = await middleware(req('/dashboard', { sp_rt: 'dead-rt', [`sp_acct_rt_${weird}`]: 'dead-vault-rt', sp_active_account: weird }));
+      expect(cleared(res, 'sp_rt'), weird).toBe(true);
+      expect(setCookies(res).some((c) => c.startsWith('sp_acct_rt_')), weird).toBe(false);
+    }
+  });
+
   it('the clear carries the SAME attributes the vault cookie was set with (a clear with other attributes is another cookie to the browser)', async () => {
     mockFetch.mockResolvedValue(answer(401, { error: { code: 'TOKEN_REVOKED' } }));
     const res = await middleware(req('/dashboard', { sp_rt: 'dead-rt', [VAULT]: 'dead-vault-rt', sp_active_account: ACTIVE }));
