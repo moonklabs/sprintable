@@ -5,8 +5,8 @@ The copies: a bell row's `title` («{name}님이 나를 멘션했어요») and i
 backfill — and the answers are made new at read time: the sender's id is found (the bell: the message the row names, or the `sender_id` a new row carries; the stream: `payload.sender.id`)
 and the CURRENT name replaces the kept one. A row of a shape this module does not know, or a sender it cannot find, is given back exactly as stored.
 
-The title is not patched by swapping a piece of its text: for the known kinds (mention · new message · agent joined) it is BUILT again from the kind and the current name — the same
-builders the writers use (`mention_title` · `new_message_title` · `agent_joined_title`), so a writer and this reader cannot drift apart.
+The title is not patched by swapping a piece of its text: for the known kinds (mention · new message · agent joined) it is BUILT again from the kind and the current name — by the
+builders the writers themselves call (`mention_title` · `new_message_title` · `agent_joined_title` here, over the catalog), so a writer and this reader cannot drift apart.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.i18n_catalog import t
 from app.services.member_resolver import UNNAMED_MEMBER_LABEL, lookup_members_by_ids
 
 NOTIF_MENTION = "conversation.mention"
@@ -24,16 +25,19 @@ NOTIF_MESSAGE = "conversation.message"
 NOTIF_AGENT_JOINED = "agent_joined"
 
 
-def mention_title(name: str | None) -> str:
-    return f"{name or UNNAMED_MEMBER_LABEL}님이 나를 멘션했어요"
+# The title builders: the text lives in the catalog (`i18n_catalog.py` — the one file the Korean-strings guard exempts); the WRITERS (conversations.py · team_members.py) and the read-time rebuild below
+# call these same three, so a title is built one way. Korean (the language the titles were always stored in): the client composes the shown line from `event.sender_name` in the reader's own language,
+# and this title is the stored line for the clients that do not.
+def mention_title(name: str | None, locale: str = "ko") -> str:
+    return t("notification.title.mention", locale).format(name=name or UNNAMED_MEMBER_LABEL)
 
 
-def new_message_title(name: str | None) -> str:
-    return f"{name or UNNAMED_MEMBER_LABEL}님의 새 메시지"
+def new_message_title(name: str | None, locale: str = "ko") -> str:
+    return t("notification.title.new_message", locale).format(name=name or UNNAMED_MEMBER_LABEL)
 
 
-def agent_joined_title(name: str | None) -> str:
-    return f"새 에이전트 합류: {name}"
+def agent_joined_title(name: str | None, locale: str = "ko") -> str:
+    return t("notification.title.agent_joined", locale).format(name=name)
 
 
 def _uuid(value: Any) -> uuid.UUID | None:

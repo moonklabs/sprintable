@@ -1501,6 +1501,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     "agent_action.screen.generation_connectors": {"ko": "생성 커넥터는 화면에서 직접 설정해요", "en": "Set up generation connectors on the screen yourself"},
     "agent_action.screen.desktop_setups": {"ko": "데스크톱 연결은 화면에서 직접 확인해요", "en": "Check desktop connections on the screen yourself"},
     "agent_retire.reactivate_refused": {"ko": "이 에이전트는 정리돼서 다시 켤 수 없어요 · 새로 만들어 주세요", "en": "This agent was retired and can't be turned back on — please create a new one"},
+    # story 5121 — the bell's titles that carry a person's or agent's name (the writers and the read-time rebuild in `services/live_names.py` both read these: one text, one place)
+    "notification.title.mention": {"ko": "{name}님이 나를 멘션했어요", "en": "{name} mentioned you"},
+    "notification.title.new_message": {"ko": "{name}님의 새 메시지", "en": "New message from {name}"},
+    "notification.title.agent_joined": {"ko": "새 에이전트 합류: {name}", "en": "New agent joined: {name}"},
     "agent_action.blocked": {"ko": "이 동작은 사용자 설정으로 막혀 있어요 — 에이전트는 할 수 없어요.", "en": "This action is blocked by the user's setting — an agent cannot do it."},
     "agent_action.result.approved": {"ko": "승인되어 실행했어요 — {what}", "en": "Approved and done — {what}"},
     "agent_action.result.rejected": {"ko": "거절됐어요 — {what}", "en": "Refused — {what}"},

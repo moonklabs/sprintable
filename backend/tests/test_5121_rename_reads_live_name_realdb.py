@@ -267,14 +267,18 @@ async def test_a_member_with_no_name_keeps_the_stored_title():
 
 
 def test_the_writers_and_the_reader_share_one_set_of_title_builders():
-    """a title the writer builds and the one the reader rebuilds cannot drift apart: the writers call the builders, no inline copy of the text is left"""
+    """a title the writer builds and the one the reader rebuilds cannot drift apart: both call the same builders over the catalog, and no writer keeps a hand-made copy of the text"""
     from pathlib import Path
 
+    from app.services.i18n_catalog import t
     from app.services.live_names import agent_joined_title, mention_title, new_message_title
 
     assert mention_title("A") == "A님이 나를 멘션했어요" and new_message_title("A") == "A님의 새 메시지" and agent_joined_title("A") == "새 에이전트 합류: A"
+    assert mention_title(None) == "이름 없는 구성원님이 나를 멘션했어요" and new_message_title(None) == "이름 없는 구성원님의 새 메시지"
+    assert mention_title("A", "en") == t("notification.title.mention", "en").format(name="A") and "A" in mention_title("A", "en")
     root = Path(__file__).resolve().parents[1] / "app"
     conv = (root / "routers" / "conversations.py").read_text(encoding="utf-8")
-    assert "님이 나를 멘션했어요" not in conv and "님의 새 메시지" not in conv.replace("def new_message_title", "")
+    assert "님이 나를 멘션했어요" not in conv and "님의 새 메시지" not in conv, "no hand-made copy of the title text in the writer"
     assert "mention_title(sender.name)" in conv and "new_message_title(sender.name)" in conv
     assert "새 에이전트 합류:" not in (root / "routers" / "team_members.py").read_text(encoding="utf-8")
+    assert "agent_joined_title(member.name)" in (root / "routers" / "team_members.py").read_text(encoding="utf-8")
