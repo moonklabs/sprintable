@@ -99,7 +99,7 @@ async def post_onboarding_event(
     )
     if raw_key:
         try:
-            ctx = await _resolve_api_key(raw_key, db)
+            ctx = await _resolve_api_key(raw_key, db, release_before_side_writes=False)  # story 5129 — this session is the request's own: the caller keeps using it
             app_meta = ctx.claims.get("app_metadata", {})
             agent_id = uuid.UUID(ctx.user_id)
             org_id = uuid.UUID(app_meta["org_id"]) if app_meta.get("org_id") else None

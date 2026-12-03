@@ -79,6 +79,7 @@ async def test_legacy_multiproject_emits_project_ids_no_crash():
     _cfg.settings.member_ssot_apikey_cut = False
     try:
         session = MagicMock()
+        session.rollback = AsyncMock()  # story 5129: the key check ends its read transaction before its side writes
         # 레거시: api_key 조회 → team_member 조회
         session.execute = AsyncMock(side_effect=[_ak_result(), _tm_result(P1)])
         with patch("app.dependencies.auth.hash_token", return_value="h"), patch(
@@ -102,6 +103,7 @@ async def test_anchor_multiproject_emits_project_ids():
     _cfg.settings.member_ssot_apikey_cut = True
     try:
         session = MagicMock()
+        session.rollback = AsyncMock()  # story 5129: the key check ends its read transaction before its side writes
         # anchor: api_key 조회 → member 조회 → 첫 profile 조회
         session.execute = AsyncMock(
             side_effect=[_ak_result(), _member_result(), _profile_result(P1)]
@@ -127,6 +129,7 @@ async def test_single_project_backcompat_legacy():
     _cfg.settings.member_ssot_apikey_cut = False
     try:
         session = MagicMock()
+        session.rollback = AsyncMock()  # story 5129: the key check ends its read transaction before its side writes
         session.execute = AsyncMock(side_effect=[_ak_result(), _tm_result(P1)])
         with patch("app.dependencies.auth.hash_token", return_value="h"), patch(
             "app.services.project_auth.accessible_project_ids_in_org",
@@ -150,6 +153,7 @@ async def test_project_ids_computation_failure_is_non_fatal():
     _cfg.settings.member_ssot_apikey_cut = False
     try:
         session = MagicMock()
+        session.rollback = AsyncMock()  # story 5129: the key check ends its read transaction before its side writes
         session.execute = AsyncMock(side_effect=[_ak_result(), _tm_result(P1)])
         with patch("app.dependencies.auth.hash_token", return_value="h"), patch(
             "app.services.project_auth.accessible_project_ids_in_org",
@@ -175,6 +179,7 @@ async def test_default_project_id_always_in_project_ids_backfill_gap():
     _cfg.settings.member_ssot_apikey_cut = False
     try:
         session = MagicMock()
+        session.rollback = AsyncMock()  # story 5129: the key check ends its read transaction before its side writes
         session.execute = AsyncMock(side_effect=[_ak_result(), _tm_result(P1)])
         with patch("app.dependencies.auth.hash_token", return_value="h"), patch(
             "app.services.project_auth.accessible_project_ids_in_org",
