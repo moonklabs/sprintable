@@ -51,6 +51,9 @@ async def retire_inactive_agents(
     auth: AuthContext = Depends(get_current_user),
 ) -> dict:
     who = await _admin_person(auth, org_id, session)
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: a batch of up to 200 agents deletes their rows table by table — a statement may run longer than the request limit
     try:
         result = await agent_retire.retire_inactive(session, org_id, older_than_days=body.older_than_days, limit=body.limit, dry_run=body.dry_run)
     except DBAPIError as exc:

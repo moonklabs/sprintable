@@ -195,6 +195,9 @@ async def delete_project(
         id=uuid.uuid4(), org_id=org_id, actor_id=resolved.id,
         entity_type="project", entity_id=id, entity_title=project.name,
     ))
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: deleting a whole project purges every table that holds its rows (`project_purge`) — a statement may run longer than the request limit
     ok = await repo.delete(id)
     if not ok:
         raise HTTPException(status_code=404, detail="Project not found")

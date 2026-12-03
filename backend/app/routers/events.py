@@ -1208,6 +1208,9 @@ async def expire_stale_events(
     """
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
         raise HTTPException(status_code=403, detail="org admin/owner required")
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(db)  # story 5120: the organisation's whole backlog of stale events is one bulk UPDATE + DELETE — longer than the request limit (the scheduled twin is an internal route)
     return await expire_stale_events_core(db, org_id)
 
 

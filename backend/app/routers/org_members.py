@@ -342,6 +342,9 @@ async def delete_org_member(
     from app.services.desktop_setup import close_setups_of_removed_member
 
     await _revoke_user_refresh_tokens(repo.session, existing.user_id)
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: removing a member closes their setups and bulk-deletes their records — a statement may run longer than the request limit (after the sessions end: the revoke's lock order is kept)
     await session.execute(select(OrgMember.id).where(OrgMember.id == id, OrgMember.org_id == org_id).with_for_update())
     await close_setups_of_removed_member(session, user_id=existing.user_id, org_id=org_id, removed_by=uuid.UUID(str(auth.user_id)))
     # AC3-4 2-2: team_members 뷰 전환 — anchor-only. members가 is_active 유일 소스(레거시 cascade 제거).

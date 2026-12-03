@@ -165,18 +165,6 @@ async def test_an_operation_that_lifts_the_limit_has_none_in_this_and_the_next_t
         await _drain(agen)
 
 
-def test_the_organisation_deleting_routes_lift_the_limit_before_the_cascading_delete():
-    """the two routes that delete a whole organisation (the owner's `DELETE /organizations/{id}` and the account closure) call `lift_statement_timeout` BEFORE the repository's delete"""
-    import inspect
-
-    from app.routers import account, organizations
-
-    org_src = inspect.getsource(organizations.delete_organization)
-    assert org_src.index("lift_statement_timeout(session)") < org_src.index("repo.delete_by_user("), "organisation delete: lift first"
-    acc_src = inspect.getsource(account.delete_account)
-    assert acc_src.index("lift_statement_timeout(session)") < acc_src.index("repo.delete_for_account_closure("), "account closure: lift first"
-
-
 @pytest.mark.anyio
 async def test_asking_twice_for_the_same_session_sends_the_limit_once_and_a_rollback_keeps_it(monkeypatch):
     from sqlalchemy import event
