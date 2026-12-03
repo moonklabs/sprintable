@@ -246,6 +246,9 @@ async def delete_account(
     await _revoke_user_refresh_tokens(session, uuid.UUID(str(uid)))
     from app.repositories.organization import OrganizationRepository
 
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: closing an organisation is one cascading DELETE that may take longer than the request limit
     repo = OrganizationRepository(session)
     for org in closing:
         closed = await repo.delete_for_account_closure(uuid.UUID(org["id"]), uid)

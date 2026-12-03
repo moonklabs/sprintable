@@ -432,7 +432,7 @@ async def test_expire_stale_events(client, mock_session):
     cleaned_result = MagicMock()
     cleaned_result.rowcount = 3
 
-    mock_session.execute.side_effect = [expired_result, cleaned_result]
+    mock_session.execute.side_effect = [MagicMock(), expired_result, cleaned_result]  # story 5120: the first execute is `SET LOCAL statement_timeout = 0` (the admin cleanup lifts the request limit)
 
     with patch("app.routers.events._is_org_admin", new_callable=AsyncMock, return_value=True):
         resp = await client.post("/api/v2/events/expire-stale")
@@ -458,13 +458,13 @@ async def test_expire_stale_uses_correct_cutoffs(client, mock_session):
     expired_result.rowcount = 0
     cleaned_result = MagicMock()
     cleaned_result.rowcount = 0
-    mock_session.execute.side_effect = [expired_result, cleaned_result]
+    mock_session.execute.side_effect = [MagicMock(), expired_result, cleaned_result]  # story 5120: the first execute is `SET LOCAL statement_timeout = 0` (the admin cleanup lifts the request limit)
 
     with patch("app.routers.events._is_org_admin", new_callable=AsyncMock, return_value=True):
         resp = await client.post("/api/v2/events/expire-stale")
     assert resp.status_code == 200
-    # execute 2번 호출 (update expired + delete cleaned)
-    assert mock_session.execute.call_count == 2
+    # execute 3번 호출 (story 5120: the limit lift + update expired + delete cleaned)
+    assert mock_session.execute.call_count == 3
 
 
 # ─── RC 이슈: live SSE yield 후 delivered 마킹 org_id 검증 ─────────────────

@@ -239,6 +239,9 @@ async def delete_organization(
         if resolved.type != "human":
             raise HTTPException(status_code=403, detail="조직 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)")
 
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: one cascading DELETE of the whole organisation may take longer than the request limit
     result = await repo.delete_by_user(
         org_id=org_id,
         user_id=uuid.UUID(auth.user_id),

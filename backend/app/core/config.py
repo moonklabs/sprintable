@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     pool_holder_watch_enabled: bool = True
     pool_holder_warn_sec: int = 60
     pool_holder_poll_sec: int = 15
+    # story 5120 (dev 12-03: 15 copies of ONE statement ran for up to 1 100 s, held 11-12 of 30 pool places and nothing could end them) — a PERSON'S request path (`get_db` · `get_read_db`) gives each of its transactions a statement time limit
+    # (`SET LOCAL statement_timeout`, set at the beginning of every transaction of the session, so it survives a mid-request commit). Not the worker pool, not the internal cron / auth routes (`/api/v2/internal/…`: a cleanup that
+    # deletes 200 000 rows is meant to run long), not migrations / backfills (their own connections). 0 = off. PgBouncer-safe (`SET LOCAL`, not a startup parameter).
+    db_request_statement_timeout_ms: int = 30_000
     db_idle_in_txn_timeout_ms: int = 900_000  # PO 11-09: 15 min — the zombies of 11-09 were hours old, and a few legitimate request paths (SSE backfill · direct webhook fan-out · request-pool cron) can sit past 5 min
     # story #4867 — background work that takes a REQUEST-pool place per piece is let through `limit` at a time (app/core/bounded_gate.py; 0 = no gate). Nothing is dropped: the rest wait their turn.
     pg_notify_max_concurrent: int = 4  # one org-wide event = one pg_notify per member (a 40-member org took 30 of 30 places at once)
