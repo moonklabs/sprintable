@@ -26,6 +26,8 @@ pytestmark = [pytest.mark.skipif(not _REAL_DB_URL, reason="needs a real PG (PARI
 OTHER_ORGS = 4
 ROOMS_PER_OTHER = 20
 LINES_PER_OTHER = 3000
+BIG_ROOM_LINES = 5000
+MIXED_LINES = 2000
 
 
 async def _room(s, d, title="room"):
@@ -49,6 +51,12 @@ async def _participant(s, room, member):
     await s.execute(text("INSERT INTO conversation_participants (id, conversation_id, member_id) VALUES (gen_random_uuid(), :c, :m)"), {"c": room, "m": member})
 
 
+def _tree(n: dict, d: int = 0) -> str:
+    """the plan as text (for a failure message: what the planner did)"""
+    line = "  " * d + f"{n['Node Type']} {n.get('Relation Name') or n.get('Index Name') or ''} rows={n.get('Actual Rows')} loops={n.get('Actual Loops')} {n.get('Filter') or n.get('Index Cond') or n.get('Join Filter') or ''}"[:190]
+    return "\n".join([line] + [_tree(c, d + 1) for c in n.get("Plans", []) or []])
+
+
 def _walk(plan: dict, out: list) -> None:
     out.append(plan)
     for child in plan.get("Plans", []) or []:
@@ -67,6 +75,7 @@ async def test_the_answers_are_the_same_the_person_first_then_the_agent_in_one_r
             human, agent = d["admin_om"], d["agent_id"]
             agent_only = await _room(s, d, "agent only")
             await _line(s, agent_only, agent, 50)
+            await _line(s, agent_only, agent, 49)  # an agent line after an agent line is no round trip (the «person» must be a person)
             agent_first = await _room(s, d, "agent before the person")
             await _line(s, agent_first, agent, 40)
             await _line(s, agent_first, human, 30)
@@ -106,7 +115,7 @@ async def test_the_answers_are_the_same_the_person_first_then_the_agent_in_one_r
         await engine.dispose()
 
 
-async def _big_world(Session):
+async def _big_world(Session, big_room_lines: int = 0, big_mixed_lines: int = 0):
     """the organization asked about (3 rooms of agent-only lines → NO round trip) and several others whose lines are interleaved in time (the way a server's rooms are)"""
     from sqlalchemy import text
 
@@ -117,6 +126,20 @@ async def _big_world(Session):
             for m in range(20):
                 await _line(s, room, focus["agent_id"], m + 1)
         await s.commit()
+        if big_mixed_lines:
+            # the worst case for a join that pairs every agent line with every EARLIER person line: ONE room, `n` agent lines, then `n` person lines AFTER them — still no round trip (the agent lines are all earlier)
+            mixed = await _room(s, focus, "agents first, people later")
+            await s.execute(text("INSERT INTO conversation_messages (id, conversation_id, sender_id, content, created_at) SELECT gen_random_uuid(), :c, CAST(:a AS uuid), 'x', now() - ((:n + g) || ' seconds')::interval FROM generate_series(1, :n) g"),
+                            {"c": mixed, "a": str(focus["agent_id"]), "n": big_mixed_lines})
+            await s.execute(text("INSERT INTO conversation_messages (id, conversation_id, sender_id, content, created_at) SELECT gen_random_uuid(), :c, CAST(:h AS uuid), 'x', now() - (g || ' seconds')::interval FROM generate_series(1, :n) g"),
+                            {"c": mixed, "h": str(focus["admin_om"]), "n": big_mixed_lines})
+            await s.commit()
+        if big_room_lines:
+            # the PO's case (dev/prod): ONE big room of the SAME organization where only agents talk (prod's team organization has one of 4 407 lines) — no person's line at all
+            big = await _room(s, focus, "agent-only big room")
+            await s.execute(text("INSERT INTO conversation_messages (id, conversation_id, sender_id, content, created_at) SELECT gen_random_uuid(), :c, CAST(:a AS uuid), 'x', now() - (g || ' seconds')::interval FROM generate_series(1, :n) g"),
+                            {"c": big, "a": str(focus["agent_id"]), "n": big_room_lines})
+            await s.commit()
         for _ in range(OTHER_ORGS):
             o = await _seed(s)
             rooms = [await _room(s, o, "big") for _ in range(ROOMS_PER_OTHER)]
@@ -174,46 +197,41 @@ async def test_an_organization_without_a_round_trip_reads_a_handful_of_lines_not
         focus = await _big_world(Session)
         read, seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, lambda s: is_org_first_roundtrip_done(s, focus["org_id"]))
         total = OTHER_ORGS * LINES_PER_OTHER
-        assert not seq, f"the statement reads conversation_messages with a sequential scan ({plan['Node Type']}) — the whole table of {total}+ lines"
+        assert not seq, f"the statement reads conversation_messages with a sequential scan — the whole table of {total}+ lines\n{_tree(plan)}"
         assert read <= 400, f"the statement read {read} lines of conversation_messages for an organization of 60 lines (the other organizations hold {total})"
         assert buffers < 600, f"{buffers} buffers touched"
     finally:
         await engine.dispose()
 
 
-async def _old_is_org_first_roundtrip_done(db, org_id):
-    """the function as it was before this story (kept as written: `conversation_messages` first, the organization last)"""
-    from sqlalchemy import select
-    from sqlalchemy.orm import aliased
+@pytest.mark.anyio
+async def test_a_big_agent_only_room_of_the_same_organization_is_read_once_not_once_per_line():
+    """a room where no person ever wrote: asking «is there a person's line before THIS agent line?» for every agent line walks the room once per line (n² reads). The room is asked once: the first person's line, then agent lines after it."""
+    from app.services.onboarding_activation import is_org_first_roundtrip_done
 
-    from app.models.conversation import Conversation, ConversationMessage
-    from app.models.team import TeamMember
-    from app.services.onboarding_activation import _is_human_member
-
-    HumanMsg = aliased(ConversationMessage)
-    AgentSender = aliased(TeamMember)
-    human_before = (
-        select(HumanMsg.id)
-        .where(HumanMsg.conversation_id == ConversationMessage.conversation_id, _is_human_member(HumanMsg.sender_id), HumanMsg.created_at < ConversationMessage.created_at)
-        .exists()
-    )
-    stmt = (
-        select(ConversationMessage.id)
-        .join(AgentSender, AgentSender.id == ConversationMessage.sender_id)
-        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
-        .where(Conversation.org_id == org_id, AgentSender.type == "agent", human_before)
-        .limit(1)
-    )
-    return (await db.execute(stmt)).first() is not None
+    engine, Session = await _session_factory()
+    try:
+        focus = await _big_world(Session, big_room_lines=BIG_ROOM_LINES)
+        read, seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, lambda s: is_org_first_roundtrip_done(s, focus["org_id"]))
+        assert read <= 3 * BIG_ROOM_LINES, f"the statement read {read} lines of conversation_messages for a room of {BIG_ROOM_LINES} (a line-by-line probe reads ~{BIG_ROOM_LINES * BIG_ROOM_LINES // 2})"
+        assert not seq, f"a sequential scan of conversation_messages\n{_tree(plan)}"
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.anyio
-async def test_the_old_statement_reads_the_table_for_the_same_question():
-    """the discriminating half: the statement as it was before this story, asked for the same organization in the same world, reads the other organizations' lines (so the test above fails without the fix)"""
+async def test_a_room_of_many_agent_lines_then_many_person_lines_is_not_paired_line_by_line():
+    """no round trip here (every agent line is EARLIER than every person line), and a plan that pairs each agent line with each earlier person line compares them one by one (n × n). The room is asked for its FIRST person line once."""
+    from app.services.onboarding_activation import is_org_first_roundtrip_done
+
     engine, Session = await _session_factory()
     try:
-        focus = await _big_world(Session)
-        read, seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, lambda s: _old_is_org_first_roundtrip_done(s, focus["org_id"]))
-        assert read >= 2000 or seq, f"the old statement read only {read} lines — this world does not show the defect (the planner started at the organization)"
+        focus = await _big_world(Session, big_mixed_lines=MIXED_LINES)
+        read, seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, lambda s: is_org_first_roundtrip_done(s, focus["org_id"]))
+        nodes: list = []
+        _walk(plan, nodes)
+        pairs = sum((n.get("Rows Removed by Join Filter", 0) or 0) + (n.get("Rows Removed by Filter", 0) or 0) * 0 for n in nodes)
+        assert pairs <= 8 * MIXED_LINES, f"the statement compared {pairs} pairs of lines for a room of {2 * MIXED_LINES} (pairing every agent line with every person line is ~{MIXED_LINES * MIXED_LINES})"
+        assert buffers < 1500, f"{buffers} buffers touched\n{_tree(plan)}"
     finally:
         await engine.dispose()

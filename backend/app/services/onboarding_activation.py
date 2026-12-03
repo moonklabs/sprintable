@@ -102,23 +102,26 @@ async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID) -> bool:
 
 
 def _roundtrip_agent_lines(org_conversation_id):
-    """the agent lines of ONE room (`org_conversation_id` = the room column of the outer query) that came AFTER a person's line of the same room: `(select of AgentMsg, AgentMsg)`"""
+    """the agent lines of ONE room (`org_conversation_id` = the room column of the outer query) that came AFTER a person's line of the same room: `(AgentMsg, select of AgentMsg)`.
+
+    «an agent line with an EARLIER person line in the room» is the same fact as «an agent line AFTER the room's FIRST person line» — so the room is asked ONCE for its first person line
+    (a scalar `min`), and the agent lines are compared with that one time. Asking it line by line (`EXISTS (a person line earlier than THIS agent line)`) lets the planner pair every agent line
+    with every earlier person line: 1.4 million comparisons for a room of 4 000 lines in the measuring world (story 5120)."""
     HumanMsg = aliased(ConversationMessage)
     AgentMsg = aliased(ConversationMessage)
     AgentSender = aliased(TeamMember)
-    human_before = (
-        select(HumanMsg.id)
-        .where(
-            HumanMsg.conversation_id == AgentMsg.conversation_id,
-            _is_human_member(HumanMsg.sender_id),
-            HumanMsg.created_at < AgentMsg.created_at,
-        )
-        .exists()
+    first_person_line_at = (
+        select(func.min(HumanMsg.created_at))
+        .where(HumanMsg.conversation_id == org_conversation_id, _is_human_member(HumanMsg.sender_id))
+        # this subquery sits TWO selects below the one that holds `conversations`: without an explicit correlation SQLAlchemy adds `conversations` to ITS OWN from list — the minimum is then taken over
+        # every room joined with every room (a table-wide aggregate that does not depend on the room at all)
+        .correlate_except(HumanMsg)
+        .scalar_subquery()
     )
     return AgentMsg, (
         select(AgentMsg)
         .join(AgentSender, AgentSender.id == AgentMsg.sender_id)
-        .where(AgentMsg.conversation_id == org_conversation_id, AgentSender.type == "agent", human_before)
+        .where(AgentMsg.conversation_id == org_conversation_id, AgentSender.type == "agent", AgentMsg.created_at > first_person_line_at)
     )
 
 
