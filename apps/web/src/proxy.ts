@@ -897,7 +897,8 @@ async function resolveAndRespond(
     // 문제 없음 — 실패해도 clearAuthCookies 대상 아님, 다음 요청이 다시 시도).
     if (outcome.kind === 'ok' && (await refreshMatchesActive(request, outcome.accessToken))) {
       applyTokenCookies(response, outcome.accessToken, outcome.refreshToken);
-    } else if (outcome.kind === 'invalid') {
+    } else if (outcome.kind === 'invalid' && (request.cookies.get(SP_RT_COOKIE)?.value || outcome.deadVault)) {
+      // (only when a refresh cookie was really presented: with none in the browser there is nothing to clear, and a Set-Cookie + session-changed header on every request of the window would be noise)
       // story 5131 — the backend REFUSED the refresh token (and the vault one): they are dead for good, so they go — the still-valid ACCESS cookie stays (this request, and the ones until it runs out, are fine without
       // them: the session ends at its expiry exactly as before). Left in the browser they were presented on EVERY request of the access cookie's last five minutes: dev 11-27 08:41:47–08:46:46Z, 79 refusals of
       // one key two seconds apart — the loop ended by itself at the access cookie's expiry, when the missing-access branch above cleared them. «Not confirmed» (transient) and «superseded» answers keep everything.

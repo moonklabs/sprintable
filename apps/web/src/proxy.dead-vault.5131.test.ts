@@ -147,8 +147,18 @@ describe('a dead vault token is not presented again (story 5131)', () => {
     for (let i = 0; i < 5; i += 1) {
       const next = await middleware(req('/dashboard', { sp_at: at, sp_active_account: ACTIVE }));
       expect(next.status).toBe(200);
+      expect(setCookies(next).filter((c) => /^(sp_at|sp_rt|sp_acct_rt_)/.test(c)), 'nothing left to clear: no Set-Cookie on the follow-ups').toEqual([]);
+      expect(next.headers.get('x-session-changed'), 'and no repeated «session changed» announcement').toBeNull();
     }
     expect(refreshCalls().length, 'five more requests inside the window: not one more refusal').toBe(0);
+  });
+
+  it('a good answer for ANOTHER account than the active one (refreshMatchesActive false) clears nothing and writes nothing: the proactive renewal leaves the session as it is', async () => {
+    const at = await nearlyExpired();
+    const otherAccountsAt = await accessToken('someone-else');
+    mockFetch.mockResolvedValue(answer(200, { data: { access_token: otherAccountsAt, refresh_token: 'other-rt' } }));
+    const res = await middleware(req('/dashboard', { sp_at: at, sp_rt: 'rt', [VAULT]: 'vault-rt', sp_active_account: ACTIVE }));
+    expect(setCookies(res).filter((c) => /^(sp_at|sp_rt|sp_acct_rt_)/.test(c))).toEqual([]);
   });
 
   it('the same without a vault: a dead sp_rt alone is cleared on the first refusal of the proactive renewal and not presented again', async () => {
