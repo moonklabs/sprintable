@@ -2600,6 +2600,7 @@
     "retireAgentDialogConfirm": "지우기",
     "agentRetired": "에이전트를 지웠어요.",
     "agentRetireBusy": "에이전트가 지금 바뀌는 중이에요. 잠시 뒤 다시 눌러 주세요.",
+    "agentRetiring": "지우는 중…",
     "agentDetailTitle": "에이전트 상세",
     "agentWebhookTitle": "웹훅 URL",
     "agentWebhookDescription": "이 에이전트로 이벤트가 발생할 때 POST로 전송돼요. HTTPS 필수.",

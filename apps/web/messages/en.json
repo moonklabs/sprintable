@@ -2600,6 +2600,7 @@
     "retireAgentDialogConfirm": "Delete",
     "agentRetired": "Agent deleted.",
     "agentRetireBusy": "The agent is being changed right now. Try again in a moment.",
+    "agentRetiring": "Deleting…",
     "agentDetailTitle": "Agent Detail",
     "agentWebhookTitle": "Webhook URL",
     "agentWebhookDescription": "Events will be POSTed to this endpoint when triggered for this agent. Must be HTTPS.",

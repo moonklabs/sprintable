@@ -20,7 +20,8 @@ let removed = false;
 let runStatus = 200;
 let runCode: string | null = null;
 let openStories: number | null = 2;
-beforeEach(() => { posts.length = 0; removed = false; runStatus = 200; runCode = null; openStories = 2; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
+let holdRun: Promise<void> | null = null;
+beforeEach(() => { posts.length = 0; removed = false; runStatus = 200; runCode = null; openStories = 2; holdRun = null; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 
 async function mount(role: 'admin' | 'member' = 'admin') {
@@ -37,6 +38,7 @@ async function mount(role: 'admin' | 'member' = 'admin') {
     if (url.startsWith('/api/agent-retire/') && init?.method === 'POST') {
       const body = String(init.body); posts.push({ url, body });
       if (JSON.parse(body).dry_run === true) return new Response(JSON.stringify({ data: { dry_run: true, agents: 1, open_stories: openStories } }), { status: 200 });
+      if (holdRun) await holdRun;
       if (runStatus === 200) { removed = true; return new Response(JSON.stringify({ data: { dry_run: false, agents: 1 } }), { status: 200 }); }
       return new Response(JSON.stringify({ error: { code: runCode } }), { status: runStatus });
     }
@@ -117,6 +119,26 @@ describe('에이전트 지우기(story 5122)', () => {
     expect(posts[1].url).toBe('/api/agent-retire/off');
     expect(row('off')).toBeNull();
     expect(container.textContent ?? '').toContain('에이전트를 지웠어요.');
+  });
+
+  it('⭐지우는 동안 확정 단추 글은 «지우는 중…»(낱말 — 점 셋이 아님)이고 두 단추가 잠긴다', async () => {
+    let release!: () => void;
+    holdRun = new Promise<void>((r) => { release = r; });
+    await mount();
+    await openMenu('off');
+    await act(async () => { menuItem('지우기')!.click(); });
+    await settle();
+    await act(async () => { dialogButton('지우기')!.click(); });
+    await settle();
+    const pending = [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.closest('[role="alertdialog"], [role="dialog"]'));
+    expect(pending.map((b) => (b.textContent ?? '').trim())).toContain('지우는 중…');
+    const footer = pending.filter((b) => ['취소', '지우는 중…'].includes((b.textContent ?? '').trim()));
+    expect(footer.length).toBe(2);
+    expect(footer.every((b) => b.disabled)).toBe(true);
+    expect(document.body.textContent ?? '').not.toContain('...');
+    await act(async () => { release(); });
+    await settle();
+    expect(row('off')).toBeNull();
   });
 
   it('취소하면 아무것도 지우지 않는다', async () => {

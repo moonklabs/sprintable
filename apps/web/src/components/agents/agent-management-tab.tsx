@@ -492,7 +492,7 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
               {tc('cancel')}
             </DialogButton>
             <DialogButton variant="destructive" onClick={() => void confirmRetire()} disabled={retiring}>
-              {retiring ? '...' : t('retireAgentDialogConfirm')}
+              {retiring ? t('agentRetiring') : t('retireAgentDialogConfirm')}
             </DialogButton>
           </DialogFooter>
         </DialogContent>
