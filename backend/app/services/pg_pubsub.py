@@ -35,6 +35,7 @@ INSTANCE_ID: str = str(uuid.uuid4())
 
 _CHANNEL = "sse_events"
 _MAX_PAYLOAD_BYTES = 7500  # 8KB PG 제한 대비 여유
+_PG_NOTIFY_HARD_LIMIT_BYTES = 8000  # Postgres refuses a NOTIFY payload of 8000 bytes or more (story 5120: checked per payload before the shared statement)
 
 # prod 커넥션 누수 근본fix — fire-and-forget 태스크의 강한 참조 보관(GC 조기수거 방지).
 _background_tasks: set[asyncio.Task] = set()
@@ -100,18 +101,8 @@ async def drain_background_tasks(timeout: float = 5.0) -> None:
 
 # ── NOTIFY 발행 ────────────────────────────────────────────────────────────────
 
-async def pg_notify(
-    target: str,
-    target_id: str,
-    event_type: str,
-    data: dict,
-) -> None:
-    """PostgreSQL NOTIFY 단발 발행. SQLAlchemy 기존 풀 재활용.
-
-    target: "org" | "agent"
-    target_id: org_id | member_id (str)
-    실패 시 경고 로그만 — 예외 전파 금지.
-    """
+def _envelope_str(target: str, target_id: str, event_type: str, data: dict) -> str:
+    """the one NOTIFY payload text of one event (instance id · target · event; content dropped when over the 8KB limit)"""
     payload: dict = {
         "instance_id": INSTANCE_ID,
         "target": target,
@@ -126,20 +117,61 @@ async def pg_notify(
         data_slim = {k: v for k, v in data.items() if k != "content"}
         payload["data"] = data_slim
         payload_str = json.dumps(payload, default=str)
+    return payload_str
 
+
+async def pg_notify(
+    target: str,
+    target_id: str,
+    event_type: str,
+    data: dict,
+) -> None:
+    """PostgreSQL NOTIFY 단발 발행. SQLAlchemy 기존 풀 재활용.
+
+    target: "org" | "agent"
+    target_id: org_id | member_id (str)
+    실패 시 경고 로그만 — 예외 전파 금지.
+    """
+    await pg_notify_many([(target, target_id, event_type, data)])
+
+
+async def pg_notify_many(events: list[tuple[str, str, str, dict]]) -> None:
+    """story 5120 — SEVERAL events in ONE statement and ONE transaction (one pool place, one commit): `SELECT pg_notify(ch, p) FROM unnest(payloads)`.
+
+    Why: an organisation-wide broadcast (presence · attention) used to open one session per member — a status change in an organisation of N members paid 3 statements + 3 transactions
+    × N, and those sessions are also what grew the 11-09 prod pool exhaustion (the story 4867 gate came after). Now one broadcast = one place of the gate.
+    The channel is one; every payload carries its own target and target id, so the payloads of one transaction differ (Postgres folds only identical channel + payload within a
+    transaction — each member's payload is its own) and each is delivered separately. Each payload is sized on its own (content dropped over the limit). Failure = one warning for the
+    whole batch (event type · how many), never an exception.
+    """
+    if not events:
+        return
+    payloads: list[str] = []
+    kept: list[tuple[str, str, str, dict]] = []
+    for ev in events:
+        payload_str = _envelope_str(*ev)
+        if len(payload_str.encode()) >= _PG_NOTIFY_HARD_LIMIT_BYTES:
+            # one payload that stays over Postgres's own limit even without its content must not take the whole batch down (it used to fail alone): left out, named in one warning
+            logger.warning("pg_notify skipped an oversized payload channel=%s event_type=%s target=%s:%s bytes=%d", _CHANNEL, ev[2], ev[0], ev[1], len(payload_str.encode()))
+            continue
+        payloads.append(payload_str)
+        kept.append(ev)
+    events = kept
+    if not events:
+        return
     try:
         from sqlalchemy import text
         from app.core.database import async_session_factory
-        async with _notify_gate.slot(), async_session_factory() as session:  # story #4867: only `pg_notify_max_concurrent` of these hold a request-pool place at once, the rest wait their turn (nothing dropped). One line, so the raw-connection site below keeps its pinned line (test_4796_vm_db_pool)
+        async with _notify_gate.slot(), async_session_factory() as session:  # story #4867: only `pg_notify_max_concurrent` of these hold a request-pool place at once, the rest wait here (no database connection held while waiting)
             await session.execute(
-                text("SELECT pg_notify(:ch, :pl)"),
-                {"ch": _CHANNEL, "pl": payload_str},
+                text("SELECT pg_notify(:ch, p.v) FROM unnest(CAST(:pls AS text[])) WITH ORDINALITY AS p(v, n) ORDER BY p.n"),
+                {"ch": _CHANNEL, "pls": payloads},
             )
             await session.commit()
     except Exception as exc:
         logger.warning(
-            "pg_notify failed channel=%s target=%s target_id=%s: %s",
-            _CHANNEL, target, target_id, exc,
+            "pg_notify failed channel=%s event_type=%s count=%d first_target=%s:%s: %s",
+            _CHANNEL, events[0][2], len(events), events[0][0], events[0][1], exc,
         )
 
 

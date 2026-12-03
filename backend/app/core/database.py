@@ -195,6 +195,8 @@ def apply_request_statement_timeout(session: AsyncSession, request: Request | No
 
     @event.listens_for(session.sync_session, "after_begin")
     def _set_statement_timeout(_session, _transaction, connection) -> None:  # noqa: ANN001
+        if _transaction.nested:
+            return  # a SAVEPOINT lives inside the outer transaction, whose `SET LOCAL` already covers it (and a rolled-back savepoint does not undo the outer one): 13 of the 17 sends of a status change were this (story 5120 round-trip count)
         if session.info.get(STATEMENT_TIMEOUT_LIFTED_KEY):
             return  # a handler that asked for no limit (`lift_statement_timeout`): the next transaction begins with the database's own default
         connection.exec_driver_sql(f"SET LOCAL statement_timeout = {ms}")

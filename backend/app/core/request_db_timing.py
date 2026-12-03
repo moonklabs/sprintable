@@ -42,10 +42,11 @@ def timing_enabled() -> bool:
 
 
 class _Stats:
-    __slots__ = ("sql_n", "sql_ms", "wait_ms", "checkouts", "closed")
+    __slots__ = ("sql_n", "tx_n", "sql_ms", "wait_ms", "checkouts", "closed")
 
     def __init__(self) -> None:
         self.sql_n = 0
+        self.tx_n = 0
         self.sql_ms = 0.0
         self.wait_ms = 0.0
         self.checkouts = 0
@@ -106,6 +107,16 @@ def instrument_engine(sync_engine: Engine) -> None:
         if stats is not None and t0 is not None:
             stats.sql_n += 1
             stats.sql_ms += (time.perf_counter() - t0) * 1000
+
+    # story 5120 — `sql_n` does not count the round trips of BEGIN · COMMIT · ROLLBACK (the driver sends them outside cursor execution), yet each is one trip to the
+    # database. `tx_n` counts them (one per begin · commit · rollback of a connection), so «statements» and «trips» can be told apart on the same log line.
+    def _count_tx(conn) -> None:  # noqa: ANN001
+        stats = _open_stats()
+        if stats is not None:
+            stats.tx_n += 1
+
+    for _name in ("begin", "commit", "rollback"):
+        event.listen(sync_engine, _name, _count_tx)
 
     @event.listens_for(sync_engine, "handle_error")
     def _error(ctx):  # noqa: ANN001 — 실패한 문장도 센다(시간은 실패까지)
@@ -174,8 +185,8 @@ class RequestDbTimingMiddleware:
                 # ③ 매칭 라우트가 없으면 원문 경로(속 id)를 남기지 않는다.
                 path = getattr(route, "path", None) or UNMATCHED_ROUTE_LABEL
                 logger.info(
-                    "db_timing method=%s path=%s status=%s total_ms=%.1f wait_ms=%.1f checkouts=%d sql_n=%d sql_ms=%.1f app_ms=%.1f",
-                    scope.get("method"), path, status, total_ms, stats.wait_ms, stats.checkouts, stats.sql_n,
+                    "db_timing method=%s path=%s status=%s total_ms=%.1f wait_ms=%.1f checkouts=%d sql_n=%d tx_n=%d sql_ms=%.1f app_ms=%.1f",
+                    scope.get("method"), path, status, total_ms, stats.wait_ms, stats.checkouts, stats.sql_n, stats.tx_n,
                     stats.sql_ms, max(total_ms - stats.sql_ms - stats.wait_ms, 0.0),
                 )
             except _SkipLog:
