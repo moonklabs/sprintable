@@ -919,6 +919,9 @@ jobs:
         run: |
           bash scripts/run-with-stall-detection.test.sh
           bash scripts/ci-loop-errexit-survival.test.sh
+          # story 5127 — the Playwright OS-deps bundle restore (a bundle that cannot be restored must cost apt time, never a red job): its control flow against a stand-in dpkg, and
+          # the 12-03 failure with real dpkg and synthetic debs (this runner has dpkg-deb; a machine without it says so by name)
+          bash scripts/test-playwright-os-deps-restore.test.sh
 
   # story 23bf1913(CI 후속, 2026-09-04) — 오늘 4 PR(#3769·#3773·#3774·#3775)이 신규
   # destructive_schema 파일을 shard-weights.json에 안 넣은 채 열려, story #3392의

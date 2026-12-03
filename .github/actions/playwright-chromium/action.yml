@@ -19,7 +19,7 @@ runs:
         set -euo pipefail
         PW_VERSION="$(pnpm --filter web exec playwright --version | awk '{print $NF}')"
         . /etc/os-release
-        echo "key=pw-os-debs-v1-${ID}${VERSION_ID}-${ImageVersion:-noimage}-pw${PW_VERSION}" >> "$GITHUB_OUTPUT"
+        echo "key=pw-os-debs-v2-${ID}${VERSION_ID}-${ImageVersion:-noimage}-pw${PW_VERSION}" >> "$GITHUB_OUTPUT"
 
     - name: "Restore Playwright OS-deps .deb cache (story #4750)"
       id: pw-debs
@@ -27,6 +27,29 @@ runs:
       with:
         path: ~/pw-os-debs
         key: ${{ steps.pw-deps-key.outputs.key }}
+
+    # story 5127 (PO 12-03 · PR 6211 run 47155104174) — the bundle is put in place by a script that CHECKS the result and gives the road back to apt when it cannot be restored here
+    # (the why is in restore-debs.sh). `restored` is empty on a cache miss, `true` or `false` after a hit: everything below that is the apt road runs unless it is `true`.
+    - name: "Restore Playwright OS deps from the cached bundle (dpkg · checked · story #5127)"
+      id: pw-restore
+      if: steps.pw-debs.outputs.cache-hit == 'true'
+      # the workflow default for `run:` on Linux is `bash -e {0}` (NO pipefail) — kept as it was
+      shell: bash -e {0}
+      run: |
+        set -euo pipefail
+        # self-check (story #4750): this path must not have run apt at all (apt appends one Start-Date entry per install/upgrade run)
+        APT_RUNS_BEFORE="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
+        # the script answers through `restored=` and exits 0 for every failure it knows; one that dies anyway (syntax error · a command it did not expect to fail) is a failed restore as well —
+        # the steps below only run after a SUCCESSFUL step, so a crash here would end the job red and never reach the apt road
+        if ! bash "${{ github.action_path }}/restore-debs.sh"; then
+          echo "::warning title=Playwright OS-deps cache restore failed → apt (story #5127)::restore-debs.sh exited non-zero — installing from the apt mirror instead (the job continues)"
+          echo "restored=false" >> "$GITHUB_OUTPUT"
+        fi
+        APT_RUNS_AFTER="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
+        if [ "${APT_RUNS_BEFORE:-0}" != "${APT_RUNS_AFTER:-0}" ]; then
+          echo "::error title=apt ran on the cache-hit path (story #4750)::apt history entries ${APT_RUNS_BEFORE:-0} -> ${APT_RUNS_AFTER:-0}"
+          exit 1
+        fi
 
     # story #3751(PO 실측 2026-09-09 17:31Z~) — `playwright install --with-deps`가 내부
     # `apt-get update`를 돌리는데, GH 러너 이미지에 기본 등록된 google-chrome apt 소스
@@ -43,7 +66,7 @@ runs:
     # 찾아 지우고, 지운 뒤에도 apt update가 그 호스트를 당기면 **fail-closed**(양성대조를
     # 이 스텝 자체가 강제) — 미러가 멀쩡해도 소스가 안 지워졌으면 빨강이어야 한다.
     - name: Remove google-chrome apt source (story #3751)
-      if: steps.pw-debs.outputs.cache-hit != 'true'
+      if: steps.pw-restore.outputs.restored != 'true'
       # the workflow default for `run:` on Linux is `bash -e {0}` (NO pipefail) — kept as it was: `grep … | tee` in the first step has a legitimate «no match» exit 1
       shell: bash -e {0}
       run: |
@@ -55,13 +78,18 @@ runs:
           exit 1
         fi
 
-    - name: "Install Playwright chromium + OS deps (apt · cache miss · story #4750)"
-      if: steps.pw-debs.outputs.cache-hit != 'true'
+    - name: "Install Playwright chromium + OS deps (apt · cache miss or failed restore · story #4750 · #5127)"
+      if: steps.pw-restore.outputs.restored != 'true'
       id: pw-install-miss
       # the workflow default for `run:` on Linux is `bash -e {0}` (NO pipefail) — kept as it was: `grep … | tee` in the first step has a legitimate «no match» exit 1
       shell: bash -e {0}
       run: |
         set -euo pipefail
+        # story 5127: after a FAILED restore dpkg may hold half-unpacked packages (`dpkg -i` stops at the first refusal); finish what can be finished and let apt repair the rest before the install below
+        if [ "${{ steps.pw-restore.outputs.restored }}" = "false" ]; then
+          sudo dpkg --configure -a || true
+          sudo apt-get install -f -y || true
+        fi
         # keep the downloaded .debs (the runner VM keeps them by default; this makes it explicit). Which .debs to cache is decided
         # by package identity afterwards (name=version of what this install added or upgraded) — not by file time or by a
         # before/after listing: apt stamps a download with the mirror's Last-Modified, and a .deb the image already held in the
@@ -99,36 +127,17 @@ runs:
         fi
 
     - name: "Save Playwright OS-deps .deb cache (story #4750)"
-      if: steps.pw-debs.outputs.cache-hit != 'true' && steps.pw-install-miss.outputs.captured == 'true'
+      # not after a FAILED restore (`restored == 'false'`): that restore may have put part of the bundle in place, so «packages this install added» would be a short list and the bundle saved from it incomplete
+      if: steps.pw-install-miss.outputs.captured == 'true' && steps.pw-restore.outputs.restored != 'false'
       uses: actions/cache/save@v4
       with:
         path: ~/pw-os-debs
         key: ${{ steps.pw-deps-key.outputs.key }}
 
-    - name: "Install Playwright chromium (OS deps from cache · no apt · story #4750)"
-      if: steps.pw-debs.outputs.cache-hit == 'true'
-      # the workflow default for `run:` on Linux is `bash -e {0}` (NO pipefail) — kept as it was: `grep … | tee` in the first step has a legitimate «no match» exit 1
+    - name: "Install Playwright chromium (OS deps restored from cache · story #4750)"
+      if: steps.pw-restore.outputs.restored == 'true'
+      # the workflow default for `run:` on Linux is `bash -e {0}` (NO pipefail) — kept as it was
       shell: bash -e {0}
       run: |
-        # the '${Version}' below is a dpkg format field, not a shell variable
-        # shellcheck disable=SC2016
         set -euo pipefail
-        APT_RUNS_BEFORE="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
-        sudo dpkg -i "$HOME"/pw-os-debs/*.deb
-        # the same package set the miss run installed: every name=version of the manifest is now what dpkg has
-        while IFS='=' read -r name want; do
-          have="$(dpkg-query -W -f='${db:Status-Abbrev}${Version}\n' "$name" 2>/dev/null || true)"
-          if ! grep -qxF -- "ii $want" <<< "$have"; then
-            echo "::error title=Playwright OS deps differ from the cached set (story #4750)::$name want ii $want have ${have:-none}"
-            exit 1
-          fi
-        done < "$HOME/pw-os-debs/pkgs.txt"
-        echo "cached OS deps in place: $(wc -l < "$HOME/pw-os-debs/pkgs.txt") packages"
         pnpm --filter web exec playwright install chromium
-        # self-check: this path must not have run apt at all (apt appends one Start-Date entry per install/upgrade run). A path
-        # that goes back to `--with-deps` here would bring the mirror dependency back — and turn this step red.
-        APT_RUNS_AFTER="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
-        if [ "${APT_RUNS_BEFORE:-0}" != "${APT_RUNS_AFTER:-0}" ]; then
-          echo "::error title=apt ran on the cache-hit path (story #4750)::apt history entries ${APT_RUNS_BEFORE:-0} -> ${APT_RUNS_AFTER:-0}"
-          exit 1
-        fi
