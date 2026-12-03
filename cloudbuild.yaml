@@ -69,6 +69,11 @@ substitutions:
   # 수동 적용 완료 — 위 deploy 스텝의 순서 재구성으로 다음 배포부턴 자동 수렴.
   _GOTENBERG_SERVICE_URL: 'https://office-converter-dev-57iommnikq-du.a.run.app'
   _OFFICE_CONVERTER_MAX_INSTANCES: '3'
+  # story 5128 (PO 12-03) — the office-converter image is OURS: the copy-office-converter-image step puts exactly this manifest into our Artifact Registry (`…/gotenberg@<this digest>`) and the
+  # deploy reads it from there. It is the linux/amd64 single manifest (docker.distribution.manifest.v2) of gotenberg/gotenberg:8.36 that revision office-converter-dev-01165 has been serving
+  # since 12-03 14:58Z (`mirror.gcr.io/gotenberg/gotenberg@sha256:9ced40d1…` — PO read of that revision's image field and of the manifest by this digest). To move to another Gotenberg version:
+  # read the new linux/amd64 manifest digest and change THIS line only.
+  _OFFICE_CONVERTER_IMAGE_DIGEST: 'sha256:9ced40d1b764b4538d79a7597137f42f0c187499d0f283208b227d1e62c55c3f'
   # story 4786 (E-INFRA-DIET, 2026-10-26): dev-safe 기본값 1 → 2 (PO: backend 새 인스턴스 시작 ≈31초 · 배포 창 동시 접속 몰림 — story 4789 가 서면 0). 실효값은 GHA cloud-build.yml 이 per-env 로 덮는다(dev 2 · prod 1 — prod 는 이 기본값에 기대지 않는다: `_MINS_EXPLICIT` 가드).
   _BACKEND_MIN_INSTANCES: '2'
   # ⚠️ default '1'(아래) = _DEPLOY_ENV:dev default 와 정합한 **dev-safe fallback**(수동 `gcloud builds submit`
@@ -816,6 +821,56 @@ steps:
           --quiet
     waitFor: [push-frontend]
 
+  # story 5128 (PO 12-03 · develop ea12296c3 dev deploy run 47164567316) — `gcloud run deploy … --image=gotenberg/gotenberg:8.36` made Cloud Run pull `mirror.gcr.io/gotenberg/gotenberg:8.36`, a CACHE of
+  # Docker Hub we do not control: at 17:40Z it did not have the tag («Image … not found») and the whole build failed (dev VM bundle and promote-dev never ran). Pinning the digest is not enough (the mirror
+  # can lose a digest too), so the image is copied ONCE into our own Artifact Registry and every deploy reads it from there:
+  #   · already there (`docker pull AR@digest` works) → nothing to do, Docker Hub and the mirror are not touched at all;
+  #   · not there → pull it BY DIGEST (the registry checks the bytes against the digest, so the source need not be trusted) from the mirror, then from Docker Hub, tag, push to AR, and check that the digest
+  #     the push reports is the pinned one (a single-platform manifest keeps its digest through a push; if it did not, this step fails by name instead of deploying something else).
+  # The build service account already pushes frontend · backend · support-gateway to this same repository, so no new permission or repository is needed. dev only (prod gate pending, story #2771).
+  # scripts/verify-cloudbuild-images-owned.py keeps a short-name / docker.io / mirror.gcr.io image from coming back into this file.
+  - id: copy-office-converter-image
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        if [ "${_DEPLOY_ENV}" != "dev" ]; then
+          echo "skip copy-office-converter-image: prod gate pending (story #2771 dev 검증 후 오픈)"
+          exit 0
+        fi
+        AR_IMAGE="${_AR_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/gotenberg"
+        DIGEST="${_OFFICE_CONVERTER_IMAGE_DIGEST}"
+        if ! [[ "$${DIGEST}" =~ ^sha256:[0-9a-f]{64}$$ ]]; then
+          echo "FAIL: _OFFICE_CONVERTER_IMAGE_DIGEST is not a sha256 digest: '$${DIGEST}'"
+          exit 1
+        fi
+        if docker pull "$${AR_IMAGE}@$${DIGEST}" > /dev/null 2>&1; then
+          echo "OK: $${AR_IMAGE}@$${DIGEST} is already in our Artifact Registry — nothing to copy (Docker Hub and the mirror are not used)."
+          exit 0
+        fi
+        pulled=""
+        for SRC in mirror.gcr.io/gotenberg/gotenberg docker.io/gotenberg/gotenberg; do
+          if docker pull "$${SRC}@$${DIGEST}"; then
+            pulled="$${SRC}"
+            break
+          fi
+          echo "WARN: could not pull $${SRC}@$${DIGEST} — trying the next source."
+        done
+        if [ -z "$${pulled}" ]; then
+          echo "FAIL: $${DIGEST} could not be pulled from the mirror or from Docker Hub, and it is not in $${AR_IMAGE} yet — the first copy needs one of them (later deploys do not)."
+          exit 1
+        fi
+        docker tag "$${pulled}@$${DIGEST}" "$${AR_IMAGE}:8.36"
+        pushed="$$(docker push "$${AR_IMAGE}:8.36" 2>&1 | tee /dev/stderr | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1)"
+        if [ "$${pushed}" != "$${DIGEST}" ]; then
+          echo "FAIL: the push reported $${pushed:-no digest}, the pinned digest is $${DIGEST} — not deploying a different image."
+          exit 1
+        fi
+        echo "OK: copied $${pulled}@$${DIGEST} into $${AR_IMAGE} (same digest)."
+    waitFor: ['guard-prod-mins']  # same start condition as the deploy below
+
   # story #2771(pptx 서버 변환, doc 84ef0cb7 §7-4) — office-converter: Gotenberg(LibreOffice+
   # Chromium 번들) 격리 배치. 자체 빌드 없음(공개 이미지 그대로) — build/push 스텝 불요,
   # push-backend/push-frontend를 기다릴 필요도 없어 초반부터 병행 실행. ⛔dev 전용 하드게이트
@@ -843,7 +898,7 @@ steps:
         # 했다(리비전은 뜨지만 트래픽 라우팅 불가). --port=3000 명시로 근본 수정.
         set +e
         gcloud run deploy office-converter-${_DEPLOY_ENV} \
-          --image=gotenberg/gotenberg:8.36 \
+          --image=${_AR_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/gotenberg@${_OFFICE_CONVERTER_IMAGE_DIGEST} \
           --service-account=run-converter-dev@${PROJECT_ID}.iam.gserviceaccount.com \
           --port=3000 \
           --region=${_AR_REGION} \
@@ -884,7 +939,7 @@ steps:
           echo "      아직 모른다(503 fail-closed). 위 URL을 substitutions에 채워 재배포할 것"
           echo "      (부트스트랩 절차, 위 substitutions 섹션 주석 참고)."
         fi
-    waitFor: ['guard-prod-mins']  # story 4786: nothing starts before the prod guard has passed
+    waitFor: ['copy-office-converter-image']  # story 5128 (after the prod guard, as before — the copy step waits for it): our copy of the image must be there first
 
   - id: deploy-backend
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:591.0.0

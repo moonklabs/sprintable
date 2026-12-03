@@ -990,6 +990,15 @@ jobs:
       - name: Scan cloudbuild.yaml for unescaped uppercase shell variables
         if: ${{ !cancelled() }}
         run: python3 scripts/verify-cloudbuild-shell-var-escaping.py
+      # story 5128 (PO 12-03) — a dev deploy failed whole because `--image=gotenberg/gotenberg:8.36` was pulled through mirror.gcr.io, a cache of Docker Hub that had lost the tag. Every image
+      # cloudbuild.yaml runs or deploys must come from gcr.io or our Artifact Registry; the office-converter image is copied into ours by the copy-office-converter-image step, run here against a stand-in docker.
+      # ── cloudbuild-images-owned-lint ──
+      - name: cloudbuild.yaml images come from gcr.io or our Artifact Registry + the copy step run for real (story 5128)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/verify-cloudbuild-images-owned.py --self-test
+          python3 scripts/verify-cloudbuild-images-owned.py
+          python3 scripts/test-cloudbuild-copy-office-converter-image.py
 
   # story #3216(위생·가드, 2026-08-29 · #3206 design 리뷰 유나 비차단 기록) — 메일 셸
   # 푸터의 회사정보(email.py 수동 사본)가 FE business-info.ts(전자상거래법 §10 SSOT)와
