@@ -702,11 +702,14 @@ async def _lookup_members_by_ids_anchor(
 
     for orig_id, m in resolved_member_for.items():
         if m.type == "agent":
+            # story 5122 — an agent a person DELETED (the name shell: `deleted_at` filled, runtime emptied — the same test as `_retired_agent_members`) reads «name (지운 에이전트)» here too
+            _retired = m.deleted_at is not None and m.runtime_type is None
             result[orig_id] = ResolvedMember(
-                id=m.id, user_id=None, name=m.name, type="agent",
+                id=m.id, user_id=None, name=retired_display_name(m.name) if _retired else m.name, type="agent",
                 role=role_by_member.get(m.id, "member"), org_id=m.org_id,
                 project_id=proj_by_member.get(m.id),
                 avatar_url=m.avatar_url,
+                retired=_retired,
             )
         else:
             # story #3755 — display_name 없으면(또는 user_id 자체가 없으면) None(id 문자열 0).

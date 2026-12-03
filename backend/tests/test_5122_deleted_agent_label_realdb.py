@@ -124,3 +124,22 @@ async def test_the_label_is_one_function_with_the_name_kept_and_both_languages()
     assert retired_display_name("Ann") == "Ann (지운 에이전트)" and retired_display_name("Ben") == "Ben (지운 에이전트)"
     assert retired_display_name("Ann", "en") == "Ann (deleted agent)"
     assert retired_display_name(None) is None and retired_display_name("") is None, "a deleted agent with no name stays unnamed (the caller's own wording)"
+
+
+async def test_the_anchor_resolver_reads_the_label_too(monkeypatch):
+    """`member_ssot_resolver_shadow` (off by default) switches `lookup_members_by_ids` to the anchor lookup — the same name is read there"""
+    from app.core.config import settings
+    from app.services.member_resolver import lookup_members_by_ids
+
+    async def body(app, w, c):
+        await _talk(app, w, c)
+        await _switch_off(w)
+        monkeypatch.setattr(settings, "member_ssot_resolver_shadow", True)
+        async with w.Session() as s:
+            plain = (await lookup_members_by_ids({w.agent.id}, s))[w.agent.id]
+        assert plain.name == OLD and plain.retired is False, "switched off is not deleted"
+        await _delete(w)
+        async with w.Session() as s:
+            got = (await lookup_members_by_ids({w.agent.id}, s))[w.agent.id]
+        assert got.name == TAGGED and got.retired is True, got
+    await _run(body)
