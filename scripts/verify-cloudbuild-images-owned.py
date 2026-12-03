@@ -8,7 +8,7 @@ promote-dev never ran. Pinning the digest does not help (the mirror can lose a d
 
 What this guard checks (static, no network): in `cloudbuild.yaml`
   · every step's `name:` (the builder image) and
-  · every `--image=…` / `--image …` value found in a step's args or script text
+  · every `--image=…` / `--image …` value found in a step's args or script text (also the YAML list form `- --image` + next item) and every entry of the top-level `images:` list
 must start with one of: `gcr.io/` · `us|eu|asia.gcr.io/` · `<region>-docker.pkg.dev/` (also written `${_AR_REGION}-docker.pkg.dev/`). A Docker Hub short name (`gotenberg/gotenberg:8.36`, `redis`),
 `docker.io/…`, `mirror.gcr.io/…` or an image given only by an unknown substitution (`${_X}`) is a violation. A digest on a Hub image does not make it ours, so it is not an exemption either.
 
@@ -65,9 +65,13 @@ def image_refs(doc: dict) -> list[tuple[str, str, str]]:
         if step.get("name"):
             out.append((sid, "name", str(step["name"])))
         chunks = [str(a) for a in (step.get("args") or [])]
-        for chunk in chunks:
+        for j, chunk in enumerate(chunks):
             for m in _IMAGE_FLAG.finditer(chunk):
                 out.append((sid, "--image", m.group(1)))
+            if chunk.strip() == "--image" and j + 1 < len(chunks):  # the YAML list form: `- --image` then the value as the next item
+                out.append((sid, "--image", chunks[j + 1]))
+    for value in doc.get("images") or []:  # the top-level list of images Cloud Build pushes at the end
+        out.append(("images:", "images", str(value)))
     return out
 
 
@@ -109,6 +113,10 @@ def _self_test() -> int:
     case("image given only by a substitution", step(id="deploy", name="gcr.io/cloud-builders/docker", args=["--image=${_SOME_IMAGE}"]), 1)
     case("a third-party registry", step(id="deploy", name="gcr.io/cloud-builders/docker", args=["--image=ghcr.io/org/app:1"]), 1)
     case("two bad references in one step are two violations", step(id="deploy", name="gcr.io/cloud-builders/docker", args=["--image=a/b:1", "--image=c/d:2"]), 2)
+    case("YAML list form: `- --image` then the value as the next item (bad)", step(id="deploy", name="gcr.io/cloud-builders/docker", args=["gcloud", "--image", "gotenberg/gotenberg:8.36"]), 1)
+    case("YAML list form: `- --image` then an Artifact Registry value (fine)", step(id="deploy", name="gcr.io/cloud-builders/docker", args=["gcloud", "--image", "${_AR_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/x:1"]), 0)
+    case("top-level images: list with a Hub short name (bad)", {"steps": [], "images": ["gotenberg/gotenberg:8.36"]}, 1)
+    case("top-level images: list with our registry (fine)", {"steps": [], "images": ["${_AR_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/x:1"]}, 0)
     case("no steps at all is nothing to check", {}, 0)
     return fails
 

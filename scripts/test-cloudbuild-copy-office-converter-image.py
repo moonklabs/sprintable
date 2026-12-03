@@ -58,6 +58,7 @@ check("the deploy reads our registry at the pinned digest", "--image=${_AR_REGIO
 check("the deploy no longer names a Docker Hub image", "gotenberg/gotenberg:8.36" not in deploy_text and "--image=gotenberg/" not in deploy_text)
 check("the deploy waits for the copy step", STEP_ID in (deploy_step.get("waitFor") or []), str(deploy_step.get("waitFor")))
 check("the copy step waits for the prod guard like the deploy did (nothing starts before it)", "guard-prod-mins" in (copy_step.get("waitFor") or []), str(copy_step.get("waitFor")))
+check("the copy step's text is a bash -c script (the test runs args[1] as it is)", copy_step.get("entrypoint") == "bash" and (copy_step.get("args") or [None])[0] == "-c" and len(copy_step["args"]) == 2, str(copy_step.get("entrypoint")) + " " + str((copy_step.get("args") or [])[:1]))
 check("the copy step runs in the docker builder", str(copy_step.get("name", "")).startswith("gcr.io/cloud-builders/docker"), str(copy_step.get("name")))
 
 
@@ -122,6 +123,8 @@ rc, out, calls = run({"SHIM_MIRROR_OK": "1"})
 pulls = [c for c in calls if c.startswith("pull")]
 check("A2 copy from the mirror: exit 0 · tagged · pushed", rc == 0 and any(c.startswith("tag") for c in calls) and any(c.startswith("push") for c in calls), "%s %s" % (rc, calls))
 check("A3 every pull names the digest (the bytes are checked by the registry)", pulls and all("@" + DIGEST in c for c in pulls), str(pulls))
+AR_REF = "asia-northeast3-docker.pkg.dev/proj-x/sprintable/gotenberg:8.36"
+check("A3b the image pulled by digest is the one tagged for, and pushed to, OUR registry", ("tag mirror.gcr.io/gotenberg/gotenberg@%s %s" % (DIGEST, AR_REF)) in calls and ("push %s" % AR_REF) in calls, str(calls))
 check("A4 Docker Hub is not touched when the mirror answers", not any("docker.io" in c for c in pulls), str(pulls))
 
 rc, out, calls = run({"SHIM_HUB_OK": "1"})

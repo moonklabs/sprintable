@@ -862,6 +862,7 @@ steps:
           echo "FAIL: $${DIGEST} could not be pulled from the mirror or from Docker Hub, and it is not in $${AR_IMAGE} yet — the first copy needs one of them (later deploys do not)."
           exit 1
         fi
+        # the tag is for people reading the registry — the deploy names the DIGEST and never reads it (a push that came back with another digest leaves a wrong tag behind and fails the step below)
         docker tag "$${pulled}@$${DIGEST}" "$${AR_IMAGE}:8.36"
         pushed="$$(docker push "$${AR_IMAGE}:8.36" 2>&1 | tee /dev/stderr | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1)"
         if [ "$${pushed}" != "$${DIGEST}" ]; then
