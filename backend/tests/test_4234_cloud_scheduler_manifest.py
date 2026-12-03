@@ -82,6 +82,8 @@ def guard_violations(manifest: dict, backend: dict[str, set[str]], fe: set[str])
     known = set(names)
     for name in sorted(known - set(prod_jobs) - set(dev_only)):
         problems.append(f"prod에 둘지 dev 전용인지 안 정한 작업: {name} — environments.prod.jobs 또는 dev_only(사유)에 넣을 것")
+    for name in sorted({n for n in prod_jobs if prod_jobs.count(n) > 1}):
+        problems.append(f"prod 목록에 두 번 있음: {name}")
     for name in sorted(set(prod_jobs) & set(dev_only)):
         problems.append(f"prod 목록과 dev_only에 둘 다 있음: {name}")
     for name in sorted(set(prod_jobs) - known):
@@ -503,6 +505,8 @@ def test_guard_goes_red_for_both_lists_unknown_names_and_a_missing_reason(manife
     assert "dev_only가 없는 작업을 가리킴: no-such-job" in guard_violations(ghost, _backend_cron_routes(), _fe_cron_routes())
     unknown_prod = {**manifest, "environments": {**manifest["environments"], "prod": {**manifest["environments"]["prod"], "jobs": [*manifest["environments"]["prod"]["jobs"], "no-such-job"]}}}
     assert "prod 목록이 없는 작업을 가리킴: no-such-job" in guard_violations(unknown_prod, _backend_cron_routes(), _fe_cron_routes())
+    twice = {**manifest, "environments": {**manifest["environments"], "prod": {**manifest["environments"]["prod"], "jobs": [*manifest["environments"]["prod"]["jobs"], manifest["environments"]["prod"]["jobs"][0]]}}}
+    assert f"prod 목록에 두 번 있음: {manifest['environments']['prod']['jobs'][0]}" in guard_violations(twice, _backend_cron_routes(), _fe_cron_routes())
     no_reason = {**manifest, "dev_only": {**manifest["dev_only"], "unattached-snapshot": " "}}
     assert "dev_only에 사유가 없음(10자 이상): unattached-snapshot" in guard_violations(no_reason, _backend_cron_routes(), _fe_cron_routes())
 
@@ -569,7 +573,7 @@ def test_prod_apply_refuses_a_route_that_answers_without_the_secret_or_cannot_be
     assert "라우트를 확인할 수 없음(OSError)" in capsys.readouterr().err
 
 
-def test_the_route_check_is_for_prod_only_and_can_be_skipped_on_purpose(manifest, capsys):
+def test_the_route_check_is_for_prod_only_and_has_no_way_around_it(manifest, capsys):
     mod = _load_apply_module()
     desired = mod.desired_jobs(manifest, "dev", _SECRET, base_url=_URL)
     fake_dev = _FakeGcloud([_live_from_desired(j) for j in desired if j.name != "workflow-sla-dev"])
@@ -577,7 +581,9 @@ def test_the_route_check_is_for_prod_only_and_can_be_skipped_on_purpose(manifest
     assert mod.main(["--env", "dev"], run=fake_dev, probe=lambda u, m: calls.append(u) or 404) == 0
     assert calls == [], "dev (every deploy) never asks"
     fake, _, probe = _prod_run(manifest, mod, lambda uri, method: 404)
-    assert mod.main(["--env", "prod", "--skip-route-check"], run=fake, probe=probe) == 0
+    with pytest.raises(SystemExit):  # no `--skip-route-check`: a missing route is never created (codex 6205)
+        mod.main(["--env", "prod", "--skip-route-check", "--apply"], run=fake, probe=probe)
+    assert not [c for c in fake.calls if c[:3] == ["scheduler", "jobs", "create"]]
 
 
 def test_prod_apply_asks_for_a_job_to_UPDATE_too_not_only_for_a_new_one(manifest, capsys):

@@ -351,10 +351,6 @@ def main(argv: list[str] | None = None, *, run: Runner = _gcloud, probe: Probe =
         help="story 4796: take the Authorization value from the secret the VM's env declaration names for CRON_SECRET and do not read any Cloud Run service — for the time after the Cloud Run backend is "
              "removed. Needs --base-url (the jobs must call the VM's API name).",
     )
-    parser.add_argument(
-        "--skip-route-check", action="store_true",
-        help="story 5124: for prod, each job to CREATE or UPDATE is first asked (without credentials) whether the build prod runs has its route (401/403 = yes, 404/405 = no) — a job for a route the build lacks stops the run. This skips that check.",
-    )
     args = parser.parse_args(argv)
     if args.bearer_from_vm_env and not args.base_url:
         raise SystemExit("FAIL: --bearer-from-vm-env needs --base-url — without the VM's API name the jobs would have no host (the Cloud Run status.url is not read in this mode)")
@@ -391,7 +387,7 @@ def main(argv: list[str] | None = None, *, run: Runner = _gcloud, probe: Probe =
     for name in plan.unmanaged:
         print(f"UNMANAGED {name} (정의에 없음 — 지우지 않고 보고만)")
 
-    if args.env == "prod" and not args.skip_route_check:
+    if args.env == "prod":  # no way around it (codex 6205: a skip switch let a missing route be created)
         # the dry run shows it too: the person reads the same answer before pressing --apply
         wanted = [*plan.create, *(job for job, _ in plan.update)]
         problems = route_problems(wanted, probe)
