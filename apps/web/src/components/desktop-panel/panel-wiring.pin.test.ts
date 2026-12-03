@@ -9,10 +9,9 @@ describe('[SID:5042] the layout hands a panel page to the shell alone', () => {
     const at = layout.indexOf('isPanelPath(currentPath) ? children : (');
     expect(at).toBeGreaterThan(0);
     const other = layout.slice(at);
-    expect(other.indexOf('<AuUsageBanner />')).toBeGreaterThan(0);
-    expect(other.indexOf('<DesktopSetupDocWatch />')).toBeGreaterThan(other.indexOf('<AuUsageBanner />'));
-    // the banner and the watcher are NOT outside that branch (nowhere before it)
-    expect(layout.slice(0, at)).not.toContain('<AuUsageBanner />');
+    // promotion note: main has no usage banner (payment axis), so only the setup watcher is pinned here
+    expect(other.indexOf('<DesktopSetupDocWatch />')).toBeGreaterThan(0);
+    // the watcher is NOT outside that branch (nowhere before it)
     expect(layout.slice(0, at)).not.toContain('<DesktopSetupDocWatch />');
   });
 });

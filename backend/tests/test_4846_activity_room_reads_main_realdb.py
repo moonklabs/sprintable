@@ -85,8 +85,9 @@ async def _as(Session, w, caller, method, path, json_body=None):
         app.dependency_overrides.clear()
 
 
-async def _say(Session, w, caller, conv_id, content):
-    r = await _as(Session, w, caller, "POST", f"/api/v2/conversations/{conv_id}/messages", {"content": content, "mentioned_ids": []})
+async def _say(Session, w, caller, conv_id, content, mentioned=()):
+    # promotion 14 (story 5030): an agent in a group room receives only the words that call it, so the room of agents calls its agent by name — same as develop's test_4846_ac14_room_reads_realdb.py.
+    r = await _as(Session, w, caller, "POST", f"/api/v2/conversations/{conv_id}/messages", {"content": content, "mentioned_ids": [str(m) for m in mentioned]})
     assert r.status_code == 201, r.text
     return r
 
@@ -136,7 +137,7 @@ async def test_the_activity_follows_the_same_read_rule_as_the_room_an_agents_onl
     engine, Session, w = await _world()
     try:
         words = f"ac14-agents-{uuid.uuid4().hex[:8]}"
-        await _say(Session, w, "agent_participant", w.r_agents, f"between agents {words}")
+        await _say(Session, w, "agent_participant", w.r_agents, f"between agents {words}", mentioned=[w.g_2])
         for caller, may in (("agent_participant", True), ("org_owner", True), ("member_outside", False), ("participant", False)):
             st, text = await _stream_text(Session, w, caller)
             assert st == 200, (caller, st, text[:200])

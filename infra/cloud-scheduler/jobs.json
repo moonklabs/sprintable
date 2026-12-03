@@ -30,8 +30,6 @@
   },
   "dev_only": {
     "agent-session-recovery": "앱에 agent_sessions 행을 쓰는 코드가 없음(목록·수동 전이뿐) — 쌓일 것이 없음(5124 AC0)",
-    "au-usage-warn": "prod 빌드(155161b90)에 그 라우트 · 열(org_subscriptions.au_eval_at)이 없음 — AU 한도 집행 정책이 서고 그 기능이 prod에 실리는 배포와 같은 묶음에서 다시 가름(PO 12-03)",
-    "billing-payment-attempts": "prod 빌드에 그 라우트 · billing_payment_attempts 표가 없음 · prod 웹 결제 키 비어 있음 — 결제가 prod에 실리는 배포와 같은 묶음에서 다시 가름(PO 12-03)",
     "toss-billing-maintenance": "prod에 결제 시도 · 만기 갱신 대상 · grant가 0이고 prod 빌드에 결제 표 일부가 없음 — 켜면 만기 지난 유료 조직에 즉시 청구를 시도하는 돈 작업이라 결제가 prod에 실리는 배포와 같은 묶음에서 다시 가름(PO 12-03)",
     "toss-daily-reconciliation": "prod 확정 주문 0 · 결제가 prod에 실리는 배포와 같은 묶음에서 다시 가름(PO 12-03)",
     "onboarding-reminder-sweep": "실사용자에게 메일이 나감 · 후보 0 — 정책(광고성 수신 여부)을 PO·법무가 따로 가름(PO 12-03)",
