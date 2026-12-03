@@ -158,7 +158,27 @@ describe('a dead vault token is not presented again (story 5131)', () => {
     const otherAccountsAt = await accessToken('someone-else');
     mockFetch.mockResolvedValue(answer(200, { data: { access_token: otherAccountsAt, refresh_token: 'other-rt' } }));
     const res = await middleware(req('/dashboard', { sp_at: at, sp_rt: 'rt', [VAULT]: 'vault-rt', sp_active_account: ACTIVE }));
+    expect(res.status).toBe(200);
+    expect(tokensSent(), 'the proactive renewal really ran, with the presented refresh token').toEqual(['rt']);
     expect(setCookies(res).filter((c) => /^(sp_at|sp_rt|sp_acct_rt_)/.test(c))).toEqual([]);
+  });
+
+  // ── the known limit (PO ruling 12-04): the backend answers a refresh token a ROTATION ended less than 180 s ago with a 200 FORK, never a 401 (auth.py straggler select · `auth_refresh_chain_resolve_window_seconds`),
+  //    so the proxy reads `ok` and clears nothing: only a request that reaches the backend AFTER that window gets the 401 this story clears on ──
+  it('a token a rotation already ended, answered 200 (the backend forks inside its 180 s window): the new pair replaces the cookies and NOTHING is cleared — not sp_rt, not the vault, not the access cookie', async () => {
+    for (const [label, cookies] of [
+      ['proactive (access cookie in its last five minutes)', async () => ({ sp_at: await nearlyExpired(), sp_rt: 'already-rotated-rt', [VAULT]: 'vault-rt', sp_active_account: ACTIVE })],
+      ['no access cookie', async () => ({ sp_rt: 'already-rotated-rt', [VAULT]: 'vault-rt', sp_active_account: ACTIVE })],
+    ] as const) {
+      mockFetch.mockClear();
+      const fresh = await accessToken(ACTIVE); // the pair belongs to the ACTIVE account (the pointer): refreshMatchesActive is true
+      mockFetch.mockResolvedValue(answer(200, { data: { access_token: fresh, refresh_token: 'forked-rt' } }));
+      const res = await middleware(req('/dashboard', await cookies()));
+      const set = setCookies(res);
+      expect(tokensSent(), label).toEqual(['already-rotated-rt']);
+      expect(set.join('\n'), label).toContain('sp_rt=forked-rt');
+      expect(set.some((c) => /^sp_rt=;/.test(c) || /^sp_at=;/.test(c) || c.startsWith(`${VAULT}=;`)), label).toBe(false);
+    }
   });
 
   it('the same without a vault: a dead sp_rt alone is cleared on the first refusal of the proactive renewal and not presented again', async () => {
