@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -536,7 +536,7 @@ async def _put_agent_on_team(db: AsyncSession, *, user_id: uuid.UUID, project_id
     return True
 
 
-async def _attachable_runtime(db: AsyncSession, *, org_id: uuid.UUID, project_id: uuid.UUID, agent_id: uuid.UUID, capabilities: list[str] | None = None) -> str:
+async def _attachable_runtime(db: AsyncSession, *, org_id: uuid.UUID, project_id: uuid.UUID, agent_id: uuid.UUID, capabilities: list[str] | None = None, chosen: str | None = None) -> str:
     """story #4565 — the runtime (claude · codex) of an agent the confirming person may attach, or a closed code. An id that
     is not an active agent of THIS org is `agent_not_found` (another org's agent and no agent at all read the same — whether it
     exists elsewhere never shows), and so does one on a runtime the desktop cannot run (Qadir lens · the card); not yet in the
@@ -550,6 +550,14 @@ async def _attachable_runtime(db: AsyncSession, *, org_id: uuid.UUID, project_id
     if row is None or row.type != "agent" or not row.is_active:
         raise DesktopSetupError("agent_not_found")
     runtime = {v: k for k, v in RUNTIME_TYPES.items()}.get(row.runtime_type or "")
+    if runtime is None and not (row.runtime_type or "").strip() and chosen is not None:
+        # story 5123 — an agent made without a runtime (the MCP / API way) is moved on the runtime the person CHOSE for it (the move writes it on the agent); only a runtime this server runs
+        # on a desktop and this app can drive is accepted — anything else is a bad request, not «no such agent»
+        if chosen not in RUNTIME_TYPES or not runtime_offered_to(chosen, capabilities):
+            raise DesktopSetupError("roles_invalid", "that runtime cannot be chosen")
+        runtime = chosen
+    elif chosen is not None:
+        raise DesktopSetupError("roles_invalid", "only an agent without a runtime takes one with the move")  # an agent that has its own never takes another from the row
     if runtime is None or not runtime_offered_to(runtime, capabilities):  # story 5008: a runtime that needs the app's word is not attachable by an app that did not say it
         raise DesktopSetupError("agent_not_found")  # Qadir lens (card): another runtime reads the same as no agent
     if agent_id not in await project_accessible_member_ids(db, org_id, project_id):
@@ -611,6 +619,30 @@ def clean_agent_tools(raw: object, runtime: str | None = None) -> list[str]:
     return out
 
 
+async def _write_chosen_runtime(db: AsyncSession, *, org_id: uuid.UUID, agent_id: uuid.UUID, runtime: str) -> None:
+    """story 5123 — put the runtime the person chose on an agent that had none (the same writer the web's runtime selector and the solo create use: `members.runtime_type`)"""
+    from app.repositories.team_member import TeamMemberRepository
+
+    from app.models.member import Member
+
+    # the row is locked (and read again) before the write: two confirmations of the same blank agent run one after the other — the second sees the runtime the first wrote and is never allowed to
+    # write over it (the same value is «already» · another one is refused); an agent switched off or changed since the check is not written
+    row = (await db.execute(
+        select(Member.type, Member.is_active, Member.runtime_type).where(Member.id == agent_id, Member.org_id == org_id).with_for_update()
+    )).first()
+    if row is None or row.type != "agent" or not row.is_active:
+        raise DesktopSetupError("agent_not_found")
+    if (row.runtime_type or "").strip():
+        if row.runtime_type == RUNTIME_TYPES[runtime]:
+            return
+        raise DesktopSetupError("roles_invalid", "the agent has a runtime now")
+    repo = TeamMemberRepository(db, org_id)
+    member = await repo.get(agent_id) or await repo.get_projectless_agent(agent_id)
+    if member is None:
+        raise DesktopSetupError("agent_not_found")
+    await repo.apply_anchor_update(member, {"runtime_type": RUNTIME_TYPES[runtime]})
+
+
 def setup_kind(setup: DesktopSetup) -> str | None:
     """story #4576 — which kind of setup this is (the web's progress: a move has two steps, ready → Sprintable connected, and no
     first task or result · the app attaches a move's agents with no recipe role or stages): «move» = confirmed with no recipe ·
@@ -658,8 +690,9 @@ async def confirm_move_setup(
         raise DesktopSetupError("recipe_too_large", f"{len(roles)} agents (at most {SETUP_MAX_ROLES})")
     agent_ids: list[uuid.UUID] = []
     tools_by_agent: dict[uuid.UUID, list[str] | None] = {}
+    chosen_runtime: dict[uuid.UUID, str] = {}  # story 5123: the runtime the person picked for an agent that has none
     for r in roles:
-        if r.runtime is not None or r.owner is not None or not r.agent_id:
+        if r.owner is not None or not r.agent_id:
             raise DesktopSetupError("move_needs_existing_agents", "every row of a move is an agent the organization already has")
         try:
             agent_id = uuid.UUID(str(r.agent_id))
@@ -669,13 +702,15 @@ async def confirm_move_setup(
             raise DesktopSetupError("roles_invalid", "the same agent twice")
         agent_ids.append(agent_id)
         tools_by_agent[agent_id] = r.tools
+        if r.runtime is not None:
+            chosen_runtime[agent_id] = r.runtime
 
     members: list[dict] = []
     add_to_team = {uuid.UUID(str(r.agent_id)) for r in roles if r.add_to_team}
     added: list[uuid.UUID] = []  # story 4832: the agents this confirmation put on the project's team (who, not just how many — the event names them)
     for agent_id in agent_ids:
         try:
-            runtime = await _attachable_runtime(db, org_id=org_id, project_id=project_id, agent_id=agent_id, capabilities=setup.capabilities)
+            runtime = await _attachable_runtime(db, org_id=org_id, project_id=project_id, agent_id=agent_id, capabilities=setup.capabilities, chosen=chosen_runtime.get(agent_id))
         except DesktopSetupError as e:
             # story 4832 (PO 11-03 «팀에 넣고 옮기기»): only a row that ASKED for it, and only for «not on the team yet» — every other refusal (another org's agent,
             # an agent with no desktop runtime, …) stays as it was, and the checks before the team's are `_attachable_runtime`'s own (it is asked again after the grant)
@@ -683,7 +718,9 @@ async def confirm_move_setup(
                 raise
             if await _put_agent_on_team(db, user_id=user_id, project_id=project_id, agent_id=agent_id):
                 added.append(agent_id)
-            runtime = await _attachable_runtime(db, org_id=org_id, project_id=project_id, agent_id=agent_id, capabilities=setup.capabilities)
+            runtime = await _attachable_runtime(db, org_id=org_id, project_id=project_id, agent_id=agent_id, capabilities=setup.capabilities, chosen=chosen_runtime.get(agent_id))
+        if agent_id in chosen_runtime:
+            await _write_chosen_runtime(db, org_id=org_id, agent_id=agent_id, runtime=runtime)
         name = (await db.execute(select(Member.name).where(Member.id == agent_id))).scalar_one_or_none() or ""
         # PO 04:24Z — a move's agent is its id, its runtime and its own name: no recipe role, no stages
         members.append({"member_id": str(agent_id), "kind": "agent", "runtime": runtime, "existing": True, "name": " ".join(name.split())[:120],
@@ -1264,6 +1301,53 @@ async def list_attachable_agents(db: AsyncSession, *, user_id: uuid.UUID, org_id
         }
         for a in agents
     ]
+
+
+# story 5123 — a member runtime that is the SERVER's own voice, never an agent a person moves: not listed at all
+_NEVER_LISTED_RUNTIME_TYPES = ("system-publisher",)
+
+
+async def list_move_extra_agents(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID, project_id: uuid.UUID) -> dict[str, list[dict]]:
+    """story 5123 — the agents the «옮기기» list used to leave out without a word, so the page can show them and say why:
+    `blank` = active agents of this organization with NO runtime (made the MCP / API way — the usual agent of a person who started before the desktop app): moved on the
+    runtime the person picks for them (`runtime_choices` = the runtimes this server runs on a desktop — the one registry, not a list of the page's own) · `unsupported` = active
+    agents on a runtime no desktop app runs (shown turned off with the reason; the server's own publisher is never listed). Same person as `list_attachable_agents` (an owner or
+    admin who can open the project); no key value."""
+    from app.models.member import Member
+    from app.services.project_auth import is_org_owner_or_admin, project_accessible_member_ids, require_project_access
+
+    if not await is_org_owner_or_admin(db, user_id, org_id):
+        raise DesktopSetupError("not_org_admin")
+    await require_project_access(db, user_id, project_id, org_id, not_found_detail="Project not found")
+    in_project = await project_accessible_member_ids(db, org_id, project_id)
+    desktop_member_types = list(RUNTIME_TYPES.values())
+    rows = (await db.execute(
+        select(Member.id, Member.name, Member.runtime_type).where(
+            Member.org_id == org_id, Member.type == "agent", Member.is_active.is_(True), Member.deleted_at.is_(None),
+            or_(Member.runtime_type.is_(None), Member.runtime_type == "",
+                and_(Member.runtime_type.not_in(desktop_member_types), Member.runtime_type.not_in(_NEVER_LISTED_RUNTIME_TYPES))),
+        ).order_by(Member.name, Member.id)  # no cap: the organization's agent count is bounded by its plan, and the list above has none either — a cap would hide agents without a word
+    )).all()
+    blank = [r for r in rows if not (r.runtime_type or "").strip()]
+    keys = {
+        r.team_member_id: (r.live, r.last_used_at)
+        for r in (await db.execute(
+            select(ApiKey.team_member_id, func.count().label("live"), func.max(ApiKey.last_used_at).label("last_used_at")).where(
+                ApiKey.team_member_id.in_([a.id for a in blank]), ApiKey.revoked_at.is_(None),
+                (ApiKey.expires_at.is_(None)) | (ApiKey.expires_at > _now()),
+            ).group_by(ApiKey.team_member_id)
+        )).all()
+    } if blank else {}
+    # each choice says which app word it needs (opencode: `rt-opencode`) — the page keeps a runtime the app that opened it cannot drive off the picker, as it does for every other row
+    choices = [{"id": r.id, "needs_capability": r.capability} for r in DESKTOP_RUNTIME_REGISTRY if r.enabled]
+    return {
+        "blank": [
+            {"id": str(a.id), "name": a.name or "", "live_keys": keys.get(a.id, (0, None))[0], "last_used_at": keys.get(a.id, (0, None))[1],
+             "in_project": a.id in in_project, "runtime_choices": choices}
+            for a in blank
+        ],
+        "unsupported": [{"id": str(a.id), "name": a.name or "", "runtime_type": a.runtime_type} for a in rows if (a.runtime_type or "").strip()],
+    }
 
 
 _DEVICE_ID_RE = re.compile(r"^[0-9a-f]{64}$")  # sha256 hex of the app's machine id

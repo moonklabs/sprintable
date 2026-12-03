@@ -28,6 +28,7 @@ from app.services.desktop_setup import (
     RoleChoice,
     bad_agent_tool_names,
     list_attachable_agents,
+    list_move_extra_agents,
     confirm_move_setup,
     confirm_setup,
     confirm_setup_first_project,
@@ -798,8 +799,32 @@ class AttachableAgent(BaseModel):
     needs_capability: str | None = None
 
 
+class RuntimeChoice(BaseModel):
+    id: str
+    needs_capability: str | None = None  # the word an app must have said to drive it (None = every app)
+
+
+class BlankRuntimeAgent(BaseModel):
+    """story 5123 — an active agent of the organization with NO runtime (made the MCP / API way): the move offers it with a runtime to pick from `runtime_choices` (the desktop runtimes the server runs)"""
+    id: uuid.UUID
+    name: str
+    live_keys: int
+    last_used_at: datetime | None = None
+    in_project: bool
+    runtime_choices: list[RuntimeChoice]
+
+
+class UnsupportedAgent(BaseModel):
+    """story 5123 — an active agent on a runtime no desktop app runs: listed turned off, with the reason (it used to vanish)"""
+    id: uuid.UUID
+    name: str
+    runtime_type: str
+
+
 class AttachableAgentsResponse(BaseModel):
     agents: list[AttachableAgent]
+    blank_runtime_agents: list[BlankRuntimeAgent] = []  # story 5123 (additive): the old readers see `agents` as they were
+    unsupported_agents: list[UnsupportedAgent] = []
 
 
 @router.get("/setup/agents", response_model=AttachableAgentsResponse)
@@ -815,8 +840,11 @@ async def get_attachable_agents(
     person who is an owner or admin of the org only, as for the confirmation."""
     user_id = await _person_or_open_screen(request, db, auth, org_id)
     try:
+        extra = await list_move_extra_agents(db, user_id=user_id, org_id=org_id, project_id=project_id)
         return AttachableAgentsResponse(
             agents=[AttachableAgent(**a) for a in await list_attachable_agents(db, user_id=user_id, org_id=org_id, project_id=project_id)],
+            blank_runtime_agents=[BlankRuntimeAgent(**a) for a in extra["blank"]],
+            unsupported_agents=[UnsupportedAgent(**a) for a in extra["unsupported"]],
         )
     except DesktopSetupError as e:
         raise _error(e) from None

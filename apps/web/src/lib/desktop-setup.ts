@@ -161,6 +161,24 @@ export interface AttachableAgent { id: string; name: string; runtime: DesktopRun
   /** story 5009 (A2 · AC5): the word an app must say (`caps=rt-…`) to drive this agent's runtime — null/absent = every app can. The server sends it; the page compares it with the words THIS app said. */
   needs_capability?: string | null }
 
+/** story 5123 — `GET /api/v2/desktop/setup/agents` also lists, beside `agents`, the active agents the move used to leave out without a word: `blank_runtime_agents` = an agent made the MCP / API
+ * way, with NO runtime (the person picks one for it in the row — `runtime_choices` is the server's own list of the runtimes it runs on a desktop, each with the app word it needs) ·
+ * `unsupported_agents` = an agent on a runtime no desktop app runs (shown turned off, with the reason). */
+export interface RuntimeChoice { id: string; needs_capability: string | null }
+export interface BlankRuntimeAgent { id: string; name: string; live_keys: number; last_used_at: string | null; in_project: boolean; runtime_choices: RuntimeChoice[] }
+export interface UnsupportedAgent { id: string; name: string; runtime_type: string }
+
+/** the runtimes of a blank row's picker: the server's list, minus a runtime this page has no label for (a newer server than this page) — in the server's order */
+export function blankRuntimeChoices(a: Pick<BlankRuntimeAgent, 'runtime_choices'>): RuntimeChoice[] {
+  return (a.runtime_choices ?? []).filter((c) => (DESKTOP_RUNTIMES as readonly string[]).includes(c.id));
+}
+
+/** a blank row seen as an attachable one on the runtime the person picked (null until a runtime is picked) — so the one row-state rule (found on this computer? can this app drive it? on the team?) judges it too */
+export function blankAsAttachable(a: BlankRuntimeAgent, picked: string | undefined): AttachableAgent | null {
+  const choice = picked ? blankRuntimeChoices(a).find((c) => c.id === picked) : undefined;
+  return choice ? { id: a.id, name: a.name, runtime: choice.id as DesktopRuntime, live_keys: a.live_keys, last_used_at: a.last_used_at, in_project: a.in_project, needs_capability: choice.needs_capability } : null;
+}
+
 /** story 5009 (AC5): the app that opened this page cannot drive this agent's runtime (an app from before it — it never said the runtime's word): shown as «update the app», never as «not on this computer». */
 export function appCannotDrive(a: Pick<AttachableAgent, 'needs_capability'>, appRuntimeWords: readonly string[] = []): boolean {
   return typeof a.needs_capability === 'string' && a.needs_capability !== '' && !appRuntimeWords.includes(a.needs_capability);
@@ -425,13 +443,14 @@ export function confirmBody(code: string, rows: readonly SetupRoleRow[], project
 /** story #4576 — «이미 있는 에이전트 옮기기»: no recipe (the server takes that as a move — device and keys only: no recipe-stage
  * binding · no story · no publish). Every row is an agent the organization already has; a move has no recipe role, so the row's
  * `role` is a fixed word the server does not read. No folder: each agent's working folder is chosen in the app after the move. */
-export interface MoveConfirmBody { code: string; project_id: string; roles: { role: string; agent_id: string; add_to_team?: true }[] }
+export interface MoveConfirmBody { code: string; project_id: string; roles: { role: string; agent_id: string; add_to_team?: true; runtime?: string }[] }
 export const MOVE_ROW_ROLE = 'move';
 /** story 4832: `addToTeam` = the ticked agents that are not on the project's team yet — their rows carry `add_to_team: true` (the server puts them on the team in the
  *  same confirmation; a row without it is refused as before). Only ids that are also in `agentIds` count. */
-export function moveConfirmBody(code: string, projectId: string, agentIds: readonly string[], addToTeam: readonly string[] = []): MoveConfirmBody {
+export function moveConfirmBody(code: string, projectId: string, agentIds: readonly string[], addToTeam: readonly string[] = [], runtimeOf: Readonly<Record<string, string>> = {}): MoveConfirmBody {
   const team = new Set(addToTeam);
-  return { code, project_id: projectId, roles: [...new Set(agentIds)].map((agent_id) => ({ role: MOVE_ROW_ROLE, agent_id, ...(team.has(agent_id) ? { add_to_team: true as const } : {}) })) };
+  // story 5123: `runtimeOf` = the runtime the person picked for an agent that had none — carried by ITS row only (the server writes it on the agent; a row of an agent that has one never carries any)
+  return { code, project_id: projectId, roles: [...new Set(agentIds)].map((agent_id) => ({ role: MOVE_ROW_ROLE, agent_id, ...(team.has(agent_id) ? { add_to_team: true as const } : {}), ...(runtimeOf[agent_id] ? { runtime: runtimeOf[agent_id] } : {}) })) };
 }
 
 /** story #4576 — whether an attachable agent can be moved from this computer now: in this project and its runtime found here. */
