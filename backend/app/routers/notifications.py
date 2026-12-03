@@ -11,6 +11,7 @@ from app.dependencies.database import get_db, get_read_db
 from app.dependencies.ownership import _is_org_admin
 from app.models.team import TeamMember
 from app.services.event_room_gate import room_notifications_to_withhold
+from app.services.live_names import refresh_notification_names
 from app.repositories.notification import NotificationRepository, NotificationSettingRepository
 from app.schemas.notification import (
     NotificationListItem,
@@ -137,10 +138,15 @@ async def list_notifications(
     data = [NotificationListItem(**NotificationResponse.model_validate(n).model_dump()) for n in page]
     # story #4875: a row about a room's words is handed back with the words only to who may read that room NOW (the stored row is not changed)
     withheld = await room_notifications_to_withhold(db, repo.org_id, auth, page)
+    # story 5121 — a name is read from the member NOW, not from the copy made when the row was written (title · event.sender_name; every other row as stored). BEFORE the gate below: the name-only copy
+    # it hands back keeps no id, so it is made from the name this has just refreshed
+    await refresh_notification_names(db, repo.org_id, data)
     for item in data:
         if item.id in withheld:
+            kept = withheld[item.id]
+            fresh = item.event.get("sender_name") if isinstance(item.event, dict) else None
             item.body = None
-            item.event = withheld[item.id]
+            item.event = {"sender_name": fresh} if kept is not None and isinstance(fresh, str) and fresh else kept
     await _enrich_notification_targets(db, repo.org_id, data)
     return {
         "data": data,
@@ -190,9 +196,12 @@ async def mark_read(
     response = NotificationResponse.model_validate(notif)
     # story #4875: the same gate as the list (the stored row keeps the words; only the copy handed back loses them)
     withheld = await room_notifications_to_withhold(db, repo.org_id, auth, [notif])
+    await refresh_notification_names(db, repo.org_id, [response])  # story 5121 — same as the list: BEFORE the gate's name-only copy
     if notif.id in withheld:
+        kept = withheld[notif.id]
+        fresh = response.event.get("sender_name") if isinstance(response.event, dict) else None
         response.body = None
-        response.event = withheld[notif.id]
+        response.event = {"sender_name": fresh} if kept is not None and isinstance(fresh, str) and fresh else kept
     return response
 
 
