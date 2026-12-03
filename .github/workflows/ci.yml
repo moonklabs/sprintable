@@ -919,6 +919,9 @@ jobs:
         run: |
           bash scripts/run-with-stall-detection.test.sh
           bash scripts/ci-loop-errexit-survival.test.sh
+          # story 5127 — the Playwright OS-deps bundle restore (a bundle that cannot be restored must cost apt time, never a red job): its control flow against a stand-in dpkg, and
+          # the 12-03 failure with real dpkg and synthetic debs (this runner has dpkg-deb; a machine without it says so by name)
+          bash scripts/test-playwright-os-deps-restore.test.sh
 
   # story 23bf1913(CI 후속, 2026-09-04) — 오늘 4 PR(#3769·#3773·#3774·#3775)이 신규
   # destructive_schema 파일을 shard-weights.json에 안 넣은 채 열려, story #3392의
@@ -987,6 +990,15 @@ jobs:
       - name: Scan cloudbuild.yaml for unescaped uppercase shell variables
         if: ${{ !cancelled() }}
         run: python3 scripts/verify-cloudbuild-shell-var-escaping.py
+      # story 5128 (PO 12-03) — a dev deploy failed whole because `--image=gotenberg/gotenberg:8.36` was pulled through mirror.gcr.io, a cache of Docker Hub that had lost the tag. Every image
+      # cloudbuild.yaml runs or deploys must come from gcr.io or our Artifact Registry; the office-converter image is copied into ours by the copy-office-converter-image step, run here against a stand-in docker.
+      # ── cloudbuild-images-owned-lint ──
+      - name: cloudbuild.yaml images come from gcr.io or our Artifact Registry + the copy step run for real (story 5128)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/verify-cloudbuild-images-owned.py --self-test
+          python3 scripts/verify-cloudbuild-images-owned.py
+          python3 scripts/test-cloudbuild-copy-office-converter-image.py
 
   # story #3216(위생·가드, 2026-08-29 · #3206 design 리뷰 유나 비차단 기록) — 메일 셸
   # 푸터의 회사정보(email.py 수동 사본)가 FE business-info.ts(전자상거래법 §10 SSOT)와
