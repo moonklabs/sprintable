@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 
 from mcp.types import CallToolResult, TextContent
+from pydantic import Field
 
 from ..api_client import client
 from ..response import err, ok, ok_paginated
@@ -35,7 +36,10 @@ class ListStoriesInput(SprintableInput):
     epic_id: str | None = None
     status: StoryStatus | None = None
     priority: StoryPriority | None = None
-    assignee_id: str | None = None
+    assignee_id: str | None = Field(
+        default=None,
+        description="담당자 member id로 거른다 — 사람의 «내 장»은 그 사람의 member id로 거른다(받은 글을 보낸 사람 = get_chat_message의 sender.id).",
+    )
     limit: int | None = None
     cursor: str | None = None  # 이전 호출의 X-Next-Cursor 헤더 값을 그대로 넘기면 다음 페이지.
 
