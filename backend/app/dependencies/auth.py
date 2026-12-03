@@ -154,9 +154,23 @@ async def _member_missing_401(db: AsyncSession, api_key: object) -> HTTPExceptio
     return _agent_key_401("API key member not found", AUTH_REASON_AGENT_INACTIVE if live else AUTH_REASON_KEY_REVOKED)
 
 
+async def _release_pooled_connection(db: AsyncSession) -> None:
+    """story 5129 — give the pooled connection back BEFORE asking the pool for another one.
+
+    `_resolve_api_key` reads with `db` (one pooled connection, held until the transaction ends) and then writes on its own short
+    sessions (a failed key's ledger row · the first-auth event · `last_used_at` · the usage row), each of which needs a SECOND
+    connection from the same pool. A restart makes every agent reconnect at once: when the connections held by the first reads
+    reach the pool size, every request holds one and waits for the second until the pool's wait runs out — the pool is full of
+    requests waiting on each other, and `/health` (one more pooled `SELECT 1`) waits behind them (prod 12-03: 30/30 for minutes,
+    the deployer's health check failed, the new release was rolled back). A read-only transaction ends with a ROLLBACK (nothing to
+    keep); the caller's session is private to the auth call, so nothing else reads it afterwards."""
+    await db.rollback()
+
+
 async def _resolve_api_key(
     raw_key: str, db: AsyncSession, transport: str | None = None,
     request: Request = None,  # type: ignore[assignment]
+    *, release_before_side_writes: bool = True,
 ) -> AuthContext:
     """sk_live_* API key를 DB에서 조회하여 AuthContext 반환.
 
@@ -196,6 +210,8 @@ async def _resolve_api_key(
         # 근본원인. 원장 기록은 자기 세션(caller는 곧 401 예외로 rollback)+실패해도 401 자체는
         # 절대 안 막는다(agent_auth_failure.py docstring 참고).
         from app.services.agent_auth_failure import record_auth_failure
+        if release_before_side_writes:
+            await _release_pooled_connection(db)  # story 5129 — the ledger row below takes its own connection: do not hold two
         await record_auth_failure(raw_key)
         raise _agent_key_401("Invalid API key", AUTH_REASON_KEY_REVOKED)
 
@@ -208,6 +224,7 @@ async def _resolve_api_key(
     # 판정해 대부분의 요청은 아래 _touch_api_key_last_used 호출 자체를 스킵한다.
     _needs_touch = api_key.last_used_at is None or (now - api_key.last_used_at) > _LAST_USED_AT_THROTTLE
     scope: list[str] = api_key.scope or ["read", "write"]
+    api_key_id = api_key.id  # story 5129 — read once: the transaction ends below and an ORM row is not read after that
 
     # AC3-1: 신원 해소를 플래그로 cut. ⚠️ 생명선 — 0075 1:1(member.id=team_member.id)로
     # user_id 동일 = 무중단. 기본 off(레거시), 실 에이전트 무중단 실증 후 단계 on.
@@ -290,18 +307,23 @@ async def _resolve_api_key(
     if project_id and project_id not in project_ids:
         project_ids.append(project_id)
 
+    # story 5129 — every read is done: end the transaction (the connection goes back to the pool) before the side writes below, each of
+    # which takes a connection of its own
+    if release_before_side_writes:
+        await _release_pooled_connection(db)
+
     # OB-4b seam(first_auth_seen): 최초 인증 1회. caller 세션(특히 streaming auth=commit 없음)에 의존하면
     # 미persist + dedup 깨짐(까심 RC-1) → 전용 committed 세션에서 atomic 처리(경로 무관·race-safe·무중단).
     if _first_auth_seen:
         await _persist_first_auth_seen(member_id, org_id, project_id, transport=transport)
     if _needs_touch:
-        await _touch_api_key_last_used(api_key.id)
+        await _touch_api_key_last_used(api_key_id)
 
     # story #2087 — 성공 인증마다 사용 이력 1행(스로틀 없음, last_used_at과 다름 — 위 모듈
     # docstring/agent_api_key_usage.py 참조).
     from app.services.agent_api_key_usage import record_api_key_usage
     await record_api_key_usage(
-        api_key_id=api_key.id, org_id=uuid.UUID(org_id), member_id=member_id, request=request,
+        api_key_id=api_key_id, org_id=uuid.UUID(org_id), member_id=member_id, request=request,
     )
 
     return AuthContext(
@@ -314,7 +336,7 @@ async def _resolve_api_key(
                 "project_id": project_id,
                 "project_ids": project_ids,
                 "scope": scope,
-                "api_key_id": str(api_key.id),
+                "api_key_id": str(api_key_id),
             },
         },
         org_id=org_id,
