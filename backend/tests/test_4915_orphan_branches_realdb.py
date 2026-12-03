@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
 
 import pytest
 
@@ -256,5 +257,56 @@ async def test_the_token_the_rotation_just_made_is_excepted_by_id_even_when_its_
         assert ended == 1
         assert await _is_live(w, a), "keep_id was ended"
         assert not await _is_live(w, b)
+    finally:
+        await _close(engine, w)
+
+
+async def test_a_failing_cleanup_does_not_take_the_refresh_down_with_it(monkeypatch):
+    """codex (4915): the cleanup runs before the refresh's one commit. A DATABASE error inside it (here a real division by zero, which poisons the transaction) must roll back only the cleanup (a savepoint):
+    the person still gets the new token, the old one is spent exactly once, the link is written — and a later refresh, with the cleanup healthy again, ends the orphan"""
+    from sqlalchemy import text
+
+    from app.core.security import hash_token
+    from app.routers import auth as auth_module
+
+    engine, w = await _world()
+    try:
+        r0, winner, fork = await _two_refreshes_with_one_cookie(w)
+        await _age(w, fork, 120)
+        real = auth_module._retire_orphan_branches
+
+        async def broken(session, *args, **kwargs):
+            await session.execute(text("SELECT 1/0"))
+
+        monkeypatch.setattr(auth_module, "_retire_orphan_branches", broken)
+        step = await w.refresh(winner["refresh_token"])
+        assert step.status_code == 200, f"a failed cleanup took the refresh down: {step.status_code} {step.text}"
+        new_pair = step.json()["data"]
+        assert await _is_live(w, new_pair), "the new token was not committed"
+        assert (await _fetch(w, "SELECT replaced_by IS NOT NULL FROM refresh_tokens WHERE token_hash = :h", h=hash_token(winner["refresh_token"])))[0][0], "the rotation link was lost"
+        assert await _is_live(w, fork), "nothing should have been ended by the failed cleanup"
+        monkeypatch.setattr(auth_module, "_retire_orphan_branches", real)
+        assert (await w.refresh(new_pair["refresh_token"])).status_code == 200
+        assert not await _is_live(w, fork), "the next refresh must retry the cleanup"
+    finally:
+        await _close(engine, w)
+
+
+async def test_a_row_without_a_family_belongs_to_no_family_and_asking_for_none_ends_nothing():
+    """a legacy row (before migration 0468) has `family_id` NULL; `family_id == None` would read as «IS NULL» and name all of them. The helper refuses a None family on its own"""
+    from datetime import datetime, timezone
+
+    from app.core.security import hash_token
+    from app.routers.auth import _retire_orphan_branches
+
+    engine, w = await _world()
+    try:
+        legacy = await w.login()
+        await _exec(w, "UPDATE refresh_tokens SET family_id = NULL, created_at = now() - interval '5 hours' WHERE token_hash = :h", h=hash_token(legacy["refresh_token"]))
+        async with w.Session() as s:
+            ended = await _retire_orphan_branches(s, w.user_id, None, uuid.uuid4(), datetime.now(timezone.utc))
+            await s.commit()
+        assert ended == 0
+        assert await _is_live(w, legacy), "a family-less row was ended by a None family"
     finally:
         await _close(engine, w)

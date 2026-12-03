@@ -617,7 +617,7 @@ async def _retire_orphan_branches(session: AsyncSession, user_id: uuid.UUID, fam
     open and the orphan could fork one more branch. Rows another transaction holds are skipped (`SKIP LOCKED`), never waited for: two rotations of one family that meet each other's rows would deadlock.
     Returns how many it ended."""
     min_age = settings.auth_orphan_branch_min_age_seconds
-    if min_age <= 0:
+    if min_age <= 0 or family_id is None:  # a row without a family (before migration 0468) belongs to no family: `family_id IS NULL` would be every such row of the person
         return 0
     orphans = (
         select(RefreshToken.id)
@@ -1276,9 +1276,16 @@ async def _store_refresh_token(
     if retire_orphan_branches and family_id is not None:
         # story 4915: a refresh WINNER ends its family's orphan branches in the SAME transaction (after its own row is flushed, so `row.id` is excepted by id)
         await session.flush()
-        retired = await _retire_orphan_branches(session, user.id, family_id, row.id, datetime.now(timezone.utc))
-        if retired:
-            logger.info("auth.refresh orphan_branches_retired count=%s user_id=%s", retired, user.id)
+        # best effort, inside a SAVEPOINT: the cleanup is housekeeping, the rotation is the request. If it fails (a statement timeout on a huge family · a lock error) only the cleanup is rolled back — the revoke, the
+        # new row and the `replaced_by` link above still commit and the person gets their new token; a later refresh tries again. Without the savepoint a failed cleanup would roll back the WHOLE refresh (500, the old
+        # token left unspent) on every try.
+        try:
+            async with session.begin_nested():
+                retired = await _retire_orphan_branches(session, user.id, family_id, row.id, datetime.now(timezone.utc))
+            if retired:
+                logger.info("auth.refresh orphan_branches_retired count=%s user_id=%s", retired, user.id)
+        except Exception:
+            logger.warning("auth.refresh orphan_branches_cleanup_failed user_id=%s", user.id, exc_info=True)
     await session.commit()
     return row.id
 
