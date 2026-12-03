@@ -142,6 +142,17 @@ async function setTheme(page: Page, theme: string, marker: PageWaitMarker, pageP
 
 async function scanContrast(page: Page): Promise<AxeViolation[]> {
   const results = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+  // PROBE 5117 (never merged): what axe puts in `incomplete` / `passes` on each guard screen — logged, the verdict is unchanged
+  const theme = await page.evaluate(() => window.localStorage.getItem('theme')).catch(() => '?');
+  const where = `${new URL(page.url()).pathname}[${theme}]`;
+  const nodes = (arr: typeof results.incomplete) => arr.flatMap((r) => r.nodes.map((n) => ({ n, d: (n.any?.[0]?.data ?? {}) as Record<string, unknown> })));
+  const inc = nodes(results.incomplete);
+  console.log(`[5117-INC] ${where} violations=${results.violations.reduce((c, v) => c + v.nodes.length, 0)} incomplete=${inc.length} passes=${results.passes.reduce((c, v) => c + v.nodes.length, 0)}`);
+  const byKey = new Map<string, number>();
+  for (const { d } of inc) byKey.set(String(d.messageKey ?? '-'), (byKey.get(String(d.messageKey ?? '-')) ?? 0) + 1);
+  console.log(`[5117-INC] ${where} byMessageKey ${JSON.stringify([...byKey])}`);
+  for (const { n, d } of inc.slice(0, 40)) console.log(`[5117-INC-NODE] ${where} key=${String(d.messageKey ?? '-')} ratio=${String(d.contrastRatio)} fg=${String(d.fgColor)} bg=${String(d.bgColor)} html=${n.html.slice(0, 110).replace(/\s+/g, ' ')}`);
+  for (const { n, d } of nodes(results.passes).filter(({ n }) => /border-b-2/.test(n.html))) console.log(`[5117-PASS-NODE] ${where} ratio=${String(d.contrastRatio)} fg=${String(d.fgColor)} bg=${String(d.bgColor)} html=${n.html.slice(0, 110).replace(/\s+/g, ' ')}`);
   return results.violations as unknown as AxeViolation[];
 }
 
