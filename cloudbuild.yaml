@@ -846,7 +846,9 @@ steps:
           echo "FAIL: _OFFICE_CONVERTER_IMAGE_DIGEST is not a sha256 digest: '$${DIGEST}'"
           exit 1
         fi
-        if docker pull "$${AR_IMAGE}@$${DIGEST}" > /dev/null 2>&1; then
+        # «is it already there?» reads the MANIFEST only (`docker manifest inspect` — a few hundred bytes). A `docker pull` here would download every layer of this large image (LibreOffice inside) onto the
+        # build worker and throw it away, on every dev deploy. Any failure of the read (not found, or the command not available) counts as «not there» and takes the copy road below — slower, never wrong.
+        if docker manifest inspect "$${AR_IMAGE}@$${DIGEST}" > /dev/null 2>&1; then
           echo "OK: $${AR_IMAGE}@$${DIGEST} is already in our Artifact Registry — nothing to copy (Docker Hub and the mirror are not used)."
           exit 0
         fi
@@ -864,12 +866,21 @@ steps:
         fi
         # the tag is for people reading the registry — the deploy names the DIGEST and never reads it (a push that came back with another digest leaves a wrong tag behind and fails the step below)
         docker tag "$${pulled}@$${DIGEST}" "$${AR_IMAGE}:8.36"
-        pushed="$$(docker push "$${AR_IMAGE}:8.36" 2>&1 | tee /dev/stderr | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1)"
+        push_rc=0
+        push_out="$$(docker push "$${AR_IMAGE}:8.36" 2>&1)" || push_rc=$$?
+        printf '%s\n' "$${push_out}"
+        if [ "$${push_rc}" -ne 0 ]; then
+          echo "FAIL: docker push of $${AR_IMAGE}:8.36 failed (exit $${push_rc})."
+          exit 1
+        fi
+        pushed="$$(printf '%s\n' "$${push_out}" | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1 || true)"
         if [ "$${pushed}" != "$${DIGEST}" ]; then
           echo "FAIL: the push reported $${pushed:-no digest}, the pinned digest is $${DIGEST} — not deploying a different image."
           exit 1
         fi
         echo "OK: copied $${pulled}@$${DIGEST} into $${AR_IMAGE} (same digest)."
+    env:
+      - DOCKER_CLI_EXPERIMENTAL=enabled  # `docker manifest` on docker CLIs that still gate it
     waitFor: ['guard-prod-mins']  # same start condition as the deploy below
 
   # story #2771(pptx 서버 변환, doc 84ef0cb7 §7-4) — office-converter: Gotenberg(LibreOffice+

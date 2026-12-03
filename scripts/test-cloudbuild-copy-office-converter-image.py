@@ -82,10 +82,14 @@ def build_script(deploy_env: str = "dev", digest: str | None = None) -> str:
 DOCKER_SHIM = r"""#!/usr/bin/env bash
 echo "$*" >> "$SHIM_LOG"
 case "$1" in
+  manifest)
+    # `docker manifest inspect REF` — reads the manifest only (rc 0 = there)
+    [ "$2" = inspect ] && case "$3" in *-docker.pkg.dev/*) [ "${SHIM_AR_PRESENT:-0}" = 1 ]; exit $? ;; esac
+    exit 1 ;;
   pull)
     ref="$2"
     case "$ref" in
-      *-docker.pkg.dev/*) [ "${SHIM_AR_PRESENT:-0}" = 1 ]; exit $? ;;
+      *-docker.pkg.dev/*) echo "a pull of OUR registry image downloads its layers" >> "$SHIM_LOG.layers"; [ "${SHIM_AR_PRESENT:-0}" = 1 ]; exit $? ;;
       mirror.gcr.io/*) [ "${SHIM_MIRROR_OK:-0}" = 1 ]; exit $? ;;
       docker.io/*) [ "${SHIM_HUB_OK:-0}" = 1 ]; exit $? ;;
     esac
@@ -117,7 +121,9 @@ def run(env_extra: dict, deploy_env: str = "dev", digest: str | None = None) -> 
 
 
 rc, out, calls = run({"SHIM_AR_PRESENT": "1"})
-check("A1 already in our registry: exit 0 · only the AR pull · no mirror / Docker Hub / push", rc == 0 and len(calls) == 1 and "pkg.dev" in calls[0] and not any(c.startswith(("push", "tag")) for c in calls), "%s %s" % (rc, calls))
+check("A1 already in our registry: exit 0 · ONE manifest read of our image · no pull · no mirror / Docker Hub / push", rc == 0 and len(calls) == 1 and calls[0].startswith("manifest inspect ") and "pkg.dev" in calls[0] and "@" + DIGEST in calls[0], "%s %s" % (rc, calls))
+check("A1b the existence check never pulls our image (a pull downloads every layer of this large image on every deploy)", "pull" not in " ".join(c.split()[0] for c in calls), str(calls))
+check("A1c the step's text has no `docker pull` of the registry image", 'docker pull "$${AR_IMAGE}' not in str(copy_step["args"][1]), "")
 
 rc, out, calls = run({"SHIM_MIRROR_OK": "1"})
 pulls = [c for c in calls if c.startswith("pull")]
@@ -143,7 +149,13 @@ rc, out, calls = run({"SHIM_MIRROR_OK": "1"}, digest="latest")
 check("A9 a substitution that is not a sha256 digest → exit 1 before any docker call", rc == 1 and not calls and "FAIL" in out, "%s %s %s" % (rc, calls, out[-120:]))
 
 rc, out, calls = run({"SHIM_MIRROR_OK": "1", "SHIM_PUSH_RC": "1"})
-check("A10 a failing push fails the step", rc != 0, "%s" % rc)
+check("A10 a failing push fails the step with a named FAIL", rc != 0 and "docker push" in out and "FAIL" in out, "%s %s" % (rc, out[-160:]))
+
+rc, out, calls = run({"SHIM_MIRROR_OK": "1", "SHIM_PUSH_DIGEST": "no-digest-line"})
+check("A11 a push whose output has no digest line ends in the named FAIL (not a silent pipefail exit)", rc == 1 and "FAIL" in out and "no digest" in out, "%s %s" % (rc, out[-200:]))
+
+rc, out, calls = run({"SHIM_AR_PRESENT": "0", "SHIM_MIRROR_OK": "1"})
+check("A12 the copy road never pulls OUR registry image either", not any(c.startswith("pull ") and "pkg.dev" in c for c in calls), str(calls))
 
 if FAILS:
     print("%d check(s) failed" % FAILS)
