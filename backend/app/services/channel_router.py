@@ -137,9 +137,9 @@ async def route_message(
         # 한 행만 취해 안전(_resolve_api_key 동일 패턴). 단일프로젝트 agent·휴먼은 1행이라 거동 무변경.
         sender_type: str | None = None
         if msg.sender_id:
-            sender_type = (await db.execute(
-                select(TeamMember.type).where(TeamMember.id == msg.sender_id).limit(1)
-            )).scalar_one_or_none()
+            from app.services.request_memo import member_types
+
+            sender_type = (await member_types(db, {msg.sender_id})).get(msg.sender_id)  # story 5120: kept for the length of a send (the chain depth asks about the same member)
 
         # 3. conversation participants (발신자 제외)
         # story #4500: the conversation's own org's members only (a message carries no org — its conversation does)
@@ -199,10 +199,9 @@ async def route_message(
                 conv_has_human = await _conversation_has_human(db, msg.conversation_id)
 
         # 4. 수신자 type 배치 조회
-        member_rows = (await db.execute(
-            select(TeamMember.id, TeamMember.type).where(TeamMember.id.in_(recipient_ids))
-        )).all()
-        member_type_map: dict[uuid.UUID, str] = {r[0]: r[1] for r in member_rows}
+        from app.services.request_memo import member_types
+
+        member_type_map: dict[uuid.UUID, str] = await member_types(db, set(recipient_ids))  # story 5120: only the ids not yet asked about are read
 
         # 5. preference 배치 조회 — thread/conversation/project/global 4 scope
         # conversation의 project_id·type·free_response 조회(각각 project scope fallback·

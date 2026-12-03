@@ -28,9 +28,9 @@ pytestmark = [pytest.mark.skipif(not _REAL_DB_URL, reason="needs a real PG (PARI
 
 # ── the budgets (statements): the EXACT measured count of the steady call — a count is deterministic for the same code (three runs gave [131, 126, 134] · [95] · [99]), so there is no margin: one statement more FAILS, and putting a reduction back is RED.
 #    Before story 5120's first reductions: status change 134–142 · card 99 · person's send 102. After the first reductions: 134 (the third change of a sequence; the first two are 131 and 126) · 95 · 99. After the depth is read once per send (the server's publisher neutral, its marker in the same read): 133 (130 · 125) · 94 · 99 ──
-STATUS_CHANGE_STATEMENTS_MAX = 133
-STATUS_CARD_STATEMENTS_MAX = 94
-HUMAN_SEND_STATEMENTS_MAX = 99
+STATUS_CHANGE_STATEMENTS_MAX = 126  # was 133: a send reads its room once (participants · who lacks the project · member types), see test_5120_room_snapshot_realdb
+STATUS_CARD_STATEMENTS_MAX = 87  # was 94
+HUMAN_SEND_STATEMENTS_MAX = 92  # was 99
 
 
 class _Counter:
