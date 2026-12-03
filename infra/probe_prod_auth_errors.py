@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """prod 로그인 실패 진단 probe — 읽기 전용, **허용 목록 출력만** (serving-reality-guard.yml 의 dispatch `probe=prod_auth_errors`).
 
+⭐2026-12-03 (story 5125) — **VM 로그를 읽는다.** prod 백엔드는 10-29부터 VM(`sprintable-vm-prod`)에서 돌아 Cloud Run 요청 로그(`run.googleapis.com%2Frequests`)가 없다 — 옛 probe는 그걸 읽어 «늘 0줄 = 오류 0»으로
+지나갔다. 지금은 Ops Agent가 올리는 컨테이너 로그(`resource.type="gce_instance"` · 로그 이름 `containers` · `labels.container` = `backend` | `frontend`)를 읽는다. 읽을 원천이 비면(그 VM의 그 컨테이너 줄이
+창 안에 0개) **«[원천 없음]»으로 실패**한다 — «아무 오류 없음»과 «아무것도 못 읽음»을 가른다. VM에 원천이 없는 갈래(② `/login?error=` 요청 · ④ 앱 링크 경로 · ⑤ 타임라인 — 요청 로그가 없다: Caddy 접근 로그는
+URI를 지우고 올리지도 않고, uvicorn 접근 줄은 일부러 안 올린다)는 출력에 **이름으로** 찍고 안 읽는다. 아래 «세 갈래»의 ②·④와 ③의 요청 로그 읽기는 Cloud Run 시대의 모양이다(집계 함수는 남아 있으나 main 이 안 부른다).
+
 2026-10-14: 선생님 prod 폰 앱 구글 로그인이 «로그인에 실패했어요»로 막혔다. 웹 콜백은 BE
 `/api/v2/auth/oauth/callback` 의 오류 코드를 받아 `/login?error=<코드>` 로 보낸다 — 어느 코드인지는 prod 로그에만
 있고 우리 자리에는 읽을 길이 없었다. 이 스크립트가 그 길이다(기존 WIF 인증으로 `gcloud logging read`).
@@ -46,6 +51,22 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 _REGION = "asia-northeast3"
+# story 5125 — where the VM logs are read: the VM's name decides the stream (dev and prod are two VMs of one project)
+_VM_NAMES = {"prod": "sprintable-vm-prod", "dev": "sprintable-vm-dev"}
+_VM_LOG_NAME = 'logName:"/logs/containers"'  # the Ops Agent's one log for the app containers (deploy/vm/ops-agent/config.yaml)
+_CONTAINERS = ("backend", "frontend")
+# the branches with NO source on the VM — named in the output, never silently zero (the reason is the one fact a reader needs)
+_NO_VM_SOURCE = (
+    ("② 웹 요청 /login?error=", "요청 로그가 VM에 없다(Caddy 접근 로그는 URI를 지우고 올리지 않는다)"),
+    ("④ 웹 앱 링크 길", "요청 로그가 VM에 없다"),
+    ("⑤ 요청 타임라인 · 콜드 스타트", "요청 로그 · Cloud Run 인스턴스 로그가 VM에 없다"),
+)
+# the switch refusal's closed words come from the source like every other closed list here (auth.py `_claim_switching_session(…, route="switch-…")` and its `_refuse(code, message, reason)` calls)
+_SWITCH_ROUTE_SITE = re.compile(r"\broute=\"(switch-[a-z]+)\"")
+_SWITCH_REFUSE_CALL = re.compile(r"_refuse\(\s*\"[A-Z_]+\"\s*,\s*\"[^\"]*\"\s*,\s*([^\n]*)\)")
+_SWITCH_WORD = re.compile(r"\"([a-z][a-z_]{1,30})\"")
+_REFRESH_FAIL = re.compile(r"auth\.refresh 실패 reason=([a-z][a-z0-9_]{1,60})")
+_REFRESH_REASON_SITE = re.compile(r"auth\.refresh 실패 reason=([a-z][a-z0-9_]{1,60})")
 _MAX_ENTRIES = 5000
 _GCLOUD_TIMEOUT_SECONDS = 90
 _HOURS_MIN, _HOURS_MAX = 1, 72
@@ -54,6 +75,7 @@ _HOURS_MIN, _HOURS_MAX = 1, 72
 _OUTCOMES = frozenset({"missing_cookie", "state_mismatch", "ok"})
 _PROVIDERS = frozenset({"google", "apple"})
 _OTHER = "(other)"
+_COUNT_CAP = 10**9
 _BACKEND_CODE = re.compile(r"\b([A-Z][A-Z0-9_]{2,60})\b")  # 후보 뽑기용 — 출력은 닫힌 목록(known_be_codes)에 있는 것만
 _GOOGLE_ERRORS = (
     "invalid_grant", "invalid_client", "invalid_request", "redirect_uri_mismatch", "access_denied",
@@ -67,26 +89,28 @@ _SRC_WEB_LOGIN = "apps/web/src/app/login/page.tsx"
 _SRC_WEB_CALLBACK = "apps/web/src/app/api/auth/callback/[provider]/route.ts"
 _SRC_BE_AUTH = "backend/app/routers/auth.py"
 _SRC_BE_HANDOFF = "backend/app/routers/auth_firebase_internal.py"
-_SOURCES = (_SRC_WEB_LOGIN, _SRC_WEB_CALLBACK, _SRC_BE_AUTH, _SRC_BE_HANDOFF)
+_SRC_BE_SIGNUP = "backend/app/services/server_owner_setup.py"  # the sign-up refusals (`return "SIGNUP_CLOSED", "…"`): their codes reach the answer dynamically (`_err(refusal[0], …)`)
+_SOURCES = (_SRC_WEB_LOGIN, _SRC_WEB_CALLBACK, _SRC_BE_AUTH, _SRC_BE_HANDOFF, _SRC_BE_SIGNUP)
 _OAUTH_ERRORS_BLOCK = re.compile(r"const\s+oauthErrors\s*:[^=]*=\s*\{(.*?)\n\s*\};", re.S)
 _OAUTH_ERRORS_KEY = re.compile(r"^\s*([a-z][a-z0-9_]{1,60})\s*:", re.M)
 _CALLBACK_LITERAL = re.compile(r"login\?error=([a-z][a-z0-9_]{1,60})(?![A-Za-z0-9_$\{])")
 _CALLBACK_DEFAULT = re.compile(r"errCode\s*=[^;\n]*\?\?\s*'([a-z][a-z0-9_]{1,60})'")
 _BE_CODE_SITE = re.compile(r"(?:\b_err|\bOAuthExchangeError)\(\s*\"([A-Z][A-Z0-9_]{1,60})\"")
+_SIGNUP_CODE_SITE = re.compile(r"\breturn\s+\"([A-Z][A-Z0-9_]{1,60})\"\s*,")
 _HANDOFF_ACTION = re.compile(r"\"/oauth-handoff/([a-z][a-z_]{1,30})\"")
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
 def _hour(ts: str | None) -> str:
     """`2026-10-14T03:12:34.5Z` → `2026-10-14T03:00Z` (시 단위). 모양이 다르면 «?»."""
-    if not ts or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}", ts):
+    if not isinstance(ts, str) or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}", ts):
         return "?"
     return ts[:13] + ":00Z"
 
 
 def _stamp(ts: str | None) -> str:
     """처음/마지막 시각 — 초까지(`2026-10-14T03:12:34Z`). 모양이 다르면 «?»."""
-    if not ts or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", ts):
+    if not isinstance(ts, str) or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", ts):
         return "?"
     return ts[:19] + "Z"
 
@@ -219,6 +243,65 @@ def agg_backend_words(entries: list[dict], known_be_codes: frozenset[str]) -> li
     return [f"  {w}  {sp.text()}" for w, sp in sorted(spans.items(), key=lambda kv: (-kv[1].n, kv[0]))]
 
 
+# ── story 5125: the backend lines the VM keeps (the request log of Cloud Run is gone) ─────────────────────────────────────────────
+def _payload(entry: dict) -> dict:
+    jp = entry.get("jsonPayload")
+    return jp if isinstance(jp, dict) else {}
+
+
+def agg_auth_outcomes(entries: list[dict], known_be_codes: frozenset[str]) -> list[str]:
+    """`auth.outcome` — one line per refused sign-in / OAuth answer (backend/app/routers/auth.py `_err`): the closed code and the status, nothing else exists on the line.
+    A code outside the closed list is folded to «(other)»; a status that is not a number 100~599 is «?»."""
+    spans: dict[tuple[str, str], _Span] = defaultdict(_Span)
+    suppressed: dict[str, int] = defaultdict(int)  # the answers past the backend's per-minute line limit (`auth_outcome_suppressed`) — a flood is counted, not hidden
+    for e in entries:
+        jp = _payload(e)
+        if jp.get("event") == "auth_outcome_suppressed":
+            code = jp.get("code")
+            count = jp.get("count")
+            if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+                # a count above a billion is shown as a billion («이상»): clamped, never dropped — a flood that big must not read as «no suppression»
+                suppressed[code if isinstance(code, str) and code in known_be_codes else _OTHER] += min(count, _COUNT_CAP)
+            continue
+        if jp.get("event") != "auth_outcome":
+            continue
+        code = jp.get("code")
+        code = code if isinstance(code, str) and code in known_be_codes else _OTHER
+        status = jp.get("status")
+        status_text = str(status) if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599 else "?"
+        spans[(code, status_text)].add(e.get("timestamp"))
+    lines = [f"  {code}  → {status}  {sp.text()}" for (code, status), sp in sorted(spans.items(), key=lambda kv: (-kv[1].n, kv[0]))]
+    lines += [f"  {code}  → 줄 한도(분당)로 건너뛴 것  {n}건 이상" for code, n in sorted(suppressed.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return lines
+
+
+def agg_refresh_failures(entries: list[dict], known_reasons: frozenset[str]) -> list[str]:
+    """`auth.refresh 실패 reason=<word>` — only the word, and only from the closed list the source gives (the same line carries a key and a user id: neither is read)."""
+    spans: dict[str, _Span] = defaultdict(_Span)
+    for e in entries:
+        m = _REFRESH_FAIL.search(_text_of(e))
+        if not m:
+            continue
+        reason = m.group(1) if m.group(1) in known_reasons else _OTHER
+        spans[reason].add(e.get("timestamp"))
+    return [f"  reason={r}  {sp.text()}" for r, sp in sorted(spans.items(), key=lambda kv: (-kv[1].n, kv[0]))]
+
+
+def agg_switch_refusals(entries: list[dict], known_routes: frozenset[str], known_reasons: frozenset[str]) -> list[str]:
+    """`switch_refused` — the route and the reason are code constants (closed lists built from the source); anything else is «(other)»."""
+    spans: dict[tuple[str, str], _Span] = defaultdict(_Span)
+    for e in entries:
+        jp = _payload(e)
+        if jp.get("event") != "switch_refused":
+            continue
+        route = jp.get("route")
+        reason = jp.get("reason")
+        route = route if isinstance(route, str) and route in known_routes else _OTHER
+        reason = reason if isinstance(reason, str) and reason in known_reasons else _OTHER
+        spans[(route, reason)].add(e.get("timestamp"))
+    return [f"  {route}  reason={reason}  {sp.text()}" for (route, reason), sp in sorted(spans.items(), key=lambda kv: (-kv[1].n, kv[0]))]
+
+
 # ── ④ 웹 앱 링크 길 ────────────────────────────────────────────────────────────────────────────────────────────────────────
 _APP_LINK_PATHS = ("/native/oauth-return", "/auth/oauth-handoff", "/.well-known/assetlinks.json")
 _BROWSERS = ("chrome", "android-webview", "other")
@@ -273,6 +356,9 @@ class Known:
         self.web_errors: set[str] = set()
         self.be_codes: set[str] = set()
         self.handoff_actions: set[str] = set()
+        self.refresh_reasons: set[str] = set()
+        self.switch_routes: set[str] = set()
+        self.switch_reasons: set[str] = set()
         self.versions: list[str] = []
         self.notes: list[str] = []
 
@@ -295,8 +381,26 @@ def extract_be_codes(auth_py_text: str) -> set[str]:
     return set(_BE_CODE_SITE.findall(auth_py_text))
 
 
+def extract_signup_codes(signup_py_text: str) -> set[str]:
+    return set(_SIGNUP_CODE_SITE.findall(signup_py_text))
+
+
 def extract_handoff_actions(handoff_py_text: str) -> set[str]:
     return set(_HANDOFF_ACTION.findall(handoff_py_text))
+
+
+def extract_switch_words(auth_py_text: str) -> tuple[set[str], set[str]]:
+    """(routes, reasons) of the switch refusal, read from the source: `route="switch-org"` keywords and the quoted words of the THIRD argument of every `_refuse(code, message, reason)` call (the reason may be a conditional)"""
+    routes = set(_SWITCH_ROUTE_SITE.findall(auth_py_text))
+    reasons: set[str] = set()
+    for call in _SWITCH_REFUSE_CALL.finditer(auth_py_text):
+        reasons |= set(_SWITCH_WORD.findall(call.group(1)))
+    return routes, reasons
+
+
+def extract_refresh_reasons(auth_py_text: str) -> set[str]:
+    """the `reason=` words of `logger.warning("auth.refresh 실패 reason=…")` — built from the source, so a new reason follows (story 5125)"""
+    return set(_REFRESH_REASON_SITE.findall(auth_py_text))
 
 
 def _repo_root() -> str:
@@ -330,7 +434,12 @@ def build_known(read_versions=_read_versions) -> Known:
         seen_versions.add(ver)
         k.web_errors |= extract_web_errors(got[_SRC_WEB_LOGIN] or "", got[_SRC_WEB_CALLBACK] or "")
         k.be_codes |= extract_be_codes(got[_SRC_BE_AUTH] or "")
+        k.be_codes |= extract_signup_codes(got[_SRC_BE_SIGNUP] or "")
         k.handoff_actions |= extract_handoff_actions(got[_SRC_BE_HANDOFF] or "")
+        k.refresh_reasons |= extract_refresh_reasons(got[_SRC_BE_AUTH] or "")
+        routes, reasons = extract_switch_words(got[_SRC_BE_AUTH] or "")
+        k.switch_routes |= routes
+        k.switch_reasons |= reasons
         for p, v in got.items():
             if v is None:
                 k.notes.append(f"{ver}: {p} 못 읽음")
@@ -384,6 +493,28 @@ def _service_filter(services: list[str]) -> str:
     return "(" + " OR ".join(f'resource.labels.service_name="{s}"' for s in services) + ")"
 
 
+def _vm_filter(env: str, container: str) -> str:
+    """the app containers' lines of one VM (story 5125): resource `gce_instance` + the agent's default label = the VM's name · the `containers` log · the container label"""
+    return (
+        f'resource.type="gce_instance" AND labels."compute.googleapis.com/resource_name"="{_VM_NAMES[env]}" '
+        f'AND {_VM_LOG_NAME} AND labels.container="{container}"'
+    )
+
+
+def _source_alive(flt: str) -> bool:
+    """is there ANY line in the window? one entry is enough — this is the difference between «no errors» and «nothing could be read»"""
+    out = _run(["gcloud", "logging", "read", flt, "--limit=1", "--format=value(timestamp)", *_project_args()])
+    return bool(out.strip())
+
+
+_BRANCH_FAILED = "✗ 못 읽었다"
+
+
+def _exit_code(out: list[str]) -> int:
+    """a branch that could not read (a gcloud error — permission, timeout) is a RED run, though the other branches still ran: «an error printed and a green job» is the silent pass this probe must not make (story 5125)"""
+    return 1 if any(_BRANCH_FAILED in line for line in out) else 0
+
+
 def _section(title: str, fn) -> list[str]:
     """한 갈래가 실패해도 다른 갈래는 돈다 — 실패 문구가 그 갈래의 결과."""
     lines = [f"## {title}"]
@@ -392,7 +523,7 @@ def _section(title: str, fn) -> list[str]:
         lines.append(f"  (읽은 항목 {fetched}개{' — 한도에 닿음, 더 있을 수 있다' if fetched >= _MAX_ENTRIES else ''})")
         lines.extend(body if body else ["  (해당 항목 없음)"])
     except _GcloudError as exc:
-        lines.append(f"  ✗ 못 읽었다 — gcloud 오류 문구 그대로:\n  {exc}")
+        lines.append(f"  {_BRANCH_FAILED} — gcloud 오류 문구 그대로:\n  {exc}")
     return lines
 
 
@@ -724,11 +855,16 @@ def run_timeline(start: str, end: str, env: str) -> int:
         print("  ⚠ 템플릿이 비었다 — 모든 경로가 (other) 로 나온다(소스 경로가 바뀌었는지 확인)")
     webs, backs = frozenset(web), frozenset(backend)
     window = f'timestamp>="{start}" AND timestamp<="{end}"'
+    print("⚠ ⑤ 타임라인은 Cloud Run 요청 로그만 읽는다 — 앱이 VM으로 옮겨진 뒤의 요청은 여기 없다(VM에는 요청 로그가 없다). 아래 숫자는 «전체»가 아니다 — 그래서 이 갈래는 읽은 줄이 있어도 종료 코드가 1이다.")
     out: list[str] = []
+    request_lines = [0]
+    request_read = [False]  # did the request-log read itself succeed? (a gcloud error is not «the source is empty»)
 
     def requests():
         flt = f'{_service_filter(web + backend)} AND logName:"run.googleapis.com%2Frequests" AND NOT httpRequest.requestUrl:"{_TL_STATIC_PREFIX}" AND {window}'
         es = _read(flt, order="asc")
+        request_read[0] = True
+        request_lines[0] = len(es)
         lines, stats, cut = agg_timeline(es, templates, webs, backs)
         body = lines + ([f"  … 줄 한도({_TL_MAX_LINES})에 닿아 뒤는 생략 — 아래 통계는 읽은 전부"] if cut else [])
         shown = (body + ["  ── 경로 라벨별 (건수 · p50 · 최대) ──"] + stats) if lines else []
@@ -749,7 +885,14 @@ def run_timeline(start: str, end: str, env: str) -> int:
         return ((body + ["  ── 라벨별 (건수 · p50 · 최대 · 크기 합계) ──"] + stats) if lines else []), len(es)
     out += _section("⑤c 정적 청크(/_next/static · 오리진까지 온 것만 — Cloudflare 캐시 적중분은 여기 없다)", static)
     print("\n".join(out))
-    return 0
+    # story 5125: the Cloud Run request log is the only source this branch has, and the app is on the VM — what it holds (nothing, or the few requests of a Cloud Run service that is still there) is never «the requests».
+    if not request_read[0]:
+        print("✗ ⑤ 요청 타임라인 — Cloud Run 요청 로그를 읽지 못했다(위 gcloud 오류 문구) — «원천 없음»인지 «못 읽음»인지 이 실행으로는 알 수 없다")
+    elif request_lines[0] == 0:
+        print("✗ [원천 없음] ⑤ 요청 타임라인 — Cloud Run 요청 로그에서 읽은 줄이 0개다. 앱은 VM에서 도는데 VM에는 요청 로그가 없다(Caddy 접근 로그는 URI를 지우고 올리지 않고, uvicorn 접근 줄은 일부러 안 올린다) — 이 갈래는 «요청이 없었다»가 아니라 «읽을 원천이 없다»")
+    else:
+        print(f"✗ [원천 일부 없음] ⑤ 요청 타임라인 — Cloud Run 요청 로그에서 {request_lines[0]}줄을 읽었지만 VM이 받은 요청은 이 로그에 없다 — 위 숫자는 앱의 요청 «전체»가 아니다")
+    return 1
 
 
 
@@ -769,65 +912,69 @@ def main() -> int:
         return run_timeline(*parse_timeline_window(tl_start, tl_end, os.environ.get("TIMELINE_ENV")))
     hours = parse_hours(os.environ.get("HOURS"))
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(f"# prod 로그인 실패 진단 — 지난 {hours}시간 (since {since}) · 허용 목록 출력만")
-    try:
-        web, backend = _prod_services()
-    except _GcloudError as exc:
-        print(f"✗ Cloud Run 서비스 목록을 못 읽었다 — gcloud 오류 문구 그대로:\n{exc}")
-        return 1
-    print(f"웹 서비스: {', '.join(web) or '(없음)'} · 백엔드 서비스: {', '.join(backend) or '(없음)'}")
+    env = "prod"
+    print(f"# prod 로그인 실패 진단 — 지난 {hours}시간 (since {since}) · VM {_VM_NAMES[env]}의 컨테이너 로그 · 허용 목록 출력만")
+    t = f'timestamp>="{since}"'
+    # story 5125: the source must exist — a VM whose container lines are not in Cloud Logging (the agent stopped · a wrong name) would read as «no errors». It is a named failure instead.
+    for container in _CONTAINERS:
+        try:
+            alive = _source_alive(f"{_vm_filter(env, container)} AND {t}")
+        except _GcloudError as exc:
+            print(f"✗ {container} 컨테이너 로그를 못 읽었다 — gcloud 오류 문구 그대로:\n{exc}")
+            return 1
+        if not alive:
+            print(
+                f"✗ [원천 없음] VM {_VM_NAMES[env]} 의 {container} 컨테이너 줄이 지난 {hours}시간에 0개다 — «오류 0»이 아니라 «아무것도 못 읽음»이다 "
+                f"(Ops Agent가 안 올리거나 VM 이름 · 라벨이 바뀐 것: RUNBOOK 「Container logs in Cloud Logging」)"
+            )
+            return 1
+    print(f"원천 확인: VM {_VM_NAMES[env]} · backend 줄 있음 · frontend 줄 있음(지난 {hours}시간)")
     known = build_known()
     known_errors, known_be_codes, handoff_actions = known.freeze()
     print(
         f"닫힌 목록(소스에서 실행 때 만듦): 읽은 판 {' + '.join(known.versions) or '(없음)'} · "
-        f"/login?error 값 {len(known_errors)}개 · BE 코드 {len(known_be_codes)}개 · 핸드오프 동작 {len(handoff_actions)}개"
+        f"/login?error 값 {len(known_errors)}개 · BE 코드 {len(known_be_codes)}개 · 갱신 실패 이유 {len(known.refresh_reasons)}개"
     )
     for note in known.notes:
         print(f"  ⚠ {note}")
     if not known_errors:
         print("  ⚠ 목록이 비었다 — 모든 값이 (other) 로 나온다(소스 경로가 바뀌었는지 확인)")
-    if not web and not backend:
-        print("✗ 이름에 prod 가 든 웹/백엔드 서비스를 못 찾았다 — 위 목록 규칙(frontend/web/backend + prod)을 확인할 것")
-        return 1
+    for title, why in _NO_VM_SOURCE:
+        print(f"  ⊘ {title} — VM에 원천 없음 · 안 읽음 ({why})")
 
-    req_log = 'logName:"run.googleapis.com%2Frequests"'
-    t = f'timestamp>="{since}"'
     out: list[str] = []
+    backend = _vm_filter(env, "backend")
+    frontend = _vm_filter(env, "frontend")
 
-    if web:
-        def one():
-            es = _read(f'{_service_filter(web)} AND "auth.oauth.callback.state_check" AND {t}')
-            return agg_state_checks(es), len(es)
-        out += _section("① 웹 auth.oauth.callback.state_check (시간별 outcome · provider · native)", one)
+    def one():
+        es = _read(f'{frontend} AND "auth.oauth.callback.state_check" AND {t}')
+        return agg_state_checks(es), len(es)
+    out += _section("① 웹(frontend 컨테이너) auth.oauth.callback.state_check (시간별 outcome · provider · native)", one)
 
-        def two():
-            es = _read(f'{_service_filter(web)} AND {req_log} AND httpRequest.requestUrl:"/login?error=" AND {t}')
-            return agg_login_errors(es, known_errors), len(es)
-        out += _section("② 웹 요청 /login?error= (error 값)", two)
+    def three():
+        es = _read(f'{backend} AND (jsonPayload.event="auth_outcome" OR jsonPayload.event="auth_outcome_suppressed") AND {t}')
+        return agg_auth_outcomes(es, known_be_codes), len(es)
+    out += _section("③a 백엔드 auth.outcome (로그인 · OAuth 콜백 실패 — 코드 · 상태)", three)
 
-        def four():
-            paths = " OR ".join(f'httpRequest.requestUrl:"{p}"' for p in _APP_LINK_PATHS)
-            es = _read(f'{_service_filter(web)} AND {req_log} AND ({paths}) AND {t}')
-            return agg_app_link_paths(es), len(es)
-        out += _section("④ 웹 앱 링크 길 (경로 라벨 · 메서드 · 상태 · 브라우저 갈래, 시간별)", four)
+    def refresh():
+        es = _read(f'{backend} AND "auth.refresh 실패" AND {t}')
+        return agg_refresh_failures(es, frozenset(known.refresh_reasons)), len(es)
+    out += _section("③c 백엔드 토큰 갱신 실패 (auth.refresh 실패 reason=…)", refresh)
 
-    if backend:
-        def three():
-            es = _read(
-                f'{_service_filter(backend)} AND {req_log} AND httpRequest.status>=400 '
-                f'AND (httpRequest.requestUrl:"/oauth/callback" OR httpRequest.requestUrl:"/oauth-handoff/") AND {t}'
-            )
-            return agg_backend_requests(es, handoff_actions), len(es)
-        out += _section("③a 백엔드 /oauth/callback · /oauth-handoff/ 4xx·5xx", three)
+    def switch():
+        es = _read(f'{backend} AND jsonPayload.event="switch_refused" AND {t}')
+        return agg_switch_refusals(es, frozenset(known.switch_routes), frozenset(known.switch_reasons)), len(es)
+    out += _section("③d 백엔드 조직 · 프로젝트 전환 거절 (switch_refused)", switch)
 
-        def words():
-            toks = " OR ".join(f'"{w}"' for w in ["OAUTH_", *sorted(known_be_codes), *_GOOGLE_ERRORS])
-            es = _read(f'{_service_filter(backend)} AND severity>=WARNING AND ({toks}) AND {t}')
-            return agg_backend_words(es, known_be_codes), len(es)
-        out += _section("③b 백엔드 로그의 허용 낱말 (OAUTH_* · INVALID_STATE · 구글 토큰 오류)", words)
+    def words():
+        toks = " OR ".join(f'"{w}"' for w in ["OAUTH_", *sorted(known_be_codes), *_GOOGLE_ERRORS])
+        # the app's own severity word is a key of the JSON line (`jsonPayload.severity`) — the log entry's severity field is not set by the agent
+        es = _read(f'{backend} AND jsonPayload.severity=("WARNING" OR "ERROR" OR "CRITICAL") AND ({toks}) AND {t}')
+        return agg_backend_words(es, known_be_codes), len(es)
+    out += _section("③b 백엔드 로그의 허용 낱말 (OAUTH_* · INVALID_STATE · 구글 토큰 오류)", words)
 
     print("\n".join(out))
-    return 0
+    return _exit_code(out)
 
 
 if __name__ == "__main__":

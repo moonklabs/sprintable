@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import os
 import secrets
 import uuid
@@ -96,7 +97,63 @@ def _ok(data: object, status_code: int = 200) -> JSONResponse:
     return JSONResponse({"data": data, "error": None, "meta": None}, status_code=status_code)
 
 
+# story 5125 — the refused sign-in / OAuth answers that leave ONE log line. Cloud Run's request log was the only place a refused sign-in could be counted; on the VM there is none (Caddy's access log keeps no
+# address and no URI, uvicorn's access lines are not shipped on purpose), and a wrong password is written to the audit TABLE only. The prod login-error probe (infra/probe_prod_auth_errors.py) reads this line.
+# CLOSED: only these code constants are ever logged — never a value of the request (no e-mail, no user id, no address, no token, no user agent, no message text). A test pins that every code is one the source really answers with.
+AUTH_OUTCOME_CODES = frozenset({
+    "INVALID_CREDENTIALS", "ACCOUNT_LOCKED",  # password sign-in (and a provider sign-in whose account is no longer valid)
+    "INVALID_TOTP", "TOTP_LOCKED", "TOTP_REPLAYED",  # the second step of a password sign-in (`TOTP_REQUIRED` is NOT here: it is the step being asked for, not a failure)
+    "SETUP_CODE_REQUIRED", "SIGNUP_CLOSED",  # a sign-up refused by this server's owner rules (`server_owner_setup.signup_refusal`: the code comes back dynamically — `_err(refusal[0], …)`)
+    "OAUTH_EMAIL_NOT_VERIFIED",  # a provider identity whose e-mail the provider did not verify, matching an existing account
+    "INVALID_STATE", "INVALID_PROVIDER", "OAUTH_MISSING_INFO", "TOS_NOT_ACCEPTED", "EMAIL_CONFLICT",  # the OAuth callback's own answers
+    "OAUTH_TOKEN_EXCHANGE_FAILED", "OAUTH_NO_TOKEN", "OAUTH_USERINFO_FAILED",  # the code→token→userinfo exchange (`OAuthExchangeError`)
+    "LINK_SESSION_MISMATCH", "PROVIDER_ALREADY_LINKED",  # linking a provider to a signed-in account
+})
+
+
+# A flood of refused answers must not become a flood of log lines (and of Cloud Logging bytes): the OAuth callback has no per-address limit, so an anonymous caller can make it answer INVALID_STATE as often as it likes.
+# Per code and per process, at most this many lines a minute. The FIRST answer past the limit writes one `auth_outcome_suppressed` line at once (count=1: the flood is visible even if it stops dead), the rest of that
+# minute is COUNTED and written as one more `auth_outcome_suppressed` line when the next minute's first answer of that code arrives. A flood that stops dead leaves the tail of its last minute unwritten — an under-count
+# of the suppressed part only; the lines kept stay exact, and the first line says the limit was hit.
+_OUTCOME_LINES_PER_MINUTE = 60
+_outcome_window: dict[str, list[int]] = {}  # code -> [minute, lines written this minute, suppressed and not yet written, 1 once the first suppression of this minute was written]
+
+
+def _write_suppressed(code: str, count: int) -> None:
+    logger.warning(
+        "auth.outcome suppressed code=%s count=%s", code, count,
+        extra={"structured": {"event": "auth_outcome_suppressed", "code": code, "count": count}},
+    )
+
+
+def _note_auth_outcome(code: str, status_code: int) -> None:
+    minute = int(time.monotonic() // 60)
+    window = _outcome_window.setdefault(code, [minute, 0, 0, 0])
+    if window[0] != minute:
+        carried = window[2]
+        window[:] = [minute, 0, 0, 0]
+        if carried:
+            _write_suppressed(code, carried)
+    if window[1] >= _OUTCOME_LINES_PER_MINUTE:
+        if not window[3]:
+            window[3] = 1
+            _write_suppressed(code, 1)  # the limit was hit: say so at once
+        else:
+            window[2] += 1
+        return
+    window[1] += 1
+    logger.warning(
+        "auth.outcome code=%s status=%s", code, status_code,
+        extra={"structured": {"event": "auth_outcome", "code": code, "status": status_code}},  # no user id · no e-mail · no address · no token
+    )
+
+
 def _err(code: str, message: str, status_code: int = 400, *, headers: dict[str, str] | None = None) -> JSONResponse:
+    if code in AUTH_OUTCOME_CODES:
+        try:
+            _note_auth_outcome(code, status_code)
+        except Exception:  # the log line is best effort: a failing handler / filter must never turn a 400 / 401 answer into a 500
+            pass
     return JSONResponse(
         {"data": None, "error": {"code": code, "message": message}, "meta": None},
         status_code=status_code,
