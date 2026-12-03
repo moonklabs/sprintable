@@ -59,6 +59,7 @@ check("the deploy no longer names a Docker Hub image", "gotenberg/gotenberg:8.36
 check("the deploy waits for the copy step", STEP_ID in (deploy_step.get("waitFor") or []), str(deploy_step.get("waitFor")))
 check("the copy step waits for the prod guard like the deploy did (nothing starts before it)", "guard-prod-mins" in (copy_step.get("waitFor") or []), str(copy_step.get("waitFor")))
 check("the copy step's text is a bash -c script (the test runs args[1] as it is)", copy_step.get("entrypoint") == "bash" and (copy_step.get("args") or [None])[0] == "-c" and len(copy_step["args"]) == 2, str(copy_step.get("entrypoint")) + " " + str((copy_step.get("args") or [])[:1]))
+check("the copy step enables the docker manifest command (DOCKER_CLI_EXPERIMENTAL=enabled)", "DOCKER_CLI_EXPERIMENTAL=enabled" in (copy_step.get("env") or []), str(copy_step.get("env")))
 check("the copy step runs in the docker builder", str(copy_step.get("name", "")).startswith("gcr.io/cloud-builders/docker"), str(copy_step.get("name")))
 
 
@@ -155,7 +156,7 @@ rc, out, calls = run({"SHIM_MIRROR_OK": "1", "SHIM_PUSH_DIGEST": "no-digest-line
 check("A11 a push whose output has no digest line ends in the named FAIL (not a silent pipefail exit)", rc == 1 and "FAIL" in out and "no digest" in out, "%s %s" % (rc, out[-200:]))
 
 rc, out, calls = run({"SHIM_AR_PRESENT": "0", "SHIM_MIRROR_OK": "1"})
-check("A12 the copy road never pulls OUR registry image either", not any(c.startswith("pull ") and "pkg.dev" in c for c in calls), str(calls))
+check("A12 the copy road (mirror answers) never pulls OUR registry image, and really ran: manifest read → mirror pull → tag → push", rc == 0 and calls[:1] == [c for c in calls if c.startswith("manifest inspect")][:1] and any(c.startswith("pull mirror.gcr.io/") for c in calls) and any(c.startswith("tag ") for c in calls) and any(c.startswith("push ") for c in calls) and not any(c.startswith("pull ") and "pkg.dev" in c for c in calls), "%s %s" % (rc, calls))
 
 if FAILS:
     print("%d check(s) failed" % FAILS)

@@ -824,7 +824,7 @@ steps:
   # story 5128 (PO 12-03 · develop ea12296c3 dev deploy run 47164567316) — `gcloud run deploy … --image=gotenberg/gotenberg:8.36` made Cloud Run pull `mirror.gcr.io/gotenberg/gotenberg:8.36`, a CACHE of
   # Docker Hub we do not control: at 17:40Z it did not have the tag («Image … not found») and the whole build failed (dev VM bundle and promote-dev never ran). Pinning the digest is not enough (the mirror
   # can lose a digest too), so the image is copied ONCE into our own Artifact Registry and every deploy reads it from there:
-  #   · already there (`docker pull AR@digest` works) → nothing to do, Docker Hub and the mirror are not touched at all;
+  #   · already there (`docker manifest inspect AR@digest` finds it — the manifest only, no layers) → nothing to do, Docker Hub and the mirror are not touched at all;
   #   · not there → pull it BY DIGEST (the registry checks the bytes against the digest, so the source need not be trusted) from the mirror, then from Docker Hub, tag, push to AR, and check that the digest
   #     the push reports is the pinned one (a single-platform manifest keeps its digest through a push; if it did not, this step fails by name instead of deploying something else).
   # The build service account already pushes frontend · backend · support-gateway to this same repository, so no new permission or repository is needed. dev only (prod gate pending, story #2771).
@@ -847,7 +847,7 @@ steps:
           exit 1
         fi
         # «is it already there?» reads the MANIFEST only (`docker manifest inspect` — a few hundred bytes). A `docker pull` here would download every layer of this large image (LibreOffice inside) onto the
-        # build worker and throw it away, on every dev deploy. Any failure of the read (not found, or the command not available) counts as «not there» and takes the copy road below — slower, never wrong.
+        # build worker and throw it away, on every dev deploy. Any failure of the read (not found, or the command not available, or a registry hiccup) counts as «not there» and takes the copy road below — that road is slower (it downloads the layers from the mirror / Docker Hub) and, if those are down too, fails the build, but it can never deploy a different image: the pushed digest is compared.
         if docker manifest inspect "$${AR_IMAGE}@$${DIGEST}" > /dev/null 2>&1; then
           echo "OK: $${AR_IMAGE}@$${DIGEST} is already in our Artifact Registry — nothing to copy (Docker Hub and the mirror are not used)."
           exit 0
