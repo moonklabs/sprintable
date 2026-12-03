@@ -296,6 +296,39 @@ def resolve_bearer_from_vm_env(run: Runner, env: str, *, env_dir: Path = VM_ENV_
     return value, f"{env}.yaml services.backend.secrets.CRON_SECRET -> {secret}:latest"
 
 
+def _http_probe(uri: str, method: str) -> int:
+    """the status of an UNAUTHENTICATED call to a job's address — 401/403 = the route exists and asks for the secret · 404/405 = this build has no such route. Nothing is sent but the request line."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(uri, method=method, data=b"" if method == "POST" else None)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 — https address of the environment's own API (checked in main)
+            return int(response.status)
+    except urllib.error.HTTPError as exc:
+        return int(exc.code)
+
+
+Probe = Callable[[str, str], int]
+
+
+def route_problems(jobs: list[DesiredJob], probe: Probe) -> list[str]:
+    """story 5124 — the build an environment RUNS may be older than the repo (prod 12-03: 155161b90): a job pointed at a route that build lacks would call 404 every time (and a route that answers
+    WITHOUT the secret would be an open door). Asks each job's address without any credential: only 401/403 is «exists and guarded»."""
+    problems: list[str] = []
+    for job in jobs:
+        try:
+            status = probe(job.uri, job.http_method)
+        except Exception as exc:  # noqa: BLE001 — a network error is «cannot tell»: it stops the apply like any other doubt
+            problems.append(f"{job.name}: 라우트를 확인할 수 없음({type(exc).__name__}) — {job.uri}")
+            continue
+        if status in (404, 405):
+            problems.append(f"{job.name}: 지금 이 환경의 빌드에 그 라우트가 없음(HTTP {status}) — {job.http_method} {job.uri}")
+        elif status not in (401, 403):
+            problems.append(f"{job.name}: 인증 없이 부른 답이 401/403이 아님(HTTP {status}) — {job.http_method} {job.uri}")
+    return problems
+
+
 def _describe(job: DesiredJob) -> str:
     return f"{job.name} [{job.http_method} {job.uri} · {job.schedule} {job.time_zone}]"
 
@@ -304,7 +337,7 @@ def _describe(job: DesiredJob) -> str:
 _API_BASE_URLS = {"dev": "https://dev-api.sprintable.ai", "prod": "https://api.sprintable.ai"}
 
 
-def main(argv: list[str] | None = None, *, run: Runner = _gcloud) -> int:
+def main(argv: list[str] | None = None, *, run: Runner = _gcloud, probe: Probe = _http_probe) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--env", required=True)
     parser.add_argument("--apply", action="store_true", help="실제로 바꾼다(기본은 dry-run)")
@@ -317,6 +350,10 @@ def main(argv: list[str] | None = None, *, run: Runner = _gcloud) -> int:
         "--bearer-from-vm-env", action="store_true",
         help="story 4796: take the Authorization value from the secret the VM's env declaration names for CRON_SECRET and do not read any Cloud Run service — for the time after the Cloud Run backend is "
              "removed. Needs --base-url (the jobs must call the VM's API name).",
+    )
+    parser.add_argument(
+        "--skip-route-check", action="store_true",
+        help="story 5124: for prod, each job to CREATE or UPDATE is first asked (without credentials) whether the build prod runs has its route (401/403 = yes, 404/405 = no) — a job for a route the build lacks stops the run. This skips that check.",
     )
     args = parser.parse_args(argv)
     if args.bearer_from_vm_env and not args.base_url:
@@ -353,6 +390,17 @@ def main(argv: list[str] | None = None, *, run: Runner = _gcloud) -> int:
     print(f"UNCHANGED {len(plan.unchanged)}")
     for name in plan.unmanaged:
         print(f"UNMANAGED {name} (정의에 없음 — 지우지 않고 보고만)")
+
+    if args.env == "prod" and not args.skip_route_check:
+        # the dry run shows it too: the person reads the same answer before pressing --apply
+        wanted = [*plan.create, *(job for job, _ in plan.update)]
+        problems = route_problems(wanted, probe)
+        for problem in problems:
+            print(f"ROUTE {problem}", file=sys.stderr)
+        if problems:
+            print(f"FAIL: prod 빌드에 없거나 확인 못 한 라우트 {len(problems)}개 — 아무것도 만들지 않음(prod 목록에서 빼거나, 그 라우트가 prod에 실린 뒤 다시)", file=sys.stderr)
+            return 1
+        print(f"ROUTES ok: {len(wanted)}개 작업의 라우트가 이 빌드에 있고 인증을 요구함")
 
     if not args.apply:
         print("dry-run — 바꾼 것 없음(--apply로 적용)")

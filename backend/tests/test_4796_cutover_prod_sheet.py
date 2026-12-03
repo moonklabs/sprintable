@@ -128,7 +128,7 @@ def test_the_scripts_and_flags_the_sheet_names_exist() -> None:
         assert named in SHEET, named
     manifest = __import__("json").loads((_ROOT / "infra/cloud-scheduler/jobs.json").read_text())
     prod = manifest["environments"].get("prod")
-    assert prod is None or sorted(prod["jobs"]) == ["a2a-task-deadline-sweep", "assets-grace-hard-delete", "publication-commands", "storage-usage-warn"], "P4's premise: until it is merged prod is not in the manifest; once it is, it names the four jobs and no more"
+    assert prod is None or {"a2a-task-deadline-sweep", "assets-grace-hard-delete", "publication-commands", "storage-usage-warn"} <= set(prod["jobs"]), "P4's premise: until it is merged prod is not in the manifest; once it is, it names at least the four jobs of the cutover (story 5124 added more — each other job of the manifest is `dev_only` with a reason)"
     assert "**P4 — before step 4:" in SHEET and "`apply_cloud_scheduler.py --env prod` stops with a `KeyError`" in SHEET, "the sheet says the script needs P4"
     assert 'python3 "$REPO/infra/apply_cloud_scheduler.py" --env prod --base-url https://api.sprintable.ai' in "\n".join(_blocks())
     door = (_ROOT / "deploy/vm/bin/front-door.sh").read_text()

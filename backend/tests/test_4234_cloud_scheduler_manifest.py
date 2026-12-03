@@ -75,6 +75,22 @@ def guard_violations(manifest: dict, backend: dict[str, set[str]], fe: set[str])
             problems.append(f"method 불일치: {job['name']} {job['method']} vs 라우트 {sorted(methods)}")
         if not job.get("basis"):
             problems.append(f"근거 없는 작업: {job['name']}")
+    # story 5124 — prod is NOT applied by the deploy (a person runs the apply script): a job that is neither on prod's list nor said to be dev-only (with a reason) silently never reaches prod
+    # (12-03: the notification cleanup had been missing from prod for six months). Every job is on `environments.prod.jobs` or in `dev_only` with a reason — exactly once.
+    prod_jobs = list(manifest.get("environments", {}).get("prod", {}).get("jobs") or [])
+    dev_only = manifest.get("dev_only") or {}
+    known = set(names)
+    for name in sorted(known - set(prod_jobs) - set(dev_only)):
+        problems.append(f"prod에 둘지 dev 전용인지 안 정한 작업: {name} — environments.prod.jobs 또는 dev_only(사유)에 넣을 것")
+    for name in sorted(set(prod_jobs) & set(dev_only)):
+        problems.append(f"prod 목록과 dev_only에 둘 다 있음: {name}")
+    for name in sorted(set(prod_jobs) - known):
+        problems.append(f"prod 목록이 없는 작업을 가리킴: {name}")
+    for name in sorted(set(dev_only) - known):
+        problems.append(f"dev_only가 없는 작업을 가리킴: {name}")
+    for name, reason in dev_only.items():
+        if not isinstance(reason, str) or len(reason.strip()) < 10:
+            problems.append(f"dev_only에 사유가 없음(10자 이상): {name}")
     for item in manifest["unscheduled"]:
         if item["path"] not in backend and item["path"] not in fe:
             problems.append(f"없는 라우트를 분류함: {item['path']}")
@@ -110,7 +126,7 @@ def test_sla_and_handoff_watchdog_are_scheduled(manifest):
 
 def test_guard_goes_red_when_a_job_is_dropped(manifest):
     """뮤테이션 — 정의에서 작업 하나를 빼면 그 라우트가 «분류 없음»으로 RED."""
-    mutated = {**manifest, "jobs": [j for j in manifest["jobs"] if j["route"] != "workflow-sla"]}
+    mutated = {**manifest, "jobs": [j for j in manifest["jobs"] if j["route"] != "workflow-sla"], "dev_only": {k: v for k, v in manifest["dev_only"].items() if k != "workflow-sla"}}
     assert guard_violations(mutated, _backend_cron_routes(), _fe_cron_routes()) == [
         "분류 없는 cron 라우트: /api/v2/internal/cron/workflow-sla — jobs.json의 jobs(주기) 또는 unscheduled(일회성·수동)에 넣을 것",
     ]
@@ -454,3 +470,123 @@ def test_the_dependency_free_reader_agrees_with_a_yaml_parser_on_the_real_declar
                "      A: a\n\n      CRON_SECRET: \"quoted-id\"  # why\n    computed:\n      CRON_SECRET: not-here\n")
     assert mod._declared_backend_secret(awkward, "CRON_SECRET") == "quoted-id"
     assert mod._declared_backend_secret("services:\n  backend:\n    computed:\n      CRON_SECRET: x\n", "CRON_SECRET") == ""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# story 5124 — prod's job list: every job is on prod or dev-only (with a reason) · prod's apply asks the build first
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_every_job_is_on_prod_or_dev_only_with_a_reason(manifest):
+    problems = [p for p in guard_violations(manifest, _backend_cron_routes(), _fe_cron_routes()) if "dev_only" in p or "prod" in p]
+    assert problems == []
+    names = {j["name"] for j in manifest["jobs"]}
+    prod = set(manifest["environments"]["prod"]["jobs"])
+    assert prod | set(manifest["dev_only"]) == names and not (prod & set(manifest["dev_only"]))
+
+
+def test_the_notification_cleanup_and_the_promises_are_on_prod(manifest):
+    """5124: the six-month miss (expire-stale-events) and the two that keep a promise to people (account-purge · clock-edit-scrub) must not drift off prod's list"""
+    prod = set(manifest["environments"]["prod"]["jobs"])
+    assert {"expire-stale-events", "account-purge", "clock-edit-scrub", "agent-run-timeout-sweep", "changes-purge"} <= prod
+
+
+def test_guard_goes_red_for_a_job_that_is_neither_on_prod_nor_dev_only(manifest):
+    mutated = {**manifest, "dev_only": {k: v for k, v in manifest["dev_only"].items() if k != "unattached-snapshot"}}
+    problems = guard_violations(mutated, _backend_cron_routes(), _fe_cron_routes())
+    assert problems == ["prod에 둘지 dev 전용인지 안 정한 작업: unattached-snapshot — environments.prod.jobs 또는 dev_only(사유)에 넣을 것"]
+
+
+def test_guard_goes_red_for_both_lists_unknown_names_and_a_missing_reason(manifest):
+    both = {**manifest, "environments": {**manifest["environments"], "prod": {**manifest["environments"]["prod"], "jobs": [*manifest["environments"]["prod"]["jobs"], "unattached-snapshot"]}}}
+    assert "prod 목록과 dev_only에 둘 다 있음: unattached-snapshot" in guard_violations(both, _backend_cron_routes(), _fe_cron_routes())
+    ghost = {**manifest, "dev_only": {**manifest["dev_only"], "no-such-job": "그런 작업은 없음(시험용 사유)"}}
+    assert "dev_only가 없는 작업을 가리킴: no-such-job" in guard_violations(ghost, _backend_cron_routes(), _fe_cron_routes())
+    unknown_prod = {**manifest, "environments": {**manifest["environments"], "prod": {**manifest["environments"]["prod"], "jobs": [*manifest["environments"]["prod"]["jobs"], "no-such-job"]}}}
+    assert "prod 목록이 없는 작업을 가리킴: no-such-job" in guard_violations(unknown_prod, _backend_cron_routes(), _fe_cron_routes())
+    no_reason = {**manifest, "dev_only": {**manifest["dev_only"], "unattached-snapshot": " "}}
+    assert "dev_only에 사유가 없음(10자 이상): unattached-snapshot" in guard_violations(no_reason, _backend_cron_routes(), _fe_cron_routes())
+
+
+def test_every_cron_handler_checks_the_secret_before_it_awaits_anything():
+    """prod's apply asks each job's route WITHOUT a credential (a 401 means «exists»): that is only safe while no handler does any work before `verify_cron` — pinned for every route"""
+    import inspect
+
+    from app.routers.cron import router
+
+    bad = []
+    for route in router.routes:
+        src = inspect.getsource(route.endpoint)
+        body = src.split(":\n", 1)[-1] if "\n    verify_cron" not in src else src
+        first_await = src.find("await ")
+        verify = src.find("verify_cron(request)")
+        if verify == -1 or (first_await != -1 and first_await < verify):
+            bad.append(route.path)
+    assert bad == [], f"handlers that work before checking the cron secret: {bad}"
+
+
+def _prod_run(manifest, mod, probe, *extra, live=None):
+    desired = mod.desired_jobs(manifest, "prod", _SECRET, base_url=_URL)
+    fake = _FakeGcloud(live if live is not None else [_live_from_desired(j) for j in desired if j.name != "account-purge-prod"])
+    seen: list[tuple[str, str]] = []
+
+    def _probe(uri, method):
+        seen.append((uri, method))
+        return probe(uri, method)
+
+    return fake, seen, _probe
+
+
+def test_prod_dry_run_asks_the_build_for_each_job_to_create_and_goes_on_when_it_answers_401(manifest, capsys):
+    mod = _load_apply_module()
+    fake, seen, probe = _prod_run(manifest, mod, lambda uri, method: 401)
+    code = mod.main(["--env", "prod"], run=fake, probe=probe)  # the dry run asks too: the person reads the same answer before pressing --apply
+    out = capsys.readouterr().out
+    assert code == 0 and "ROUTES ok: 1개" in out and "CREATE account-purge-prod" in out
+    assert [u for u, _ in seen] == [f"{_URL}/api/v2/internal/cron/account-purge"] and seen[0][1] == "POST", "only the job to create is asked — not the 14 that are there"
+    assert not [c for c in fake.calls if c[:3] in (["scheduler", "jobs", "create"], ["scheduler", "jobs", "update"])]
+
+
+def test_prod_apply_stops_before_creating_anything_when_the_build_lacks_a_route(manifest, capsys):
+    mod = _load_apply_module()
+    fake, seen, probe = _prod_run(manifest, mod, lambda uri, method: 404)
+    code = mod.main(["--env", "prod", "--apply"], run=fake, probe=probe)
+    captured = capsys.readouterr()
+    assert code == 1 and "account-purge-prod" in captured.err and "빌드에 그 라우트가 없음(HTTP 404)" in captured.err
+    assert not [c for c in fake.calls if c[:3] in (["scheduler", "jobs", "create"], ["scheduler", "jobs", "update"])], "nothing was created"
+
+
+def test_prod_apply_refuses_a_route_that_answers_without_the_secret_or_cannot_be_asked(manifest, capsys):
+    mod = _load_apply_module()
+    fake, _, probe = _prod_run(manifest, mod, lambda uri, method: 200)
+    assert mod.main(["--env", "prod"], run=fake, probe=probe) == 1
+    assert "401/403이 아님(HTTP 200)" in capsys.readouterr().err
+
+    def _boom(uri, method):
+        raise OSError("network down")
+
+    fake2, _, probe2 = _prod_run(manifest, mod, _boom)
+    assert mod.main(["--env", "prod"], run=fake2, probe=probe2) == 1
+    assert "라우트를 확인할 수 없음(OSError)" in capsys.readouterr().err
+
+
+def test_the_route_check_is_for_prod_only_and_can_be_skipped_on_purpose(manifest, capsys):
+    mod = _load_apply_module()
+    desired = mod.desired_jobs(manifest, "dev", _SECRET, base_url=_URL)
+    fake_dev = _FakeGcloud([_live_from_desired(j) for j in desired if j.name != "workflow-sla-dev"])
+    calls: list = []
+    assert mod.main(["--env", "dev"], run=fake_dev, probe=lambda u, m: calls.append(u) or 404) == 0
+    assert calls == [], "dev (every deploy) never asks"
+    fake, _, probe = _prod_run(manifest, mod, lambda uri, method: 404)
+    assert mod.main(["--env", "prod", "--skip-route-check"], run=fake, probe=probe) == 0
+
+
+def test_prod_apply_asks_for_a_job_to_UPDATE_too_not_only_for_a_new_one(manifest, capsys):
+    mod = _load_apply_module()
+    desired = mod.desired_jobs(manifest, "prod", _SECRET, base_url=_URL)
+    live = [_live_from_desired(j) for j in desired]
+    next(x for x in live if x["name"].endswith("/hitl-timeouts-prod"))["schedule"] = "0 0 * * *"  # the job is there, its schedule differs → an UPDATE
+    fake = _FakeGcloud(live)
+    asked: list[str] = []
+    code = mod.main(["--env", "prod"], run=fake, probe=lambda uri, method: asked.append(uri) or 404)
+    err = capsys.readouterr().err
+    assert code == 1 and "hitl-timeouts-prod" in err and asked == [f"{_URL}/api/v2/internal/cron/hitl-timeouts"]
