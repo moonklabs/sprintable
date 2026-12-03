@@ -56,12 +56,9 @@ async def compute_agent_chain_depth(
     sender_ids = {sid for sid in rows if sid is not None}
     type_map: dict[uuid.UUID, str] = {}
     if sender_ids:
-        type_rows = (
-            await db.execute(
-                select(TeamMember.id, TeamMember.type).where(TeamMember.id.in_(sender_ids))
-            )
-        ).all()
-        type_map = {r[0]: r[1] for r in type_rows}
+        from app.services.request_memo import member_types
+
+        type_map = await member_types(db, sender_ids)  # story 5120: kept for the length of a send (a member's type does not change inside it)
 
     depth = 0
     for sender_id in rows:
