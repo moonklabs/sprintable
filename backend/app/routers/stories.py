@@ -62,10 +62,27 @@ router = APIRouter(prefix="/api/v2/stories", tags=["stories", "Work"])
 logger = logging.getLogger(__name__)
 
 
+_ACTOR_MEMO_KEY = "_resolved_team_member_id"
+
+
 def _actor_memo(db: AsyncSession) -> dict:
-    """story 5120 — the actor answers kept for the length of this request's session (a session is one request); a stand-in session with no `info` dict keeps nothing"""
+    """story 5120 — the actor answers kept for the length of this request's session (a session is one request); a stand-in session with no `info` dict keeps nothing.
+    A ROLLBACK forgets them (it expires every object of the session, so the old code's re-read would have seen the database again): the first call on a session registers the one `after_rollback` listener."""
     info = getattr(db, "info", None)
-    return info.setdefault("_resolved_team_member_id", {}) if isinstance(info, dict) else {}
+    if not isinstance(info, dict):
+        return {}
+    memo = info.get(_ACTOR_MEMO_KEY)
+    if memo is None:
+        memo = info[_ACTOR_MEMO_KEY] = {}
+        sync_session = getattr(db, "sync_session", None)
+        if sync_session is not None:
+            from sqlalchemy import event
+
+            @event.listens_for(sync_session, "after_rollback")
+            def _forget_actors(_session) -> None:  # noqa: ANN001
+                _session.info.pop(_ACTOR_MEMO_KEY, None)
+
+    return memo
 
 
 async def _resolve_actor_info(
