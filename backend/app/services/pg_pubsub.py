@@ -35,6 +35,7 @@ INSTANCE_ID: str = str(uuid.uuid4())
 
 _CHANNEL = "sse_events"
 _MAX_PAYLOAD_BYTES = 7500  # 8KB PG 제한 대비 여유
+_PG_NOTIFY_HARD_LIMIT_BYTES = 8000  # Postgres refuses a NOTIFY payload of 8000 bytes or more (story 5120: checked per payload before the shared statement)
 
 # prod 커넥션 누수 근본fix — fire-and-forget 태스크의 강한 참조 보관(GC 조기수거 방지).
 _background_tasks: set[asyncio.Task] = set()
@@ -145,7 +146,19 @@ async def pg_notify_many(events: list[tuple[str, str, str, dict]]) -> None:
     """
     if not events:
         return
-    payloads = [_envelope_str(t, tid, et, d) for t, tid, et, d in events]
+    payloads: list[str] = []
+    kept: list[tuple[str, str, str, dict]] = []
+    for ev in events:
+        payload_str = _envelope_str(*ev)
+        if len(payload_str.encode()) >= _PG_NOTIFY_HARD_LIMIT_BYTES:
+            # one payload that stays over Postgres's own limit even without its content must not take the whole batch down (it used to fail alone): left out, named in one warning
+            logger.warning("pg_notify skipped an oversized payload channel=%s event_type=%s target=%s:%s bytes=%d", _CHANNEL, ev[2], ev[0], ev[1], len(payload_str.encode()))
+            continue
+        payloads.append(payload_str)
+        kept.append(ev)
+    events = kept
+    if not events:
+        return
     try:
         from sqlalchemy import text
         from app.core.database import async_session_factory

@@ -252,6 +252,33 @@ async def _insert_outbox_row(
         )
 
 
+async def _insert_outbox_rows(events: "list[tuple[Literal['org', 'agent'], str, str, dict]]") -> None:
+    """story 5120 — the outbox rows of a whole broadcast in ONE short transaction (one session · one commit) instead of one per event; same best-effort rules as `_insert_outbox_row`
+    (an event whose org cannot be resolved is skipped with a warning; a failure is one warning, never an exception). Resolving an org that the payload does not carry still asks the database per event."""
+    rows = []
+    for target, target_id, event_type, data in events:
+        org_id = await _resolve_org_id(target, target_id, data)
+        if org_id is None:
+            logger.warning(
+                "event_broker outbox insert skipped (org_id unresolved) target=%s target_id=%s event_type=%s",
+                target, target_id, event_type,
+            )
+            continue
+        rows.append((org_id, target, target_id, event_type, data))
+    if not rows:
+        return
+    try:
+        from app.core.database import async_session_factory
+        from app.models.event_outbox import EventOutbox
+
+        async with async_session_factory() as session:
+            for org_id, target, target_id, event_type, data in rows:
+                session.add(EventOutbox(org_id=org_id, target=target, target_id=uuid.UUID(target_id), event_type=event_type, payload=data))
+            await session.commit()
+    except Exception as exc:
+        logger.warning("event_broker outbox batch insert failed count=%d first_target=%s: %s", len(rows), rows[0][2], exc)
+
+
 class OutboxEventBroker:
     """E-ARCH S3 구현체 — `DualPublishEventBroker`(PG NOTIFY+Redis shadow) 위에
     `event_outbox` row insert를 추가한다.
@@ -296,8 +323,7 @@ class OutboxEventBroker:
         from app.core.config import settings
 
         if settings.event_broker_outbox_enabled:
-            for target, target_id, event_type, data in events:
-                await _insert_outbox_row(target, target_id, event_type, data)
+            await _insert_outbox_rows(events)
 
     async def publish_atomic(
         self,

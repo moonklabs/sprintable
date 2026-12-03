@@ -442,3 +442,55 @@ def test_every_story_broadcast_loop_runs_inside_a_push_batch():
         at = next(m.start() for m in re.finditer(re.escape(loop_head), text) if "_push_to_agent(" in text[m.start():m.start() + 160])
         before = text[max(0, at - 260):at]
         assert re.search(r"with push_batch\(\):[^\n]*\n\s*$", before), f"{rel}: the member loop is not inside `with push_batch():`"
+
+
+# ── 5 · codex 6208: one bad payload does not take the batch · the outbox rows are one transaction ───────────
+
+async def test_one_oversized_payload_is_left_out_and_the_rest_of_the_batch_still_goes(caplog):
+    import logging
+
+    from app.services import pg_pubsub
+
+    bad, ok1, ok2 = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    got: list[dict] = []
+    conn = await _listen(got)
+    try:
+        with caplog.at_level(logging.WARNING):
+            await pg_pubsub.pg_notify_many([
+                ("agent", ok1, "msg", {"id": "1"}),
+                ("agent", bad, "msg", {"id": "x", "diff": "d" * 9000}),  # not `content`: slimming does not help
+                ("agent", ok2, "msg", {"id": "2"}),
+            ])
+        await _until(lambda: len(got) >= 2)
+        await asyncio.sleep(0.2)
+    finally:
+        await conn.close()
+    assert sorted(p["target_id"] for p in got) == sorted([ok1, ok2]), "the two good ones arrived"
+    warns = [r.getMessage() for r in caplog.records if "oversized payload" in r.getMessage()]
+    assert len(warns) == 1 and bad in warns[0], warns
+
+
+async def test_the_outbox_rows_of_a_broadcast_are_one_transaction(monkeypatch):
+    from sqlalchemy import text
+
+    from app.core import database
+    from app.core.config import settings
+    from app.services.event_broker import event_broker
+    from tests.test_5041_agent_action_realdb import _seed, _session_factory
+
+    monkeypatch.setattr(settings, "event_broker_outbox_enabled", True)
+    monkeypatch.setattr(settings, "event_broker_redis_dual_publish_enabled", False)
+    eng, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            d = await _seed(s)
+        members = [str(uuid.uuid4()) for _ in range(6)]
+        with _Sent() as sent:
+            await event_broker.publish_many([("agent", m, "presence", {"org_id": str(d["org_id"])}) for m in members])
+        inserts = [q for q in sent.sql if q.upper().startswith("INSERT INTO EVENT_OUTBOX")]
+        assert len(inserts) <= 1, f"6 rows in one statement or one flush, not one session each: {inserts}"
+        async with Session() as s:
+            n = (await s.execute(text("SELECT count(*) FROM event_outbox WHERE org_id = :o"), {"o": d["org_id"]})).scalar_one()
+        assert n == 6
+    finally:
+        await eng.dispose()
