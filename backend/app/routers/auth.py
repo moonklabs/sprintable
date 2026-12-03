@@ -608,7 +608,7 @@ async def _end_session_family(session: AsyncSession, user_id: uuid.UUID, family_
     return ended.rowcount or 0
 
 
-async def _retire_orphan_branches(session: AsyncSession, user_id: uuid.UUID, family_id: uuid.UUID, keep_id: uuid.UUID, now: datetime) -> int:
+async def _retire_orphan_branches(session: AsyncSession, user_id: uuid.UUID, family_id: uuid.UUID | None, keep_id: uuid.UUID, now: datetime) -> int:
     """story 4915 — end the orphan branches of a sign-in: the LIVE tokens of this family that were never rotated (`replaced_by` NULL) and were made more than `auth_orphan_branch_min_age_seconds` ago, `keep_id`
     (the token this very rotation just made) excepted. They are what a rotation race LOSER's fork (§2449) and a lost answer leave behind: no cookie holds them any more, yet each lives 30 days (dev: 1,565
     such branches · one family with 879 live tokens). Called only by a refresh WINNER, in the same transaction as the rotation, so a family cleans itself on its own next refresh.
