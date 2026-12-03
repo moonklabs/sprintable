@@ -4763,7 +4763,7 @@ async def send_message_core(
         from app.services.channel_router import _AGENT_CHAIN_DEPTH_CAP
 
         chain_depth = await compute_agent_chain_depth(
-            db, conversation_id, max_scan=_AGENT_CHAIN_DEPTH_CAP,
+            db, conversation_id, max_scan=_AGENT_CHAIN_DEPTH_CAP, memo_scope=(msg.id, len(server_command_cards)),
         )
         if chain_depth > _AGENT_CHAIN_DEPTH_CAP:
             # story #2608 P1 AC1: A↔B 상호멘션류(멘션 자체는 항상 유효해 route_message의
