@@ -48,7 +48,7 @@
  *   색쌍의 다른 인스턴스(키가 색쌍이라 접힘 — 새 «색쌍»은 잡지만 기존 색쌍의 새 자리는 안 잡음).
  */
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { scanContrast } from './support/contrast-scan';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installMarkerWatch, waitForPageMarker, type PageWaitMarker } from './support/marker-wait';
@@ -140,19 +140,17 @@ async function setTheme(page: Page, theme: string, marker: PageWaitMarker, pageP
   await waitForPageMarker(page, marker, pagePath);
 }
 
-async function scanContrast(page: Page): Promise<AxeViolation[]> {
-  const results = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
-  return results.violations as unknown as AxeViolation[];
-}
 
 for (const { path: pagePath, label, wait } of PAGES) {
   for (const theme of THEMES) {
     test(`대비(rest) ${label} [${theme}]`, async ({ page }) => {
       await page.goto(pagePath, { waitUntil: 'domcontentloaded' });
       await setTheme(page, theme, wait, pagePath);
-      const violations = await scanContrast(page);
+      const { violations, invisible } = await scanContrast(page, `${pagePath}[${theme}]`);
       const fresh = violationKeys(pagePath, theme, violations).filter((k) => !BASELINE.has(k));
-      expect(fresh, `새 대비 위반 ${pagePath}[${theme}] — tint 위 계열색 글자는 text-foreground(#2420). 오탐이면 (A)에 tint-guard-ok, 여기선 baseline 시드.`).toEqual([]);
+      // story 5117 — a text with the colour of its background (axe: incomplete · equalRatio) is NEVER parked in the baseline: its keys are not filtered by it
+      const invisibleKeys = violationKeys(pagePath, theme, invisible);
+      expect([...fresh, ...invisibleKeys], `새 대비 위반 ${pagePath}[${theme}] — tint 위 계열색 글자는 text-foreground(#2420). 오탐이면 (A)에 tint-guard-ok, 여기선 baseline 시드. 글자색 = 바탕색(안 보이는 글자)은 baseline에 못 심는다 — 색을 고치거나 장식이면 aria-hidden.`).toEqual([]);
     });
   }
 }
@@ -212,8 +210,8 @@ for (const target of HOVER_TARGETS) {
       await disableTransitions(page);
       await locator.first().hover();
 
-      const violations = await scanContrast(page);
-      const fresh = hoverViolationKeys(target.page, theme, violations).filter((k) => !BASELINE.has(k));
+      const { violations, invisible } = await scanContrast(page, `${target.page}[${theme}] hover`);
+      const fresh = [...hoverViolationKeys(target.page, theme, violations).filter((k) => !BASELINE.has(k)), ...hoverViolationKeys(target.page, theme, invisible)]; // (story 5117 — the invisible ones are never baselined)
       expect(fresh, `새 hover 대비 위반 ${target.page}[${theme}] hover:${target.label} — tint 위 계열색 글자는 text-foreground(#2420). 오탐이면 (A)에 tint-guard-ok, 여기선 baseline 시드.`).toEqual([]);
     });
   }
