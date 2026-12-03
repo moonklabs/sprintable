@@ -36,6 +36,25 @@ def _participants_are_org_members(monkeypatch):
     monkeypatch.setattr("app.services.member_resolver.conversation_member_ids_in_org", _participants_as_one_query)
     monkeypatch.setattr("app.services.member_resolver.conversation_member_ids_of_its_org", _participants_as_one_query)
 
+# story 5120: `route_message` asks for the member types through `request_memo.member_types` (kept for the length of a send — the chain depth asks about the same members). This file answers the database
+# by a script of results in order, so the helper is made to read its answer from the same script: the first ask is the sender's own type (one scalar), the next is the recipients' (id, type) rows.
+@pytest.fixture(autouse=True)
+def _member_types_from_the_mocked_queries(monkeypatch):
+    asked: dict[int, int] = {}
+
+    async def _types(session, ids):
+        asked[id(session)] = asked.get(id(session), 0) + 1
+        r = await session.execute(None)
+        rows = r.all()
+        if isinstance(rows, list):
+            return {row[0]: row[1] for row in rows}
+        t = r.scalar_one_or_none()
+        sid = next(iter(ids))
+        return {sid: t} if t else {}
+
+    monkeypatch.setattr("app.services.request_memo.member_types", _types)
+
+
 _NOT_EXPIRED = patch(
     "app.services.channel_router.compute_agent_chain_depth", AsyncMock(return_value=1),
 )

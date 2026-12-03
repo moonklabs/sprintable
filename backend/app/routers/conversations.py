@@ -4128,6 +4128,9 @@ async def send_message_core(
                     return replay
             db.add(ConversationParticipant(conversation_id=conversation_id, member_id=sender.id))
             await db.flush()
+            from app.services.request_memo import forget_room_participants
+
+            forget_room_participants(db, conversation_id)  # story 5120: the room just gained a participant — nothing kept about its rows stands
         else:
             raise HTTPException(status_code=403, detail="Not a participant")
 
@@ -4601,11 +4604,9 @@ async def send_message_core(
             decisions = await _route(msg.id, db)
             discord_exclude_ids = {d.member_id for d in decisions if d.channel == "discord"}
             decided_ids = {d.member_id for d in decisions}
-            _participant_rows = (await db.execute(
-                select(ConversationParticipant.member_id).where(
-                    ConversationParticipant.conversation_id == conversation_id,
-                )
-            )).scalars().all()
+            from app.services.request_memo import room_participants
+
+            _participant_rows = [r[0] for r in await room_participants(db, conversation_id)]  # story 5120: the router just read these rows — once per send
             preference_excluded_ids = {
                 pid for pid in _participant_rows if pid != sender.id and pid not in decided_ids
             }
@@ -4933,10 +4934,9 @@ async def send_message_core(
         # 하는 유력 용의자 지점(위 blocks와 동일 근거). 이 블록이 4곳 중 처음엔 빠져 있었다 —
         # PR 셀프게이트 뮤테이션 체크(테스트 파일 참조) 중 발견해 즉시 보강.
         async with db.begin_nested():
-            participant_rows = (await db.execute(
-                select(ConversationParticipant.member_id, ConversationParticipant.muted_at)
-                .where(ConversationParticipant.conversation_id == conversation_id)
-            )).all()
+            from app.services.request_memo import room_participants
+
+            participant_rows = [(r[0], r[1]) for r in await room_participants(db, conversation_id)]  # story 5120: read once per send
             # story 4890 — whoever asked not to be told about this message is not pushed, noted or given a bell copy either: the people the channel router left out of this message's decisions
             # (they muted the room by preference, or are on «mentions» and were not mentioned — `preference_excluded_ids`) and the people who muted the room with the toggle (participant `muted_at`,
             # the one the bell's mute rule reads). Before, only the message's own Event honoured that; this notification (inbox row · bell copy · push / personal-webhook jobs) went to them per message.

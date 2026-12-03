@@ -974,13 +974,10 @@ async def conversation_member_ids_in_org(
     org-checked at most writes, but not all (a config-named approver · a bridge mapping's conversation); the delivery must not
     depend on that. `humans_only`: of those, the people (story #4505 — judged on the canonical ids, after the alias is
     resolved: a participant stored under an old human id is a person too)."""
-    from app.models.conversation import Conversation, ConversationParticipant
+    from app.services.request_memo import room_participants
 
-    ids = set((await session.execute(
-        select(ConversationParticipant.member_id)
-        .join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
-        .where(ConversationParticipant.conversation_id == conversation_id, Conversation.org_id == org_id)
-    )).scalars().all())
+    # story 5120: the room's participant rows are read once for the length of a send (the router and the dispatch both ask) — only the rows of THIS org's room count here
+    ids = {r[0] for r in await room_participants(session, conversation_id) if r[2] == org_id}
     recipients = await org_recipient_ids(ids, org_id, session)
     # story #5032 (C2): a project's channel reaches only who holds its project NOW (a seat that outlived its access is not a recipient)
     from app.services.conversation_auth import members_holding_rooms_channel_project
@@ -1004,21 +1001,17 @@ async def conversation_member_ids_of_its_org(
     """story #4500 (AC2) — the same rule as `conversation_member_ids_in_org` where the caller holds no org (a message carries
     none — its conversation does): the participants that are members of the conversation's own org. One query reads the
     participants with that org."""
-    from app.models.conversation import Conversation, ConversationParticipant
+    from app.services.request_memo import room_participants
 
-    rows = (await session.execute(
-        select(ConversationParticipant.member_id, Conversation.org_id)
-        .join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
-        .where(ConversationParticipant.conversation_id == conversation_id)
-    )).all()
+    rows = await room_participants(session, conversation_id)  # story 5120: read once for the length of a send
     if not rows:
         return set()
-    recipients = await org_recipient_ids({r[0] for r in rows}, rows[0][1], session)
+    recipients = await org_recipient_ids({r[0] for r in rows}, rows[0][2], session)
     # story #5032 (C2): …and a project's channel reaches only who holds its project NOW
     from app.services.conversation_auth import members_holding_rooms_channel_project
 
-    recipients = await members_holding_rooms_channel_project(session, conversation_id, rows[0][1], recipients)
-    return await without_agents_lacking_the_rooms_project(session, conversation_id, rows[0][1], recipients)
+    recipients = await members_holding_rooms_channel_project(session, conversation_id, rows[0][2], recipients)
+    return await without_agents_lacking_the_rooms_project(session, conversation_id, rows[0][2], recipients)
 
 
 async def without_agents_lacking_the_rooms_project(
@@ -1033,6 +1026,25 @@ async def without_agents_lacking_the_rooms_project(
     asks nothing of an agent's projects, and a person is never asked (AC2: a participant reads whatever their project access)."""
     if not member_ids:
         return member_ids
+    # story 5120: whether ONE agent lacks the room's project does not depend on who else is asked about — the router asks about the room's recipients, the dispatch about the same minus the sender and the
+    # excluded: inside a send each member is asked about once (the room's project too), whatever set it comes in
+    from app.services.request_memo import bucket
+
+    known = bucket(session, ("agents_lacking_project", conversation_id, org_id))
+    if known is None:
+        return member_ids - await _agents_lacking_the_rooms_project(session, conversation_id, org_id, member_ids)
+    missing = set(member_ids) - known.keys()
+    if missing:
+        cut = await _agents_lacking_the_rooms_project(session, conversation_id, org_id, missing)
+        for mid in missing:
+            known[mid] = mid in cut
+    return {mid for mid in member_ids if not known[mid]}
+
+
+async def _agents_lacking_the_rooms_project(
+    session: AsyncSession, conversation_id: uuid.UUID, org_id: uuid.UUID, member_ids: set[uuid.UUID],
+) -> set[uuid.UUID]:
+    """the AGENTS among `member_ids` that do not have the room's project (none when the room has no project) — the cut `without_agents_lacking_the_rooms_project` takes"""
     from app.models.conversation import Conversation
     from app.models.member import Member
     from app.services.conversation_auth import agent_project_valid_for_room
@@ -1041,15 +1053,14 @@ async def without_agents_lacking_the_rooms_project(
         select(Conversation.project_id).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
     )).scalar_one_or_none()
     if project_id is None:
-        return member_ids
+        return set()
     agents = set((await session.execute(
         select(Member.id).where(Member.id.in_(member_ids), Member.org_id == org_id, Member.type == "agent")
     )).scalars().all())
-    cut = {
+    return {
         a for a in agents
         if not await agent_project_valid_for_room(session, caller_is_agent=True, caller_id=a, conv_project_id=project_id, org_id=org_id)
     }
-    return member_ids - cut
 
 
 async def filter_org_member_ids(

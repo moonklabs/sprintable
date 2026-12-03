@@ -55,6 +55,43 @@ async def remember(session: AsyncSession, key: tuple, compute: Callable[[], Awai
     return value
 
 
+def bucket(session: AsyncSession, key: tuple) -> dict | None:
+    """a dict kept under `key` in the open scope (made on first ask) — for answers that grow per member (which of these ids were already asked about). None outside a scope: the caller asks the database as before."""
+    info = _info(session)
+    memo = info.get(_KEY) if info is not None else None
+    if memo is None:
+        return None
+    return memo.setdefault(key, {})
+
+
+def forget(session: AsyncSession, key: tuple) -> None:
+    """drop one kept answer — a send that CHANGES what it kept (a person joining the room it writes to) says so"""
+    info = _info(session)
+    memo = info.get(_KEY) if info is not None else None
+    if memo is not None:
+        memo.pop(key, None)
+
+
+async def room_participants(session: AsyncSession, conversation_id: uuid.UUID) -> list[tuple[uuid.UUID, Any, uuid.UUID]]:
+    """`[(member id, muted_at, the room's org id)]` — EVERY participant row of the room, read once for the length of a send. A send asked for the same rows four times (the router · the pre-check · the dispatch · the
+    notification), each in its own shape; the rows are the same and nothing in a send changes them after the sender has joined (`forget_room_participants` is called right there)."""
+    from app.models.conversation import Conversation, ConversationParticipant
+
+    async def _compute() -> list[tuple[uuid.UUID, Any, uuid.UUID]]:
+        rows = (await session.execute(
+            select(ConversationParticipant.member_id, ConversationParticipant.muted_at, Conversation.org_id)
+            .join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
+            .where(ConversationParticipant.conversation_id == conversation_id)
+        )).all()
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    return list(await remember(session, ("room_participants", conversation_id), _compute))
+
+
+def forget_room_participants(session: AsyncSession, conversation_id: uuid.UUID) -> None:
+    forget(session, ("room_participants", conversation_id))
+
+
 async def member_kinds(session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, tuple[str, str | None]]:
     """`{member id: (type, runtime_type)}` for the ids that exist (the `team_members` projection, one row's worth per id) — inside a scope only the ids not yet asked about are read; one statement serves both questions
     («is it an agent?» · «is it the server's publisher?»)"""
