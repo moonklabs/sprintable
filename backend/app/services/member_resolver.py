@@ -70,6 +70,9 @@ class ResolvedMember:
     # story #4846 — the runtime kind of an agent (`members.runtime_type`), set only where a caller is resolved through the `members` anchor (an api-key caller of a room). The
     # `team_members` view carried it and the send path reads it (`system-publisher` is judged by it), so an anchor-resolved caller must carry it too. None for everyone else.
     runtime_type: str | None = field(default=None)
+    # story 5122 — an agent a person DELETED (the name shell of 5055 ③: `members.deleted_at` filled, its profile rows gone): `name` already reads «{name} (지운 에이전트)» (`retired_display_name` — one
+    # function for every place a name is read), and this marker lets a client that draws names in its own language say it its own way.
+    retired: bool = field(default=False)
 
 
 def is_human_member_condition(member_id_col, *, user_id: uuid.UUID | None = None):
@@ -486,6 +489,17 @@ async def _reserved_publisher_members(
     }
 
 
+def retired_display_name(name: str | None, locale: str = "ko") -> str | None:
+    """story 5122 — how an agent a person DELETED is named wherever a name is read: «{name} (지운 에이전트)» · en «{name} (deleted agent)». The name is kept (two deleted agents in one room stay
+    two); an agent with no name stays unnamed (the caller's own «unnamed» wording). ONE function: the bell · the activity stream · the room's sender line · the chat list's names all read it
+    through `_retired_agent_members`, so they cannot say it differently."""
+    if not name:
+        return None
+    from app.services.i18n_catalog import t
+
+    return f"{name} ({t('member.retired_agent_suffix', locale)})"
+
+
 async def _retired_agent_members(session: AsyncSession, ids: set[uuid.UUID], org_id: uuid.UUID | None = None) -> dict[uuid.UUID, ResolvedMember]:
     """story 5055 ③ — an agent that was RETIRED (`members.deleted_at` filled; its profile rows are gone, so the `team_members` view no longer shows it) still has records: a story's assignee, a message's sender,
     an audit line. Its `members` row stays as a name shell, and this is what reads it — the name and «agent», nothing else (no avatar · runtime · project). Like the view lookup above it takes the ids it is
@@ -500,7 +514,7 @@ async def _retired_agent_members(session: AsyncSession, ids: set[uuid.UUID], org
         stmt = stmt.where(Member.org_id == org_id)
     rows = (await session.execute(stmt)).all()
     return {
-        mid: ResolvedMember(id=mid, user_id=None, name=nm, type="agent", role="member", org_id=oid, project_id=None)
+        mid: ResolvedMember(id=mid, user_id=None, name=retired_display_name(nm), type="agent", role="member", org_id=oid, project_id=None, retired=True)
         for mid, oid, nm in rows
     }
 

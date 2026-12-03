@@ -1505,6 +1505,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     "notification.title.mention": {"ko": "{name}님이 나를 멘션했어요", "en": "{name} mentioned you"},
     "notification.title.new_message": {"ko": "{name}님의 새 메시지", "en": "New message from {name}"},
     "notification.title.agent_joined": {"ko": "새 에이전트 합류: {name}", "en": "New agent joined: {name}"},
+    # story 5122 — what is said after the name of an agent a person deleted, wherever its name is read: «{name} ({this})»
+    "member.retired_agent_suffix": {"ko": "지운 에이전트", "en": "deleted agent"},
     "agent_action.blocked": {"ko": "이 동작은 사용자 설정으로 막혀 있어요 — 에이전트는 할 수 없어요.", "en": "This action is blocked by the user's setting — an agent cannot do it."},
     "agent_action.result.approved": {"ko": "승인되어 실행했어요 — {what}", "en": "Approved and done — {what}"},
     "agent_action.result.rejected": {"ko": "거절됐어요 — {what}", "en": "Refused — {what}"},

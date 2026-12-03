@@ -132,7 +132,7 @@ async def test_a_dry_run_changes_nothing_and_a_run_retires_only_the_old_switched
 
         async with Session() as s:
             got = await lookup_members_by_ids({old1}, s, org_id=d["org_id"])
-        assert got[old1].name == "Old Agent One" and got[old1].type == "agent" and got[old1].resolved is not False, got[old1]
+        assert got[old1].name == "Old Agent One (지운 에이전트)" and got[old1].retired is True and got[old1].type == "agent" and got[old1].resolved is not False, got[old1]   # story 5122: a deleted agent is read as «name (지운 에이전트)» wherever a name is read
         # …but only for the organisation it belongs to: another organisation asking with its own id gets no name (the old lookup never answered for a retired agent at all)
         async with Session() as s:
             foreign_read = await lookup_members_by_ids({old1}, s, org_id=other["org_id"])
