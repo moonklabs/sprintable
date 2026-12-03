@@ -2,7 +2,7 @@ import logging
 import os
 from collections.abc import AsyncGenerator
 
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, Request
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
@@ -174,7 +174,30 @@ def _end_read_transaction_before_background(session: AsyncSession, background_ta
     background_tasks.add_task(_end)
 
 
-async def get_db(background_tasks: BackgroundTasks = None) -> AsyncGenerator[AsyncSession, None]:  # type: ignore[assignment]
+# story 5120 — the routes whose work is MEANT to run long (scheduled cleanups · internal auth hooks): no statement time limit
+STATEMENT_TIMEOUT_EXEMPT_PATH_PREFIXES: tuple[str, ...] = ("/api/v2/internal/",)
+
+
+def apply_request_statement_timeout(session: AsyncSession, request: Request | None = None) -> bool:
+    """story 5120 — give every transaction of this (person's request) session a statement time limit: `SET LOCAL statement_timeout` at the beginning of EACH transaction (the `after_begin` event — a commit in the
+    middle of a request starts a new transaction, and `SET LOCAL` would be gone with the old one). Returns whether it was applied. Not applied when the setting is 0 or the request is an exempt (internal) route."""
+    from sqlalchemy import event
+
+    ms = int(settings.db_request_statement_timeout_ms)
+    if ms <= 0:
+        return False
+    path = request.url.path if request is not None else ""
+    if path.startswith(STATEMENT_TIMEOUT_EXEMPT_PATH_PREFIXES):
+        return False
+
+    @event.listens_for(session.sync_session, "after_begin")
+    def _set_statement_timeout(_session, _transaction, connection) -> None:  # noqa: ANN001
+        connection.exec_driver_sql(f"SET LOCAL statement_timeout = {ms}")
+
+    return True
+
+
+async def get_db(background_tasks: BackgroundTasks = None, request: Request = None) -> AsyncGenerator[AsyncSession, None]:  # type: ignore[assignment]
     # story #4389 — the session is registered so CommitBeforeResponseMiddleware commits it (if it wrote) **before** the response
     # headers go out. This teardown still commits whatever is written after the response (BackgroundTasks · streaming bodies); if the
     # early commit failed (500 already sent), it rolls back instead of committing again.
@@ -185,6 +208,7 @@ async def get_db(background_tasks: BackgroundTasks = None) -> AsyncGenerator[Asy
 
     async with async_session_factory() as session:
         register_request_session(session)
+        apply_request_statement_timeout(session, request)  # story 5120
         _end_read_transaction_before_background(session, background_tasks)  # story #4402
         try:
             yield session
@@ -222,7 +246,7 @@ async def get_worker_db(background_tasks: BackgroundTasks = None) -> AsyncGenera
             raise
 
 
-async def get_read_db(background_tasks: BackgroundTasks = None) -> AsyncGenerator[AsyncSession, None]:  # type: ignore[assignment]
+async def get_read_db(background_tasks: BackgroundTasks = None, request: Request = None) -> AsyncGenerator[AsyncSession, None]:  # type: ignore[assignment]
     """Phase3(§6): 읽기 전용 세션 — DATABASE_URL_READ(읽기 복제본, 설정 時) 또는 primary(폴백 — 지금 prod).
 
     ⚠️ «read-your-writes lag 허용» 읽기(목록·대시보드·타인 데이터·집계)에만 쓴다 — 방금 쓴 걸
@@ -232,6 +256,7 @@ async def get_read_db(background_tasks: BackgroundTasks = None) -> AsyncGenerato
     커밋하지 않는다(읽기 전용) — 예외 時 rollback, 정상 時 세션 정리만.
     """
     async with read_session_factory() as session:
+        apply_request_statement_timeout(session, request)  # story 5120
         _end_read_transaction_before_background(session, background_tasks)  # story #4402
         try:
             yield session
