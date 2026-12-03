@@ -6,6 +6,9 @@ import { useLocale, useTranslations } from 'next-intl';
 import { memberOptionLabels } from '@/lib/member-display';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { ErrorState } from '@/components/ds/error-state';
+import { Banner } from '@/components/ds/banner';
+import { Button as DsButton } from '@/components/ds/button';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -74,10 +77,10 @@ const STATUS_LABEL_KEY: Record<TriageStatus, string> = {
 
 // 유나 §절7 — 강조(주의)·정보·성공(muted)·중립. 빨강 금지(빨강=파괴/kill 전용).
 const STATUS_TONE: Record<TriageStatus, { bg: string; text: string; dot: string }> = {
-  open: { bg: 'bg-amber-100 dark:bg-amber-950/40', text: 'text-amber-800 dark:text-amber-300', dot: 'bg-amber-500' },
-  in_progress: { bg: 'bg-sky-100 dark:bg-sky-950/40', text: 'text-sky-800 dark:text-sky-300', dot: 'bg-sky-500' },
-  done: { bg: 'bg-emerald-100/70 dark:bg-emerald-950/30', text: 'text-emerald-700/90 dark:text-emerald-400/90', dot: 'bg-emerald-500' },
-  skipped: { bg: 'bg-muted', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
+  open: { bg: 'bg-warning-tint', text: 'text-foreground', dot: 'bg-warning' },
+  in_progress: { bg: 'bg-info-tint', text: 'text-foreground', dot: 'bg-info' },
+  done: { bg: 'bg-success-tint', text: 'text-foreground', dot: 'bg-success' },
+  skipped: { bg: 'bg-muted', text: 'text-ds-ink-2', dot: 'bg-muted-foreground' },
 };
 
 interface EngagementItem {
@@ -329,7 +332,7 @@ export default function ChannelPostsEngagementPage() {
       <div className="flex items-center gap-3">
         <h1 className="font-heading text-lg font-medium text-foreground">{t('engagementPageTitle')}</h1>
         {openCountBadge ? (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          <span className="rounded-full bg-warning-tint px-2 py-0.5 text-xs font-medium text-foreground">
             {openCountBadge}
           </span>
         ) : null}
@@ -407,20 +410,13 @@ export default function ChannelPostsEngagementPage() {
       ) : null}
 
       {membersLoadError ? (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription className="flex items-center justify-between gap-3">
-            <span>{t('engagementAssigneeLoadFailed')}</span>
-            <Button size="sm" variant="outline" onClick={() => void loadMembers()} data-testid="engagement-members-retry">
-              {tc('retry')}
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <Banner tone="failed" action={<DsButton variant="secondary" onClick={() => void loadMembers()} data-testid="engagement-members-retry">{tc('retry')}</DsButton>}>
+          {t('engagementAssigneeLoadFailed')}
+        </Banner>
       ) : null}
 
       {loadError ? (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>{t('engagementLoadFailed')}</AlertDescription>
-        </Alert>
+        <ErrorState title={t('engagementLoadFailed')} onRetry={() => void loadPage(null, true)} />
       ) : loading ? (
         <p className="text-sm text-muted-foreground">{t('channelPostsCalendarLoading')}</p>
       ) : items.length === 0 ? (
@@ -438,8 +434,8 @@ export default function ChannelPostsEngagementPage() {
         )
       ) : (
         <Card className="overflow-x-auto p-0">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+          <table className="w-full min-w-180 text-left text-sm">
+            <thead className="border-b border-border bg-ds-background text-xs font-medium text-muted-foreground">
               <tr>
                 <th className="px-3 py-2">{t('engagementColumnChannel')}</th>
                 <th className="px-3 py-2">{t('engagementColumnKind')}</th>

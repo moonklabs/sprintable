@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ds/skeleton';
 import { fetchMe } from '@/lib/me-client';
 import { ConnectRulesV3Agents } from './connect-rules-v3-agents';
 import { ConnectRulesV3Channels } from './connect-rules-v3-channels';
@@ -23,14 +23,14 @@ import { DEFAULT_NAV_V3_FLAGS, type NavV3Flags } from '@/lib/nav-v3-destinations
  *
  * story #4004 — nav 렌더(목적지·활성/호버/포커스 스타일)는 공유
  * `NavV3ItemList`가, story #4006 — nav 칸의 폭·접힘은 공유 `NavV3Sidebar`가 전담한다.
- * 이 화면 자신은 목적지 문자열·`w-[216px]` 리터럴을 안 가진다.
+ * 이 화면 자신은 목적지 문자열·`w-54` 리터럴을 안 가진다.
  */
 
 function ConnectRulesV3Topbar() {
   const t = useTranslations('connectRulesV3');
   return (
     <div className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-card px-5" data-testid="connect-rules-v3-topbar">
-      <div className="flex h-[34px] max-w-[420px] flex-1 items-center gap-2 rounded-md border border-border bg-muted px-3 text-sm text-muted-foreground">
+      <div className="flex h-[34px] max-w-105 flex-1 items-center gap-2 rounded-md border border-border bg-muted px-3 text-sm text-muted-foreground">
         <span>{t('searchPlaceholder')}</span>
       </div>
     </div>
@@ -84,13 +84,13 @@ export function ConnectRulesV3Screen({ flags = DEFAULT_NAV_V3_FLAGS }: { flags?:
   const chatUnreadTotal = useChatUnreadTotal();
 
   return (
-    <div className="v3-shell-root flex h-screen min-h-0 flex-col bg-muted/20" data-testid="connect-rules-v3-screen">
+    <div className="v3-shell-root flex h-screen min-h-0 flex-col bg-ds-surface-sunk" data-testid="connect-rules-v3-screen">
       <div className="flex min-h-0 flex-1">
         <NavV3Sidebar flags={flags} activeKey="connectRules" />
         <div className="flex min-w-0 flex-1 flex-col">
         <ConnectRulesV3Topbar />
         <div className="min-h-0 flex-1 overflow-auto p-6">
-          <div className="mx-auto max-w-[720px] space-y-8">
+          <div className="mx-auto max-w-180 space-y-8">
             <div>
               <h1 className="mb-1 text-[22px] font-bold tracking-tight text-foreground">{t('pageTitle')}</h1>
               <p className="text-sm text-muted-foreground">{t('pageDescription')}</p>
@@ -111,7 +111,7 @@ export function ConnectRulesV3Screen({ flags = DEFAULT_NAV_V3_FLAGS }: { flags?:
                 <section aria-label={t('agentsSectionTitle')}>
                   <div className="mb-2.5 flex items-baseline gap-2.5">
                     <h2 className="text-sm font-semibold text-foreground">{t('agentsSectionTitle')}</h2>
-                    <span className="text-[11px] text-muted-foreground">{t('agentsSectionHint')}</span>
+                    <span className="text-xs text-muted-foreground">{t('agentsSectionHint')}</span>
                   </div>
                   <ConnectRulesV3Agents isAdmin={isAdmin} />
                 </section>
@@ -119,7 +119,7 @@ export function ConnectRulesV3Screen({ flags = DEFAULT_NAV_V3_FLAGS }: { flags?:
                 <section aria-label={t('channelsSectionTitle')}>
                   <div className="mb-2.5 flex items-baseline gap-2.5">
                     <h2 className="text-sm font-semibold text-foreground">{t('channelsSectionTitle')}</h2>
-                    <span className="text-[11px] text-muted-foreground">{t('channelsSectionHint')}</span>
+                    <span className="text-xs text-muted-foreground">{t('channelsSectionHint')}</span>
                   </div>
                   <ConnectRulesV3Channels orgId={orgId} isOwnerStrict={isOwnerStrict} />
                 </section>
@@ -127,7 +127,7 @@ export function ConnectRulesV3Screen({ flags = DEFAULT_NAV_V3_FLAGS }: { flags?:
                 <section aria-label={t('rulesSectionTitle')}>
                   <div className="mb-2.5 flex items-baseline gap-2.5">
                     <h2 className="text-sm font-semibold text-foreground">{t('rulesSectionTitle')}</h2>
-                    <span className="text-[11px] text-muted-foreground">{t('rulesSectionHint')}</span>
+                    <span className="text-xs text-muted-foreground">{t('rulesSectionHint')}</span>
                   </div>
                   <ConnectRulesV3Rules orgId={orgId} />
                 </section>

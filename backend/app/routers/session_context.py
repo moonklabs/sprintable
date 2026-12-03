@@ -22,7 +22,8 @@ from app.core.datetime_query import aware_datetime_query
 from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id
 from app.dependencies.database import get_db
 from app.routers.judgments import JudgmentListResponse
-from app.schemas.dashboard import StoryItem, TaskItem
+from app.schemas.dashboard import ForMember, StoryItem, TaskItem
+from app.schemas.time_block import TimeBlock
 from app.services.dashboard_core import MemberNotFoundError
 from app.services.session_context_core import DEFAULT_RECENT_ACTIVITY_LIMIT, get_session_context
 
@@ -52,11 +53,14 @@ class RecentActivityForItem(BaseModel):
 class SessionContextResponse(BaseModel):
     my_stories: list[StoryItem]
     my_tasks: list[TaskItem]
+    for_member: ForMember  # story 5100 — whose «my_stories / my_tasks» these are (the member asked for · the caller's own when none is given)
     judgments_by_work_item: dict[str, JudgmentListResponse]
     # ⛔None = "since를 안 줘서 안 물어봤다"(AC4 — 모름), {} = "물어봤는데 전 항목 0건이었다".
     # 이 둘을 같은 값으로 섞지 않는다.
     recent_activity_since: datetime | None
     recent_activity_by_work_item: dict[str, RecentActivityForItem] | None
+    # story 5115 — the time basis (`now_utc` · the organization's zone · its «today»): every timestamp in this answer is UTC
+    time: TimeBlock
 
 
 @router.get("", response_model=SessionContextResponse)

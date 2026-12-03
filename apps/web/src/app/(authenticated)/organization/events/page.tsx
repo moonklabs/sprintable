@@ -26,6 +26,7 @@ import { MarketingRecipeApplyDialog, submitMarketingRecipeApply } from '@/compon
 import { stageRoleLabel } from '@/lib/stage-role';
 import { cyclicStages, isCyclicDefinition, type EventDefinitionResponse } from '@/components/loops/loop-create-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
+import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
 import { publishHistorySenderLabel } from '@/lib/member-display';
 import { useMarketingRecipes } from '@/hooks/use-marketing-recipes';
@@ -34,7 +35,7 @@ import { presetAction, presetName } from '@/lib/platform-preset-copy';
 import { useFlatHref } from '@/hooks/use-flat-href';
 
 import { useViewerTimeZone } from '@/components/viewer-time-zone';
-import { DeactivateEventDialog, EventFormDialog, RecipeDetailDialog, TestPublishDialog, type EventDefinition } from '@/components/organization/event-definition-dialogs';
+import { DeactivateEventDialog, DeleteEventDialog, EventFormDialog, RecipeDetailDialog, TestPublishDialog, type EventDefinition } from '@/components/organization/event-definition-dialogs';
 
 export default function OrganizationEventsPage() {
   const { orgId, orgMemberships } = useDashboardContext();
@@ -52,6 +53,7 @@ export default function OrganizationEventsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<EventDefinition | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<EventDefinition | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EventDefinition | null>(null);
   const [publishTarget, setPublishTarget] = useState<EventDefinition | null>(null);
   const [applyTarget, setApplyTarget] = useState<EventDefinition | null>(null);
 
@@ -106,6 +108,13 @@ export default function OrganizationEventsPage() {
   // 필터에 안 걸린다, customDefs는 무영향.
   const workflowPresetDefs = presetDefs.filter((d) => recipeKeyDomain(d.key) !== 'marketing');
 
+  // story 5081 — a refusal of a hand (turn off · delete): when the server gave a sentence for a person (`error.user_message`), the head says WHAT could not be done and the body is the server's sentence
+  // (the reason) — «try again» is not said, it would not help (a used event stays used). With no sentence (the network · an error the server has not put in words) the head is the plain «try again».
+  const refused = (body: unknown, whatCouldNot: string) => {
+    const sentence = extractBackendErrorMessage(body, t);
+    addToast(sentence ? { type: 'error', title: whatCouldNot, body: sentence } : { type: 'error', title: t('eventErrorGeneric') });
+  };
+
   const deactivate = async (def: EventDefinition) => {
     if (!def.id) return;
     setDeactivateTarget(null);
@@ -116,13 +125,30 @@ export default function OrganizationEventsPage() {
         body: JSON.stringify({ enabled: false }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string }; detail?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+        refused(await res.json().catch(() => null), t('eventDeactivateRefusedTitle'));
+        return;
       }
       addToast({ type: 'success', title: t('eventDeactivateSuccessToast') });
       await refresh();
-    } catch (error) {
-      addToast({ type: 'error', title: t('eventErrorGeneric'), body: error instanceof Error ? error.message : undefined });
+    } catch {
+      refused(null, t('eventDeactivateRefusedTitle'));
+    }
+  };
+
+  // story 5080 — DELETE (the server decides: never used → gone · a used one / applied / repeating → 409 in its own sentence · default 403). The sentence it gives is shown as it is.
+  const remove = async (def: EventDefinition) => {
+    if (!def.id) return;
+    setDeleteTarget(null);
+    try {
+      const res = await fetch(`/api/events/definitions/${def.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        refused(await res.json().catch(() => null), t('eventDeleteRefusedTitle'));
+        return;
+      }
+      addToast({ type: 'success', title: t('eventDeleteSuccessToast') });
+      await refresh();
+    } catch {
+      refused(null, t('eventDeleteRefusedTitle'));
     }
   };
 
@@ -183,6 +209,7 @@ export default function OrganizationEventsPage() {
                       isAdmin={isAdmin}
                       onEdit={() => setEditTarget(def)}
                       onDeactivate={() => setDeactivateTarget(def)}
+                      onDelete={() => setDeleteTarget(def)}
                       onTestPublish={() => setPublishTarget(def)}
                       onApply={() => setApplyTarget(def)}
                       t={t}
@@ -227,6 +254,7 @@ export default function OrganizationEventsPage() {
           t={t}
           tc={tc}
           addToast={addToast}
+          definitions={defs}
         />
 
         <EventFormDialog
@@ -239,12 +267,21 @@ export default function OrganizationEventsPage() {
           t={t}
           tc={tc}
           addToast={addToast}
+          definitions={defs}
         />
 
         <DeactivateEventDialog
           target={deactivateTarget}
           onOpenChange={(open) => { if (!open) setDeactivateTarget(null); }}
           onConfirm={(def) => void deactivate(def)}
+          t={t}
+          tc={tc}
+        />
+
+        <DeleteEventDialog
+          target={deleteTarget}
+          onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+          onConfirm={(def) => void remove(def)}
           t={t}
           tc={tc}
         />
@@ -315,7 +352,7 @@ export default function OrganizationEventsPage() {
 
 // 4913 C2 — 정의 한 줄: 제목 + 코드 키(부제) + 활성/버전 칩 + (사이클형이면) «프로젝트에 적용» + «⋯»(발행 테스트 · 수정 · 비활성화 — 우클릭도 같은 항목) · 펼치면 서식 요약 · 단계 메타 · 발행 기록(관리자). Enter · 더블클릭 · 쉐브론 = 펼침/접힘.
 function EventDefRow({
-  def, index, expanded, onExpandedChange, readonly, isAdmin, onEdit, onDeactivate, onTestPublish, onApply, t,
+  def, index, expanded, onExpandedChange, readonly, isAdmin, onEdit, onDeactivate, onDelete, onTestPublish, onApply, t,
 }: {
   def: EventDefinition;
   index: number;
@@ -325,6 +362,7 @@ function EventDefRow({
   isAdmin: boolean;
   onEdit?: () => void;
   onDeactivate?: () => void;
+  onDelete?: () => void;
   onTestPublish?: () => void;
   onApply?: () => void;
   t: ReturnType<typeof useTranslations>;
@@ -342,6 +380,8 @@ function EventDefRow({
   if (canMutate) {
     actions.push({ key: 'edit', label: t('eventEditCta'), onSelect: () => onEdit?.() });
     if (def.enabled) actions.push({ key: 'deactivate', label: t('eventDeactivateCta'), variant: 'danger', separatorBefore: true, onSelect: () => onDeactivate?.() });
+    // story 5080 — delete is a rare hand: only in the row menu (right click · ⋯), after one confirm. Only the organisation's own definitions are listed here (the defaults are a read-only list); the server refuses what was used.
+    actions.push({ key: 'delete', label: t('eventDeleteCta'), variant: 'danger', separatorBefore: !def.enabled, onSelect: () => onDelete?.() });
   }
   return (
     <RowListItem

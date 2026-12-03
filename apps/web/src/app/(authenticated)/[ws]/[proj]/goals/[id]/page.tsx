@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowLeft, Pencil, Trash2, X } from 'lucide-react';
+import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -354,7 +355,11 @@ export default function EpicDetailPage() {
   }, [id, router, wsSlug, projSlug, projectId, orgSyncVersion, orgSyncPending]);
 
   if (loading) {
-    return <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">{t('loading')}</div>;
+    return (
+      <SkeletonGroup label={t('loading')} className="flex flex-col gap-3 p-6">
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16" />)}
+      </SkeletonGroup>
+    );
   }
   if (forbidden) {
     return (
@@ -386,11 +391,11 @@ export default function EpicDetailPage() {
           <div className="flex items-center gap-2">
             {/* story #1990: replace, 기본 push 아님 — 뒤로가기 재진입 트랩 방지(gates/chats와 동일 원칙, §3.2). */}
             <Link href={`/${wsSlug}/${projSlug}/goals`} replace className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="size-ds-icon-md" />
               {t('backToList')}
             </Link>
             <span className="text-muted-foreground">/</span>
-            <span className="text-sm font-medium truncate max-w-[200px]">{epic.title}</span>
+            <span className="text-sm font-medium truncate max-w-50">{epic.title}</span>
           </div>
         }
       />
@@ -410,16 +415,16 @@ export default function EpicDetailPage() {
                 onClick={() => setIsEditing((v) => !v)}
                 className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted transition-colors"
               >
-                {isEditing ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+                {isEditing ? <X className="size-ds-icon-sm" /> : <Pencil className="size-ds-icon-sm" />}
                 {isEditing ? t('cancel') : t('edit')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowDeleteConfirm(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-destructive/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-destructive-tint transition-colors"
+                className="flex items-center gap-1.5 rounded-lg border border-destructive px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-destructive-tint transition-colors"
                 aria-label={t('deleteGoal')}
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="size-ds-icon-sm" />
                 {t('deleteGoal')}
               </button>
             </div>
@@ -470,7 +475,7 @@ export default function EpicDetailPage() {
                 : epic.outcome_status === 'unmeasurable' ? t('outcomeCapsuleUnmeasurable')
                 : t('outcomeCapsuleUnmeasuredYet')}
             </div>
-            <div className="mt-2 text-editorial-ui leading-snug text-foreground/80">
+            <div className="mt-2 text-editorial-ui leading-snug text-ds-ink-2">
               {epic.success_criteria?.trim() ? epic.success_criteria.split('\n')[0] : t('outcomeCapsuleNoCriteria')}
               {epic.measure_after ? ` · ${t('targetDate')} ${formatDate(epic.measure_after, displayTimezone)}` : ''}
             </div>
@@ -479,7 +484,7 @@ export default function EpicDetailPage() {
 
         {/* Dispatch */}
         {epic.project_id && (
-          <div className="rounded-xl border border-border bg-muted/20 p-4">
+          <div className="rounded-xl border border-border bg-ds-surface-sunk p-4">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{tBoard('dispatch')}</p>
             <EntityDispatchPanel
               entityType="epic"
@@ -493,7 +498,7 @@ export default function EpicDetailPage() {
 
         {/* Edit form */}
         {isEditing && (
-          <div className="rounded-xl border border-border bg-muted/30 p-4">
+          <div className="rounded-xl border border-border bg-ds-surface-sunk p-4">
             <EpicEditInline
               epic={epic}
               onSaved={(updated) => { setEpic(updated); setIsEditing(false); }}
@@ -576,12 +581,12 @@ export default function EpicDetailPage() {
                         key={story.id}
                         type="button"
                         onClick={() => router.push(flatHref(`/flow?story=${story.id}`))}
-                        className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-muted/50 transition-colors"
+                        className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-ds-surface-high transition-colors"
                       >
                         <span className="flex-1 truncate text-sm">{story.title}</span>
                         <div className="ml-3 flex shrink-0 items-center gap-2">
                           {story.assignee_name && (
-                            <span className="text-xs text-muted-foreground truncate max-w-[80px]">{story.assignee_name}</span>
+                            <span className="text-xs text-muted-foreground truncate max-w-20">{story.assignee_name}</span>
                           )}
                           {story.story_points != null && (
                             <span className="text-xs text-muted-foreground">{story.story_points} SP</span>

@@ -22,7 +22,7 @@ function QuantityStepper({ pack, value, min, max, onChange }: { pack: string; va
         onClick={() => onChange(Math.max(min, value - 1))}
         aria-label={t('packQtyDecrease', { pack })}
       >
-        <Minus className="h-3.5 w-3.5" />
+        <Minus className="size-ds-icon-sm" />
       </Button>
       <span className="min-w-9 border-x border-border px-2 text-center text-sm font-semibold">{value}</span>
       <Button
@@ -33,7 +33,7 @@ function QuantityStepper({ pack, value, min, max, onChange }: { pack: string; va
         onClick={() => onChange(Math.min(max, value + 1))}
         aria-label={t('packQtyIncrease', { pack })}
       >
-        <Plus className="h-3.5 w-3.5" />
+        <Plus className="size-ds-icon-sm" />
       </Button>
     </div>
   );
@@ -64,7 +64,7 @@ export function PricingPacks({ onBuyPack }: { onBuyPack: (kind: PackKind, quanti
           <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
             <QuantityStepper pack={t('automationPackTitle')} value={automationQty} min={1} max={AUTOMATION_PACK.maxPacks} onChange={setAutomationQty} />
             <span className="text-sm font-semibold">{formatKrw(AUTOMATION_PACK.priceKrwPerPack * automationQty)}</span>
-            <Button variant="default" size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90" onClick={() => onBuyPack('automation', automationQty)}>
+            <Button variant="default" size="sm" className="bg-brand text-brand-foreground hover:bg-ds-ink-2" onClick={() => onBuyPack('automation', automationQty)}>
               {t('buyPack')}
             </Button>
           </div>
@@ -81,7 +81,7 @@ export function PricingPacks({ onBuyPack }: { onBuyPack: (kind: PackKind, quanti
           <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
             <QuantityStepper pack={t('storagePackTitle')} value={storageQty} min={1} max={STORAGE_PACK.maxPacks} onChange={setStorageQty} />
             <span className="text-sm font-semibold">{formatKrw(STORAGE_PACK.priceKrwPerPack * storageQty)}</span>
-            <Button variant="default" size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90" onClick={() => onBuyPack('storage', storageQty)}>
+            <Button variant="default" size="sm" className="bg-brand text-brand-foreground hover:bg-ds-ink-2" onClick={() => onBuyPack('storage', storageQty)}>
               {t('buyPack')}
             </Button>
           </div>

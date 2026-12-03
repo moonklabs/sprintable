@@ -62,6 +62,11 @@ async def _require_human(db: AsyncSession, auth: AuthContext, org_id: uuid.UUID)
     # 같은 축, 새 한글 문장 0).
     resolved = await resolve_member(auth, org_id, db)
     if resolved.type != "human":
+        # story 5041 B6 — the credential is typed on the screen by a person: a card with a button to the screen goes to the person, the agent keeps its 403
+        from app.services.agent_action import OpenScreenRequired
+
+        if resolved.type == "agent":
+            raise OpenScreenRequired("generation_connectors", org_id=org_id, agent=resolved, detail={"code": "GENERATION_CONNECTOR_HUMAN_ONLY"})
         raise HTTPException(status_code=403, detail={"code": "GENERATION_CONNECTOR_HUMAN_ONLY"})
     return resolved
 
@@ -190,7 +195,7 @@ async def list_generation_connectors_endpoint(
     verified_org_id: uuid.UUID = Depends(get_verified_org_id),
 ) -> GenerationConnectorListResponse:
     _require_org_match(org_id, verified_org_id)
-    await _require_human(db, auth, org_id)
+    await resolve_member(auth, org_id, db)  # story 5041 · PO 11-27: the list has no credential in it (provider · label · state only) — a member of the org, person or agent, may read it
     rows = await list_org_generation_connectors(db, org_id=org_id, active_only=active_only)
     return GenerationConnectorListResponse(connectors=[_to_response(r) for r in rows])
 

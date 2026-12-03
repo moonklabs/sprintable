@@ -23,7 +23,7 @@ vi.mock('@/app/dashboard/dashboard-shell', () => ({
 
 // story 4887 — the page asks «is this a phone (below lg)?»; each test says so (default: a desktop)
 const belowLg = vi.hoisted(() => ({ current: false }));
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => belowLg.current, useIsBelowLg: () => belowLg.current }));
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => belowLg.current, useIsBelowLg: () => belowLg.current, useWidthClass: () => (belowLg.current ? 'below-lg' : 'lg-up') })); // story 5031 (5a): the page also asks the third-state width
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ conversation_id: 'conv-1' }),
@@ -33,7 +33,7 @@ vi.mock('next/navigation', () => ({
 
 // ChatView 자체는 SSE(EventSource, jsdom 미구현)를 물어 이 테스트 스코프 밖 — 얇은 스텁으로 대체.
 vi.mock('@/components/chat/chat-view', () => ({
-  ChatView: () => <div data-testid="chat-view-stub" />,
+  ChatView: (p: { searchSignal?: number }) => <div data-testid="chat-view-stub" data-search-signal={p.searchSignal ?? 0} />, // story 5060: the stub shows what the page hands the room
 }));
 
 vi.mock('@/hooks/use-synthetic-parent-tab-history', () => ({
@@ -204,13 +204,14 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
     await mount();
 
     // story 4887 (UI-4 screen PR) — no single representative photo in the title (a group has many); each participant has their own chip below it
-    expect(container.querySelector('[data-testid="room-head"] h1 img')).toBeNull();
+    expect(container.querySelector('h1 img'), 'the name (the bar\'s h1 since 5b) carries no photo').toBeNull();
     expect(container.querySelectorAll('[data-testid="room-head-chip"]')).toHaveLength(2);
   });
 
   // story 4887 (UI-4 screen PR · the approved room head) — the old test here pinned the shell top bar's clipping of an agent avatar's ring (#2988); the head is its own block now and the
   // clipping is gone. What the head owes instead: one chip per participant, an AGENT's chip saying how it is connected, and no button of its own besides «⋯» and the chip row's «+».
-  it('⭐ the head: name (h1) · tag · one line of facts · a chip per participant — an agent\'s chip carries its connection word', async () => {
+  // story 5031 (C1 step 5b): the NAME is the top bar's h1 now (the page's only heading) — the head keeps the tag, the facts line and the people, and draws no heading
+  it('⭐ the head: tag · one line of facts · a chip per participant — an agent\'s chip carries its connection word; the name is the page\'s one h1 (the bar\'s), not the head\'s', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/api/conversations/conv-1')) {
         return {
@@ -232,7 +233,8 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
 
     const head = container.querySelector('[data-testid="room-head"]') as HTMLElement;
     expect(head, 'the room head').not.toBeNull();
-    expect(head.querySelector('h1')?.textContent).toBe('페드루');
+    expect(head.querySelectorAll('h1, h2, h3, [role="heading"]'), 'the head draws no heading').toHaveLength(0);
+    expect([...container.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['페드루']); // reverted (the name h1 back in the head too) → two
     expect(head.querySelector('[data-testid="room-head-tag"]')?.textContent).toBe('DM');
     expect(head.querySelector('[data-testid="room-head-subline"]')?.textContent).toContain('2명');
     const chips = [...head.querySelectorAll('[data-testid="room-head-chip"]')];
@@ -241,6 +243,10 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
     expect(chips[1]!.textContent).toContain('페드루');
     expect(chips[1]!.querySelector('[data-status="online"]')?.textContent, 'the agent\'s connection word').toBe(koMessages.chats.presenceOnline);
     expect(chips[0]!.querySelector('[data-slot="ds-status-label"]'), 'a person has no connection word (no presence exists for people)').toBeNull();
+    // story 5106: from lg up the head of a DM with an agent is the strip's ONE row — no second head above it (the room head's own two rows + the strip's two were the «세 줄»)
+    expect(container.querySelectorAll('[data-testid="room-head"]'), 'one head').toHaveLength(1);
+    expect(container.querySelectorAll('[data-testid="room-head-chips"]'), 'one people row').toHaveLength(1);
+    expect(head.querySelector('[data-testid="agent-session-strip"]'), 'the head IS the strip\'s row').not.toBeNull();
   });
 
   it('⭐ while the room\'s data is not there (the lookup fails) the head draws no «+» — a button that does nothing is not drawn', async () => {
@@ -259,12 +265,25 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
     return { ok: true, json: async () => ({ data: [] }) };
   }));
 
-  it('a DESKTOP (lg up): the in-column head has no button of its own — the «+» of the chip row, the «⋯» menu and the group name\'s edit; no back arrow, and the phone bar is not drawn', async () => {
+  it('⭐[SID:5060] the head\'s «find in this room» button hands the room a growing number (each press asks the room to open its search bar)', async () => {
+    groupRoom();
+    await mount();
+    const stub = () => container.querySelector('[data-testid="chat-view-stub"]') as HTMLElement;
+    expect(stub().getAttribute('data-search-signal')).toBe('0');
+    const btn = container.querySelector('[data-testid="room-head-search"]') as HTMLButtonElement;
+    expect(btn, 'the button is in the head').not.toBeNull();
+    await act(async () => { btn.click(); });
+    expect(stub().getAttribute('data-search-signal')).toBe('1'); // reverted (button wired to nothing) → 0
+    await act(async () => { btn.click(); });
+    expect(stub().getAttribute('data-search-signal')).toBe('2');
+  });
+
+  it('a DESKTOP (lg up): the in-column head has no button of its own — the «+» of the chip row, the «⋯» menu, the room search button and the group name\'s edit; no back arrow, and the phone bar is not drawn', async () => {
     groupRoom();
     await mount();
     const head = container.querySelector('[data-testid="room-head"]') as HTMLElement;
     const names = [...head.querySelectorAll('button')].map((b) => b.getAttribute('data-testid') ?? b.getAttribute('aria-label'));
-    expect([...names].sort(), `the head's buttons: ${JSON.stringify(names)}`).toEqual(['room-head-add', 'room-head-menu', koMessages.chats.editRoomName].sort());
+    expect([...names].sort(), `the head's buttons: ${JSON.stringify(names)}`).toEqual(['room-head-add', 'room-head-menu', 'room-head-search', koMessages.chats.editRoomName].sort()); // story 5060: + the «find in this room» button beside «⋯»
     expect(container.querySelector('[data-testid="room-bar"]')).toBeNull();
   });
 
@@ -321,7 +340,7 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
 // story #2969 §1.3-b(doc proofline-system-layer-2969, PR-5) — 헤더 상대명/방이름=Claim(600)
 // 로 재분류(구조·크기 불변).
 describe('ConversationPage — 헤더 타이틀 Claim 무게(story #2969 PR-5)', () => {
-  it('DM 헤더 타이틀이 font-semibold(Claim 무게)를 갖는다', async () => {
+  it('DM: the name\'s h1 (the bar\'s) wears the bar\'s title weight and the head has no h1 (story 5031 5b — it was: the head\'s h1 is font-semibold)', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/api/conversations/conv-1')) {
         return {
@@ -339,15 +358,16 @@ describe('ConversationPage — 헤더 타이틀 Claim 무게(story #2969 PR-5)',
     }));
     await mount();
 
-    const titleEl = container.querySelector('[data-testid="room-head"] h1'); // story 4887 — the name's weight sits on the head's h1
-    expect(titleEl).not.toBeUndefined();
-    expect(titleEl?.className).toContain('font-semibold');
-    expect(titleEl?.className).not.toContain('font-medium');
+    // story 5031 (5b): the name's h1 is the shell bar's — it wears the bar's title weight (font-medium, like every screen's bar title); the head has none (4887's «font-semibold on the head's h1» premise is gone)
+    const titleEl = container.querySelector('h1');
+    expect(titleEl?.textContent).toBe('유나');
+    expect(titleEl?.className).toContain('font-medium');
+    expect(container.querySelector('[data-testid="room-head"] h1')).toBeNull();
   });
 
   // 카디르 QA독립검증(PR#3405) — PR-5 신규 테스트가 DM(plain span)만 렌더해 group(editable
   // 버튼 분기)의 동일 처방이 무테스트였던 갭. PR-6(#3405 이월분)에 편입.
-  it('group 방이름(편집 가능 버튼 분기)도 font-semibold(Claim 무게)를 갖는다', async () => {
+  it('group: the same — the bar\'s h1 carries the name, the head has the rename pencil and no h1 (story 5031 5b)', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/api/conversations/conv-1')) {
         return {
@@ -365,10 +385,12 @@ describe('ConversationPage — 헤더 타이틀 Claim 무게(story #2969 PR-5)',
     }));
     await mount();
 
-    const titleEl = container.querySelector('[data-testid="room-head"] h1');
+    // story 5031 (5b): a group's name is the bar's h1 as plain text (the way to change it is the pencil in the head — page.ime.4831 / page.5031-bar-title)
+    const titleEl = container.querySelector('h1');
     expect(titleEl?.textContent).toBe('팀 채널');
-    expect(titleEl?.className).toContain('font-semibold');
-    expect(titleEl?.className).not.toContain('font-medium');
+    expect(titleEl?.className).toContain('font-medium');
+    expect(container.querySelector('[data-testid="room-head"] h1')).toBeNull();
+    expect(container.querySelector('[data-testid="room-head"] button[aria-label="' + koMessages.chats.editRoomName + '"]'), 'the rename pencil is in the head').not.toBeNull();
   });
 });
 

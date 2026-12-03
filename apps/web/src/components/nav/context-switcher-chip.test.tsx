@@ -169,7 +169,7 @@ describe('ContextSwitcherChip — story #3147/#3146 재설계(44px·검색·3층
     expect(spans[1]?.className).not.toContain('leading-none');
   });
 
-  it('시트 안 프로젝트 행이 min-h-11(44px)이다', async () => {
+  it('시트 안 프로젝트 행은 ds Button 기본 크기(폰 44 · 마우스 40)를 쓰고 따로 바닥을 얹지 않는다(story 5102)', async () => {
     await act(async () => {
       root.render(wrap(
         <ContextSwitcherChip orgs={ORGS} currentOrgId="org-1" projects={PROJECTS} currentProjectId="proj-1" />,
@@ -178,7 +178,8 @@ describe('ContextSwitcherChip — story #3147/#3146 재설계(44px·검색·3층
     const trigger = container.querySelector('button');
     await act(async () => { trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     const landingButton = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Landing'));
-    expect(landingButton?.className).toContain('min-h-11');
+    expect(landingButton?.className).toContain('touch:min-h-ds-touch');  // (the Button's own default floor — the phone's 44)
+    expect(landingButton?.className).not.toMatch(/(?<![:\w-])min-h-11(?![\w-])/);  // (a mouse keeps the Button's 40)
   });
 
   it('검색 입력이 현재 조직 프로젝트를 즉시 필터한다(9+ 대응)', async () => {

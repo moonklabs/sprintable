@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAdoptPrehydrationValues } from '@/hooks/use-adopt-prehydration-values';
 import { SprintableLogo } from '@/components/brand/sprintable-logo';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ds/button';
+import { Input } from '@/components/ds/input';
 import { FIREBASE_AUTH_ENABLED } from '@/lib/auth/firebase-client';
 import { shouldPromptTotpReenroll } from '@/lib/auth/totp-reenroll';
 
@@ -83,7 +84,7 @@ export default function ResetPasswordPage() {
       <div className="flex min-h-screen items-center justify-center bg-muted">
         <div className="text-center space-y-4">
           <p className="text-sm text-destructive">{t('invalidLink')}</p>
-          <Link href="/forgot-password" className="text-sm text-brand-text hover:text-brand-text/85">{t2('forgotPassword')}</Link>
+          <Link href="/forgot-password" className="inline-flex touch:min-h-ds-touch items-center text-sm text-brand-text hover:text-ds-ink-2">{t2('forgotPassword')}</Link>
         </div>
       </div>
     );
@@ -105,12 +106,9 @@ export default function ResetPasswordPage() {
             {totpReenrollNeeded && (
               <p className="text-sm text-muted-foreground">{t('mfaReenroll')}</p>
             )}
-            <button
-              onClick={() => router.push('/login')}
-              className="flex w-full min-h-[44px] items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-brand/90"
-            >
+            <Button variant="primary" size="lg" className="w-full" onClick={() => router.push('/login')}>
               {t2('signIn')}
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -118,7 +116,7 @@ export default function ResetPasswordPage() {
               type="password"
               placeholder={t('placeholder')}
               autoComplete="new-password"
-              className={touched && !isValid ? 'h-auto border-destructive px-4 py-3' : 'h-auto px-4 py-3'}
+              aria-invalid={touched && !isValid ? true : undefined}
               ref={passwordRef}
               value={password}
               onChange={(e) => { setPassword(e.target.value); setTouched(true); }}
@@ -141,13 +139,9 @@ export default function ResetPasswordPage() {
                 정적 콘텐츠라(사후에 나타나는 결과가 아님) 이 대상이 아니다 — 스크린리더가
                 일반 문서 읽기로 이미 커버한다. */}
             {error && <p role="alert" aria-live="assertive" aria-atomic="true" className="text-sm text-destructive">{error}</p>}
-            <button
-              onClick={handleSubmit}
-              disabled={loading || !password}
-              className="flex w-full min-h-[44px] items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-brand/90 disabled:opacity-50"
-            >
+            <Button variant="primary" size="lg" className="w-full" onClick={handleSubmit} disabled={loading || !password}>
               {loading ? t('submitting') : t('submit')}
-            </button>
+            </Button>
           </div>
         )}
       </div>

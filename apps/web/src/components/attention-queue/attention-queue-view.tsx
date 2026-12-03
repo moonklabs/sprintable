@@ -76,7 +76,8 @@ export function AttentionRow({ item, highlighted, onNavigate }: {
   const locale = useLocale();
   const displayTimezone = useViewerTimeZone(); // story #4443 PR2b — the viewer's zone (null until known)
   const when = item.enteredStateAtMs !== null ? formatViewerRelativeTime(new Date(item.enteredStateAtMs).toISOString(), locale, displayTimezone) : null;
-  const actor = item.actor ? <Avatar name={item.actor.name} actorType={item.actor.isAgent ? 'agent' : 'human'} size={22} /> : null;
+  // the avatar stays what it was: `relative` on its own, so ABOVE the stretched link — hoverable (its identity tooltip), the BOX around it is what `pointer-events-none` lets the click through (className below)
+  const actor = item.actor ? <Avatar name={item.actor.name} actorType={item.actor.isAgent ? 'agent' : 'human'} size={22} className={navigable ? 'pointer-events-auto' : undefined} /> : null;
   const claim = (
     navigable ? (
       <a
@@ -104,11 +105,14 @@ export function AttentionRow({ item, highlighted, onNavigate }: {
         <>
           {actor}
           {navigable ? (
-            <span className={cn('inline-flex items-center gap-0.5 text-ds-small', ACTION_TONE[item.actionTone])}>{item.actionLabel}<ChevronRight className="size-3.5" aria-hidden="true" /></span>
+            <span className={cn('inline-flex items-center gap-0.5 text-ds-small', ACTION_TONE[item.actionTone])}>{item.actionLabel}<ChevronRight className="size-ds-icon-sm" aria-hidden="true" /></span>
           ) : null}
         </>
       ) : undefined}
       className={cn(
+        // story 5031 (PR-B): the ds ListRow's trailing box is `relative` (it stands above a link stretched over a row — the agents' rows), so it would also stand above THIS row's stretched link (`after:absolute after:inset-0`, above). Nothing in it is a press of its own
+        // (the avatar · the verb), so the BOX is `pointer-events-none`: a click on it goes through to the row's link, as it always did. A row WITHOUT a link has no overlay and keeps its avatar hoverable.
+        navigable && '[&>[data-slot=ds-list-row-trailing]]:pointer-events-none',
         'border-l-2 border-l-transparent last:border-b-0 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-ds-action',
         'motion-safe:transition-colors motion-safe:duration-700',
         // story #3052(2984-S4) — "최근 변경" 신호는 fill(배경 wash) 대신 왼쪽 막대로(질감 없음). 색 신호 자체는 KEEP.
@@ -257,7 +261,7 @@ export function AttentionQueueView({ projectId }: { projectId: string }) {
         <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
           {/* story #3099(DS·AA 후속) — 텍스트는 중립(ink), 색 신호는 아이콘 하나로 좁힌다(아이콘은 3:1 non-text 기준). */}
           <div className="inline-flex items-center gap-1.5 text-ds-small font-bold tracking-[0.02em] text-ds-ink">
-            <ShieldCheck className="size-3.5 text-ds-done" aria-hidden="true" />{t('allClear')}
+            <ShieldCheck className="size-ds-icon-sm text-ds-done" aria-hidden="true" />{t('allClear')}
           </div>
           <p className="text-ds-body font-semibold text-ds-ink-2">{t('emptyTitle')}</p>
           <p className="text-ds-small text-ds-ink-3">{t('emptyBody')}</p>
@@ -286,7 +290,7 @@ export function AttentionQueueView({ projectId }: { projectId: string }) {
             >
               <span className="size-1 rounded-full bg-ds-ink-3" aria-hidden="true" />
               <span className="flex-1 break-keep">{overflowLine}</span>
-              <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+              <ChevronRight className="size-ds-icon-sm shrink-0" aria-hidden="true" />
             </button>
           ) : overflowLine ? (
             // story #4382(까디르 메모 ①) — 스토리로 묶여 넘침이 0이어도 BE가 잘랐으면 줄이 선다(수는 «더 있을 수 있어요»).

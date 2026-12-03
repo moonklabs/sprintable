@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from mcp.types import TextContent
+from pydantic import Field
 
 from ..api_client import client
 from ..response import err, ok
@@ -9,7 +10,14 @@ from ..schemas import SprintableInput
 
 
 class DashboardInput(SprintableInput):
-    member_id: str | None = None
+    member_id: str | None = Field(
+        default=None,
+        description=(
+            "누구의 일을 볼지 — 이 사람(또는 에이전트)의 member id. **안 주면 이 에이전트 자신**의 것이다. "
+            "사람이 «내 일 · 내가 한 일»을 물으면 그 사람의 member id를 줘야 그 사람 것이 나온다(받은 글을 보낸 사람 = get_chat_message의 sender.id · 또는 list_team_members에서 이름으로 찾은 id). "
+            "응답의 for_member가 누구 것인지 말해 준다."
+        ),
+    )
 
 
 class ClaimStoryInput(SprintableInput):

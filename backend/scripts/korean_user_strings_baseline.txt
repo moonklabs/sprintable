@@ -78,7 +78,6 @@ app/routers/bridge.py::Slack에서 승인한
 app/routers/bridge.py::가 Slack에서 거부한
 app/routers/bridge.py::이미 처리된 HITL 요청인.
 app/routers/bridge.py::지원하지 않는 HITL action인.
-app/routers/campaigns.py::campaign 생성은 휴먼 멤버만 가능합니다(에이전트는 조회만).
 app/routers/campaigns.py::campaign을 찾을 수 없습니다:
 app/routers/channel_connections.py::' 채널은 샌드박스 연결을 지원하지 않습니다.
 app/routers/channel_connections.py::15분이 지나 선택 대기 상태가 만료됐습니다. 다시 연결해주세요.
@@ -117,13 +116,11 @@ app/routers/channel_post_comment_replies.py::댓글을 story로 전환
 app/routers/channel_post_comment_replies.py::댓글을 찾을 수 없습니다:
 app/routers/channel_post_comment_replies.py::안 보낸 초안이 이미 있어요.
 app/routers/channel_post_comment_replies.py::유나 design §11-5 세 값(connection|needs_check|transient) — 실패 없었으면 null.
-app/routers/channel_post_comment_replies.py::이 액션은 휴먼 멤버만 가능해요.
 app/routers/channel_post_comment_replies.py::이 채널은 답변 발송을 지원하지 않아요.
 app/routers/channel_post_comment_replies.py::조각②-b(additive) — 봉인 시점(submit) 대상 댓글 원문. null=아직 게이트가 없다(draft)이거나 이 필드 추가 前에 submit된 구버전 게이트. 표시 전용 — target_comment_state 판정은 여전히 target_text_sha256(비노출)만 쓴다.
 app/routers/channel_post_comments.py::PublicationCommand.status 그대로 — 다음 할 일이 갈리는 네 값(유나 §22-15): "pending"(백오프 대기 중, 기다리면 자동 재시도) · "blocked"(연결 복구 필요, 사람이 재인증해야 함) · "dead_letter"(자동 재시도 포기, 사람 판단 필요) · "voided"(전제가 바뀌어 종결, 재시도 개념 자체가 안 맞음). 그 외 "completed" 등은 성공/진행 중.
 app/routers/channel_post_comments.py::transient 백오프 다음 시도 시각(ISO) — 없으면 null.
 app/routers/channel_post_comments.py::voided 사유(PublicationCommand.reason_code 그대로, 새 이름 짓지 않음 — 이 컬럼은 channel_post 발행류(publication_command.py)와 공유라 열거를 닫지 않는다). 페드루 PO 대조(2026-09-06) — **현재 관측 값**: "GATE_NOT_APPROVED_OR_RESEALED"(게이트 재검증 실패) · "TARGET_COMMENT_DELETED"(승인 뒤 워커 도달 前 대상 댓글 삭제 레이스) · "CONTENT_CHANGED"(channel_posts.py 재승인 필요 전이 축, 댓글 답변 경로가 아니어도 같은 컬럼에 실린다). 이 외에도 미래 값이 더 생길 수 있다 — 화면은 아는 값만 문구로 대응하고 모르는 값은 원문 그대로/일반 문구로 안전히 처리해야 한다. voided 아니면 null.
-app/routers/channel_post_comments.py::댓글 재수집은 휴먼 멤버만 가능해요.
 app/routers/channel_post_comments.py::발행 기록을 찾을 수 없습니다:
 app/routers/channel_post_comments.py::연결이 활성 상태가 아니라 댓글을 대조/수집할 수 없습니다 — 연결 화면에서 확인해 주세요.
 app/routers/channel_post_comments.py::유나 design §11-5 세 값(connection|needs_check|transient) — 실패 없었으면 null.
@@ -152,8 +149,6 @@ app/routers/channel_posts.py::채널 포스트 발행은 휴먼 멤버만 가능
 app/routers/content_rules.py::콘텐츠 규칙 편집은 조직 owner·admin만 가능합니다.
 app/routers/context_pack.py::임베딩 서비스를 사용할 수 없습니다. 잠시 후 다시 시도하세요.
 app/routers/context_pack.py::해당 프로젝트 접근 권한이 없습니다
-app/routers/conversations.py::님의 새 메시지
-app/routers/conversations.py::님이 나를 멘션했어요
 app/routers/conversations.py::서킷브레이커 해제는 org owner/admin만 가능합니다.
 app/routers/conversations.py::현재 보고 있는 프로젝트(제외 대상)
 app/routers/cron.py::관찰된 참조 0건(수집범위: mention/embed, source=chat_message·doc만 — PR/커밋/증거자유텍스트는 미수집이라 이 수에 없음)
@@ -170,7 +165,6 @@ app/routers/dev_webhook_stub.py::서명이 일치하지 않습니다
 app/routers/dev_webhook_stub.py::이미 처리된 nonce입니다(재전송 거부)
 app/routers/dev_wordpress_stub.py::fail-closed: prod 배포에 WORDPRESS_TEST_STUB_ENABLED가 켜져 있습니다(story e4fc29fa 조각③c AC4).
 app/routers/docs.py::(sort_order,id) 복합 커서 — 이전 페이지 meta.next_cursor 값 그대로
-app/routers/docs.py::Doc 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
 app/routers/docs.py::comma-separated doc ids — 배치 앵커 조회(정확한 집합, ORDER BY/limit 무관, story #2262 PR② 칩 상태 배치조회)
 app/routers/docs.py::문서가 다른 곳에서 수정됨 — 최신본을 다시 불러오세요
 app/routers/docs.py::유효하지 않은 슬러그
@@ -223,7 +217,6 @@ app/routers/gates.py::이미 처리된 결재는 위임할 수 없습니다.
 app/routers/gates.py::이미 처리된 결재입니다. 되돌리려면 PO에게 재검토를 요청해주세요.
 app/routers/gates.py::지정한 결재자는 결재 자격(owner/admin)이 없습니다.
 app/routers/goals.py::"glance"면 participant_ids/focal_story가 추가로 붙는다(story #2298, 옵트인).
-app/routers/goals.py::Goal 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
 app/routers/goals.py::comma-separated goal ids — 배치 앵커 조회(정확한 집합, ORDER BY/limit 무관, story #2262 PR② 칩 상태 배치조회)
 app/routers/goals.py::goal status 변경은 POST /goals/{id}/transition 전용 엔드포인트를 사용하세요 (FSM·SoD·gate 우회 방지).
 app/routers/hitl.py::HITL 승인/거부는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
@@ -234,7 +227,6 @@ app/routers/hypotheses.py::전이는 owner 또는 org owner/admin만 가능합�
 app/routers/insights_board.py::days는 7 또는 30만 허용합니다.
 app/routers/insights_board.py::publication을 찾을 수 없습니다:
 app/routers/insights_board.py::story #3734 AC3 후속(PO 라이브 판정 2026-09-09) — true면 원 초안이 보관된(deleted_at not null) 발행분도 포함한다. 목록 두 곳(site-posts·channel-posts drafts)과 같은 파라미터명·같은 뜻 — 기본은 제외.
-app/routers/insights_board.py::후속 작업 생성은 휴먼 멤버만 가능합니다(에이전트는 조회만).
 app/routers/labels.py::이미 부착된 라벨
 app/routers/loops.py::루프 결정은 휴먼 멤버만 가능합니다 (에이전트 불가).
 app/routers/loops.py::루프를 찾을 수 없습니다.
@@ -243,7 +235,6 @@ app/routers/measurement_connections.py::GA4 재인증이 필요합니다.
 app/routers/measurement_connections.py::GA4가 연결되어 있지 않습니다.
 app/routers/measurement_connections.py::이 계정에서 접근 가능한 속성이 아닙니다.
 app/routers/measurement_connections.py::이 환경에 GA4 연결이 아직 구성되지 않았습니다(google_client_id/backend_url 미설정).
-app/routers/meetings.py::Meeting 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
 app/routers/notification_preferences.py::'는 event_key를 가질 수 없습니다.
 app/routers/notification_preferences.py::scope_type='event_key'는 event_key가 필수입니다.
 app/routers/notification_preferences.py::scope_type='event_key'는 scope_id를 가질 수 없습니다.
@@ -291,14 +282,12 @@ app/routers/site_posts.py::story #3734 — true면 보관된(deleted_at not null
 app/routers/site_posts.py::글 공개는 휴먼 멤버만 가능합니다 (에이전트는 초안만 제출).
 app/routers/site_posts.py::발행 취소는 조직 owner 또는 admin만 가능합니다.
 app/routers/site_posts.py::발행 취소는 휴먼 멤버만 가능합니다.
-app/routers/sprints.py::Sprint 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
 app/routers/sprints.py::hypothesis_id 또는 statement/metric_definition/measure_after 전부가 필요합니다.
 app/routers/sprints.py::hypothesis_id와 신규 가설 필드를 동시에 줄 수 없습니다.
 app/routers/sprints.py::statement가 비어 있을 수 없습니다.
 app/routers/sprints.py::스프린트 종료:
 app/routers/sprints.py::스프린트를 찾을 수 없습니다.
 app/routers/stories.py::' 전이:
-app/routers/stories.py::Story 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
 app/routers/stories.py::comma-separated story ids — 배치 앵커 조회(정확한 집합, ORDER BY/limit 무관)
 app/routers/stories.py::done 전이는 merge 게이트 통과 필요:
 app/routers/stories.py::human_owner_member_id는 human member만 지정할 수 있습니다.
@@ -320,7 +309,6 @@ app/routers/stories.py::워크플로우 위반 감지
 app/routers/stories.py::이 라우트는 지금 target_type='chat_message'·form='proof' 조합만 지원합니다
 app/routers/stories.py::프로젝트 내 사람-읽는 #N(project_id와 함께 사용 — N은 project 내에서만 유일)
 app/routers/support_gateway_token.py::고객 문의 에스컬레이션 —
-app/routers/tasks.py::Task 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)
 app/routers/tasks.py::comma-separated task ids — 배치 앵커 조회(정확한 집합, ORDER BY/limit 무관, story #2262 PR② 칩 상태 배치조회)
 app/routers/tasks.py::스토리:
 app/routers/tasks.py::이 status가 아닌 것만(예: done 제외 — 미완료 목록, get_overdue_tasks가 사용)
@@ -329,7 +317,6 @@ app/routers/team_members.py::(에이전트)이
 app/routers/team_members.py::assignee는 별도입니다(update_story의 assignee_id/assignee_ids) — 보드 배정 표시·통지 수신자는 claim이 아니라 assignee 기준입니다.
 app/routers/team_members.py::participation 미보장 — 이 org에 기본 participation role이 없어 게이트/verdict attribution이 안 잡힘(관리자 확인 필요)
 app/routers/team_members.py::먼저 조직에 초대해야 합니다
-app/routers/team_members.py::새 에이전트 합류:
 app/routers/team_members.py::을 생성했어요.
 app/routers/verdict_capture.py::GitHub webhook 서명 검증 실패
 app/routers/verdict_capture.py::JSON object 아님

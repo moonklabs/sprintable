@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.schemas.time_block import TimeBlock
+
 
 class SprintsOverview(BaseModel):
     total: int
@@ -89,6 +91,8 @@ class RecentActivityResponse(BaseModel):
     recent_stories: list[RecentStory]
     recent_memos: list[RecentMemo]
     recent_agent_runs: list[RecentAgentRun]
+    # story 5115 — the time basis (`now_utc` · the organization's zone · its «today»): every timestamp in this answer is UTC
+    time: TimeBlock
 
 
 class EpicProgressResponse(BaseModel):

@@ -65,7 +65,7 @@ describe('[SID:4891] RegisterPage on ds parts', () => {
     root.unmount(); root = createRoot(container);
     await mount(true);
     expect(submit().className).not.toContain('bg-ds-action');
-    expect(submit().className.split(/\s+/)).toContain('border-ds-line-control'); // the ds secondary look: the EXACT class token (a substring would also match every variant's «disabled:border-ds-line-control»)
+    expect(submit().className.split(/\s+/)).toContain('bg-ds-surface-sunk'); // the ds secondary look: the EXACT class token (a substring would also match every variant's «disabled:border-ds-line-control»)
   });
 
   it('⭐Google: unticked → no address, announced as unavailable (aria-disabled), the press still reaches it (pointer events back on) and says why in an alert; ticked → the address with the consent and the page to return to', async () => {
@@ -126,8 +126,9 @@ describe('[SID:4891] RegisterPage on ds parts', () => {
     await mount();
     const link = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/login')!;
     expect(link.textContent?.trim()).toBe(R.signIn);
-    expect(link.className).toMatch(/(^|\s)min-h-11(\s|$)/);
-    expect(link.className).toMatch(/(^|\s)min-w-11(\s|$)/);
+    expect(link.className).toMatch(/(^|\s)touch:min-h-ds-touch(\s|$)/);  // (story 5102: the 44 is the phone's — a mouse keeps the link's own line)
+    expect(link.className).toMatch(/(^|\s)touch:min-w-ds-touch(\s|$)/);
+    expect(link.className).not.toMatch(/(^|\s)min-[hw]-11(\s|$)/);
   });
 
   it('nothing old is drawn (data-slot) and the walk of the page’s imports meets no old ui/ part; no hand-made button / box of its own', async () => {

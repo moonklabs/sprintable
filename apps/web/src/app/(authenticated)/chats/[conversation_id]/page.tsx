@@ -8,7 +8,7 @@ import { Icon } from '@/components/ds/icon';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { RoomHead, RoomBarTitle } from '@/components/chat/room-head';
 import { TopBarSlot } from '@/components/nav/top-bar-slot';
-import { useIsBelowLg } from '@/hooks/use-mobile';
+import { useIsBelowLg, useWidthClass } from '@/hooks/use-mobile';
 import { StatusLabel } from '@/components/ds/status-label';
 import { AgentSessionStrip } from '@/components/chat/agent-session-strip';
 import { AgentRecordsSheet } from '@/components/chat/agent-records-sheet';
@@ -21,6 +21,8 @@ import type { PresenceStatus } from '@/components/chat/presence-dot';
 const PRESENCE_WORD: Record<PresenceStatus, string> = { online: 'presenceOnline', idle: 'presenceIdle', offline: 'presenceOffline' };
 import { AddParticipantModal } from '@/components/chat/add-participant-modal';
 import { DeliveryContractModal } from '@/components/chat/delivery-contract-modal';
+import { ChannelSettingsModal } from '@/components/chat/channel-settings-modal';
+import { IconButton } from '@/components/ds/icon-button';
 import { ROOM_MUTED_EVENT } from '@/components/chat/room-muted-event';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -74,6 +76,8 @@ interface ConversationMeta {
   // mention search work in — not the project the person happens to be looking at: opening a room no longer switches the current project. null = the room has none;
   // undefined = the answer did not say (an older response without the field): not the same as «none», so nothing is asked and nothing is guessed.
   projectId: string | null | undefined;
+  // story 5032 (C2) — this room is its project's channel (one per project): its head says «사람 N · 부를 수 있는 에이전트 N» and has a settings cog. false = a one-to-one / group room (an older server never says).
+  isProjectChannel: boolean;
 }
 
 // story #2168 PR-②(오르테가 지적) — `?from=`은 사용자가 URL을 통해 조작 가능한 값이다.
@@ -105,6 +109,7 @@ export default function ConversationPage() {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const { conversation_id } = useParams<{ conversation_id: string }>();
   const router = useRouter();
+  const width = useWidthClass(); // story 5031 (5a): the desktop bar's room name goes up only when the width is KNOWN to be lg-up (not on a phone's cold load, when it is still unknown)
   const isBelowLg = useIsBelowLg(); // the phone shell's width (below lg = 1024), read at the first client render: the room head goes into the shell's header row there
   // story #1959(P2-S3): 딥링크 매니페스트(chat_thread→parentTab=chat) — 콜드 진입 시 "채팅"
   // 탭 루트를 BACK 대상으로 선주입. 목록에서 클릭해 온 경우(history.length>1)는 no-op.
@@ -123,7 +128,10 @@ export default function ConversationPage() {
   const composeMoved = !!composeText && !!composeNoteId;
   const t = useTranslations('chats');
   const tc = useTranslations('common');
-  const { currentTeamMemberId, projectMemberships } = useDashboardContext();
+  const { currentTeamMemberId, projectMemberships, orgMemberships, orgId } = useDashboardContext();
+  // story 5032 (C2): only an organization owner / admin may read or change another member's (an agent's) delivery level — the server's rule; the channel settings draw the per-agent switches for them only
+  const orgRole = orgMemberships?.find((o) => o.orgId === orgId)?.role;
+  const canEditChannelAgents = orgRole === 'admin' || orgRole === 'owner';
   const { addToast } = useToast();
   // story 4847 — this page component is REUSED when the person moves from one room to the next (the route segment only changes): what was read for another room is not this room's.
   // Each piece of per-room state therefore says which room it is for, and an answer for another room is dropped. (The room's project is now what the pickers and the attachments
@@ -134,13 +142,84 @@ export default function ConversationPage() {
   // the ref follows the route in an effect (declared before the effect that reads the room, so it is current when that one runs)
   useEffect(() => { conversationIdRef.current = conversation_id; }, [conversation_id]);
   const [showAddParticipant, setShowAddParticipant] = useState(false);
+  // story 5060 — «find in this room»: each press of the header's magnifier grows this number; the room (ChatView) opens its search bar on the change (⌘F opens it from inside the room)
+  const [roomSearchAsk, setRoomSearchAsk] = useState<{ room: string; n: number }>({ room: '', n: 0 }); // per room: this page component is reused between rooms, an ask made in one must not open the search in the next
   const [showDeliveryContract, setShowDeliveryContract] = useState(false);
+  const [showChannelSettings, setShowChannelSettings] = useState(false); // story 5032 (C2) — the channel head's cog
+  const channelCogRef = useRef<HTMLButtonElement>(null); // story 5032 (C2): the channel head's cog — where focus returns when the cog opened the settings dialog
+  const [deliveryFromCog, setDeliveryFromCog] = useState(false);
   const headMenuTriggerRef = useRef<HTMLButtonElement>(null); // the «⋯» button: where focus returns after the notification-settings window closes (the menu item that opened it is gone)
   // story 4977 (B3-3): the «기록» sheet of an agent's DM — also for a room whose session is over. It is open for ONE room (the room's id, not a bare flag): a page reused for another room opens nothing by itself
   const [recordsOpenFor, setRecordsOpenFor] = useState<string | null>(null);
+  // story 5106: the agent strip's «기록» sheet (it goes through THIS session's computer) opens from the «⋯» menu now — the strip hands over the opener while it has one
+  const [stripRecordsOpen, setStripRecordsOpen] = useState<(() => void) | null>(null);
+  const takeStripRecordsOpener = useCallback((open: (() => void) | null) => setStripRecordsOpen(() => open), []);
   const [headMenuOpen, setHeadMenuOpen] = useState(false); // story 4887 (UI-4 P3-a) — the room head's «⋯» menu (controlled: the library closes it through onOpenChange after an item is chosen)
   const [editingTitle, setEditingTitle] = useState(false);
+  // story 5031 (5b): the desktop head's rename pencil — where the focus returns when Enter / Esc closes the rename input (never after a blur: the person clicked elsewhere)
+  const renameButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRenameButtonAfterEdit = useRef(false);
+  // story 5031 (pencil follow-up · codex): where the focus goes when Enter / Esc closes the input — the desktop pencil; on a PHONE (the pencil is not mounted below lg) the title button; and the head's «⋯» when neither is there. A callback ref for the title
+  // button: it is mounted by the shell's bar a commit AFTER the input is gone (the bar re-draws from what the page publishes), so the focus is given the moment it appears, not when this effect runs.
+  const titleButtonElRef = useRef<HTMLButtonElement | null>(null);
+  const titleButtonRef = useCallback((el: HTMLButtonElement | null) => {
+    titleButtonElRef.current = el;
+    if (el && focusRenameButtonAfterEdit.current) { focusRenameButtonAfterEdit.current = false; el.focus(); }
+  }, []);
+  useEffect(() => {
+    if (editingTitle || !focusRenameButtonAfterEdit.current) return;
+    if (renameButtonRef.current) { focusRenameButtonAfterEdit.current = false; renameButtonRef.current.focus(); return; }
+    if (titleButtonElRef.current) { focusRenameButtonAfterEdit.current = false; titleButtonElRef.current.focus(); return; }
+    // Is there a title button to wait for? Only in a GROUP room on a phone: the input has just closed, the bar draws the title button on its next commit (RoomBarTitle always draws its `title`), and `titleButtonRef` gives it the focus then — however long that takes, no timer.
+    if (isBelowLg && meta?.type === 'group') return;
+    // …in every other case no title button can come (a one-to-one room · a room still loading · a desktop whose pencil is not there): «⋯» now, and the request is over — a room that resolves into a group later finds nothing left to steal the focus
+    focusRenameButtonAfterEdit.current = false;
+    headMenuTriggerRef.current?.focus();
+  }, [editingTitle, isBelowLg, meta?.type]);
   const [titleDraft, setTitleDraft] = useState('');
+  // story 5031 (pencil follow-up · codex): this page component is REUSED between rooms (only ChatView is keyed by the room). The name edit — the open input and its draft — belongs to the room it was started in: leaving that room closes it and DISCARDS the draft
+  // (state adjusted while rendering — React's «derive from a changed prop» form, so no frame draws room B with room A's input). Not saved: a person who clicked away has already saved it (the input's blur); what is left is the browser's back / a link that
+  // takes no blur, and a save from here would go to the wrong room.
+  const [renameRoom, setRenameRoom] = useState(conversation_id);
+  if (renameRoom !== conversation_id) { setRenameRoom(conversation_id); setEditingTitle(false); setTitleDraft(''); }
+  // story 5031 (pencil follow-up): a group room's «이름 바꾸기» line in the «⋯» menu opens the same input as the pencil. The menu closes by itself when an item is chosen and would hand the focus back to the «⋯» button — which would BLUR the input that
+  // opened a moment ago (its onBlur saves = closes it). So the input is opened AFTER the menu has closed, and that one close does not return the focus (the input takes it). Both flags live for this one choice only: they are cleared when the menu opens again
+  // and when they have been used, so a menu closed any other way (Esc · a click outside · another item) returns the focus to «⋯» as before.
+  const renameAfterMenuCloseRef = useRef(false);
+  const skipMenuReturnFocusRef = useRef(false);
+  // ONE way to open the rename input — the desktop pencil, the phone's title button and the «⋯» menu's line all call this
+  const startRename = () => { focusRenameButtonAfterEdit.current = false; setTitleDraft(meta?.title ?? ''); setEditingTitle(true); };
+  // the opening that waits for the menu to close (below) is a timer: it is kept, and CANCELLED when anything makes it stale — the menu opens again, another line is chosen, the room changes, the page goes — and it re-checks the room and the state when it fires
+  const renameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPendingRename = () => {
+    renameAfterMenuCloseRef.current = false;
+    skipMenuReturnFocusRef.current = false;
+    if (renameTimerRef.current !== null) { clearTimeout(renameTimerRef.current); renameTimerRef.current = null; }
+  };
+  const latestRoomRef = useRef({ conversation_id, isGroup: meta?.type === 'group', editing: editingTitle, start: startRename });
+  useEffect(() => { latestRoomRef.current = { conversation_id, isGroup: meta?.type === 'group', editing: editingTitle, start: startRename }; });
+  useEffect(() => () => {
+    // leaving a room (or the page): nothing of this room's rename is left pending — the opening timer, the menu's two flags, and the request to put the focus back (it would otherwise steal the focus into the next room)
+    renameAfterMenuCloseRef.current = false;
+    skipMenuReturnFocusRef.current = false;
+    focusRenameButtonAfterEdit.current = false;
+    if (renameTimerRef.current !== null) { clearTimeout(renameTimerRef.current); renameTimerRef.current = null; }
+  }, [conversation_id]);
+  const onHeadMenuOpenChange = (next: boolean) => {
+    setHeadMenuOpen(next);
+    if (next) { cancelPendingRename(); return; }
+    if (renameAfterMenuCloseRef.current) {
+      renameAfterMenuCloseRef.current = false;
+      skipMenuReturnFocusRef.current = true; // the menu's own focus return would blur the input
+      const forRoom = conversation_id;
+      renameTimerRef.current = setTimeout(() => { // after the menu has closed
+        renameTimerRef.current = null;
+        const now = latestRoomRef.current;
+        if (now.conversation_id !== forRoom || !now.isGroup || now.editing) return;
+        now.start();
+      }, 0);
+    }
+  };
   const [chosen, setChosen] = useState<{ convId: string; projectId: string } | null>(null); // story 4847 — for a room that has no project of its own
   const chosenProjectId = chosen && chosen.convId === conversation_id ? chosen.projectId : null;
   const [metaFailedFor, setMetaFailedFor] = useState<string | null>(null); // story 4847 — the room whose own facts could not be read (not a 403): say so and offer to read them again
@@ -170,7 +249,7 @@ export default function ConversationPage() {
       if (!res.ok) { setMetaFailedFor(forId); return; }
       const conv = await res.json() as {
         title: string | null; type: 'dm' | 'group'; participants?: Participant[]; muted?: boolean; last_read_at?: string | null;
-        free_response?: boolean; circuit_breaker?: AgentsPausedState | null; project_id?: string | null;
+        free_response?: boolean; circuit_breaker?: AgentsPausedState | null; project_id?: string | null; is_project_channel?: boolean | null;
       };
       if (conversationIdRef.current !== forId) return;
       setMeta({
@@ -183,6 +262,7 @@ export default function ConversationPage() {
         freeResponse: conv.free_response ?? false,
         agentsPaused: conv.circuit_breaker ?? null,
         projectId: conv.project_id,
+        isProjectChannel: conv.is_project_channel === true,
       });
       setMetaFailedFor((f) => (f === forId ? null : f));
     } catch { if (conversationIdRef.current === forId) setMetaFailedFor(forId); }
@@ -333,8 +413,18 @@ export default function ConversationPage() {
 
   // story 4887 (UI-4 screen PR · the approved layout B3) — the room head: name · tag · one line of facts · a chip per participant (an agent's chip says how it is connected, from the presence the page already polls)
   const roomProjectName = meta?.projectId ? (projectMemberships.find((m) => m.projectId === meta.projectId)?.projectName ?? null) : null;
-  const headTag = meta ? (meta.projectId ? t('roomTagProject') : meta.type === 'dm' ? t('dmSection') : t('groupSection')) : null;
-  const headSubline = meta ? [roomProjectName, t('roomHeadPeople', { count: meta.participants.length })].filter(Boolean).join(' · ') : null;
+  // story 5032 (C2 · PO 11-26): ONE chip in the head says the room's project (the rows of the list carry none): the project's name — «프로젝트 방» only while the name is not known yet; a room with none says its kind (DM · 그룹); a channel says «채널» (its title is the project)
+  const headTag = meta ? (meta.isProjectChannel ? t('roomTagChannel') : meta.projectId ? (roomProjectName ?? t('roomTagProject')) : meta.type === 'dm' ? t('dmSection') : t('groupSection')) : null;
+  // story 5032 (C2): a channel's head says who is in it at a glance — «사람 N · 부를 수 있는 에이전트 N» (the people are the humans in the room, the agents are the ones that can be called here)
+  const channelPeople = meta ? meta.participants.filter((p) => p.type !== 'agent').length : 0;
+  const channelAgents = meta ? meta.participants.filter((p) => p.type === 'agent').length : 0;
+  // story 5032 (C2 · PO 11-27, 390): a channel's people button draws the two counts apart (the sum alone left people and agents indistinguishable)
+  const channelPeopleParts = meta?.isProjectChannel ? { people: channelPeople, agents: channelAgents, spoken: t('roomHeadChannelFacts', { people: channelPeople, agents: channelAgents }) } : undefined;
+  const headSubline = meta
+    ? (meta.isProjectChannel
+      ? t('roomHeadChannelFacts', { people: channelPeople, agents: channelAgents })
+      : t('roomHeadPeople', { count: meta.participants.length }))
+    : null;
   const HEAD_CHIP_MAX = 8;
   const headChips = (meta?.participants ?? []).slice(0, HEAD_CHIP_MAX).map((p) => {
     const name = participantDisplayLabel(p, tc);
@@ -352,7 +442,8 @@ export default function ConversationPage() {
   });
   const headMoreCount = Math.max(0, (meta?.participants.length ?? 0) - HEAD_CHIP_MAX);
   // the room's name: a group's is editable in place (story #2969 · #1990), a DM's is the other's name, an unknown room says «대화» / «불러오는 중»
-  const headTitle = editingTitle && meta?.type === 'group' ? (
+  // the rename input — ONE definition for the phone's title (below) and the desktop head's rename control
+  const renameInput = (
     <Input
       autoFocus
       value={titleDraft}
@@ -360,37 +451,65 @@ export default function ConversationPage() {
       onKeyDown={(e) => {
         // 한글 등 입력기 조합 중의 엔터(글자 확정) · 에스케이프(조합 취소)는 저장 · 닫기로 읽지 않는다 — 반쯤 쓴 방 이름이 저장되던 것(4831 측정 중 발견).
         if (isImeComposing(e)) return;
-        if (e.key === 'Enter') void handleSaveTitle();
-        else if (e.key === 'Escape') setEditingTitle(false);
+        if (e.key === 'Enter') { focusRenameButtonAfterEdit.current = true; void handleSaveTitle(); }
+        else if (e.key === 'Escape') { focusRenameButtonAfterEdit.current = true; setEditingTitle(false); }
       }}
       onBlur={() => void handleSaveTitle()}
       aria-label={t('editRoomName')}
       className="h-auto w-auto min-w-0 px-1.5 py-0.5 font-medium"
     />
+  );
+  // story 5031 (C1 step 5b): from lg the room's NAME is the top bar's h1 (below), so the head keeps only the way to change it — a pencil button (a group room only; a DM's name is the other person's). Pressing it swaps the pencil for the same input the phone uses;
+  // Enter / Esc put the focus back on the pencil (the input is gone, the focus must not fall to the page). Why a button in the head and not editing the bar's crumb: the bar is the window's drag strip with the path's switcher and the search field in it — an input there would fight
+  // them for width and for the drag region, and the crumb is a heading (no control inside a heading).
+  const renameControl = meta?.type === 'group' ? (
+    editingTitle ? renameInput : (
+      // story 5031 (pencil follow-up): the pencil is quiet until the hand is on the head's first line (hover) or the focus is inside it — only where a mouse really can hover (`mouse:`, the repo's rule for hover-revealed controls: lib/hover-reveal.ts · hover-reveal.guard.test.ts: a finger / an emulator webview / an app shell never hides it).
+      // `opacity-0`, never `hidden` — a Tab still reaches it (and shows it). The group is the head's first line (`group/head`, room-head.tsx).
+      <span className="flex opacity-100 transition-opacity mouse:opacity-0 mouse:group-hover/head:opacity-100 mouse:group-focus-within/head:opacity-100" data-testid="room-head-pencil">
+        <IconButton
+          ref={renameButtonRef}
+          icon="edit"
+          label={t('editRoomName')}
+          onClick={startRename}
+        />
+      </span>
+    )
+  ) : null;
+  const headTitle = editingTitle && meta?.type === 'group' ? (
+    renameInput
   ) : meta?.type === 'group' ? (
     <button
+      ref={titleButtonRef}
       type="button"
-      onClick={() => { setTitleDraft(meta.title ?? ''); setEditingTitle(true); }}
-      className="group/title flex min-w-0 items-center gap-1"
+      onClick={startRename}
+      // story 5048 T0 AC4 — a button is as wide as its text (shrink-to-fit), not as wide as the h1 it sits in: a long name made the box run under the people button beside it and the press (read at the box's middle) landed on the people button (phone: box 131 wide, the h1 had 36). `max-w-full` ends the box at the h1's edge (the name truncates inside it), and the row is a 44 press on touch.
+      className="group/title flex min-w-0 max-w-full items-center gap-1 touch:min-h-ds-touch"
       aria-label={t('editRoomName')}
     >
       <span className="min-w-0 truncate">{headerTitle}</span>
-      <Pencil className="size-3 flex-shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100" aria-hidden />
+      <Pencil className="size-ds-icon-sm flex-shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100" aria-hidden />
     </button>
   ) : (
     <span className="min-w-0 truncate">{headerTitle}</span>
   );
   const headTrailing = meta ? (
     <>
+      {/* story 5060: find a word in this room — a «find in page» button (not a second magnifier: the shell bar's magnifier is the global search) in the header row, the desktop's button beside «⋯» (⌘F does the same from inside the room) */}
+      <IconButton icon="find_in_page" label={t('roomSearchOpen')} data-testid="room-head-search" onClick={() => setRoomSearchAsk((a) => ({ room: conversation_id, n: a.room === conversation_id ? a.n + 1 : 1 }))} />
+      {/* story 5032 (C2): the channel's settings cog — the channel's delivery settings (who gets every word) are the same dialog the «⋯» menu opens for any room */}
+      {meta.isProjectChannel ? (
+        <IconButton ref={channelCogRef} icon="settings" label={t('roomChannelSettings')} data-testid="room-head-channel-settings" onClick={() => setShowChannelSettings(true)} />
+      ) : null}
       {/* per-대화 알림 mute (270c87e6): the muted STATE stays visible — a person must see a room is muted without opening anything (story 4887 · P3-a) */}
       {meta.muted ? (
         <span className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground" role="status" data-testid="room-muted-indicator">
-          <Icon name="notifications_off" size={14} />
+          <Icon name="notifications_off" size="sm" />
           {/* the words stay for assistive tech below sm (sr-only) and show from sm up — a phone screen reader must still hear that the room is muted */}
           <span className="sr-only sm:not-sr-only">{t('notificationsMuted')}</span>
         </span>
       ) : null}
-      <DropdownMenu open={headMenuOpen} onOpenChange={setHeadMenuOpen}>
+      <DropdownMenu open={headMenuOpen} onOpenChange={onHeadMenuOpenChange}>
         <DropdownMenuTrigger
           ref={headMenuTriggerRef}
           type="button"
@@ -399,22 +518,38 @@ export default function ConversationPage() {
           data-testid="room-head-menu"
           className="flex items-center rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground touch:min-h-11 touch:min-w-11 touch:justify-center"
         >
-          <Icon name="more_horiz" size={16} />
+          <Icon name="more_horiz" size="sm" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={6} className="w-52">
-          <DropdownMenuItem onClick={() => void handleToggleMute()} data-testid="room-head-mute">
-            <Icon name={meta.muted ? 'notifications' : 'notifications_off'} size={16} className="text-muted-foreground" />
+        <DropdownMenuContent
+          align="end"
+          sideOffset={6}
+          className="w-52"
+          finalFocus={() => {
+            // the one close that opens the rename input does not hand the focus back to «⋯» (the input takes it) — every other close does (`true` = the library's own default)
+            if (skipMenuReturnFocusRef.current) { skipMenuReturnFocusRef.current = false; return false; }
+            return true;
+          }}
+        >
+          {/* story 5031 (pencil follow-up): a group room's rename, first in the menu (the desktop pencil is quiet until hover; on a phone this is the line next to the title button) — the same opener as the pencil. Not testid `room-head-rename`: that is the head's wrapper of the pencil. */}
+          {meta.type === 'group' ? (
+            <DropdownMenuItem onClick={() => { renameAfterMenuCloseRef.current = true; }} data-testid="room-head-menu-rename">
+              <Icon name="edit" size="sm" className="text-muted-foreground" />
+              {t('editRoomName')}
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onClick={() => { cancelPendingRename(); void handleToggleMute(); }} data-testid="room-head-mute">
+            <Icon name={meta.muted ? 'notifications' : 'notifications_off'} size="sm" className="text-muted-foreground" />
             {meta.muted ? t('unmuteNotifications') : t('muteNotifications')}
           </DropdownMenuItem>
-          {recordsEntry ? (
-            <DropdownMenuItem onClick={() => setRecordsOpenFor(conversation_id)} data-testid="room-head-records">
-              <Icon name="history" size={16} className="text-muted-foreground" />
+          {recordsEntry || stripRecordsOpen ? (
+            <DropdownMenuItem onClick={() => { cancelPendingRename(); if (stripRecordsOpen) stripRecordsOpen(); else setRecordsOpenFor(conversation_id); }} data-testid="room-head-records">
+              <Icon name="history" size="sm" className="text-muted-foreground" />
               {t('agentSession.records.button')}
             </DropdownMenuItem>
           ) : null}
           {/* story #2621 v1 — 전달 계약 편집 진입점(대화 설정). */}
-          <DropdownMenuItem onClick={() => setShowDeliveryContract(true)} data-testid="room-head-settings">
-            <Icon name="settings" size={16} className="text-muted-foreground" />
+          <DropdownMenuItem onClick={() => { cancelPendingRename(); setDeliveryFromCog(false); setShowDeliveryContract(true); }} data-testid="room-head-settings">
+            <Icon name="settings" size="sm" className="text-muted-foreground" />
             {t('deliveryContractTitle')}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -425,6 +560,8 @@ export default function ConversationPage() {
   return (
     <>
       {/* story 4887 (UI-4) — a PHONE (below lg) puts the room's name · people · «⋯» into the shell's own header row (no second head under it: 135 px of reading column); lg up keeps the in-column head below. */}
+      {/* story 5031 (C1 step 5b): from lg the bar's path ends with the room's name — org › 채팅 › room — and it is the page's ONE h1 (the room head below draws no heading; the list rail beside it is an h2 on a room route). The name's change lives in the head (a pencil). */}
+      {width === 'lg-up' ? <TopBarSlot title={<h1 className="text-sm font-medium">{headerTitle}</h1>} titleText={headerTitle} actions={null} /> : null}
       {isBelowLg ? (
         <TopBarSlot
           title={(
@@ -436,6 +573,7 @@ export default function ConversationPage() {
               subline={headSubline}
               peopleLabel={t('roomPeopleOpen')}
               peopleCount={meta?.participants.length ?? 0}
+              peopleParts={channelPeopleParts}
               chips={headChips}
               moreCount={headMoreCount}
               addLabel={t('addParticipants')}
@@ -445,9 +583,9 @@ export default function ConversationPage() {
           actions={meta ? headTrailing : null}
         />
       ) : null}
-      {isBelowLg ? null : (
+      {isBelowLg || (headerAvatarParticipant?.type === 'agent' && !blocked) ? null : (
         <RoomHead
-          title={headTitle}
+          rename={renameControl}
           tag={headTag}
           subline={headSubline}
           chips={headChips}
@@ -457,6 +595,7 @@ export default function ConversationPage() {
           trailing={meta ? headTrailing : null}
           peopleLabel={t('roomPeopleOpen')}
           peopleCount={meta?.participants.length ?? 0}
+          peopleParts={channelPeopleParts}
           />
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-ds-background">
@@ -475,7 +614,15 @@ export default function ConversationPage() {
         ) : (
           <>
           {/* story #4534 — a DM with an agent: its session on the computer (the web looks · inside the phone app: [멈춤] [지금 지시]) */}
-          {headerAvatarParticipant?.type === 'agent' ? <AgentSessionStrip agentId={headerAvatarParticipant.member_id} conversationId={conversation_id} /> : null}
+          {headerAvatarParticipant?.type === 'agent' ? (
+            <AgentSessionStrip
+              agentId={headerAvatarParticipant.member_id}
+              conversationId={conversation_id}
+              onRecordsOpener={takeStripRecordsOpener}
+              // story 5106 (PO 12-02): from lg up the strip IS the head of a DM with an agent — ONE row: tag · state · computer · people · «바뀐 파일» · «⋯» (it was the room head's two rows + the strip's two)
+              head={isBelowLg ? undefined : { tag: headTag, subline: headSubline, chips: headChips, moreCount: headMoreCount, addLabel: t('addParticipants'), onAdd: meta ? () => setShowAddParticipant(true) : undefined, trailing: meta ? headTrailing : null }}
+            />
+          ) : null}
           {recordsEntry && recordsAgentId ? <AgentRecordsSheet key={conversation_id} conversationId={conversation_id} setupId={null} agentId={recordsAgentId} open={recordsOpenFor === conversation_id} onOpenChange={(o) => setRecordsOpenFor(o ? conversation_id : null)} /> : null}
           {/* story #4631 C · D — agent messages paused: the band (and an owner/admin's [멈춤 풀기]) — one per conversation */}
           {metaFailed && !meta ? (
@@ -502,6 +649,7 @@ export default function ConversationPage() {
             initialComposeText={composeText ?? undefined}
             composeNotice={composeMoved && meta ? t('composeMovedNotice', { room: formatHeaderTitle(meta, currentTeamMemberId, t, tc) }) : undefined}
             composeNoticeId={composeMoved ? composeNoteId ?? undefined : undefined}
+            searchSignal={roomSearchAsk.room === conversation_id ? roomSearchAsk.n : 0}
           />
           </>
         )}
@@ -517,13 +665,25 @@ export default function ConversationPage() {
         />
       )}
 
+      {showChannelSettings && meta?.isProjectChannel && (
+        <ChannelSettingsModal
+          conversationId={conversation_id}
+          agents={meta.participants.filter((p) => p.type === 'agent').map((p) => ({ member_id: p.member_id, name: p.name ?? null, avatar_url: p.avatar_url ?? null, runtime_type: p.runtime_type ?? null }))}
+          canEditAgents={canEditChannelAgents}
+          roomFreeResponse={meta.freeResponse}
+          onClose={() => setShowChannelSettings(false)}
+          onOpenMyNotifications={() => { setShowChannelSettings(false); setDeliveryFromCog(true); setShowDeliveryContract(true); }}
+          returnFocusRef={channelCogRef}
+        />
+      )}
+
       {showDeliveryContract && meta && (
         <DeliveryContractModal
           conversationId={conversation_id}
           conversationType={meta.type}
           freeResponse={meta.freeResponse}
           onClose={() => setShowDeliveryContract(false)}
-          returnFocusRef={headMenuTriggerRef}
+          returnFocusRef={deliveryFromCog ? channelCogRef : headMenuTriggerRef}
           onFreeResponseChange={(next) => setMeta((m) => (m ? { ...m, freeResponse: next } : m))}
         />
       )}

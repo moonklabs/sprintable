@@ -1,5 +1,5 @@
 {
-  "_doc": "story #4234 — Cloud Scheduler 작업 정의(레포가 원천). 적용: infra/apply_cloud_scheduler.py(cloudbuild.yaml `apply-cloud-scheduler`, dev만). 가드: backend/tests/test_4234_cloud_scheduler_manifest.py — `/api/v2/internal/cron/*`·FE `/api/cron/*` 라우트는 **전체 경로** 기준으로 전부 `jobs`(주기 — 백엔드 `route_prefix` + route) 아니면 `unscheduled`(수동·일회성 — `path`)에 정확히 한 번 있어야 하고, 작업의 route·method는 실제 라우트와 맞아야 한다. Authorization 값과 백엔드 호스트는 여기 두지 않는다 — 적용 시점에 실물 백엔드 서비스 describe에서 읽는다(CRON_SECRET secretKeyRef · status.url).",
+  "_doc": "story #4234 — Cloud Scheduler 작업 정의(레포가 원천). 적용: infra/apply_cloud_scheduler.py(cloudbuild.yaml `apply-cloud-scheduler`, dev만). 가드: backend/tests/test_4234_cloud_scheduler_manifest.py — `/api/v2/internal/cron/*`·FE `/api/cron/*` 라우트는 **전체 경로** 기준으로 전부 `jobs`(주기 — 백엔드 `route_prefix` + route) 아니면 `unscheduled`(수동·일회성 — `path`)에 정확히 한 번 있어야 하고, 작업의 route·method는 실제 라우트와 맞아야 한다. prod는 자동 적용되지 않는다(사람이 `infra/apply_cloud_scheduler.py --env prod`를 dry-run 먼저 돌림) — 그래서 모든 작업은 `environments.prod.jobs`(prod에 둘 것) 아니면 최상위 `dev_only`(사유 필수)에 정확히 한 번 있어야 한다(가드). Authorization 값과 백엔드 호스트는 여기 두지 않는다 — 적용 시점에 실물 백엔드 서비스 describe에서 읽는다(CRON_SECRET secretKeyRef · status.url).",
   "route_prefix": "/api/v2/internal/cron/",
   "environments": {
     "dev": {
@@ -13,9 +13,33 @@
         "publication-commands",
         "a2a-task-deadline-sweep",
         "storage-usage-warn",
-        "assets-grace-hard-delete"
+        "assets-grace-hard-delete",
+        "changes-purge",
+        "expire-stale-events",
+        "account-purge",
+        "agent-run-timeout-sweep",
+        "hitl-timeouts",
+        "clock-edit-scrub",
+        "detect-unclosed-loops",
+        "recipe-repeat-tick",
+        "refresh-channel-tokens",
+        "score-ga4-outcomes",
+        "score-hypotheses"
       ]
     }
+  },
+  "dev_only": {
+    "agent-session-recovery": "앱에 agent_sessions 행을 쓰는 코드가 없음(목록·수동 전이뿐) — 쌓일 것이 없음(5124 AC0)",
+    "toss-billing-maintenance": "prod에 결제 시도 · 만기 갱신 대상 · grant가 0이고 prod 빌드에 결제 표 일부가 없음 — 켜면 만기 지난 유료 조직에 즉시 청구를 시도하는 돈 작업이라 결제가 prod에 실리는 배포와 같은 묶음에서 다시 가름(PO 12-03)",
+    "toss-daily-reconciliation": "prod 확정 주문 0 · 결제가 prod에 실리는 배포와 같은 묶음에서 다시 가름(PO 12-03)",
+    "onboarding-reminder-sweep": "실사용자에게 메일이 나감 · 후보 0 — 정책(광고성 수신 여부)을 PO·법무가 따로 가름(PO 12-03)",
+    "onboarding-abandoned-sweep": "통계 구멍만 생김(쌓이는 데이터 없음) — prod에서 온보딩 퍼널을 보기 시작할 때 켬(prod 멈춘 에이전트 24건 · PO 확認 前)",
+    "embed-backlog": "Vertex 권한이 prod 서비스 계정에 있는지 미확認 — 없이 켜면 5시간 만에 모든 pending 임베딩이 영구 failed. PO가 라우트를 손으로 한 번 불러 embedded>0 확認한 뒤 prod로(prod pending 13건)",
+    "workflow-handoff-watchdog": "결정 게이트 라인이 prod에서 꺼져 있음(decision_gate_line_enabled 기본 False · step_run 0행) — 라인을 켜는 날 같이",
+    "workflow-sla": "결정 게이트 라인이 prod에서 꺼져 있음(step_run 0행) — 라인을 켜는 날 같이",
+    "entity-references-orphan-check": "관측 전용(로그 한 줄) — 전 행을 파이썬으로 읽어 prod 요청 풀을 매일 쥠. 필요할 때 손으로",
+    "zero-referenced-entities-check": "관측 전용(로그 한 줄) — 전 org anti-join을 prod 요청 풀로 매일. 필요할 때 손으로",
+    "unattached-snapshot": "쓰기만 하고 읽는 코드가 repo에 없음 — 스파크라인 화면이 생길 때 켬"
   },
   "defaults": {
     "headers": {

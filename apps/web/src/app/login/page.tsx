@@ -249,15 +249,14 @@ export default function LoginPage() {
                 유나 비차단 권고 2건도 함께 반영: 구글보다 위(애플 우선 순서)·ko 공식
                 카피 "Apple로 계속하기"(messages 참고). */}
             {showAppleLogin && (
-              <a
-                href={`/auth/login?provider=apple&tos_accepted=true${nextParam ? `&next=${encodeURIComponent(nextParam)}` : ''}`}
-                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg bg-black px-4 py-3 text-sm font-medium text-white transition hover:bg-black/90 dark:bg-white dark:text-black dark:hover:bg-white/90"
-              >
+              <Button asChild variant="primary" size="lg" className="w-full gap-2 border-transparent bg-black text-white hover:bg-black/90 dark:bg-white dark:text-black dark:hover:bg-white/90">
+                <a href={`/auth/login?provider=apple&tos_accepted=true${nextParam ? `&next=${encodeURIComponent(nextParam)}` : ''}`}>
                 <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.696.91-1.377 0-2.313-1.29-3.4-2.83-1.331-1.9-2.377-4.86-2.377-7.62 0-4.51 2.937-6.9 5.826-6.9 1.475 0 2.706.94 3.63.94.88 0 2.256-1 3.938-1 .638 0 2.933.06 4.443 2.23-.116.075-2.657 1.55-2.629 4.62.032 3.71 3.242 4.95 3.276 4.96-.026.075-.51 1.75-.433 1.73z" />
                 </svg>
                 {t('apple')}
               </a>
+              </Button>
             )}
 
             <Button asChild variant="secondary" size="lg" className="w-full gap-3">
@@ -275,16 +274,16 @@ export default function LoginPage() {
             {/* the notice for the button above: continuing with Google (or Apple) on a first visit makes the account and records the terms (tos_accepted=true) — it stays the next sibling of those buttons */}
             <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-ds-small text-ds-ink-3" data-testid="login-terms-line">
               <span>{t('termsPrefix')}</span>
-              <a href="/terms" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-ds-ink">{t('termsOfService')}</a>
+              <a href="/terms" target="_blank" className="inline-flex touch:min-h-ds-touch touch:min-w-ds-touch items-center justify-center underline hover:text-ds-ink">{t('termsOfService')}</a>
               <span>{t('and')}</span>
-              <a href="/privacy" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-ds-ink">{t('privacyPolicy')}</a>
+              <a href="/privacy" target="_blank" className="inline-flex touch:min-h-ds-touch touch:min-w-ds-touch items-center justify-center underline hover:text-ds-ink">{t('privacyPolicy')}</a>
             </p>
 
           </div>
         )}
 
         <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-ds-body text-ds-ink-3">
-          <Link href="/forgot-password" className="inline-flex min-h-11 items-center font-medium text-brand-text hover:text-brand-text/85">
+          <Link href="/forgot-password" className="inline-flex touch:min-h-ds-touch items-center font-medium text-brand-text hover:text-ds-ink-2">
             {t('forgotPassword')}
           </Link>
         </p>
@@ -295,7 +294,7 @@ export default function LoginPage() {
               "회원가입"으로 넘어가는 순간 버려짐). OAuth 버튼들(위)과 동일 패턴으로 전파. */}
           <Link
             href={nextParam ? `/register?next=${encodeURIComponent(nextParam)}` : '/register'}
-            className="inline-flex min-h-11 items-center font-medium text-brand-text hover:text-brand-text/85"
+            className="inline-flex touch:min-h-ds-touch items-center font-medium text-brand-text hover:text-ds-ink-2"
           >
             {t('signUp')}
           </Link>

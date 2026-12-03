@@ -13,6 +13,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { fetchWithAuth, refreshSessionAfterChange, switchOrg } from '@/lib/db/client';
 import { presetDescription, presetName } from '@/lib/platform-preset-copy';
+import { NO_SIGN_IN_RUNTIME_IDS } from '@/lib/desktop-runtimes';
 import { pickEulReulJosa, pickEunNeunJosa, pickEuroJosa, pickIGaJosa } from '@/lib/korean-particle';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { stageRoleLabel } from '@/lib/stage-role';
@@ -31,7 +32,7 @@ import {
   agentRoomOf, agentRowCount, confirmBody, firstProjectConfirmBody, newOrgConfirmBody, setupFragment, hasSetupFragment, listableRecipe, parseSetupFragment, rememberActiveSetup, type OldRuntime, type SetupQuery, defaultWorkdirHint, needsAnAgent, setupRoleRows, workdirInputOk, withPreselectedAgent,
   type AgentRoom, type AttachableAgent, type DesktopRuntime, roomShort, type PreselectHold, type SetupRecipe, type SetupRoleRow, movedRowCount, ownerKey, preselectHoldOf, withAttachable, withDefaultRecipeFirst,
   addAgentTool, hasSignInCheck, JUDGED_AGENT_TOOLS,
-  moveConfirmBody, moveRowState, moveListOrder, moveAfterTools } from '@/lib/desktop-setup';
+  moveConfirmBody, moveRowState, moveRowBlocked, appCannotDrive, moveListOrder, moveAfterTools, blankAsAttachable, blankRuntimeChoices, type BlankRuntimeAgent, type UnsupportedAgent } from '@/lib/desktop-setup';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
 import { appSetupLink, nativeReturnApp, RETURN_APP_PARAM } from '@/lib/auth/native-return-app';
 import { putOrgRemoteControl, useOrgRemoteControl } from '@/lib/org-remote-control';
@@ -60,12 +61,13 @@ export function useAppSetupLinks(): { open: string; reopen: string } {
   const app = nativeReturnApp(useSearchParams()?.get(RETURN_APP_PARAM));
   return { open: appSetupLink(app), reopen: appSetupLink(app, 'reopen') };
 }
-export const RUNTIME_LABEL: Record<DesktopRuntime, string> = { claude: 'Claude Code', codex: 'Codex' };
+export const RUNTIME_LABEL: Record<DesktopRuntime, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 // each provider's recommended install (no Node.js needed; fixed provider addresses with no version in them — PO 13:10Z from
 // code.claude.com/docs/en/setup and github.com/openai/codex). story 4765: the README's chatgpt.com/codex/install.sh answers 404 (measured on two
 // machines, 10-24) — the same installer is an asset of the official GitHub release, so that is the address (the Mac app's command table has the
 // same string: desktop-electron/src/runtime-install.ts, pinned by test/runtime-install-4658.test.ts)
-export const INSTALL: Record<DesktopRuntime, string> = { claude: 'curl -fsSL https://claude.ai/install.sh | bash', codex: 'curl -fsSL https://github.com/openai/codex/releases/latest/download/install.sh | sh' };
+// story 5009: OpenCode's official installer (the app's table has the same string: desktop-electron/src/runtime-install.ts)
+export const INSTALL: Record<DesktopRuntime, string> = { claude: 'curl -fsSL https://claude.ai/install.sh | bash', codex: 'curl -fsSL https://github.com/openai/codex/releases/latest/download/install.sh | sh', opencode: 'curl -fsSL https://opencode.ai/install | bash' };
 
 export type SetupFailure = 'no-agent' | 'not-admin' | 'agent-limit' | 'expired' | 'offline' | 'managed' | 'no-recipe' | 'recipes-offline' | 'recipe-too-big' | 'recipes-changed' | 'has-org' | 'disconnected'
   // story #4576 — the move's own refusals (Yuna «② 확인이 거절될 때»)
@@ -238,7 +240,7 @@ export interface MyInvite { invite_id: string; org_id: string; org_name: string;
  */
 type OrgMode = { kind: 'has-org' } | { kind: 'checking' } | { kind: 'new' } | { kind: 'invited'; invites: MyInvite[] } | { kind: 'invite-failed' };
 
-export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = null, old = [], canMove = false, canWorkdir = false, preselect = null, initialKind = 'recipe' }: { code: string; runtimes: DesktopRuntime[]; blocked?: DesktopRuntime[]; setupId?: string | null; old?: OldRuntime[]; canMove?: boolean; /** story 4832: the app answers the progress page's per-agent folder link (`caps=workdir`) */ canWorkdir?: boolean; /** story 4680: the agent the recruiter just made — chosen for the first agent row once the list has it */ preselect?: string | null; /** story 4832: `move` = the page opens with «이미 있는 에이전트 옮기기» chosen (the sidebar's move door · the card's move link); still only a choice — nothing is ticked */ initialKind?: 'recipe' | 'move' }) {
+export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = null, old = [], canMove = false, canWorkdir = false, appRuntimeWords = [], preselect = null, initialKind = 'recipe' }: { code: string; runtimes: DesktopRuntime[]; /** story 5009 (A2): the runtime words the app said in `caps=` (`rt-opencode` …) */ appRuntimeWords?: string[]; blocked?: DesktopRuntime[]; setupId?: string | null; old?: OldRuntime[]; canMove?: boolean; /** story 4832: the app answers the progress page's per-agent folder link (`caps=workdir`) */ canWorkdir?: boolean; /** story 4680: the agent the recruiter just made — chosen for the first agent row once the list has it */ preselect?: string | null; /** story 4832: `move` = the page opens with «이미 있는 에이전트 옮기기» chosen (the sidebar's move door · the card's move link); still only a choice — nothing is ticked */ initialKind?: 'recipe' | 'move' }) {
   // ⑥ 갈래 가: 찾았지만 회사 설정으로 도구를 못 붙이는 런타임은 고를 수 없고, 꺼진 선택지로만 보인다. PO 08:37Z · 유나 08:38Z.
   const runtimes = useMemo(() => found.filter((r) => !blocked.includes(r)), [found, blocked]);
   const claudeBlocked = blocked.includes('claude');
@@ -289,6 +291,10 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
   const [rows, setRows] = useState<SetupRoleRow[]>([]);
   // story #4565: this org's existing agents the setup may move to this computer (owner/admin · this project) — none: no group
   const [attachable, setAttachable] = useState<AttachableAgent[]>([]);
+  // story 5123: the agents the move list used to leave out without a word — one with NO runtime (made the MCP / API way: the person picks one in its row) and one on a runtime no desktop app runs (shown turned off, with why)
+  const [blankAgents, setBlankAgents] = useState<BlankRuntimeAgent[]>([]);
+  const [unsupportedAgents, setUnsupportedAgents] = useState<UnsupportedAgent[]>([]);
+  const [pickedRuntime, setPickedRuntime] = useState<Record<string, string>>({});
   // story 4680 (Kadir 5065 · codex round 2): the recipes and the agent list are both read at mount, in either order. The recipe
   // read's `pick(usable[0])` closes over the mount render, where `attachable` is still [] — so it reads the list through a ref
   // (what has arrived by then). The preselect is never marked spent on «this list would land» — with no rows yet that spent it
@@ -442,11 +448,15 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
   // «spent» = a person set a row (setOwner). Landing itself needs no mark: withPreselectedAgent is idempotent (the first agent row,
   // the same agent), so a rebuild before anyone touched a row lands the same thing — and with no rows yet nothing is lost.
   /** the agents list arrived — the first read · «목록 다시 불러오기» (4576) · after a [프로젝트 팀에 넣기] (4678): rows and ticks follow it */
-  const applyAttachable = (list: AttachableAgent[]) => {
+  // story 5123: `blank` / `unsupported` undefined = this read carried no such lists (the put-on-team refresh of an older answer) — the ones on screen stay; an array replaces them, and the picks follow the list (a pick of an agent that left it is dropped)
+  const applyAttachable = (list: AttachableAgent[], blank?: BlankRuntimeAgent[], unsupported?: UnsupportedAgent[]) => {
     attachableRef.current = list;
     setAttachable(list);
-    // Kadir 4969 (2선): ticks follow the fresh list — an agent that dropped out is untied, never ticked again by itself
-    setMoving((ms) => ms.filter((id) => list.some((a) => a.id === id && moveRowState(a, runtimes) !== 'runtime-missing')));
+    if (blank !== undefined) { setBlankAgents(blank); setPickedRuntime((m) => Object.fromEntries(Object.entries(m).filter(([id]) => blank.some((b) => b.id === id)))); }
+    if (unsupported !== undefined) setUnsupportedAgents(unsupported);
+    const blankNow = blank ?? blankAgents;
+    // Kadir 4969 (2선): ticks follow the fresh list — an agent that dropped out is untied, never ticked again by itself (a blank agent's tick stays while it is still listed: its row is judged on the runtime picked)
+    setMoving((ms) => ms.filter((id) => blankNow.some((b) => b.id === id) || list.some((a) => a.id === id && !moveRowBlocked(moveRowState(a, runtimes, appRuntimeWords)))));
     // story 4680: the recruiter's agent (`agent=` in the address) takes the first agent row once it is among the choices — once
     // (PO 5065 ②): the list is read again on «목록 다시 불러오기» (4576 · move mode) and a recipe change rebuilds the rows; a
     // person's own choice after that is never written over. Whether to apply is decided here (the updater stays pure); a
@@ -457,7 +467,7 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
   };
   // story #4565 — the «이미 있는 에이전트» group: read once the project is known (a new organization has none to move)
   useEffect(() => {
-    if (orgMode.kind !== 'has-org' || !chosenProject || !isAdmin) { attachableRef.current = []; setAttachable([]); return; }
+    if (orgMode.kind !== 'has-org' || !chosenProject || !isAdmin) { attachableRef.current = []; setAttachable([]); setBlankAgents([]); setUnsupportedAgents([]); return; }
     let off = false;
     const readKey = `${chosenProject}:${attachableTick}`;
     // story 4701 (Yuna 4701-copy-1015 §3): a read that never answers is a silent failure — after the limit the page says «failed» (the
@@ -465,13 +475,13 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
     const limit = setTimeout(() => { if (!off) setAttachableRead((cur) => (cur?.key === readKey ? cur : { key: readKey, ok: false })); }, ATTACHABLE_READ_LIMIT_MS);
     fetchWithAuth(`/api/desktop/setup/agents?project_id=${encodeURIComponent(chosenProject)}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((body: { agents?: AttachableAgent[] } | null) => {
+      .then((body: { agents?: AttachableAgent[]; blank_runtime_agents?: BlankRuntimeAgent[]; unsupported_agents?: UnsupportedAgent[] } | null) => {
         if (off) return;
-        // the contract's one shape ({agents}) — anything else draws no group (never guessed from another field)
-        applyAttachable(Array.isArray(body?.agents) ? body.agents : []);
+        // the contract's one shape ({agents}) — anything else draws no group (never guessed from another field); the two story-5123 lists are additive (an older server sends neither: the list is as it was)
+        applyAttachable(Array.isArray(body?.agents) ? body.agents : [], Array.isArray(body?.blank_runtime_agents) ? body.blank_runtime_agents : [], Array.isArray(body?.unsupported_agents) ? body.unsupported_agents : []);
         setAttachableRead({ key: readKey, ok: body !== null });
       })
-      .catch(() => { if (!off) { attachableRef.current = []; setAttachable([]); setAttachableRead({ key: readKey, ok: false }); } })
+      .catch(() => { if (!off) { attachableRef.current = []; setAttachable([]); setBlankAgents([]); setUnsupportedAgents([]); setAttachableRead({ key: readKey, ok: false }); } })
       .finally(() => clearTimeout(limit)); // the group is left out — «새로 만들기» still works (no preselect: as before; with one «시작» waits — story 4701)
     return () => { off = true; clearTimeout(limit); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -489,7 +499,7 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
   // story 4703: why the recruiter's agent did not land although the list is here (Yuna 4703-copy-1015) — null while it is read, when the
   // person let it go, or when it lands. «시작» is off while a reason shows; a reason is never a quiet fall to a new agent.
   const preselectHold: PreselectHold | null = attachableWanted && attachableHold === null && !preselectLetGo
-    ? preselectHoldOf(attachable, preselect, runtimes, blocked) : null;
+    ? preselectHoldOf(attachable, preselect, runtimes, blocked, appRuntimeWords) : null;
   // «시작» when it is on; else the first agent row's role select — so focus never falls to the page (Yuna 4701 non-blocking ② · 4703 §②)
   const focusStartOrRoles = () => {
     const b = startRef.current;
@@ -543,7 +553,7 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
       const next = order[at + 1] ?? order[at - 1];
       // story 4703 (Yuna §②): from the reason line, the agent lands on the first agent row — focus «시작» (or the row's select when it is still off)
       pendingFocus.current = fromHold ? 'start' : next ? `put:${next.id}` : moveMode ? `move:${a.id}` : 'select';
-      applyAttachable(body.agents);
+      applyAttachable(body.agents, Array.isArray(body.blank_runtime_agents) ? body.blank_runtime_agents : undefined, Array.isArray(body.unsupported_agents) ? body.unsupported_agents : undefined);
       setTeamState((s) => { const rest = { ...s }; delete rest[a.id]; return rest; });
       setPutDone(a.name);
     } catch {
@@ -567,21 +577,33 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
   // chosen is not shown (an app that cannot move is the exception: the way shows, turned off, with why and what to do)
   // Kadir 4969 ①: once a person chose «옮기기», the way stays even when the list comes back empty (reload · another project) — the
   // page never falls through to the recipe page with a recipe already chosen (one press would confirm a recipe)
-  const showKinds = orgMode.kind === 'has-org' && (attachable.length > 0 || setupKind === 'move');
+  // story 5123: an organization whose agents are ALL without a runtime (the MCP / API way) has `attachable` empty — it still gets the move way (its blank rows are the whole list)
+  const showKinds = orgMode.kind === 'has-org' && (attachable.length > 0 || blankAgents.length > 0 || unsupportedAgents.length > 0 || setupKind === 'move');
   const moveMode = showKinds && canMove && setupKind === 'move';
   // story 4670 AC1 (PO dev walk 10-15): the tick is for BOTH ways — the hire → «이 컴퓨터에서 시작» road lands on «옮기기» (the agent
   // just made is an «existing agent»), so a tick that left that way out left the usual new-customer road without it.
   const embedded = useEmbeddedServer(); // story 4832: the app's own server has no phone relay — no tick, so no PUT either (`turnPhoneControlOn` gates on this)
   const showPhoneControl = !embedded && (newOrg || (orgMode.kind === 'has-org' && (remoteReadFailed || (!!remoteState && remoteState.can_change && !remoteState.enabled))));
-  const movable = useMemo(() => moveListOrder(attachable, runtimes), [attachable, runtimes]);
+  const movable = useMemo(() => moveListOrder(attachable, runtimes, appRuntimeWords), [attachable, runtimes, appRuntimeWords]);
   // story 4678: the ones [프로젝트 팀에 넣기] can help — not on the team, and a runtime this computer has (without one, putting it on
   // the team would still leave it unusable: that is the line the move list gives instead)
   const outsiders = attachable.filter((a) => !a.in_project && runtimes.includes(a.runtime));
-  const moveChosen = moving.filter((id) => attachable.some((a) => a.id === id && moveRowState(a, runtimes) !== 'runtime-missing'));
+  // story 5123: a blank agent is judged by the one row rule on the runtime picked for it (no runtime picked → not ready); its pick rides in ITS row of the body
+  const blankReady = blankAgents.flatMap((b) => { const row = blankAsAttachable(b, pickedRuntime[b.id]); return row && !moveRowBlocked(moveRowState(row, runtimes, appRuntimeWords)) ? [row] : []; });
+  const moveChosen = [
+    ...moving.filter((id) => attachable.some((a) => a.id === id && !moveRowBlocked(moveRowState(a, runtimes, appRuntimeWords)))),
+    ...moving.filter((id) => blankReady.some((a) => a.id === id)),
+  ];
   // story 4832: the ticked agents that are not on the team yet — the confirmation asks the server to put them there (`add_to_team`)
-  const moveAddToTeam = moveChosen.filter((id) => attachable.some((a) => a.id === id && !a.in_project));
-  const anyMovable = movable.some((a) => moveRowState(a, runtimes) !== 'runtime-missing');
-  const afterTools = moveAfterTools(attachable, runtimes, moveChosen).map((r) => RUNTIME_LABEL[r]).join(' · ');
+  const moveAddToTeam = moveChosen.filter((id) => attachable.some((a) => a.id === id && !a.in_project) || blankReady.some((a) => a.id === id && !a.in_project));
+  const moveRuntimeOf = Object.fromEntries(moveChosen.filter((id) => blankReady.some((a) => a.id === id)).map((id) => [id, pickedRuntime[id]!]));
+  const anyMovable = movable.some((a) => !moveRowBlocked(moveRowState(a, runtimes, appRuntimeWords))) || blankAgents.length > 0;
+  const afterTools = moveAfterTools([...attachable, ...blankReady], runtimes, moveChosen, appRuntimeWords).map((r) => RUNTIME_LABEL[r]).join(' · ');
+  // the one line under a move row's name (an existing row and a blank row on its picked runtime read the same words)
+  const moveSecondLine = (a: AttachableAgent, state: ReturnType<typeof moveRowState>) => state === 'app-outdated' ? t('move.rowAppOutdated', { runtime: RUNTIME_LABEL[a.runtime], eunNeun: pickEunNeunJosa(RUNTIME_LABEL[a.runtime]) })
+    : state === 'runtime-missing' ? t('move.rowRuntimeMissing', { runtime: RUNTIME_LABEL[a.runtime], iGa: pickIGaJosa(RUNTIME_LABEL[a.runtime]) })
+      : state === 'needs-team' ? t('move.rowNeedsTeam', { runtime: RUNTIME_LABEL[a.runtime] })
+        : t('move.rowOk', { runtime: RUNTIME_LABEL[a.runtime] });
   const roleName = (role: string) => stageRoleLabel(role, tOrg);
   const humanRoles = useMemo(() => rows.filter((r) => r.owner.kind === 'me').map((r) => stageRoleLabel(r.role, tOrg)), [rows, tOrg]);
   const humanList = humanRoles.join(' · ');
@@ -676,7 +698,7 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
     try {
       const res = await fetchWithAuth('/api/desktop/setup-codes/confirm', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(moveConfirmBody(code, chosenProject, moveChosen, moveAddToTeam)),
+        body: JSON.stringify(moveConfirmBody(code, chosenProject, moveChosen, moveAddToTeam, moveRuntimeOf)),
       });
       if (res.ok) {
         // the tab had no project: the one moved into becomes the tab's, as a recipe start does (story 4496)
@@ -704,18 +726,18 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
 
   if (orgMode.kind === 'invite-failed') return <InviteCheckFailedCard onRetry={() => { setOrgMode({ kind: 'checking' }); void readInvites(); }} />;
   if (newOrg && verifyGate.kind === 'closed') return <EmailVerifyGateCard gate={verifyGate} />;
-  if (newOrg && verifyGate.kind === 'reading') return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  if (newOrg && verifyGate.kind === 'reading') return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   // a person making a new organization is its owner-to-be: the server checks «no organization» itself (org_members 0 rows)
   // the setup values are only in memory (the page took them off the address): a reload that should land on THIS page puts them back first
   // — «이미 조직이 있어요» [다시 불러오기] (4429 ②) and, story 4721, the member card's [다시 확인] and its switch into the new organization
   const reloadKeepingSetup = () => {
     // replaceState, not `location.hash =`: no hashchange (the page's own handler would take the values off again before the reload)
-    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + setupFragment({ code, runtimes: found, setupId, blocked, old, ...(canMove ? { canMove: true as const } : {}), ...(canWorkdir ? { canWorkdir: true as const } : {}), ...(preselect ? { agent: preselect } : {}) }));
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + setupFragment({ code, runtimes: found, setupId, blocked, old, ...(canMove ? { canMove: true as const } : {}), ...(canWorkdir ? { canWorkdir: true as const } : {}), ...(appRuntimeWords.length ? { appRuntimeWords } : {}), ...(preselect ? { agent: preselect } : {}) }));
     window.location.reload();
   };
   if (orgMode.kind === 'invited') return <InvitedInApp invites={orgMode.invites} onReload={reloadKeepingSetup} />;
   if (orgMode.kind === 'has-org' && !isAdmin && view.kind !== 'loading') return <Failure failure="not-admin" onReloadPage={reloadKeepingSetup} />;
-  if (view.kind === 'loading') return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  if (view.kind === 'loading') return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   if (view.kind === 'failed') {
     // «목록 다시 불러오기» (move-changed): the agents are read again — the ticks that are no longer movable fall off by themselves
     const onRetry = view.failure === 'move-changed' ? () => { setAttachableTick((n) => n + 1); reload(); }
@@ -842,20 +864,18 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
         <section aria-labelledby="setup-move-list" data-testid="setup-move-list">
           <h2 id="setup-move-list" className="text-sm font-medium">{t('move.listTitle')}</h2>
           <p className="text-xs text-muted-foreground">{t('found', { list: runtimes.map((r) => RUNTIME_LABEL[r]).join(' · ') || '—' })}</p>
-          {movable.length === 0 ? (
-            // Yuna 05:28Z: no agent of this organization to move at all — in the list's place, the same bordered box
-            <p className="mt-2 rounded-md border p-3 text-sm text-muted-foreground" data-testid="setup-move-empty">{t('move.listEmpty')}</p>
+          {movable.length === 0 && blankAgents.length === 0 && unsupportedAgents.length === 0 ? (
+            // Yuna 05:28Z: no agent of this organization to move at all — in the list's place, the same bordered box (story 5123: not while the project is still to be picked — the footer says so; nothing was read yet)
+            needsProjectPick ? null : <p className="mt-2 rounded-md border p-3 text-sm text-muted-foreground" data-testid="setup-move-empty">{t('move.listEmpty')}</p>
           ) : (
           <ul className="mt-2 flex flex-col divide-y rounded-md border">
             {movable.map((a) => {
-              const state = moveRowState(a, runtimes);
-              const tickable = state !== 'runtime-missing';
+              const state = moveRowState(a, runtimes, appRuntimeWords);
+              const tickable = !moveRowBlocked(state);
               const on = tickable && moving.includes(a.id);
               // story 4832: an agent off the team can be ticked — the line says so BEFORE the tick (moving it puts it on the team too, in the same confirmation); a program this
               // computer lacks is the blocker that stays
-              const second = state === 'runtime-missing' ? t('move.rowRuntimeMissing', { runtime: RUNTIME_LABEL[a.runtime], iGa: pickIGaJosa(RUNTIME_LABEL[a.runtime]) })
-                : state === 'needs-team' ? t('move.rowNeedsTeam', { runtime: RUNTIME_LABEL[a.runtime] })
-                  : t('move.rowOk', { runtime: RUNTIME_LABEL[a.runtime] });
+              const second = moveSecondLine(a, state);
               return (
                 <li key={a.id} className="p-3" data-testid="setup-move-row" data-state={state}>
                   <div className="flex gap-3">
@@ -872,6 +892,47 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
                 </li>
               );
             })}
+            {/* story 5123 — an agent made without a runtime (the MCP / API way): it is here, and the person picks what it works with; a pick this computer lacks or this app cannot drive reads like any other row */}
+            {blankAgents.map((b) => {
+              const picked = pickedRuntime[b.id] ?? '';
+              const row = blankAsAttachable(b, picked);
+              const state = row ? moveRowState(row, runtimes, appRuntimeWords) : null;
+              const tickable = !!row && state !== null && !moveRowBlocked(state);
+              const on = tickable && moving.includes(b.id);
+              return (
+                <li key={b.id} className="p-3" data-testid="setup-move-row" data-state={state ?? 'needs-runtime'} data-blank-runtime="true">
+                  <div className="flex gap-3">
+                    <Checkbox id={`setup-move-${b.id}`} data-move-id={b.id} checked={on} disabled={!tickable} onCheckedChange={(checked) => toggleMove(b.id, checked === true)} className="mt-1 self-start" />
+                    <div className="min-w-0 break-keep">
+                      <label htmlFor={`setup-move-${b.id}`} className={`block ${tickable ? 'cursor-pointer' : 'cursor-not-allowed'}`}>
+                        <span className={`block text-sm font-medium ${tickable ? '' : 'text-muted-foreground'}`}>{b.name}</span>
+                        <span className="block text-xs text-muted-foreground">{row && state ? moveSecondLine(row, state) : t('move.rowNeedsRuntime')}</span>
+                      </label>
+                      <Select className="mt-1 h-auto bg-background px-2 py-1 font-normal dark:bg-background" value={picked} data-testid="setup-move-runtime-pick" aria-label={t('move.pickRuntimeAria', { name: b.name })}
+                        onChange={(e) => { setPickedRuntime((m) => ({ ...m, [b.id]: e.target.value })); if (!e.target.value) toggleMove(b.id, false); }}>
+                        <option value="">{t('move.pickRuntime')}</option>
+                        {blankRuntimeChoices(b).map((c) => <option key={c.id} value={c.id}>{RUNTIME_LABEL[c.id as DesktopRuntime]}</option>)}
+                      </Select>
+                      {on ? <MovedAgentNote agent={row ?? undefined} /> : null}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+            {/* story 5123 — an agent on a runtime no desktop app runs: shown turned off with the reason (it used to be missing without a word) */}
+            {unsupportedAgents.map((u) => (
+              <li key={u.id} className="p-3" data-testid="setup-move-row-unsupported" data-state="unsupported">
+                <div className="flex gap-3">
+                  <Checkbox id={`setup-move-${u.id}`} checked={false} disabled className="mt-1 self-start" />
+                  <div className="min-w-0 break-keep">
+                    <label htmlFor={`setup-move-${u.id}`} className="block cursor-not-allowed">
+                      <span className="block text-sm font-medium text-muted-foreground">{u.name}</span>
+                      <span className="block text-xs text-muted-foreground">{t('move.rowUnsupported')}</span>
+                    </label>
+                  </div>
+                </div>
+              </li>
+            ))}
           </ul>
           )}
           {/* Yuna 05:39Z: with nothing to move the folder line says nothing true */}
@@ -881,7 +942,7 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
             <div className="mt-3 rounded-md border p-3 text-xs text-muted-foreground" data-testid="setup-move-after">
               <p className="font-medium text-foreground">{t('move.afterTitle')}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                <li>{t('move.afterLogin', { tools: afterTools, josa: pickEunNeunJosa(afterTools) })}</li>
+                {afterTools ? <li>{t('move.afterLogin', { tools: afterTools, josa: pickEunNeunJosa(afterTools) })}</li> : null}
                 <li>{t('move.afterOldComputer')}</li>
                 <li>{t('move.afterMemo')}</li>
               </ul>
@@ -1025,11 +1086,13 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
                             {attachable.filter((a) => a.in_project).map((a) => {
                               const key = `agent:${a.id}`;
                               const elsewhere = rows.some((o) => o.role !== r.role && o.owner.kind === 'existing' && o.owner.agentId === a.id);
-                              const missing = !runtimes.includes(a.runtime);
+                              const outdated = appCannotDrive(a, appRuntimeWords);
+                              const missing = outdated || !runtimes.includes(a.runtime);
                               // story 4678: an agent not on this project's team is not an option here (a disabled line cannot hold the
                               // button) — it is in the «프로젝트 팀에 없는 에이전트» list under the rows, with [프로젝트 팀에 넣기]
                               // story #4576: the reason is the move list's own line (one text, never two that overlap) after «{name} · »
-                              const label = missing ? `${a.name} · ${t('move.rowRuntimeMissing', { runtime: RUNTIME_LABEL[a.runtime], iGa: pickIGaJosa(RUNTIME_LABEL[a.runtime]) })}`
+                              const label = outdated ? `${a.name} · ${t('move.rowAppOutdated', { runtime: RUNTIME_LABEL[a.runtime], eunNeun: pickEunNeunJosa(RUNTIME_LABEL[a.runtime]) })}`
+                                : missing ? `${a.name} · ${t('move.rowRuntimeMissing', { runtime: RUNTIME_LABEL[a.runtime], iGa: pickIGaJosa(RUNTIME_LABEL[a.runtime]) })}`
                                 : elsewhere ? t('existingPickedElsewhere', { name: a.name }) : a.name;
                               return <option key={key} value={key} disabled={missing || elsewhere}>{label}</option>;
                             })}
@@ -1072,7 +1135,7 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
           <p role="status" aria-live="polite" className="mt-2 break-keep text-xs text-foreground empty:hidden" data-testid="setup-put-on-team-done">
             {putDone ? t('putOnTeamDone', { name: putDone }) : null}
           </p>
-          {claudeBlocked && runtimes.length > 0 ? <p className="mt-2 text-xs text-muted-foreground" data-testid="setup-blocked-note">{t('blockedClaudeNote')}</p> : null}
+          {claudeBlocked && runtimes.includes('codex') ? <p className="mt-2 text-xs text-muted-foreground" data-testid="setup-blocked-note">{t('blockedClaudeNote')}</p> : null}
           <p className="mt-2 text-xs text-muted-foreground">{t('humanNote')}</p>
         </section>
   
@@ -1106,13 +1169,13 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
           <div className="flex gap-3 rounded-md border p-3" data-testid="setup-phone-control">
             <Checkbox id="setup-phone-control" checked={phoneControl} onCheckedChange={(checked) => setPhoneControl(checked === true)} disabled={view.kind === 'starting'} className="mt-0.5 size-5 self-start" />
             <label htmlFor="setup-phone-control" className="block min-w-0 flex-1 cursor-pointer break-keep">
-              <span className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="size-4 shrink-0 text-primary" aria-hidden />{t('phoneControl.label')}</span>
+              <span className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="size-ds-icon-sm shrink-0 text-primary" aria-hidden />{t('phoneControl.label')}</span>
               <span className="mt-0.5 block text-xs text-muted-foreground">{t('phoneControl.help')}</span>
             </label>
           </div>
         ) : null}
         <Button ref={startRef} onClick={() => void (moveMode ? moveStart() : start())} disabled={moveMode ? !canMoveStart : !canStart}>
-          {view.kind === 'starting' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}{moveMode ? t('move.start') : t('start')}
+          {view.kind === 'starting' ? <Loader2 className="size-ds-icon-md animate-spin" aria-hidden /> : null}{moveMode ? t('move.start') : t('start')}
         </Button>
         {/* story 4701 (Yuna 4701-copy-1015): the recruiter's agent is not on a row until the list is read — «시작» is off and says why, in the
             count line's place and before every other reason (the waiting IS the reason at that moment) */}
@@ -1128,9 +1191,10 @@ export function DesktopSetup({ code, runtimes: found, blocked = [], setupId = nu
           <div className="flex flex-col gap-2" data-testid="setup-preselect-hold">
             <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" role="status" data-testid="setup-preselect-reason" data-reason={preselectHold.reason}>
               {preselectHold.reason === 'unlisted' ? t('preselect.notListed')
+                : preselectHold.reason === 'app_outdated' ? t('preselect.appOutdated', { name: preselectHold.agent.name, runtime: RUNTIME_LABEL[preselectHold.agent.runtime], eunNeun: pickEunNeunJosa(RUNTIME_LABEL[preselectHold.agent.runtime]) })
                 : preselectHold.reason === 'outside_project' ? t('preselect.notInProject', { name: preselectHold.agent.name })
                   : preselectHold.reason === 'runtime_missing'
-                    ? t('preselect.runtimeMissing', { name: preselectHold.agent.name, runtime: RUNTIME_LABEL[preselectHold.agent.runtime], eulReul: pickEulReulJosa(RUNTIME_LABEL[preselectHold.agent.runtime]) })
+                    ? t(NO_SIGN_IN_RUNTIME_IDS.includes(preselectHold.agent.runtime as never) ? 'preselect.runtimeMissingNoSignIn' : 'preselect.runtimeMissing', { name: preselectHold.agent.name, runtime: RUNTIME_LABEL[preselectHold.agent.runtime], eulReul: pickEulReulJosa(RUNTIME_LABEL[preselectHold.agent.runtime]) })
                     : t('preselect.runtimeBlocked', { name: preselectHold.agent.name, runtime: RUNTIME_LABEL[preselectHold.agent.runtime], eunNeun: pickEunNeunJosa(RUNTIME_LABEL[preselectHold.agent.runtime]) })}
             </p>
             {preselectHold.reason === 'runtime_missing' ? (
@@ -1219,7 +1283,8 @@ export function MovedAgentNote({ agent }: { agent: AttachableAgent | undefined }
   const t = useTranslations('desktop.setup');
   const locale = useLocale();
   const viewerTz = useViewerTimeZone();
-  if (!agent || agent.live_keys < 1 || !agent.last_used_at) return null;
+  // story 5123: ANY live key is cut by the move — a key never used is cut too — so the warning shows for every agent that holds one
+  if (!agent || agent.live_keys < 1) return null;
   const when = agent.last_used_at ? formatViewerRelativeTime(agent.last_used_at, locale, viewerTz) : '';
   return (
     <div className="mt-1 flex flex-col gap-0.5" data-testid="setup-moved-note">
@@ -1602,7 +1667,7 @@ function ResumeProgress({ setupId, canWorkdir = false }: { setupId: string; canW
   const [ok, setOk] = useState<boolean | null>(null);
   useEffect(() => { let off = false; void renewToken().then((r) => { if (!off) setOk(r); }); return () => { off = true; }; }, []);
   // named like the page's other loading card, so a screen reader is not silent (Yuna 10:02Z)
-  if (ok === null) return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  if (ok === null) return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   return ok ? <SetupProgressView setupId={setupId} recipeName="" canWorkdir={canWorkdir} /> : <SetupDoneReload setupId={setupId} canWorkdir={canWorkdir} />;
 }
 
@@ -1627,10 +1692,10 @@ function InAppSetupWait() {
     }, IN_APP_SETUP_WAIT_MS);
     return () => clearTimeout(id);
   }, [router, todayHref]);
-  return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
 }
 
-export function DesktopSetupEntry() {
+export function DesktopSetupEntry({ serverHost = false }: { /** story 5036: this web is a workspace server host's (its onboarding keeps the old way) */ serverHost?: boolean } = {}) {
   const [entry, setEntry] = useState<{ query: SetupQuery | null; progress?: string | null; progressWorkdir?: boolean; inApp?: boolean } | null>(null);
   const searchParams = useSearchParams();
   const strip = () => window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
@@ -1666,7 +1731,7 @@ export function DesktopSetupEntry() {
   }, [searchParams]);
   if (!entry) return null;
   if (!entry.query && entry.progress) return <ResumeProgress setupId={entry.progress} canWorkdir={entry.progressWorkdir === true} />;
-  if (entry.query) return <SetupOrProgress key={entry.query.code} query={entry.query} />;
+  if (entry.query) return <SetupOrProgress key={entry.query.code} query={entry.query} serverHost={serverHost} />;
   return entry.inApp ? <InAppSetupWait /> : <OpenInDesktopApp />;
 }
 
@@ -1684,7 +1749,7 @@ const SETUP_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  * before (a «시작» there is the server's same-person replay or its refusal — nothing new is made). The loading card stays until
  * the answer: no form drawn first, so no «시작» to press in between.
  */
-function SetupOrProgress({ query }: { query: SetupQuery }) {
+function SetupOrProgress({ query, serverHost = false }: { query: SetupQuery; serverHost?: boolean }) {
   const t = useTranslations('desktop.setup');
   const id = query.setupId && SETUP_ID_SHAPE.test(query.setupId) ? query.setupId : null;
   const [started, setStarted] = useState<boolean | null>(id ? null : false);
@@ -1705,14 +1770,14 @@ function SetupOrProgress({ query }: { query: SetupQuery }) {
       });
     return () => { off = true; };
   }, [id, query.canWorkdir]);
-  if (started === null) return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  if (started === null) return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   if (started && id) return <SetupProgressView setupId={id} recipeName="" canWorkdir={query.canWorkdir === true} />;
   // story 4711: an app that can take the first setup in three steps gets that card; the recipe setup is one link away («팀 꾸리기»).
   // A recruiter's agent (`agent=`) keeps the recipe page for now — its own branch of the card comes with the recruiter's PR.
   // story 4711 (`agent=` branch): a recruiter's agent, an app that can move → the card with ① fixed to that agent (a move, never a new agent)
   if (query.agent && query.canMove === true && !teamPath) return <DesktopSetupAgent query={query} onTeam={() => setTeamPath(true)} />;
-  if (showsQuickCard(query, teamPath) && !query.agent) return <DesktopSetupQuick query={query} onTeam={() => setTeamPath(true)} onMove={query.canMove === true ? () => { setMoveFirst(true); setTeamPath(true); } : undefined} />;
-  return <DesktopSetup code={query.code} runtimes={query.runtimes} blocked={query.blocked} setupId={query.setupId} old={query.old ?? []} canMove={query.canMove === true} canWorkdir={query.canWorkdir === true} preselect={query.agent ?? null} initialKind={query.kind === 'move' || moveFirst ? 'move' : 'recipe'} />;
+  if (showsQuickCard(query, teamPath) && !query.agent) return <DesktopSetupQuick query={query} serverHost={serverHost} onTeam={() => setTeamPath(true)} onMove={query.canMove === true ? () => { setMoveFirst(true); setTeamPath(true); } : undefined} />;
+  return <DesktopSetup code={query.code} runtimes={query.runtimes} blocked={query.blocked} setupId={query.setupId} old={query.old ?? []} canMove={query.canMove === true} appRuntimeWords={query.appRuntimeWords ?? []} canWorkdir={query.canWorkdir === true} preselect={query.agent ?? null} initialKind={query.kind === 'move' || moveFirst ? 'move' : 'recipe'} />;
 }
 
 /** 코드 없이 브라우저로 직접 온 경우(AC5). */

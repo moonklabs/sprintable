@@ -36,10 +36,10 @@ export function AiGenerationLoading({
   transline: string;
 }) {
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-border bg-info-tint/10 p-4">
+    <div className="flex flex-col gap-3.5 rounded-xl border border-border bg-info-tint p-4">
       <div className="flex items-center gap-2">
         <span className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-          <Sparkles className="size-3.5 text-info" aria-hidden />
+          <Sparkles className="size-ds-icon-sm text-info" aria-hidden />
           Sprintable AI
         </span>
         <span className="text-micro font-medium text-muted-foreground">{headline}</span>
@@ -81,7 +81,7 @@ export function AiGenerationLoading({
                 </p>
                 {step.desc ? <p className="text-micro leading-snug text-muted-foreground">{step.desc}</p> : null}
                 {isActive ? (
-                  <div className="relative h-[3px] w-full max-w-[220px] overflow-hidden rounded-full bg-muted">
+                  <div className="relative h-[3px] w-full max-w-55 overflow-hidden rounded-full bg-muted">
                     <span className="absolute inset-y-0 left-0 w-[36%] animate-ai-loading-indeterminate rounded-full bg-gradient-to-r from-transparent via-info to-transparent" aria-hidden />
                   </div>
                 ) : null}

@@ -117,25 +117,25 @@ describe('ChatBubble — the reply button (story 4887 · UI-4 P6-a)', () => {
     expect(cls, 'the cluster sits row-local: centred on the time line').toContain('top-1/2');
   });
 
-  it('the mouse twin sits on the OUTER side (right of their bubble, left of mine); the touch twin goes beyond «⋯» on the same side (ml-10 / mr-10: «⋯» takes the first 36 px)', async () => {
+  it('the mouse twin sits on the OUTER side (right of their bubble, left of mine); the touch twin goes beyond «⋯» on the same side (ml-13 / mr-13: «⋯» is a 44 body at 4..48 and the twin starts at 52 — a 4 px gap; story 5107, was 42 under the 32 body + 6 px bands of story 5048)', async () => {
     await render({ isMine: false });
     expect(btn()!.className).toContain('left-full'); expect(btn()!.className).not.toContain('right-full');
-    expect(btnTouch()!.className).toContain('left-full'); expect(btnTouch()!.className).toContain('ml-10');
+    expect(btnTouch()!.className).toContain('left-full'); expect(btnTouch()!.className).toContain('ml-13');
     await render({ isMine: true, message: message({ created_by: 'member-1', sender_type: 'human', sender_name: '민서' }) });
     expect(btn()!.className).toContain('right-full'); expect(btn()!.className).not.toContain('left-full');
-    expect(btnTouch()!.className).toContain('right-full'); expect(btnTouch()!.className).toContain('mr-10');
+    expect(btnTouch()!.className).toContain('right-full'); expect(btnTouch()!.className).toContain('mr-13');
   });
 
   it('⭐ the room the mouse reply button takes is set ONLY where the button is drawn: the column cap (--reply-cap 128 px) and the hover-time offset (--reply-room 36 px); inside a thread (no onOpenThread) neither is set, so a thread bubble keeps its 72% and its 8 px', async () => {
     await render();
     const col = container.querySelector('[data-chat-content]') as HTMLElement; const meta = container.querySelector('[data-testid="bubble-meta-line"]') as HTMLElement;
-    expect(col.className).toContain('max-w-[72%]');
-    expect(col.className).toContain(`${MOUSE}:max-w-[min(72%,calc(100%_-_var(--reply-cap,0px)))]`);
-    expect(col.style.getPropertyValue('--reply-cap')).toBe('128px'); // reverted (no variable) → '' and the cap never applies
+    expect(col.className).toContain('max-w-[min(72%,var(--container-ds-bubble))]'); // story 5048 ②c: 72% and at most 480
+    expect(col.className).toContain(`${MOUSE}:max-w-[min(72%,var(--container-ds-bubble),calc(100%_-_var(--reply-cap,0px)))]`);
+    expect(col.style.getPropertyValue('--reply-cap')).toBe('144px'); // story 5048 ②d: 128 → 144 (the hover time is 16 px) · reverted (no variable) → '' and the cap never applies
     expect(meta.style.getPropertyValue('--reply-room')).toBe('36px');
     await render({ onOpenThread: null });
     const col2 = container.querySelector('[data-chat-content]') as HTMLElement; const meta2 = container.querySelector('[data-testid="bubble-meta-line"]') as HTMLElement;
-    expect(col2.style.getPropertyValue('--reply-cap'), 'no reply button in a thread → no cap').toBe(''); // reverted (always set) → '128px'
+    expect(col2.style.getPropertyValue('--reply-cap'), 'no reply button in a thread → no cap').toBe(''); // reverted (always set) → '144px'
     expect(meta2.style.getPropertyValue('--reply-room'), 'no reply button in a thread → the old 8 px').toBe('');
   });
 

@@ -21,6 +21,8 @@ import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { EmptyState } from '@/components/ds/empty-state';
 import { LAYER } from '@/components/ds/layers';
 import { cn } from '@/lib/utils';
+import type { ChatReturn } from '@/lib/chat-return-href';
+import { ArtifactContextRow, type ArtifactParent } from './artifact-context-row';
 
 interface DetailItem {
   artifact: VisualArtifact;
@@ -34,6 +36,16 @@ interface DetailItem {
 }
 
 type DetailState = DetailItem | null | 'not_found';
+
+async function loadArtifactParent(artifact: { story_id?: string | null; epic_id?: string | null; doc_id?: string | null }): Promise<ArtifactParent | null> {
+  const found = artifact.story_id ? { kind: 'story' as const, id: artifact.story_id, url: `/api/stories/${artifact.story_id}` }
+    : artifact.epic_id ? { kind: 'epic' as const, id: artifact.epic_id, url: `/api/goals/${artifact.epic_id}` }
+    : artifact.doc_id ? { kind: 'doc' as const, id: artifact.doc_id, url: `/api/docs/preview?q=${encodeURIComponent(artifact.doc_id)}` }
+    : null;
+  if (!found) return null;
+  const data = await fetchJson<{ title?: string | null }>(found.url);
+  return data?.title ? { kind: found.kind, id: found.id, title: data.title } : null; // no title (not found · not readable) = no link: nothing is invented
+}
 
 const NO_MEMBERS: Record<string, MemberRef> = {};
 
@@ -50,12 +62,13 @@ const NO_MEMBERS: Record<string, MemberRef> = {};
  * `onCreateThread`(핀 추가 모드→캔버스 픽→작성)로 착지 — standalone 표면에서도 동형(아래
  * `handleCreateThread`).
  */
-export function ArtifactDetailView({ artifactId, projectId }: { artifactId: string; projectId?: string }) {
+export function ArtifactDetailView({ artifactId, projectId, backTo = null }: { artifactId: string; projectId?: string; /** story 5065 — the chat room (and line) the person came from (already read by the page from the exact token shape) */ backTo?: ChatReturn | null }) {
   const t = useTranslations('canvas');
   const tc = useTranslations('common');
   const flatHref = useFlatHref();
   useSyntheticParentTabHistory('/more');
   const [state, setState] = useState<DetailState>(null);
+  const [parent, setParent] = useState<ArtifactParent | null>(null);
   // story #4343(유나 · PO 11:22Z) — 이 화면만 memberMap을 안 넘겨 레일 · 코멘트 작성자가 전부 «알 수 없는 구성원»이었다(develop의 한 줄이
   // 이 PR로 버전 수만큼 늘며 드러남). 이름표 = 프로젝트 범위(스토리 패널과 같은 원천) + 거기 없는 작성자만 조직 범위(#4300 useMemberNameFallback).
   // 프로젝트 표는 상세와 함께 받아 한 번에 그린다(«알 수 없음»이 먼저 떴다가 이름으로 바뀌는 깜빡임 0).
@@ -81,6 +94,7 @@ export function ArtifactDetailView({ artifactId, projectId }: { artifactId: stri
         listSpecPins(artifactId),
       ]);
       const versions = mergeVersionSummaries(current, versionSummaries);
+      void loadArtifactParent(artifact).then((p) => { if (!cancelled) setParent(p); }); // the small «parent › title» link; the screen is not held for it
       const members = await membersPromise;
       const projectMembers: Record<string, MemberRef> = Object.fromEntries((Array.isArray(members) ? members : []).map((m) => [m.id, m]));
       if (!cancelled) {
@@ -133,7 +147,7 @@ export function ArtifactDetailView({ artifactId, projectId }: { artifactId: stri
       <PageFrame width="wide">
         <TopBarSlot title={<h1 className="text-sm font-medium">{t('galleryTitle')}</h1>} />
         <SkeletonGroup label={tc('loading')} className={cn('space-y-3 rounded-ds-panel border border-ds-line p-4', LAYER.panel)}>
-          <Skeleton className="h-[320px] w-full" />
+          <Skeleton className="h-80 w-full" />
           <Skeleton variant="text" className="w-1/3" />
         </SkeletonGroup>
       </PageFrame>
@@ -160,12 +174,14 @@ export function ArtifactDetailView({ artifactId, projectId }: { artifactId: stri
       <TopBarSlot
         title={
           <div className="flex min-w-0 grow items-center">
-            <Link href={flatHref('/artifacts')} className="mr-2.5 inline-flex min-h-ds-touch shrink-0 items-center rounded-ds-control text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ds-action">{t('galleryTitle')}</Link>
+            <Link href={flatHref('/artifacts')} className="mr-2.5 inline-flex min-h-ds-control touch:min-h-ds-touch touch:min-w-ds-touch shrink-0 items-center rounded-ds-control text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ds-action">{t('galleryTitle')}</Link>
             <span aria-hidden="true" className="mr-2.5 shrink-0 text-xs text-muted-foreground">/</span>
             <h1 className="min-w-0 truncate text-base font-[650] tracking-[-0.01em] text-foreground">{artifact.title}</h1>
           </div>
         }
       />
+      {/* story 5065 — the way back to the chat line it was opened from, and the parent (story · goal · doc) as a small link: the artifact IS the screen, the parent is no longer where a press on it goes. Only what exists is drawn. */}
+      <ArtifactContextRow backTo={backTo} parent={parent} />
       {/* story #4343(까디르) — 받은 버전 캐시가 버전 번호로만 키라, 산출물이 바뀌면 새로 마운트해 비운다(패널은 이미 key로 다시 마운트). */}
       <ArtifactViewer
         key={artifact.id}

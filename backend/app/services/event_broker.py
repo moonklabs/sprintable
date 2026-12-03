@@ -49,6 +49,10 @@ class EventBroker(Protocol):
         self, target: Literal["org", "agent"], target_id: str, event_type: str, data: dict
     ) -> None: ...
 
+    async def publish_many(
+        self, events: "list[tuple[Literal['org', 'agent'], str, str, dict]]"
+    ) -> None: ...
+
     async def publish_atomic(
         self,
         db: "AsyncSession",
@@ -142,6 +146,21 @@ class DualPublishEventBroker:
         if settings.event_broker_redis_dual_publish_enabled:
             fire_and_forget(_redis_publish(target, target_id, event_type, data, event_id))
 
+    async def publish_many(
+        self, events: "list[tuple[Literal['org', 'agent'], str, str, dict]]"
+    ) -> None:
+        """story 5120 — the same as `publish` for each event, but all NOTIFYs of the batch go out in ONE statement of ONE transaction (`pg_notify_many`).
+        Every event keeps its own `_broker_event_id`; the Redis shadow publish (off by default) stays one task per event (no database)."""
+        from app.core.config import settings
+        from app.services.pg_pubsub import fire_and_forget, pg_notify_many
+
+        batch = [(target, target_id, event_type, {**data, "_broker_event_id": str(uuid.uuid4())}) for target, target_id, event_type, data in events]
+        await pg_notify_many(batch)
+
+        if settings.event_broker_redis_dual_publish_enabled:
+            for (target, target_id, event_type, data), (_t, _i, _e, sent) in zip(events, batch):
+                fire_and_forget(_redis_publish(target, target_id, event_type, data, sent["_broker_event_id"]))
+
     async def publish_atomic(
         self,
         db: "AsyncSession",
@@ -233,6 +252,33 @@ async def _insert_outbox_row(
         )
 
 
+async def _insert_outbox_rows(events: "list[tuple[Literal['org', 'agent'], str, str, dict]]") -> None:
+    """story 5120 — the outbox rows of a whole broadcast in ONE short transaction (one session · one commit) instead of one per event; same best-effort rules as `_insert_outbox_row`
+    (an event whose org cannot be resolved is skipped with a warning; a failure is one warning, never an exception). Resolving an org that the payload does not carry still asks the database per event."""
+    rows = []
+    for target, target_id, event_type, data in events:
+        org_id = await _resolve_org_id(target, target_id, data)
+        if org_id is None:
+            logger.warning(
+                "event_broker outbox insert skipped (org_id unresolved) target=%s target_id=%s event_type=%s",
+                target, target_id, event_type,
+            )
+            continue
+        rows.append((org_id, target, target_id, event_type, data))
+    if not rows:
+        return
+    try:
+        from app.core.database import async_session_factory
+        from app.models.event_outbox import EventOutbox
+
+        async with async_session_factory() as session:
+            for org_id, target, target_id, event_type, data in rows:
+                session.add(EventOutbox(org_id=org_id, target=target, target_id=uuid.UUID(target_id), event_type=event_type, payload=data))
+            await session.commit()
+    except Exception as exc:
+        logger.warning("event_broker outbox batch insert failed count=%d first_target=%s: %s", len(rows), rows[0][2], exc)
+
+
 class OutboxEventBroker:
     """E-ARCH S3 구현체 — `DualPublishEventBroker`(PG NOTIFY+Redis shadow) 위에
     `event_outbox` row insert를 추가한다.
@@ -267,6 +313,17 @@ class OutboxEventBroker:
 
         if settings.event_broker_outbox_enabled:
             await _insert_outbox_row(target, target_id, event_type, data)
+
+    async def publish_many(
+        self, events: "list[tuple[Literal['org', 'agent'], str, str, dict]]"
+    ) -> None:
+        """story 5120 — the batch goes through the inner broker's one-statement NOTIFY; the outbox rows (flag off by default) are still one short transaction each, as in `publish`."""
+        await self._inner.publish_many(events)
+
+        from app.core.config import settings
+
+        if settings.event_broker_outbox_enabled:
+            await _insert_outbox_rows(events)
 
     async def publish_atomic(
         self,

@@ -65,7 +65,7 @@ from app.models.mention import Mention
 from app.models.reference import Reference
 from app.models.reference_semantic_candidate import ReferenceSemanticCandidate
 from app.models.meeting import Meeting
-from app.models.conversation import Conversation, ConversationMessage, ConversationParticipant
+from app.models.conversation import Conversation, ConversationMessage, ConversationMessageNonce, ConversationParticipant
 from app.models.conversation_webhook_delivery import ConversationWebhookDelivery
 from app.models.user_block import UserBlock
 from app.models.notification import Notification, NotificationSetting
@@ -148,6 +148,7 @@ from app.models.participation import Participation, ParticipationRole
 from app.models.chain_escalation_org_config import ChainEscalationOrgConfig
 from app.models.chain_circuit_breaker import ChainCircuitBreaker
 from app.models.event_definition import EventDefinition
+from app.models.org_chat_preset import OrgChatPreset
 from app.models.recipe_role_binding import RecipeRoleBinding
 from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
 from app.models.org_metering_key import OrgMeteringKey
@@ -173,6 +174,7 @@ from app.models.material_lineage import MaterialLineage
 from app.models.external_publish_pause_audit_log import ExternalPublishPauseAuditLog
 
 __all__ = [
+    "OrgChatPreset",
     "RoleTemplate",
     "OrgMemberTrustSnapshot",
     "AuthIdentity",
@@ -258,6 +260,7 @@ __all__ = [
     "Notification",
     "Conversation",
     "ConversationMessage",
+    "ConversationMessageNonce",
     "ConversationParticipant",
     "ConversationWebhookDelivery",
     "NotificationPreference",

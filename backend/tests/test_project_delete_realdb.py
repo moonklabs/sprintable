@@ -107,15 +107,16 @@ async def _seed_children(pid: str) -> dict[str, str]:
     return ids
 
 
-async def test_03_a_used_project_can_be_deleted_and_its_data_is_left_untouched(world):
+async def test_03_a_used_project_can_be_deleted_and_what_it_held_goes_with_it(world):
     async with _client() as c:
         pid = await _create(c, "walk-used")
         await _seed_children(pid)
         r = await c.delete(f"/api/v2/projects/{pid}", headers=_person(OWNER))
         assert r.status_code == 200, r.text
         assert (await _sql(fetch=f"SELECT count(*) FROM projects WHERE id='{pid}'"))[0][0] == 0
-        # the project is gone from every list; what it held is not erased here (no foreign key says so) — the copy promises «비활성화», not erasure
-        assert (await _sql(fetch=f"SELECT count(*) FROM stories WHERE project_id='{pid}'"))[0][0] == 1
+        # story 5055 (PO 11-28): what it held goes with it, in the same transaction (services/project_purge.py) — it used to stay behind as invisible orphans (no foreign key says so), which the 4688 readers
+        # below had to hide one by one. The readers' tests (04 … 23) still hold: what a deleted project held shows nowhere — now because it is not there.
+        assert (await _sql(fetch=f"SELECT count(*) FROM stories WHERE project_id='{pid}'"))[0][0] == 0
 
 
 # story #4688 AC2: «관련 데이터가 비활성화돼요» must be true — what a deleted project left behind shows up nowhere, and no path that could meet it answers 5xx.
@@ -188,6 +189,7 @@ async def test_07_docs_of_a_deleted_project_list_nowhere_and_a_live_projects_sta
         live, dead = await _create(c, "walk-docs-live"), await _create(c, "walk-docs-dead")
         await _doc(live, "t4688-live", f"{MARK}-doc-live")
         await _doc(dead, "t4688-dead", f"{MARK}-doc-dead")
+        dead_doc_id = (await _sql(fetch="SELECT id::text FROM docs WHERE slug='t4688-dead'"))[0][0]  # story 5055: read BEFORE the delete — the doc goes with its project now
         assert (await c.delete(f"/api/v2/projects/{dead}", headers=_person(OWNER))).status_code == 200
         base = "/api/v2/docs?project_id="
         dead_paths = [f"{base}{dead}", f"{base}{dead}&tree=true", f"{base}{dead}&q={MARK}", f"{base}{dead}&slug=t4688-dead",
@@ -198,7 +200,7 @@ async def test_07_docs_of_a_deleted_project_list_nowhere_and_a_live_projects_sta
             assert MARK not in r.text, path
         tree = (await c.get(f"{base}{dead}&tree=true", headers=_person(OWNER))).json()
         assert tree["meta"]["total"] == 0 and tree["meta"]["has_more"] is False
-        for path in ("/api/v2/docs", f"/api/v2/docs?ids={(await _sql(fetch=f'SELECT id::text FROM docs WHERE slug=' + chr(39) + 't4688-dead' + chr(39)))[0][0]}"):
+        for path in ("/api/v2/docs", f"/api/v2/docs?ids={dead_doc_id}"):
             r = await c.get(path, headers=_person(OWNER))
             assert r.status_code == 200 and "doc-dead" not in r.text, path
         # control: the live project lists its doc on the same branches
@@ -512,7 +514,9 @@ async def test_22_the_insights_of_a_deleted_projects_publication_are_not_readabl
         assert (await c.delete(f"/api/v2/projects/{dead}", headers=_person(OWNER))).status_code == 200
         assert len((await c.get(path("live"), headers=_person(OWNER))).json()) == 1  # the live project's stay
         gone = await c.get(path("dead"), headers=_person(OWNER))
-        assert gone.status_code == 404, gone.text  # the same 404 as a publication that is not in your org
+        # story 5055: the insight rows of the dead project's story go with it now, so nothing is readable: an empty list (the publication row itself — a published site post — is not part of this story's purge) or, as before,
+        # the 404 of a publication that is not in your org
+        assert (gone.status_code == 404) or (gone.status_code == 200 and gone.json() == []), gone.text
 
 
 # ---- Kadir round 5: `[]` means «reaches nothing», `None` means «no filter» — pinned for the places that take a project list ----

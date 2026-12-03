@@ -128,7 +128,7 @@ def test_the_scripts_and_flags_the_sheet_names_exist() -> None:
         assert named in SHEET, named
     manifest = __import__("json").loads((_ROOT / "infra/cloud-scheduler/jobs.json").read_text())
     prod = manifest["environments"].get("prod")
-    assert prod is None or sorted(prod["jobs"]) == ["a2a-task-deadline-sweep", "assets-grace-hard-delete", "publication-commands", "storage-usage-warn"], "P4's premise: until it is merged prod is not in the manifest; once it is, it names the four jobs and no more"
+    assert prod is None or {"a2a-task-deadline-sweep", "assets-grace-hard-delete", "publication-commands", "storage-usage-warn"} <= set(prod["jobs"]), "P4's premise: until it is merged prod is not in the manifest; once it is, it names at least the four jobs of the cutover (story 5124 added more — each other job of the manifest is `dev_only` with a reason)"
     assert "**P4 — before step 4:" in SHEET and "`apply_cloud_scheduler.py --env prod` stops with a `KeyError`" in SHEET, "the sheet says the script needs P4"
     assert 'python3 "$REPO/infra/apply_cloud_scheduler.py" --env prod --base-url https://api.sprintable.ai' in "\n".join(_blocks())
     door = (_ROOT / "deploy/vm/bin/front-door.sh").read_text()
@@ -981,6 +981,31 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     # (codex: the reading sees only the `op.execute(` line of a multi-line SQL string — so the SQL INSIDE the three calls is read here, from the file itself: nothing in upgrade() writes data, drops, renames or retypes)
     up0483 = (_ROOT / "backend/alembic/versions/0483_desktop_setups_sealed_cards.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
     assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|DROP\s+COLUMN|RENAME|ALTER\s+COLUMN|ALTER\s+TABLE)\b|\bUPDATE\s+\w+\s+SET\b|drop_column|alter_column|rename_", up0483), "0483's upgrade() adds a column, a function and a trigger — no data written, nothing dropped or retyped"
+    # story 5025 (B1): 0499 is the same shape as 0483, THREE lines of upgrade() the reading lists: the trigger FUNCTION (`CREATE OR REPLACE FUNCTION desktop_setups_seal_to_v1_one_way` — a new function), `DROP TRIGGER IF EXISTS` (nothing is there yet) and the
+    # `CREATE TRIGGER` on `desktop_setups`; the column (`seal_to_v1_at`, nullable, no default) is an `add_column` line the reading does not list (no rewrite). Why a running old revision lives with it: it never writes the column, so every UPDATE it makes to a
+    # `desktop_setups` row leaves it NULL (`OLD.seal_to_v1_at IS NOT NULL` is false → nothing raised, the row returned); one comparison per updated row; nothing existing is altered, dropped, renamed, backfilled or rewritten; no data is written by the migration.
+    seal_v1 = [h for h in hits if h.startswith("0499_")]
+    assert len(seal_v1) == 3, seal_v1
+    assert any("op.execute(" in h for h in seal_v1) and not any(k in h for h in seal_v1 for k in ("add_column", "DROP COLUMN", "drop_column", "alter_column", "rename_", "UPDATE", "DELETE")), seal_v1
+    up0499 = (_ROOT / "backend/alembic/versions/0499_desktop_setups_seal_to_v1.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|DROP\s+COLUMN|RENAME|ALTER\s+COLUMN|ALTER\s+TABLE)\b|\bUPDATE\s+\w+\s+SET\b|drop_column|alter_column|rename_", up0499), "0499's upgrade() adds a column, a function and a trigger — no data written, nothing dropped or retyped"
+    # story 5025 (C1): 0500 is the same shape as 0495's first half — the `drop_constraint` of `ck_desktop_commands_kind` (made again at once with ONE word more: every word a running old revision writes still passes — the new CHECK is the old one
+    # PLUS `capability_set`); three columns on `desktop_setups` (`add_column`: `capability_serial` NOT NULL with the constant default 0 — the reading lists that one: a constant default is metadata only, no rewrite · `capability_hash` · `capability_pushed_at` nullable) and one new table (`create_table`). Why a running old
+    # revision lives with it: it never names a new column, the new table or the new word; nothing existing is altered, renamed, backfilled, deleted or retyped by upgrade(); the downgrade (not run in a cutover) deletes the new word's rows.
+    cap = [h for h in hits if h.startswith("0500_")]
+    assert len(cap) == 3 and any("drop_constraint" in h and "ck_desktop_commands_kind" in h for h in cap) and any("create_check_constraint" in h and "ck_desktop_commands_kind" in h for h in cap) and any("add_column" in h and "capability_serial" in h and 'nullable=False' in h and 'server_default="0"' in h for h in cap), cap  # the second: a NOT NULL column with a CONSTANT default — metadata only on this Postgres (no rewrite), an old revision's INSERT into `desktop_setups` simply gets 0
+    up0500 = (_ROOT / "backend/alembic/versions/0500_capability_set.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|DROP\s+COLUMN|RENAME|ALTER\s+COLUMN)\b|\bUPDATE\s+\w+\s+SET\b|drop_column|alter_column|rename_|drop_table|create_index", up0500), "0500's upgrade() swaps one CHECK, adds three columns and one table — nothing written, dropped or retyped"
+    assert up0500.count("op.drop_constraint(") == 1 and up0500.count("op.create_check_constraint(") == 1 and up0500.count("op.add_column(") == 3 and up0500.count("op.create_table(") == 1
+    # story 5030 (C0): 0501 is ONE line the reading lists — the `op.execute(` of a multi-line SQL string, so the SQL INSIDE is read here, from the file itself: ONE `DELETE FROM notification_preferences` of the row agent creation SEEDED (`global · sse · all`, owner an agent,
+    # `updated_at = created_at`, made within 5 seconds of the agent) and nothing else — no column, table or constraint is touched, no row is written. Why a running old revision lives with it: with the switch the old release runs under (`agent_group_default_mentions` off) a
+    # preference row of `all` and NO row mean the same (`all`), so an agent that loses its seeded row is delivered exactly the words it was. (An agent created by the OLD code meanwhile still gets the seed; that row is the same no-op for the old release and is taken by a later run of the rule.)
+    # Row locks only; the downgrade does nothing (nothing to put back — the same sentence).
+    seeded = [h for h in hits if h.startswith("0501_")]
+    assert len(seeded) == 1 and "op.execute(" in seeded[0], seeded
+    up0501 = (_ROOT / "backend/alembic/versions/0501_drop_seeded_agent_global_all.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert up0501.count("DELETE FROM notification_preferences") == 1 and "m.type = 'agent'" in up0501 and "p.updated_at = p.created_at" in up0501 and "p.channel = 'sse'" in up0501 and "p.level = 'all'" in up0501, "only the proven seed"
+    assert not re.search(r"\b(TRUNCATE|INSERT|DROP|RENAME|ALTER|UPDATE)\b|add_column|drop_column|alter_column|rename_|create_index|create_table", up0501), "0501 deletes rows only: no column, table or constraint touched"
     # story 4972: 0484 is FIVE lines of upgrade(): the CHECK of 0480 dropped, the new one added NOT VALID (a brief lock, no scan), the two data statements (`_END_PENDING`: a PENDING row whose window passed and that still holds words ends as `expired` — what the
     # minute job does for it from now on; `_CLEAR_ENDED`: every other ended row loses `tool · summary · workdir`, the network question's fixed words kept) and the VALIDATE. Why a running old revision lives with it: the new CHECK is only LOOSER (an ended plain
     # row may lack its words; a pending one may not — every row the old code writes is pending with its words); the old code reads `tool · summary · workdir` as nullable columns (a sealed row has had none since 0479, a terminal-only one may lack them) so a row without
@@ -1067,7 +1092,70 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     assert not any(k in h for h in named for k in ("drop_", "DROP", "alter_column", "rename_", "UPDATE", "DELETE", "add_column")), "no column dropped or retyped, no data touched"
     up0490 = (_ROOT / "backend/alembic/versions/0490_desktop_usage_label.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
     assert up0490.count("op.add_column(") == 1 and "nullable=True" in up0490 and not re.search(r"drop_column|alter_column|rename_|\bUPDATE\b|\bDELETE\b|TRUNCATE|INSERT", up0490), "0490's upgrade() adds one nullable column and its CHECK — nothing else"
-    hits = [h for h in hits if not h.startswith(("0471_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_"))]
+    # story 5008 (A1): 0497 is the 0477 shape on THREE CHECKs — the runtime-name CHECK of `desktop_sessions`, `agent_permission_requests` and `desktop_usage` dropped and made again with the registry's five names instead of `claude · codex` (the new CHECK is the old
+    # set PLUS three words, so every value a running old revision writes — `claude` · `codex` — still passes; an old revision never writes the new words). The reading lists the drop and the create of the loop in upgrade() (and the downgrade's pair, the
+    # same two calls); nothing is added, altered, renamed, backfilled or deleted, and no index is built. The three tables hold a computer's sessions, the open permission cards and a few usage rows per computer, so the scan under each CHECK's brief lock is small.
+    # The downgrade() STOPS (raises, changes nothing) when a row already names a new runtime — it never deletes a person's rows.
+    runtime_names = [h for h in hits if h.startswith("0497_")]
+    assert runtime_names and all(("drop_constraint" in h or "create_check_constraint" in h) for h in runtime_names), runtime_names
+    assert any("drop_constraint" in h for h in runtime_names) and any("create_check_constraint" in h for h in runtime_names), runtime_names
+    up0497 = (_ROOT / "backend/alembic/versions/0497_desktop_runtime_names.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME|ALTER)\b|add_column|drop_column|alter_column|rename_|drop_table|create_index|drop_index", up0497), "0497's upgrade() only swaps three CHECKs"
+    assert up0497.count("op.drop_constraint(") == 1 and up0497.count("op.create_check_constraint(") == 1 and "for table, name in _CHECKS" in up0497, "the one loop over the three runtime CHECKs"
+    assert "_NEW" in (_ROOT / "backend/alembic/versions/0497_desktop_runtime_names.py").read_text() and 'raise RuntimeError(' in (_ROOT / "backend/alembic/versions/0497_desktop_runtime_names.py").read_text(), "the downgrade stops instead of deleting rows"
+    # story 5032 (C2): 0502 is TWO `op.execute` lines of upgrade() the reading lists — the column (`ADD COLUMN IF NOT EXISTS is_project_channel boolean NOT NULL DEFAULT false`: a CONSTANT default is metadata only on this Postgres, no rewrite; a running old revision
+    # never names it, so every row it writes gets false) and the partial UNIQUE index (`CREATE UNIQUE INDEX IF NOT EXISTS uq_conversations_project_channel … WHERE is_project_channel AND project_id IS NOT NULL`: every existing row is false, so it indexes nothing and
+    # an old revision's inserts (false) never enter it; the build scans `conversations` once and blocks WRITES to it for that scan — the plain build of the repository's convention, with the by-hand `CONCURRENTLY` pre-step in the file's header for a large table).
+    # Nothing is dropped, renamed, retyped, backfilled or deleted. The downgrade() is not read.
+    channel = [h for h in hits if h.startswith("0502_")]
+    assert len(channel) == 2 and "ADD COLUMN IF NOT EXISTS is_project_channel boolean NOT NULL DEFAULT false" in channel[0] and "op.execute(" in channel[1], channel
+    up0502 = (_ROOT / "backend/alembic/versions/0502_conversations_is_project_channel.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_conversations_project_channel ON conversations (project_id)" in up0502 and "WHERE is_project_channel AND project_id IS NOT NULL" in up0502
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME|DROP)\b|drop_column|alter_column|rename_|CONCURRENTLY", up0502), "0502's upgrade() adds one defaulted column and one partial unique index — nothing written, dropped or retyped"
+    # story 5049 (C2 follow-up 1): 0503 is THREE `op.execute` lines of upgrade() the reading lists — the CHECK of `permission_audit_logs.action` made again with ONE word more (`bridge.inbound_skipped`): DROP CONSTRAINT IF EXISTS, ADD CONSTRAINT … NOT VALID,
+    # VALIDATE CONSTRAINT. A running old revision writes only the three role-change words, every one of them is in the wider list (and in the window between the drop and the add the column is merely unchecked) — so nothing it does can fail.
+    # Nothing is deleted, retyped, backfilled or renamed (the downgrade() deletes the new action's rows and is not read).
+    audit = [h for h in hits if h.startswith("0503_")]
+    assert len(audit) == 3 and all("op.execute(" in h and "permission_audit_logs" in h for h in audit), audit
+    assert "DROP CONSTRAINT IF EXISTS permission_audit_logs_action_check" in audit[0] and "ADD CONSTRAINT permission_audit_logs_action_check CHECK" in audit[1] and "NOT VALID" in audit[1] and "VALIDATE CONSTRAINT permission_audit_logs_action_check" in audit[2], audit
+    up0503 = (_ROOT / "backend/alembic/versions/0503_audit_action_bridge_skipped.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME)\b|drop_column|alter_column|rename_|add_column|create_index", up0503), "0503's upgrade() only swaps one CHECK for a wider list"
+    assert "'member_added', 'member_removed', 'role_changed', 'bridge.inbound_skipped'" in (_ROOT / "backend/alembic/versions/0503_audit_action_bridge_skipped.py").read_text(), "the old three words stay in the new list"
+    # story 5053: 0506 is the room-lift TRIGGER only — THREE `op.execute` calls of upgrade() the reading lists: the trigger FUNCTION (`CREATE OR REPLACE FUNCTION conversation_messages_bump_room` — a new function, its search_path pinned,
+    # that raises a room's `updated_at` to a new message's time ONLY when the room is older; a future stamp counts as «now»), `DROP TRIGGER IF EXISTS` (nothing is there yet) and the `CREATE TRIGGER … AFTER INSERT ON conversation_messages`.
+    # The rooms already out of step are NOT corrected here (a single UPDATE over every room held every changed room's lock until the migration committed): `scripts/jobs/backfill_conversation_updated_at.py` does it in chunks.
+    # A running old revision lives with it: it never names the trigger; the room update it does itself on some roads is the same row at the same or an earlier time (the trigger writes nothing then); nothing is dropped, renamed,
+    # retyped, backfilled or deleted. The downgrade() is not read.
+    room_lift = [h for h in hits if h.startswith("0506_")]
+    assert len(room_lift) == 3, room_lift
+    assert any("op.execute(" in h for h in room_lift) and any("DROP TRIGGER IF EXISTS trg_conversation_messages_bump_room ON conversation_messages" in h for h in room_lift) and any("CREATE TRIGGER trg_conversation_messages_bump_room AFTER INSERT ON conversation_messages" in h for h in room_lift), room_lift
+    up0506 = (_ROOT / "backend/alembic/versions/0506_conversation_messages_bump_room.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert "AND updated_at < LEAST(NEW.created_at, clock_timestamp())" in up0506 and "SET search_path = pg_catalog, public" in up0506 and "UPDATE public.conversations SET updated_at" in up0506
+    assert up0506.count("UPDATE ") == 1, "the only UPDATE is the one INSIDE the trigger function — no data statement runs in the migration itself"
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT\s+INTO|RENAME|DROP\s+(COLUMN|TABLE))\b|drop_column|alter_column|rename_|add_column|create_index", up0506), "0506 touches no column, index or row"  # `AFTER INSERT` is the trigger's event, not a write
+    # story 5041 (C0b): 0505 is TWO `op.execute` lines of upgrade() the reading lists — a NULLABLE column with no default on `reward_ledger` (`ADD COLUMN IF NOT EXISTS agent_action_request_id uuid`: no rewrite, no lock beyond the
+    # catalogue change; a running old revision never names it, so every row it writes has NULL) and the partial UNIQUE index over it (`… WHERE agent_action_request_id IS NOT NULL`: every existing row is NULL and an old
+    # revision's inserts are NULL, so none ever enters the index — it is empty when built; the plain build of the repository's convention). Nothing is dropped, renamed, retyped, backfilled or deleted. The downgrade() is not read.
+    reward = [h for h in hits if h.startswith("0505_")]
+    assert len(reward) == 2 and "ALTER TABLE reward_ledger ADD COLUMN IF NOT EXISTS agent_action_request_id uuid" in reward[0] and "op.execute(" in reward[1], reward  # the second statement spans lines (the reading prints its first line, as for 0502's index)
+    up0505 = (_ROOT / "backend/alembic/versions/0505_reward_ledger_agent_action_request.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_reward_ledger_agent_action_request ON reward_ledger (agent_action_request_id) WHERE agent_action_request_id IS NOT NULL" in up0505
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME|DROP|NOT NULL DEFAULT)\b|drop_column|alter_column|rename_|CONCURRENTLY|SET NOT NULL", up0505.replace("WHERE agent_action_request_id IS NOT NULL", "")), "0505's upgrade() adds one nullable column and one partial unique index — nothing more"
+    # story 5041 ② (0507): `hitl_gate_config` learns an agent and an action key — ELEVEN `op.execute` calls of upgrade() the reading lists: ONE nullable column with no default (`ADD COLUMN IF NOT EXISTS agent_id uuid NULL`:
+    # no rewrite), the CHECK of `work_type` made again wider (DROP CONSTRAINT IF EXISTS · ADD … NOT VALID · VALIDATE: every existing row is `done` / `merge`, which stay in the list), and the table's two UNIQUE indexes
+    # replaced by the same two plus `agent_id IS NULL` in the predicate (every existing row has agent_id NULL, so each index holds exactly the rows it held) with two new ones for the agent-specific rows (empty when built) and one
+    # plain partial index on `agent_id`. The table is one row per setting — a handful of rows. A running old revision: it reads and writes only `done` / `merge` rows with agent_id NULL (all that exists), so its reads and
+    # inserts are unchanged; the ONE thing it cannot do is its upsert in `set_gate_level` (the admin's gate-level PUT): that statement names the old index predicate (`ON CONFLICT … WHERE project_id IS NULL`), which the replaced
+    # index no longer matches, so that single PUT answers an error until the new revision serves — an admin settings write of a dev-only gate experiment, retried by the person. Nothing is deleted, retyped, backfilled or
+    # renamed; the downgrade() (which removes the agent-specific and action rows) is not read.
+    policy = [h for h in hits if h.startswith("0507_")]
+    assert len(policy) == 11 and all("op.execute(" in h for h in policy), policy
+    up0507 = (_ROOT / "backend/alembic/versions/0507_hitl_gate_config_agent_action_policy.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert "ADD COLUMN IF NOT EXISTS agent_id uuid NULL" in up0507 and up0507.count("ADD COLUMN") == 1, "one nullable column, no default"
+    assert up0507.count("DROP INDEX IF EXISTS") == 2 and "uq_hitl_gate_org_default" in up0507 and "uq_hitl_gate_project_override" in up0507, "only the two unique indexes are replaced"
+    assert "NOT VALID" in up0507 and "VALIDATE CONSTRAINT ck_hitl_gate_work_type" in up0507
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME)\b|drop_column|alter_column|rename_|CONCURRENTLY|SET NOT NULL|DEFAULT", up0507), "0507's upgrade() adds one nullable column, one wider CHECK and indexes — nothing is rewritten or deleted"
+    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_"))]
     assert len(hits) >= 2 and all("create_index" in line for line in hits), hits
     assert not any("0466_" in h for h in hits), "the version prod is at is not one of the revisions to run"
     assert any(h.startswith("0467_desktop_session_limit_cleared_at.py:") and "create_index" in h for h in hits) and any(h.startswith("0468_refresh_tokens_family_id.py:") and "create_index" in h for h in hits)

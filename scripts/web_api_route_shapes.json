@@ -95,6 +95,31 @@
 "kind": "unknown"
 },
 {
+"method": "DELETE",
+"path": "/api/v2/agent-action-policy",
+"kind": "unknown"
+},
+{
+"method": "GET",
+"path": "/api/v2/agent-action-policy",
+"kind": "unknown"
+},
+{
+"method": "PUT",
+"path": "/api/v2/agent-action-policy",
+"kind": "unknown"
+},
+{
+"method": "GET",
+"path": "/api/v2/agent-actions/{}",
+"kind": "unknown"
+},
+{
+"method": "POST",
+"path": "/api/v2/agent-actions/{}/decision",
+"kind": "unknown"
+},
+{
 "method": "GET",
 "path": "/api/v2/agent-deployments",
 "kind": "unknown"
@@ -167,6 +192,16 @@
 {
 "method": "PATCH",
 "path": "/api/v2/agent-personas/{}",
+"kind": "unknown"
+},
+{
+"method": "POST",
+"path": "/api/v2/agent-retire",
+"kind": "unknown"
+},
+{
+"method": "POST",
+"path": "/api/v2/agent-retire/{}",
 "kind": "unknown"
 },
 {
@@ -711,6 +746,31 @@
 },
 {
 "method": "GET",
+"path": "/api/v2/chat-presets",
+"kind": "envelope"
+},
+{
+"method": "POST",
+"path": "/api/v2/chat-presets",
+"kind": "envelope"
+},
+{
+"method": "POST",
+"path": "/api/v2/chat-presets/preview",
+"kind": "envelope"
+},
+{
+"method": "DELETE",
+"path": "/api/v2/chat-presets/{}",
+"kind": "envelope"
+},
+{
+"method": "PUT",
+"path": "/api/v2/chat-presets/{}",
+"kind": "envelope"
+},
+{
+"method": "GET",
 "path": "/api/v2/command-center/my-actions",
 "kind": "unknown"
 },
@@ -766,6 +826,11 @@
 },
 {
 "method": "POST",
+"path": "/api/v2/conversations/{}/card",
+"kind": "unknown"
+},
+{
+"method": "POST",
 "path": "/api/v2/conversations/{}/circuit-breaker/release",
 "kind": "unknown"
 },
@@ -780,6 +845,11 @@
 "kind": "unknown"
 },
 {
+"method": "GET",
+"path": "/api/v2/conversations/{}/messages/search",
+"kind": "envelope"
+},
+{
 "method": "DELETE",
 "path": "/api/v2/conversations/{}/messages/{}",
 "kind": "unknown"
@@ -790,8 +860,23 @@
 "kind": "unknown"
 },
 {
+"method": "PATCH",
+"path": "/api/v2/conversations/{}/messages/{}",
+"kind": "unknown"
+},
+{
 "method": "GET",
 "path": "/api/v2/conversations/{}/messages/{}/attachments/{}/content",
+"kind": "unknown"
+},
+{
+"method": "POST",
+"path": "/api/v2/conversations/{}/messages/{}/blocks/{}/answer",
+"kind": "unknown"
+},
+{
+"method": "POST",
+"path": "/api/v2/conversations/{}/messages/{}/delivery",
 "kind": "unknown"
 },
 {
@@ -985,6 +1070,21 @@
 "kind": "unknown"
 },
 {
+"method": "GET",
+"path": "/api/v2/desktop/relay/attest-keys",
+"kind": "unknown"
+},
+{
+"method": "GET",
+"path": "/api/v2/desktop/relay/capabilities",
+"kind": "unknown"
+},
+{
+"method": "PUT",
+"path": "/api/v2/desktop/relay/capability-rejections",
+"kind": "unknown"
+},
+{
 "method": "PUT",
 "path": "/api/v2/desktop/relay/changes/{}",
 "kind": "unknown"
@@ -1102,6 +1202,11 @@
 {
 "method": "PUT",
 "path": "/api/v2/desktop/relay/records",
+"kind": "unknown"
+},
+{
+"method": "POST",
+"path": "/api/v2/desktop/relay/seal-targets",
 "kind": "unknown"
 },
 {
@@ -1425,14 +1530,29 @@
 "kind": "object"
 },
 {
+"method": "DELETE",
+"path": "/api/v2/events/definitions/{}",
+"kind": "unknown"
+},
+{
 "method": "PATCH",
 "path": "/api/v2/events/definitions/{}",
+"kind": "object"
+},
+{
+"method": "GET",
+"path": "/api/v2/events/definitions/{}/applied-scopes",
 "kind": "object"
 },
 {
 "method": "POST",
 "path": "/api/v2/events/definitions/{}/apply",
 "kind": "object"
+},
+{
+"method": "DELETE",
+"path": "/api/v2/events/definitions/{}/bindings",
+"kind": "unknown"
 },
 {
 "method": "GET",
@@ -2415,6 +2535,11 @@
 "kind": "array"
 },
 {
+"method": "POST",
+"path": "/api/v2/org-members/{}/password-reset-link",
+"kind": "object"
+},
+{
 "method": "DELETE",
 "path": "/api/v2/org-subscriptions/cancel",
 "kind": "object"
@@ -3271,6 +3396,11 @@
 },
 {
 "method": "POST",
+"path": "/api/v2/remote-devices/challenge",
+"kind": "unknown"
+},
+{
+"method": "POST",
 "path": "/api/v2/remote-devices/pairing-offers",
 "kind": "unknown"
 },
@@ -3487,6 +3617,11 @@
 {
 "method": "GET",
 "path": "/api/v2/sprints/{}/burndown",
+"kind": "object"
+},
+{
+"method": "POST",
+"path": "/api/v2/sprints/{}/cancel",
 "kind": "object"
 },
 {

@@ -773,12 +773,12 @@ async def test_promote_bare_number_still_promotes_when_no_pr_collision():
         await engine.dispose()
 
 
-async def test_promote_bare_number_ambiguous_with_org_pr_number_not_promoted():
-    """PO rule② — 같은 N이 story_number에도, org(레포 무관) pr_number에도 있으면
-    모호 — 치환 0(실사고의 근본 원인: story #46와 PR #46이 같은 표기 공간을 공유).
-    이 org의 다른 repo(예: 「sprintable」 본체)에 PR#24가 있어도 같은 판정 —
-    레포 무관(«이 플랫폼 원장 전체»가 판정 대상)."""
+async def test_promote_bare_number_with_the_same_number_in_the_pr_ledger_is_the_story_when_the_project_has_it():
+    """story 5082 (PO 12-01) — this test used to pin the OLD rule② («the same N is also a linked PR's number anywhere in the org → ambiguous → nothing is swapped»). That rule switched «#number» lifting off in every room once the org's PR numbers
+    reached the story numbers (dev 12-01: linked PRs 5064 · 5074 · 5077 … while the stories are 5064 · 5074 · 5077 …). The new reading: when the room's PROJECT has a story with that number, it IS the story (the lookup is the judge); the PR-ness is told by the
+    words of a pull request · `owner/repo#N` · a repo's name · an address · what the message itself says — pinned by the tests of test_5082_number_lift_realdb.py and the ones just below."""
     from app.services.story_ref_promoter import promote_bare_story_refs
+    from app.services.reference_token import build_reference_token
 
     engine, Session = await _session_factory()
     try:
@@ -789,13 +789,11 @@ async def test_promote_bare_number_ambiguous_with_org_pr_number_not_promoted():
             await _seed_pr_link(
                 s, org.id, other_story.id, repo_full_name="moonklabs/sprintable", pr_number=24,
             )
-            content = "확인은 #24 참고"
             result, promoted_ids = await promote_bare_story_refs(
-                s, org_id=org.id, project_id=project.id, content=content,
+                s, org_id=org.id, project_id=project.id, content="확인은 #24 참고",
             )
-            assert result == content  # 모호 — 손 안 댐
-            assert promoted_ids == set()
-            assert story.id not in promoted_ids
+            assert result == f"확인은 {build_reference_token('story', story.id, '#24 보드 리팩터')} 참고"
+            assert promoted_ids == {story.id}
     finally:
         await engine.dispose()
 
@@ -867,9 +865,9 @@ async def test_promote_message_local_linked_pr_url_still_resolves_and_later_bare
             result, promoted_ids = await promote_bare_story_refs(
                 s, org_id=org.id, project_id=project.id, content=content,
             )
-            expected_token = build_reference_token("story", linked_story.id, "#46 연결된 작업")
-            assert result == f"{expected_token} 머지됐는. #46 후속 확認"
-            assert promoted_ids == {linked_story.id}
+            # story 5063 AC7: the address stays as written (its story is the CARD under the words — `linked_pr_url_story_ids`), and the number it said still keeps the later bare «#46» from being lifted to story 46
+            assert result == content
+            assert promoted_ids == set()
             assert wrong_story.id not in promoted_ids
     finally:
         await engine.dispose()
@@ -916,9 +914,12 @@ async def test_promote_github_pr_url_resolves_to_linked_story():
             result, promoted_ids = await promote_bare_story_refs(
                 s, org_id=org.id, project_id=project.id, content=content,
             )
-            expected_token = build_reference_token("story", linked_story.id, "#46 플러그인 정리 작업")
-            assert result == f"실물은 {expected_token} 참고"
-            assert promoted_ids == {linked_story.id}
+            # story 5063 AC7: an address in the words is never rewritten — the linked story is the card under the words
+            from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+            assert result == content
+            assert promoted_ids == set()
+            assert await linked_pr_url_story_ids(s, org_id=org.id, content=content) == [linked_story.id]
     finally:
         await engine.dispose()
 
@@ -944,5 +945,89 @@ async def test_promote_quoted_repo_hash_not_resolved_example_reuse():
             )
             assert result == content
             assert promoted_ids == set()
+    finally:
+        await engine.dispose()
+
+
+# ── story 5063 AC7 (PO 11-30) — an ADDRESS in the words is never rewritten (the reader has to be able to go to it); the story its PR is linked to is the card under the words instead (`linked_pr_url_story_ids`)
+async def _promote_with_linked_pr(content: str, *, pr_number: int = 6121, repo: str = "moonklabs/sprintable"):
+    from app.services.story_ref_promoter import linked_pr_url_story_ids, promote_bare_story_refs
+
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            org, project = await _seed_org_project(s)
+            linked = await _seed_story(s, org.id, project.id, number=999, title="연결된 작업")
+            await _seed_pr_link(s, org.id, linked.id, repo_full_name=repo, pr_number=pr_number)
+            result, promoted = await promote_bare_story_refs(s, org_id=org.id, project_id=project.id, content=content)
+            cards = await linked_pr_url_story_ids(s, org_id=org.id, content=content)
+            return result, promoted, cards, linked
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("tail", ["", " 확인", "), 그리고", ".", "#issuecomment-4821", "/files", "?w=1", ".diff", "#discussion_r77/files"])
+async def test_a_pr_address_is_left_exactly_as_written_whatever_follows_it_and_its_story_is_the_card(tail):
+    head = "(" if tail.startswith(")") else ""
+    content = f"참고: {head}https://github.com/moonklabs/sprintable/pull/6121{tail}"
+    result, promoted, cards, linked = await _promote_with_linked_pr(content)
+    assert result == content  # not one character of the address changed
+    assert promoted == set()
+    assert cards == [linked.id]  # … and the story it is linked to is what the card shows
+
+
+async def test_the_cards_of_several_addresses_come_in_order_once_each_and_none_for_an_address_that_is_not_linked_or_is_quoted():
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            org, project = await _seed_org_project(s)
+            first = await _seed_story(s, org.id, project.id, number=901, title="첫째")
+            second = await _seed_story(s, org.id, project.id, number=902, title="둘째")
+            await _seed_pr_link(s, org.id, first.id, repo_full_name="moonklabs/sprintable", pr_number=11)
+            await _seed_pr_link(s, org.id, second.id, repo_full_name="moonklabs/sprintable", pr_number=12)
+            a, b, c = "https://github.com/moonklabs/sprintable/pull/12", "https://github.com/moonklabs/sprintable/pull/11", "https://github.com/moonklabs/sprintable/pull/13"
+            assert await linked_pr_url_story_ids(s, org_id=org.id, content=f"{a} 그리고 {b} 그리고 {a} 그리고 {c}") == [second.id, first.id]  # in the order of the addresses · each once · the unlinked one has none
+            assert await linked_pr_url_story_ids(s, org_id=org.id, content=f"`{a}` 와 \"{b}\"") == []  # code · quotes are no new reference
+            assert await linked_pr_url_story_ids(s, org_id=org.id, content="주소 없는 글") == []
+            from sqlalchemy import text as _text
+
+            await s.execute(_text("UPDATE stories SET deleted_at = now() WHERE id = :i"), {"i": first.id})
+            await s.commit()
+            assert await linked_pr_url_story_ids(s, org_id=org.id, content=f"{a} 그리고 {b}") == [second.id]  # a deleted story is no card
+    finally:
+        await engine.dispose()
+
+
+async def test_the_number_of_an_address_that_goes_on_still_guards_a_bare_number_in_the_same_message():
+    """the PR number said in the address is still «said as a PR»: a later bare «#6121» is not lifted as story 6121"""
+    from app.services.story_ref_promoter import promote_bare_story_refs
+
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            org, project = await _seed_org_project(s)
+            await _seed_story(s, org.id, project.id, number=6121, title="우연히 같은 번호")
+            content = "https://github.com/moonklabs/sprintable/pull/6121#issuecomment-1 에서 #6121 이야기"
+            result, promoted = await promote_bare_story_refs(s, org_id=org.id, project_id=project.id, content=content)
+            assert result == content
+            assert promoted == set()
+    finally:
+        await engine.dispose()
+
+
+async def test_a_fragment_number_in_any_address_is_never_lifted_to_a_story():
+    from app.services.story_ref_promoter import promote_bare_story_refs
+
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            org, project = await _seed_org_project(s)
+            await _seed_story(s, org.id, project.id, number=12, title="열두 번")
+            content = "보세요 https://example.com/page#12 그리고 [그 글](https://example.com/b#12)"
+            result, promoted = await promote_bare_story_refs(s, org_id=org.id, project_id=project.id, content=content)
+            assert result == content
+            assert promoted == set()
     finally:
         await engine.dispose()

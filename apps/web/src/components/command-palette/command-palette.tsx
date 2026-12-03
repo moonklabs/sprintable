@@ -5,6 +5,9 @@ import { Autocomplete } from '@base-ui/react/autocomplete';
 import { scopedResourceHref } from '@/lib/nav-v3-destinations';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
+import { Button as DsButton } from '@/components/ds/button';
+import { useCommandPalette } from './command-palette-context';
+import { cardMessageText } from '@/components/chat/chat-input-show-as-card';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 import {
@@ -150,7 +153,7 @@ export function deriveNavigateItems(resolveResourceHref: (resource: string) => s
   const ordered = boardIndex < 0 ? [...fromNav, ...fromAnchors] : [...fromNav.slice(0, boardIndex + 1), ...fromAnchors, ...fromNav.slice(boardIndex + 1)];
   // 길잡이 맨 아래 «전체»(폰 «전체» 탭과 같은 목록) — «그 밖» 앞, 설정 뒤.
   const allScreens: DerivedNavItem = {
-    id: ALL_SCREENS_ITEM.id, icon: LayoutGrid, labelKey: ALL_SCREENS_ITEM.labelKey, href: ALL_SCREENS_ITEM.path, labelSource: 'nav', isWorkspaceless: true,
+    id: ALL_SCREENS_ITEM.id, icon: LayoutGrid, labelKey: 'allScreens', href: ALL_SCREENS_ITEM.path, labelSource: 'nav', isWorkspaceless: true, // story 5031 (C1): ⌘K says «모든 화면» (the sidebar / phone keep «전체» until C1 steps 2–3)
   };
   const settingsIndex = ordered.findIndex((item) => item.id === 'settings');
   return settingsIndex < 0 ? [...ordered, allScreens] : [...ordered.slice(0, settingsIndex + 1), allScreens, ...ordered.slice(settingsIndex + 1)];
@@ -179,6 +182,9 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
   const locale = useLocale();
   const t = useTranslations('commandPalette');
   const tNav = useTranslations('nav');
+  const { roomSend } = useCommandPalette(); // story 5059 (B1): set while a room is open — a document found here can be put in that room as a card
+  const [roomSendFailed, setRoomSendFailed] = useState(false);
+  const roomSendingRef = useRef(false);
   // story #3698(IA·후속) — "{label}(으)로 이동" 조사는 한글 받침 유무를 따른다(맞춤법
   // 규칙, 어휘 판단 아님 — korean-particle.ts 참고). en 템플릿("Go to {label}")은 조사가
   // 없어 이 값을 안 쓴다(넘겨도 무해, ICU가 미사용 파라미터를 조용히 무시).
@@ -312,6 +318,7 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
       setQuery('');
       setHighlightedId(null);
       setDocResults([]);
+      setRoomSendFailed(false);
     }
     onOpenChange(next);
   }
@@ -333,6 +340,30 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
     handleOpenChange(false);
   }
 
+  // story 5059 (B1): «방에 띄우기» — the document goes into the open room as a message of its reference token alone (the room draws that as a card), by the room's own send (the one every message takes). Closes on success; a failure stays here, said.
+  async function handleShowDocInRoom(doc: DocResult) {
+    if (!roomSend || roomSendingRef.current) return; // one press is one message (a second press before the first answers is not a second message)
+    roomSendingRef.current = true;
+    setRoomSendFailed(false);
+    try {
+      await roomSend(cardMessageText({ entity_type: 'doc', entity_id: doc.id, title: doc.title || doc.slug }));
+      handleOpenChange(false);
+    } catch {
+      setRoomSendFailed(true);
+    } finally {
+      roomSendingRef.current = false;
+    }
+  }
+
+  // story 5059 (B1): the keyboard way — Shift+Enter on a document result the arrows are on does what the button does (Enter alone still opens it to read)
+  function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Enter' || !e.shiftKey || !roomSend) return;
+    const entry = groups.flatMap((g) => g.items).find((it) => it.id === highlightedId);
+    if (entry?.kind !== 'doc') return;
+    e.preventDefault();
+    void handleShowDocInRoom(entry.item);
+  }
+
   // 누르기 · Enter 한 길 — Autocomplete는 Enter를 켜진 항목의 click()으로 보낸다.
   function handleSelect(entry: PaletteEntry) {
     if (entry.kind === 'navigate') handleSelectNav(entry.item);
@@ -350,7 +381,7 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
           className={cn(
             'fixed top-[20%] left-1/2 z-50 w-full max-w-[calc(100%-2rem)] -translate-x-1/2',
             // story #3007(로드맵 P2·PR-E, L1) — cmd palette 다이얼로그는 floating이라 --elev-overlay.
-            'overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-[var(--elev-overlay)] ring-1 ring-foreground/10',
+            'overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-[var(--elev-overlay)] ring-1 ring-proof-line-strong',
             'sm:max-w-xl outline-none',
             'data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95',
             'data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
@@ -371,18 +402,19 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
             itemToStringValue={(entry: PaletteEntry) => entry.label}
             onItemHighlighted={(entry: PaletteEntry | undefined) => setHighlightedId(entry?.id ?? null)}
           >
-            <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2.5">
-              <Search className="size-4 shrink-0 text-muted-foreground" />
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+              <Search className="size-ds-icon-sm shrink-0 text-muted-foreground" />
               <Autocomplete.Input
                 autoFocus
                 placeholder={t('placeholder')}
                 className="flex-1 bg-transparent text-base lg:text-sm text-foreground outline-none placeholder:text-muted-foreground"
                 aria-label={t('placeholder')}
+                onKeyDown={handleInputKeyDown}
                 // combobox엔 aria-expanded가 꼭 있어야 한다(ARIA) — inline이면 Base UI가 안 단다. 목록은 항목이 있을 때 펼쳐져 보인다.
                 aria-expanded={hasResults}
               />
               <DialogPrimitive.Close
-                className="rounded border border-border/60 bg-muted/50 px-1.5 py-0.5 font-mono text-micro font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="rounded border border-border bg-ds-background px-1.5 py-0.5 font-mono text-micro font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label={t('close')}
               >
                 ESC
@@ -390,7 +422,7 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
             </div>
 
             {contextStory ? (
-              <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-editorial-meta text-muted-foreground">
+              <div className="flex items-center gap-1.5 border-b border-border bg-ds-background px-3 py-1.5 text-editorial-meta text-muted-foreground">
                 <span className="text-info" aria-hidden="true">◆</span>
                 {t('contextChip', { title: contextStory.story_number ? `#${contextStory.story_number} ${contextStory.title}` : contextStory.title })}
               </div>
@@ -403,10 +435,16 @@ export function CommandPalette({ open, onOpenChange, projectId, contextStoryId }
                   group={group}
                   highlightedId={highlightedId}
                   onSelect={handleSelect}
+                  onShowDocInRoom={roomSend ? handleShowDocInRoom : undefined}
+                  showInRoomLabel={t('showInRoom')}
+                  showInRoomFor={(title: string) => t('showInRoomFor', { title })}
                   dangerPillLabel={t('actionDangerPill')}
                 />
               )}
             </Autocomplete.List>
+            {roomSendFailed ? (
+              <div role="alert" className="px-3 py-2 text-sm text-muted-foreground">{t('showInRoomFailed')}</div>
+            ) : null}
             {!hasResults ? (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">
                 {t('noResults')}
@@ -436,12 +474,16 @@ interface PaletteGroupViewProps {
   group: PaletteGroup;
   highlightedId: string | null;
   onSelect: (entry: PaletteEntry) => void;
+  /** story 5059 (B1): present only while a room is open */
+  onShowDocInRoom?: (doc: DocResult) => void;
+  showInRoomLabel: string;
+  showInRoomFor: (title: string) => string;
   dangerPillLabel: string;
 }
 
 // story #4380 — 묶음 하나(이동 · 명령 · 문서). 항목은 Autocomplete.Item(role="option") — 켜진 항목에 aria-selected="true"
 // (Autocomplete는 고르기 모드가 아니라 aria-selected를 안 단다 · 목록상자 규약대로 켜진 것 = 고른 것).
-function PaletteGroupView({ group, highlightedId, onSelect, dangerPillLabel }: PaletteGroupViewProps) {
+function PaletteGroupView({ group, highlightedId, onSelect, onShowDocInRoom, showInRoomLabel, showInRoomFor, dangerPillLabel }: PaletteGroupViewProps) {
   return (
     <Autocomplete.Group items={group.items} className="flex flex-col" data-command-group={group.key === 'navigate' ? 'navigate' : undefined}>
       <Autocomplete.GroupLabel className="px-2 pt-1.5 pb-1 text-micro font-medium uppercase tracking-wider text-muted-foreground">
@@ -461,7 +503,7 @@ function PaletteGroupView({ group, highlightedId, onSelect, dangerPillLabel }: P
             >
               {entry.kind === 'navigate' ? <NavigateRow item={entry.item} /> : null}
               {entry.kind === 'action' ? <ActionRow item={entry.item} highlighted={highlighted} dangerPillLabel={dangerPillLabel} /> : null}
-              {entry.kind === 'doc' ? <DocRow doc={entry.item} /> : null}
+              {entry.kind === 'doc' ? <DocRow doc={entry.item} onShowInRoom={onShowDocInRoom} showInRoomLabel={showInRoomLabel} showInRoomFor={showInRoomFor} /> : null}
             </Autocomplete.Item>
           );
         }}
@@ -474,14 +516,14 @@ function NavigateRow({ item }: { item: CommandItem }) {
   const Icon = item.icon;
   return (
     <>
-      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <Icon className="size-ds-icon-sm shrink-0 text-muted-foreground" />
       <span className="flex-1 truncate">{item.label}</span>
       {item.shortcut ? (
         <span className="ml-auto flex items-center gap-1">
           {item.shortcut.map((key) => (
             <kbd
               key={key}
-              className="rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-micro font-medium text-muted-foreground"
+              className="rounded border border-border bg-ds-background px-1.5 py-0.5 font-mono text-micro font-medium text-muted-foreground"
             >
               {key}
             </kbd>
@@ -503,17 +545,17 @@ function ActionRow({ item, highlighted, dangerPillLabel }: { item: ActionCommand
   return (
     <>
       <span className={cn('flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors', highlighted ? 'bg-accent text-accent-foreground' : 'text-foreground')}>
-        <Icon className="size-4 shrink-0 text-muted-foreground" />
+        <Icon className="size-ds-icon-sm shrink-0 text-muted-foreground" />
         <span className="flex-1 truncate">{item.label}</span>
         {item.danger ? (
           // story #2590(TIER1) — tint 위 계열색 글자는 text-foreground(#2420 규칙).
-          <span className="ml-auto shrink-0 rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-micro font-semibold text-foreground">
+          <span className="ml-auto shrink-0 rounded border border-warning bg-warning-tint px-1.5 py-0.5 text-micro font-semibold text-foreground">
             {dangerPillLabel}
           </span>
         ) : null}
       </span>
       {highlighted ? (
-        <span className="ml-8 mr-2 block border-l-2 border-info/40 py-1 pl-2 text-editorial-meta leading-snug text-muted-foreground">
+        <span className="ml-8 mr-2 block border-l-2 border-info py-1 pl-2 text-editorial-meta leading-snug text-muted-foreground">
           {item.impact}
         </span>
       ) : null}
@@ -521,15 +563,27 @@ function ActionRow({ item, highlighted, dangerPillLabel }: { item: ActionCommand
   );
 }
 
-function DocRow({ doc }: { doc: DocResult }) {
+function DocRow({ doc, onShowInRoom, showInRoomLabel, showInRoomFor }: { doc: DocResult; onShowInRoom?: (doc: DocResult) => void; showInRoomLabel: string; showInRoomFor: (title: string) => string }) {
   return (
     <>
-      <BookOpen className="size-4 shrink-0 text-muted-foreground" />
+      <BookOpen className="size-ds-icon-sm shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
         <span className="truncate">{doc.icon ? `${doc.icon} ` : ''}{doc.title}</span>
         {/* story #2167 AC2 — slug로 찾은 결과가 어떤 slug인지 화면에 보여야 한다. */}
         <span className="shrink-0 truncate font-mono text-micro text-muted-foreground">{doc.slug}</span>
       </span>
+      {onShowInRoom ? (
+        <DsButton
+          variant="quiet"
+          tabIndex={-1}
+          data-testid="palette-show-in-room"
+          aria-label={showInRoomFor(doc.title || doc.slug)}
+          onClick={(e) => { e.stopPropagation(); onShowInRoom(doc); }}
+          className="ml-2 shrink-0 px-2 text-ds-small"
+        >
+          {showInRoomLabel}
+        </DsButton>
+      ) : null}
     </>
   );
 }

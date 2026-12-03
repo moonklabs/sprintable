@@ -8,9 +8,10 @@ import { onboardingRedirect, staysForNewOrgSetup } from '@/lib/auth/onboarding-n
 import { ME_REASON_MEMBERSHIP_ELSEWHERE, readMe404Reason } from '@/lib/auth/me-reason';
 import { resolveProjectMemberships, resolveServerProjectId } from '@/lib/resolve-project-memberships';
 import { DashboardShell } from '../dashboard/dashboard-shell';
-import { isEmbeddedServer } from '@/lib/embedded-api-origin';
+import { isLocalModeServer } from '@/lib/embedded-api-origin';
 import { StorageCapacityToastProvider } from '@/components/storage/storage-capacity-toast-provider';
 import { CrossProjectToastProvider } from '@/components/chat/cross-project-toast-provider';
+import { isPanelPath } from '@/components/desktop-panel/panel-path';
 import { DesktopSetupDocWatch } from '@/components/desktop/desktop-setup-doc-watch';
 import { readNavV3FlagsFromEnv } from '@/lib/nav-v3-flags-server';
 import { logServerTiming, withServerTiming } from '@/lib/server-timing';
@@ -21,8 +22,8 @@ import { SP_RENEW_TRIED_COOKIE, SP_RENEW_UNCONFIRMED_COOKIE } from '@/lib/auth/c
 interface MemberContext {
   id: string;
   org_id: string;
-  project_id: string;
-  project_name: string;
+  project_id: string | null; // null = the person's organisation has no project (story 5041)
+  project_name: string | null;
   name: string;
   role?: string;
   // story #2103 — BE가 여러 write action(게이트/HITL 승인·거부, 각종 삭제)을 "휴먼 멤버만
@@ -265,14 +266,20 @@ async function AuthenticatedLayoutBody({
         activationSeedFromHint={activationHint === 'complete'}
         activationOrgId={activationOrgId}
         initialActivationCollapsed={activationCollapsed}
-        // story 4832 — whether this is the desktop app's own server (read once per request); the shell hands it to every client component below (`useEmbeddedServer()`)
-        embedded={isEmbeddedServer()}
+        // story 4832 — whether this is the desktop app's own LOCAL server (read once per request); the shell hands it to every client component below (`useEmbeddedServer()`).
+        // story 5025: a workspace SERVER HOST is not local mode (it serves several people and computers, and the phone relay goes through it) — only `isLocalModeServer()` is true for the app's own loopback server
+        embedded={isLocalModeServer()}
       >
         <StorageCapacityToastProvider>
           <CrossProjectToastProvider>
-            {children}
-            {/* story #4427 — 데스크톱 설정 진행 중 탭의 문서 · 가이드 열기 셈(설정 없는 탭은 아무것도 안 함) */}
-            <DesktopSetupDocWatch />
+            {/* story 5042 (C9): a page of the desktop app's work panel is one small view — no setup watcher beside it (the usage banner of develop is the payment axis: not on main) */}
+            {isPanelPath(currentPath) ? children : (
+              <>
+                {children}
+                {/* story #4427 — 데스크톱 설정 진행 중 탭의 문서 · 가이드 열기 셈(설정 없는 탭은 아무것도 안 함) */}
+                <DesktopSetupDocWatch />
+              </>
+            )}
           </CrossProjectToastProvider>
         </StorageCapacityToastProvider>
       </DashboardShell>

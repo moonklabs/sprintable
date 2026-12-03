@@ -24,6 +24,8 @@ EXPECTED_TOOLS = {
     "sprintable_update_story",
     "sprintable_assign_story_to_sprint", "sprintable_unassign_story_from_sprint",
     "sprintable_update_story_status",
+    # story 5041: the five deletes are back as ASKS (the server keeps the ask, a person presses a card, the delete runs under THEIR name — an agent alone still has no road to a hard delete)
+    "sprintable_delete_story", "sprintable_delete_task", "sprintable_delete_goal", "sprintable_delete_doc", "sprintable_delete_sprint",
     # tasks (6) — E-SECURITY SEC-S1(확장): delete_task 의도적 제거(에이전트 hard-delete 차단)
     "sprintable_list_tasks", "sprintable_list_my_tasks", "sprintable_get_task",
     "sprintable_add_task", "sprintable_update_task", "sprintable_update_task_status",
@@ -38,10 +40,12 @@ EXPECTED_TOOLS = {
     # hypotheses (6) — E1-S5
     "sprintable_list_hypotheses", "sprintable_get_hypothesis", "sprintable_create_hypothesis",
     "sprintable_update_hypothesis", "sprintable_link_hypothesis", "sprintable_confirm_hypothesis",
-    # sprints (7) — E-SECURITY SEC-S8(확장): delete_sprint 의도적 제거(에이전트 hard-delete 차단)
+    # sprints (8) — E-SECURITY SEC-S8(확장): delete_sprint 의도적 제거(에이전트 hard-delete 차단)
     "sprintable_list_sprints", "sprintable_sprint_summary", "sprintable_activate_sprint",
     "sprintable_close_sprint", "sprintable_get_velocity", "sprintable_create_sprint",
     "sprintable_update_sprint",
+    # story 5040: 시작 안 한(planning) 스프린트 접기 — 비파괴 신규 길(close_sprint 는 destructive 유지)
+    "sprintable_cancel_planning_sprint",
     # docs (6) — E-SECURITY SEC-S1(확장): delete_doc 의도적 제거(에이전트 삭제 차단). story #2668:
     # submit_for_approval 추가(결재 상신 발견 축).
     "sprintable_list_docs", "sprintable_get_doc", "sprintable_search_docs",
@@ -59,9 +63,12 @@ EXPECTED_TOOLS = {
     # chat (5) — story 3cf50d90: get_chat_message(단건 원문 조회) 추가. story #3331:
     # list_conversations(내 참여 방 목록 — 알림 미도달 백스톱) 추가.
     "sprintable_list_conversations",
-    "sprintable_send_chat_message", "sprintable_create_conversation", "sprintable_list_chat_messages",
+    "sprintable_list_chat_presets",  # story 5066 (K5)
+    "sprintable_update_chat_message",  # story 5066 (K5c)
+    "sprintable_send_chat_message", "sprintable_send_progress_report", "sprintable_create_conversation", "sprintable_list_chat_messages",
     "sprintable_get_chat_message",
     "sprintable_get_chat_attachment",  # story 4646 — 채팅 첨부 읽기
+    "sprintable_show_in_chat",  # story 5034 — 대화방에 카드 꽂기
     # story #4430: an agent's own block list (list · remove)
     "sprintable_list_user_blocks", "sprintable_remove_user_block",
     # meetings (6)
@@ -172,7 +179,7 @@ def test_total_tool_count():
     # 1일·7일 인사이트 스냅샷+델타 — 이 도메인 둘째 도구) — 126→127. story #3769:
     # sprintable_get_content_rules 1종 신설(조직 콘텐츠 규칙 읽기) — 127→128. story #4430:
     # sprintable_list_user_blocks · sprintable_remove_user_block 2종 신설(에이전트 자기 차단 목록) — 128→130.
-    assert len(_TOOLS) == 146  # story 4646: sprintable_get_chat_attachment 144→145→146 (이전 주석 체인 그대로) · story 4615: sprintable_get_story 144→145 · story #4581: 채널 · 사이트 글 11종 133→144 · story #4536: sprintable_watch · unwatch · list_watches 신설 130→133 · story b6b9c52d(#2707 부수): sprintable_import_image_artifact 신설 123→124
+    assert len(_TOOLS) == 156  # story 5100 (다): sprintable_send_progress_report 155→156 · story 5066 (K5c): sprintable_update_chat_message 154→155 · sprintable_list_chat_presets 153→154 (the forms an agent can send as «name + values») · story 5041: delete_story · task · goal · doc · sprint back as asks 148→153 · story 5034: sprintable_show_in_chat 147→148 · story 5040: sprintable_cancel_planning_sprint 146→147 · story 4646: sprintable_get_chat_attachment 144→145→146 (이전 주석 체인 그대로) · story 4615: sprintable_get_story 144→145 · story #4581: 채널 · 사이트 글 11종 133→144 · story #4536: sprintable_watch · unwatch · list_watches 신설 130→133 · story b6b9c52d(#2707 부수): sprintable_import_image_artifact 신설 123→124
 
 
 def test_all_expected_tools_registered():

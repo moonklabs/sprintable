@@ -22,6 +22,7 @@ from app.schemas.team_member import (
 )
 from app.services.agent_onboarding_config import build_agent_mcp_config_bundle
 from app.services.avatar_upload import AvatarUploadError, confirm_upload, create_upload_url, delete_avatar
+from app.services.live_names import agent_joined_title
 from app.services.member_resolver import UNNAMED_MEMBER_LABEL, assert_caller_is_member, is_caller_member
 from app.services.project_auth import has_project_access
 
@@ -177,6 +178,7 @@ async def _inject_active_stories(
 
 _FAKECHAT_BASE_PORT = 8787
 
+
 router = APIRouter(prefix="/api/v2/team-members", tags=["team-members", "Organization"])
 
 
@@ -268,6 +270,8 @@ async def list_team_members(
             if user_id:
                 agent_filters["user_id"] = user_id
             agents = await repo.list(**agent_filters)
+            # story 5057 — agents that hold NO project are not in the view: add them (shown as «프로젝트 없음» · project_id null). The filters that apply to them are the same two.
+            agents += await repo.list_projectless_agents(is_active=effective_is_active, user_id=user_id)
             from app.services.project_auth import accessible_project_ids_in_org
 
             accessible = await accessible_project_ids_in_org(session, uuid.UUID(auth.user_id), org_id)
@@ -507,7 +511,7 @@ async def create_team_member(
                 # name이 이제 nullable(members.name 완화)이라 그대로 f-string에 꽂으면
                 # "None(에이전트)이..."로 샌다. member(신규 에이전트)는 생성 필수 필드라
                 # None 걱정 없음.
-                title=f"새 에이전트 합류: {member.name}",
+                title=agent_joined_title(member.name),
                 body=f"{actor.name or UNNAMED_MEMBER_LABEL}(에이전트)이 {member.name}을 생성했어요.",
                 reference_type="team_member",
                 reference_id=member.id,
@@ -560,7 +564,7 @@ async def get_team_member(
     id: uuid.UUID,
     repo: TeamMemberRepository = Depends(_get_repo),
 ) -> TeamMemberResponse:
-    member = await repo.get(id)
+    member = await repo.get(id) or await repo.get_projectless_agent(id)  # story 5057: the row of an agent that holds no project opens like any other
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")
     return await _inject_online_single(TeamMemberResponse.model_validate(member), member.id)
@@ -604,6 +608,7 @@ async def _assert_can_manage_human(
 
 @router.patch("/{id}", response_model=TeamMemberResponse)
 async def update_team_member(
+    request: Request,
     id: uuid.UUID,
     body: TeamMemberUpdate,
     session: AsyncSession = Depends(get_db),
@@ -613,10 +618,33 @@ async def update_team_member(
     """S19(#2 MUST): human 경로에 caller-ownership 확인이 아예 없어 org 내 임의 멤버가 타 human의
     role/color/name 등을 수정할 수 있었다. self-or-org-admin 게이트 추가 — self는 프로필 필드만."""
     repo = TeamMemberRepository(session, org_id)
+    if body.model_dump(exclude_unset=True).get("is_active") is True:
+        # story 5055 ③ (PO 11-28 Q2): a RETIRED agent (its keys · access · profiles · devices are gone — services/agent_retire.py; it is no longer in the `team_members` view, so the lookup below would answer a bare 404) is
+        # not turned back on: it would be an agent with nothing in it. Asked BEFORE the lookup; only for a retired agent of THIS organisation. The words are for a person who sees them for the first time (the app's
+        # own catalog, in the reader's language).
+        from app.models.member import Member
+        from app.services.agent_onboarding_config import resolve_locale_from_request
+        from app.services.i18n_catalog import t
+
+        retired = (await session.execute(select(Member.id).where(Member.id == id, Member.org_id == org_id, Member.type == "agent", Member.deleted_at.is_not(None)))).scalar_one_or_none()
+        if retired is not None:
+            raise HTTPException(status_code=409, detail={"code": "AGENT_RETIRED", "message": t("agent_retire.reactivate_refused", resolve_locale_from_request(None, request.headers.get("accept-language")))})
     member = await repo.get(id)
+    projectless = False
+    if member is None:
+        # story 5057 — an agent that holds NO project (no line in the view): switched off / on · renamed like any other (the owner rules below are the same — in effect an org owner / admin)
+        member = await repo.get_projectless_agent(id)
+        projectless = member is not None
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")
     data = body.model_dump(exclude_unset=True)
+    if projectless:
+        # story 5057 — an agent with no project has no project access line and no project profile to write: only its own member fields (name · avatar · on/off · runtime) can change. A role · colour ·
+        # manage-members · agent config / role has no place to go — refused, not silently dropped (and never written against a NULL project)
+        from app.repositories.team_member import _ACCESS_FIELDS, _PROFILE_FIELDS
+
+        if set(data) & (_ACCESS_FIELDS | _PROFILE_FIELDS):
+            raise HTTPException(status_code=422, detail="This agent holds no project — only its name, avatar, runtime and on/off can be changed")
     if member.type == "agent":
         await assert_agent_owner_mutable(id, session, org_id, uuid.UUID(auth.user_id))
     else:
@@ -633,8 +661,9 @@ async def update_team_member(
         await on_runtime_changed(session, member_id=id, updated_by=None)
     # AC3-4 2-2: team_members 뷰 — 필드를 앵커 테이블로 라우팅(anchor-only). expire 후 뷰 재조회로 갱신값 반영.
     await repo.apply_anchor_update(member, data)
-    session.expire(member)
-    updated = await repo.get(id)
+    if not projectless:  # (a projectless agent's row is a transient copy, not an object of this session)
+        session.expire(member)
+    updated = await repo.get(id) or (await repo.get_projectless_agent(id) if projectless else None)
     _m = updated or member
     return await _inject_online_single(TeamMemberResponse.model_validate(_m), _m.id)
 
@@ -977,7 +1006,7 @@ async def deactivate_team_member(
     """S19(#3 MUST): human 경로에 caller-ownership 확인이 없어 org 내 임의 멤버가 타 human을
     deactivate할 수 있었다. self-or-org-admin 게이트 추가(update_team_member와 동일 패턴)."""
     repo = TeamMemberRepository(session, org_id)
-    member = await repo.get(id)
+    member = await repo.get(id) or await repo.get_projectless_agent(id)  # story 5057: an agent with no project is switched off like any other
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")
     if member.type == "agent":

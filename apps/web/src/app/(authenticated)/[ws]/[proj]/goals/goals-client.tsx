@@ -46,6 +46,7 @@ import type { HypothesisDeclarationValue } from '@/services/hypothesis-declarati
 import { toEpicHypothesisCreatePayload, toEpicHypothesisLink } from '@/services/hypothesis-declaration-epic';
 import { SteerDispatchModal } from './steer-dispatch-modal';
 import { Banner } from '@/components/ds/banner';
+import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { Button as DsButton } from '@/components/ds/button';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { handleListKeys } from '@/lib/list-keys';
@@ -56,7 +57,7 @@ import { GoalsHead } from './goals-head';
 import type { Goal, GoalEditDraft, GoalPriority, GoalStatus } from './goal-model';
 
 import { fetchWithAuth } from '@/lib/db/client';
-import { GoalsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { GoalsTopBarTitle, TitleTopBarSlot, useGoalsTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { useJsonFieldDraft } from '@/hooks/use-json-field-draft';
 
 // ─── Drag sensor ──────────────────────────────────────────────────────────────
@@ -302,7 +303,7 @@ function CreateModal({ projectId, orgId, onCreated, onClose }: CreateModalProps)
             aria-label={tc('close')}
             className="rounded-xl p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            <X className="size-4" />
+            <X className="size-ds-icon-sm" />
           </button>
         </div>
         {/* Scrollable body — long forms (outcome 추가 등) overflow the viewport otherwise;
@@ -578,14 +579,14 @@ export function GoalsClient({ projectId, orgId, initialView }: GoalsClientProps)
       <>
         {/* story #3945 — 아래 :1157(본문 «목표» 제목)이 이 페이지의 진짜 h1이다. 로딩
             상태에도 같은 TopBarSlot 라벨을 쓰므로 일관되게 비-헤딩(<p>)으로. */}
-        <TopBarSlot title={<GoalsTopBarTitle />} showContextChip />
+        <TitleTopBarSlot title={<GoalsTopBarTitle />} useText={useGoalsTopBarTitleText} showContextChip />
         {/* story #3946(유나 확認·페드루 정정) — 로딩 상태엔 본문 마스트헤드(:1157)가 아직
             안 그려져 h1이 0개가 되던 gap. 시각은 무변(스크린리더 전용) — sr-only h1로
             "페이지 h1 항상 정확히 1개" 불변식을 로딩 분기에서도 지킨다. */}
         <h1 className="sr-only">{t('title')}</h1>
-        <div className="flex h-64 items-center justify-center">
-          <p className="text-sm text-muted-foreground">{t('loading')}</p>
-        </div>
+        <SkeletonGroup label={t('loading')} className="flex flex-col gap-3 p-6">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16" />)}
+        </SkeletonGroup>
       </>
     );
   }
@@ -618,12 +619,12 @@ export function GoalsClient({ projectId, orgId, initialView }: GoalsClientProps)
   const frame = `h-[calc(100svh-var(--shell-chrome-h)-var(--work-tabs-h,0px))] min-h-0 flex-col overflow-hidden ${GOALS_FRAME_FACE}`;
 
   const listColumn = (
-    <div data-testid="goals-list-column" className={`flex min-h-0 w-full min-w-0 flex-col ${showDetail ? 'lg:w-[420px] lg:shrink-0 lg:border-r lg:border-ds-line' : ''}`}>
+    <div data-testid="goals-list-column" className={`flex min-h-0 w-full min-w-0 flex-col ${showDetail ? 'lg:w-105 lg:shrink-0 lg:border-r lg:border-ds-line' : ''}`}>
       {/* STEER v2 조타 보내기(커밋) — 드래그(조용한 초안)와 분리된 명시적 발화. 큐레이션이 있고 전체 뷰일 때만. 누르면 수신자 선택 모달 → POST /epics/steer-dispatch. */}
       {sortable && hasCurated ? (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ds-line px-4 py-2">
           <span className="min-w-0 truncate text-ds-small text-ds-ink-3">{t('steerCommitHint')}</span>
-          <DsButton type="button" variant="secondary" className="shrink-0" iconStart={<Send className="size-3.5" aria-hidden="true" />} onClick={() => setShowDispatch(true)}>
+          <DsButton type="button" variant="secondary" className="shrink-0" iconStart={<Send className="size-ds-icon-md" aria-hidden="true" />} onClick={() => setShowDispatch(true)}>
             {t('steerCommit')}
           </DsButton>
         </div>
@@ -649,14 +650,14 @@ export function GoalsClient({ projectId, orgId, initialView }: GoalsClientProps)
           <div className="p-4">
             {epics.length === 0 ? (
               <EmptyState
-                icon={<Flag className="size-8" />}
+                icon={<Flag className="size-ds-icon-lg" />}
                 title={t('noGoals')}
                 description={t('noGoalsDescription')}
                 action={
                   <div className="flex flex-col items-center gap-4">
                     <GoalGroupHint />
                     <Button size="sm" onClick={() => setShowCreate(true)}>
-                      <Plus className="size-4" />
+                      <Plus className="size-ds-icon-md" />
                       {t('newGoal')}
                     </Button>
                   </div>
@@ -667,7 +668,7 @@ export function GoalsClient({ projectId, orgId, initialView }: GoalsClientProps)
                 title={t('noGoalsFiltered')}
                 action={
                   <Button size="sm" onClick={() => setShowCreate(true)}>
-                    <Plus className="size-4" />
+                    <Plus className="size-ds-icon-md" />
                     {t('newGoal')}
                   </Button>
                 }
@@ -703,12 +704,13 @@ export function GoalsClient({ projectId, orgId, initialView }: GoalsClientProps)
 
   return (
     <>
-      <TopBarSlot
+      <TitleTopBarSlot
         title={<GoalsTopBarTitle />}
+        useText={useGoalsTopBarTitleText}
         actions={
           // story #4277 — 402폭에서 글자 버튼이 상단바를 가로로 넘쳤다(410/402 · 가드가 잡음). 스프린트 상단바 관례: 폰은 아이콘만 · 접근 이름 aria-label.
           // story #4888 — the ds Button carries the touch 44 floor (the old ui/Button size=sm stayed 36×28 on a phone); the icon alone on a phone, icon + words from `sm` up
-          <DsButton type="button" variant="secondary" onClick={() => setShowCreate(true)} aria-label={t('newGoal')} iconStart={<Plus className="size-3.5" aria-hidden="true" />}>
+          <DsButton type="button" variant="secondary" onClick={() => setShowCreate(true)} aria-label={t('newGoal')} iconStart={<Plus className="size-ds-icon-md" aria-hidden="true" />}>
             <span className="hidden sm:inline">{t('newGoal')}</span>
           </DsButton>
         }

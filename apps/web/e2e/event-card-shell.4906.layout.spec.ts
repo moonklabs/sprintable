@@ -73,14 +73,15 @@ async function shells(page: Page) {
   return page.evaluate((props) => {
     const pick = (el: Element | null) => { if (!el) return null; const cs = getComputedStyle(el); return Object.fromEntries(props.map((p) => [p, (cs as unknown as Record<string, string>)[p]])); };
     return {
-      card: pick(document.querySelector('#m1 .rounded-tl-sm.border-ds-line')),
-      textEvent: pick(document.querySelector('#m2 [data-event-card="text"]')),
+      // story 5067 (K1b): both are the chat blocks' own card now (`BlockCard` = the ds Card) — the shell is the card element itself
+      card: pick(document.querySelector('#m1 [data-block-card]')),
+      textEvent: pick(document.querySelector('#m2 [data-event-card="text"] [data-block-card]')),
       person: pick(document.querySelector('#m3 [data-testid="chat-bubble-text"]')),
       probe: pick(document.querySelector('#probe')),
-      textEventHead: document.querySelector('#m2 [data-event-card="text"] p')?.textContent ?? null,
-      cardHeadType: (() => { const e = document.querySelector('#m1 .rounded-tl-sm.border-ds-line p'); if (!e) return null; const cs = getComputedStyle(e); return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight, color: cs.color, overflowWrap: cs.overflowWrap }; })(),
-      textEventHeadType: (() => { const e = document.querySelector('#m2 [data-event-card="text"] p'); if (!e) return null; const cs = getComputedStyle(e); return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight, color: cs.color, overflowWrap: cs.overflowWrap }; })(),
-      cardHead: document.querySelector('#m1 .rounded-tl-sm.border-ds-line')?.textContent ?? '',
+      textEventHead: document.querySelector('#m2 [data-event-card="text"] [data-block-card] h3')?.textContent ?? null,
+      cardHeadType: (() => { const e = document.querySelector('#m1 [data-block-card] h3'); if (!e) return null; const cs = getComputedStyle(e); return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight, color: cs.color, overflowWrap: cs.overflowWrap }; })(),
+      textEventHeadType: (() => { const e = document.querySelector('#m2 [data-event-card="text"] [data-block-card] h3'); if (!e) return null; const cs = getComputedStyle(e); return { fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight, color: cs.color, overflowWrap: cs.overflowWrap }; })(),
+      cardHead: document.querySelector('#m1 [data-block-card] h3')?.textContent ?? '',
     };
   }, SHELL_PROPS as unknown as string[]);
 }

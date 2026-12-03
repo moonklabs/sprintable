@@ -24,6 +24,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services.agent_runtime import DesktopRuntimeId
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -350,7 +352,7 @@ class SessionReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_member_id: uuid.UUID
-    runtime: Literal["claude", "codex"]
+    runtime: DesktopRuntimeId
     # story #4534 (0437 · contract v1.12): the board's own words — never folded into «idle» (asked in the terminal · an error ·
     # paused at a usage limit)
     # story #4599 (0442 · contract v1.13): `waiting_system` — held by a macOS window on that computer (no limit rides on it)
@@ -1074,6 +1076,13 @@ class FileListPayload(_Payload):
     envelope: dict
 
 
+class CapabilitySetPayload(_Payload):
+    """story 5025 (C1 · contract v1.2 §3.1): the server's SIGNED capability set for this computer — exactly {envelope}: {v, kid, p (base64url of the signed bytes), sig}. The host verifies the bytes it was given; nothing
+    here is read by the server again."""
+
+    envelope: dict
+
+
 PAYLOAD_SCHEMAS: dict[str, type[_Payload]] = {
     "start_session": StartSessionPayload,
     "send_prompt": SendPromptPayload,
@@ -1086,6 +1095,7 @@ PAYLOAD_SCHEMAS: dict[str, type[_Payload]] = {
     "file_read": FileListPayload,  # story 4983 (P6): the same two fields — the project and the sealed request (the file's name is inside it)
     "file_download": FileListPayload,  # story 4988 (P8): the same two fields again
     "direct_open": DirectOpenPayload,  # story 4993 (P2): {envelope} only
+    "capability_set": CapabilitySetPayload,  # story 5025 (C1): {envelope} only — the server's own signed set, pushed
 }
 assert tuple(PAYLOAD_SCHEMAS) == COMMAND_KINDS, "every command kind has one payload schema"
 

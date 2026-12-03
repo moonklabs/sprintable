@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { AttachmentNeedsProjectError } from '@/lib/chat-attachment-error';
 import Link from 'next/link';
 import { AlertTriangle, ChevronDown, Compass, FolderOpen, Loader2, Terminal, Type, X, Hash } from 'lucide-react';
@@ -24,7 +24,8 @@ import { commandName, dequoteLiteral, isCommand } from '@/lib/command-classifier
 import { isSystemPublisher, resolveRuntimeStatus, runtimeLabel } from '@/lib/runtime-capabilities';
 import { orgRoleLabel } from '@/lib/org-member-role';
 import { resolveRoleLabel } from '@/app/(authenticated)/organization/trust/trust-utils';
-import type { SendAttachment } from '@/hooks/use-chat-sse';
+import type { DeliveryMode, SendAttachment } from '@/hooks/use-chat-sse';
+import { choiceDrawnFor, DeliveryChoice, type DeliveryChoiceValue } from './delivery-timing';
 import type { Asset } from '@/lib/storage/types';
 import { imageFilesFromClipboard } from '@/lib/clipboard-image';
 import { ENTITY_ICONS } from './embed-card';
@@ -35,6 +36,7 @@ import {
   shouldAcceptEntityPickerSelection, shouldHighlightEntityCandidate, type EntityResult,
 } from './chat-input-entity-tokens';
 import { useEntityPicker } from '@/hooks/use-entity-picker';
+import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-show-as-card';
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
 import { participantDisplayLabel } from '@/lib/member-display';
@@ -172,7 +174,8 @@ function saveDraft(threadId: string, text: string): void {
 }
 
 interface ChatInputProps {
-  onSend: (content: string, mentionedIds?: string[], attachments?: SendAttachment[]) => Promise<void>;
+  /** story 5046 (C13): the 4th word is the sender's «끝나고 이어서» (`after_turn`) — absent = «지금» (today's meaning) */
+  onSend: (content: string, mentionedIds?: string[], attachments?: SendAttachment[], deliveryMode?: DeliveryMode) => Promise<void>;
   onUploadFile?: (file: File) => Promise<SendAttachment>;
   disabled?: boolean;
   placeholder?: string;
@@ -204,9 +207,11 @@ interface ChatInputProps {
   incomingFiles?: { nonce: number; files: File[] } | null;
   /** story 4906 — told the whole text of the box whenever it changes (the room's «moved from 홈» note goes when the box is emptied). */
   onDraftChange?: (text: string) => void;
+  /** story 5046 (C13): the agents of the room that are working right now (name · runtime) — the delivery choice is drawn only when the message would reach one of them */
+  workingAgents?: { id: string; name: string; runtimeType: string | null; /** the server's word (`host_run` of GET /working): a HOST runs this agent. Only those read `delivery_mode` — the choice is drawn for them alone. Absent = not known = not drawn. */ hostRun?: boolean }[];
 }
 
-export function ChatInput({ onSend, onUploadFile, disabled, placeholder, projectId, onMentionIdsChange, commandTargets, threadId, onEscape, currentTeamMemberId, participants, prefillCommand, incomingFiles, onDraftChange }: ChatInputProps) {
+export function ChatInput({ onSend, onUploadFile, disabled, placeholder, projectId, onMentionIdsChange, commandTargets, threadId, onEscape, currentTeamMemberId, participants, prefillCommand, incomingFiles, onDraftChange, workingAgents }: ChatInputProps) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const t = useTranslations('chats');
   const tc = useTranslations('common');
@@ -251,9 +256,15 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const [attachNeedsProject, setAttachNeedsProject] = useState(false); // story 4847 — the failure is «this room has no project» (a coded refusal), not a plain failure
   const [sendFailed, setSendFailed] = useState(false);
   const [sending, setSending] = useState(false);
+  // story 5043 (C10): the guard against a second send is a FLAG, not the state above — two presses in one breath (a double click · Enter held) both ran before the state was drawn and made two messages (the live walk)
+  const sendingRef = useRef(false);
+  const steerSendingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mentionedIdsRef = useRef<string[]>([]);
+  // story 5046 (C13): the same ids as a state (the ref does not redraw) — and the sender's pick of WHEN a working agent gets this message (a pick is for ONE message: «지금» again after each send)
+  const [mentionedNow, setMentionedNow] = useState<string[]>([]);
+  const [delivery, setDelivery] = useState<DeliveryChoiceValue>('now');
 
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionMembers, setMentionMembers] = useState<MentionMember[]>([]);
@@ -422,6 +433,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     setMentionMembers([]);
     if (!mentionedIdsRef.current.includes(member.id)) {
       mentionedIdsRef.current = [...mentionedIdsRef.current, member.id];
+      setMentionedNow(mentionedIdsRef.current);
       onMentionIdsChange?.(mentionedIdsRef.current);
     }
     requestAnimationFrame(() => {
@@ -436,6 +448,33 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     const { text: nextText, caretPos } = applyEntity(text, cursorPos, entity.title, entity.entity_type, entity.entity_id);
     setText(nextText);
     entityPicker.close();
+    requestAnimationFrame(() => {
+      textarea?.focus();
+      textarea?.setSelectionRange(caretPos, caretPos);
+    });
+  };
+
+  // story 5059 (B1) — «카드로 보이기»: the picked object is sent AS a message of its reference token alone (the room draws a paragraph that is one reference as a card); the draft stays, minus the «#query» the picker was opened by.
+  // The send is the one every message takes — a failure is the ordinary «전송 실패».
+  const showEntityAsCard = async (entity: EntityResult) => {
+    if (sending || sendingRef.current || disabled || !canShowAsCard(entity)) return;
+    const textarea = textareaRef.current;
+    const cursorPos = textarea?.selectionStart ?? text.length;
+    sendingRef.current = true;
+    setSending(true);
+    setSendFailed(false);
+    entityPicker.close();
+    try {
+      await onSend(cardMessageText(entity));
+    } catch {
+      setSendFailed(true);
+      return;
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+    const { text: nextText, caretPos } = dropEntityTrigger(text, cursorPos);
+    setText(nextText);
     requestAnimationFrame(() => {
       textarea?.focus();
       textarea?.setSelectionRange(caretPos, caretPos);
@@ -467,10 +506,22 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     });
   };
 
+  // story 5046 (C13): the working agents this message would REACH — one named in the text, or the only other member of the room (a 1:1). Only then is «when» worth a choice.
+  const onlyOther = steerTargets.length === 1 ? steerTargets[0]!.member_id : null;
+  const reachedWorking = (workingAgents ?? []).filter((a) => mentionedNow.includes(a.id) || a.id === onlyOther);
+  // …and only when EVERY one of them is run by a host (a webhook or the channel plugin reads `delivery_mode` nowhere: «끝나고 이어서» there would be a promise nothing keeps). A mix, an unknown or an old server's answer (no `host_run`) → no choice: the message goes the old way.
+  const deliveryChoiceShown = !steerMode && reachedWorking.length > 0 && choiceDrawnFor(reachedWorking) && (text.trim().length > 0 || pendingFiles.length > 0);
+  const cannotInterject = reachedWorking.filter((a) => a.runtimeType === 'opencode').map((a) => a.name); // the one runtime known not to take a message into a running turn (it waits for the turn to end anyway)
+
+  // story 5046 (codex): what the choice is at the moment the SEND goes out — after an upload that took a while the agent may not be a host any more (the choice is gone from the screen): the call must not carry a word the screen no longer offers
+  const choiceNowRef = useRef<{ shown: boolean; delivery: DeliveryChoiceValue }>({ shown: false, delivery: 'now' });
+  useLayoutEffect(() => { choiceNowRef.current = { shown: deliveryChoiceShown, delivery }; }); // (at commit, before the browser can deliver the next click — not a render behind)
+
   const handleSend = async () => {
     const trimmed = text.trim();
-    if ((!trimmed && pendingFiles.length === 0) || sending || disabled) return;
+    if ((!trimmed && pendingFiles.length === 0) || sending || sendingRef.current || disabled) return;
 
+    sendingRef.current = true;
     setSending(true);
     setUploadFailed(false); setAttachNeedsProject(false);
     setSendFailed(false);
@@ -492,6 +543,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           trimmed,
           mentionedIdsRef.current.length > 0 ? mentionedIdsRef.current : undefined,
           attachments && attachments.length > 0 ? attachments : undefined,
+          // story 5046: the 4th word only when «끝나고 이어서» is chosen AND the choice is drawn — «지금» (the default) sends the call exactly as it was before this story
+          ...(choiceNowRef.current.shown && choiceNowRef.current.delivery === 'after_turn' ? (['after_turn'] as const) : []),
         );
       } catch (e) {
         // story 4847 — the send that registers an attachment in a room with no project is refused by code: say that, not «전송 실패»
@@ -503,9 +556,12 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       setDroppedFiles(0);
       setCommandQuery(null);
       mentionedIdsRef.current = [];
+      setMentionedNow([]);
+      setDelivery('now');
       onMentionIdsChange?.([]);
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -518,9 +574,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // 그대로 보여준다(임의 문구 창작 금지 — extractBackendErrorMessage 기존 관례).
   const handleSendSteer = async () => {
     const instruction = text.trim();
-    if (!instruction || steerSending || disabled) return;
+    if (!instruction || steerSending || steerSendingRef.current || disabled) return;
     // story 4920 — the work item is OPTIONAL context (an instruction is «to whom · what»: the target and the text). A missing target is said out loud: Enter used to do nothing at all.
     if (!steerTargetId) { setSteerError(t('steerNeedTarget')); return; }
+    steerSendingRef.current = true;  // story 5043: a flag read at once, like the plain send (two presses in one breath published the instruction twice)
     setSteerSending(true);
     setSteerError(null);
     try {
@@ -562,6 +619,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     } catch {
       setSteerError(t('sendFailed'));
     } finally {
+      steerSendingRef.current = false;
       setSteerSending(false);
     }
   };
@@ -583,6 +641,11 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       // story d6f8e025 — shouldAcceptEntityPickerSelection: 화살표로 능동 탐색한 적 없이
       // Enter를 누르면(전송 키를 겸함) 수락하지 않는다 — preventDefault 없이 통과시켜
       // 아래 일반 Enter=전송 분기가 받게 한다. Tab은 늘 수락(전송 키가 아니라 위험 없음).
+      // story 5059 (B1) — Shift+Enter on a candidate the person walked to with the arrows = «카드로 보이기» (the same gate as accepting it: a person who never walked to one gets the ordinary newline)
+      if (e.key === 'Enter' && e.shiftKey && entityPicker.hasNavigated) {
+        const ent = entityPicker.entityResults[entityPicker.entityIndex] ?? entityPicker.entityResults[0];
+        if (ent && canShowAsCard(ent)) { e.preventDefault(); void showEntityAsCard(ent); return; }
+      }
       if (e.key === 'Enter' || e.key === 'Tab') {
         if (shouldAcceptEntityPickerSelection(e.key, entityPicker.hasNavigated)) {
           // §5.2 select 가드: async 윈도우서 index가 범위 밖이면 undefined select 방지(클램프+존재 체크).
@@ -684,6 +747,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           />
         </div>
       )}
+      {deliveryChoiceShown ? <DeliveryChoice value={delivery} onChange={setDelivery} cannotInterject={cannotInterject} /> : null}
       {/* Pending file chips (전송 전) */}
       {pendingFiles.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
@@ -692,14 +756,14 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
             return (
               <div
                 key={`${file.name}-${file.size}-${i}`}
-                className={`flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 ${uploadFailed ? 'border-destructive' : 'border-border'}`}
+                className={`flex items-center gap-2 rounded-lg border bg-ds-surface-sunk px-3 py-1.5 ${uploadFailed ? 'border-destructive' : 'border-border'}`}
               >
                 {sending ? (
-                  <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-muted-foreground" />
+                  <Loader2 className="size-ds-icon-sm flex-shrink-0 animate-spin text-muted-foreground" />
                 ) : (
-                  <Icon className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+                  <Icon className="size-ds-icon-sm flex-shrink-0 text-muted-foreground" />
                 )}
-                <span className="max-w-[160px] truncate text-xs text-foreground">{file.name}</span>
+                <span className="max-w-40 truncate text-xs text-foreground">{file.name}</span>
                 <button
                   type="button"
                   onClick={() => removePendingFile(i)}
@@ -707,7 +771,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   className="text-muted-foreground hover:text-foreground disabled:opacity-40"
                   aria-label={t('removeAttachment')}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="size-ds-icon-sm" />
                 </button>
               </div>
             );
@@ -722,7 +786,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       {sendFailed && (
         <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{t('sendFailed')}</p>
       )}
-      {/* story #2942 — STEER 패널(bg-info/8) 안이 아니라 여기 바깥(무-tint 배경)에 렌더한다.
+      {/* story #2942 — STEER 패널(bg-info-tint) 안이 아니라 여기 바깥(무-tint 배경)에 렌더한다.
           #2590(교차-요소 tint×계열색) 가드 — info-tint 조상 안의 text-destructive는 그
           tint의 대비 계산이 destructive 대상이 아니라서 걸린다(verify:cross-element-tint-text
           가 실제로 이 자리를 잡음). 무-tint 배경으로 옮기면 destructive 자체는 이미 무해한
@@ -763,7 +827,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   key={tg.agentId}
                   className="flex items-center gap-2 rounded-lg border border-warning-border bg-warning-tint px-2.5 py-1.5 text-xs text-foreground"
                 >
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <AlertTriangle className="size-ds-icon-sm shrink-0" aria-hidden />
                   <span className="min-w-0 flex-1 text-foreground">
                     {t('commandUnsupportedWarn', {
                       agentName: tg.agentName,
@@ -784,8 +848,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         const chip = cmd ? `/${commandName(text)}` : (dequoteLiteral(text).trimStart().split(/\s+/)[0] ?? '');
         return (
           // story #2590(TIER3) — tint 위 계열색 글자는 text-foreground(#2420 규칙).
-          <div className={`mb-2 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${cmd ? 'border-info/30 bg-info/8 text-foreground' : 'border-border bg-muted/50 text-muted-foreground'}`}>
-            {cmd ? <Terminal className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <Type className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+          <div className={`mb-2 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${cmd ? 'border-info bg-info-tint text-foreground' : 'border-border bg-ds-background text-muted-foreground'}`}>
+            {cmd ? <Terminal className="size-ds-icon-sm shrink-0" aria-hidden /> : <Type className="size-ds-icon-sm shrink-0" aria-hidden />}
             <code className="rounded bg-background/60 px-1.5 py-0.5 font-mono text-foreground">{chip}</code>
             <span>{cmd ? t('commandPreviewSendAsCommand') : t('commandPreviewSendAsLiteral')}</span>
           </div>
@@ -805,7 +869,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
             aria-label={t('steerPanelTargetLabel')}
             value={steerTargetId}
             onChange={(e) => { setSteerTargetId(e.target.value); if (e.target.value) setSteerError(null); }}
-            className="h-auto min-w-[7rem] flex-1 border-ds-line-control bg-ds-surface-sunk dark:bg-ds-surface-sunk px-2 py-1 lg:text-xs"
+            className="h-auto min-w-[7rem] flex-1 border-ds-line-control bg-ds-surface-sunk dark:bg-ds-surface-sunk px-2 py-1 lg:text-sm"
           >
             <option value="">{t('steerPanelTargetPlaceholder')}</option>
             {steerTargets.map((p) => (
@@ -828,7 +892,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               onFocus={() => { if (!steerWorkItem) workItemPicker.setEntityQuery(steerWorkItemQuery); }}
               placeholder={t('steerPanelWorkItemPlaceholder')}
               aria-label={t('steerPanelWorkItemLabel')}
-              className="h-auto border-ds-line-control bg-ds-surface-sunk dark:bg-ds-surface-sunk px-2 py-1 lg:text-xs"
+              className="h-auto border-ds-line-control bg-ds-surface-sunk dark:bg-ds-surface-sunk px-2 py-1 lg:text-sm"
             />
             {/* story #3000 로드맵 PR-B(L1) — 이 파일의 floating 드롭다운 4곳(작업항목·커맨드·
                 멘션·엔티티 후보) 전부 --elev-overlay(오버레이 전용) 토큰으로 통일. */}
@@ -858,7 +922,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       )}
 
       {/* story 4887 (UI-4 screen PR · the approved composer): the controls and the field are ONE bordered box — the clip (+ its ▾), the steer compass when there is someone to steer, the text and a «⏎ 보내기» at the right end. */}
-      <div className={`relative flex items-end gap-0.5 max-sm:flex-wrap rounded-ds-control border border-ds-line-control ${LAYER.field} px-0.5 py-1.5 ${FIELD_FOCUS_WITHIN}`} data-testid="chat-composer-box">
+      <div className={`relative flex items-end gap-0.5 max-sm:flex-wrap @max-2xs:flex-wrap rounded-ds-control border border-ds-line-control ${LAYER.field} px-0.5 py-1.5 touch:py-0.5 ${FIELD_FOCUS_WITHIN}`} data-testid="chat-composer-box">
         {/* Command dropdown (선생님 B·mockup #3) — mention/entity 셸·키보드 nav 동일·command 활성=info 신호 토큰 */}
         {/* story #92f00dc4 — w-72→w-80: 서버 카탈로그 인자 힌트(예: `<스토리#> <멤버명>`)가
             추가되며 한 줄에 명령+힌트+설명이 안 맞아 줄바꿈되던 것 보정. */}
@@ -872,9 +936,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   role="option"
                   aria-selected={idx === commandIndex}
                   onMouseDown={(e) => { e.preventDefault(); selectCommand(cmd); }}
-                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${idx === commandIndex ? 'bg-brand/10' : 'hover:bg-muted'}`}
+                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${idx === commandIndex ? 'bg-ds-action-soft' : 'hover:bg-muted'}`}
                 >
-                  <Terminal className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  <Terminal className="size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
                   {/* story #92f00dc4(doc exec-command-final-spec-92f00dc4 §①) — 커맨드명
                       mono+primary·인자 힌트 mono+muted(있을 때만)·설명은 우측 정렬. */}
                   <span className="shrink-0 font-mono text-xs font-semibold text-primary">/{cmd.name}</span>
@@ -939,6 +1003,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                     {domainLabels.entityTypeLabel(entity.entity_type) ?? entityTypeLabel(entity.entity_type)}
                   </div>
                 )}
+                <div className="flex items-stretch">
                 <button
                   type="button"
                   id={`entity-opt-${idx}`}
@@ -949,15 +1014,28 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                      "선택 안 됨" 상태라야 Enter=전송이 놀라움 없다. */
                   aria-selected={shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated)}
                   onMouseDown={(e) => { e.preventDefault(); selectEntity(entity); }}
-                  className={`flex w-full items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                  className={`flex min-w-0 flex-1 items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                 >
                   {/* ㉠: 종류는 위 머리글의 «글자»가 1차 신호 — 이 아이콘은 어디까지나 보조. */}
-                  <EntityIcon className="mr-1.5 size-3.5 shrink-0" aria-hidden />
+                  <EntityIcon className="mr-1.5 size-ds-icon-sm shrink-0" aria-hidden />
                   <span className="font-medium">{entity.title}</span>
                   {statusLabel ? (
                     <span className="ml-2 rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground">{statusLabel}</span>
                   ) : null}
                 </button>
+                {canShowAsCard(entity) && (
+                  <DsButton
+                    variant="quiet"
+                    data-testid="entity-show-as-card"
+                    aria-label={t('entityShowAsCardFor', { title: entity.title })}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => { void showEntityAsCard(entity); }}
+                    className="shrink-0 whitespace-nowrap rounded-none px-3 text-ds-small"
+                  >
+                    {t('entityShowAsCard')}
+                  </DsButton>
+                )}
+                </div>
               </li>
               );
             })}
@@ -968,7 +1046,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         <div
           data-testid="chat-attach-split"
           className={`flex flex-shrink-0 items-center rounded-md transition-colors ${
-            attachMenuOpen || pickerOpen ? 'bg-info/10 text-info' : 'text-muted-foreground'
+            attachMenuOpen || pickerOpen ? 'bg-info-tint text-foreground' : 'text-muted-foreground'
           }`}
         >
           <IconButton
@@ -987,9 +1065,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               data-testid="chat-attach-more"
               disabled={disabled}
               aria-label={t('attachMenuLabel')}
-              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
+              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-high hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
             >
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              <ChevronDown className="size-ds-icon-sm" aria-hidden />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-52">
               <DropdownMenuItem
@@ -999,7 +1077,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   setPickerOpen(true);
                 }}
               >
-                <FolderOpen className="size-4 text-info" aria-hidden />
+                <FolderOpen className="size-ds-icon-sm text-info" aria-hidden />
                 {t('attachMenuStorage')}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -1020,10 +1098,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
             }}
             // a 44 × 44 press on a touch screen (it was 28 × 28 — the phone-bar spec's «every press ≥ 44» found it)
             className={`flex-shrink-0 rounded-md p-1.5 transition-colors disabled:opacity-40 touch:inline-flex touch:min-h-11 touch:min-w-11 touch:items-center touch:justify-center ${
-              steerMode ? 'bg-info/10 text-info' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
             }`}
           >
-            <Compass className="h-4 w-4" />
+            <Compass className="size-ds-icon-sm" />
           </button>
         )}
         {/* story #2805 — accept로 확장자를 좁혀도 실제 게이트가 아니다(드래그앤드롭·붙여넣기는
@@ -1067,23 +1145,23 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           }}
           disabled={disabled || sending || steerSending}
           placeholder={steerMode ? t('steerPanelInstructionPlaceholder') : (placeholder ?? t('inputPlaceholderMobile'))}
+          // story 5031 (C1 2b): the same two-row layout applies in a NARROW CONTAINER (`@max-2xs` = under 288 px — the kit's 256 thread slot, whose slot wrapper is the `@container`): a 256 px slot left the field 87 px wide beside the buttons.
           // story 4906 (Yuna lap 3): on a phone the text is written FROM THE LEFT AT THE TOP of the box — the field takes the whole first row (`max-sm:order-first` + `flex-[1_1_100%]`) and the clip · ▾ · compass row sits under it with the send button at the right end; from `sm` up the one row is as before
-          className="min-h-0 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%]"
-          style={{ minHeight: '36px', maxHeight: '160px' }}
+          className="min-h-9 touch:min-h-ds-touch max-h-40 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%] @max-2xs:order-first @max-2xs:flex-[1_1_100%]"
         />
 
         {/* Send — a words button at the right end of the box (the Enter key still sends; Shift+Enter breaks the line) */}
         <DsButton
           type="button"
           variant={(steerMode ? canSteerSend : canSend) ? 'primary' : 'quiet'}
-          className="flex-shrink-0 disabled:border-transparent max-sm:ms-auto"
+          className="flex-shrink-0 px-3 disabled:border-transparent max-sm:ms-auto @max-2xs:ms-auto"
           onClick={() => void (steerMode ? handleSendSteer() : handleSend())}
           disabled={steerMode ? !canSteerSend : !canSend}
           aria-label={t('sendAction')}
           data-testid="chat-send"
         >
           <span aria-hidden>⏎</span>
-          <span className="max-sm:sr-only">{t('sendAction')}</span>
+          <span className="max-sm:sr-only @max-2xs:sr-only">{t('sendAction')}</span>
         </DsButton>
       </div>
     </div>

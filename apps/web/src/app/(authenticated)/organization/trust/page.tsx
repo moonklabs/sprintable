@@ -65,7 +65,7 @@ function PersonMark({ label, icon }: { label?: string; icon?: 'agent' | 'person'
       aria-hidden="true"
       className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-ds-surface-high text-ds-small font-semibold text-ds-ink-2"
     >
-      {icon ? <UnnamedMemberIcon type={icon === 'agent' ? 'agent' : 'human'} className="size-3.5" data-testid={`trust-mark-icon-${icon}`} /> : label}
+      {icon ? <UnnamedMemberIcon type={icon === 'agent' ? 'agent' : 'human'} data-testid={`trust-mark-icon-${icon}`} /> : label}
     </span>
   );
 }
@@ -337,7 +337,7 @@ function HitRateCell({ hitRate, t }: { hitRate: number; t: ReturnType<typeof use
   return (
     <div className="flex items-center gap-2">
       <HitRateBar hitRate={hitRate} />
-      <span className="w-[72px] shrink-0 text-right text-ds-small whitespace-nowrap text-ds-ink-2" data-testid="trust-hit-rate-text">
+      <span className="w-18 shrink-0 text-right text-ds-small whitespace-nowrap text-ds-ink-2" data-testid="trust-hit-rate-text">
         {t('trustHitRate', { rate: Math.round(hitRate * 100) })}
       </span>
     </div>

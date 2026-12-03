@@ -1,16 +1,20 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
 import { LAYER } from '@/components/ds/layers';
 import { ComposeMovedNotice } from './compose-moved-notice';
-import { ChevronLeft, RefreshCw, UserX } from 'lucide-react';
+import { useSendAttempts } from './use-send-attempts';
+import { ChevronLeft, RefreshCw } from 'lucide-react';
+import { UnconnectedAgentBand } from './unconnected-agent-band';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 import { pickIGaJosa } from '@/lib/korean-particle';
 import { ChatBubble } from './chat-bubble';
+import { getEntityHref } from './embed-card';
 import { continuesRun } from './timeline-grouping';
 import { ConnectionLostBanner } from './connection-lost-banner';
 import type { PresenceStatus } from './presence-dot';
@@ -24,10 +28,12 @@ import { useRoomFileDrop } from './use-room-file-drop';
 import { ThreadPanel } from './thread-panel';
 import { ReadingPanel, type ReadingPanelTarget } from './reading-panel';
 import { useReadingPanelStack } from './use-reading-panel-stack';
-import { ReadingPanelProvider } from './reading-panel-context';
-import type { ChatMessage, SendAttachment } from '@/hooks/use-chat-sse';
+import { ReadingPanelOrigin, ReadingPanelProvider } from './reading-panel-context';
+import { buildChatReturnToken, withChatReturn } from '@/lib/chat-return-href';
+import { readingPanelLayout } from './reading-panel-layout';
+import type { ChatMessage, DeliveryMode, SendAttachment } from '@/hooks/use-chat-sse';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { newClientNonce, normalizeToMessage, sentMessageFromAnswer, useChatSse, type SseWorkingPayload } from '@/hooks/use-chat-sse';
+import { normalizeToMessage, sentMessageFromAnswer, useChatSse, type SseWorkingPayload } from '@/hooks/use-chat-sse';
 import { isHitlReply, parseHitlRequest } from '@/lib/hitl-classifier';
 import type { HitlAnswer } from './hitl-approval-card';
 import type { EntityStatusFetchState } from '@/components/chat/entity-status-labels';
@@ -39,16 +45,22 @@ import { useMessageRangeSelection } from '@/hooks/use-message-range-selection';
 import { CitationComposeBar, type CitationSaveState } from './citation-compose-bar';
 import { StoryPickerDialog } from '@/components/canvas/story-picker-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { ErrorState } from '@/components/ds/error-state';
 import { useToast } from '@/components/ui/toast';
+import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
+import { onChatMessageUpdated, withMessageRefreshed } from '@/lib/chat-message-updated';
 import { actorRowLabels } from '@/lib/member-display';
 import { useChatRail } from '@/app/(authenticated)/chats/chat-rail-context';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { useViewerTimeZone } from '@/components/viewer-time-zone';
 import { formatViewerDate } from '@/lib/viewer-time-zone';
 import { CHAT_API_PREFIX } from '@/lib/chat-api-prefix';
+import { Button } from '@/components/ds/button';
+import { RoomSearchBar } from './room-search-bar';
+import type { RoomSearchHit } from './use-room-search';
 
 interface ChatViewProps {
   threadId: string;
@@ -85,6 +97,15 @@ interface ChatViewProps {
   composeNotice?: string;
   /** story 4906 — the id of the hand-over that brought the line here (the URL's `composeNote`): the note's «done» memory is per room + id, so a reload of the same hand-over stays quiet and a later hand-over is new. */
   composeNoticeId?: string;
+  /** story 5060 — a number that grows each time the room's header asks to open «find in this room» (the phone's magnifier · the desktop's button); 0/absent = never asked. ⌘F inside the room opens it too. */
+  searchSignal?: number;
+}
+
+/** story 5060 — the one shape the messages road answers: `{ data: [...], meta: {...} }`. Anything else is a failed read (never guessed into a page). */
+async function readMessagesPage(res: Response): Promise<{ data: Record<string, unknown>[]; meta: Record<string, unknown> } | null> {
+  const body = await res.json() as { data?: unknown; meta?: unknown };
+  if (!Array.isArray(body.data)) return null;
+  return { data: body.data as Record<string, unknown>[], meta: (body.meta ?? {}) as Record<string, unknown> };
 }
 
 interface MessageGroup {
@@ -92,9 +113,18 @@ interface MessageGroup {
   messages: ChatMessage[];
 }
 
-// Deeplink (ade2d6d5): scroll-to-message가 대상 탐색을 위해 이전 페이지를 로드하는 최대 횟수(런어웨이 방지).
-// 50/page × 10 = ~500개. 그 안에 없으면 no-op(graceful).
-const MAX_SCROLL_LOAD_ATTEMPTS = 10;
+// story 5060 — the deep link used to climb older pages one by one (10 × 50 = the latest ~500 lines only). It now reads the window AROUND the line in one call (`?around=`), however old the line is.
+/** one row of the room's working list as the server tells it — by GET /working and by the SSE `conversation.working` event alike; `host_run` (a desktop host runs this agent) rides on the row itself */
+type WorkingRow = { member_id: string; host_run?: boolean };
+const NO_WORKING_ROWS: WorkingRow[] = [];
+const NO_TYPING_AGENTS: { id: string; name: string; hostRun: boolean }[] = []; // (one array for «none», so a room with no list does not make a new one every render)
+/** the working list as the screen needs it: names from the CURRENT target list (put on when drawn — the parent rebuilds that list on every render, so nothing may be read or remembered by it), `hostRun` true ONLY for a row that says so */
+function namedWorkingAgents(rows: readonly WorkingRow[], targets: ReadonlyArray<{ agentId: string; agentName?: string }> | undefined): { id: string; name: string; hostRun: boolean }[] {
+  if (rows.length === 0) return NO_TYPING_AGENTS;
+  return rows
+    .map((w) => ({ id: w.member_id, name: (targets ?? []).find((tg) => tg.agentId === w.member_id)?.agentName, hostRun: w.host_run === true }))
+    .filter((a): a is { id: string; name: string; hostRun: boolean } => !!a.name);
+}
 
 // story #3493 — 날짜 구분선(day divider)은 "기록"도 "약속"도 아니다(개별 시각이 decay하는
 // 값이 아니라, 그 날 하루 전체를 대표하는 고정 달력 라벨 — formatRelativeTime을 쓰면 그룹
@@ -169,7 +199,7 @@ function blockFailureIsRetryable(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
 
-export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix = CHAT_API_PREFIX, backHref: backHrefProp, commandTargets, presenceById, scrollToMessageId, initialLastReadAt, participants, initialComposeText, composeNotice, composeNoticeId }: ChatViewProps) {
+export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix = CHAT_API_PREFIX, backHref: backHrefProp, commandTargets, presenceById, scrollToMessageId, initialLastReadAt, participants, initialComposeText, composeNotice, composeNoticeId, searchSignal }: ChatViewProps) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   // story #4231 3차 — 기본 복귀 목적지(대화 목록 · flat)도 현재 프로젝트를 싣는다(넘겨받은 값은 호출처 책임).
   const backHref = backHrefProp ?? flatHref('/chats');
@@ -210,8 +240,16 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // story 4946 — files dropped on the room (not on the composer's strip) go to the composer as attachments, once per drop
   const [incomingFiles, setIncomingFiles] = useState<{ nonce: number; files: File[] } | null>(null);
   const roomDrop = useRoomFileDrop(useCallback((files: File[]) => setIncomingFiles((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, files })), []));
+  // story 5043 (C10) — the moved line is seeded ONCE: a hand-over (`?compose=…&composeNote=<id>`) that this tab already sent or cleared is never put back into the box. The address keeps carrying `compose=` after a send, and a
+  // remount of the room (a reload · the room drawn again once its data is in) would seed the SAME words again — the live walk saw the sent draft come back into the box next to a message that was already sent (the person presses Send again:
+  // a second copy). The memory is the one the note already keeps (per room + the hand-over's own id, below), read here before the first seed.
+  const composeDoneKey = composeNoticeId ? `sprintable:compose-note-done:${threadId}:${composeNoticeId}` : null;
   const [prefillCommand, setPrefillCommand] = useState<{ text: string; nonce: number } | null>(
-    () => (initialComposeText ? { text: initialComposeText, nonce: 0 } : null),
+    () => {
+      if (!initialComposeText) return null;
+      if (composeDoneKey) { try { if (window.sessionStorage.getItem(composeDoneKey)) return null; } catch { /* storage unreadable: seeded as before */ } }
+      return { text: initialComposeText, nonce: 0 };
+    },
   );
   const handleFillComposer = useCallback((text: string) => {
     setPrefillCommand((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
@@ -223,7 +261,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // Once the person has sent or cleared the moved line the note is DONE for that hand-over: the marked URL (`?compose=…&composeNote=<id>`) stays in the address bar, and a reload / a visit back to it re-seeds the
   // composer (3831) — without this the note would come back and say «not sent» about a line that was sent (a duplicate-send nudge). The memory is per room + the hand-over's OWN id (never the words, never a hash of
   // them): a later hand-over of the same text into the same room has a new id and is a new note; a picked room (no id) writes nothing. Browser storage, per tab; unreadable → just no memory.
-  const noticeDoneKey = composeNoticeId ? `sprintable:compose-note-done:${threadId}:${composeNoticeId}` : null;
+  const noticeDoneKey = composeDoneKey;
   useEffect(() => {
     if (!noticeDoneKey) return;
     try { if (window.sessionStorage.getItem(noticeDoneKey)) setComposeNoticeOpen(false); } catch { /* storage unreadable: the note simply has no memory */ }
@@ -232,12 +270,30 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     if (draft.trim()) { sawDraftRef.current = true; return; }
     if (!sawDraftRef.current) return;
     setComposeNoticeOpen(false);
+    setPrefillCommand((p) => (p !== null && p.nonce === 0 ? null : p)); // story 5043: the moved line is not seeded again by a remount of the box (the later fills — a picked candidate — have their own nonce and stay)
     if (noticeDoneKey) { try { window.sessionStorage.setItem(noticeDoneKey, '1'); } catch { /* as above */ } }
   }, [noticeDoneKey]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
+  // story 5060 — «a window of the past»: after a jump to an old line the list is the window around it, NOT the room's end. While it is, the live paths that assume «the list ends at the newest line» stand aside:
+  // a new line (SSE) is counted, not appended; the poll / reconnect read of the latest page is not merged in (it would leave a hole); the read mark is not moved. `awayRef` is what those handlers read (state in a closure would be stale).
+  const [awayFromLatest, setAwayFromLatestState] = useState(false);
+  const awayRef = useRef(false);
+  const setAway = useCallback((v: boolean) => { awayRef.current = v; setAwayFromLatestState(v); }, []);
+  const [newerCursor, setNewerCursor] = useState<string | null>(null);
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  const awayNewIdsRef = useRef<Set<string>>(new Set());
+  const windowGenRef = useRef(0); // grows each time the list is replaced by a window (or by the latest page): a newer-side read that answers after that belongs to a window that is gone
+  const [newWhileAway, setNewWhileAway] = useState(0);
+  const [jump, setJump] = useState<{ id: string; seq: number } | null>(null);
+  const jumpSeqRef = useRef(0);
+  const [jumpFailed, setJumpFailed] = useState(false);
+  // the URL's `?messageId=` is the first target only: once the person has chosen a line of their own (or gone back to the end) it must not pull the screen back to it
+  const [deepLinkActive, setDeepLinkActive] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [showNewIndicator, setShowNewIndicator] = useState(false);
   // S5: 미지원 런타임 커맨드 차단 hint — 트리거 메시지 id에 keyed된 ephemeral state.
   // POST 응답 command_gate.blocked에서만 적재(persist 안 함·reload 시 소멸).
@@ -279,7 +335,17 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     return () => { cancelled = true; };
   }, []);
   // 1aeecdde P2: 답장 생성 중 에이전트 typing — #1353 GET /working 폴링(BE 45s TTL) 결과.
-  const [typingAgents, setTypingAgents] = useState<{ id: string; name: string }[]>([]);
+  // The working list is what the server last SAID — a read of GET /working or an SSE event, each row carrying `host_run` — tagged with the room it is for. Nothing is merged or remembered per agent: a newer list replaces the older one whole.
+  const [workingRows, setWorkingRows] = useState<{ thread: string; rows: WorkingRow[] }>({ thread: threadId, rows: [] });
+  const workingSeqRef = useRef(0); // bumped by every SSE event (an event carries the whole list): a read that was asked for BEFORE one is older than it and is not shown
+  const workingReadRef = useRef(0); // one number per read, newest wins: a read that is not the newest (an older one landing late — of this room or of the room before) is not shown
+  const workingNow = workingRows.thread === threadId ? workingRows.rows : NO_WORKING_ROWS;
+  const typingAgents = useMemo(() => namedWorkingAgents(workingNow, commandTargets), [workingNow, commandTargets]);
+  // story 5046 (codex 6th): what the COMPOSER judges is every row the server said — a row whose name this room cannot put (an agent that is not in the target list) is not shown in the «…is typing» line, but it still counts as a working agent that may be reached by a mention, and it is not a host (name '' · no runtime): the choice must not be drawn over it
+  const composerWorking = useMemo(() => workingNow.map((w) => {
+    const tg = (commandTargets ?? []).find((x) => x.agentId === w.member_id);
+    return { id: w.member_id, name: tg?.agentName ?? '', runtimeType: tg?.runtimeType ?? null, hostRun: w.host_run === true && !!tg?.agentName };
+  }), [workingNow, commandTargets]);
   // Deeplink (ade2d6d5): 진입 메시지를 일시적으로 하이라이트(ring). null이면 미표시.
   const [highlightId, setHighlightId] = useState<string | null>(null);
   // CB-S9: 스레드 패널 상태
@@ -301,7 +367,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // 훅이 반환하는 객체 자체는 매 렌더 새 참조라 그대로 deps에 넣으면 콜백 메모이제이션이
   // 무의미해진다(exhaustive-deps도 "readingPanel 전체"를 요구해 그 무의미함을 강제) — 여기서
   // 바로 구조분해해 안정 참조(각 함수는 훅 내부 useCallback([])로 고정)만 아래에서 쓴다.
-  const { stack: readingPanelStack, isOpenRef: activeReadingPanelRef, open: openReadingPanelStack, close: closeReadingPanelStack, navigateTo: navigateReadingPanelTo } = useReadingPanelStack();
+  const { stack: readingPanelStack, isOpenRef: activeReadingPanelRef, open: openReadingPanelStack, close: closeReadingPanelStack, navigateTo: navigateReadingPanelTo, expanded: readingPanelExpanded, toggleExpanded: toggleReadingPanelExpanded } = useReadingPanelStack();
 
   // story #2921 S6 — layout.tsx의 리스트 레일에 "지금 ReadingPanel이 열려 있는지"를 끌어올린다
   // (xl 미만에서 rail 자동 접힘 판단에 필요, 이 컴포넌트만 아는 상태라 layout.tsx가 직접 볼 수
@@ -311,6 +377,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   useEffect(() => {
     setReadingOpen(readingPanelStack.length > 0);
   }, [readingPanelStack.length, setReadingOpen]);
+  // story 5031 (C1 2b) — the rail provider outlives this view: leaving the room (e.g. straight to /chats) must not leave «a reading panel is open» behind — with the list at 400 the list would start folded between 1280 and 1535 for no reading panel at all
+  useEffect(() => () => setReadingOpen(false), [setReadingOpen]);
 
   // 스레드 열기: 현재 URL 유지한 채 history entry 추가
   const openThread = useCallback((message: ChatMessage) => {
@@ -331,10 +399,17 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // 임베드), 닫혀 있었으면 새 1단 스택으로 시작(정확한 truncation·history 정책은
   // use-reading-panel-stack.ts#open 참고).
   const openReadingPanel = useCallback((target: ReadingPanelTarget) => {
+    // story 5065 (선생님 11-30 «시안도 클릭하면 바로 보이는 화면…»): an artifact is not read in the side panel — one press opens ITS OWN screen (zoom · comments · versions). The address carries the way back to this line (`from=` → «← 채팅으로»).
+    // The ONE place every chat press lands in (a card · a chip in the words · a server card), so all of them follow.
+    const ownScreen = target.kind === 'entity' && target.entityType === 'artifact' ? getEntityHref('artifact', target.entityId, (h) => h) : null;
+    if (target.kind === 'entity' && ownScreen) {
+      router.push(withChatReturn(ownScreen, buildChatReturnToken(threadId, target.fromMessageId)));
+      return;
+    }
     activeThreadRef.current = false;
     setActiveThread(null);
     openReadingPanelStack(target);
-  }, [openReadingPanelStack]);
+  }, [openReadingPanelStack, router, threadId]);
 
   const closeReadingPanel = closeReadingPanelStack;
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -345,7 +420,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScrolledIdRef = useRef<string | null>(null);
   const scrollTargetRef = useRef<string | undefined>(undefined);
-  const scrollLoadAttemptsRef = useRef(0);
+  const aroundTriedForRef = useRef<string | null>(null); // story 5060: the deep link asks the server for the window around its line ONCE per target
   // scroll race fix: rAF(post-paint 측정)·settle 디바운스(prepend/이미지로드로 target 밀림 재보정)·done(유저 스크롤 존중).
   const scrollRafRef = useRef<number | null>(null);
   const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -407,18 +482,35 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     return el.scrollHeight - el.scrollTop - el.clientHeight <= 50;
   }, []);
 
+  // story 5031 (C1): reads of the LATEST messages (no `before`) take a ticket; only the newest ticket may say «failed» or end the initial loading — an older read that answers late
+  // (a reconnect / poll that was already in flight when «다시 시도» was pressed) must not bring a failure back over a retry that has succeeded. A success is a merge, so it is always applied.
+  // A read with `before` (older pages) never touches the ticket.
+  const latestReadSeqRef = useRef(0);
+  // …and the ticket of the newest read whose answer was APPLIED. A read of the latest messages that answers after a NEWER read has already been applied (a poll that was in flight when «다시 시도» was pressed,
+  // answering after the retry) carries an older snapshot: applying it would put the older newest-50 over the newer ones (`mergeBackfilledMessages` trusts `data` where they overlap) and its cursor over the newer cursor.
+  // It is dropped — but only then: an older answer that arrives while the newer read is still OUT is applied (a slow server must not starve the screen of every answer).
+  const appliedReadSeqRef = useRef(0);
   const fetchMessages = useCallback(async (before?: string): Promise<ChatMessage[] | undefined> => {
     let merged: ChatMessage[] | undefined;
+    // story 5060: away from the newest line, a read of the LATEST page (poll · reconnect · pull-down) has nothing to merge into — the window's end is not the room's end. A success with nothing in it; going back is `returnToLatest`.
+    if (!before && awayRef.current) return [];
+    const seq = before ? null : ++latestReadSeqRef.current;
+    const isNewest = () => seq === null || seq === latestReadSeqRef.current;
     try {
       const params = new URLSearchParams({ limit: '50' });
       if (before) params.set('before', before);
       const res = await fetch(`${apiPrefix}/${threadId}/messages?${params.toString()}`);
-      if (!res.ok) { setMessagesLoadFailed(true); return undefined; }
+      if (!res.ok) { if (isNewest()) setMessagesLoadFailed(true); return undefined; }
       // Backend: { data: _to_chat_message[], meta: { next_cursor, has_more } }
       const raw = await res.json() as Record<string, unknown>;
       const rawData = (Array.isArray(raw) ? raw : (raw.data ?? [])) as Record<string, unknown>[];
       const meta = Array.isArray(raw) ? null : raw.meta as { next_cursor?: string; has_more?: boolean } | undefined;
       const data = rawData.map(normalizeToMessage);
+      // a success is `[]`, not `undefined` (`handlePoll` reads `undefined` as a failure); nothing to mark read in an empty list
+      // story 5060: a read of the latest page that was already in flight when the person jumped to an old line answers into a window of the past — it has nothing to merge into (a hole)
+      if (!before && awayRef.current) return [];
+      if (seq !== null && seq < appliedReadSeqRef.current) return [];
+      if (seq !== null) appliedReadSeqRef.current = seq;
       if (before) {
         setMessages((prev) => { merged = [...data, ...prev]; return merged; });
       } else {
@@ -434,10 +526,10 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       // 안 서고 finally만 돌아 messages=[]·플래그=false로 「대화를 시작하세요」가
       // 다시 섰다. 이 함수의 계약(undefined 반환=실패, handlePoll이 그대로 소비)을
       // 지키며 던짐도 !res.ok와 동일하게 처리한다.
-      setMessagesLoadFailed(true);
+      if (isNewest()) setMessagesLoadFailed(true);
       return undefined;
     } finally {
-      setLoading(false);
+      if (isNewest()) setLoading(false);
       setLoadingMore(false);
     }
   }, [threadId, apiPrefix]);
@@ -445,6 +537,130 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   useEffect(() => {
     fetchMessages();
   }, [fetchMessages]);
+
+  // story 5060 — read the window AROUND one line (`?around=` · the server centres a reply as its parent) and make it the list. Returns the centred line's id and the window, or null when the line is not reachable (not in this room · the read failed).
+  const readWindowAround = useCallback(async (id: string): Promise<{ anchorId: string; data: ChatMessage[] } | null> => {
+    try {
+      const res = await fetch(`${apiPrefix}/${threadId}/messages?around=${encodeURIComponent(id)}&limit=50`);
+      if (!res.ok) return null;
+      const page = await readMessagesPage(res);
+      if (!page) return null;
+      const meta = page.meta as { next_cursor?: string | null; has_more?: boolean; newer_cursor?: string | null; has_newer?: boolean; anchor_id?: string };
+      const data = page.data.map(normalizeToMessage);
+      latestReadSeqRef.current += 1; // a latest-page read that is still out must not answer over the window
+      windowGenRef.current += 1;
+      setMessages(data);
+      setCursor(meta.next_cursor ?? null);
+      setHasMore(meta.has_more ?? false);
+      setNewerCursor(meta.newer_cursor ?? null);
+      awayNewIdsRef.current = new Set();
+      setNewWhileAway(0);
+      setAway(meta.has_newer === true); // a window that already reaches the room's end is not «away»
+      setMessagesLoadFailed(false);
+      return { anchorId: meta.anchor_id ?? id, data };
+    } catch {
+      return null;
+    }
+  }, [apiPrefix, threadId, setAway]);
+
+  // go to a line of this room — already on the screen: just scroll to it; else the window around it. A hit that is a reply goes to its parent's window and opens the parent's thread.
+  const goToMessage = useCallback(async (id: string, parentId?: string | null): Promise<void> => {
+    setJumpFailed(false);
+    setDeepLinkActive(false);
+    const target = parentId ?? id;
+    let list = messagesRef.current;
+    let anchorId = target;
+    if (!list.some((m) => m.id === target)) {
+      const win = await readWindowAround(target);
+      if (!win) { setJumpFailed(true); return; }
+      list = win.data;
+      anchorId = win.anchorId;
+    }
+    setJump({ id: anchorId, seq: ++jumpSeqRef.current });
+    if (parentId) {
+      const parent = list.find((m) => m.id === parentId);
+      if (parent) openThread(parent);
+    }
+  }, [readWindowAround, openThread]);
+
+  // back to the room's end: the latest page REPLACES the window (a merge would leave the hole between them)
+  // Answers whether the screen is at the end now. The away state is left ONLY when the latest page has really come (a failed read leaves the window, the strip and the live counting as they were — the button can be pressed again).
+  const returnToLatest = useCallback(async (): Promise<boolean> => {
+    setDeepLinkActive(false);
+    const seq = ++latestReadSeqRef.current;
+    try {
+      const res = await fetch(`${apiPrefix}/${threadId}/messages?limit=50`);
+      if (!res.ok) return !awayRef.current;
+      const page = await readMessagesPage(res);
+      if (!page) return !awayRef.current;
+      const meta = page.meta as { next_cursor?: string; has_more?: boolean };
+      if (seq !== latestReadSeqRef.current) return !awayRef.current;
+      const data = page.data.map(normalizeToMessage);
+      windowGenRef.current += 1;
+      setAway(false);
+      setNewerCursor(null);
+      awayNewIdsRef.current = new Set();
+      setNewWhileAway(0);
+      setJump(null);
+      setMessages(data);
+      setCursor(meta.next_cursor ?? null);
+      setHasMore(meta.has_more ?? false);
+      shouldScrollToBottomRef.current = true;
+      const latest = data[data.length - 1];
+      if (latest) markRead(latest.created_at);
+      void fetchMessages(); // fills what arrived while the page was on its way (a merge — the live paths are back)
+      return true;
+    } catch {
+      return !awayRef.current;
+    }
+  }, [apiPrefix, threadId, setAway, markRead, fetchMessages]);
+
+  // the window's NEWER side (`?after=`): appended to the end; when the server has no more, the window has met the room's end — the live paths take over again (and one merge read fills what arrived meanwhile)
+  const loadNewer = useCallback(async (): Promise<void> => {
+    if (!awayRef.current || !newerCursor || loadingNewer) return;
+    const gen = windowGenRef.current;
+    setLoadingNewer(true);
+    try {
+      const res = await fetch(`${apiPrefix}/${threadId}/messages?after=${encodeURIComponent(newerCursor)}&limit=50`);
+      if (!res.ok) return;
+      const page = await readMessagesPage(res);
+      if (!page || gen !== windowGenRef.current) return; // the window it was read for is gone (another jump · back to the end)
+      const meta = page.meta as { newer_cursor?: string | null; has_newer?: boolean };
+      const data = page.data.map(normalizeToMessage);
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...prev, ...data.filter((m) => !seen.has(m.id))];
+      });
+      if (meta.has_newer === true && meta.newer_cursor) {
+        setNewerCursor(meta.newer_cursor);
+      } else {
+        setNewerCursor(null);
+        setAway(false);
+        awayNewIdsRef.current = new Set();
+        setNewWhileAway(0);
+        void fetchMessages();
+      }
+    } catch {
+      // the strip's button stays: the person can press it again
+    } finally {
+      setLoadingNewer(false);
+    }
+  }, [apiPrefix, threadId, newerCursor, loadingNewer, setAway, fetchMessages]);
+
+  // story 5046 (C13): the server's record of how a «끝나고 이어서» message of mine went in arrives AFTER the send (the agent's host reports when it hands the message in) and nothing pushes it — so while one is still
+  // waiting for its record the list is read again every 5 s (the newest 50 are replaced by what the server has, which is how a late field reaches the screen). Not for ever: a message older than 15 minutes is no longer waited for.
+  const awaitingDeliveryRecord = messages.some((m) => m.created_by === currentTeamMemberId && m.delivery_mode === 'after_turn' && !m.delivery_log && m.deleted_at === null);
+  const messagesForRecordRef = useRef(messages);
+  useEffect(() => { messagesForRecordRef.current = messages; }, [messages]);
+  useEffect(() => {
+    if (!awaitingDeliveryRecord) return;
+    const timer = window.setInterval(() => {
+      const stillWaiting = messagesForRecordRef.current.some((m) => m.created_by === currentTeamMemberId && m.delivery_mode === 'after_turn' && !m.delivery_log && m.deleted_at === null && Date.now() - Date.parse(m.created_at) < 15 * 60 * 1000);
+      if (stillWaiting) void fetchMessages();
+      else window.clearInterval(timer); // nothing is waited for any more (the only one left was past the 15 minutes): the loop ends here instead of ticking for ever
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [awaitingDeliveryRecord, currentTeamMemberId, fetchMessages]);
 
   useEffect(() => {
     if (!loading && isFirstLoad.current) {
@@ -470,11 +686,20 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
 
   // 1aeecdde P2: 에이전트 typing 즉시 해제(답장 메시지 도착 시·다음 폴링 전 갭 제거).
   const clearTyping = useCallback((agentId: string) => {
-    setTypingAgents((prev) => (prev.some((a) => a.id === agentId) ? prev.filter((a) => a.id !== agentId) : prev));
-  }, []);
+    // (a reply asks for no new read: the server clears the agent's working state with the reply and sends the `conversation.working` event right after — that event is the newer list)
+    setWorkingRows((prev) => (prev.thread === threadId && prev.rows.some((a) => a.member_id === agentId) ? { thread: prev.thread, rows: prev.rows.filter((a) => a.member_id !== agentId) } : prev));
+  }, [threadId]);
 
   const addMessage = useCallback((msg: ChatMessage) => {
     clearTyping(msg.created_by); // 답장 도착 → 해당 에이전트 typing 즉시 해제(AC1)
+    // story 5060: away from the room's end the new line is counted («새 글 N · 최신으로»), not put after a window of the past
+    if (awayRef.current) {
+      if (!awayNewIdsRef.current.has(msg.id)) {
+        awayNewIdsRef.current.add(msg.id);
+        setNewWhileAway(awayNewIdsRef.current.size);
+      }
+      return;
+    }
     const nearBottom = isNearBottom();
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
@@ -519,42 +744,60 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   }, [threadId, addMessage]);
 
   // AC4: 재연결 시 누락 메시지 backfill
+  // 1aeecdde P2: working 목록 — 처음 · 재연결 때 GET /working 한 번(통째로 바꿈), 그 뒤는 conversation.working SSE 이벤트의 값만(story 5046: 이벤트도 행마다 host_run을 싣는다).
+  // 이름=commandTargets(없으면 미표시 graceful). 읽는 동안 이벤트나 답글이 오면 그 읽기는 더 옛것이라 보이지 않는다(workingSeqRef).
+  const fetchWorking = useCallback(async (): Promise<boolean> => {
+    const seq = workingSeqRef.current;
+    const ticket = ++workingReadRef.current;
+    try {
+      const res = await fetchWithAuth(`/api/conversations/${threadId}/working`);
+      if (!res.ok) return false;
+      const json = await res.json() as { data?: WorkingRow[] };
+      if (seq === workingSeqRef.current && ticket === workingReadRef.current) setWorkingRows({ thread: threadId, rows: json.data ?? [] });
+      return true;
+    } catch { return false; }
+  }, [threadId]);
+  // A read that is asked for again when it fails (2 s · 4 s · 6 s) — the first read and the read a reconnect makes alike. Without it a newer read that FAILS would leave nothing: the older read that succeeded was set aside for it.
+  // A retry belongs to the room (and the view's life) it was asked in: the generation number ends it when the room changes or the view goes.
+  const workingRetryGenRef = useRef(0);
+  const workingRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readWorkingWithRetry = useCallback((gen: number, attempt: number): void => {
+    void fetchWorking().then((ok) => {
+      if (ok || attempt >= 3 || gen !== workingRetryGenRef.current) return;
+      workingRetryTimerRef.current = setTimeout(() => { workingRetryTimerRef.current = null; if (gen === workingRetryGenRef.current) readWorkingWithRetry(gen, attempt + 1); }, 2000 * (attempt + 1));
+    });
+  }, [fetchWorking]);
+  // Every start of a read is its OWN chain (a new number; the older chain's timer is taken away): a reconnect that comes while an earlier chain is still waiting to retry does not add a second chain, it replaces it.
+  const startWorkingRead = useCallback((): void => {
+    if (workingRetryTimerRef.current) { clearTimeout(workingRetryTimerRef.current); workingRetryTimerRef.current = null; }
+    readWorkingWithRetry(++workingRetryGenRef.current, 0);
+  }, [readWorkingWithRetry]);
+
   // story #3081(정본 ③) — backfill이 놓친 신규 메시지를 채워도 이 fetchMessages 경로는
   // addMessage(SSE 실시간 수신)와 달리 markRead를 안 태웠다 — 활성 뷰어가 하단을 보고
   // 있어도 배지가 안 꺼지는 갭. fetchMessages가 반환하는 실 데이터(merged 결과)로
   // 최신 메시지를 판별해 addMessage와 동일 조건(isNearBottom)으로 mark-read한다.
   const handleReconnect = useCallback(() => {
+    startWorkingRead(); // story 5046: an event missed while the stream was down: the working list is read again whole (it is not left as it was) — and again if that read fails
     void fetchMessages().then((latest) => {
       const markReadIso = resolveBackfillMarkReadIso(latest, isNearBottom());
       if (markReadIso) markRead(markReadIso);
     });
-  }, [fetchMessages, isNearBottom, markRead]);
+  }, [fetchMessages, startWorkingRead, isNearBottom, markRead]);
 
-  // 1aeecdde P2: working 폴링(#1353 GET /working·in-memory 45s TTL) → typingAgents.
-  // 이름=commandTargets(없으면 미표시 graceful). poll이 BE working 셋 그대로 반영(클라 TTL 불요).
-  const fetchWorking = useCallback(async () => {
-    try {
-      const res = await fetchWithAuth(`/api/conversations/${threadId}/working`);
-      if (!res.ok) return;
-      const json = await res.json() as { data?: Array<{ member_id: string }> };
-      const next = (json.data ?? [])
-        .map((w) => ({ id: w.member_id, name: (commandTargets ?? []).find((tg) => tg.agentId === w.member_id)?.agentName }))
-        .filter((a): a is { id: string; name: string } => !!a.name);
-      setTypingAgents(next);
-    } catch { /* non-critical */ }
-  }, [threadId, commandTargets]);
-
-  // R2(da9d1781): 1.5s working 폴 제거 → conversation.working SSE 이벤트로 typing 갱신(payload 가
-  // working 목록을 실음). 마운트 1회 fetch 로 초기 상태만(이벤트는 변경 시 push). 재연결 시도 catch-up.
+  // R2(da9d1781): 1.5s working 폴 제거 → conversation.working SSE 이벤트로 목록 갱신(payload 가 working 목록을 실음 — story 5046: 행마다 host_run도). 이벤트의 값이 곧 목록이다(합치지 않고 통째로 바꿈).
   const handleWorking = useCallback((payload: SseWorkingPayload) => {
     if (payload.conversation_id !== threadId) return;
-    const next = (payload.working ?? [])
-      .map((w) => ({ id: w.member_id, name: (commandTargets ?? []).find((tg) => tg.agentId === w.member_id)?.agentName }))
-      .filter((a): a is { id: string; name: string } => !!a.name);
-    setTypingAgents(next);
-  }, [threadId, commandTargets]);
+    workingSeqRef.current += 1;
+    setWorkingRows({ thread: threadId, rows: payload.working ?? [] });
+  }, [threadId]);
 
-  useEffect(() => { void fetchWorking(); }, [fetchWorking]);
+  // the first read — a room that is already working when the view opens is not left waiting for an event
+  useEffect(() => {
+    startWorkingRead();
+    return () => { workingRetryGenRef.current += 1; if (workingRetryTimerRef.current) { clearTimeout(workingRetryTimerRef.current); workingRetryTimerRef.current = null; } };
+  }, [startWorkingRead]);
+
 
   // story #2987 — AC2 후반(연결 끊김 표시+수동 갱신). `connected`는 훅이 이미 반환하던 값
   // (mux 경로는 getter로 최신값을 항상 읽되 참조 안정적 — story #2144)인데 이 컴포넌트가
@@ -682,10 +925,33 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       return at === undefined ? prev : { ...prev, content: '', deleted_at: at ?? new Date().toISOString() };
     });
   }, [messages, activeThread, threadId]);
+  // story 5062 (K2) — a card of this room was ANSWERED (this screen's own press, or another tab · person: the server's `conversation.block_answered` frame): the card turns into its answer at once,
+  // and a fetch that was already in flight when it was answered must not bring the open card back (re-applied after every change of the list, before paint — the same list when nothing changes)
+  useLayoutEffect(() => { setMessages((prev) => applyKnownBlockAnswers(prev, threadId)); }, [messages, threadId]);
+  useEffect(() => onChatBlockAnswered((d) => {
+    if (d.conversationId !== threadId) return;
+    setMessages((prev) => withBlockAnswer(prev, d.messageId, d.blockIndex, d.answer));
+  }), [threadId]);
   useEffect(() => onChatMessageDeleted((d) => {
     if (d.conversationId !== threadId || !d.messageId) return;
     setMessages((prev) => withMessageTombstoned(prev, d.messageId!, d.deletedAt));
     setActiveThread((prev) => (prev && prev.id === d.messageId && !prev.deleted_at ? { ...prev, content: '', deleted_at: d.deletedAt ?? new Date().toISOString() } : prev));
+  }), [threadId]);
+
+  // story 5066 (K5c-2) — an agent UPDATED a card of this room in place: the server's frame (`useChatMessageUpdatedSse`, mounted by the chats layout) carries ids only; this screen reads THAT message again — with its own rights, so what this viewer may
+  // see is never decided by a frame — and puts the fresh blocks · form · «updated n-th» · words in the row. A read that fails changes nothing (the next load shows it).
+  useEffect(() => onChatMessageUpdated((d) => {
+    if (d.conversationId !== threadId) return;
+    void (async () => {
+      try {
+        const res = await fetchWithAuth(`/api/conversations/${threadId}/messages/${d.messageId}`);
+        if (!res.ok) return;
+        // the ONE shape the backend sends for a single message: the message itself (no `data` envelope — the BFF passes it through as is). Anything else is not a message: nothing is changed.
+        const body = await res.json() as Parameters<typeof normalizeToMessage>[0] & { id?: unknown };
+        if (typeof body?.id !== 'string' || body.id !== d.messageId) return;
+        setMessages((prev) => withMessageRefreshed(prev, normalizeToMessage(body)));
+      } catch { /* a screen that cannot read it keeps what it has */ }
+    })();
   }), [threadId]);
 
   // story #2349 — 사용자 차단. 낙관적 오버레이(blockedMemberIds)는 이미 로드된 메시지 목록을
@@ -787,8 +1053,15 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     );
   }, []);
 
-  const handleSend = useCallback(async (content: string, mentionedIds?: string[], attachments?: SendAttachment[]) => {
-    const body: Record<string, unknown> = { content, client_nonce: newClientNonce() }; // story #4440 — its echo is dropped here
+  const { nonceFor, accepted } = useSendAttempts();
+  const handleSend = useCallback(async (content: string, mentionedIds?: string[], attachments?: SendAttachment[], deliveryMode?: DeliveryMode) => {
+    // story 5043 (C10): the token belongs to the DRAFT, not to the call — the same words (and files · mentions · delivery) sent again after a send that failed or whose answer was lost carry the same token, so the server answers with
+    // the message that is already there instead of making a second copy; other words are another send with a new token. It is let go when the server has accepted the send.
+    const attemptKey = JSON.stringify([content, mentionedIds ?? null, attachments?.map((a) => a.url) ?? null, deliveryMode ?? null]);
+    // story 5060: a line sent from a window of the past goes to the room's end — and the screen follows it there first, so the sent line is not put after a window
+    if (awayRef.current) await returnToLatest();
+    const body: Record<string, unknown> = { content, client_nonce: nonceFor(attemptKey) }; // story #4440 — its echo is dropped here
+    if (deliveryMode === 'after_turn') body.delivery_mode = 'after_turn'; // story 5046 (C13): «끝나고 이어서» — «지금» is the server's default, never sent
     if (mentionedIds && mentionedIds.length > 0) body.mentioned_ids = mentionedIds;
     if (attachments && attachments.length > 0) body.attachments = attachments;
     const res = await fetch(`${apiPrefix}/${threadId}/messages`, {
@@ -799,6 +1072,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     if (!res.ok) await throwForFailedResponse(res, 'Failed to send message'); // …and so does a send that registers an attachment in such a room
     // Backend: { data: _to_chat_message } or { forked: true, forked_conversation_id, data }
     const raw = await res.json() as Record<string, unknown>;
+    accepted(attemptKey); // accepted (a 200 that answers a re-sent token is accepted too): the next send is a new one
     // AC3: DM fork 응답 감지 → 새 그룹 conversation으로 자동 네비게이션
     if (raw.forked === true && typeof raw.forked_conversation_id === 'string') {
       // story #4442 (Qadir · PO 00:04Z) — the message belongs to the new group: this tab's lists still hear about it (its
@@ -826,7 +1100,11 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     if (dropped.length) {
       setReferenceDropHints((prev) => ({ ...prev, [sent.id]: dropped }));
     }
-  }, [threadId, addMessage, apiPrefix, pathname, router]);
+  }, [threadId, addMessage, apiPrefix, pathname, router, nonceFor, accepted, returnToLatest]);
+
+  // story 5059 (B1): while this room is open, ⌘K can put a document in it as a card — through THIS send (the road every message takes); the registration goes with the room
+  const sendOne = useCallback((content: string) => handleSend(content), [handleSend]);
+  useRegisterRoomSend(sendOne);
 
   const dismissReferenceDropHint = useCallback((messageId: string) => {
     setReferenceDropHints((prev) => {
@@ -870,37 +1148,38 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     }
   });
 
-  // Deeplink (ade2d6d5): scrollToMessageId로 진입 시 해당 메시지로 스크롤 + 하이라이트.
-  // 메시지는 cursor 페이지네이션(50/page, 비-가상화)이라 대상이 아직 로드 안 된 이전 페이지에
-  // 있으면 이전 페이지를 (바운드 내에서) 로드하며 재시도. messages 변경마다 effect가 재실행되어
-  // 로드 후 다시 탐색한다. 대상 미발견·페이지 소진 시 no-op(graceful).
+  // Deeplink (ade2d6d5) + story 5060 (a hit chosen in the room search): go to a line — scroll to it and flash it (2.2 s).
+  // The target is either a chosen line (`jump`: a hit · the same hit again scrolls again, by `seq`) or the URL's `?messageId=`. A line that is not on the screen is NOT searched for page by page any more:
+  // the room reads the window AROUND it in one call (`goToMessage` → `?around=`), so a line further back than the latest ~500 is reached too. A line the room does not have (404) → nothing happens (graceful).
+  const urlTarget = deepLinkActive ? scrollToMessageId : undefined;
+  const scrollTargetId = jump ? jump.id : urlTarget;
+  const scrollTargetKey = jump ? `${jump.id}#${jump.seq}` : urlTarget;
   useEffect(() => {
-    if (!scrollToMessageId || loading) return;
-    // 대상이 바뀌면 시도/상태 리셋.
-    if (scrollTargetRef.current !== scrollToMessageId) {
-      scrollTargetRef.current = scrollToMessageId;
-      scrollLoadAttemptsRef.current = 0;
+    if (!scrollTargetId || loading) return;
+    // 대상이 바뀌면 상태 리셋.
+    if (scrollTargetRef.current !== scrollTargetKey) {
+      scrollTargetRef.current = scrollTargetKey;
       scrollDoneRef.current = false;
+      lastScrolledIdRef.current = null;
     }
     // settle 완료(추가 레이아웃 변화 없음) → 재보정 중단(유저 스크롤 존중).
     if (scrollDoneRef.current) return;
 
     const container = scrollRef.current;
     if (!container) return;
-    const el = container.querySelector<HTMLElement>(`#msg-${CSS.escape(scrollToMessageId)}`);
+    const el = container.querySelector<HTMLElement>(`#msg-${CSS.escape(scrollTargetId)}`);
     if (el) {
-      scrollLoadAttemptsRef.current = 0;
       // race fix: 동기 scrollIntoView 는 prepend 페이지 paint/이미지로드 前 측정→target 이 이후
       // 성장으로 밀려 off-screen(top≈15022). rAF 로 paint 後 측정 + messages 변경마다(prepend·이미지) center 재보정.
       if (scrollRafRef.current != null) cancelAnimationFrame(scrollRafRef.current);
       scrollRafRef.current = requestAnimationFrame(() => {
-        container.querySelector<HTMLElement>(`#msg-${CSS.escape(scrollToMessageId)}`)?.scrollIntoView({ block: 'center' });
+        container.querySelector<HTMLElement>(`#msg-${CSS.escape(scrollTargetId)}`)?.scrollIntoView({ block: 'center' });
       });
       // 첫 발견 시에만 하이라이트(2.2s).
-      if (lastScrolledIdRef.current !== scrollToMessageId) {
-        lastScrolledIdRef.current = scrollToMessageId;
+      if (lastScrolledIdRef.current !== scrollTargetKey) {
+        lastScrolledIdRef.current = scrollTargetKey ?? null;
         if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-        setHighlightId(scrollToMessageId);
+        setHighlightId(scrollTargetId);
         highlightTimerRef.current = setTimeout(() => setHighlightId(null), 2200);
       }
       // settle 디바운스: 추가 messages 변경 없이 안정되면 done(재보정 정지).
@@ -908,12 +1187,12 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       scrollSettleTimerRef.current = setTimeout(() => { scrollDoneRef.current = true; }, 600);
       return;
     }
-    // 미발견 + 이전 페이지 존재 → 바운드 내에서 이전 페이지 로드 후 재시도(messages 변경→effect 재실행).
-    if (hasMore && !loadingMore && scrollLoadAttemptsRef.current < MAX_SCROLL_LOAD_ATTEMPTS) {
-      scrollLoadAttemptsRef.current += 1;
-      void handleLoadMore();
+    // 미발견(URL 딥링크만 — 고른 줄은 goToMessage가 창을 읽은 뒤에만 jump가 선다): 그 줄 둘레 창을 한 번 읽는다.
+    if (!jump && urlTarget && aroundTriedForRef.current !== urlTarget) {
+      aroundTriedForRef.current = urlTarget;
+      void goToMessage(urlTarget);
     }
-  }, [scrollToMessageId, loading, messages, hasMore, loadingMore, handleLoadMore]);
+  }, [scrollTargetId, scrollTargetKey, jump, urlTarget, loading, messages, goToMessage]);
 
   // 스크롤을 직접 내리면 인디케이터 자동 해제 + story #1977: 하단 근접 시 mark-read(마커를
   // 지나 실제로 최신까지 봤을 때만 — 시안 "스크롤 하단 근접 시 POST /read up_to=최신 본 메시지").
@@ -922,6 +1201,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     if (!el) return;
     const onScroll = () => {
       if (isNearBottom()) {
+        // story 5060: the end of a window of the past is not the room's end — the read mark does not move; the newer side is read instead
+        if (awayRef.current) { void loadNewer(); return; }
         setShowNewIndicator(false);
         const latest = messages[messages.length - 1];
         if (latest) markRead(latest.created_at);
@@ -929,7 +1210,25 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [isNearBottom, messages, markRead]);
+  }, [isNearBottom, messages, markRead, loadNewer]);
+
+  // story 5060 — «find in this room»: ⌘F / Ctrl+F while the room is open (the desktop app has no page-find of its own to lose; in a plain browser the room's find takes the key while the room is open) and the header's button (`searchSignal`).
+  const openSearch = useCallback(() => { setSearchOpen(true); setSearchFocusSeq((n) => n + 1); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        // not while another layer owns the keys (a dialog's focus trap · a key somebody else already used) — the room's find must not steal the key from it
+        if (e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog[open]')) return;
+        e.preventDefault();
+        openSearch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openSearch]);
+  useEffect(() => { if (searchSignal) openSearch(); }, [searchSignal, openSearch]);
+  const formatSearchTime = useCallback((iso: string) => formatViewerDate(iso, locale, displayTimezone, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) ?? '', [locale, displayTimezone]);
+  const onSearchJump = useCallback((hit: RoomSearchHit) => { void goToMessage(hit.id, hit.threadId); }, [goToMessage]);
 
   // Auto-load when scrolled to top (IntersectionObserver watches topSentinelRef inside scrollRef)
   useEffect(() => {
@@ -975,6 +1274,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   const groups = groupByDate(messages, locale, displayTimezone);
   // [SID:4311 PR 3] 발신자 라벨 — 같은 이름 서로 다른 발신자 둘이면 «· ID 앞 8자»(발신자 id마다 한 번 · 불러온 메시지 안에서만).
   // 내 메시지는 «나»로 서서 셈에서 뺀다(내 이름이 남의 줄에 꼬리를 만들지 않게).
+  // story 5032 (C2) — the sender's «→ @○○에게만 전달» line names agents by the room's participants
+  const deliveryNameOf = (memberId: string): string | undefined => participants?.find((p) => p.member_id === memberId)?.name?.trim() || undefined;
   const senderLabels = actorRowLabels(messages.filter((m) => m.created_by !== currentTeamMemberId).map((m) => ({ id: m.created_by, label: m.sender_name || t('team') })));
 
   // story #1977: "여기부터 안읽음" 마커 위치 — markerBoundary(동결된 진입 시점 last_read_at)
@@ -995,6 +1296,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // 헤더) ThreadPanel처럼 별도 상단 "뒤로" 바를 새로 만들지 않는다.
   const isMobileReadingView = readingPanelStack.length > 0;
   const isMobileRightPanelView = isMobileThreadView || isMobileReadingView;
+  // story 5034 (C4): how the chat and the reading panel share the row — the normal rule is the shell lane's (unchanged), the expanded mode (the whole window, chat beside) is the card story's
+  const panelLayout = readingPanelLayout({ expanded: readingPanelExpanded, railMode, isMobileReadingView });
 
   const unconnectedAgentParticipants = filterUnconnectedAgentParticipants(participants, currentTeamMemberId);
 
@@ -1012,13 +1315,13 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       {/* Mobile thread back — only while a thread panel is open (closes it). The page
           TopBar owns the conversation header, so this no longer duplicates it (S2). */}
       {isMobileThreadView && (
-        <div className="flex flex-shrink-0 items-center gap-2 border-b border-border/80 px-3 py-2 lg:hidden">
+        <div className="flex flex-shrink-0 items-center gap-2 border-b border-border px-3 py-2 lg:hidden">
           <button
             type="button"
             onClick={closeThread}
-            className="flex min-h-[44px] items-center gap-1 px-1 text-sm text-muted-foreground hover:text-foreground"
+            className="flex min-h-ds-control touch:min-h-ds-touch items-center gap-1 px-1 text-sm text-muted-foreground hover:text-foreground"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="size-ds-icon-md" />
             {t('title')}
           </button>
           <span className="truncate text-sm font-medium text-foreground">{t('threadLabel')}</span>
@@ -1029,7 +1332,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       <div className="flex min-h-0 flex-1 overflow-hidden">
 
         {/* Main chat — AC8: 모바일에서 스레드/리딩패널 뷰 활성 시 hidden */}
-        <div className={`relative flex min-w-0 flex-1 flex-col overflow-hidden ${isMobileRightPanelView ? 'hidden lg:flex' : 'flex'}`} {...roomDrop.handlers}>
+        <div className={`relative flex min-w-0 flex-1 flex-col overflow-hidden ${isMobileRightPanelView ? 'hidden lg:flex' : 'flex'}`} style={panelLayout.chatStyle} {...roomDrop.handlers}>
           {/* story 4946 — the drop guide while a file is over the room (the storage screen's own guide: the same dashed panel, no new part) */}
           {roomDrop.dragging ? (
             <div data-testid="room-drop-overlay" role="status" className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-ds-panel border-2 border-dashed border-ds-action bg-ds-action-soft/80 text-ds-body font-semibold text-ds-action-text">
@@ -1048,25 +1351,30 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               participants의 verified가 갱신돼 이 배너는 조건이 저절로 꺼진다(자연 소멸,
               별도 dismiss 상태 불요). */}
           {unconnectedAgentParticipants.length > 0 && (
-            <div className="flex flex-shrink-0 items-center gap-2 border-b border-warning-border bg-warning-tint px-3 py-2 text-xs text-foreground">
-              <UserX className="h-3.5 w-3.5 flex-shrink-0" />
-              <span className="flex-1">
-                {unconnectedAgentParticipants.length === 1
-                  ? agentNotConnectedBannerText(unconnectedAgentParticipants[0]!, t, tc)
-                  : t('agentNotConnectedBannerMulti', { count: unconnectedAgentParticipants.length })}
-              </span>
-              <Link
-                href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
-                className="flex items-center gap-1 rounded px-1.5 py-1 font-medium hover:bg-warning-border/40"
-              >
-                {ta('viewConnectionSettings')}
-              </Link>
-            </div>
+            <UnconnectedAgentBand
+              text={unconnectedAgentParticipants.length === 1
+                ? agentNotConnectedBannerText(unconnectedAgentParticipants[0]!, t, tc)
+                : t('agentNotConnectedBannerMulti', { count: unconnectedAgentParticipants.length })}
+              href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
+              linkLabel={ta('viewConnectionSettings')}
+            />
           )}
+          {/* story 5060 — find a word in this room (⌘F · the header's magnifier): the bar and the list of hits; a chosen hit goes to its line */}
+          <RoomSearchBar
+            open={searchOpen}
+            focusSeq={searchFocusSeq}
+            onClose={() => setSearchOpen(false)}
+            apiPrefix={apiPrefix}
+            roomId={threadId}
+            onJump={onSearchJump}
+            formatTime={formatSearchTime}
+            foldListOnChoose={isMobile}
+            notice={jumpFailed ? t('roomAwayJumpFailed') : null}
+          />
           {/* Messages */}
           <div
             ref={scrollRef}
-            className="relative min-h-0 flex-1 overflow-y-auto px-4 py-3"
+            className="relative min-h-0 flex-1 overflow-y-auto px-6 py-3"
           >
             {/* CB-S8: pull-to-refresh 인디케이터 */}
             {(pullDistance > 0 || isRefreshing) && (
@@ -1075,20 +1383,23 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                 style={{ height: isRefreshing ? 40 : pullDistance * 0.6 }}
               >
                 <RefreshCw
-                  className={`h-5 w-5 text-muted-foreground transition-transform ${isRefreshing ? 'animate-spin' : ''}`}
+                  className={`size-ds-icon-md text-muted-foreground transition-transform ${isRefreshing ? 'animate-spin' : ''}`}
                   style={{ transform: `rotate(${(pullDistance / PULL_THRESHOLD) * 180}deg)` }}
                 />
               </div>
             )}
             {loading ? (
               <div className="flex h-full items-center justify-center">
-                <p className="text-sm text-muted-foreground">{tc('loading')}</p>
+                {/* story 5031 (C1): role=status — pressing «다시 시도» removes the focused button, so the loading must be spoken */}
+                <p role="status" className="text-sm text-muted-foreground">{tc('loading')}</p>
               </div>
             ) : messages.length === 0 && messagesLoadFailed ? (
               <div className="flex h-full items-center justify-center">
-                <p role="alert" aria-live="assertive" aria-atomic="true" className="text-sm text-destructive">
-                  {t('messagesLoadFailed')}
-                </p>
+                {/* story 5031 (C1): a failed first read says so AND offers the way out — a finger on a phone had only the sentence (the auto-poll runs only while the live link is down; the pull-down is a hidden gesture) */}
+                <ErrorState
+                  title={t('messagesLoadFailed')}
+                  onRetry={() => { setLoading(true); void fetchMessages(); }}
+                />
               </div>
             ) : messages.length === 0 ? (
               <div className="flex h-full items-center justify-center">
@@ -1117,9 +1428,9 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                 {groups.map((group) => (
                   <div key={group.date} className="flex flex-col gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="h-px flex-1 bg-border/60" />
+                      <div className="h-px flex-1 bg-ds-line" />
                       <span className="text-editorial-meta text-muted-foreground">{group.date}</span>
-                      <div className="h-px flex-1 bg-border/60" />
+                      <div className="h-px flex-1 bg-ds-line" />
                     </div>
 
                     {group.messages.map((msg, idx) => {
@@ -1139,6 +1450,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                               <div className="h-px flex-1 bg-info/50" />
                             </div>
                           )}
+                          <ReadingPanelOrigin messageId={msg.id}>
                           <ChatBubble
                             message={
                               blockedMemberIds.has(msg.created_by) && msg.is_blocked_sender !== true
@@ -1148,8 +1460,10 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                             isMine={msg.created_by === currentTeamMemberId}
                             isGrouped={isGrouped}
                             senderLabel={senderLabels.get(msg.created_by)}
+                            deliveryNameOf={deliveryNameOf}
                             onOpenThread={openThread}
-                            onOpenReadingPanel={openReadingPanel}
+                            onGoToMessage={(id) => { void goToMessage(id); }}
+                            onOpenReadingPanel={(target) => openReadingPanel(target.kind === 'entity' ? { ...target, fromMessageId: msg.id } : target)}
                             onDelete={handleDeleteMessage}
                             onBlockUser={
                               msg.created_by !== currentTeamMemberId
@@ -1176,6 +1490,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                                   : { kind: 'start', onSelect: () => citeSelection.startSelection(msg.id) }
                             }
                           />
+                          </ReadingPanelOrigin>
                           {/* story #4761 (D3): 내가 방금 보낸 메시지가 스스로는 못 닿는 에이전트(맨 호스팅 MCP)로 갈 때 — «입력 중» 대신
                               사실과 할 일. 그 에이전트가 이 뒤로 한 마디라도 하면 줄이 사라진다. */}
                           {msg.created_by === currentTeamMemberId && (msg.agent_wake ?? recalledAgentWake(msg.id)) && (
@@ -1205,13 +1520,26 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
             )}
           </div>
 
+          {/* story 5060 — away from the room's end (after a jump to an old line): say so, offer the newer lines and the way back (new lines that came meanwhile are counted on the button) */}
+          {awayFromLatest && (
+            <div className="flex flex-shrink-0 flex-wrap items-center justify-center gap-2 border-t border-ds-line bg-ds-surface px-4 py-1.5" data-testid="room-away-strip">
+              <span role="status" className="text-ds-small text-ds-ink-2">{t('roomAwayBanner')}</span>
+              {newerCursor ? (
+                <Button type="button" variant="quiet" disabled={loadingNewer} onClick={() => void loadNewer()} data-testid="room-away-load-newer">{t('roomAwayLoadNewer')}</Button>
+              ) : null}
+              <Button type="button" variant="primary" onClick={() => void returnToLatest()} data-testid="room-away-back">
+                {newWhileAway > 0 ? t('roomAwayNewCount', { count: newWhileAway }) : t('roomAwayBackToLatest')}
+              </Button>
+            </div>
+          )}
+
           {/* AC2(CB-S8): 새 메시지 인디케이터 */}
           {showNewIndicator && (
             <div className="flex flex-shrink-0 justify-center py-1">
               <button
                 type="button"
                 onClick={() => { setShowNewIndicator(false); scrollToBottom(true); }}
-                className="rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-primary shadow-sm transition-colors hover:bg-muted/50"
+                className="rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-primary shadow-sm transition-colors hover:bg-ds-surface-high"
               >
                 {t('newMessagesIndicator')}
               </button>
@@ -1266,6 +1594,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               prefillCommand={prefillCommand}
               incomingFiles={incomingFiles}
               onDraftChange={handleDraftChange}
+              workingAgents={composerWorking}
             />
           </SupportLauncherClearance>
 
@@ -1291,7 +1620,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
           // `isMobileThreadView ? 'flex-1' : 'hidden w-80 …'` therefore always took the first branch, and on desktop the thread panel was `flex-1` like the main
           // column — an even split of the space, not the fixed 320 px slot the second branch described (that branch was dead code). Now: full screen on a phone
           // (`flex-1`), a FIXED slot from lg up (`flex-none`): 300 px between lg and xl, 320 px from xl.
-          <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right duration-150 flex flex-col overflow-hidden flex-1 lg:w-[300px] lg:flex-none xl:w-80">
+          <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right duration-150 @container flex flex-col overflow-hidden flex-1 lg:w-75 lg:flex-none xl:w-64">
             <ThreadPanel
               key={activeThread.id}
               parentMessage={activeThread}
@@ -1323,13 +1652,15 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
           // reading-panel.tsx 안쪽 콘텐츠 wrapper가 자기 key로 별도 담당, 자연 분리).
           // exit(닫기) 애니는 의도적 무(PO 판정 — 즉시 사라짐=반응성 피드백).
           <div
-            className={`motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right duration-150 flex flex-col overflow-hidden ${isMobileReadingView ? 'flex-1' : 'hidden lg:flex'}`}
+            className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right duration-150 flex flex-col overflow-hidden flex-1 lg:w-(--reading-w) lg:flex-none lg:shrink-0"
             // story #2921 S6(유나 확定④) — rail이 접힌/오버레이 상태(xl 미만+reading 열림)에선
             // clamp 대신 480px 고정(Pedro 산수: main 544 보장은 reading=480 전제). xl↑나
             // reading 닫힘(=railMode 'normal')은 기존 clamp(480,40vw,720) 그대로.
-            style={isMobileReadingView ? undefined : { width: railMode === 'normal' ? 'clamp(480px, 40vw, 720px)' : '480px', flexShrink: 0 }}
+            // story 5031 (C1, found by the BE lane · PO 11-26): `isMobileReadingView` is true whenever a panel is open, so the fixed width never applied — on a desktop the room and the panel split 50/50. A phone is full screen (`flex-1`); from lg up the panel is a fixed slot whose width is this CSS variable.
+            // C4 (5034): the whole-window tier brings its own flex style (panelLayout); the CSS variable is the fixed slot the other two tiers use — one style object carries both.
+            style={{ ...panelLayout.panelStyle, '--reading-w': railMode === 'normal' ? 'clamp(480px, 40vw, 720px)' : '480px' } as CSSProperties}
           >
-            <ReadingPanel stack={readingPanelStack} onNavigateTo={navigateReadingPanelTo} onClose={closeReadingPanel} />
+            <ReadingPanel stack={readingPanelStack} onNavigateTo={navigateReadingPanelTo} onClose={closeReadingPanel} expanded={readingPanelExpanded} onToggleExpanded={toggleReadingPanelExpanded} />
           </div>
         )}
       </div>

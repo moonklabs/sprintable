@@ -1,7 +1,7 @@
 'use client';
 
 import { EmbeddedServerProvider } from '@/components/embedded-server-context';
-import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from 'react';
+import { createContext, Fragment, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   TAB_PROJECT_STORAGE_KEY,
@@ -28,14 +28,19 @@ import { resolveChatsHref, resolveConnectRulesHref, type NavV3Flags, livePathPro
 import { MobileTabBar } from '@/components/nav/mobile-tab-bar';
 import { TopBar } from '@/components/nav/top-bar';
 import { TopBarProvider, useTopBar } from '@/components/nav/top-bar-context';
+import { BAR_HIDDEN_ON_PHONE_CLASS, barHiddenOnPhone } from '@/lib/top-bar-phone';
+import { useIsBelowLg } from '@/hooks/use-mobile';
 import { SidebarProvider, SidebarInset, useSidebar } from '@/components/ui/sidebar';
 import { ContextualPanelLayout, useContextualPanelState } from '@/components/ui/contextual-panel-layout';
 import { TeamPresencePanel } from '@/components/presence/team-presence-panel';
 import { useTeamPresence } from '@/components/presence/use-team-presence';
 import { useAgentAuthFailures } from '@/components/presence/use-agent-auth-failures';
 import { useChatUnreadTotal } from '@/hooks/use-chat-unread-total';
+import { useDepth1Shortcuts } from '@/hooks/use-depth1-shortcuts';
+import { useCommandPaletteShortcut } from '@/hooks/use-command-palette-shortcut';
 import { ReleaseNotesProvider } from '@/components/release-notes/release-notes-gate';
 import { RefreshProvider } from '@/contexts/refresh-context';
+import { isPanelPath } from '@/components/desktop-panel/panel-path';
 import { TeamPresenceToggleProvider } from '@/components/presence/team-presence-toggle';
 import { useShellBandsHeight } from '@/components/nav/shell-bands-height';
 import { ActivationChecklistBanner } from '@/components/dashboard/activation-checklist-banner';
@@ -194,11 +199,10 @@ function isTabRootPage(pathname: string): boolean {
 // 훅 호출도 함께 옮기면 mux 컨텍스트를 정상적으로 받는다(chat-list-view.tsx·chat-view.tsx의
 // useChatSse 호출과 동일한 위치 조건이 된다).
 function ShellBody({
-  currentTeamMemberId, showTopBar, tabletCentered, orgId, orgMemberships, projectId, projectMemberships,
+  currentTeamMemberId, tabletCentered, orgId, orgMemberships, projectId, projectMemberships,
   currentProjectSlug, userName, navV3Flags, children,
 }: {
   currentTeamMemberId?: string;
-  showTopBar: boolean;
   tabletCentered: boolean;
   orgId?: string;
   orgMemberships: OrgSwitcherItem[];
@@ -215,6 +219,8 @@ function ShellBody({
   const railOrgSlug = orgMemberships.find((o) => o.orgId === orgId)?.orgSlug;
   const { setOpen: setPaletteOpen } = useCommandPalette();
   const { open: listColumnOpen, toggleSidebar } = useSidebar();
+  useCommandPaletteShortcut(); // story 5032 (PO 11-27) — ⌘K opens the palette (the binding used to be inside AppSidebar)
+  useDepth1Shortcuts(); // story 5031 (C1 step 3) — ⌘1–⌘4 open the four places (the icon bar's titles name the keys)
   const openPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
   return (
     // story #4888 — the navigation bar's «홈» badge and the home screen read ONE model (the number of rows in «내 손이 필요해요»)
@@ -239,7 +245,6 @@ function ShellBody({
         navV3Flags={navV3Flags}
       />
       <ScrollShell
-        showTopBar={showTopBar}
         tabletCentered={tabletCentered}
         chatUnreadTotal={chatUnreadTotal}
         orgId={orgId}
@@ -255,9 +260,8 @@ function ShellBody({
 }
 
 function ScrollShell({
-  showTopBar, tabletCentered, chatUnreadTotal, orgId, orgMemberships, projectId, projectMemberships, navV3Flags, children,
+  tabletCentered, chatUnreadTotal, orgId, orgMemberships, projectId, projectMemberships, navV3Flags, children,
 }: {
-  showTopBar: boolean;
   tabletCentered: boolean;
   chatUnreadTotal: number;
   orgId?: string;
@@ -275,12 +279,15 @@ function ScrollShell({
   }, [setScrollContainer]);
   // story 4853 — a chat room scrolls this column down; coming back, the list must be where it was left (not scrolled down by the onboarding box's height)
   useShellListScrollMemory(scrollContainer, usePathname());
+  // story 5031 (5a follow-up): a phone's settings has no bar (as before); lg up every screen has it
+  const phoneNoBar = barHiddenOnPhone(usePathname());
+  const isBelowLg = useIsBelowLg();
   const t = useTranslations('presence');
   // 2505d27d: 상시 팀 presence 패널 — 2xl=inline right-rail / <2xl=drawer. storageKey로 open 영속.
   const panel = useContextualPanelState({ storageKey: 'team-presence', defaultOpen: true });
   // R2(da9d1781): presence SSE event-driven(3s 폴 제거). member_id 로 event-stream 구독.
   const { currentTeamMemberId, userName } = useDashboardContext();
-  const items = useTeamPresence(true);
+  const items = useTeamPresence(true, orgId); // story 5031 — the shell's organization: a switch asks again (the badge is outside the page body's key)
   const workingCount = items.filter((i) => i.working).length;
   // story #2852(2836 FE 조각) — presence 패널은 전역 상시 마운트라 「인증 실패」 뱃지 원자료도
   // 여기서 함께 폴한다(org-briefing 진입과 무관하게 늘 최신).
@@ -294,8 +301,10 @@ function ScrollShell({
     <TeamPresenceToggleProvider value={{ toggle: panel.togglePanel, workingCount, open: panelVisible }}>
     <SidebarInset className={cn('relative flex flex-col overflow-hidden', LAYER.page)}>
       <div ref={setRef} className="flex flex-1 min-h-0 flex-col overflow-y-auto pb-[var(--shell-launcher-clear,0px)]">
-        {showTopBar && (
+        {/* story 5031 (C1 step 5a · PO 11-27): every screen of the shell has the bar from lg up — /settings too. A PHONE's settings keeps no bar (PO follow-up): hidden by class until the width is known, then not mounted. */}
+        {phoneNoBar && isBelowLg ? null : (
           <TopBar
+            className={phoneNoBar ? BAR_HIDDEN_ON_PHONE_CLASS : undefined}
             orgId={orgId}
             orgMemberships={orgMemberships}
             projectId={projectId}
@@ -353,7 +362,7 @@ function ScrollShell({
           panelClassName="2xl:col-start-2 2xl:row-start-1"
           contentClassName={cn(
             'flex min-w-0 flex-col 2xl:col-start-1 2xl:row-start-1',
-            tabletCentered && 'min-[768px]:mx-auto min-[768px]:w-full min-[768px]:max-w-[640px] lg:max-w-none lg:mx-0',
+            tabletCentered && 'min-[768px]:mx-auto min-[768px]:w-full min-[768px]:max-w-160 lg:max-w-none lg:mx-0',
           )}
         >
           {children}
@@ -460,7 +469,6 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const showTopBar = !pathname.startsWith('/settings');
   const tabletCentered = isTabRootPage(pathname);
 
   // ⚠️카디르 라이브 재QA(2026-08-10, qa:changes) — 세션의 "현재 org" 정본은 `orgId`(me?.org_id)가
@@ -589,26 +597,38 @@ export function DashboardShell({
   // (`(el: T | null) => void`)라 <div ref={setBottomDockBannerSlot}>로 바로 꽂는다.
   const [bottomDockBannerSlot, setBottomDockBannerSlot] = useState<HTMLDivElement | null>(null);
 
+  const ctxValue = { currentTeamMemberId, orgId: effectiveOrgId, orgTimezone, projectId: effectiveProjectId, projectName: effectiveProjectName, currentProjectSlug: scopedProjectSlug, projectPathUnresolved: pathUnresolved, userName, role, currentMemberType, projectMemberships, projectMembershipsFailed, orgMemberships, orgSyncPending, bottomDockBannerSlot, setBottomDockBannerSlot, initialActivationComplete, activationSeedFromHint, activationOrgId, initialActivationCollapsed, navV3Flags, inShell: true };
+  // story 5042 (C9): an address of the desktop app's work panel is one small view inside the app window — the providers stay, the web's own frame (sidebar · top bar · dock · launcher) is not drawn
+  if (isPanelPath(shellPathname)) {
+    return (
+      <ToastProvider>
+        <DashboardCtx.Provider value={{ ...ctxValue, inShell: false }}>
+          <RefreshProvider>{children}</RefreshProvider>
+        </DashboardCtx.Provider>
+      </ToastProvider>
+    );
+  }
+
   return (
     <ToastProvider>
     <CommandPaletteProvider>
     <EmbeddedServerProvider embedded={embedded}>
-    <DashboardCtx.Provider value={{ currentTeamMemberId, orgId: effectiveOrgId, orgTimezone, projectId: effectiveProjectId, projectName: effectiveProjectName, currentProjectSlug: scopedProjectSlug, projectPathUnresolved: pathUnresolved, userName, role, currentMemberType, projectMemberships, projectMembershipsFailed, orgMemberships, orgSyncPending, bottomDockBannerSlot, setBottomDockBannerSlot, initialActivationComplete, activationSeedFromHint, activationOrgId, initialActivationCollapsed, navV3Flags, inShell: true }}>
+    <DashboardCtx.Provider value={ctxValue}>
       <RefreshProvider>
       <RealtimeProvider currentTeamMemberId={currentTeamMemberId}>
-        <TopBarProvider>
+        <TopBarProvider pathname={shellPathname}>
           {/* story #3756 — dashboard-shell-root가 --bottom-dock-inset·--mobile-tab-bar-h를
               소유(globals.css). MobileTabBar·BottomDock 둘 다 이 아래 자손이라 상속으로 그
               값을 읽는다.
-              story #4131 — 같은 요소가 --shell-chrome-h도 소유한다. TopBar 렌더 여부는 JS
-              불리언(showTopBar)이라 CSS 미디어 쿼리로 못 읽는다 — data 속성으로 다리를
-              놓는다(globals.css가 `[data-topbar-hidden]`로 분기, JS 측정 없이 CSS만으로
-              --shell-chrome-h를 계산하기 위한 유일한 JS 개입). */}
+              story #4131 — 같은 요소가 --shell-chrome-h도 소유한다(TopBar 몫 포함).
+              story 5031 (5a): lg 이상은 모든 화면이 TopBar를 그린다(/settings 포함) — 그래서 이 요소는
+              `data-topbar-hidden`을 싣지 않는다(globals.css의 그 분기는 «막대 없는 화면»을 위한 손잡이로만
+              남음). 폰(lg 미만)의 설정만 막대가 없던 그대로라 `data-topbar-hidden-phone`을 싣는다 —
+              globals.css가 lg 미만에서만 --shell-chrome-h의 막대 몫을 뺀다(lib/top-bar-phone.ts). */}
           {/* e2e/shell-chrome-overflow.4534.layout.spec.ts가 이 className을 소스에서 정규식으로 읽는다 — `className`이 `<SidebarProvider ` 바로 뒤여야 한다(다른 prop은 그 뒤). */}
-          <SidebarProvider className="h-svh dashboard-shell-root" open={listColumnOpen} onOpenChange={setListColumnOpen} data-topbar-hidden={showTopBar ? undefined : ''}>
+          <SidebarProvider className="h-svh dashboard-shell-root" open={listColumnOpen} onOpenChange={setListColumnOpen} data-topbar-hidden-phone={barHiddenOnPhone(pathname) ? '' : undefined}>
             <ShellBody
               currentTeamMemberId={currentTeamMemberId}
-              showTopBar={showTopBar}
               tabletCentered={tabletCentered}
               orgId={effectiveOrgId}
               orgMemberships={orgMemberships}
@@ -625,7 +645,10 @@ export function DashboardShell({
                     title={tCommon('projectOpenFailedTitle')} description={tCommon('projectOpenFailedDescription')}
                   />
                 ) : null)
-                : children}
+                // story 5031 — the page body belongs to ONE organization: when the shell's organization changes (the switcher · the org hint banner · an address of another organization) the body is mounted anew,
+                // the same as a reload would give — every screen asks again with the new organization (its requests carry no organization in the URL: it rides on the session · X-Org-Id), instead of each screen
+                // having to list the organization among its own dependencies. Same organization (another project · another page) = the same key = nothing is remounted. The frame (bars · panels · toasts · palette) is outside the key.
+                : <Fragment key={effectiveOrgId ?? ''}>{children}</Fragment>}
             </ShellBody>
             {/* story #3260 — SidebarProvider 안(ShellBody와 형제)에 마운트해야
                 useSidebar()로 실 사이드바 폭을 읽어 데스크톱 겹침을 피할 수 있다(2차 finding,

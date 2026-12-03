@@ -78,7 +78,7 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
 
       {isSettled ? (
         <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
-          {answer.decision === 'allow' ? <Check className="h-3.5 w-3.5 text-primary" /> : <X className="h-3.5 w-3.5 text-destructive" />}
+          {answer.decision === 'allow' ? <Check className="size-ds-icon-sm text-primary" /> : <X className="size-ds-icon-sm text-destructive" />}
           {answer.decision === 'allow' ? t('hitlApproved') : t('hitlDenied')}
           {answer.reason && <span className="font-normal text-muted-foreground">— {answer.reason}</span>}
         </div>
@@ -86,7 +86,7 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
         // 유나 design:changes — 만료는 사람의 결정(허용/거부)과 다른 성질(시스템 종료)이라
         // 같은 무게를 주지 않는다: muted + Clock으로 위계를 낮춘다.
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Clock className="h-3.5 w-3.5" aria-hidden />
+          <Clock className="size-ds-icon-sm" aria-hidden />
           {t('hitlExpired')}
         </div>
       ) : showDenyInput ? (
@@ -96,7 +96,7 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
             onChange={(e) => setReason(e.target.value)}
             placeholder={t('hitlDenyReasonPlaceholder')}
             disabled={locked}
-            className="h-8 flex-1"
+            className="h-8 flex-1 touch:min-h-ds-touch"
             autoFocus
           />
           <div className="flex gap-1.5">
@@ -106,11 +106,11 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
               variant="destructive"
               onClick={() => void respond(formatHitlReply('deny', reason))}
               disabled={locked}
-              className="flex-1 sm:flex-none"
+              className="flex-1 touch:min-h-ds-touch sm:flex-none"
             >
               {t('hitlDenySubmit')}
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setShowDenyInput(false)} disabled={submitting}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setShowDenyInput(false)} disabled={submitting} className="touch:min-h-ds-touch touch:min-w-ds-touch">
               {t('hitlCancel')}
             </Button>
           </div>
@@ -122,9 +122,10 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
             size="sm"
             onClick={() => void respond(formatHitlReply('allow'))}
             disabled={locked}
-            className="flex-1"
+            className="flex-1 touch:min-h-ds-touch"
           >
-            <Check className="h-3.5 w-3.5" aria-hidden />
+            {/* story 5079 — the person answers an agent's approval request with these two: on a touch screen each is a 44 high press (the drawn size stays on a mouse) */}
+            <Check className="size-ds-icon-sm" aria-hidden />
             {t('hitlAllow')}
           </Button>
           <Button
@@ -133,9 +134,9 @@ export function HitlApprovalCard({ request, createdAt, answer, onRespond }: Hitl
             variant="destructive"
             onClick={() => setShowDenyInput(true)}
             disabled={locked}
-            className="flex-1"
+            className="flex-1 touch:min-h-ds-touch"
           >
-            <X className="h-3.5 w-3.5" aria-hidden />
+            <X className="size-ds-icon-sm" aria-hidden />
             {t('hitlDeny')}
           </Button>
         </div>

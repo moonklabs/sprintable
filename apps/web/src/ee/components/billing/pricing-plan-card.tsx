@@ -87,7 +87,7 @@ export function PricingPlanCard({
       <div className="text-base font-semibold">{t(`tierName_${tier.id}`)}</div>
       <div className="mt-1 min-h-8 text-xs text-muted-foreground">{t(`tierPositioning_${tier.id}`)}</div>
 
-      <div className="mt-3 flex min-h-11 items-baseline gap-1">
+      <div className="mt-3 flex touch:min-h-ds-touch items-baseline gap-1">
         {isPricePublic ? (
           <>
             <span className="text-2xl font-extrabold tracking-tight">{formatKrw(displayPriceMonthlyKrw)}</span>
@@ -122,7 +122,7 @@ export function PricingPlanCard({
         </div>
       ) : isPricePublic && tier.id !== 'free' ? (
         isUpgrade ? (
-          <Button variant="default" size="sm" className="mb-4 w-full bg-brand text-brand-foreground hover:bg-brand/90" onClick={() => onUpgrade(tier.id)}>
+          <Button variant="default" size="sm" className="mb-4 w-full bg-brand text-brand-foreground hover:bg-ds-ink-2" onClick={() => onUpgrade(tier.id)}>
             {t('upgradeCta')}
           </Button>
         ) : (
@@ -140,7 +140,7 @@ export function PricingPlanCard({
         <div className="mb-4 h-8 w-full" aria-hidden="true" />
       ) : (
         <Button variant="ghost" size="sm" disabled className="mb-4 w-full bg-muted text-muted-foreground">
-          <Lock className="h-3.5 w-3.5" data-icon="inline-start" />
+          <Lock className="size-ds-icon-sm" data-icon="inline-start" />
           {t('comingSoonCta')}
         </Button>
       )}
@@ -164,7 +164,7 @@ export function PricingPlanCard({
         </li>
       </ul>
 
-      <div className={cn('mt-3 border-t border-dashed border-border pt-3 text-[11px]', limits.canPurchasePacks ? 'text-success' : 'text-warning-strong')}>
+      <div className={cn('mt-3 border-t border-dashed border-border pt-3 text-xs', limits.canPurchasePacks ? 'text-success' : 'text-warning-strong')}>
         {limits.canPurchasePacks ? t('reachGo') : t('reachStopFree')}
       </div>
     </div>

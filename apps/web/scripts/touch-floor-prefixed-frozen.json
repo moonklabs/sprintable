@@ -1,0 +1,9 @@
+{
+  "_comment": "story 5094 · 5099 · 5102(13파일 50곳을 마우스 자기 크기 · 터치 44로 바꿔 견본 한 줄만 남김) — `verify:touch-floor-prefixed` 얼림 목록. 채팅 밖에 «지금 있는» 접두 없는 44 바닥(`min-h`/`min-w`/`h`/`w`/`size`-`ds-touch` + 숫자 꼴 `min-h-11`/`min-w-11` · `min-h-[44px]`/`min-w-[44px]`)을 파일 이름 + 개수 + 까닭으로 얼린다. 늘면 RED(새 자리 — `touch:` 접두로 쓸 것) · 줄어도 RED(고쳤으면 개수를 맞출 것 · 줄기만 하게). 채팅 카드 부품(src/components/chat/)은 0이어야 하고 여기 못 오른다. 이 목록을 올리는 diff는 PO 확인 대상.",
+  "files": {
+    "src/components/ds/showcase/showcase-tokens.tsx": {
+      "count": 1,
+      "why": "ds 쇼케이스의 눈금 견본 — `h-ds-touch` 막대로 44 높이를 그려 보이는 것(누르는 자리가 아님) · 일부러 모든 포인터"
+    }
+  }
+}

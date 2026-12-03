@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ds/button';
+import { ErrorState } from '@/components/ds/error-state';
 import { Chip } from '@/components/ds/chip';
 import { DataText, joinDot } from '@/components/ds/data-text';
 import { Input } from '@/components/ds/input';
@@ -15,7 +16,7 @@ import { NativeSelect } from '@/components/ds/select';
 import { SectionHeader } from '@/components/ds/section-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { TopBarSlot } from '@/components/nav/top-bar-slot';
-import { AgentRunsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { AgentRunsTopBarTitle, TitleTopBarSlot, useAgentRunsTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { handleListKeys } from '@/lib/list-keys';
 import { parseCursorMeta } from '@/lib/pagination';
 import {
@@ -218,7 +219,7 @@ function RunSection({ title, runs, activeKey, onOpen, onActive, error, onRetry, 
       {error ? (
         <div role="alert" className="flex items-center gap-3 px-2 py-2 text-ds-small text-ds-ink-2">
           <span>{t('sectionLoadError')}</span>
-          {onRetry ? <Button type="button" variant="quiet" onClick={onRetry}><RotateCw className="mr-1.5 size-3.5" />{tc('retry')}</Button> : null}
+          {onRetry ? <Button type="button" variant="quiet" onClick={onRetry}><RotateCw className="mr-1.5 size-ds-icon-md" />{tc('retry')}</Button> : null}
         </div>
       ) : null}
       {runs.map((run) => <RunRow key={run.id} run={run} active={activeKey === run.id} onOpen={onOpen} onActive={onActive} />)}
@@ -227,7 +228,8 @@ function RunSection({ title, runs, activeKey, onOpen, onActive, error, onRetry, 
   );
 }
 
-export function AgentRunsList() {
+/** story 5035 (C5): `agentId` narrows the list to ONE agent's runs (the agent detail's «실행 기록» cell). The server already takes `agent_id` (no backend change); without it the list is every agent's, as before. */
+export function AgentRunsList({ agentId }: { agentId?: string } = {}) {
   const t = useTranslations('agentRuns');
   const tc = useTranslations('common');
   // story #3680(그라운딩 2026-09-07) — 이 컴포넌트가 project_id를 «전혀» 안 보내고 있었다. BE list_agent_runs는 project_id를 Query(...) 필수로 요구해 매 요청이 422였고, 옛 non-ok 처리가
@@ -257,6 +259,7 @@ export function AgentRunsList() {
     if (!projectId) throw new Error('projectId not ready');
     const params = new URLSearchParams();
     params.set('project_id', projectId);
+    if (agentId) params.set('agent_id', agentId);
     // story #3680 — 'all'은 서버 필터 값이 아니라 "필터 안 함"의 FE 표현(normalizeRunStatusFilter) — raw 'all'을 보내면 status=all이 BE Literal 422에 걸린다.
     const normalizedStatus = status === null ? null : normalizeRunStatusFilter(status);
     if (normalizedStatus) params.set('status', normalizedStatus);
@@ -269,7 +272,7 @@ export function AgentRunsList() {
     const json = await res.json();
     // story #2231 AC4: 이 프록시는 BE의 {data,meta} 전체를 다시 자기 data 필드에 얹는다 — 바깥 meta는 항상 null이라 「더 보기」가 지금 구조적으로 죽어 있다(프록시 자체 fix는 #2231 AC2 스코프).
     return { items: (json.data ?? []) as AgentRun[], nextCursor: parseCursorMeta(json.meta, 'agent-runs-list').nextCursor };
-  }, [projectId, fromDate, toDate, viewerTz]); // story #4443 PR3a — the day bounds are the viewer's zone
+  }, [projectId, agentId, fromDate, toDate, viewerTz]); // story #4443 PR3a — the day bounds are the viewer's zone
 
   // story #2000: 네트워크 throw(오프라인 등)에서도 스켈레톤이 영원히 안 남게 try/catch/finally + loadError/retryKey. story #3680 — projectId가 아직 없으면 요청 자체를 미룬다("아직 모른다").
   // story 4911: the «all» view makes three calls at once (all · failed · waiting on a person — measured on dev: 633 ms for the three together, one call alone ≈ 630 ms). The main list failing = the list is unreadable (the error
@@ -351,7 +354,7 @@ export function AgentRunsList() {
 
   return (
     <>
-      <TopBarSlot title={<AgentRunsTopBarTitle />} showContextChip />
+      <TitleTopBarSlot title={<AgentRunsTopBarTitle />} useText={useAgentRunsTopBarTitleText} showContextChip />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Filters — one line: the status (the same values as before) and the period (the same two dates) */}
@@ -383,14 +386,7 @@ export function AgentRunsList() {
               ))}
             </div>
           ) : loadError ? (
-            <div className="flex flex-col items-center gap-3 py-12 text-center">
-              <p className="text-sm font-medium text-ds-ink">{tc('error')}</p>
-              <p className="text-xs text-ds-ink-3">{tc('errorDescription')}</p>
-              <Button variant="secondary" onClick={() => setRetryKey((k) => k + 1)}>
-                <RotateCw className="mr-1.5 size-3.5" />
-                {tc('retry')}
-              </Button>
-            </div>
+            <ErrorState description={tc('errorDescription')} onRetry={() => setRetryKey((k) => k + 1)} />
           ) : total === 0 && data && !(grouped && (data.failed === null || data.hitl === null)) ? (
             // story #3680 AC3 — 기본 창(넓히지 않은 상태)의 0건은 "실행 없음"과 다른 사실이다("창 밖일 수 있다") — 날짜를 한 번이라도 건드렸으면 일반 문구로.
             isDefaultWindow ? (

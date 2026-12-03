@@ -382,7 +382,7 @@ export default function GateDetailPage() {
             onClick={() => router.replace(flatHref('/inbox?tab=gates'))}
             className="flex flex-shrink-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="size-ds-icon-md" />
             {t('gateDetailBackToInbox')}
           </button>
         }
@@ -486,7 +486,7 @@ export default function GateDetailPage() {
                     물었고 무슨 전제였는지»는 감사 가치가 있다 — GateActivityHistory와 같은
                     원칙, 위 §2975 AC4 주석 참조). */}
                 {decisionFacts ? (
-                  <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                  <div className="space-y-2 rounded-lg border border-border bg-ds-surface-sunk p-3">
                     <p className="text-sm whitespace-pre-wrap text-foreground">{decisionFacts.question}</p>
                     {decisionFacts.assumption ? (
                       <p className="text-xs whitespace-pre-wrap text-muted-foreground">
@@ -506,7 +506,7 @@ export default function GateDetailPage() {
                             {decisionFacts.options.map((option) => (
                               <label
                                 key={option}
-                                className="flex cursor-pointer items-start gap-1.5 rounded-md p-1 text-xs text-foreground hover:bg-muted/40"
+                                className="flex cursor-pointer items-start gap-1.5 rounded-md p-1 text-xs text-foreground hover:bg-ds-surface-high"
                               >
                                 <RadioGroupItem value={option} className="mt-0.5" />
                                 <span>{option}</span>
@@ -660,7 +660,7 @@ export default function GateDetailPage() {
               <>
                 {transitionError ? (
                   <p
-                    className="rounded-lg border border-destructive/30 bg-destructive-tint px-3 py-2 text-xs text-foreground"
+                    className="rounded-lg border border-destructive bg-destructive-tint px-3 py-2 text-xs text-foreground"
                     role="alert"
                     aria-live="assertive"
                     aria-atomic="true"
@@ -675,7 +675,7 @@ export default function GateDetailPage() {
                     disabled={resolving}
                     onClick={() => setRejectPanelOpen(true)}
                   >
-                    <XCircle className="size-4" />
+                    <XCircle className="size-ds-icon-md" />
                     {t('gateReject')}
                   </Button>
                   <Button
@@ -684,7 +684,7 @@ export default function GateDetailPage() {
                     // story #3113(AC3) — 선택안을 note에 실어 resolution_note로 영구 기록.
                     onClick={() => void transition('approved', requiresOptionChoice ? t('decisionSelectedNote', { option: selectedOption ?? '' }) : undefined)}
                   >
-                    <CheckCircle className="size-4" />
+                    <CheckCircle className="size-ds-icon-md" />
                     {resolving ? '...' : t(approveButtonLabelKey)}
                   </Button>
                 </div>

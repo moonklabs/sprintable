@@ -154,7 +154,7 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
     return (
       <NodeViewWrapper data-testid="page-embed-circular">
         <div className="flex items-center gap-2 rounded-xl border border-destructive-border bg-destructive-tint px-4 py-3 text-sm text-foreground">
-          <AlertCircle className="size-4 shrink-0 text-destructive" />
+          <AlertCircle className="size-ds-icon-sm shrink-0 text-destructive" />
           <span>{tDocs('pageEmbedSelf')}</span>
         </div>
       </NodeViewWrapper>
@@ -171,7 +171,7 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
           onSubmit={handleSubmit}
           className="flex items-center gap-2 rounded-xl border border-overlay-line-1 bg-overlay-fill-1 px-4 py-3"
         >
-          <FileText className="size-4 shrink-0 text-muted-foreground" />
+          <FileText className="size-ds-icon-sm shrink-0 text-muted-foreground" />
           <Input
             ref={inputRef}
             type="text"
@@ -180,21 +180,21 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
             placeholder={tDocs('pageEmbedPlaceholder')}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
-            // 겹침색 면(bg-overlay-fill-1) 안이라 흐린 안내 글자를 받치는 불투명 면을 남긴다(부품은 투명 · dark:bg-input/30).
+            // 겹침색 면(bg-overlay-fill-1) 안이라 흐린 안내 글자를 받치는 불투명 면을 남긴다(부품은 투명 · dark:bg-ds-surface-sunk).
             className="min-w-0 flex-1 bg-card dark:bg-card"
             autoFocus
           />
           <button
             type="submit"
             disabled={loading}
-            className="rounded-lg bg-brand/14 px-3 py-1 text-xs font-medium text-brand-text hover:bg-brand/24"
+            className="rounded-lg bg-ds-action-soft px-3 py-1 text-xs font-medium text-brand-text hover:bg-brand/24"
           >
             {tChats('embedFormEmbed')}
           </button>
         </form>
         {error ? (
           <p id={errorId} role="alert" className="mt-1.5 flex items-start gap-1.5 break-keep px-1 text-xs text-destructive [overflow-wrap:anywhere]">
-            <AlertCircle className="mt-px size-3.5 shrink-0" />
+            <AlertCircle className="mt-px size-ds-icon-sm shrink-0" />
             <span>{error}</span>
           </p>
         ) : null}
@@ -207,7 +207,7 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
     return (
       <NodeViewWrapper data-testid="page-embed-loading">
         <div className="flex items-center gap-2 rounded-xl border border-overlay-line-1 bg-overlay-fill-1 px-4 py-3 text-sm text-muted-foreground">
-          <RefreshCw className="size-4 shrink-0 animate-spin" />
+          <RefreshCw className="size-ds-icon-sm shrink-0 animate-spin" />
           <span>{tDocs('pageEmbedLoading')}</span>
         </div>
       </NodeViewWrapper>
@@ -219,7 +219,7 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
     return (
       <NodeViewWrapper data-testid="page-embed-error">
         <div className="flex items-center gap-2 rounded-xl border border-overlay-line-1 bg-overlay-fill-1 px-4 py-3">
-          <AlertCircle className="size-4 shrink-0 text-muted-foreground" />
+          <AlertCircle className="size-ds-icon-sm shrink-0 text-muted-foreground" />
           {/* story #4371(유나 판) — 한국어 오류 문장이 낱말 중간(음절)에서 꺾이지 않게(입력칸 오류 줄과 같은 break-keep). */}
           <span className="min-w-0 flex-1 break-keep text-sm text-muted-foreground [overflow-wrap:anywhere]">{error}</span>
           <button
@@ -245,12 +245,12 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') onNavigate?.(doc.slug);
           }}
-          className="group flex cursor-pointer items-center gap-3 rounded-xl border border-overlay-line-1 bg-overlay-fill-1 px-4 py-3 transition-colors hover:border-brand/30 hover:bg-brand/6"
+          className="group flex cursor-pointer items-center gap-3 rounded-xl border border-overlay-line-1 bg-overlay-fill-1 px-4 py-3 transition-colors hover:border-ds-line-control hover:bg-ds-surface-sunk"
         >
           {doc.icon ? (
             <span className="shrink-0 text-lg">{doc.icon}</span>
           ) : (
-            <FileText className="size-5 shrink-0 text-brand-text" />
+            <FileText className="size-ds-icon-md shrink-0 text-brand-text" />
           )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-foreground">

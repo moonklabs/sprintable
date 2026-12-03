@@ -246,15 +246,15 @@ export default function ChannelPage() {
               >
                 <div className={`flex min-w-0 max-w-prose flex-col gap-0.5 ${isOwn ? 'items-end' : 'items-start'}`}>
                   {!isOwn && <p className="m-0 text-ds-small text-ds-ink-2">{msg.senderName}</p>}
-                  <div className={`min-w-0 max-w-full rounded-xl px-3.5 py-2 ${isOwn ? `rounded-tr-sm ${LAYER.rowMine}` : `rounded-tl-sm ${LAYER.rowOthers}`}`}>
+                  <div className={`min-w-0 max-w-full rounded-ds-bubble px-3.5 py-2.5 ${isOwn ? `rounded-tr-ds-tail ${LAYER.rowMine}` : `rounded-tl-ds-tail ${LAYER.rowOthers}`}`}>
                     {msg.content && (
-                      <p className="m-0 whitespace-pre-wrap break-words text-ds-body text-ds-ink">{msg.content}</p>
+                      <p className={`m-0 whitespace-pre-wrap break-words text-ds-body ${isOwn ? 'text-ds-on-mine' : 'text-ds-ink'}`}>{msg.content}</p>
                     )}
                     {msg.fileUrl && (
                       <a
                         href={msg.fileUrl.replace('/api/v2/channel/files/', '/api/channel/files/')}
                         download
-                        className="mt-1 block text-ds-small text-ds-action-text underline"
+                        className={`mt-1 block text-ds-small underline ${isOwn ? 'text-ds-on-mine-link' : 'text-ds-action-text'}`}
                       >
                         {t('attachment')}
                       </a>
@@ -282,14 +282,14 @@ export default function ChannelPage() {
           )}
           {replyPreview !== null && (
             <div data-testid="channel-reply-strip" className={`flex items-center gap-2 rounded-ds-control px-3 py-1.5 text-ds-small text-ds-ink-2 ${LAYER.rowOthers}`}>
-              <Icon name="reply" size={14} className="shrink-0" />
+              <Icon name="reply" size="sm" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">{replyPreview}</span>
               <IconButton icon="close" label={t('cancelReply')} onClick={() => setReplyTo(null)} />
             </div>
           )}
           {pendingFile && (
             <div data-testid="channel-file-strip" className={`flex items-center gap-2 rounded-ds-control px-3 py-1.5 text-ds-small text-ds-ink-2 ${LAYER.rowOthers}`}>
-              <Icon name="attach_file" size={14} className="shrink-0" />
+              <Icon name="attach_file" size="sm" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">{pendingFile.name}</span>
               <IconButton icon="close" label={t('removeFile')} onClick={() => setPendingFile(null)} />
             </div>
@@ -303,7 +303,7 @@ export default function ChannelPage() {
               rows={2}
               aria-label={t('inputLabel')}
               placeholder={t('inputPlaceholder')}
-              className="min-h-11 flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ds-ink outline-none placeholder:text-ds-ink-3 lg:text-ds-body"
+              className="min-h-ds-control touch:min-h-ds-touch flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ds-ink outline-none placeholder:text-ds-ink-3 lg:text-ds-body"
             />
             <input
               ref={fileInputRef}

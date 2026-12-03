@@ -155,7 +155,8 @@ describe('OrganizationEventsPage — 한 쪽 틀(4913 C2)', () => {
     const trigger = rowOf(CUSTOM.key).querySelector('[data-slot="ds-row-context-trigger"]')!;
     await act(async () => { trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 30, button: 2 })); });
     const viaContext = menuLabels();
-    expect(viaContext).toEqual([T.eventTestPublishCta, T.eventEditCta, T.eventDeactivateCta]);
+    // story 5080 — «삭제» joins the row's own menu (one confirm; the server refuses a definition that was ever used)
+    expect(viaContext).toEqual([T.eventTestPublishCta, T.eventEditCta, T.eventDeactivateCta, T.eventDeleteCta]);
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     const more = rowOf(CUSTOM.key).querySelector('[data-slot="ds-row-actions-trigger"]') as HTMLElement;
     await act(async () => { more.click(); });

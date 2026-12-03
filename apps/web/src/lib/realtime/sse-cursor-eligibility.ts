@@ -23,8 +23,10 @@
  * (Event DB row 0, payload 없음)이라 여기 편입한다.
  */
 //
+// story 5062 (K2) — `conversation.block_answered` (backend `_announce_block_answered`: `_push_to_agent`, no DB Event row) is the same kind.
 // story 4903 AC3 — `conversation.message_deleted` (backend `_announce_message_deleted`: pushed with `_push_to_agent`, no DB Event row — ids and moments only) is the same kind.
-const TRANSIENT_EVENT_NAMES = new Set(['presence', 'conversation.working', 'attention.changed', 'conversation.message_deleted']);
+// story 5066 (K5c-2) — `conversation.message_updated` (backend `_announce_message_updated`: the same push, ids and moments only) is the same kind.
+const TRANSIENT_EVENT_NAMES = new Set(['presence', 'conversation.working', 'attention.changed', 'conversation.message_deleted', 'conversation.block_answered', 'conversation.message_updated']);
 
 /**
  * true면 이 이벤트의 네이티브 SSE id를 재개 커서로 승격해도 안전(DB로 해소 가능하다고 알려짐

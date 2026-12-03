@@ -129,6 +129,8 @@ export function buildNavGroups(variant: TeamVariant): NavGroupConfig[] {
       { id: 'org-generation-connectors', labelKey: 'orgGenerationConnectors', descriptionKey: 'descOrgGenerationConnectors', icon: Cpu, kind: 'static', path: '/organization/generation-connectors', scope: 'org' },
       { id: 'org-content-rules', labelKey: 'orgContentRules', descriptionKey: 'descOrgContentRules', icon: ListChecks, kind: 'static', path: '/organization/content-rules', scope: 'org' },
       { id: 'org-events', labelKey: 'orgEvents', descriptionKey: 'descOrgEvents', icon: Zap, kind: 'static', path: '/organization/events', scope: 'org' },
+      // story 5064 (K4) — the organisation's own card templates (the forms an agent sends as a name + values)
+      { id: 'org-card-templates', labelKey: 'orgCardTemplates', descriptionKey: 'descOrgCardTemplates', icon: GalleryVerticalEnd, kind: 'static', path: '/organization/card-templates', scope: 'org' },
       { id: 'org-trust', labelKey: 'orgTrust', descriptionKey: 'descOrgTrust', icon: Award, kind: 'static', path: '/organization/trust', scope: 'org' },
       { id: 'org-roles', labelKey: 'orgRoles', descriptionKey: 'descOrgRoles', icon: Shield, kind: 'static', path: '/organization/roles', scope: 'org' },
       ...ORG_MEMBERS_ITEMS[variant],
@@ -146,9 +148,10 @@ export const NAV_GROUPS: NavGroupConfig[] = buildNavGroups(TEAM_VARIANT);
 // 데스크톱 앱 · 연결된 기기(/desktop)는 그 화면이 `DESKTOP_DOWNLOAD_ENABLED`가 꺼지면 되돌려 보내는 화면이라, 켜진 곳에서만 설정 묶음에 항목을 낸다(story #4524) — 버전 플래그가 아니라 화면 존재 플래그.
 export function resolveNavGroups(flags: NavV3Flags): NavGroupConfig[] {
   if (!flags.desktopDownloadEnabled) return NAV_GROUPS;
-  const desktopItem: NavItemConfig = {
-    id: 'desktop-app', labelKey: 'desktopApp', descriptionKey: 'descDesktopApp', icon: Monitor, kind: 'static', path: '/desktop', scope: 'org',
-  };
+  // story 5024 (AC4): on a workspace SERVER HOST the screen is where agents are attached to this server (there is no app to download) — its name and its line say that. Two literal items (not a ternary on the keys): the dead-key guard reads `labelKey: '…'` literals.
+  const desktopItem: NavItemConfig = flags.serverHost
+    ? { id: 'desktop-app', labelKey: 'serverHostAgents', descriptionKey: 'descServerHostAgents', icon: Monitor, kind: 'static', path: '/desktop', scope: 'org' }
+    : { id: 'desktop-app', labelKey: 'desktopApp', descriptionKey: 'descDesktopApp', icon: Monitor, kind: 'static', path: '/desktop', scope: 'org' };
   return NAV_GROUPS.map((group) => (group.id === 'settings' ? { ...group, items: [...group.items, desktopItem] } : group));
 }
 
@@ -173,13 +176,16 @@ export const TEAM_TABS: readonly TeamTabConfig[] = [
 export const OTHER_NAV_ITEMS: NavItemConfig[] = [
   { id: 'rewards', labelKey: 'rewards', descriptionKey: 'descRewards', icon: Trophy, kind: 'static', path: '/rewards' },
   { id: 'channel-chat', labelKey: 'channelChat', descriptionKey: 'descChannelChat', icon: MessagesSquare, kind: 'static', path: '/channel' },
+  // story 5031 (C1, PO 11-26): a real screen that nothing linked to — it gets its ⌘K door (and a row in «전체»); its place is 홈 (nav-placement.ts).
+  { id: 'loop-queue', labelKey: 'loopQueue', descriptionKey: 'descLoopQueue', icon: ListChecks, kind: 'static', path: '/loop-queue' },
 ];
 
 // 모바일 «전체»의 구역 순서(story #4885 · 폰 탭 넷): 하단 탭이 홈 · 대화 · 일감을 덮으니 탭에 없는 매일 구역 **팀 · 지식이 맨 위 두 구역**, 그 다음 **설정**, 그 뒤에 홈 · 일감 쪽에 남은 항목(결재 · 목표 · 실행) · 조직(사이드바 순서와 다르다 — 사이드바는 탭이 없어 홈 · 일감이 위).
 // 설정이 조직 뒤(맨 아래 근처)이던 때는 폰 390에서 설정 줄이 y 1819(보이는 높이 780)라 쓸기 3번이었다 — 조직이 줄 10개(약 700px)다. 설정을 지식 바로 뒤로 올려 짧게 한 번(문서는 첫 화면 그대로 — 문서보다 위로는 안 올린다).
 // 탭바가 이미 depth 1로 커버하는 목적지(홈 · 대화 · 일감)는 허브에서 뺀다(탭바가 지금 그리는 탭 기준, mobile-tab-bar.tsx) — 결재 화면은 이제 탭이 아니라 «전체» 목록(+ 홈 본문 · 알림 종)에서 열린다.
 export const MOBILE_HUB_GROUP_ORDER = ['team', 'knowledge', 'settings', 'now', 'dev', 'org'];
-export const MOBILE_HUB_EXCLUDE_IDS = new Set(['org-briefing', 'board', 'chats']);
+// story 5031 (C1 step 4): the phone tab bar is the four places now (홈 · 채팅 · 에이전트 · 설정), so the hub leaves out exactly the rows those tabs go to (one source: mobile-tab-bar.tsx tabDestinationNavIds — a test keeps them equal).
+export const MOBILE_HUB_EXCLUDE_IDS = new Set(['org-briefing', 'chats', 'org-workforce', 'settings']);
 
 // 사이드바 맨 아래 «전체» 항목(→ /more)과 챗 center. 챗은 구역 밖 1급 카드(story #2930 I2)로 «오늘» 바로 뒤에 선다 — NAV_GROUPS에는 실리지 않는다.
 // 사이드바가 flatHref로 감싸 그린다(`path` 속성 = 내비 설정 경로, flat-link 래칫의 EXEMPT와 같은 취급).

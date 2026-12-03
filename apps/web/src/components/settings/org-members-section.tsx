@@ -12,6 +12,7 @@ import { ContextMenu, ContextMenuTrigger, MenuContent, MenuItem } from '@/compon
 import { NativeSelect } from '@/components/ds/select';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { RemoveOrgMemberDialog } from '@/components/settings/remove-org-member-dialog';
+import { ResetLinkDialog } from '@/components/settings/reset-link-dialog';
 import { SettingsSection } from './settings-section';
 import { Tag } from './settings-parts';
 import { cn } from '@/lib/utils';
@@ -33,7 +34,12 @@ interface OrgMember {
   email?: string;
   role: 'owner' | 'admin' | 'member';
   joined_at?: string;
+  /** story 5023 (d): the server says this owner may hand THIS person a password-reset link (a workspace server with no mail · an owner asking · a person of this organization only) */
+  passwordResetAvailable?: boolean;
 }
+
+// story 5023 (e): the command is a literal, shown on its own line (the same way the sign-up page shows `server status`) — never inside a translated sentence
+const SET_PUBLIC_ORIGIN_COMMAND = 'sprintable-host server set-public-origin https://team.example.com --restart';
 
 interface OrgInvite {
   id: string;
@@ -42,6 +48,21 @@ interface OrgInvite {
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
   expires_at: string;
   invite_url?: string;
+  /** story 5023 — set when the mail went out; a server with no mail (or a mail that failed) leaves it empty: the person is told to hand the link over */
+  email_sent_at?: string | null;
+  email_error?: string | null;
+  /** story 5023 (e) — the link's address is a name only the server computer itself knows (a workspace server before its public address is set) */
+  link_is_local?: boolean;
+}
+
+/** story 5023 (e): «this link opens only on the server computer» + the command that sets the public address, on its own line */
+function LinkLocalNote({ note, testId }: { note: string; testId: string }) {
+  return (
+    <div className="mt-0.5 space-y-1" data-testid={testId}>
+      <p className="text-ds-small text-ds-ink-3">{note}</p>
+      <code className="block break-all rounded border border-ds-line bg-ds-surface px-2 py-1 font-mono text-ds-small text-ds-ink-2" data-testid={`${testId}-command`}>{SET_PUBLIC_ORIGIN_COMMAND}</code>
+    </div>
+  );
 }
 
 interface OrgMembersSectionProps {
@@ -83,6 +104,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
   const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member');
   const [inviting, setInviting] = useState(false);
   const [inviteResult, setInviteResult] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [inviteLinkLocal, setInviteLinkLocal] = useState(false);
 
   // 정책B(05fa365f): 초대 시 부여할 프로젝트 선택(멀티). 0개=미지정(조직만).
   const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
@@ -129,7 +151,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
       setOrgProjects((json.data ?? []).map((p) => ({ id: p.id, name: p.name })));
     }
     if (membersRes?.ok) {
-      const raw = await membersRes.json() as { data?: Array<{ id: string; user_id: string; name?: string | null; email?: string | null; role: 'owner' | 'admin' | 'member'; created_at: string }> };
+      const raw = await membersRes.json() as { data?: Array<{ id: string; user_id: string; name?: string | null; email?: string | null; role: 'owner' | 'admin' | 'member'; created_at: string; password_reset_link_available?: boolean }> };
       setMembers((raw.data ?? []).map((m) => ({
         id: m.id,
         user_id: m.user_id,
@@ -139,6 +161,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
         email: m.email ?? undefined,
         role: m.role,
         joined_at: m.created_at,
+        passwordResetAvailable: m.password_reset_link_available === true,
       })));
     }
     if (invitesRes?.ok) {
@@ -174,7 +197,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
       body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole, project_ids: inviteProjectIds }),
     });
     const json = await res.json() as {
-      data?: { invite_url?: string };
+      data?: { invite_url?: string; email_sent_at?: string | null; email_error?: string | null; link_is_local?: boolean };
       error?: { code?: string; message?: string; limit?: number };
     };
     if (!res.ok) {
@@ -187,7 +210,10 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
         setInviteResult({ type: 'error', text: t('memberInviteFailed') });
       }
     } else {
-      setInviteResult({ type: 'success', text: `${t('orgMemberInviteSuccess')}${json.data?.invite_url ? ` — ${json.data.invite_url}` : ''}` });
+      // story 5023 — «sent» only when the mail really went out; on a server with no mail the person is told, in plain words, that nothing was sent and the link is theirs to hand over
+      const mailSent = Boolean(json.data?.email_sent_at) && !json.data?.email_error;
+      setInviteResult({ type: 'success', text: `${t(mailSent ? 'orgMemberInviteSuccess' : 'orgMemberInviteNoMail')}${json.data?.invite_url ? ` — ${json.data.invite_url}` : ''}` });
+      setInviteLinkLocal(Boolean(json.data?.invite_url) && json.data?.link_is_local === true);
       setInviteEmail('');
       setInviteProjectIds([]);
       setShowProjectPicker(false);
@@ -236,6 +262,30 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
       // (진짜 비즈니스 code 없음, 그라운딩 확認) — raw 서버 message 노출 대신 고정 문구.
       setActionMessage({ type: 'error', text: t('memberRemoveFailed') });
     }
+  };
+
+  // story 5023 (d): an owner of a workspace server (no mail) hands a member a password-reset link; the dialog shows it once
+  const [resetLink, setResetLink] = useState<{ memberName: string; email?: string; url: string; minutes: number } | null>(null);
+  const [issuingResetId, setIssuingResetId] = useState<string | null>(null);
+  // the link belongs to the organization and the role it was made in: another workspace (or a changed role) must not keep showing it (codex pass 1)
+  useEffect(() => { setResetLink(null); }, [orgId, currentRole]);
+  const handleIssueResetLink = async (member: OrgMember, name: string) => {
+    setActionMessage(null);
+    setIssuingResetId(member.id);
+    const res = await fetchWithAuth(`/api/org-members/${member.id}/password-reset-link`, { method: 'POST' }).catch(() => null);
+    setIssuingResetId(null);
+    if (res?.ok) {
+      const json = await res.json().catch(() => null) as { reset_url?: string; expires_in_seconds?: number } | null;
+      if (json?.reset_url) {
+        setResetLink({ memberName: name, email: member.email, url: json.reset_url, minutes: Math.max(1, Math.round((json.expires_in_seconds ?? 1800) / 60)) });
+        return;
+      }
+    }
+    const body = await res?.json().catch(() => null) as { error?: { code?: string } } | null;
+    bumpActionMessageNonce();
+    if (body?.error?.code === 'ORG_RESET_PERSON_IN_OTHER_ORGS') setActionMessage({ type: 'error', text: t('orgMemberResetLinkOtherOrgs') });
+    else if (res?.status === 429) setActionMessage({ type: 'error', text: t('orgMemberResetLinkRateLimited') });
+    else setActionMessage({ type: 'error', text: t('orgMemberResetLinkFailed') });
   };
 
   const handleResendInvite = async (inviteId: string) => {
@@ -337,7 +387,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
                       ? t('inviteProjectsTrigger')
                       : t('inviteProjectsCount', { count: inviteProjectIds.length })}
                   </span>
-                  <ChevronDown className={`h-4 w-4 shrink-0 text-ds-ink-3 transition-transform ${showProjectPicker ? 'rotate-180' : ''}`} />
+                  <ChevronDown className={`size-ds-icon-md shrink-0 text-ds-ink-3 transition-transform ${showProjectPicker ? 'rotate-180' : ''}`} />
                 </Button>
                 {showProjectPicker && (
                   <ul className="max-h-56 space-y-1 overflow-y-auto rounded-ds-control border border-ds-line p-1 md:max-w-sm">
@@ -353,7 +403,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
                             className={cn('w-full justify-start', selected && 'bg-ds-action-soft text-ds-action-text')}
                           >
                             <span className="flex-1 truncate text-left">{p.name}</span>
-                            {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                            {selected && <Check className="size-ds-icon-md shrink-0" />}
                           </Button>
                         </li>
                       );
@@ -370,6 +420,7 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
             // 정의) 매 시도마다 언마운트→리마운트된다. 에러=alert, 성공=status(ds Banner의 역할 규칙).
             <Banner tone={inviteResult.type === 'success' ? 'info' : 'failed'} className="break-all">{inviteResult.text}</Banner>
           )}
+          {inviteResult?.type === 'success' && inviteLinkLocal ? <LinkLocalNote note={t('orgInviteLinkLocalNote')} testId="org-invite-link-local-note" /> : null}
         </SettingsSection>
       )}
 
@@ -418,6 +469,15 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
                         열은 canEdit=false일 때도 같은 Button(같은 텍스트·크기, 그래서 폭이 로케일과
                         무관하게 정확히 같다)을 invisible로 그려 자리만 지킨다(클릭 불가·
                         aria-hidden — 보조기술 목록엔 아예 안 나온다). */}
+                    {member.passwordResetAvailable ? (
+                      <Button
+                        variant="secondary" disabled={issuingResetId === member.id} onClick={() => void handleIssueResetLink(member, label)}
+                        aria-label={t('orgMemberRowActionAriaLabel', { n: index + 1, label: t('orgMemberResetLink') })}
+                        data-testid="org-member-reset-link"
+                      >
+                        {t('orgMemberResetLink')}
+                      </Button>
+                    ) : null}
                     {canEdit ? (
                       <NativeSelect
                         className="w-28"
@@ -478,6 +538,10 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
         );
       })() : null}
 
+      {resetLink ? (
+        <ResetLinkDialog open member={{ name: resetLink.memberName, email: resetLink.email }} url={resetLink.url} minutes={resetLink.minutes} onClose={() => setResetLink(null)} />
+      ) : null}
+
       {/* 초대 대기 목록 */}
       {invites.length > 0 && (
         <SettingsSection
@@ -496,6 +560,8 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-ds-body text-ds-ink">{invite.email}</div>
                   <div className="mt-0.5 text-ds-small text-ds-ink-3">{t('orgInviteMeta', { role: invite.role, date: formatViewerScheduledAt(invite.expires_at, displayTimezone).display })}</div>
+                  {(!invite.email_sent_at || invite.email_error) && invite.invite_url ? <div className="mt-0.5 text-ds-small text-ds-ink-3" data-testid="org-invite-no-mail-note">{t('orgInviteNoMailNote')}</div> : null}
+                  {invite.link_is_local && invite.invite_url ? <LinkLocalNote note={t('orgInviteLinkLocalNote')} testId="org-invite-link-local-row-note" /> : null}
                 </div>
                 {canManage ? (
                   <div className="flex shrink-0 flex-wrap gap-1">
@@ -510,9 +576,9 @@ export function OrgMembersSection({ orgId, currentRole }: OrgMembersSectionProps
                       })}
                     >
                       {copiedInviteId === invite.id ? (
-                        <><Check className="mr-1 h-3 w-3" />{t('orgInviteCopiedLabel')}</>
+                        <><Check className="mr-1 size-ds-icon-md" />{t('orgInviteCopiedLabel')}</>
                       ) : (
-                        <><Copy className="mr-1 h-3 w-3" />{tShare('copyLink')}</>
+                        <><Copy className="mr-1 size-ds-icon-md" />{tShare('copyLink')}</>
                       )}
                     </Button>
                     <Button

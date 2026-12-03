@@ -532,7 +532,7 @@ export function ApprovalsQueue() {
   const hasPerm = perm.shown.length > 0;
   const loadErrorBlock = (
     <div
-      className="rounded-xl border border-dashed border-destructive/30 bg-destructive-tint px-4 py-5 text-center"
+      className="rounded-xl border border-dashed border-destructive bg-destructive-tint px-4 py-5 text-center"
       data-testid="gate-inbox-load-error"
     >
       <p className="text-sm text-foreground">{t('gateInboxLoadError')}</p>
@@ -548,7 +548,7 @@ export function ApprovalsQueue() {
       <>
         {perm.offLine}
         {goneLine}
-        <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-5 text-center">
+        <div className="rounded-xl border border-dashed border-border bg-ds-surface-sunk px-4 py-5 text-center">
           <p className="text-sm text-muted-foreground">{t('gateInboxEmpty')}</p>
         </div>
       </>
@@ -559,16 +559,16 @@ export function ApprovalsQueue() {
   const renderItemCard = (item: GateInboxItem, index: number) => {
         if (isHitl(item)) {
           return (
-            <div key={item.id} className="flex flex-col gap-1.5 rounded-xl border border-info/30 bg-info/5 px-4 py-3">
+            <div key={item.id} className="flex flex-col gap-1.5 rounded-xl border border-info bg-info-tint px-4 py-3">
               <div className="flex w-full flex-wrap items-center gap-1.5">
                 <Badge variant="chip">{t('hitlRequestBadge')}</Badge>
-                <span className="ml-auto shrink-0 text-micro text-muted-foreground">{formatAge(item.created_at, t)}</span>
+                <span className="ml-auto shrink-0 text-micro text-foreground">{formatAge(item.created_at, t)}</span>
               </div>
               <p className="text-sm text-foreground">{item.title}</p>
-              <p className="line-clamp-2 text-editorial-meta text-muted-foreground">{item.prompt}</p>
+              <p className="line-clamp-2 text-editorial-meta text-foreground">{item.prompt}</p>
               {gateErrors[item.id] ? (
                 <p
-                  className="rounded-lg border border-destructive/30 bg-destructive-tint px-2.5 py-1.5 text-editorial-meta text-foreground"
+                  className="rounded-lg border border-destructive bg-destructive-tint px-2.5 py-1.5 text-editorial-meta text-foreground"
                   role="alert"
                   aria-live="assertive"
                   data-testid="hitl-resolve-error"
@@ -584,12 +584,12 @@ export function ApprovalsQueue() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 gap-1 text-muted-foreground hover:text-destructive hover:ring-1 hover:ring-inset hover:ring-destructive/60"
+                    className="h-7 gap-1 text-foreground hover:text-destructive hover:ring-1 hover:ring-inset hover:ring-destructive"
                     disabled={resolvingIds.has(item.id)}
                     onClick={() => void resolveHitl(item.id, 'rejected')}
                     aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: t('gateReject') })}
                   >
-                    <XCircle className="size-3.5" />
+                    <XCircle className="size-ds-icon-md" />
                     {t('gateReject')}
                   </Button>
                   <Button
@@ -604,12 +604,12 @@ export function ApprovalsQueue() {
                     onClick={() => void resolveHitl(item.id, 'approved')}
                     aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: t('gateApprove') })}
                   >
-                    <CheckCircle className="size-3.5" />
+                    <CheckCircle className="size-ds-icon-md" />
                     {t('gateApprove')}
                   </Button>
                 </div>
               ) : (
-                <p className="mt-1 text-right text-editorial-meta text-muted-foreground">{t('gateReadonlyNotAuthorized')}</p>
+                <p className="mt-1 text-right text-editorial-meta text-foreground">{t('gateReadonlyNotAuthorized')}</p>
               )}
             </div>
           );
@@ -719,7 +719,7 @@ export function ApprovalsQueue() {
               onClick={() => toggleDecisionExpanded(gate.id)} aria-expanded={decisionExpanded}
               className="mt-1 flex items-center gap-1 text-ds-small font-medium text-ds-action hover:underline"
             >
-              {decisionExpanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+              {decisionExpanded ? <ChevronUp className="size-ds-icon-sm" /> : <ChevronDown className="size-ds-icon-sm" />}
               {t(decisionExpanded ? 'decisionCollapse' : 'decisionExpand')}
             </button>
             {decisionExpanded ? (
@@ -773,9 +773,9 @@ export function ApprovalsQueue() {
                       text-foreground(반려는 원래 muted-foreground로 AA 통과·그대로 유지). */}
                   <span className="flex items-center gap-1 text-xs font-medium">
                     {resolved === 'approved' ? (
-                      <CheckCircle className="size-3.5 text-success" />
+                      <CheckCircle className="size-ds-icon-sm text-success" />
                     ) : (
-                      <XCircle className="size-3.5 text-muted-foreground" />
+                      <XCircle className="size-ds-icon-sm text-muted-foreground" />
                     )}
                     <span className={resolved === 'approved' ? 'text-foreground' : 'text-muted-foreground'}>
                       {t(resolved === 'approved' ? 'queueResolvedApproved' : 'queueResolvedRejected')}
@@ -886,13 +886,13 @@ export function ApprovalsQueue() {
               // story #3806(정정3, 페드루 PO 리뷰 2026-09-11 13:00Z) — 「작성자가 본문을
               // 수정해...」는 글 게이트(doc/content) 전용 문장이다. ads_boost는 본문이
               // 아니라 예산·기간이 바뀌는 축이라 §1 원문 그대로 별도 문장을 쓴다.
-              <p className="mt-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-editorial-meta text-muted-foreground">
+              <p className="mt-2 rounded-lg bg-ds-surface-sunk px-2.5 py-1.5 text-editorial-meta text-muted-foreground">
                 {gate.gate_type === 'ads_boost' ? t('adsBoostReapprovalWaiting') : t('gateReapprovalResubmitWaiting')}
               </p>
             ) : null}
             {gateErrors[gate.id] ? (
               <p
-                className="mt-2 rounded-lg border border-destructive/30 bg-destructive-tint px-2.5 py-1.5 text-editorial-meta text-foreground"
+                className="mt-2 rounded-lg border border-destructive bg-destructive-tint px-2.5 py-1.5 text-editorial-meta text-foreground"
                 role="alert"
                 aria-live="assertive"
               >
@@ -915,13 +915,13 @@ export function ApprovalsQueue() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="order-1 h-8 flex-1 gap-1 text-muted-foreground hover:text-destructive hover:ring-1 hover:ring-inset hover:ring-destructive/60 sm:order-1 sm:flex-none"
+                  className="order-1 h-8 flex-1 gap-1 text-muted-foreground hover:text-destructive hover:ring-1 hover:ring-inset hover:ring-destructive sm:order-1 sm:flex-none"
                   disabled={disabled}
                   onClick={rejectOnClick}
                   aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: t('sigReject') })}
                 >
                   {/* story #4558 — 줄 단추도 같은 낱말 «반려»(키 sigReject · 옛 «변경 요청») · 연필(«고쳐 달라»)이 아니라 XCircle. */}
-                  <XCircle className="size-3.5" />
+                  <XCircle className="size-ds-icon-md" />
                   {t('sigReject')}
                 </Button>
                 {/* story #2631(PO 결정③) — 「보류(논의 필요)」는 결재함 전 게이트 타입 단일 표면. */}
@@ -943,7 +943,7 @@ export function ApprovalsQueue() {
                 onClick={primaryOnClick}
                 aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: disabled && !isSigFlow ? t('gateApproving') : primaryLabel })}
               >
-                <CheckCircle className="size-3.5" />
+                <CheckCircle className="size-ds-icon-md" />
                 {/* story #3608(유나 §22-18 ④-2, PO 確定 2026-09-07) — "..."는 보는
                     사람에게도 아무 말을 안 한다("3번째 항목 ..."로 접근 이름이
                     끝나던 원인). 낱말("승인 중…")로 바꾸면 접근 이름은 §22-18

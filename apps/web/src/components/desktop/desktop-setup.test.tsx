@@ -108,11 +108,11 @@ describe('[SID:4427] desktop setup page', () => {
     // itself carries «시작» and its one line
     const row = container.querySelector('[data-testid=setup-start-row]') as HTMLElement;
     // story 4708 (Yuna `4708-copy-1016.md` row 4): after the app stopped deciding what is asked, the note no longer promises «그때마다 물어봐요»
-    expect(row.previousElementSibling?.textContent).toBe('에이전트는 Sprintable 안의 일은 묻지 않고 해요. 이 컴퓨터의 파일 · 명령 · 다른 도구는 이 컴퓨터의 Claude Code · Codex 설정대로 묻거나 바로 해요.');
+    expect(row.previousElementSibling?.textContent).toBe('에이전트는 Sprintable 안의 일은 묻지 않고 해요. 이 컴퓨터의 파일 · 명령 · 다른 도구는 이 컴퓨터의 Claude Code · Codex · OpenCode 설정대로 묻거나 바로 해요.');
     expect(row.previousElementSibling?.textContent).not.toContain('그때마다');
     // the English note is pinned too (a literal — not read back from the JSON it comes from): no «ask each time» promise
     const enNote = (enMessages as unknown as { desktop: { setup: { toolNote: string } } }).desktop.setup.toolNote;
-    expect(enNote).toBe("Agents work in Sprintable without asking. Files, commands and other tools on this computer follow this computer's Claude Code or Codex settings — they ask or go ahead as those settings say.");
+    expect(enNote).toBe("Agents work in Sprintable without asking. Files, commands and other tools on this computer follow this computer's Claude Code, Codex or OpenCode settings — they ask or go ahead as those settings say.");
     expect(enNote).not.toContain('ask each time');
     expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 2개를 이 컴퓨터에 만들고 첫 일감을 맡겨요 · 연출은 내가 맡아요');
     expect(text()).not.toContain('발행'); // channel stage → later
@@ -200,6 +200,17 @@ describe('[SID:4427] desktop setup page', () => {
     expect([q.get('code'), q.get('setup'), q.get('runtimes')]).toEqual([CODE, 's-1', 'claude']); // not only the code: everything the page held
     replaceState.mockRestore();
   });
+  it('[SID:5009] a reload keeps the runtime words the app said (rt-opencode) — else a modern app would read as «outdated» after [다시 확인]', async () => {
+    vi.stubGlobal('location', { ...window.location, pathname: '/desktop/setup', search: '', hash: '', reload: vi.fn() } as unknown as Location);
+    let replaced = '';
+    const replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation((_s, _t, url) => { replaced = String(url); });
+    stub(() => new Response('{}'));
+    await mount(<DesktopSetup code={CODE} runtimes={['claude', 'opencode']} setupId="s-1" appRuntimeWords={['rt-opencode']} />, 'member');
+    await act(async () => { ([...container.querySelectorAll('button')].find((b) => b.textContent === '다시 확인') as HTMLButtonElement).click(); });
+    expect(new URLSearchParams(replaced.split('#')[1]).get('caps') ?? '').toContain('rt-opencode');
+    replaceState.mockRestore();
+  });
+
   it('confirm codes → screens (closed list); an unknown code is not guessed', () => {
     expect(failureForCode('not_org_admin')).toBe('not-admin');
     expect(failureForCode('person_session_required')).toBe('not-admin');
@@ -486,6 +497,7 @@ describe('[SID:4765] the install commands the page offers (other screens import 
     expect(INSTALL).toEqual({
       claude: 'curl -fsSL https://claude.ai/install.sh | bash',
       codex: 'curl -fsSL https://github.com/openai/codex/releases/latest/download/install.sh | sh',
+      opencode: 'curl -fsSL https://opencode.ai/install | bash', // story 5009 — the same string as the app's table (desktop-electron/src/runtime-install.ts)
     });
     expect(JSON.stringify(INSTALL)).not.toContain('chatgpt.com');
   });
@@ -711,15 +723,17 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     await choose('조사', `agent:${DAN}`);
     const note = container.querySelector('[data-testid=setup-moved-note]') as HTMLElement;
     expect([...note.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
-      '이 컴퓨터의 앱이 받아 가면 이 에이전트의 지금 연결이 끊겨요 — 다른 곳에서 일하고 있었다면 거기서는 멈춰요', '마지막 연결 · 5분 전',
+      '옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요 — 다른 곳에서 일하고 있었다면 거기서는 멈춰요', '마지막 연결 · 5분 전',
     ]);
     expect(note.querySelector('p')!.className).toContain('text-foreground'); // a result to read — not muted
     const row = container.querySelector('[data-testid=setup-start-row]') as HTMLElement;
     expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 1개를 새로 만들고 1개를 이 컴퓨터로 옮겨 첫 일감을 맡겨요 · 연출은 내가 맡아요');
     await choose('작성', `agent:${MINI}`);
     expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 2개를 이 컴퓨터로 옮겨 첫 일감을 맡겨요 · 연출은 내가 맡아요');
-    // story 4680 (Yuna G-4): MINI's keys were never used — no live connection to cut, so no line under it (DAN's stays)
-    expect(container.querySelectorAll('[data-testid=setup-moved-note]')).toHaveLength(1);
+    // story 5123 (PO 12-03): MINI's keys were never used, but the move cuts them all — so the warning shows under it too (without «마지막 연결» — nothing to date); DAN's stays
+    const notes = [...container.querySelectorAll('[data-testid=setup-moved-note]')];
+    expect(notes).toHaveLength(2);
+    expect(notes[1].querySelectorAll('p')).toHaveLength(1);
     await act(async () => { startButton().click(); });
     for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
     const post = calls.find((c) => c.url.includes('/api/desktop/setup-codes/confirm'))!;

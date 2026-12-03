@@ -46,9 +46,9 @@ describe('인증 코드 칸 — 큰 글자 · 입력 정리 · 자동 초점', (
   async function mountMfa() {
     const { MfaClient } = await import('./mfa/mfa-client');
     await act(async () => { root.render(wrap(<MfaClient chatsHref="/chats" />)); });
-    return container.querySelector<HTMLInputElement>('input[data-slot="input"][inputmode="numeric"]')!;
+    return container.querySelector<HTMLInputElement>('input[data-slot="ds-input"][inputmode="numeric"]')!;
   }
-  it('MFA 코드 칸: 바탕 Input이고, 모바일 · 데스크톱 모두 20px(부품의 lg:text-sm에 덮이지 않음) · 숫자만 6자 · 자동 초점', async () => {
+  it('MFA 코드 칸: ds Input이고(story 5104 — 로그인 TOTP 칸과 같은 클래스), 모바일 · 데스크톱 모두 18px(부품의 lg:text-sm에 덮이지 않음) · 숫자만 6자 · 자동 초점', async () => {
     const code = await mountMfa();
     expect(code).toBeTruthy();
     expect(code.maxLength).toBe(6);
@@ -58,7 +58,7 @@ describe('인증 코드 칸 — 큰 글자 · 입력 정리 · 자동 초점', (
     for (const viewportWidth of [390, 1280]) {
       const cascade = await loadTailwindCascade(container, { viewportWidth });
       expect(cascade.unparsable()).toEqual([]);
-      expect(toPx(cascade.computed(code, 'font-size', 'light')), `폭 ${viewportWidth}`).toBe(20);
+      expect(toPx(cascade.computed(code, 'font-size', 'light')), `폭 ${viewportWidth}`).toBe(18);
     }
   });
 
@@ -91,20 +91,18 @@ describe('인증 코드 칸 — 큰 글자 · 입력 정리 · 자동 초점', (
 });
 
 describe('비밀번호 재설정 칸 — 오류 테두리', () => {
-  it('규칙을 못 채우면 오류 테두리(border-destructive), 채우면 사라진다 · 부품 기본 테두리와 겹쳐 남지 않는다', async () => {
+  it('규칙을 못 채우면 오류 상태(aria-invalid → ds 입력칸의 오류 테두리), 채우면 사라진다 — 손으로 얹은 border-destructive 없음(story 5103: ds Input)', async () => {
     const { default: ResetPage } = await import('./reset-password/page');
     await act(async () => { root.render(wrap(<ResetPage />)); });
-    const pw = container.querySelector<HTMLInputElement>('input[data-slot="input"][type="password"]')!;
+    const pw = container.querySelector<HTMLInputElement>('input[data-slot="ds-input"][type="password"]')!;
     expect(pw).toBeTruthy();
-    expect(pw.className.split(/\s+/)).not.toContain('border-destructive'); // 건드리기 전
+    expect(pw.getAttribute('aria-invalid')).toBeNull(); // 건드리기 전
     await act(async () => { setNative(pw, 'a'); });
-    const bad = pw.className.split(/\s+/);
-    expect(bad).toContain('border-destructive');
-    expect(bad).not.toContain('border-input');
+    expect(pw.getAttribute('aria-invalid')).toBe('true');
+    expect(pw.className).toContain('aria-invalid:border-ds-failed'); // 오류 테두리는 ds 부품이 aria-invalid로 그린다
+    expect(pw.className.split(/\s+/)).not.toContain('border-destructive');
     await act(async () => { setNative(pw, 'Str0ng!Passw0rd#2026'); });
-    const good = pw.className.split(/\s+/);
-    expect(good).not.toContain('border-destructive');
-    expect(good).toContain('border-input');
+    expect(pw.getAttribute('aria-invalid')).toBeNull();
   });
 });
 

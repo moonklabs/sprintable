@@ -166,15 +166,21 @@
   --text-editorial-body--line-height: 1.72;
   --text-editorial-ui: 13px;
   --text-editorial-ui--line-height: 1.45;
-  --text-editorial-meta: 11px;
-  --text-editorial-meta--line-height: 1.4;
+  --text-editorial-meta: 12px;
+  --text-editorial-meta--line-height: 1.34;
   --text-editorial-claim: 19px;
   --text-editorial-claim--line-height: 1.3;
-  /* story 4831 (바탕 한 벌 규격 v1 §1) — 글자 눈금 10단 중 빈 두 단. 10px(micro)는 배지 · 단축키 kbd · 캔버스 노드 라벨에만,
+  /* story 4831 (바탕 한 벌 규격 v1 §1) — 글자 눈금 10단 중 빈 두 단. micro는 배지 · 단축키 kbd · 캔버스 노드 라벨에만(옛 10 → story 5048 글자 내림 뒤 12),
      32px(display)는 큰 숫자 한 줄에만. 나머지 단은 Tailwind 기본(xs 12 · sm 14 · base 16 · lg 18 · xl 20 · 2xl 24)과
-     위 editorial-meta(11) · editorial-ui(13)를 그대로 쓴다. 임의 `text-[Npx]`는 count_base.py가 센다. */
-  --text-micro: 10px;
-  --text-micro--line-height: 1.3;
+     위 editorial-meta(12 — 옛 11) · editorial-ui(13)를 그대로 쓴다. 임의 `text-[Npx]`는 count_base.py가 센다. */
+  --text-micro: 0.75rem;
+  --text-micro--line-height: calc(1 / 0.75);
+  /* story 5048 T0 글자 내림(선생님 11-27 «독거노인용 같다»): ②d의 «가장 작은 글자도 16»을 되돌려, Tailwind xs(12) · sm(14) 기본 눈금으로 한 곳에서 다시 정의한다 — 본문 14/20 · 작은 글자 12/16, micro도 12(가장 작은 글자 12 · 한글 가독 하한).
+     폰 입력칸(input · textarea · select)만 16 — 그쪽은 `text-base`(1rem)로 따로 지킨다(iOS 확대 방지). 호출부 3000곳은 손대지 않는다. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: 0.875rem;
+  --text-sm--line-height: calc(1.25 / 0.875);
   --text-display: 32px;
   --text-display--line-height: 1.2;
   /* 제목 weight 780–850(에디토리얼) — 매핑표 §6. 중간값 820으로 확定(범위 안 어디든 매핑표
@@ -236,13 +242,15 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  /* story 5048 T0 AC4 · Two-Pass 2차 고침(dev 계산 값 — 옛 `ui/button` 6.4 · `rounded-sm` 4.8 · 셸 `rounded-xl` 11.2가 눈금 밖으로 읽힘): 일반 `rounded-*` 단도 «ds 눈금»(4 · 8 · 12 · 16)에 얹는다 —
+   * `--radius`의 곱(×0.6 · ×0.8 · ×1.4 …)이 6.4 · 11.2 · 14.4 같은 눈금 밖 값을 만들었다. 값은 ds 토큰이 정한다(design-system.css) — 이 줄들은 이름만 잇는다(호출부 수정 0). 시험 = styles/radius-scale.5048.test.ts. */
+  --radius-sm: var(--radius-ds-tail);
+  --radius-md: var(--radius-ds-control);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: var(--radius-ds-bubble);
+  --radius-2xl: var(--radius-ds-pill);
+  --radius-3xl: var(--radius-ds-pill);
+  --radius-4xl: var(--radius-ds-pill);
 
   /* GNB hide-on-scroll (D-DOCS-MOB-3) */
   --gnb-mobile-height: 48px;
@@ -268,6 +276,7 @@
   --color-scrim-1: var(--scrim-1);
   --color-scrim-2: var(--scrim-2);
   --color-scrim-3: var(--scrim-3);
+  --color-scrim-solid: var(--scrim-solid);
   --color-on-scrim: var(--on-scrim);
   /* story 4831 — «항상 어두운 면 위»의 희미한 면 · 선(지금은 이미지 확대 보기의 단추). 내 말풍선은 밝은 틴트라 «항상 어두운 면»이 아니다 — 그 위의 카드는 일반 카드 표면을 쓴다. 겹침색(overlay-*)은 테마를 따라 라이트에서 검정 알파가 되지만, 이 자리들은 두 테마 모두 어두우므로 흰 알파로 고정한다. */
   --color-on-scrim-fill-1: var(--on-scrim-fill-1);
@@ -352,11 +361,12 @@
   --chart-4: oklch(0.37 0.013 285.805);
   --chart-5: oklch(0.274 0.006 286.033);
   /* story #2969 §1.1(PR-T, 유나 확定 2026-08-23) — 0.625rem(10px, shadcn 기본값)→0.25rem(4px).
-     전 표면 균일 soft round(default 결)를 크리스프로. 파생 스케일(sm~4xl)은 이 값의 calc()라
-     자동 추종 — 별도 편집 불요. 시그니처면(히어로 카드·활성 상태 등)은 이 반경 대신
+     전 표면 균일 soft round(default 결)를 크리스프로. (옛 설명 «파생 스케일(sm~4xl)은 이 값의 calc()라 자동 추종»은 story 5048 AC4 2차 고침으로 바뀜 —
+     파생 단은 이제 calc가 아니라 ds 눈금 토큰 이름이다: 위 `--radius-sm|md|xl…` 줄.) 시그니처면(히어로 카드·활성 상태 등)은 이 반경 대신
      `.proof-surface`(story #7d7634ee, 옛 `.proof-cut` 컷코너 폐지 후 계승)를 쓴다(적용
      표면 목록=doc proofline-system-layer-2969 §1.4가 원 정본, 재질은 doc ea94dac4가 갱신). */
-  --radius: 0.25rem;
+  /* story 5048 T0 ①(선생님 11-26 «키트 결 그대로» · 모서리 단계 8): 0.25rem → 0.5rem(8px). 일반 `rounded-lg` = 8 — 아직 ds 이름(`rounded-ds-*`)으로 안 옮긴 부품이 한 값으로 따라온다(`rounded-sm` · `-md` · `-xl` …은 위 «ds 눈금» 줄이 4 · 8 · 12 · 16으로 잇는다 — 2차 고침). */
+  --radius: 0.5rem;
   /* story #2917: sidebar도 --card/--primary/--muted/--border/--ring과 같은 값을 거울처럼
      따라간다(기존 #2318 불변식 — "안 맞추면 사이드바만 옛 파랑" 그대로 유지, 소스만 proof-*로). */
   --sidebar: var(--proof-panel);
@@ -453,6 +463,7 @@
   --scrim-1: oklch(0 0 0 / 0.3);
   --scrim-2: oklch(0 0 0 / 0.55);
   --scrim-3: oklch(0 0 0 / 0.8);
+  --scrim-solid: oklch(0 0 0); /* story 5010: a viewer that must hide the app behind it on a phone (the image · video viewer) */
   --on-scrim: oklch(1 0 0);
   --on-scrim-fill-1: oklch(1 0 0 / 0.12);
   --on-scrim-fill-2: oklch(1 0 0 / 0.2);
@@ -568,19 +579,19 @@
      2레이어(crisp 근접+soft 확산)·현행 shadow-lg보다 tighter·softer. 오버레이 소비 시 항상
      1px hairline(`--proof-line-strong`, PR-4에서 오버레이 컴포넌트와 함께 신설 예정) 동반 —
      그림자만으론 엣지가 흐리다는 게 doc §1.2의 명시 규칙. */
-  --elev-overlay: 0 1px 2px rgba(20, 21, 15, .05), 0 10px 30px -8px rgba(20, 21, 15, .22);
+  --elev-overlay: none; /* story 5048 T0 ③a: 키트 «그림자 0» — 옛 값은 git 이력 */
 
   /* story #2990 §4 fast-follow(유나 확定 2026-08-24) — 인라인 카드(문서 흐름 안, 예:
      Workcell Evidence 셀) 전용 elevation. --elev-overlay(오버레이 전용, 위 §1.2 규칙)를
      재사용하면 "셀이 팝오버처럼 분리"되는 의미 혼용이라 신설. overlay보다 약한 단일 강도 —
      오프셋/블러/스프레드 40~50%·불투명도 ~59%로 축소(같은 carbon-tint, 2레이어 구조 유지). */
-  --elev-card: 0 1px 2px rgba(20, 21, 15, .04), 0 4px 14px -4px rgba(20, 21, 15, .13);
+  --elev-card: none; /* story 5048 T0 ③a: 키트 «그림자 0» — 옛 값은 git 이력 */
 
   /* story #3049(2984-S1, doc diff-axis-2984-color-to-material-inventory §4) — CountBadge·
      VerificationStamp 전용 엠보스 inset(시안 0bead718/3df21f43 `.badge-count`/`.stamp`
      box-shadow 그대로 토큰화). 인라인 표면 hairline+elevation 위에 "눌린 도장/새김" 물성을
      더하는 2차 레이어 — elev-card/overlay(뜬 표면용)와 별개, 절대 함께 안 쓴다. */
-  --elev-inset: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -1px 0 rgba(20, 21, 15, .05);
+  --elev-inset: none; /* story 5048 T0 ③a: 키트 «그림자 0» — 옛 값은 git 이력 */
 
   /* story #7d7634ee(P0·선생님 직접 지시, 감確認 doc ea94dac4 §③~⑤) — 컷코너(clip-path 사선)
      전면 폐지. "빼기"(헤어라인+옅은 그림자)가 질감으로 안 읽힌다는 질책 → "더하기"(그레인·
@@ -732,6 +743,7 @@
   --scrim-1: oklch(0 0 0 / 0.3);
   --scrim-2: oklch(0 0 0 / 0.55);
   --scrim-3: oklch(0 0 0 / 0.8);
+  --scrim-solid: oklch(0 0 0); /* story 5010: a viewer that must hide the app behind it on a phone (the image · video viewer) */
   --on-scrim: oklch(1 0 0);
   --on-scrim-fill-1: oklch(1 0 0 / 0.12);
   --on-scrim-fill-2: oklch(1 0 0 / 0.2);
@@ -794,17 +806,17 @@
   --proof-red-soft: var(--ds-failed-soft);
 
   /* story #2969 §1.2(PR-T) — 다크 오버레이 그림자(라이트 대응값의 doc §1.2 지정 다크값). */
-  --elev-overlay: 0 1px 2px rgba(0, 0, 0, .5), 0 12px 34px -8px rgba(0, 0, 0, .62);
+  --elev-overlay: none; /* story 5048 T0 ③a: 키트 «그림자 0» — 옛 값은 git 이력 */
 
   /* story #2990 §4 fast-follow — 라이트 --elev-card와 동일 축소비(오프셋/블러/스프레드
      40~50%·불투명도 ~59%)를 다크 --elev-overlay에 적용해 유도(값-SSOT 재사용, 임의 신규
      불투명도 없음). */
-  --elev-card: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 16px -4px rgba(0, 0, 0, .36);
+  --elev-card: none; /* story 5048 T0 ③a: 키트 «그림자 0» — 옛 값은 git 이력 */
 
   /* story #3049 — 다크 엠보스 inset. 라이트의 흰색 하이라이트(rgba(255,255,255,.6))는 다크
      패널(#17191C대)에 그대로 쓰면 과도하게 튀어(carbon-tint 위반) — 라이트보다 옅은 흰색
      상단 하이라이트(0.08)로 축소, 하단 그림자는 검정 자체가 배경과 거의 안 갈려 생략. */
-  --elev-inset: inset 0 1px 0 rgba(255, 255, 255, .08);
+  --elev-inset: none; /* story 5048 T0 ③a: 키트 «그림자 0» — 옛 값은 git 이력 */
 }
 
 /* Sidebar: open triggers get active background.
@@ -1091,7 +1103,7 @@
 @layer components {
   .dashboard-shell-root {
     --shell-inset: 0.5rem;
-    --shell-chrome-h: calc(3rem + 2 * var(--shell-inset) + var(--shell-bands-h, 0px) + var(--shell-launcher-clear, 0px));
+    --shell-chrome-h: calc(4rem + 2 * var(--shell-inset) + var(--shell-bands-h, 0px) + var(--shell-launcher-clear, 0px));
   }
   .dashboard-shell-root[data-topbar-hidden] {
     --shell-chrome-h: calc(2 * var(--shell-inset) + var(--shell-bands-h, 0px) + var(--shell-launcher-clear, 0px));
@@ -1099,6 +1111,10 @@
   @media (max-width: 1023px) {
     .dashboard-shell-root {
       --shell-chrome-h: calc(3rem + var(--mobile-tab-bar-h) + var(--shell-bands-h, 0px) + var(--shell-launcher-clear, 0px));
+    }
+    /* story 5031 (5a follow-up): a PHONE's settings draws no top bar (lib/top-bar-phone.ts) — below lg only; from lg every screen, settings included, has the bar and the rule above counts it. */
+    .dashboard-shell-root[data-topbar-hidden-phone] {
+      --shell-chrome-h: calc(var(--mobile-tab-bar-h) + var(--shell-bands-h, 0px) + var(--shell-launcher-clear, 0px));
     }
     .dashboard-shell-root[data-topbar-hidden] {
       --shell-chrome-h: calc(var(--mobile-tab-bar-h) + var(--shell-bands-h, 0px) + var(--shell-launcher-clear, 0px));
@@ -1110,4 +1126,19 @@
     --shell-launcher-clear: calc(4rem + env(safe-area-inset-bottom, 0px));
   }
   /* --shell-bands-h: 셸 스크롤러 맨 위의 «있을 때만» 띠 셋이 먹은 높이 — 값은 셸이 잰다(components/nav/shell-bands-height.ts · ResizeObserver) — 서버가 그린 첫 값은 없음(0). */
+}
+
+/* story 5031 (C1 step 5a · PO 11-27) — inside the desktop app (top-bar.tsx puts `data-desktop-app` on the strip) the whole top bar is the window's drag area; everything pressable inside it must NOT drag, or a press on a button would move the window.
+   `-webkit-app-region` is read by Electron (Chromium) only; a browser ignores it. The list is every pressable the bar can hold: links · buttons · fields · menu items / switches / tabs by role · anything given a tab stop. Layer: components (no utility competes for this property). */
+@layer components {
+  [data-desktop-app] {
+    -webkit-app-region: drag;
+  }
+  [data-desktop-app] :where(a, button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="switch"], [role="tab"], [role="combobox"], [contenteditable], [tabindex]:not([tabindex="-1"])) {
+    -webkit-app-region: no-drag;
+  }
+  /* the top bar's buttons group (page actions · popover controls · anything a screen puts there) as a whole — not only the pressables the list above knows by name */
+  [data-desktop-app] [data-no-drag] {
+    -webkit-app-region: no-drag;
+  }
 }

@@ -554,7 +554,7 @@ export function WorkListDetailPanel({
           </p>
         </div>
         <Button type="button" variant="ghost" size="sm" aria-label={t('panelClose')} onClick={onClose}>
-          <X className="size-4" aria-hidden="true" />
+          <X className="size-ds-icon-md" aria-hidden="true" />
         </Button>
       </div>
 
@@ -564,7 +564,7 @@ export function WorkListDetailPanel({
           data(필터 前 트리)에서 이 행을 찾아 패널은 항상 뜨고, filtered(화면에 보이는
           목록)에 없을 때만 이 배너로 그 사실을 알린다. */}
       {isHiddenByFilter ? (
-        <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2" data-testid="panel-hidden-by-filter-notice">
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-ds-background px-4 py-2" data-testid="panel-hidden-by-filter-notice">
           <p className="text-xs text-muted-foreground">{t('panelHiddenByFilter')}</p>
           <Button type="button" variant="outline" size="sm" className="h-7 shrink-0" onClick={onClearFilters} data-testid="panel-clear-filters">
             {t('panelClearFilters')}
@@ -590,7 +590,7 @@ export function WorkListDetailPanel({
 
         {/* CHANGES 6(페드루 PO 판정 2026-09-14 10:09Z, CI「no-card-surfaceless-box」가드
             RED) — story #3785 규율: border+rounded만 있고 자기 배경(surface)이 없는
-            div는 금지, Card(surface 기본 solid=border-border/80 bg-card)로. 시안 구조·
+            div는 금지, Card(surface 기본 solid=border-border bg-card)로. 시안 구조·
             레이아웃(flex·gap·padding)은 무변 — Card가 border/bg/radius를 제공하고
             나머지 유틸은 className으로 그대로. */}
         {/* story #4448 (Yuna 04:13Z) — the box only where there is a sentence (high risk); low risk is the chip above */}

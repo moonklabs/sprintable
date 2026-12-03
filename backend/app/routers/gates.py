@@ -142,6 +142,9 @@ class GateTransitionRequest(BaseModel):
     # 409(fail-closed · gate_service.RecipeReviewedDraftChangedError). 다른 gate_type엔 무관(무시).
     reviewed_draft_id: uuid.UUID | None = None
     reviewed_draft_version: int | None = None
+    # story 5062 (K2) — a decision request's OPTION pressed as a button: the option text the person chose (one of the gate's stored `options`, `agent_decision_request` · approve only). The server checks
+    # it against the STORED options (never trusts the screen), keeps it in `neutral_facts['chosen_option']`, and the result line the agent receives says «'질문' — ○○님의 선택: …» (not «승인»).
+    chosen_option: str | None = Field(default=None, max_length=300)
 
     @field_validator("status")
     @classmethod
@@ -2309,6 +2312,15 @@ async def _transition_gate_endpoint(
                 "resolved_at": _gate.resolved_at.isoformat() if _gate.resolved_at else None,
             },
         )
+    # story 5062 (K2) — the option the person pressed (a decision request's button): only for an approve of an `agent_decision_request`, and only one of the options the request STORED.
+    if body.chosen_option is not None:
+        _stored_options = (_gate.neutral_facts or {}).get("options") if _gate is not None else None
+        if _gate is None or _gate.gate_type != "agent_decision_request" or body.status != "approved":
+            raise HTTPException(status_code=422, detail="chosen_option is only for approving a decision request")
+        if not isinstance(_stored_options, list) or body.chosen_option not in _stored_options:
+            raise HTTPException(status_code=422, detail="chosen_option is not one of the request's options")
+        # (a NEW dict: the JSONB column does not track an in-place change · the row is already locked above)
+        _gate.neutral_facts = {**(_gate.neutral_facts or {}), "chosen_option": body.chosen_option}
     # story #3365(Phase0 S2, 페드루 PO 재정정 2026-09-03 06:06Z) — external_publish 전용 막다른
     # 길 차단. 승인 뒤 편집으로 pending 재오픈된 게이트는 sealed_content_*가 옛 버전 그대로다
     # (site_posts.py `_reseal_gate_on_new_version` 참고 — 승인 기록을 조용히 덮지 않는다). 이

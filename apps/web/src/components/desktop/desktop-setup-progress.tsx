@@ -16,11 +16,14 @@ import { presetName } from '@/lib/platform-preset-copy';
 import { stageRoleLabel } from '@/lib/stage-role';
 import { storyBoardUrl } from '@/lib/entity-project-url';
 import { useFlatHref } from '@/hooks/use-flat-href';
+import { clearLineProject, readLineProject, type LineProject } from '@/lib/onboarding/line-project';
+import { findProjectChannelId, setupEndRoomId } from '@/lib/onboarding/first-chat';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
 import { DEFAULT_NAV_V3_FLAGS, resolveNavV3Destinations } from '@/lib/nav-v3-destinations';
 import { endsWithAgentWord, forgetActiveSetup, moveProgress, rememberActiveSetup, setupPollDelayMs, setupProgress, stepsShown, SETUP_STATUS_POLL_MS, type DesktopRuntime, type MoveProgress, type SetupStatus, type StepShown } from '@/lib/desktop-setup';
 import { Failure, ToolsNotConnected } from './desktop-setup';
 import { putOrgRemoteControl, useOrgRemoteControl } from '@/lib/org-remote-control';
+import type { EnabledDesktopRuntimeId } from '@/lib/desktop-runtimes';
 
 /**
  * «시작» 뒤 진행 표시(유나 시안 v13 · PO 12:25Z): 설정 상태 조회(4826)를 2초마다 읽어 세 단계로. 조회는 setupProgress()의
@@ -28,18 +31,36 @@ import { putOrgRemoteControl, useOrgRemoteControl } from '@/lib/org-remote-contr
  * 안 붙음 = ⑦ 블록). 설정 id가 없으면(옛 앱) 임시 한 장만.
  */
 // story 4658: the login command each runtime names for itself (the app's AUTH_COMMAND — the same two strings)
-const SIGN_IN_COMMAND: Record<'claude' | 'codex', string> = { claude: 'claude auth login', codex: 'codex login' };
+// OpenCode has none (its free models need no login — the app's first-run card treats it as ready the same way)
+const SIGN_IN_COMMAND: Partial<Record<EnabledDesktopRuntimeId, string>> = { claude: 'claude auth login', codex: 'codex login' };
 
 /** story 4658 (Yuna 4658-design.md · 480 CHANGES ①): the sentence, then the command of each runtime on its own line — the CLI's own (the app's AUTH_COMMAND) */
 export function SignInBand({ runtimes }: { runtimes: DesktopRuntime[] }) {
   const t = useTranslations('desktop.setup');
-  if (runtimes.length === 0) return null;
+  const withLogin = runtimes.filter((r) => SIGN_IN_COMMAND[r]);
+  if (withLogin.length === 0) return null; // OpenCode alone: nothing to sign in to
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3 text-sm" role="status" data-testid="setup-agent-sign-in">
       <p>{t('signInBody')}</p>
-      {runtimes.map((r) => <code key={r} className="block break-all text-xs">{SIGN_IN_COMMAND[r]}</code>)}
+      {withLogin.map((r) => <code key={r} className="block break-all text-xs">{SIGN_IN_COMMAND[r]}</code>)}
     </div>
   );
+}
+
+/** story 5036 (C6 · step ③ of the first-run line in the Mac app, PO 11-26): the person who came through the line (their step ① project is marked — lib/onboarding/line-project.ts) opens THE PROJECT'S CHANNEL as
+ *  their first conversation, the same room the web's step ③ opens. The mark is used up when the room is asked for (found or not): not found → null, and the caller goes where it always went (the start's own
+ *  conversation · Today). Someone who did not come through the line (no mark · another organization's) gets null at once — the page is exactly what it was. */
+function lineMarkFor(orgId: string | null | undefined, currentProjectId: string | null | undefined): LineProject | null {
+  const mark = readLineProject();
+  // the organization AND the project the tab is on: a mark of a project the person has left (or never used here) is not this setup's (codex 5036)
+  return mark && orgId && mark.orgId === orgId && (!currentProjectId || mark.projectId === currentProjectId) ? mark : null;
+}
+async function lineChannelId(orgId: string | null | undefined, currentProjectId: string | null | undefined): Promise<string | null> {
+  const mark = lineMarkFor(orgId, currentProjectId);
+  if (!mark) return null;
+  const channelId = await findProjectChannelId(mark.projectId);
+  clearLineProject();
+  return channelId; // (the address is made by the screen that holds `useFlatHref()` — this helper only names the room, so no flat destination is built here)
 }
 
 export function SetupProgressView({ setupId, recipeName, phoneControlFailed = false, onPhoneRetry, canWorkdir = false }: { setupId: string | null; recipeName: string; phoneControlFailed?: boolean; /** story 4832: the app said `caps=workdir` — the move page's per-agent [작업 폴더 고르기] link is offered (an older app gets none) */ canWorkdir?: boolean; /** story 4711 (PO 10-16): a solo start whose «폰으로도 다루기» switch did not turn on — turns it on again; true = it did */ onPhoneRetry?: () => Promise<boolean> }) {
@@ -48,7 +69,7 @@ export function SetupProgressView({ setupId, recipeName, phoneControlFailed = fa
   const locale = useLocale();
   const tOrg = useTranslations('organization');
   const tPreset = useTranslations('recipePreset');
-  const { orgId, orgMemberships, currentProjectSlug, navV3Flags } = useDashboardContext();
+  const { orgId, projectId: currentProjectId, orgMemberships, currentProjectSlug, navV3Flags } = useDashboardContext();
   const flatHref = useFlatHref();
   // story 4670 (U2): the end card's [폰 페어링 열기] is for an owner/admin (the same reading as the setup page's isAdmin); the link names
   // the app that opened this page (story #4626 · `?app=`)
@@ -97,11 +118,26 @@ export function SetupProgressView({ setupId, recipeName, phoneControlFailed = fa
   // sent at once as before.
   const [phoneRetrying, setPhoneRetrying] = useState(false);
   const holdRoom = phoneControlFailed && !!onPhoneRetry; // [다시 켜기] succeeding clears `phoneControlFailed` in the card's state — the hold ends and the conversation opens
+  // story 5036 (codex): the room is looked for AFTER the agent was handed over, and that takes a moment — an answer that comes back when the page has gone away, or when the setup is no longer «handed over» (the
+  // next reading says the agent disconnected), must not take the person off the screen that is now telling them so. It leaves the once-only mark open, so a start that is handed over again still opens its room.
+  const alive = useRef(true);
+  const handedNow = useRef(false);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => { handedNow.current = soloRoom !== null; }, [soloRoom]);
+  const openRoom = (room: string): void => {
+    if (!alive.current || !handedNow.current) { opened.current = false; return; }
+    window.location.assign(flatHref(`/chats/${room}`));
+  };
   useEffect(() => {
     if (!soloRoom || opened.current || holdRoom) return;
     opened.current = true;
-    window.location.assign(flatHref(`/chats/${soloRoom}`)); // a full load: the page's address holds nothing to keep, and a new token may be needed
-  }, [soloRoom, flatHref, holdRoom]);
+    // story 5036: a person on the first-run line goes to the project's channel (step ③); everyone else to the conversation with that agent, as before
+    // (no mark → at once, as it always was: nothing is awaited for someone who did not come through the line)
+    // story 5036: no mark → the channel of the project the agent really sits in (the start's room names it), else the start's own conversation — a full load either way: the page's address holds nothing to keep, and a new token may be needed
+    if (!lineMarkFor(orgId, currentProjectId)) { void setupEndRoomId(soloRoom).then(openRoom); return; }
+    void lineChannelId(orgId, currentProjectId).then((channel) => openRoom(channel ?? soloRoom));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `openRoom` only reads refs and `flatHref` (a dep)
+  }, [soloRoom, flatHref, holdRoom, orgId, currentProjectId]);
   // story 4464 — keep reading until every agent is in (PO 12:04Z: also while a block waits for the person — once they act and the
   // agent connects, the block goes); after 2 minutes of such waiting, every 10 s instead of 2
   const done = move ? move.settled : !!progress && progress.settled;
@@ -126,7 +162,7 @@ export function SetupProgressView({ setupId, recipeName, phoneControlFailed = fa
         <p className="text-sm" role="status">{t('phoneControl.failedStopped')}</p>
         <div className="flex flex-wrap gap-2">
           <Button disabled={phoneRetrying} onClick={() => { setPhoneRetrying(true); void onPhoneRetry!().finally(() => setPhoneRetrying(false)); }}>{t('phoneControl.again')}</Button>
-          <Button variant="outline" onClick={() => { opened.current = true; window.location.assign(flatHref(`/chats/${soloRoom}`)); }}>{tOnboarding('firstInstructionOpenConversation')}</Button>
+          <Button variant="outline" onClick={() => { opened.current = true; if (!lineMarkFor(orgId, currentProjectId)) { void setupEndRoomId(soloRoom).then((room) => window.location.assign(flatHref(`/chats/${room}`))); return; } void lineChannelId(orgId, currentProjectId).then((channel) => window.location.assign(flatHref(`/chats/${channel ?? soloRoom}`))); }}>{tOnboarding('firstInstructionOpenConversation')}</Button>
         </div>
       </Card>
     );
@@ -162,7 +198,7 @@ export function SetupProgressView({ setupId, recipeName, phoneControlFailed = fa
     const last = names.at(-1) ?? '';
     return { text: names.join(' · '), last, bare: endsWithAgentWord(last, locale), count: names.length };
   };
-  const RUNTIME: Record<DesktopRuntime, string> = { claude: 'Claude Code', codex: 'Codex' };
+  const RUNTIME: Record<DesktopRuntime, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
   // the first agent's name follows the same rule as the title (Yuna v29 — never «에이전트 에이전트»), its particle the name it ends in
   const firstNotReadyLine = (firstRole: string | null) => {
     if (!firstRole) return t('startFailed.firstNotReadyNoRole');
@@ -207,12 +243,12 @@ export function SetupProgressView({ setupId, recipeName, phoneControlFailed = fa
           {/* story 4492: the gate is part of getting the agents ready (①) — the note asking the person to answer sits here */}
           {progress.trustHint && claude ? (
             <span className="mt-1 flex gap-2 rounded-md bg-muted p-2 text-xs" data-testid="setup-trust-hint">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />{t('trustHint')}
+              <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />{t('trustHint')}
             </span>
           ) : null}
           {progress.workdirFallback ? (
             <span className="mt-1 flex gap-2 text-xs text-muted-foreground" data-testid="setup-workdir-fallback">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />{t('workdirFallback', { recipe: task })}
+              <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />{t('workdirFallback', { recipe: task })}
             </span>
           ) : null}
         </Step>
@@ -368,12 +404,15 @@ function PhoneHandoffCardBody({ isAdmin, app }: { isAdmin: boolean; app: NativeR
  */
 function MoveProgressBody({ move, kind, onRetry, todayHref, phoneControlFailed, isAdmin, app, canWorkdir }: { move: MoveProgress; kind: 'move' | 'solo'; onRetry: () => void; todayHref: string; phoneControlFailed: boolean; isAdmin: boolean; app: NativeReturnApp | null; canWorkdir: boolean }) {
   const t = useTranslations('desktop.setup');
+  const tLine = useTranslations('onboarding.line');
   const flatHref = useFlatHref();
-  const RUNTIME: Record<DesktopRuntime, string> = { claude: 'Claude Code', codex: 'Codex' };
+  const { orgId, projectId: currentProjectId } = useDashboardContext();
+  const RUNTIME: Record<DesktopRuntime, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
   if (move.blocked) return <Failure failure="managed" />;
   if (move.expired) return <Failure failure="expired" />;
   const group = (names: string[]) => ({ text: names.join(' · '), last: names.at(-1) ?? '', count: names.length });
   const done = move.connected === 'done';
+  const lineMark = lineMarkFor(orgId, currentProjectId); // story 5036: this person came through the first-run line (their step ① project is marked)
   const [readyShown, connectShown] = move.shown;
   // story 4832: one link per agent that waits for its folder — only for an app that said `caps=workdir` (an older app would read the link as «start a setup»), and only
   // for an id the link can carry (uuid-shaped); an agent without such an id keeps the pointer line
@@ -394,7 +433,7 @@ function MoveProgressBody({ move, kind, onRetry, todayHref, phoneControlFailed, 
           {move.folderWait.length ? (
             <span className="mt-1 flex flex-col gap-2 rounded-md bg-muted p-2 text-xs" data-testid="setup-move-folder-wait">
               <span className="flex gap-2">
-                <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                 {/* story 4832: an app that answers the per-agent link is asked here (the buttons below); an older one keeps the pointer to the window's notice */}
                 {/* every waiting agent has its button → «아래 버튼»; some have none (an id the link cannot carry) → the pointer line, which covers them all */}
                 {(() => { const g = group(move.folderWait); return t(folderLinks.length === move.folderWait.length ? 'move.folderWaitHere' : 'move.folderWait', { names: g.text, josa: pickEunNeunJosa(g.last), count: g.count }); })()}
@@ -451,8 +490,10 @@ function MoveProgressBody({ move, kind, onRetry, todayHref, phoneControlFailed, 
         </div>
       ) : null}
       <footer className="flex flex-col gap-1">
+        {/* story 5036 (C6 · step ③ in the Mac app): the agents are in → a person on the first-run line opens the project's channel as their first conversation (the same room the web's step ③ opens) */}
         <div className="flex flex-wrap gap-2" data-testid="setup-way-out">
-          <Button asChild><a href={todayHref}>{t('goToday')}</a></Button>
+          {done && lineMark ? <Button onClick={() => void lineChannelId(orgId, currentProjectId).then((channel) => window.location.assign(channel ? flatHref(`/chats/${channel}`) : todayHref))} data-testid="setup-line-first-chat">{tLine('connectedGo')}</Button> : null}
+          <Button asChild variant={done && lineMark ? 'outline' : undefined}><a href={todayHref} onClick={() => { if (lineMark) clearLineProject(); }}>{t('goToday')}</a></Button>
         </div>
         <p className="text-xs text-muted-foreground">{done ? t('move.doneNote') : t('move.runningNote')}</p>
         {/* story 4986 AC5: only a MOVE can leave another computer behind (a solo start made a new agent); said once the new computer is connected — the old key still worked until then (measured on dev) */}
@@ -474,10 +515,10 @@ function Step({ state, label, detail, paused = false, detailTestId, children }: 
   return (
     <li className="flex gap-3" data-state={state} data-paused={paused && state !== 'done' ? 'true' : undefined}>
       {state === 'done'
-        ? <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        ? <Check className="mt-0.5 size-ds-icon-sm shrink-0 text-primary" aria-hidden />
         : paused || state === 'waiting'
-          ? <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          : <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />}
+          ? <Circle className="mt-0.5 size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
+          : <Loader2 className="mt-0.5 size-ds-icon-sm shrink-0 animate-spin text-muted-foreground" aria-hidden />}
       <span className="min-w-0">
         <span className="block text-sm font-medium">{label}</span>
         {detail ? <span className="block text-xs text-muted-foreground" data-testid={detailTestId}>{detail}</span> : null}

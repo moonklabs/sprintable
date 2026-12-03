@@ -169,7 +169,7 @@ export function BillingTab({ orgId }: { orgId: string }) {
   if (loading) {
     return (
       <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
+        <Loader2 className="size-ds-icon-sm animate-spin" />
         {tc('loading')}
       </div>
     );
@@ -203,7 +203,7 @@ export function BillingTab({ orgId }: { orgId: string }) {
       {checkoutProcessing && (
         <Alert variant="info">
           <AlertDescription className="flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="size-ds-icon-sm animate-spin" />
             {t('checkoutProcessing')}
           </AlertDescription>
         </Alert>
@@ -387,11 +387,11 @@ export function UpgradeCheckoutDialog({
             <dd className="font-semibold">{t('checkoutDialogNextBillingEveryMonth', { day: nextBillingDay })}</dd>
           </div>
         </dl>
-        <p className="text-[11px] text-muted-foreground">{t('checkoutDialogTossNote')}</p>
+        <p className="text-xs text-muted-foreground">{t('checkoutDialogTossNote')}</p>
         {/* story #2606 AC4: 결제 화면에서 환불정책 확인 가능(Toss 심사 요건) — 확인 버튼 바로 위. */}
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t('checkoutDialogRefundPolicyPrefix')}{' '}
-          <Link href="/refund-policy" target="_blank" className="underline hover:text-foreground/80">
+          <Link href="/refund-policy" target="_blank" className="underline hover:text-ds-ink-2">
             {t('checkoutDialogRefundPolicyLink')}
           </Link>
           {t('checkoutDialogRefundPolicySuffix')}
@@ -407,12 +407,12 @@ export function UpgradeCheckoutDialog({
           </Button>
           <Button
             variant="default"
-            className="bg-brand text-brand-foreground hover:bg-brand/90"
+            className="bg-brand text-brand-foreground hover:bg-ds-ink-2"
             onClick={handleConfirm}
             disabled={submitting}
           >
             {submitting ? (
-              <Loader2 className="h-4 w-4 animate-spin" data-icon="inline-start" />
+              <Loader2 className="size-ds-icon-md animate-spin" data-icon="inline-start" />
             ) : null}
             {t('checkoutDialogConfirm')}
           </Button>
@@ -496,11 +496,11 @@ function ChangeTierConfirmDialog({
           </Button>
           <Button
             variant="default"
-            className="bg-brand text-brand-foreground hover:bg-brand/90"
+            className="bg-brand text-brand-foreground hover:bg-ds-ink-2"
             onClick={handleConfirm}
             disabled={submitting}
           >
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" data-icon="inline-start" /> : null}
+            {submitting ? <Loader2 className="size-ds-icon-md animate-spin" data-icon="inline-start" /> : null}
             {t('changeTierDialogConfirm')}
           </Button>
         </DialogFooter>
@@ -561,7 +561,7 @@ function DowngradeConfirmDialog({
             {t('checkoutDialogCancel')}
           </Button>
           <Button variant="default" onClick={handleConfirm} disabled={submitting}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" data-icon="inline-start" /> : null}
+            {submitting ? <Loader2 className="size-ds-icon-md animate-spin" data-icon="inline-start" /> : null}
             {t('downgradeDialogConfirm')}
           </Button>
         </DialogFooter>
@@ -624,7 +624,7 @@ function CancelSubscriptionConfirmDialog({
             {t('cancelDialogKeepPlan')}
           </Button>
           <Button variant="destructive" onClick={handleConfirm} disabled={submitting}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" data-icon="inline-start" /> : null}
+            {submitting ? <Loader2 className="size-ds-icon-md animate-spin" data-icon="inline-start" /> : null}
             {t('cancelDialogConfirm')}
           </Button>
         </DialogFooter>
@@ -670,13 +670,13 @@ function PackPurchaseDialog({
             <dd className="font-semibold">{t('packDialogAppliesValue')}</dd>
           </div>
         </dl>
-        <p className="text-[11px] text-muted-foreground">{t('packDialogNote')}</p>
+        <p className="text-xs text-muted-foreground">{t('packDialogNote')}</p>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t('packDialogCancel')}
           </Button>
           {/* 실 결제/원장 기입은 결제②-C(TossAdapter)+A2(Ledger) 범위 — 셸 확인용으로 닫는다. */}
-          <Button variant="default" className="bg-brand text-brand-foreground hover:bg-brand/90" onClick={onClose}>
+          <Button variant="default" className="bg-brand text-brand-foreground hover:bg-ds-ink-2" onClick={onClose}>
             {t('packDialogConfirm')}
           </Button>
         </DialogFooter>

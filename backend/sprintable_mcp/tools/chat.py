@@ -1,14 +1,18 @@
 """채팅 MCP 도구 (5개)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
+import uuid
 from typing import Literal
 
+import httpx
 from mcp.types import TextContent
 from pydantic import Field, model_validator
 
-from ..api_client import client
+from ..api_client import SprintableApiError, UnsafeRequestPath, client
 from ..response import err, ok
 from ..schemas import SprintableInput
 from .attachments import upload_attachments
@@ -152,14 +156,58 @@ class SendChatInput(ConversationScopedInput):
     # 축과 발견 표면 축은 별개 — 안 배워도 되지만, 알면 entity 토큰(`[제목](entity:type:id)`)
     # 문법을 mentions 필드로 직접 구성할 수도 있다는 것도 알려 준다).
     content: str = Field(
+        default="",
         description=(
-            "메시지 본문. 「#24」처럼 맨 스토리 번호만 써도(코드블록/인라인코드 제외) "
+            # story 5100 (가): the FIRST line of the argument an agent fills — the words are the PO's (12-02): a report of numbers · states · progress · a list goes to a person as a card, and `content` is only its one-line head.
+            "여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 카드 없이 글 한 줄로 답하되 그 글도 이 대화방에 보낸다(터미널에만 쓰지 않는다). "
+            "메시지 본문(`blocks`를 보내면 비워도 된다 — 서버가 머리·첫 글·항목 수로 채운다). 「#24」처럼 맨 스토리 번호만 써도(코드블록/인라인코드 제외) "
             "서버가 발신 시점에 자동으로 entity 임베드 카드로 승격한다 — 문법을 몰라도 됨. "
             "doc/epic 등 다른 엔티티나 커스텀 표시 문구가 필요하면 `mentions` 필드로 "
             "`[제목](entity:type:id)` 토큰을 직접 구성할 수도 있다."
         ),
     )
     reply_thread_id: str | None = None
+    # story 5061 (K1) — a LIST of blocks the room draws as ONE card (progress · table · fields · object cards …). The same closed list the server checks (services/chat_blocks.py) — listed here so an agent need not guess.
+    blocks: list[dict] | None = Field(
+        default=None,
+        description=(
+            "방이 한 장의 카드로 그리는 블록 목록(최대 20개·16KB). 블록은 의미만 말한다(모양은 방이 정함): "
+            "{type:\"header\",text≤120} · {type:\"text\",text≤2000} · {type:\"fields\",fields:[{label≤40,value≤200}]≤10} · "
+            "{type:\"divider\"} · {type:\"context\",text≤200} · {type:\"ref\",kind:\"story\"|\"epic\"|\"task\"|\"sprint\"|\"doc\"|\"artifact\"|\"hypothesis\"|\"evidence\",ref:UUID} · "
+            "{type:\"progress\",title?,items:[{label≤120,status:\"pending\"|\"active\"|\"done\"|\"blocked\",detail?≤160,percent?0-100,ref?:{kind,ref}}]≤20} · "
+            "{type:\"table\",columns:[≤6],rows:[[셀≤120]]≤20} · "
+            "{type:\"status\",state:\"working\"|\"waiting\"|\"done\"|\"blocked\"|\"failed\",text?≤80} · "
+            "{type:\"stat\",items:[{label≤40,value≤24,unit?≤12,delta?:{dir:\"up\"|\"down\"|\"flat\",text≤40,good?:bool}}]≤6} · "
+            "{type:\"steps\",items:[{label≤80,state:\"done\"|\"active\"|\"pending\"|\"failed\",time?≤24}]≤12} · "
+            "{type:\"checklist\",items:[{label≤120,state:\"pass\"|\"fail\"|\"wait\",note?≤160}]≤20} · "
+            "{type:\"code\",text≤2000,title?≤40} · {type:\"details\",text≤2000,summary?≤80,open?:bool}(긴 내용을 접어 둠) · "
+            "{type:\"next\",text≤160,who?≤40}(다음 단계 — 누가 · 무엇을) · "
+            "{type:\"chart\",kind:\"bar\"|\"line\",labels:[≤20]≤12,series:[{name≤24,points:[0 이상의 숫자 — labels와 같은 개수]}]≤4} · "
+            "{type:\"choices\",question≤200,context?≤300,options:[{value≤64(같은 블록 안에서 겹치지 않게),label≤80,hint?≤120,recommended?:bool(하나만)}]2~6}(사람에게 하나를 고르게 한다 — 단추로 뜨고, 누르면 «○○님의 선택: 라벨»이 방에 한 줄로 오며 그 값이 그대로 나에게 도착한다. 번호 목록 «1. 2. 3.» 글 대신 쓴다) · "
+            "{type:\"actions\",actions:[{value≤64,label≤40,style?:\"primary\"|\"danger\"(primary는 하나만),confirm?≤120(되돌릴 수 없으면 확인 문구)}]1~4}(단추 — 사람이 하나를 누르면 같은 식으로 도착한다). "
+            "fields의 값에 strike:true를 주면 정정 전 값이 취소선으로 보인다. 목록 밖 type·한도 초과·내가 못 보는 객체를 가리키는 ref는 글 전체가 422(몇 번째 블록인지 알려 준다). "
+            "응답의 blocks_drawn이 방이 그린 블록 수다. "
+            "글은 처음 보는 사람이 바로 알아듣는 흔한 제품 말로 쓴다 — 장→스토리 · 시험→테스트 · 가름→결정 · 넘김→인계 · 검수→검토 · 판→버전 · 가지·머리→브랜치·커밋 · 올림·서빙→배포·서비스 반영 · "
+            "바퀴→확인 절차 · 대본→절차 · 탐침→점검 · 게이트→검사 · 사실←출처·짐작→근거·추정 · 잰·안 잼→측정함·미측정 · 죽은 변이→검출한 변이."
+        ),
+    )
+    # story 5066 (K5) — a PRESET: «a form name + values», the server spreads it into blocks (so an agent does not build twenty blocks by hand). The forms and their slots come from `sprintable_list_chat_presets`.
+    preset: str | None = Field(
+        default=None,
+        description=(
+            "틀 이름(예: progress_report · pull_request · decision_request, 또는 이 조직 관리자가 만든 틀 org.release_note) — 틀 목록과 칸은 `sprintable_list_chat_presets`로 본다. `values`에 칸 값을 주면 서버가 블록으로 펼쳐 방이 한 장의 카드로 그린다"
+            "(빈 칸은 그 줄이 빠진다 · 필수 칸이 빠지거나 모르는 칸 · 낱말 밖 값은 글 전체가 422로 칸 이름을 알려 준다). `blocks`와 같이 못 쓴다(둘 중 하나). 응답의 blocks_drawn이 방이 그린 블록 수다. 조직 틀이 더는 펼쳐지지 않으면(블록 종류가 바뀌어 깨진 틀) 카드 대신 글로만 가고 응답에 preset_degraded.reason이 온다 — 그 틀은 조직 관리자가 고칠 때까지 쓰지 않는다."
+        ),
+    )
+    values: dict | None = Field(
+        default=None,
+        description="`preset`의 칸 값 — {칸이름: 값}. 칸 종류: 글(문자열) · 낱말(정해진 낱말 중 하나) · 목록([{키:값}]) · 객체 가리킴({kind, ref}) · 숫자 · true/false. 모든 틀이 공통으로 가진 칸: next(다음 단계 한 줄) · next_who · details(긴 내용 접기) · details_title · footnote.",
+    )
+    # story 5066 (K5c-3) — a CORRECTION: this message corrects an earlier message of YOURS in this room (its id). The server marks the earlier one «corrected» (with a way to the new one) and this one shows «earlier message».
+    corrects: str | None = Field(
+        default=None,
+        description="이 메시지가 바로잡는 «내가 이 방에 보낸 앞 메시지»의 id. 서버가 앞 메시지에 «수정됨 · 수정본 보기»를 붙이고 이 메시지에는 «이전 메시지»를 보인다. 내 글이 아니거나 다른 방의 글 · 지운 글이면 거절(422) · 이미 바로잡은 글이면 409(그 정정글을 다시 바로잡으세요). 보통은 틀 `correction`(잘못된 값 · 바른 값 · 무엇에 대한 것인지)과 같이 보낸다",
+    )
     # story #4329 — `message_type` · `review_type` · `metadata`는 뺐다: MCP가 `metadata`로 묶어 보냈지만 BE `SendMessageRequest`에
     # 그 필드가 없어 조용히 버려졌다(저장 · 표시된 적 없음). 저장이 필요한 쓰임이 생기면 별도 카드(PO 결정 · API 표면 넓히지 않음).
     # story #5c29454b(③ 구조화 회신, AC1 발신 계약) — BE `SendMessageRequest.message_kind`
@@ -239,6 +287,30 @@ class GetChatMessageInput(ConversationScopedInput):
     message_id: str
 
 
+# story 5089 — a story is linked ONCE in a message. The server lifts a bare «#N» of the words into the story's link (and, from 5089, only the first of a story); this tool appends the `mentions` tokens at the END —
+# so a mention whose story is already in the words (its `entity:` token, or its bare number that the server will lift) would put the same story in the message twice. The bare-number reading below is a HEURISTIC of
+# the words (code spans and «PR #N» are not counted — the server leaves those alone, and a mention skipped for them would lose its link); the token check by id is exact.
+_CODE_SPAN_RE = re.compile(r"```.*?```|`[^`\n]+`", re.DOTALL)
+_PR_BEFORE_RE = re.compile(r"(?:\b[Pp][Rr]s?|\b[Pp]ull(?:[\s_-]*[Rr]equest)?|\b[Mm][Rr]s?)[\s:]*$")
+
+
+def _mention_already_in_content(content: str, mention_type: str, mention_id: str, story_number: int | None = None) -> bool:
+    """story 5089 — is this mention's entity already a part of the words? By its `entity:<type>:<id>` token (exact), or — for a story whose number is known — by its bare «#N» outside code spans and pull-request mentions."""
+    if not content:
+        return False
+    if f"entity:{mention_type}:{mention_id}".lower() in content.lower():
+        return True
+    if story_number is None or mention_type != "story":
+        return False
+    plain = _CODE_SPAN_RE.sub(lambda m: " " * len(m.group(0)), content)
+    # (the server's own reading of a bare number: digits — any Unicode digit, `int()` reads them — and NOT followed by a Latin letter (`#46abc` is a hex colour, not a story): the same boundary here; a number glued after a word or a path is left to the
+    # server as «not sure» — then the mention is appended as before)
+    for m in re.finditer(r"(?<![\w#/])#(\d+)(?![A-Za-z])", plain):
+        if int(m.group(1)) == story_number and not _PR_BEFORE_RE.search(plain[max(0, m.start() - 24):m.start()]):
+            return True
+    return False
+
+
 async def _resolve_mention_content(args: SendChatInput) -> str:
     """story 1995 + #2283 후속: mentions → `[title](entity:<type>:id) ` 토큰을 합성해 content에
     붙인다.
@@ -264,12 +336,20 @@ async def _resolve_mention_content(args: SendChatInput) -> str:
     "see this [My Doc](entity:doc:<uuid>) ".
     """
     tokens: list[str] = []
+    added: set[tuple[str, str]] = set()  # story 5089 — (type, id) already appended: the same entity named twice in `mentions` is one token
     for mention in args.mentions or []:
+        key = (mention.type, str(mention.id).lower())
+        if key in added or _mention_already_in_content(args.content, mention.type, mention.id):
+            continue  # (its token is in the words already — nothing to look up either)
         if mention.title is not None:
             tokens.append(f"[{escape_mention_title(mention.title)}](entity:{mention.type}:{mention.id}) ")
+            added.add(key)
             continue
         endpoint = _MENTION_ENTITY_ENDPOINTS[mention.type].format(id=mention.id)
         entity = await client.get(endpoint)
+        number = entity.get("story_number") if isinstance(entity, dict) else None
+        if isinstance(number, int) and _mention_already_in_content(args.content, mention.type, mention.id, number):
+            continue  # (its bare number is in the words: the server lifts that one into the link)
         token = (entity.get("reference_token") if isinstance(entity, dict) else None) or None
         if token is None:
             # ⛔PO 지적(2026-07-28, #2585 리뷰): "경고만"으로는 이 폴백이 실제로 얼마나
@@ -289,8 +369,71 @@ async def _resolve_mention_content(args: SendChatInput) -> str:
                 mention.type, mention.id,
             )
         tokens.append(f"{token} ")
+        added.add(key)
     token_block = "".join(tokens)
+    if not token_block:
+        return args.content  # (everything named is in the words already: the words as they are)
     return f"{args.content} {token_block}" if args.content else token_block
+
+
+# story 5095 — a send whose request WAS made but whose answer never came back (a read timeout · a connection that went away · an unreadable answer) is not a failure the server confirmed: the message may be saved already
+# (measured 12-01: the answer was an empty «UNKNOWN», the message was in the room, the agent sent it again and the room held it twice). What to do now is said in the answer, not guessed by the agent.
+_SEND_OUTCOME_UNKNOWN_HINT = (
+    "서버가 이 글을 이미 저장했을 수 있어요(답이 오기 前에 끊겼어요) — 다시 보내기 前에 sprintable_list_chat_messages로 이 방의 최근 글을 읽어 같은 글이 이미 있는지 확인하세요."
+)
+
+
+# (a REPLY is not in the room's list of latest messages — `sprintable_list_chat_messages` lists the top level only — so a reply is checked on the message it answers)
+_SEND_OUTCOME_UNKNOWN_REPLY_HINT = (
+    "서버가 이 답을 이미 저장했을 수 있어요(답이 오기 前에 끊겼어요) — 답은 방의 최근 글 목록에 안 나와요. 다시 보내기 前에 sprintable_get_chat_message로 답을 단 그 글의 reply_count · last_reply_at을 보고 같은 답이 이미 달렸는지 확인하세요."
+)
+
+
+# story 5095 (PO 12-01 review of PR 6163): did the request reach the app? Three kinds of failure say «no» or «the app judged it»:
+#  · a failure while CONNECTING (ConnectError · ConnectTimeout · PoolTimeout) — the request body never went out, nothing can be saved;
+#  · a path refused before any request (UnsafeRequestPath);
+#  · an answer the APP gave — a JSON body (4xx, a 5xx the app raised itself). The front (Cloud Run's) answers 502 · 503 · 504 with HTML or plain text or
+#    nothing: that is NOT the app's answer — the app may have saved before the front gave up — so only those three codes with a non-JSON body are «unknown».
+#  · …and the app's OWN «unhandled exception» 500 (JSON, code INTERNAL_ERROR — main.py unhandled_exception_handler): send_message commits BEFORE it
+#    is done (`await db.commit()` at conversations.py:4903, then `db.refresh(msg)` · `_msg_payload` · the SSE push · `_announce_message_updated` · the answer
+#    itself — none of them caught), so that 500 can be «saved, then the error». An HTTPException 500 («event dispatch failed» → code HTTP_500) is raised
+#    BEFORE the commit and stays «not told as unknown».
+# Everything else that came back after the request went out (read timeout, a dropped connection, a body that would not parse …) is unknown.
+_NOT_SENT_TRANSPORT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+_FRONT_ANSWER_STATUSES = frozenset({502, 503, 504})
+_APP_UNHANDLED_ERROR_CODE = "INTERNAL_ERROR"  # (the code of main.py's unhandled-exception envelope — an uncaught exception, which can come AFTER the commit)
+
+
+def _send_outcome_unknown(exc: BaseException) -> bool:
+    if isinstance(exc, (UnsafeRequestPath, *_NOT_SENT_TRANSPORT_ERRORS)):
+        return False
+    if isinstance(exc, SprintableApiError):
+        if exc.status == 500 and exc.code == _APP_UNHANDLED_ERROR_CODE:
+            return True
+        return exc.status in {500, *_FRONT_ANSWER_STATUSES} and not isinstance(exc.body, dict)
+    return True
+
+
+# story 5095 (B): when the answer of a send did not come back (the outcome unknown, as `_send_outcome_unknown` tells), it is sent ONCE more with the SAME token — the server answers a repeat with the message it already made. Only when the
+# server said it takes an agent's token (`client.agent_send_nonce`, from /auth/me): an older server would make a second message. The whole send stays inside one budget — the shortest tool-call limit a host sets by default is Codex's 300 s
+# (openai/codex codex-rs/codex-mcp/src/rmcp_client.rs DEFAULT_TOOL_TIMEOUT, tag rust-v0.160.1 line 106; Claude Code's default is 1e8 ms, MCP_TOOL_TIMEOUT overrides), a user may set it lower — so 55 s in all: the first try as ever
+# (30 s a step), the second only for what is left of the budget, and not at all when less than 5 s is left.
+SEND_TOTAL_BUDGET_S = 55.0
+SEND_MIN_RETRY_S = 5.0
+
+
+async def _post_send(conversation_id: str, payload: dict, *, may_send_again: bool):  # (the path is built HERE from the id — a literal the MCP path contract guard reads, not a path handed in)
+    started = time.monotonic()
+    try:
+        return await client.post_full(f"/api/v2/conversations/{conversation_id}/messages", json=payload)
+    except Exception as first_failure:  # noqa: BLE001
+        if not may_send_again or not _send_outcome_unknown(first_failure):
+            raise
+        remaining = SEND_TOTAL_BUDGET_S - (time.monotonic() - started)
+        if remaining < SEND_MIN_RETRY_S:
+            raise
+        logger.warning("send_chat_message: the answer did not come back (%s) — sending once more with the same token (%.0f s left)", type(first_failure).__name__, remaining)
+    return await asyncio.wait_for(client.post_full(f"/api/v2/conversations/{conversation_id}/messages", json=payload), timeout=remaining)
 
 
 async def send_chat_message(args: SendChatInput) -> list[TextContent]:
@@ -300,9 +443,22 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
     conversation_id입니다). 회신이 아닌 메시지는 보통 null입니다.
     """
     uploaded_urls: list[str] = []
+    request_made = False  # story 5095: the POST was sent (an answer that did not come back is then «outcome unknown», not «not sent»)
     try:
+        if not args.content and not args.blocks and not args.preset:
+            raise ValueError("content, blocks, preset 중 하나는 있어야 합니다.")
+        if args.preset and args.blocks:
+            raise ValueError("blocks와 preset은 같이 보낼 수 없습니다(둘 중 하나).")
         content = await _resolve_mention_content(args) if args.mentions else args.content
         payload: dict = {"content": content}
+        if args.blocks:
+            payload["blocks"] = args.blocks
+        if args.preset:  # story 5066 (K5): the SERVER spreads the form into blocks (and names which form on the message)
+            payload["preset"] = args.preset
+            if args.values is not None:
+                payload["values"] = args.values
+        if args.corrects:  # story 5066 (K5c-3)
+            payload["corrects"] = args.corrects
         if args.reply_thread_id:
             payload["thread_id"] = args.reply_thread_id
         if args.mentioned_ids:
@@ -326,14 +482,20 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         # 원본을 받아 여기서 명시적으로 재구성한다 — 기존 MCP 호출부가 기대하는 평탄한
         # 메시지 필드 모양은 그대로 유지하면서 sibling 키만 얹는다(회귀 0: sibling이 없는
         # 평문 메시지는 이전과 byte-identical).
-        raw = await client.post_full(f"/api/v2/conversations/{args.conversation_id}/messages", json=payload)
+        may_send_again = client.agent_send_nonce  # story 5095 (B): a token per call, and a second send of it, only against a server that said it takes one
+        if may_send_again:
+            payload["client_nonce"] = uuid.uuid4().hex
+        request_made = True
+        raw = await _post_send(args.conversation_id, payload, may_send_again=may_send_again)
         result: dict = dict(raw.get("data") or {}) if isinstance(raw, dict) else raw
         if isinstance(raw, dict):
             # story #4430 — `delivery` (participants a block kept the message from: a count and a closed reason) must reach
             # the agent that sent it too; the silent two-month loss had an agent on the sending side.
-            for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery"):
+            for sibling_key in ("references", "command_gate", "forked", "forked_conversation_id", "delivery", "hints", "preset_degraded"):  # ("preset_degraded": story 5064 K4 — the organisation's form could not be spread, the card went out as words: the sender must hear why) ("hints": story 5063 — what the product tells an agent about the shape of its own words)
                 if sibling_key in raw:
                     result[sibling_key] = raw[sibling_key]
+        if isinstance(result, dict) and result.get("blocks"):
+            result["blocks_drawn"] = len(result["blocks"])  # story 5061 (K1): how many blocks the room draws
         return ok(result)
     except Exception as exc:
         if uploaded_urls:
@@ -345,6 +507,64 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
                 "send_chat_message: message create failed after %d attachment upload(s) — "
                 "orphaned object(s): %s", len(uploaded_urls), uploaded_urls,
             )
+        if request_made and _send_outcome_unknown(exc):
+            logger.warning("send_chat_message: the app's answer did not come back (%s%s) — the message may be saved (conversation %s)", type(exc).__name__, f" {exc.status}" if isinstance(exc, SprintableApiError) else "", args.conversation_id)
+            exc.mcp_hint = _SEND_OUTCOME_UNKNOWN_REPLY_HINT if args.reply_thread_id else _SEND_OUTCOME_UNKNOWN_HINT  # type: ignore[attr-defined]  # (carried by err() — the except block's return stays the plain `return err(exc)` of story #3933's guard)
+        return err(exc)
+
+
+class UpdateChatMessageInput(SprintableInput):
+    """story 5066 (K5c-2) — update a card of blocks you already sent, IN PLACE: the new blocks as `blocks` OR as a form + values (`preset` + `values`) — exactly one of the two."""
+
+    conversation_id: str
+    message_id: str = Field(description="보낸 카드(블록이 든 글)의 id — send_chat_message의 응답 id.")
+    blocks: list[dict] | None = Field(
+        default=None,
+        description="새 블록 목록 — send_chat_message의 blocks와 같은 어휘 · 한도 · 규칙(못 보는 객체를 가리키는 ref는 422). 글 전체가 아니라 «통째로» 바뀐다.",
+    )
+    preset: str | None = Field(default=None, description="틀 이름(기본 틀 또는 조직 틀 org.<이름>) — `sprintable_list_chat_presets`의 틀. `values`와 같이 준다(blocks와는 둘 중 하나). 깨진 조직 틀이면 카드가 글로 바뀌고 응답에 preset_degraded.reason이 온다.")
+    values: dict | None = Field(default=None, description="`preset`의 칸 값 — send_chat_message의 values와 같다.")
+
+    @model_validator(mode="after")
+    def _exactly_one_way(self) -> "UpdateChatMessageInput":
+        if self.preset and self.blocks:
+            raise ValueError("blocks와 preset은 같이 보낼 수 없습니다(둘 중 하나).")
+        if not self.preset and not self.blocks:
+            raise ValueError("blocks 또는 preset(+values) 중 하나는 있어야 합니다.")
+        if self.values is not None and not self.preset:
+            raise ValueError("values는 preset과 함께 줍니다.")
+        return self
+
+
+async def update_chat_message(args: UpdateChatMessageInput) -> list[TextContent]:
+    """내가 보낸 블록 카드를 같은 자리에서 갱신(진행 보고 · PR처럼 이어지는 카드) — 새 글을 쌓지 않고, 깨움 · 알림도 다시 내지 않는다. 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다.
+    사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409). 글을 비워 보낸 카드의 요약 글은 새 블록 따라 서버가 다시 채운다."""
+    try:
+        payload: dict = {}
+        if args.blocks:
+            payload["blocks"] = args.blocks
+        if args.preset:
+            payload["preset"] = args.preset
+            if args.values is not None:
+                payload["values"] = args.values
+        result = await client.patch(f"/api/v2/conversations/{args.conversation_id}/messages/{args.message_id}", json=payload)
+        if isinstance(result, dict) and result.get("blocks"):
+            result["blocks_drawn"] = len(result["blocks"])  # how many blocks the room draws now
+        return ok(result)
+    except Exception as exc:
+        return err(exc)
+
+
+class ListChatPresetsInput(SprintableInput):
+    """story 5066 (K5) · 5064 (K4) — no arguments: the product's forms, then the CALLER'S ORGANISATION's own (`org.<name>`, built by an org admin — another organisation's are never listed)."""
+
+
+async def list_chat_presets(args: ListChatPresetsInput) -> list[TextContent]:
+    """보낼 수 있는 틀(preset) 목록 — 기본 틀과 이 조직의 틀(이름이 org.로 시작) · 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키). 조직 틀은 source가 org이고 깨진 틀은 broken: true + broken_reason이 붙는다. `sprintable_send_chat_message`의 `preset` + `values`로 보낸다."""
+    try:
+        raw = await client.get("/api/v2/chat-presets")
+        return ok(raw)
+    except Exception as exc:
         return err(exc)
 
 

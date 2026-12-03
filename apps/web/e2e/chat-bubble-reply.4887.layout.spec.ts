@@ -28,7 +28,7 @@ function classesFromSource() {
   if (!text || !tern) throw new Error('the bubble text classes not found');
   return {
     row: pick(/className=\{`(group\/bubble flex scroll-mt-4 gap-2 transition-shadow )\$\{isMine/, 'the row'),
-    column: pick(/<div (?:data-chat-content="" )?className=\{`((?:relative )?flex min-w-0 max-w-\[72%\] (?:\S+ )*?flex-col gap-0\.5 )\$\{isMine/, 'the message column'),
+    column: pick(/<div (?:data-chat-content="" )?className=\{`((?:relative )?flex min-w-0 max-w-\[min\(72%,var\(--container-ds-bubble\)\)\] (?:\S+ )*?flex-col gap-0\.5 )\$\{isMine/, 'the message column'),
     textBase: text[1]!.trim(), textMine: tern.mine, textPerson: tern.person,
     metaTime: pick(/<time className="([^"]+)" dateTime=\{message\.created_at\}><ViewerDate/, 'the meta time'),
     contMine: cont[1]!, contTheirs: cont[2]!,
@@ -62,7 +62,7 @@ async function scene(browser: Browser, o: { touch: boolean; mine: boolean; width
   const icon = '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>';
   const row = (n: '' | '2') => `<div id="row${n}" class="${c.row}${o.mine ? 'flex-row-reverse' : 'flex-row'}${n ? ' mt-0.5' : ''}">
         ${o.continuation || n ? '<div class="w-7 flex-shrink-0"></div>' : '<div class="h-7 w-7 flex-shrink-0 rounded-full bg-info/15"></div>'}
-        <div id="col${n}" class="${c.column}${side}"${o.withReply ? ' style="--reply-cap:128px"' : ''}>
+        <div id="col${n}" class="${c.column}${side}"${o.withReply ? ' style="--reply-cap:144px"' : ''}>
           ${o.withReply ? `<button id="reply${n}" type="button" aria-label="reply" class="${replyCls}">${icon}</button>` : ''}
           <div id="text${n}" class="${textCls}">${o.text ?? '짧은 글'} <a id="link${n}" href="#x">링크</a></div>
           <span id="meta${n}" class="${meta}"${o.withReply ? ' style="--reply-room:36px"' : ''}><time id="time${n}" class="${c.metaTime}">오전 07:33</time>${o.withMenu ? `<button id="more${n}" type="button" aria-label="more" class="${moreCls}">${icon}</button>` : ''}${o.withReply && o.withMenu ? `<button id="replyT${n}" type="button" aria-label="reply (touch)" class="${replyTCls}">${icon}</button>` : ''}</span>
@@ -196,11 +196,11 @@ for (const mine of [false, true]) {
 
 for (const mine of [false, true]) {
   const who = mine ? 'my' : 'their';
-  for (const width of [500, 700]) {
+  for (const width of [560, 700]) { // story 5048 T0 ②d: 500 → 560 — the reply cap is 144 now, so the 72% rule holds from a row of 144/0.28 ≈ 515 px up
     test(`[SID:4887] mouse ${width} · ${who} full-width bubble: a wide window keeps the usual 72% (the width cap changes nothing there)`, async ({ browser }) => {
       const s = await scene(browser, { touch: false, mine, width, withReply: true, text: LONG, continuation: true });
       const row = (await s.box('#row'))!; const col = (await s.box('#col'))!;
-      expect(col.width, `column ${Math.round(col.width)} of row ${Math.round(row.width)}`).toBeCloseTo(row.width * 0.72, 0); // reverted/over-tight cap (e.g. 100% − 200px) → narrower than 72%
+      expect(col.width, `column ${Math.round(col.width)} of row ${Math.round(row.width)}`).toBeCloseTo(Math.min(row.width * 0.72, 480), 0); /* story 5048 ②c: 72% but at most 480 */ // reverted/over-tight cap (e.g. 100% − 200px) → narrower than 72%
       await s.context.close();
     });
   }
@@ -208,7 +208,7 @@ for (const mine of [false, true]) {
     test(`[SID:4887] mouse ${width} · ${who} full-width bubble: a narrow window gives the bubble less than 72% so the reply button and the hover time beside it fit`, async ({ browser }) => {
       const s = await scene(browser, { touch: false, mine, width, withReply: true, text: LONG, continuation: true });
       const row = (await s.box('#row'))!; const col = (await s.box('#col'))!;
-      expect(col.width, `column ${Math.round(col.width)} ≤ row ${Math.round(row.width)} − 128`).toBeLessThanOrEqual(row.width - 128 + 1); // reverted (no cap) → 72%
+      expect(col.width, `column ${Math.round(col.width)} ≤ row ${Math.round(row.width)} − 144`).toBeLessThanOrEqual(row.width - 144 + 1); // reverted (no cap) → 72%
       expect(col.width, 'and the bubble is still wide enough to read').toBeGreaterThan(100);
       await s.context.close();
     });
@@ -221,7 +221,7 @@ for (const mine of [false, true]) {
     const s = await scene(browser, { touch: false, mine, width: 320, withReply: false, text: LONG, continuation: true });
     await s.page.hover('#row');
     const row = (await s.box('#row'))!; const col = (await s.box('#col'))!; const m = (await s.box('#meta'))!;
-    expect(col.width, `column ${Math.round(col.width)} of row ${Math.round(row.width)}`).toBeCloseTo(row.width * 0.72, 0); // reverted (the cap everywhere) → narrower
+    expect(col.width, `column ${Math.round(col.width)} of row ${Math.round(row.width)}`).toBeCloseTo(Math.min(row.width * 0.72, 480), 0); /* story 5048 ②c: 72% but at most 480 */ // reverted (the cap everywhere) → narrower
     const gap = mine ? col.x - (m.x + m.width) : m.x - (col.x + col.width);
     expect(gap, `the hover time sits ${Math.round(gap)} px from the bubble`).toBeCloseTo(8, 0); // reverted (always 36) → 36
     await s.context.close();

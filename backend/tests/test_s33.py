@@ -51,6 +51,7 @@ async def test_dashboard_200():
     try:
         empty = MagicMock()
         empty.all.return_value = []
+        empty.first.return_value = (MEMBER_ID, "Member", "human")  # story 5100 — the identity lookup behind `for_member`
         session.execute = AsyncMock(return_value=empty)
 
         async with client as c:
@@ -58,6 +59,7 @@ async def test_dashboard_200():
 
         assert resp.status_code == 200
         data = resp.json()
+        assert data["for_member"] == {"id": str(MEMBER_ID), "name": "Member", "type": "human"}
         assert "my_stories" in data
         assert "my_tasks" in data
         assert "open_memos" in data
@@ -83,6 +85,7 @@ async def test_dashboard_empty_result_200():
     try:
         empty = MagicMock()
         empty.all.return_value = []
+        empty.first.return_value = (MEMBER_ID, "Member", "human")  # story 5100 — the identity lookup behind `for_member`
         session.execute = AsyncMock(return_value=empty)
 
         async with client as c:

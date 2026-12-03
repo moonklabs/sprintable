@@ -53,7 +53,7 @@ describe.each([['ko', koMessages.register], ['en', enMessages.register]] as cons
     expect(links.every((a) => !consent().querySelector('label')!.contains(a))).toBe(true);
     expect(consent().querySelector('label[data-slot="ds-checkbox-field"]'), 'the box and its words are the ds Checkbox').not.toBeNull();
     // the touch floor is a class of the link itself (the layout spec measures the pixels)
-    expect(links.every((a) => /(^|\s)min-h-11(\s|$)/.test(a.className))).toBe(true);
+    expect(links.every((a) => /(^|\s)touch:min-h-ds-touch(\s|$)/.test(a.className) && !/(^|\s)min-h-11(\s|$)/.test(a.className))).toBe(true);  // (story 5102: the phone's 44)
   });
 
   it('a tap on the words ticks the box; a tap on a document link does not', async () => {

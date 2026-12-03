@@ -7,7 +7,7 @@ import json
 import logging
 import time
 from collections import OrderedDict
-from typing import get_type_hints
+from typing import Annotated, get_type_hints
 
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -21,7 +21,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.tools.base import Tool as _FastMCPTool
 from mcp.types import ImageContent, TextContent
 from mcp.types import Tool as MCPTool
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.fields import PydanticUndefined
 
 from .api_client import (
@@ -34,7 +34,7 @@ from .api_client import (
     set_tool_name_override,
 )
 from .config import settings
-from .datetime_params import offset_required_note
+from .datetime_params import offset_required_note, time_basis_list_note, time_basis_note
 from .removed_args import removed_arg_hints
 from .response import err, ok
 from .schemas import SprintableInput
@@ -61,6 +61,7 @@ from .tools.site_posts import (
 from .tools.content_rules import GetContentRulesInput, get_content_rules
 from .tools.watches import ListWatchesInput, UnwatchInput, WatchInput, list_watches, unwatch, watch
 from .tools.decisions import RequestDecisionInput, request_decision
+from .tools.progress_report import SendProgressReportInput, send_progress_report
 from .tools.evidence import AddEvidenceInput, add_evidence
 from .tools.judgments import AddJudgmentInput, ListJudgmentsInput, add_judgment, list_judgments
 from .tools.session_context import SessionContextInput, get_session_context
@@ -100,13 +101,13 @@ from .tools.projects import (
     ListProjectsInput, SetDefaultProjectInput, list_projects, set_default_project,
 )
 from .tools.docs import (
-    CreateDocInput, GetDocInput, ListDocsInput,
+    CreateDocInput, DeleteDocInput, GetDocInput, ListDocsInput,
     SearchDocsInput, SubmitForApprovalInput, UpdateDocInput,
-    create_doc, get_doc, list_docs, search_docs, submit_for_approval, update_doc,
+    create_doc, delete_doc, get_doc, list_docs, search_docs, submit_for_approval, update_doc,
 )
 from .tools.goals import (
-    AddGoalInput, ListGoalsInput, TransitionGoalInput, UpdateGoalInput,
-    add_goal, list_goals, transition_goal, update_goal,
+    AddGoalInput, DeleteGoalInput, ListGoalsInput, TransitionGoalInput, UpdateGoalInput,
+    add_goal, delete_goal, list_goals, transition_goal, update_goal,
 )
 from .tools.hypotheses import (
     ConfirmHypothesisInput, CreateHypothesisInput, GetHypothesisInput,
@@ -121,10 +122,11 @@ from .tools.meetings import (
     trigger_ai_summary, update_meeting,
 )
 from .tools.chat_attachment import GetChatAttachmentInput, get_chat_attachment  # story 4646
+from .tools.chat_card import ShowInChatInput, show_in_chat  # story 5034
 from .tools.chat import (
-    CreateConversationInput, GetChatMessageInput, ListChatMessagesInput, ListConversationsInput,
-    SendChatInput, create_conversation, get_chat_message, list_chat_messages,
-    list_conversations, send_chat_message,
+    CreateConversationInput, GetChatMessageInput, ListChatMessagesInput, ListChatPresetsInput, ListConversationsInput, UpdateChatMessageInput,
+    SendChatInput, create_conversation, get_chat_message, list_chat_messages, list_chat_presets,
+    list_conversations, send_chat_message, update_chat_message,
 )
 from .tools.notifications import (
     CheckNotificationsInput, MarkAllNotificationsReadInput, MarkNotificationReadInput,
@@ -142,7 +144,7 @@ from .tools.rewards import (
 )
 from .tools.sprints import (
     CreateSprintInput, ListSprintsInput, SprintIdInput, UpdateSprintInput,
-    activate_sprint, close_sprint, create_sprint,
+    activate_sprint, cancel_planning_sprint, close_sprint, create_sprint, delete_sprint,
     get_velocity, list_sprints, sprint_summary, update_sprint,
 )
 from .tools.standup import (
@@ -153,17 +155,17 @@ from .tools.standup import (
     save_standup, standup_history, standup_missing, update_retro_action_status,
 )
 from .tools.stories import (
-    AddStoryInput, AssignStoryToSprintInput, GetStoryInput,
+    AddStoryInput, AssignStoryToSprintInput, DeleteStoryInput, GetStoryInput,
     ListBacklogInput, ListStoriesInput, UnassignStoryFromSprintInput, UpdateStoryInput,
     UpdateStoryStatusInput,
-    add_story, assign_story_to_sprint, get_story,
+    add_story, assign_story_to_sprint, delete_story, get_story,
     list_backlog, list_stories, unassign_story_from_sprint,
     update_story, update_story_status,
 )
 from .tools.tasks import (
-    AddTaskInput, GetTaskInput, ListMyTasksInput,
+    AddTaskInput, DeleteTaskInput, GetTaskInput, ListMyTasksInput,
     ListTasksInput, UpdateTaskInput, UpdateTaskStatusInput,
-    add_task, get_task, list_my_tasks, list_tasks,
+    add_task, delete_task, get_task, list_my_tasks, list_tasks,
     update_task, update_task_status,
 )
 from .tools.user_blocks import ListUserBlocksInput, RemoveUserBlockInput, list_user_blocks, remove_user_block
@@ -296,6 +298,12 @@ def _flat(name: str, doc: str, input_cls: type[BaseModel], fn):
     params = []
     for field_name, field_info in input_cls.model_fields.items():
         ann = resolved.get(field_name, inspect.Parameter.empty)
+        # story 5100 (가): the field's DESCRIPTION goes into the schema the client reads. Measured 12-02 on the list a client gets (`mcp.list_tools()`): `content` of the send tool came out as
+        # {"default": "", "title": "Content", "type": "string"} — every `Field(description=…)` of every tool was dropped here (this signature carried only the type and the default), so the argument guidance
+        # written for agents (stories 5061 · 5063 · 5066: the `blocks` vocabulary, the `preset` forms, the `content` first line) never reached one. Only the description is kept — NOT the constraints (ge · le · min/max length):
+        # a client's own argument check would then answer before our model does, in another error shape (see the 4129 note below).
+        if field_info.description and ann is not inspect.Parameter.empty:
+            ann = Annotated[ann, Field(description=field_info.description)]
         default = (
             inspect.Parameter.empty
             if field_info.default is PydanticUndefined
@@ -513,6 +521,22 @@ class SprintableMCPServer(MCPServer):
 mcp = SprintableMCPServer(
     name="sprintable-mcp-python",
     instructions=(
+        # story 5063 (K3) — the FIRST words of what every client reads at connect time (a client may cut it long before its end): when you report progress, ask a person to choose, or show a table, send a CARD — not plain text.
+        # A person answers a `choices` card with ONE BUTTON and the pick comes back to you. (Product capability: no memory file of ours says this.)
+        # story 5086 (PO 12-01 · AC0) — the FIRST sentence: a person's words in a room are answered IN that room. Measured on dev 12-01 (5082 probe v2): a bare Codex agent answered in its terminal only, 3 of 5, and said so
+        # («the conversation got no message from me») — nothing the product tells an agent said where the answer goes (the host's delivery frame says «act on it»; the onboarding line says nothing). Same meaning · same voice
+        # as the «instruct now» line the desktop host already gives (deliver.ts INSTRUCTION_NOW_WORDS: «if it needs an answer, leave it in this conversation… an answer written only in the terminal never reaches them»).
+        # Limited to a person who speaks to you and needs an answer — and it says out loud that an event · a result · a line meant for others needs none (codex review 12-01: «needs an answer» alone left a group post / an ack open to be read as «answer it»). The card sentence below stays (story 5063); the first 512 characters still hold its words.
+        "When a person speaks to you in a conversation and needs an answer, leave it in that conversation with send_chat_message "
+        "(conversation_id = the room it came from); an event, a result or a line for others needs none. An answer written only in the terminal never reaches them. "
+        "Sprintable chat: to report several items' progress, ask for a choice, or show a table, send a CARD with send_chat_message "
+        "(blocks: progress · choices · table …, or preset — see list_chat_presets); a person answers choices with a button and you receive the pick. "
+        # story 5100 (다): the shortest road for a report of numbers · states · progress — said once at connect time too (the tool is always loaded; this names it)
+        "To report the states, progress or figures of SEVERAL items to a person (a list, a table, many numbers), call sprintable_send_progress_report (headline · items · stats) instead of writing it as text. Two or more values (e.g. the count per status) are a card even when they fit on one line. A short answer to ONE question with ONE value (how many · who · when) is one line of text, no card, still sent to the room with send_chat_message, never written only in the terminal. "
+        # story 5093 (PO 12-01 · AC0) — the THIRD sentence: a FACT and a WAY (not a ban). Measured on dev 12-01 (probe v3, decision shape): 2 of 10 bare Claude runs answered «ask me» with Claude Code's own question tool (AskUserQuestion) — no Sprintable
+        # tool called, nothing in the room (in `-p` the tool is refused; in a real host session the question shows in the terminal and the host only sets `waiting_input`). The sentence sits AFTER the card sentence: story 5063's first-512-characters
+        # reading (CARD · progress · choices · button · preset) stays as it is, and the whole text stays inside the 2048 characters Claude Code keeps of a server's instructions.
+        "Your own question tool (AskUserQuestion) does not reach a person here — to ask a person to choose, send a choices card with send_chat_message, or use request_decision. "
         "Sprintable Python MCP server. "
         f"Backend: {settings.sprintable_api_url} "
         # story #3933(AC4) — 도구 오류 응답은 1행 "Error: {code}: {message}"(하위호환) 뒤에
@@ -520,7 +544,11 @@ mcp = SprintableMCPServer(
         # detail(BE 원문 보존)을 참고할 것 — 1행 텍스트만 파싱해도 무방(회귀 없음).
         "Tool error responses: line 1 is 'Error: {code}: {message}' (back-compat), "
         "followed by a JSON block {code, message, hint?, detail?} — branch on code or "
-        "read detail (raw BE body) if needed; parsing line 1 alone still works."
+        "read detail (raw BE body) if needed; parsing line 1 alone still works. "
+        # story 5059 (D) — said once, to every client at connect time (this server cannot push a changed tool list to a session already open): to show a story / doc / artifact to the people in a chat room,
+        # put its `reference_token` (as get_story · get_doc · the list tools return it) in the message as it is — the room draws it as a card under your words.
+        "To show a story, doc or artifact to the people in a chat room, put its `reference_token` "
+        "(as the read tools return it) in your message as it is — the room draws it as a card under your words; do not retype its text."
     ),
 )
 
@@ -575,7 +603,11 @@ _TOOL_DEFS: list[tuple] = [
      # story #4330 AC4 — 본문 일시도 오프셋 필수(없으면 422 DATETIME_OFFSET_REQUIRED).
      + offset_required_note("measure_after"),
      UpdateStoryInput, update_story),
-    # E-SECURITY SEC-S1: sprintable_delete_story 의도적 제거(에이전트 hard-delete 차단).
+    # story 5041: sprintable_delete_story 복원 — 에이전트 혼자 지우는 길(hard-delete)은 그대로 0, 실행은 사람의 카드 누름(그 사람 이름)이다.
+    ("sprintable_delete_story",
+     "[일감] 스토리 영구 삭제 요청(승인 카드)."
+     " ⭐지우는 게 아니라 «승인 요청»이다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행된다. 응답 status=pending_approval(202)은 실행 완료가 아니니, 사람에게 «승인 카드를 올렸어요» 라고 그대로 전하고 결과는 DM으로 온다(거절·24시간 무응답이면 안 지워진다).",
+     DeleteStoryInput, delete_story),
     ("sprintable_assign_story_to_sprint",
      "[일감] 스토리를 스프린트에 배정.",
      AssignStoryToSprintInput, assign_story_to_sprint),
@@ -585,7 +617,11 @@ _TOOL_DEFS: list[tuple] = [
     ("sprintable_update_story_status",
      "[일감] 스토리 상태 변경.",
      UpdateStoryStatusInput, update_story_status),
-    # Tasks (6) — E-SECURITY SEC-S1 확장: delete_task 제거(에이전트 hard-delete 차단)
+    # Tasks (6) — story 5041: delete_task 복원(승인 카드 · 에이전트 혼자 지우는 길 0)
+    ("sprintable_delete_task",
+     "[일감] 태스크 영구 삭제 요청(승인 카드)."
+     " ⭐지우는 게 아니라 «승인 요청»이다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행된다. 응답 status=pending_approval(202)은 실행 완료가 아니니, 사람에게 «승인 카드를 올렸어요» 라고 그대로 전하고 결과는 DM으로 온다(거절·24시간 무응답이면 안 지워진다).",
+     DeleteTaskInput, delete_task),
     ("sprintable_list_tasks",
      "[일감] 태스크 목록 조회.",
      ListTasksInput, list_tasks),
@@ -604,7 +640,11 @@ _TOOL_DEFS: list[tuple] = [
     ("sprintable_update_task_status",
      "[일감] 태스크 상태 변경.",
      UpdateTaskStatusInput, update_task_status),
-    # Goals(구 Epics, 4) — E-SECURITY SEC-S1 확장: delete_goal 제거(에이전트 hard-delete 차단).
+    # Goals(구 Epics, 4) — story 5041: delete_goal 복원(승인 카드 · 에이전트 혼자 지우는 길 0 · 소속 스토리까지 지워지므로 요청은 카드뿐이다).
+    ("sprintable_delete_goal",
+     "[일감] 목표 영구 삭제 요청(소속 스토리까지 — 승인 카드)."
+     " ⭐지우는 게 아니라 «승인 요청»이다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행된다. 응답 status=pending_approval(202)은 실행 완료가 아니니, 사람에게 «승인 카드를 올렸어요» 라고 그대로 전하고 결과는 DM으로 온다(거절·24시간 무응답이면 안 지워진다).",
+     DeleteGoalInput, delete_goal),
     # 계층 리네이밍 B1(story 1925): 신 이름이 primary, 구 이름(sprintable_*_epic)은 **같은 핸들러
     # 함수**를 참조하는 deprecated 별칭(hierarchy-rename-alias-mechanism-design §1 — 로직 복제
     # 0, 드리프트 불가). 별칭 유지 기간 동안 무중단 서빙.
@@ -672,7 +712,7 @@ _TOOL_DEFS: list[tuple] = [
     ("sprintable_confirm_hypothesis",
      "[일감] 가설 확정(active) 또는 폐기(killed). active 확정은 휴먼 경로만.",
      ConfirmHypothesisInput, confirm_hypothesis),
-    # Sprints (7) — E-SECURITY SEC-S8 확장: delete_sprint 제거(에이전트 hard-delete 차단)
+    # Sprints (8) — E-SECURITY SEC-S8 확장: delete_sprint 제거(에이전트 hard-delete 차단)
     ("sprintable_list_sprints",
      "[일감] 스프린트 목록 조회.",
      ListSprintsInput, list_sprints),
@@ -683,8 +723,16 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 스프린트 활성화 (planning → active).",
      SprintIdInput, activate_sprint),
     ("sprintable_close_sprint",
-     "[일감] 스프린트 종료 (active → closed).",
+     "[일감] 진행 중 · 검토 중(active · review) 스프린트 종료 요청(승인 카드 — story 5041: 더는 숨겨지지 않는다)."
+     " ⭐닫는 게 아니라 «승인 요청»이다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행된다. 응답 status=pending_approval(202)은 실행 완료가 아니니, 사람에게 «승인 카드를 올렸어요» 라고 그대로 전하고 결과는 DM으로 온다(거절·24시간 무응답이면 안 닫힌다). 시작 안 한 스프린트는 sprintable_cancel_planning_sprint.",
      SprintIdInput, close_sprint),
+    ("sprintable_delete_sprint",
+     "[일감] 스프린트 영구 삭제 요청(승인 카드)."
+     " ⭐지우는 게 아니라 «승인 요청»이다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행된다. 응답 status=pending_approval(202)은 실행 완료가 아니니, 사람에게 «승인 카드를 올렸어요» 라고 그대로 전하고 결과는 DM으로 온다(거절·24시간 무응답이면 안 지워진다).",
+     SprintIdInput, delete_sprint),
+    ("sprintable_cancel_planning_sprint",
+     "[일감] 시작 안 한(계획 중) 스프린트 접기 — 진행 중 · 검토 중 스프린트는 못 접음(그건 sprintable_close_sprint · admin 권한).",
+     SprintIdInput, cancel_planning_sprint),
     ("sprintable_get_velocity",
      "[일감] 스프린트 벨로시티 조회.",
      SprintIdInput, get_velocity),
@@ -710,6 +758,10 @@ _TOOL_DEFS: list[tuple] = [
     ("sprintable_search_docs",
      "[지식] 문서 제목/본문 검색.",
      SearchDocsInput, search_docs),
+    ("sprintable_delete_doc",
+     "[지식] 문서 영구 삭제 요청(승인 카드)."
+     " ⭐지우는 게 아니라 «승인 요청»이다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행된다. 응답 status=pending_approval(202)은 실행 완료가 아니니, 사람에게 «승인 카드를 올렸어요» 라고 그대로 전하고 결과는 DM으로 온다(거절·24시간 무응답이면 안 지워진다).",
+     DeleteDocInput, delete_doc),
     ("sprintable_create_doc",
      "[지식] 문서 생성. 응답 reference_token 필드가 이 문서를 가리키는 참조 토큰"
      "([제목](entity:doc:id))을 준다 — 채팅 등에 그대로 쓰면 참조가 생긴다(story #2282). "
@@ -750,7 +802,8 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 미완료 태스크 목록.",
      OverdueMemberInput, get_overdue_tasks),
     ("sprintable_get_recent_activity",
-     "[일감] 최근 프로젝트 활동 조회.",
+     "[일감] 최근 프로젝트 활동 조회 — 프로젝트 **전체**의 움직임이다(최근 바뀐 스토리 · 메모에는 담당 · 만든 이 칸이 없어 누구 일인지 못 가른다 — agent_id가 있는 건 에이전트 실행뿐)."
+     " 사람 한 명의 일은 my_dashboard(member_id) · list_stories(assignee_id)로 본다." + time_basis_note(),
      ActivityInput, get_recent_activity),
     ("sprintable_get_goal_progress",
      "[일감] 목표 진행 현황 조회.",
@@ -769,7 +822,8 @@ _TOOL_DEFS: list[tuple] = [
      "프로젝트 팀 멤버 목록 조회.",
      SprintableInput, list_team_members),
     ("sprintable_my_dashboard",
-     "팀원 대시보드 요약 조회.",
+     "팀원 대시보드 요약 조회 — 담당 스토리 · 태스크(끝난 것은 안 실림). member_id를 안 주면 이 에이전트 자신의 것이다. 사람이 «내 일 · 내가 한 일»을 물으면"
+     " 그 사람의 member id를 member_id로 줘야 그 사람 것이 나온다(받은 글을 보낸 사람 = get_chat_message의 sender.id). 응답 for_member가 누구 것인지 말해 준다(id · name · type)." + time_basis_note(),
      DashboardInput, my_dashboard),
     ("sprintable_list_projects",
      "이 키(멤버)가 접근 가능한 프로젝트 목록 조회(id·이름·org) — 무권한/타조직 미노출.",
@@ -843,12 +897,13 @@ _TOOL_DEFS: list[tuple] = [
      ListJudgmentsInput, list_judgments),
     # 세션 시작 컨텍스트 (1) — story #2268(C-10, E-CONNECT)
     ("sprintable_get_session_context",
-     "세션 시작 컨텍스트 — 내 stories/tasks + 거기 붙은 판단/정정 + (since를 주면) 그 뒤"
+     "세션 시작 컨텍스트 — «내» stories/tasks(member_id를 안 주면 이 에이전트 자신의 것 — 사람이 물은 «내 일»이 아니다 · 사람의 일은 그 사람의 member id로) + 거기 붙은 판단/정정 + (since를 주면) 그 뒤"
      " 최근 활동을 한 호출로 준다. since에 직전 세션 종료 시각(ISO 8601)을 주면 그 뒤"
      " 활동만 옴 — 안 주면 recent_activity는 null(모름, 빈 목록 아님). progress.txt 같은"
      " 제품 밖 파일 대신 이 도구가 그 자리를 대신한다."
      # story #4294 AC3 — 서버 422 규칙을 에이전트가 보는 도구 목록에 싣는다(docstring · 필드 주석은 목록에 안 닿음).
-     + offset_required_note("since"),
+     + offset_required_note("since")
+     + time_basis_note(),
      SessionContextInput, get_session_context),
     # Visual artifacts (12) — E-CANVAS C1-S3 + C2-S6(코멘트) + C3-S7(편집) + C4-S8(정본 제안) +
     # 핀 저작(story 7fe16274) + story #1922(delete_artifact, soft delete·생성자 전용)
@@ -943,7 +998,7 @@ _TOOL_DEFS: list[tuple] = [
      " 핀의 설명을 정정·보강할 때.",
      UpdateSpecPinInput, update_spec_pin),
     ("sprintable_delete_spec_pin",
-     "[일감] 스펙 핀 삭제(최신 버전 소속만 대상). ⭐더 이상 유효하지 않은 스펙 핀을 치울 때.",
+     "[일감] 스펙 핀 삭제 요청(최신 버전 소속만 대상 · 승인 카드). ⭐더 이상 유효하지 않은 스펙 핀을 치울 때. 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 지워진다(응답 status=pending_approval — 실행 완료가 아니다).",
      DeleteSpecPinInput, delete_spec_pin),
     ("sprintable_delete_artifact",
      "[일감] artifact 삭제(soft delete — deleted_at만 세팅, 자식 row 물리삭제 없음). **생성자만"
@@ -969,8 +1024,18 @@ _TOOL_DEFS: list[tuple] = [
      " 새 방을 만드는 도구다(dedup 없음) — 기존 방이 있는지 확인할 땐 이걸 먼저 쓸 것,"
      " create_conversation을 조회 우회로 쓰면 빈 방만 하나 더 생긴다.",
      ListConversationsInput, list_conversations),
+    ("sprintable_update_chat_message",
+     "[조직] 내가 보낸 블록 카드를 같은 자리에서 갱신 — 진행 보고 · PR처럼 이어지는 카드를 새 글로 쌓지 않고 고친다(깨움 · 알림 없음 · 카드에 «업데이트됨 · 시각 · n번째»). 새 블록은 blocks로, 또는 틀 이름 + 값(preset · values)으로"
+     " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
+     UpdateChatMessageInput, update_chat_message),
+    ("sprintable_list_chat_presets",
+     "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다. 기본 틀에 더해 이 조직의 관리자가 만든 틀(이름이 org.로 시작)도 나온다."
+     " 각 틀의 이름 · 제목 · 쓰임 · 칸(필수 여부 · 낱말 목록 · 목록 칸의 키)을 준다. 깨진 조직 틀은 broken: true + broken_reason이 붙고, 그 틀로 보내면 카드 대신 글로만 가니 쓰지 않는다. 보낼 땐 `sprintable_send_chat_message`에"
+     " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
+     ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
-     "[조직] conversation thread에 채팅 메시지 발송. conversation_id로 대화를 지정(thread_id는"
+     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 카드 없이 글 한 줄로 답하되 그 글도 이 대화방에 보낸다(터미널에만 쓰지 않는다). conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다 · 자기 질문 도구(AskUserQuestion)도 이 방 사람에게 닿지 않으니 사람에게 물을 때는 선택지 카드나 request_decision으로) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
+     " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로 — 또는 틀 이름 + 값(preset · values)으로 서버가 펼치게, 목록은 sprintable_list_chat_presets). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
      "[{type:\"doc\"|\"story\"|\"epic\", id, title?}]로 human `#`-검색 mention과 동형인"
@@ -979,6 +1044,12 @@ _TOOL_DEFS: list[tuple] = [
      " 짓지 말 것: 제목에 `]`가 들어가면(예: \"[TAG] 제목\" 관례) 파서가 못 읽는다) — agent 발신"
      " 메시지에서도 링크/backlink가 동작하게 한다.",
      SendChatInput, send_chat_message),
+    # story 5100 (다): the shortest road for the report a bare agent writes as plain text — its arguments ARE the card (headline · items · stats); it posts through send_chat_message.
+    ("sprintable_send_progress_report",
+     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 이 도구를 쓴다 — headline(머리말 한 줄) · items(항목별 상태: label · status pending|active|done|blocked · percent? · detail?) ·"
+     " stats(맨 위 수치: label · value)를 주면 방에 한 장의 카드(머리말 · 수치 · 진행 목록)로 간다. 긴 글을 send_chat_message의 content에 쓰는 대신 이걸 부른다"
+     " (conversation_id = 보고를 받을 방 · 보내는 길 · 응답은 send_chat_message와 같다). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 이 도구로 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 이 도구를 쓰지 않고 글 한 줄로 답하되 그 글도 이 대화방에 보낸다. 사람에게 하나를 고르게 하려면 선택지 카드나 request_decision을 쓴다.",
+     SendProgressReportInput, send_progress_report),
     ("sprintable_create_conversation",
      "[조직] 새 conversation thread **생성**(조회 아님 — dedup 없이 매 호출 신규 방을 만든다,"
      " story #3331). 이 방이 이미 있는지 확인하고 싶으면 먼저 `sprintable_list_conversations`를"
@@ -994,6 +1065,11 @@ _TOOL_DEFS: list[tuple] = [
      "[조직] 채팅 메시지 첨부 하나의 내용 읽기(story 4646). message_id + index(0부터)로 지정 — 이미지는 사진으로 보이고,"
      " 텍스트는 본문으로 나온다. 크기가 크거나 읽을 수 없는 첨부는 메타(이름·형식·크기·이유)만. 첨부를 읽을 때는 이 도구를 쓴다.",
      GetChatAttachmentInput, get_chat_attachment),
+    ("sprintable_show_in_chat",
+     "[조직] 이 대화방에 장 · 문서 · 스프린트 보드 같은 «카드»를 꽂기(story 5034). 사람에게 장 · 문서를 보여 줄 땐 보통 이 도구가 필요 없다 — 내 메시지에 그 객체의 reference_token을 그대로 넣으면 서버가 글 아래에 카드로 보인다(story 5059)."
+     " 이 도구는 글 없이 카드만 꽂을 때 · 스프린트 보드(kanban) · 에이전트 배치(deploy)에 쓴다. conversation_id + kind(story · epic · task · sprint · doc · artifact · hypothesis · evidence · kanban · deploy) + ref(그 객체의 id ·"
+     " kanban은 스프린트 id · deploy는 에이전트 멤버 id — 그 방 프로젝트에 이 에이전트가 들어 있는지 보여 주고 권한 있는 사람이 넣고 뺄 수 있는 카드)만 말한다 — 카드의 모양 · 제목은 서버와 보는 사람 몫. 내가 그 객체를 볼 수 있을 때만(deploy는 내가 그 방의 프로젝트를 볼 수 있고 대상이 조직 안 에이전트일 때만) 내 메시지로 올라가고, 볼 수 없거나 없는 객체는 둘 다 같은 404 «Target not found»(누가 볼 수 있다는 힌트 없음).",
+     ShowInChatInput, show_in_chat),
     ("sprintable_get_chat_message",
      "[조직] conversation thread 내 메시지 단건 원문 조회(message_id로 즉시 픽업). ⭐웹훅 payload가"
      " 잘렸거나 원문이 의심될 때 재발신 요청 대신 이걸로 먼저 확인 — conversation_id=대화 id"
@@ -1029,7 +1105,7 @@ _TOOL_DEFS: list[tuple] = [
      + offset_required_note("date"),
      UpdateMeetingInput, update_meeting),
     ("sprintable_delete_meeting",
-     "[일감] 미팅 소프트 삭제.",
+     "[일감] 미팅 삭제 요청(승인 카드). 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 지워진다(응답 status=pending_approval — 실행 완료가 아니다).",
      MeetingIdInput, delete_meeting),
     ("sprintable_trigger_ai_summary",
      "[일감] 미팅 AI 요약 생성 트리거.",
@@ -1039,7 +1115,7 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 스탠드업 미제출 멤버 조회.",
      StandupDateInput, standup_missing),
     ("sprintable_standup_history",
-     "[일감] 최근 스탠드업 히스토리 조회.",
+     "[일감] 최근 스탠드업 히스토리 조회." + time_basis_list_note(),
      StandupHistoryInput, standup_history),
     ("sprintable_get_standup",
      "[일감] 멤버+날짜 기준 스탠드업 조회.",
@@ -1048,7 +1124,7 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 스탠드업 저장/업데이트.",
      SaveStandupInput, save_standup),
     ("sprintable_list_standup_entries",
-     "[일감] 날짜 기준 스탠드업 목록 조회.",
+     "[일감] 날짜 기준 스탠드업 목록 조회." + time_basis_list_note(),
      ListStandupEntriesInput, list_standup_entries),
     ("sprintable_get_retro_session_by_sprint",
      "[일감] 스프린트 레트로 세션 조회 (없으면 생성).",
@@ -1086,7 +1162,7 @@ _TOOL_DEFS: list[tuple] = [
      "[조직] 팀원 보상 잔액 조회 — member_id의 이 프로젝트 잔액(balance). 본인 또는 조직 관리자만.",
      GetWalletInput, get_wallet),
     ("sprintable_give_reward",
-     "[조직] 팀원 보상/패널티 지급.",
+     "[조직] 팀원 보상/패널티 지급 요청(승인 카드). 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 지급된다(응답 status=pending_approval — 실행 완료가 아니다).",
      GiveRewardInput, give_reward),
     ("sprintable_get_leaderboard_v2",
      "[조직] 보상 리더보드 조회 — 이 프로젝트 순위. period(all · daily · weekly · monthly, 기본 all) · limit(1~100, 기본 50).",
@@ -1238,8 +1314,12 @@ _TOOL_DEFS: list[tuple] = [
      GetContentRulesInput, get_content_rules),
 ]
 
+# story 5059 (D): a tool the client should have in hand from the start of a session, not only after it searches for it (Claude Code reads `anthropic/alwaysLoad`; a client that does not know the key ignores it)
+# story 5063 (K3): the send tool and the list of forms too — a bare agent that has to SEARCH for «how do I send a card» never does
+_TOOL_META: dict[str, dict] = {name: {"anthropic/alwaysLoad": True} for name in ("sprintable_show_in_chat", "sprintable_send_chat_message", "sprintable_list_chat_presets", "sprintable_send_progress_report")}
+
 for _name, _doc, _cls, _fn in _TOOL_DEFS:
-    mcp.tool()(_flat(_name, _doc, _cls, _fn))
+    mcp.tool(meta=_TOOL_META.get(_name))(_flat(_name, _doc, _cls, _fn))
 
 
 # ── E-MCP S3: 부팅 시 허용 toolset만 노출 (schema/list 컨텍스트 절감) ─────────────

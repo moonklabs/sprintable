@@ -119,10 +119,11 @@ export const TOKEN_ALLOWLIST: ReadonlySet<string> = new Set<string>([
   'API', 'AI', 'URL', 'MCP', 'ID', 'SSE', 'UTM', 'HTML', 'JSON', 'LLM', 'CI', 'SHA', 'DM',
   'STT', 'CSV', 'SLA', 'PDF', 'HTTP', 'SDK', 'HTTPS', 'POST', 'BYOM', 'PC',
   'PNG', 'CTA', 'SNS', 'GB', 'SSO', 'BYO', 'TOTP', 'QR', 'MB', 'PR',
-  'QA', 'PO', 'PM',
+  'QA', 'PO',
   // prod 승격(결제 되돌림)으로 AU/UI 유일 소비처(automation-usage 경고 배너 문구)가
   // ko.json에서 사라져 죽은 토큰 — 여기 남겨두면 이 가드 자체가 "죽은 항목 방치"를
   // 자기모순으로 만든다(위 stale 자가검출과 동일 규율). SID/XXX/OS도 develop에서 죽어 뺐다.
+  // PM도 뺐다: story 5036이 옛 온보딩의 역할 목록(«PM»)을 걷어 값이 사라짐(develop과 같은 결과).
   // story #4427(유나 ⑥ 문구 채택 2026-09-29 07:16Z) — «회사 IT 관리자»(데스크톱 첫 실행 설정 실패 ⑥ · 유나 확정 문구). 한국어에서 굳은
   // 말이고 «전산 관리자»가 오히려 낯설다 — 낱말을 바꾸지 않고 토큰을 허용.
   'IT',

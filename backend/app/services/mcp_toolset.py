@@ -32,7 +32,8 @@ _GROUP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     # 채로 조용히 회귀한다 — 이 스토리가 고치려던 "발견 못 함"과 결이 같은 새 차단이라 미리 막는다.
     ("docs", ("doc", "search_docs", "submit_for_approval")),
     # story #4430: "user_block" — an agent's own block list (list · remove) belongs with chat: blocks only act on messages.
-    ("chat", ("chat", "message", "conversation", "user_block")),
+    # story 5100 (다): "progress_report" — sprintable_send_progress_report posts a chat message (through the same send route) but its name has none of the words above: it would be «core» = always allowed, a way around the chat scope
+    ("chat", ("chat", "message", "conversation", "user_block", "progress_report")),
     ("sprints", ("sprint",)),
     ("hypotheses", ("hypothes",)),
     # 계층 리네이밍 B1(story 1925): "goal" 추가 — sprintable_add_goal 등 신 이름도 이 그룹으로
@@ -183,12 +184,25 @@ def tool_group(tool_name: str) -> str:
     return _CORE
 
 
+# story 5041 (C0b) — tools the SERVER answers at call time instead of the key's scope: an agent never finds them hidden. For the first nine the server keeps the ask and a person presses
+# a card (app/services/agent_action.py: the call then runs under THEIR name and rights — an agent alone still has no road to a hard delete). `sprintable_delete_artifact` is a soft delete
+# of the caller's OWN artifact and `sprintable_delete_webhook_config` removes the caller's OWN webhook config — neither is a person's to decide. Vendored copy: app/services/mcp_toolset.py
+# and sprintable_mcp/toolset.py must stay the same (tests/test_s2311_vendor_const_sync.py).
+_SERVER_DECIDES_TOOLS: frozenset[str] = frozenset({
+    "sprintable_close_sprint", "sprintable_give_reward", "sprintable_delete_meeting", "sprintable_delete_spec_pin",
+    "sprintable_delete_story", "sprintable_delete_task", "sprintable_delete_goal", "sprintable_delete_doc", "sprintable_delete_sprint",
+    "sprintable_delete_artifact", "sprintable_delete_webhook_config",
+})
+
+
 def is_destructive(tool_name: str) -> bool:
     """파괴적/민감 도구 — 그룹과 별개로 추가 게이팅.
 
     S17: lock_files/unlock_files 는 여기서 제외 — file_locks.py 확인 결과 advisory
     mutex(org/project-scoped 협업 조율)일 뿐 데이터 삭제/변경이 아니다(_ALWAYS_ALLOWED 참고).
     """
+    if tool_name.lower() in _SERVER_DECIDES_TOOLS:
+        return False
     n = tool_name.lower()
     return (
         "delete" in n
@@ -482,12 +496,16 @@ ALL_TOOL_NAMES: tuple[str, ...] = (
     "sprintable_assign_story_to_sprint", "sprintable_change_retro_phase",
     "sprintable_check_notifications", "sprintable_checkin_sprint", "sprintable_claim_story",
     "sprintable_watch", "sprintable_unwatch", "sprintable_list_watches",  # story #4536
-    "sprintable_close_sprint", "sprintable_create_conversation", "sprintable_create_doc",
+    "sprintable_close_sprint",
+    # story 5040: 시작 안 한(planning) 스프린트 접기 — «생성의 반대»라 비파괴(이름에 close_sprint/delete 없음 →
+    # is_destructive False·"sprint" 키워드로 sprints 그룹). 허용 여부는 서버가 스프린트 상태로 강제(POST /cancel → 409).
+    "sprintable_cancel_planning_sprint",
+    "sprintable_create_conversation", "sprintable_create_doc",
     "sprintable_create_meeting", "sprintable_create_retro_session", "sprintable_create_sprint",
     "sprintable_delete_meeting",
-    # E-SECURITY SEC-S1(확장): sprintable_delete_story/task/epic/doc 의도적 제거(에이전트
-    # hard-delete 차단 — 까심 적대적 QA가 delete_story만으로는 반쪽임을 발견, story와 동형 확대).
-    # E-SECURITY SEC-S8 확장: sprintable_delete_sprint도 동일 사유로 제거.
+    # E-SECURITY SEC-S1(확장) · SEC-S8: delete_story/task/epic/doc/sprint 는 에이전트가 «혼자 지우는» 길이 막혀 도구를 뺐다(까심 적대적 QA — hard-delete 우회 차단).
+    # story 5041: 같은 다섯이 «승인 요청» 도구로 돌아온다 — 서버가 카드를 올리고 사람이 누르면 그 사람 이름·권한으로 실행(에이전트 혼자 hard-delete 하는 길은 여전히 0).
+    "sprintable_delete_story", "sprintable_delete_task", "sprintable_delete_goal", "sprintable_delete_doc", "sprintable_delete_sprint",
     "sprintable_delete_webhook_config", "sprintable_emit_event", "sprintable_export_retro",
     "sprintable_get_agent_stats", "sprintable_get_blocked_stories", "sprintable_get_doc",
     "sprintable_get_epic_progress", "sprintable_get_goal_progress",
@@ -501,7 +519,8 @@ ALL_TOOL_NAMES: tuple[str, ...] = (
     "sprintable_give_reward", "sprintable_list_audit_logs", "sprintable_list_backlog",
     "sprintable_get_chat_message",
     "sprintable_get_chat_attachment",  # story 4646 — 채팅 첨부 읽기
-    "sprintable_list_chat_messages", "sprintable_list_conversations", "sprintable_list_docs", "sprintable_list_epics",
+    "sprintable_show_in_chat",  # story 5034 — 대화방에 카드 꽂기(서버가 정하고 보는 사람 권한으로 그림)
+    "sprintable_list_chat_messages", "sprintable_list_chat_presets", "sprintable_list_conversations", "sprintable_list_docs", "sprintable_list_epics",
     # story #4430 — an agent's own block list
     "sprintable_list_user_blocks", "sprintable_remove_user_block",
     "sprintable_list_goals",
@@ -511,7 +530,7 @@ ALL_TOOL_NAMES: tuple[str, ...] = (
     "sprintable_lock_files", "sprintable_mark_all_notifications_read",
     "sprintable_mark_notification_read", "sprintable_my_dashboard", "sprintable_poll_events",
     "sprintable_save_standup", "sprintable_search_docs", "sprintable_search_stories",
-    "sprintable_send_chat_message", "sprintable_sprint_summary", "sprintable_standup_history",
+    "sprintable_send_chat_message", "sprintable_send_progress_report", "sprintable_update_chat_message", "sprintable_sprint_summary", "sprintable_standup_history",
     "sprintable_standup_missing",
     "sprintable_submit_for_approval",
     # story #2010: sprintable_transition_goal — 목표 lifecycle 전이 전용 신설(구 _epic 별칭

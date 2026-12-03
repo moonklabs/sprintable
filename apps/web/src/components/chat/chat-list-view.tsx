@@ -9,9 +9,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
 import { IconButton } from '@/components/ds/icon-button';
 import { Button as DsButton } from '@/components/ds/button';
+import { ErrorState } from '@/components/ds/error-state';
+import { ChatListSkeleton } from '@/components/chat/chat-list-skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { NewConversationModal } from './new-conversation-modal';
+import { NewChannelDialogHost } from './new-channel-dialog';
+import { SectionHeader } from '@/components/ds/section-header';
+import { splitRooms } from './room-groups';
 import { ChatListEmptyState } from './no-peers-next-steps';
 import { ConnectionLostBanner } from './connection-lost-banner';
 import { isOwnMessage, useChatSse, type SseConversationReadPayload } from '@/hooks/use-chat-sse';
@@ -99,6 +104,8 @@ interface ConversationItem {
   /** story 4847 — the project the room is filed under, as the organization-wide list says it (null = the room has none; absent = the project-only list of an older server) */
   project_id?: string | null;
   project_name?: string | null;
+  /** story 5032 (C2): the room is its project's channel (one per project) — the list draws it in the «채널» group under the project's name; absent/false = a one-to-one or group room */
+  is_project_channel?: boolean | null;
 }
 
 interface ChatListViewProps {
@@ -178,15 +185,12 @@ function ConversationRow({
   isAgentConv,
   domainLabels,
   eventDefinitionName,
-  projectLabel,
   onClick,
   onContextMenu,
 }: {
   conv: ConversationItem;
   currentMemberId: string;
   isAgentConv?: boolean;
-  /** story 4847 (AC1) — which project the room is in, drawn under its name (absent = nothing to say, e.g. the project-only list) */
-  projectLabel?: string;
   // story #3888 CHANGES①(PO PR 코멘트, 2026-09-14 18:53Z) — 부모(ChatListView)가 1회만
   // 호출한 useOrgDomainLabels 결과를 prop으로 받는다(행마다 재호출 금지 — 요청 중복 방지).
   domainLabels: OrgDomainLabels;
@@ -208,7 +212,8 @@ function ConversationRow({
   const locale = useLocale();
   const displayTimezone = useViewerTimeZone(); // story #4443 PR2b — the viewer's zone (null until known)
 
-  const displayName = conv.title ??
+  const isChannel = conv.is_project_channel === true; // story 5032 (C2): the project's channel is named by the project (one channel per project)
+  const displayName = (isChannel ? conv.project_name?.trim() || null : null) ?? conv.title ??
     (conv.participants && conv.participants.length > 0
       ? formatParticipantNames(conv.participants, currentMemberId, conv.type, t, tc)
       : conv.type === 'dm' ? t('dmWith') : t('groupSection'));
@@ -264,30 +269,19 @@ function ConversationRow({
   const dmNameRepeatsTitle = dmOtherLabel !== '' && dmOtherLabel === displayName;
   const showDmOtherName = conv.type === 'dm' && !dmNameRepeatsTitle;
 
-  const participantLayer = conv.participants && conv.participants.length > 0 ? (
+  // story 5048 (chat row, PO 11-27: the row was 84 px — the chips took their own lines): a row is TWO lines, about 60 — the name line (name · the «에이전트» mark / a group's «N명 · names» sentence · time · unread) and the preview line.
+  // Who gives way first: the group sentence clips before the name (`shrink-[3]` on the sentence vs the name's 1 — never a factor under 1: a flex row whose factors sum below 1 absorbs only that fraction of the overflow and runs past its column), the DM's other-name before the computer chip, the chip to an ellipsis before the preview; the «에이전트» mark keeps its size. Nothing is dropped (the group sentence and the computer name are also the `title`).
+  // The COMPUTER chip (story 4675 F2) leads the PREVIEW line, not the name line: measured at the real 248 / 270 list the name line has no width left for it (0 of 44 px of «SYJ-Mac» was read — the 4887 layout spec «a short computer name is READ in full» still stands).
+  const groupLine = `${isAgentInConv && agentCount > 0 ? t('agentCount', { count: agentCount }) : t('personCount', { count: others.length + 1 })}${groupNames ? ` · ${groupNames}` : ''}`;
+  // a person's DM whose title already says who it is with has no layer at all
+  const hasDmLine = Boolean(conv.participants && conv.participants.length > 0) && conv.type === 'dm' && (showDmOtherName || isAgentInConv);
+  const nameLineExtra = conv.participants && conv.participants.length > 0 ? (
     conv.type === 'dm' ? (
-      !showDmOtherName && !isAgentInConv ? null : // a person's DM whose title already says who it is with: no line at all
-      // story 4887 (UI-4 P2-c) — the DM line is ONE line that never runs past the column: the other's name is one plain text segment that gives way first, the «에이전트» chip keeps its size,
-      // and the computer chip may shrink to an ellipsis (it carried `shrink-0` and was cut mid-word at 320 px — AC1 10). Nothing is dropped. (P2-e: the segment is there only when the title does not already say it.)
-      <div className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-editorial-meta text-muted-foreground" data-testid="room-dm-line">
-        {showDmOtherName ? (
-          // story #3203(카디르 QA·PO 지시) — 같은 participants 계약 소비처, formatParticipantNames와 동일 사람언어 폴백으로 통일('...'는 비인간어). story #3758(9번째) — resolved 비트.
-          <span className="min-w-0 truncate font-medium" data-testid="room-dm-other">{dmOtherLabel}</span>
-        ) : null}
-        {/* story 4930 follow-up (PO): the «agent» mark is ONE shared part (ui/agent-identity.tsx — hairline + blue signal dot + muted word, the same one the bubble · inbox · participant window use), not a hand copy of a tinted chip here. */}
-        {isAgentInConv && <AgentIdentity className="shrink-0" />}
-        {/* story 4675 (F2): a DM with an agent names its computer after the «에이전트» chip; a group row says nothing (several · Q-b) */}
-        {isAgentInConv ? <DeviceChip name={others[0]?.device_name} className="min-w-0 shrink text-micro" /> : null}
-      </div>
+      // story 4930 follow-up (PO): the «agent» mark is ONE shared part (ui/agent-identity.tsx — hairline + blue signal dot + muted word, the same one the bubble · inbox · participant window use), not a hand copy of a tinted chip here.
+      isAgentInConv ? <AgentIdentity className="shrink-0 py-0" /> : null
     ) : (
-      <div className="mt-0.5 flex items-center gap-1.5 text-editorial-meta text-muted-foreground">
-        {/* story 4887 (UI-4 P2-b) — the group's participants are one line of text (B3 row): the 18 px overlapping initials were unreadable beyond two people (AC1 10). The line says how many (the agents' count when there are agents, else the people's)
-            AND who: the first two names + «외 N명» — for a group with agents too (the old stack showed three initials + an agent dot; a count alone would name nobody) */}
-        <span className="truncate">
-          {/* a group with nobody but the viewer (the server allows it) has no names: the count stands alone — no dangling « · » */}
-          {`${isAgentInConv && agentCount > 0 ? t('agentCount', { count: agentCount }) : t('personCount', { count: others.length + 1 })}${groupNames ? ` · ${groupNames}` : ''}`}
-        </span>
-      </div>
+      // story 4887 (UI-4 P2-b) — the group's participants are one line of text: how many (the agents' count when there are agents, else the people's) AND who: the first two names + «외 N명». A group with nobody but the viewer (the server allows it) has no names: the count stands alone — no dangling « · ».
+      <span className="min-w-0 shrink-[3] truncate text-editorial-meta text-muted-foreground" title={groupLine} data-testid="room-group-line">{groupLine}</span>
     )
   ) : null;
 
@@ -301,7 +295,7 @@ function ConversationRow({
       onClick={onClick}
       // story 4853 (phone · point 1) — while the round support button floats over this list (it carries `data-support-launcher` on <html>, support-widget-launcher.tsx) the row keeps its
       // right side clear of it at phone width, so the time and the unread badge are not hidden behind it. A class literal on purpose (Tailwind reads it as written): the attribute is the launcher's SUPPORT_LAUNCHER_ATTR.
-      className="h-auto w-full items-center justify-start gap-3 rounded-lg px-3 py-2 text-left font-normal transition hover:bg-muted/60 active:bg-muted max-md:[:root[data-support-launcher]_&]:pr-16"
+      className="h-auto min-h-ds-chat-row w-full items-center justify-start gap-3 rounded-ds-control px-3 py-2.5 text-left font-normal transition hover:bg-ds-surface-high active:bg-muted max-md:[:root[data-support-launcher]_&]:pr-16" /* story 5048 T0 ②c(키트): 대화 목록 줄 88 · 아바타 36(키트 64 · 좌우 16은 C1의 400 칸 뒤) · 이름 20 Medium · 미리보기 16 */
     >
       {/* story #2968 — 1:1(DM·agent 탭)은 avatar.tsx 정본으로 실사진(3단 폴백은 그 컴포넌트
           책임). group은 특정 1인 사진이 의미가 없어(다인원) 기존 아이콘 자리를 유지한다. */}
@@ -317,24 +311,25 @@ function ConversationRow({
           label={oneOnOneParticipant.name?.trim() || (isAgentConv ? t('agent') : 'DM')}
           avatarUrl={oneOnOneParticipant.avatar_url ?? null}
           actorType={isAgentConv || oneOnOneParticipant.type === 'agent' ? 'agent' : 'human'}
-          size={36}
+          size={32} /* story 5048 T0 ②c → chat density (11-27): the row is 60 high now with a 32 avatar and 10 px padding (it was the kit's 64 / 16 px that need the 400 px list column — C1 · 민); at today's ~248–280 px column a bigger avatar cuts the computer name of the DM line (measured: 64 → 11 of 36 px read · 48 → 27 · 40 → 38 of 41 on the CI font); the avatar stays 36 until the column is 400 */
           runtimeType={(isAgentConv || oneOnOneParticipant.type === 'agent') ? (oneOnOneParticipant.runtime_type ?? null) : null}
         />
       ) : (
-        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ds-surface-high text-ds-ink-2" data-testid="room-row-glyph">
-          <Icon name={conv.type === 'dm' ? 'chat_bubble' : 'groups'} size={18} />
+        <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-ds-surface-high text-ds-ink-2" data-testid="room-row-glyph">
+          <Icon name={isChannel ? 'tag' : conv.type === 'dm' ? 'chat_bubble' : 'groups'} size="md" />
         </div>
       )}
 
       {/* Info */}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1.5">
           {/* story #2969 §1.3-b(doc proofline-system-layer-2969, PR-5) — 대화명=Claim(600)로
               재분류(구조·크기 불변). preview는 이미 text-xs+muted+기본무게(400)라 Body-small
               규칙에 이미 부합 — 무편집. */}
-          <span className="truncate text-sm font-semibold text-foreground">{displayName}</span>
+          <span className="min-w-0 shrink truncate text-ds-body text-foreground">{displayName}</span>
+          {nameLineExtra}
           {/* story 4887 (UI-4 P2-b) — the time and the unread count share the title line (B3 row); the preview below keeps the whole width */}
-          <span className="flex flex-shrink-0 items-center gap-1.5">
+          <span className="ml-auto flex flex-shrink-0 items-center gap-1.5">
             <span className="text-micro text-muted-foreground">{formatTime(time, locale, displayTimezone)}</span>
             {unread > 0 && (
               <span className="rounded-full bg-primary px-1.5 py-0.5 text-micro font-semibold text-primary-foreground" data-testid="room-unread">
@@ -343,9 +338,15 @@ function ConversationRow({
             )}
           </span>
         </div>
-        {projectLabel ? <p className="truncate text-micro text-muted-foreground" data-testid="room-project">{projectLabel}</p> : null}
-        {participantLayer}
-        <p className="truncate text-xs text-muted-foreground">{preview}</p>
+        {/* story 4887 (UI-4 P2-c · 5048) — the DM line: ONE line that never runs past the column. The other's name is one plain text segment that gives way first (P2-e: only when the title does not already say it), then the computer chip (story 4675 F2: it may shrink to an ellipsis, its whole name is its `title`) before the preview. A group row says nothing here (several · Q-b). */}
+        <div className="flex min-w-0 items-center gap-1.5" data-testid={hasDmLine ? 'room-dm-line' : undefined}>
+          {hasDmLine && showDmOtherName ? (
+            // story #3203(카디르 QA·PO 지시) — 같은 participants 계약 소비처, formatParticipantNames와 동일 사람언어 폴백으로 통일('...'는 비인간어). story #3758(9번째) — resolved 비트.
+            <span className="min-w-0 max-w-24 shrink truncate text-editorial-meta font-medium text-muted-foreground" data-testid="room-dm-other">{dmOtherLabel}</span>
+          ) : null}
+          {hasDmLine && isAgentInConv ? <DeviceChip name={others[0]?.device_name} className="h-4 !min-h-4 max-w-28 min-w-0 shrink py-0 text-micro leading-none" /> : null}
+          <p className="min-w-12 flex-1 truncate text-ds-small text-muted-foreground" data-testid="room-preview">{preview}</p>
+        </div>
       </div>
     </Button>
     </div>
@@ -381,12 +382,12 @@ function OutsideProjectRow({
       type="button"
       variant="ghost"
       onClick={onClick}
-      className="h-auto w-full items-center justify-start gap-3 rounded-lg px-3 py-2.5 text-left font-normal transition hover:bg-muted/60 active:bg-muted"
+      className="h-auto w-full items-center justify-start gap-3 rounded-lg px-3 py-2.5 text-left font-normal transition hover:bg-ds-surface-high active:bg-muted"
     >
-      <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium ${
-        conv.type === 'dm' ? 'bg-primary/15 text-primary' : 'bg-info/15 text-info'
+      <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium ${
+        conv.type === 'dm' ? 'bg-ds-action-soft text-primary' : 'bg-info-tint text-foreground'
       }`}>
-        {conv.type === 'dm' ? <MessageSquare className="h-4 w-4" /> : <Users className="h-4 w-4" />}
+        {conv.type === 'dm' ? <MessageSquare className="size-ds-icon-sm" /> : <Users className="size-ds-icon-sm" />}
       </div>
       <div className="min-w-0 flex-1">
         {/* story #2969 §1.3-b(PR-5) — 대화명=Claim(600), ConversationRow와 동일 처방. */}
@@ -546,6 +547,9 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   const [internalShowModal, setInternalShowModal] = useState(false);
   const showModal = open !== undefined ? open : internalShowModal;
   const setShowModal = onOpenChange ?? setInternalShowModal;
+  const [channelDialogOpen, setChannelDialogOpen] = useState(false); // story 5032 (C2): «+ 새 채널» (the host is mounted only while it is open)
+  const grouped = splitRooms(conversations);
+  const closeChannelDialog = useCallback(() => setChannelDialogOpen(false), []);
 
   // story #3178(S3b) AC2 — 「지금」 스트립 vs pulse 카드 합산 불변식(최대 1 expand). 단일
   // 값이라 구조적으로 둘이 동시에 펼쳐질 수 없다(하나를 펼치면 다른 값으로 덮어써 자동 접힘).
@@ -579,6 +583,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   const listSeqRef = useRef(0);
   // the project the list is scoped by: only the project-only fallback is — in the organization-wide list the current project is not part of the question, so changing it asks nothing
   const scopeProjectId = projectOnly ? projectId : null;
+  // story 5031 — …and the ORGANIZATION is not part of the URL either (it rides on the session · the fetch interceptor's X-Org-Id): the effect below that asks for the list lists `orgId` itself
 
   // story #3621 — boolean 반환(성공/실패)을 추가했다. AC1 폴링 fallback이 이 값으로
   // 폴 간격을 좁히거나(성공) 넓힌다(실패, sse-polling-fallback.ts). 기존 호출부(`void
@@ -703,17 +708,32 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     router.push(flatHref(`/chats/${conv.id}?${params.toString()}`));
   }, [t, router, projectId, flatHref]);
 
+  // story 5031 — the organization the list (and the stored «프로젝트로 걸러 보기») belongs to. A switch of organization on this same, still mounted list (the chats layout mounts ONE list; the switch only pushes `?p=` and refreshes, it does not remount)
+  // must ask again and drop the old organization's project choice: a project of the OLD organization asked of the new one answers nothing and would flash.
+  // The choice is dropped IN THE RENDER the new organization arrives (React's «adjust state while rendering» — the render re-runs at once, before anything is committed), not in an effect: an effect that clears it would re-render later, and in that gap
+  // (a) an answer of the old ask could still pass the stale guard and fill the old rooms, (b) a second ask could carry the old project. Here the effect below only ever sees the cleared choice, so it asks ONCE and the gap does not exist.
+  // An organization that is first known LATE (the context was empty at mount) is just recorded — that is the first look, not a switch (the stored choice is then judged by the «not one of the person's projects» effect below, as before).
+  const [filterOrgId, setFilterOrgId] = useState(orgId);
+  if (orgId && orgId !== filterOrgId) {
+    setFilterOrgId(orgId);
+    if (filterOrgId && projectFilter) setProjectFilter(''); // the stored copy is removed after the commit (the effect below the storage read) — a render may be thrown away, so it writes nothing outside React
+  }
+
   // 카디르 QA(#4142) 뒤 페드루 그라운딩(2026-09-10 12:34Z) — 에이전트 탭의 project-switch
   // 효과(아래)와 같은 형을 my 탭에도 미러. 예전엔 `fetchConversations`만 재호출해 새 응답이
   // 오기 前까지 우측이 **이전 프로젝트**의 conversations.length를 그대로 단정했다(A 0건→B
   // 있음으로 전환하면 순간 「대화가 없습니다」). 전환 즉시(fetchConversations identity가
   // projectId 변경으로 바뀌는 매 순간) 목록을 비우고 로딩을 세운 뒤 새로 fetch한다.
+  // story 5031: `orgId` is a dependency too — the organization-wide ask has the same URL in every organization (the organization rides on the session / X-Org-Id), so nothing else changes when it does.
+  // story 5031 — a chosen project that is not one of the person's projects (the same condition as the «not one of the person's projects» effect below): do not ask WITH it — that effect drops it and this one runs again, so no ask carries another organization's project
+  // (an organization first known late · a context that shows the new organization before the old choice is gone).
+  const filterOutsideMine = Boolean(projectFilter) && projectFilter !== 'none' && projectMemberships.length > 0 && !projectMemberships.some((m) => m.projectId === projectFilter);
   useEffect(() => {
-    if (!filterReady) return; // story 4847 — ask once the tab's own filter is read (no first ask for «all» that the stored choice then replaces)
+    if (!filterReady || filterOutsideMine) return; // story 4847 — ask once the tab's own filter is read (no first ask for «all» that the stored choice then replaces)
     setConversations([]);
     setLoading(true);
     void fetchConversations(0, false);
-  }, [fetchConversations, filterReady]);
+  }, [fetchConversations, filterReady, orgId, filterOutsideMine]);
 
   // story 4847 (AC1) — the tab's stored filter, read after mount (the storage is not readable while hydrating) and only kept when it still names one of the person's projects.
   useEffect(() => {
@@ -726,6 +746,16 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     setFilterReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // story 5031 — the stored copy of the choice made in the OLD organization goes when the organization really changes (the state was already cleared in the render); a first look at a late-known organization only records it
+  const storedOrgRef = useRef(orgId);
+  useEffect(() => {
+    if (!orgId) return;
+    if (storedOrgRef.current && storedOrgRef.current !== orgId) {
+      try { window.sessionStorage.removeItem(CHAT_PROJECT_FILTER_KEY); } catch { /* storage unavailable — nothing was kept */ }
+    }
+    storedOrgRef.current = orgId;
+  }, [orgId]);
 
   // an older server, and a project is picked after all: the project-only list it can answer
   useEffect(() => {
@@ -753,6 +783,10 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   // 기대지 않고 값으로 직접 고른다.
   useEffect(() => {
     if (!composeParam || loading || needsProject || consumedComposeRef.current) return; // with the «pick a project» line up there is no list to route to yet
+    // story 5043 (C10): a hand-over belongs to the LIST page (`/chats?compose=…`, where nobody has chosen a room). When the address is already a ROOM that carries `compose=` (a shared compose link; the desktop app's picked-element
+    // draft; a room that took the line before) this list — drawn beside the room — must not hand the line over AGAIN once its own data comes in: the second hand-over put a fresh note id in the address, the room's key changed with it,
+    // the room was made anew (the sent draft seeded into the box again, the send token forgotten: pressing Send again made a second copy — the live walk, dev, 2026-11-28). The room reads its own `compose=` (the chats page). (The path is read from the window, not from a hook: the flat-link hook's own note says why — hundreds of tests partly mock next/navigation.)
+    if (typeof window !== 'undefined' && /\/chats\/[^/?#]+/.test(window.location.pathname)) return;
     // story 4847 — the instruction line came from the current project's «오늘»: it goes to that project's latest room (the list now holds every project's)
     const pool = projectId ? conversations.filter((c) => c.project_id === undefined || c.project_id === projectId) : conversations;
     // no room to route to and no window that can make one (no project of one's own, on a server not known to allow a room without one — e.g. the read failed): keep the line, a later answer may allow it
@@ -943,17 +977,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     void fetchConversations(0, false);
   };
 
-  // story 4847 (AC1) — what the row says about its project: the name the list gives, else the person's own project list, «프로젝트 없음» for a room that has none, nothing in the project-only list
-  const projectLabelOf = (c: ConversationItem): string | undefined => {
-    if (c.project_id === undefined) return undefined;
-    if (c.project_id === null) return t('roomNoProject'); // a room without a project is the odd one: it always says so
-    // story 4887 (UI-4 P2-a) — a person with ONE project has nothing to tell apart: every row of that project would carry the same name (9 of 9 on the dev capture) and a fourth line of the row for nothing.
-    // The line is spared only when it is KNOWN that the person has exactly one project and the room is that project's: an empty or not-yet-loaded membership list (unknown — `[]`), two or more projects, or a room of
-    // ANOTHER project (a person who lost access to a project can still read its rooms) keep the name — it is information there.
-    if (!dashboardCtx.projectMembershipsFailed && projectMemberships.length === 1 && projectMemberships[0]!.projectId === c.project_id) return undefined; // (a failed read can leave ONE project synthesized from /me — the person may have more: then the name stays)
-    return c.project_name ?? projectMemberships.find((m) => m.projectId === c.project_id)?.projectName ?? undefined;
-  };
-
+  // story 5032 (C2 · PO 11-26): a row carries NO project line — to a person a project is a channel (the first group, named by the project) and a room's own project is said once, as the chip in the room's head. (story 4847's per-row project name moved there.)
 
   const myConvIds = new Set(conversations.map((c) => c.id));
   const agentOnlyConvs = allConversations.filter((c) => !myConvIds.has(c.id));
@@ -1008,30 +1032,25 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     loadError, agentLoadError, retryActiveList,
   ]);
 
+  // story 5032 (C2): the «채널» head with «+ 새 채널» — drawn with the groups and, when there is no room at all, above the empty state (a person with nothing yet can still start the first channel)
+  const channelsHeader = (
+    <SectionHeader
+      level={3}
+      title={<span id="chat-list-channels-h">{t('channelsSection')}</span>}
+      count={<span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-channels-count">{grouped.channels.length}</span>}
+      trailing={canStartRoom ? <IconButton icon="add" label={t('newChannel')} data-testid="chat-list-new-channel" onClick={() => setChannelDialogOpen(true)} /> : undefined}
+    />
+  );
+
   const myListContent = loading ? (
-    <div className="flex h-full items-center justify-center">
-      <p className="text-sm text-muted-foreground">{tc('loading')}</p>
-    </div>
+    <ChatListSkeleton label={tc('loading')} />
   ) : loadError ? (
     // story #3790(유나 定) — 오른쪽 outlet이 실패 배너로 갈라졌는데 이 레일이 「대화가
     // 없습니다」(0건)로 남으면 한 화면이 두 말을 하는 자리가 그대로 남는다(docs
     // indexLoadError와 같은 형 — 같은 키를 좌우가 공유). 폭이 좁아 Alert 대신 한 줄 +
     // 텍스트 재시도.
-    <div className="px-2 py-4">
-      <p className="text-xs text-muted-foreground">{t('conversationsLoadFailed')}</p>
-      {/* raw button 요소 금지(DS 게이트 A, verify-no-new-raw-button) — variant="link"가 이
-          레일 자리의 정본(ghost는 좁은 폭에서 hover 사각형이 남음, content/page.tsx:248
-          실측). 색은 문구가 아니라 행동에만 싣는다(우측은 반대로 문구가 destructive). */}
-      <Button
-        type="button"
-        variant="link"
-        size="xs"
-        onClick={retryMyConversations}
-        className="mt-1 h-auto px-0 text-xs"
-      >
-        {tc('retry')}
-      </Button>
-    </div>
+    // story 5048 ⑤-⑨: the ONE error of a failed list = the ds ErrorState (role=alert · retry = the ds secondary press, 44 on a phone). The outlet beside it is an empty state with no retry and no sentence (chats/page.tsx) — one failure, one voice, one press.
+    <ErrorState title={t('conversationsLoadFailed')} onRetry={retryMyConversations} data-testid="chat-list-load-error" />
   ) : conversations.length === 0 ? (
     // story 4847 — a person with no project AND no room read has nothing to look at and nowhere to start one: say what to do next (the line the layout used to stop on).
     // A person with no project but rooms never gets here — they see their rooms. On an org-wide server a room can be made with no project, so there is somewhere to start: the ordinary empty state.
@@ -1040,17 +1059,32 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         {projectsFailed ? <ProjectsLoadFailed t={t} /> : <p className="text-sm text-muted-foreground">{t('noProjectYet')}</p>}
       </div>
     ) : (
-      <div className="flex h-full items-center justify-center">
-        <ChatListEmptyState />
+      <div className="flex h-full flex-col">
+        <section aria-labelledby="chat-list-channels-h" data-testid="chat-list-channels">{channelsHeader}</section>
+        <div className="flex flex-1 items-center justify-center">
+          <ChatListEmptyState />
+        </div>
       </div>
     )
   ) : (
     <div className="space-y-1" onKeyDown={moveBetweenRooms}>
-      {/* story 4887 (UI-4 screen PR · the approved layout) — ONE list: the «DM» / «그룹» sub-heads are gone (the room's own glyph says which it is), in the order the server gave them */}
-      {conversations.map((conv) => (
-        <ConversationRow key={conv.id} conv={conv} currentMemberId={currentTeamMemberId} onContextMenu={openRowMenu} domainLabels={domainLabels} eventDefinitionName={eventDefinitionName} projectLabel={projectLabelOf(conv)} onClick={() => router.push(flatHref(`/chats/${conv.id}`) /* 대상-프로젝트: 이 목록은 현재 프로젝트의 대화만 부른다(/api/conversations?project_id=현재) — 현재 p가 곧 대화 자기 프로젝트. */)} />
-      ))}
-      {conversations.length < myTotal && (
+      {/* story 5032 (C2) — TWO groups: the projects' channels (named by the project · «+ 새 채널» = a new project), then the one-to-one / group rooms. The server marks a channel `is_project_channel`; a room it does not mark (an older server too) stays in the second group in the server's order. */}
+      <section aria-labelledby="chat-list-channels-h" data-testid="chat-list-channels">
+        {channelsHeader}
+        {grouped.channels.length === 0 ? <p className="px-4 py-2 text-ds-small text-ds-ink-3" data-testid="chat-list-channels-empty">{t('channelsEmpty')}</p> : grouped.channels.map((conv) => (
+          <ConversationRow key={conv.id} conv={conv} currentMemberId={currentTeamMemberId} onContextMenu={openRowMenu} domainLabels={domainLabels} eventDefinitionName={eventDefinitionName} onClick={() => router.push(flatHref(`/chats/${conv.id}`) /* 대상-프로젝트: 이 목록은 현재 프로젝트의 대화만 부른다(/api/conversations?project_id=현재) — 현재 p가 곧 대화 자기 프로젝트. */)} />
+        ))}
+      </section>
+      <section aria-labelledby="chat-list-rooms-h" data-testid="chat-list-room-group">
+        <SectionHeader
+          level={3}
+          title={<span id="chat-list-rooms-h">{t('roomsSection')}</span>}
+          count={<span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-rooms-count">{grouped.rooms.length}</span>}
+        />
+        {grouped.rooms.map((conv) => (
+          <ConversationRow key={conv.id} conv={conv} currentMemberId={currentTeamMemberId} onContextMenu={openRowMenu} domainLabels={domainLabels} eventDefinitionName={eventDefinitionName} onClick={() => router.push(flatHref(`/chats/${conv.id}`) /* 대상-프로젝트: 이 목록은 현재 프로젝트의 대화만 부른다(/api/conversations?project_id=현재) — 현재 p가 곧 대화 자기 프로젝트. */)} />
+        ))}
+      </section>      {conversations.length < myTotal && (
         <Button
           type="button"
           variant="ghost"
@@ -1094,26 +1128,13 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   const agentConversationList = agentLoading ? (
     // story #3790 — 이 탭은 여태 loading 갈래가 없어 첫 로드 中에도 0건 문구가 잠깐
     // 스쳤다(my 탭과 형을 맞춘다, 실패 축 신설과 같은 정리 범위).
-    <div className="flex h-full items-center justify-center">
-      <p className="text-sm text-muted-foreground">{tc('loading')}</p>
-    </div>
+    <ChatListSkeleton label={tc('loading')} />
   ) : agentForbidden ? (
     <div className="px-2 py-4" data-testid="agent-chats-admin-only">
       <p className="text-xs text-muted-foreground">{t('agentChatsAdminOnly')}</p>
     </div>
   ) : agentLoadError ? (
-    <div className="px-2 py-4">
-      <p className="text-xs text-muted-foreground">{t('conversationsLoadFailed')}</p>
-      <Button
-        type="button"
-        variant="link"
-        size="xs"
-        onClick={retryAgentConversations}
-        className="mt-1 h-auto px-0 text-xs"
-      >
-        {tc('retry')}
-      </Button>
-    </div>
+    <ErrorState title={t('conversationsLoadFailed')} onRetry={retryAgentConversations} data-testid="chat-list-load-error" />
   ) : agentOnlyConvs.length === 0 ? (
     <div className="flex h-full items-center justify-center">
       <EmptyState title={t('noAgentConversations')} className="w-full max-w-xs" />
@@ -1183,10 +1204,10 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           펼쳐지게 끌어올린다(하나를 펼치면 다른 하나는 자동 접힘). */}
       {/* story 4887 (UI-4 screen PR · the approved layout) — the list head is ONE line: «대화 N» + «+» (a new room) + «⋯». Everything that used to sit above the rooms and eat ~230 px —
           the «지금» strip and the project card, the project filter, the «내 대화 / 에이전트 대화» tabs — lives in the «⋯» popover now (none is removed); a narrowing that is ON shows as one chip under the head so it is never forgotten. */}
-      <div className="flex flex-shrink-0 items-center gap-2 border-b border-ds-line px-4 py-2" data-testid="chat-list-head">
+      <div className="flex flex-shrink-0 items-center gap-2 border-b border-ds-line px-4 py-1" data-testid="chat-list-head">
         {/* one h1 per page: the list owns it on /chats only; beside an open room the room head owns it and this is an h2 (codex round 1) */}
         {headingLevel === 2 ? <h2 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h2> : <h1 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h1>}
-        <span className="font-mono text-ds-mono-md text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
+        <span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
         <div className="ml-auto flex items-center gap-1">
           {canStartRoom ? <IconButton icon="add" label={t('newConversation')} data-testid="chat-list-new" onClick={() => setShowModal(true)} /> : null}
           <Popover>
@@ -1276,6 +1297,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           onCreated={handleCreated}
         />
       )}
+      {channelDialogOpen ? <NewChannelDialogHost onClose={closeChannelDialog} /> : null}
     </div>
   );
 }

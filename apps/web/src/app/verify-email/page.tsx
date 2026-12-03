@@ -8,6 +8,7 @@ import { SprintableLogo } from '@/components/brand/sprintable-logo';
 import { appScheme } from '@/lib/auth/native-return-app';
 import { announceVerified } from '@/lib/auth/email-verified-signal';
 import { buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ds/button';
 import { refreshSessionOnce, REFRESH_UNAVAILABLE, TOKEN_SUPERSEDED } from '@/lib/db/client';
 
 const subscribeToNothing = () => () => {};
@@ -152,29 +153,22 @@ export default function VerifyEmailPage() {
             {noSession ? (
               <>
                 <p className="text-sm text-muted-foreground" data-testid="verify-no-session-hint">{t('verifiedNoSession')}</p>
-                <Link
-                  href={loginHref}
-                  data-testid="verify-login-here"
-                  className="flex w-full min-h-[44px] items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-brand/90"
-                >
-                  {t('loginHere')}
-                </Link>
+                <Button asChild variant="primary" size="lg" className="w-full">
+                  <Link href={loginHref} data-testid="verify-login-here">
+                    {t('loginHere')}
+                  </Link>
+                </Button>
               </>
             ) : (
-              <button
-                onClick={handleStart}
-                disabled={!sessionKnown}
-                aria-busy={!sessionKnown}
-                className="flex w-full min-h-[44px] items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-brand/90 disabled:cursor-wait disabled:opacity-70"
-              >
+              <Button variant="primary" size="lg" className="w-full" onClick={handleStart} disabled={!sessionKnown} aria-busy={!sessionKnown}>
                 {sessionKnown ? t('startButton') : t('checkingSession')}
-              </button>
+              </Button>
             )}
             {onPhone ? (
               <a
                 href={appHref}
                 data-testid="verify-back-to-app"
-                className={`${buttonVariants({ variant: 'outline' })} w-full min-h-[44px]`}
+                className={`${buttonVariants({ variant: 'outline' })} w-full touch:min-h-ds-touch`}
               >
                 {t('backToApp')}
               </a>
@@ -186,7 +180,7 @@ export default function VerifyEmailPage() {
         {status === 'error' && (
           <div className="space-y-4">
             <p className="text-sm text-destructive" role="alert" aria-live="assertive" aria-atomic="true">{message}</p>
-            <Link href="/login" className="block text-sm font-medium text-brand-text hover:text-brand-text/85">
+            <Link href="/login" className="flex touch:min-h-ds-touch items-center justify-center text-sm font-medium text-brand-text hover:text-ds-ink-2">
               {t('backToLogin')}
             </Link>
           </div>

@@ -87,7 +87,7 @@ interface KanbanBoardProps {
 
 // story #4888 — 보드 머리 줄의 틀(불러오는 동안의 자리 표시와 실제 머리가 같은 틀이라 칩이 안 흔들린다)
 // story #4923 — 낮은 창(높이 ≤ 520 · 맥 앱 작은 창 1100×420 · 데스크톱 폭 lg 이상만 — 폰 가로 보기는 그대로)에서 · story 4945: 한계를 520 → 600으로(맥 앱 웹 영역 539에서 열이 카드 2장뿐이었다 — 같은 간격 토큰만, 새 모양 0) 머리 높이 44 → 약 38(줄 하나 34 + 위아래 여백 4). 줄이 넘칠 때 거르기를 «거르기 · n» 단추 하나로 접는 것은 높이가 아니라 머리 폭 몫이다(board-head-fold.tsx).
-const BOARD_HEAD_CLASS = 'focus-inset flex min-h-11 flex-shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b border-border/80 px-4 py-1.5 lg:[@media(max-height:600px)]:min-h-9 lg:[@media(max-height:600px)]:py-0.5 lg:flex-wrap lg:overflow-visible';
+const BOARD_HEAD_CLASS = 'focus-inset flex touch:min-h-ds-touch flex-shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b border-border px-4 py-1.5 lg:[@media(max-height:600px)]:min-h-9 lg:[@media(max-height:600px)]:py-0.5 lg:flex-wrap lg:overflow-visible';
 
 // WIP limit localStorage 키
 function wipLimitKey(projectId: string | undefined, status: string): string {
@@ -1555,7 +1555,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
         {headLead ? (
           <>
             {headLead}
-            <div className="h-5 w-px shrink-0 bg-border/80" aria-hidden="true" />
+            <div className="h-5 w-px shrink-0 bg-ds-line" aria-hidden="true" />
           </>
         ) : null}
         {/* Left: assignee type tabs + filter chips — 한 줄에 안 들어가면 «거르기 · n» 단추 + 팝오버로 접힌다(4923): 안의 조작은 펼친 줄과 팝오버가 같은 요소다 */}
@@ -1581,14 +1581,14 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               className={`h-auto min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-md px-3 py-1.5 text-xs font-medium ${
                 assigneeTypeFilter === id
                   ? 'bg-foreground/10 text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
               }`}
             >
               {label}
             </Button>
           ))}
 
-          <div className="mx-1 h-4 w-px bg-border/60" />
+          <div className="mx-1 h-4 w-px bg-ds-line" />
 
           {/* Sprint chip */}
           <DropdownMenu onOpenChange={(open) => { if (!open) setSprintSearch(''); }}>
@@ -1599,11 +1599,11 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                   variant="ghost"
                   className={`h-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 gap-1 rounded-md border px-2 text-xs font-medium ${
                     selectedSprintId
-                      ? 'border-primary/40 bg-primary/10 text-primary'
-                      : 'border-border/60 text-muted-foreground hover:border-border hover:text-foreground'
+                      ? 'border-ds-line-control bg-ds-surface-sunk text-primary'
+                      : 'border-border text-muted-foreground hover:border-border hover:text-foreground'
                   }`}
                 >
-                  <span className="max-w-[80px] truncate">
+                  <span className="max-w-20 truncate">
                     {sprintChipLabel}
                   </span>
                   <ChevronDown className="size-3 shrink-0" />
@@ -1624,7 +1624,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => updateFilter('sprint_id', '')}>
                     <span className="flex-1">{t('allSprints')}</span>
-                    {!selectedSprintId && <Check className="size-3.5 text-primary" />}
+                    {!selectedSprintId && <Check className="size-ds-icon-sm text-primary" />}
                   </DropdownMenuItem>
                   {(() => {
                     const filtered = sprints.filter((s) => s.title.toLowerCase().includes(sprintSearch.toLowerCase()));
@@ -1634,7 +1634,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                     return filtered.map((s) => (
                       <DropdownMenuItem key={s.id} onClick={() => updateFilter('sprint_id', s.id)}>
                         <span className="flex-1 truncate">{s.title}</span>
-                        {s.id === selectedSprintId && <Check className="size-3.5 text-primary" />}
+                        {s.id === selectedSprintId && <Check className="size-ds-icon-sm text-primary" />}
                       </DropdownMenuItem>
                     ));
                   })()}
@@ -1658,11 +1658,11 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                   variant="ghost"
                   className={`h-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 gap-1 rounded-md border px-2 text-xs font-medium ${
                     selectedEpicId
-                      ? 'border-primary/40 bg-primary/10 text-primary'
-                      : 'border-border/60 text-muted-foreground hover:border-border hover:text-foreground'
+                      ? 'border-ds-line-control bg-ds-surface-sunk text-primary'
+                      : 'border-border text-muted-foreground hover:border-border hover:text-foreground'
                   }`}
                 >
-                  <span className="max-w-[80px] truncate">
+                  <span className="max-w-20 truncate">
                     {selectedEpicId ? (epics.find((e) => e.id === selectedEpicId)?.title ?? t('allEpics')) : t('allEpics')}
                   </span>
                   <ChevronDown className="size-3 shrink-0" />
@@ -1683,7 +1683,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => updateFilter('epic_id', '')}>
                     <span className="flex-1">{t('allEpics')}</span>
-                    {!selectedEpicId && <Check className="size-3.5 text-primary" />}
+                    {!selectedEpicId && <Check className="size-ds-icon-sm text-primary" />}
                   </DropdownMenuItem>
                   {(() => {
                     const filtered = epics.filter((e) => e.title.toLowerCase().includes(epicSearch.toLowerCase()));
@@ -1693,7 +1693,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                     return filtered.map((e) => (
                       <DropdownMenuItem key={e.id} onClick={() => updateFilter('epic_id', e.id)}>
                         <span className="flex-1 truncate">{e.title}</span>
-                        {e.id === selectedEpicId && <Check className="size-3.5 text-primary" />}
+                        {e.id === selectedEpicId && <Check className="size-ds-icon-sm text-primary" />}
                       </DropdownMenuItem>
                     ));
                   })()}
@@ -1717,11 +1717,11 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                   variant="ghost"
                   className={`h-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 gap-1 rounded-md border px-2 text-xs font-medium ${
                     selectedAssigneeId
-                      ? 'border-primary/40 bg-primary/10 text-primary'
-                      : 'border-border/60 text-muted-foreground hover:border-border hover:text-foreground'
+                      ? 'border-ds-line-control bg-ds-surface-sunk text-primary'
+                      : 'border-border text-muted-foreground hover:border-border hover:text-foreground'
                   }`}
                 >
-                  <span className="max-w-[80px] truncate">
+                  <span className="max-w-20 truncate">
                     {/* story #4284 — 이름 없는 구성원을 골랐을 때 «모든 담당자»로 뜨던 것(거르고 있는데 안 거른다고 보임) → «이름 없는 구성원». */}
                     {selectedAssigneeId ? (() => {
                       const selected = members.find((m) => m.id === selectedAssigneeId);
@@ -1746,7 +1746,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => updateFilter('assignee_id', '')}>
                     <span className="flex-1">{t('allAssignees')}</span>
-                    {!selectedAssigneeId && <Check className="size-3.5 text-primary" />}
+                    {!selectedAssigneeId && <Check className="size-ds-icon-sm text-primary" />}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 {(() => {
@@ -1769,7 +1769,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                           {humans.map((m) => (
                             <DropdownMenuItem key={m.id} onClick={() => updateFilter('assignee_id', m.id)}>
                               <span className="flex-1 truncate">{m.label}</span>
-                              {m.id === selectedAssigneeId && <Check className="size-3.5 text-primary" />}
+                              {m.id === selectedAssigneeId && <Check className="size-ds-icon-sm text-primary" />}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuGroup>
@@ -1781,7 +1781,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                           {agents.map((m) => (
                             <DropdownMenuItem key={m.id} onClick={() => updateFilter('assignee_id', m.id)}>
                               <span className="flex-1 truncate">{m.label}</span>
-                              {m.id === selectedAssigneeId && <Check className="size-3.5 text-primary" />}
+                              {m.id === selectedAssigneeId && <Check className="size-ds-icon-sm text-primary" />}
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuGroup>
@@ -1803,11 +1803,11 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                     variant="ghost"
                     className={`h-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 gap-1 rounded-md border px-2 text-xs font-medium ${
                       selectedLabelIds.length > 0
-                        ? 'border-primary/40 bg-primary/10 text-primary'
-                        : 'border-border/60 text-muted-foreground hover:border-border hover:text-foreground'
+                        ? 'border-ds-line-control bg-ds-surface-sunk text-primary'
+                        : 'border-border text-muted-foreground hover:border-border hover:text-foreground'
                     }`}
                   >
-                    <span className="max-w-[80px] truncate">
+                    <span className="max-w-20 truncate">
                       {selectedLabelIds.length > 0 ? t('labelsActive', { count: selectedLabelIds.length }) : t('allLabels')}
                     </span>
                     <ChevronDown className="size-3 shrink-0" />
@@ -1828,7 +1828,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                   <DropdownMenuGroup>
                     <DropdownMenuItem onClick={() => setSelectedLabelIds([])}>
                       <span className="flex-1">{t('allLabels')}</span>
-                      {selectedLabelIds.length === 0 && <Check className="size-3.5 text-primary" />}
+                      {selectedLabelIds.length === 0 && <Check className="size-ds-icon-sm text-primary" />}
                     </DropdownMenuItem>
                     {orgLabels
                       .filter((l) => l.name.toLowerCase().includes(labelSearch.toLowerCase()))
@@ -1843,7 +1843,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
                             <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: label.color ?? 'var(--muted-foreground)' }} />
                             {label.name}
                           </span>
-                          {selectedLabelIds.includes(label.id) && <Check className="size-3.5 text-primary" />}
+                          {selectedLabelIds.includes(label.id) && <Check className="size-ds-icon-sm text-primary" />}
                         </DropdownMenuItem>
                       ))}
                   </DropdownMenuGroup>
@@ -1875,15 +1875,15 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               aria-label={t('searchPlaceholder')}
               onClick={() => setShowSearch(true)}
               className={`size-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-md ${
-                searchQuery ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                searchQuery ? 'bg-ds-action-soft text-primary' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
               }`}
             >
-              <Search className="size-3.5" />
+              <Search className="size-ds-icon-sm" />
             </Button>
           )}
 
           {/* Board/List toggle */}
-          <div className="flex items-center overflow-hidden rounded-md border border-border/60">
+          <div className="flex items-center overflow-hidden rounded-md border border-border">
             <Button
               type="button"
               variant="ghost"
@@ -1892,10 +1892,10 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               aria-label={t('boardViewLabel')}
               title={t('boardViewLabel')}
               className={`size-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-none ${
-                viewMode === 'board' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-muted-foreground'
+                viewMode === 'board' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-muted-foreground'
               }`}
             >
-              <LayoutGrid className="size-3.5" />
+              <LayoutGrid className="size-ds-icon-sm" />
             </Button>
             <Button
               type="button"
@@ -1905,10 +1905,10 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               aria-label={t('listViewLabel')}
               title={t('listViewLabel')}
               className={`size-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-none ${
-                viewMode === 'list' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-muted-foreground'
+                viewMode === 'list' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-muted-foreground'
               }`}
             >
-              <LayoutList className="size-3.5" />
+              <LayoutList className="size-ds-icon-sm" />
             </Button>
           </div>
 
@@ -1923,7 +1923,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               그 시각 어휘만 인라인 차용, 신규 발명 아님). list 뷰에선 숨김(trust axis는 board
               렌더 전용, 이번 슬라이스 스코프). */}
           {viewMode === 'board' && (
-            <div className="flex items-center gap-3 border-b border-border/60" role="tablist" aria-label={t('trustAxisView')}>
+            <div className="flex items-center gap-3 border-b border-border" role="tablist" aria-label={t('trustAxisView')}>
               <Button
                 type="button"
                 variant="ghost"
@@ -1981,14 +1981,14 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
           // 임시 브리지(클릭 시 클래식으로 강제 전환)는 신호를 받을 컬럼이 없을 때만 필요했던
           // 처방이라 여기서 제거 — 축 전환 자체가 없으니 유나 #3378 design 판정이 지적한
           // "전환 시각 큐 부재"도 함께 소멸(전환이 안 일어나므로 큐가 지킬 대상이 없음).
-          <div className="shrink-0 border-b border-border/60 px-6 py-4">
+          <div className="shrink-0 border-b border-border px-6 py-4">
             <EmptyState
-              icon={<Workflow className="size-8" />}
+              icon={<Workflow className="size-ds-icon-lg" />}
               title={t('boardEmptyTitle')}
               description={t('boardEmptyDescription')}
               action={
                 <Button size="sm" onClick={() => setAutoComposeNonce((n) => n + 1)}>
-                  <Plus className="size-3.5" />
+                  <Plus className="size-ds-icon-sm" />
                   {t('boardEmptyCta')}
                 </Button>
               }
@@ -2185,7 +2185,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
 
       {/* Load more — story #4307: 다시 불러오는 동안엔 옛 커서라 숨긴다. */}
       {!refetching && (nextCursor || epicsNextCursor) ? (
-        <div className="flex flex-shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border/80 p-2">
+        <div className="flex flex-shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border p-2">
           {nextCursor ? (
             <Button
               variant="glass"

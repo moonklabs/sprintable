@@ -57,7 +57,10 @@ export function getEntityHref(entityType: string, entityId: string, withProject:
     case 'sprint': return withProject(`/sprints?id=${entityId}`);
     case 'asset': return withProject(`/storage?asset=${entityId}`);
     case 'task': return null; // ② — 부모 story_id는 EntityPreviewModal이 fetch 후 판정.
-    case 'artifact': return null; // 레코드마다 ②/③ — 위 함수 doc 참고.
+    // story 5065 (PO · 선생님 11-30 «시안도 클릭하면 바로 보이는 화면…»): 산출물은 자기 화면이 있다 — 프로젝트 없는 `/artifacts/{id}`(proxy.ts가 그 산출물의 실제 프로젝트 주소로 다시 보냄 · 접근 못 하면 «찾을 수 없음» — 장 3208).
+    // 예전엔 null이라 미리 보기가 상위(장 · 목표 · 문서)로만 보냈다 — 상위는 이제 산출물 화면 안의 작은 링크(artifact-detail-view)로 남는다.
+    // The current project (`?p=`, whatever `withProject` adds) is harmless here: proxy.ts looks the artifact up by its id FIRST and sends it to the project it really belongs to, so a `p` of another project never decides where it lands.
+    case 'artifact': return withProject(`/artifacts/${entityId}`);
     case 'hypothesis': return null; // ③ 고정 — 위 함수 doc 참고.
     case 'evidence': return null; // ② — resolved_story_id는 EntityPreviewModal이 fetch 후 판정(task와 동형).
     default: return null;
@@ -128,6 +131,36 @@ async function fetchArtifactCrossProjectDetail(artifactId: string): Promise<Reco
   return detailJson.data ?? null;
 }
 
+/** story 5034 (C4) — a read of an entity's title and status that failed: `status` is the server's answer (404 = «not found» AND «not yours» — the same answer, by design · anything else = a try-again case) */
+export class EntitySummaryError extends Error {
+  readonly status: number;
+  constructor(status: number) { super(`entity summary ${status}`); this.name = 'EntitySummaryError'; this.status = status; }
+}
+const textOrNull = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+/**
+ * story 5034 (C4) — the title and status of an entity AS THE VIEWER may read it: one read through the viewer's own session (the server decides, the card never does).
+ * A kind with no read of its own here (a gate · kanban · deploy — their own parts) is «not found», never a made-up card.
+ */
+export async function fetchEntityCardSummary(kind: string, id: string): Promise<{ title: string | null; status: string | null; projectId: string | null }> {
+  if (kind === 'doc' || kind === 'artifact') {
+    const res = await fetchWithAuth(`${kind === 'doc' ? '/api/docs/preview?q=' : '/api/visual-artifacts/preview?id='}${encodeURIComponent(id)}`);
+    if (!res.ok) throw new EntitySummaryError(res.status);
+    // the preview's one shape is `{ data: {...} }` — a 200 with any other body is a retryable fault, never a «ready» card that shows the reference (the first review of PR 5940)
+    const data = ((await res.json()) as { data?: unknown }).data;
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new EntitySummaryError(502);
+    return { title: textOrNull((data as { title?: unknown }).title), status: null, projectId: textOrNull((data as { projectId?: unknown }).projectId) };
+  }
+  const url = ENTITY_API[kind]?.(id);
+  if (!url) throw new EntitySummaryError(404);
+  const res = await fetchWithAuth(url);
+  if (!res.ok) throw new EntitySummaryError(res.status);
+  // the BFF's one shape is `{ data: {...} }` — read that and nothing else (a body that is not it is a fault worth a «try again», never a guessed card)
+  const body = ((await res.json()) as { data?: unknown }).data;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new EntitySummaryError(502);
+  const d = body as Record<string, unknown>;
+  return { title: textOrNull(d.title) ?? textOrNull(d.name) ?? textOrNull(d.statement), status: textOrNull(d.status), projectId: textOrNull(d.project_id) };
+}
+
 // story #2614 AC2 — 멘션 합성 가능 8타입(story/doc/epic/task/sprint/artifact/hypothesis/
 // evidence) 전수표. 이 Set에 없는 타입은 "이 엔티티는 별도 미리보기가 없습니다"로 떨어진다 —
 // 그게 이 스토리가 고친 결함(만들 수는 있는데 몸통에서 아무것도 못 얻는 반쪽)이었다. sprint는
@@ -176,13 +209,13 @@ const makeMdBodyComponents = (withProject: (href: string) => string) => ({
     }
     return <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 [overflow-wrap:anywhere]">{children}</a>;
   },
-  p: ({ children }: { children?: React.ReactNode }) => <p className="mb-2 text-sm leading-6">{children}</p>,
+  p: ({ children }: { children?: React.ReactNode }) => <p className="mb-2 text-sm leading-5">{children}</p>,
   h1: ({ children }: { children?: React.ReactNode }) => <h1 className="mb-2 text-lg font-bold">{children}</h1>,
   h2: ({ children }: { children?: React.ReactNode }) => <h2 className="mb-2 text-base font-bold">{children}</h2>,
   h3: ({ children }: { children?: React.ReactNode }) => <h3 className="mb-1.5 text-sm font-bold">{children}</h3>,
   ul: ({ children }: { children?: React.ReactNode }) => <ul className="mb-2 ml-4 list-disc space-y-0.5">{children}</ul>,
   ol: ({ children }: { children?: React.ReactNode }) => <ol className="mb-2 ml-4 list-decimal space-y-0.5">{children}</ol>,
-  li: ({ children }: { children?: React.ReactNode }) => <li className="text-sm leading-6">{children}</li>,
+  li: ({ children }: { children?: React.ReactNode }) => <li className="text-sm leading-5">{children}</li>,
   // story #2165: 코드블럭은 전역 스크롤바 숨김 예외.
   pre: ({ children }: { children?: React.ReactNode }) => <pre className="mb-2 overflow-x-auto scrollbar-visible rounded-lg p-3 text-editorial-ui bg-muted">{children}</pre>,
   // story 4707: 긴 경로 · `GET /api/…/{id}` 토큰이 표 칸의 최소 폭을 키워 본문을 옆으로 미는 것을 막는다 — 어디서든 줄을 바꾼다.
@@ -416,6 +449,7 @@ export function EntityPreviewModal({
   href,
   onClose,
   embedded = false,
+  bare = false,
 }: {
   entityType: string;
   entityId: string;
@@ -428,6 +462,8 @@ export function EntityPreviewModal({
    * 동일 재사용(모달 vs 패널 전환 시 별도 재구현 0) — 바뀌는 건 바깥 래퍼(Dialog vs 패널
    * 자체 크기의 plain div)뿐이다. */
   embedded?: boolean;
+  /** story 5042 (C9) — the desktop app's work panel draws the reading view alone: no close button (the panel has nothing to close) and no «전체 보기» link (a link out of the panel's one page has nowhere to go there). Only with `embedded`. */
+  bare?: boolean;
 }) {
   const flatHref = useFlatHref(); // story #4231 3차 — flat 목적지는 현재 프로젝트(`?p=`)를 싣는다
   // story #2302 — hypothesis·evidence는 fetch 자체를 안 한다(항상 고정 ③, ENTITY_API에 항목
@@ -550,39 +586,7 @@ export function EntityPreviewModal({
     return () => { cancelled = true; };
   }, [entityType, entityId, hasFetchStrategy]);
 
-  // story #2642(PO 08-14, «FE 단독 가능» 조각) — artifact의 부모가 doc이면(via-parent) 그
-  // doc이 실제로 속한 project로 직행한다 — #2168이 doc own-href에 이미 증명한 처방(/api/docs/
-  // preview 재사용, 새 BE 없음) 그대로 via-parent 경로에도 적용한다. 위 effect가 artifact
-  // 자신의 detail(story_id/epic_id/doc_id)을 먼저 채운 *뒤에* doc_id가 있으면 이 effect가
-  // 이어 붙는다(체이닝) — docPreview state를 재사용(모달이 열릴 때마다 언마운트→새 인스턴스라
-  // 이전 엔티티의 값이 새는 레이스 없음, 위 {showModal && <EntityPreviewModal .../>} 패턴).
-  useEffect(() => {
-    if (entityType !== 'artifact') return;
-    const docId = (detail as { doc_id?: string | null } | null)?.doc_id;
-    if (!docId) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const previewRes = await fetchWithAuth(`/api/docs/preview?q=${encodeURIComponent(docId)}`);
-        if (!previewRes.ok) throw new Error();
-        const previewJson = (await previewRes.json()) as {
-          data?: { slug?: string; projectId?: string; orgSlug?: string; projectSlug?: string | null };
-        };
-        const slug = previewJson.data?.slug;
-        const docProjectId = previewJson.data?.projectId;
-        if (!slug || !docProjectId || cancelled) return;
-        setDocPreview({
-          slug, projectId: docProjectId,
-          orgSlug: previewJson.data?.orgSlug ?? '',
-          projectSlug: previewJson.data?.projectSlug ?? null,
-        });
-      } catch {
-        // 조용히 실패 — 아래 artifact 분기가 bare `/docs?id=` 폴백으로 떨어진다(④ 원칙,
-        // 카드 전체를 안 죽인다 — AC4와 동형).
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [entityType, detail]);
+  // story 5065 — the artifact's parent (story · goal · doc) is no longer the modal's link (the artifact has its own screen, which carries a small link to the parent): the doc-parent project lookup that lived here went with it.
 
   const colorClass = ENTITY_COLORS[entityType] ?? GRAY_STATE_COLOR;
   const label = title ?? entityId;
@@ -601,14 +605,9 @@ export function EntityPreviewModal({
   // "카드 전체를 죽이지 않는다"(AC4) 원칙대로 여기서만 계산 — 헤더의 아이콘·제목·상태는 이 값과
   // 무관하게 항상 그대로 보인다(아래 return, 안 바뀜). 바뀌는 건 풋터의 링크/문구뿐이다.
   type LinkKind = 'own' | 'via-parent' | null;
-  // story #3935 CHANGES(2026-09-16, 카디르 실증·페드루 판정) — linkKind만으론 "부모가
-  // 있다"만 알지 그 부모가 story/epic/doc 중 무엇인지 몰라, via-parent 문구가 항상
-  // "상위 스토리"로 고정돼 있었다(artifact의 epic/doc 부모에도 거짓 문구). 실 부모
-  // 종류를 옆에 같이 들고 footer 문구를 그 종류로 가른다.
-  type ParentKind = 'story' | 'epic' | 'doc' | null;
+  // story 5065 — a «via-parent» link is now only a task's or an evidence's parent STORY (an artifact is opened on its own screen), so the footer word is «상위 스토리» and no parent kind is carried any more.
   let resolvedHref: string | null;
   let linkKind: LinkKind;
-  let parentKind: ParentKind = null;
   if (entityType === 'doc') {
     // #2168 PR-①: org_slug+project_slug 가 있으면 `/{ws}/{proj}/docs/{slug}/view`로 직행 —
     // CURRENT_PROJECT_COOKIE 기반 middleware 추측(proxy.ts redirectLegacyResourcePath, "현재
@@ -634,36 +633,11 @@ export function EntityPreviewModal({
       ownProjectHref(t?.project_id),
     );
     linkKind = resolvedHref ? 'via-parent' : null;
-    parentKind = 'story';
   } else if (entityType === 'artifact') {
-    // 레코드마다 갈린다(story #2302 그라운딩) — story_id/epic_id/doc_id 전부 nullable·최대 1개
-    // (hypothesis의 다대다 링크테이블과 다른 모양이라 "하나 고르면 나머지를 숨기는 거짓"이 될
-    // 위험이 없다). 우선순위는 story>epic>doc — 동시에 여럿 있을 수 없어(모델 제약은 아니지만
-    // 실질적으로 최대 1개라는 그라운딩 전제) 순서 자체가 결과를 바꾸지 않는다.
-    // story #2642(BE #3044) — ArtifactResponse는 org_id/project_id가 artifact 자기 행에 이미
-    // 있어(생성 시점 _assert_link_target_in_scope로 부모와 같은 org/project 보장) 부모 hop
-    // 없이 org_slug/project_slug를 직접 싣는다 — story_id/epic_id 분기 둘 다 이 값을 그대로 쓴다.
-    const d = detail as {
-      story_id?: string | null; epic_id?: string | null; doc_id?: string | null;
-      org_slug?: string | null; project_slug?: string | null; project_id?: string | null;
-    } | null;
-    const ownerSlugs = d?.org_slug ? { orgSlug: d.org_slug, projectSlug: d.project_slug ?? null } : null;
-    // doc 부모만 예외 — docViewUrl은 doc 자신의 slug가 필요한데 artifact 응답엔 그게 없어(위
-    // effect가 /api/docs/preview로 별도 선조회한 docPreview를 쓴다, #2168 재사용 그대로).
-    const parentHref = d?.story_id
-      ? resolveScopedEntityHref(ownerSlugs, `/flow?story=${d.story_id}`, (ws, proj) => storyBoardUrl(ws, proj, d.story_id!), ownProjectHref(d.project_id))
-      : d?.epic_id
-      ? resolveScopedEntityHref(ownerSlugs, `/goals/${d.epic_id}`, (ws, proj) => goalUrl(ws, proj, d.epic_id!), ownProjectHref(d.project_id))
-      : d?.doc_id
-        ? (docPreview && docPreview.orgSlug && docPreview.projectSlug
-            ? docViewUrl(docPreview.orgSlug, docPreview.projectSlug, docPreview.slug)
-            // story #4253 P2 — 문서 프로젝트 id를 알면(docPreview) 그 프로젝트 · 모를 때만 현재 p.
-            // 대상-프로젝트: 위 갈래가 대상 프로젝트를 알면 그것을 싣고, 이 폴백은 모를 때만(현재 p).
-            : docPreview?.projectId ? withProjectParam(`/docs?id=${d.doc_id}`, docPreview.projectId) : flatHref(`/docs?id=${d.doc_id}`))
-        : null;
-    resolvedHref = parentHref;
-    linkKind = parentHref ? 'via-parent' : null;
-    parentKind = d?.story_id ? 'story' : d?.epic_id ? 'epic' : d?.doc_id ? 'doc' : null;
+    // story 5065 (PO 11-30) — an artifact is opened on ITS OWN screen first (the one that has the zoom · the comments · the versions), wherever it is opened from; its parent (story · goal · doc) is a small link on that screen.
+    // The address is the project-less `/artifacts/{id}`: proxy.ts sends it to the artifact's real project (story 3208), and a person who may not see it gets «not found» there (nothing is revealed here).
+    resolvedHref = href;
+    linkKind = resolvedHref ? 'own' : null;
   } else if (entityType === 'evidence') {
     // ② — story #2314(2026-07-29): BE GET /{id}가 work_item_type이 story든 task든 이미
     // resolved_story_id 하나로 해소해 준다(task처럼 여기서 또 한 번 join할 필요가 없다).
@@ -677,7 +651,6 @@ export function EntityPreviewModal({
       ownProjectHref(ev?.project_id),
     );
     linkKind = resolvedHref ? 'via-parent' : null;
-    parentKind = 'story';
   } else if (entityType === 'hypothesis') {
     // ③ 고정 — 위 getEntityHref 주석 참고.
     resolvedHref = null;
@@ -733,14 +706,16 @@ export function EntityPreviewModal({
           <span className="ml-auto shrink-0 rounded bg-overlay-fill-3 px-1.5 py-0.5 text-xs">{resolvedStatusLabel}</span>
         ) : null}
       </div>
-      <button
-        type="button"
-        onClick={onClose}
-        className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-        aria-label={tc('close')}
-      >
-        <X className="h-4 w-4" />
-      </button>
+      {bare ? null : (
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+          aria-label={tc('close')}
+        >
+          <X className="size-ds-icon-sm" />
+        </button>
+      )}
     </div>
   );
 
@@ -775,7 +750,7 @@ export function EntityPreviewModal({
 
   // Footer — story #2302 AC4: ㉠/㉡-b는 회색·기본커서로 "죽는 건 링크뿐"(카드 전체 안 죽음).
   // 색은 회색 하나(노랑 금지 — 위 GRAY_STATE_COLOR 주석 참고), 구별은 문구로.
-  const footer = !loading && (
+  const footer = !loading && !bare && (
     <div className="flex-shrink-0 border-t border-border px-4 py-3 sm:px-6">
       {notFound ? (
         <span className="flex cursor-default items-center gap-1.5 text-sm text-muted-foreground">{t('entityTargetMissing')}</span>
@@ -785,10 +760,8 @@ export function EntityPreviewModal({
           onClick={onClose}
           className="flex items-center gap-1.5 text-sm text-primary hover:underline"
         >
-          <ExternalLink className="h-3.5 w-3.5" />
-          {linkKind === 'via-parent'
-            ? (parentKind === 'epic' ? t('goToParentGoal') : parentKind === 'doc' ? t('goToParentDoc') : t('goToParentStory'))
-            : t('viewAll')}
+          <ExternalLink className="size-ds-icon-sm" />
+          {linkKind === 'via-parent' ? t('goToParentStory') : t('viewAll')}
         </Link>
       ) : (
         <span className="flex cursor-default items-center gap-1.5 text-sm text-muted-foreground">{t('noScreenToOpen')}</span>
@@ -908,7 +881,8 @@ export function EmbedCard({
       </div>
     </div>
   ) : (
-    <div className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${colorClass}`}>
+    // story 5085 — the compact row is drawn 38 high and the whole row is the press: on a touch screen it is a 44 high press (the drawn size stays on a mouse)
+    <div className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm touch:min-h-ds-touch ${colorClass}`}>
       <EntityGlyph Icon={resolveEntityIcon(entity_type)} label={label} />
       <span className="font-medium">{label}</span>
       {statusLabel ? (
@@ -946,12 +920,13 @@ export function EmbedCard({
     // 보조 아이콘=미리보기(모달)로 병렬 배치.
     return (
       <>
-        <div className={`flex items-center gap-1 rounded-md border pl-3 pr-1.5 py-2 text-sm ${colorClass}`}>
+        {/*story 5085 — the document row is two presses side by side (open · preview): on a touch screen both stand the row full 44 height (the padding moves into the presses and they reach over the row 1 px border so the row is 44 in all), the eye is 44 wide and stretches to the row */}
+        <div className={`flex items-center gap-1 rounded-md border pl-3 pr-1.5 py-2 text-sm touch:min-h-ds-touch touch:py-0 ${colorClass}`}>
           <button
             type="button"
             onClick={handleDocClick}
             disabled={navigating}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-60"
+            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-60 touch:-my-px touch:min-h-ds-touch touch:self-stretch"
           >
             <EntityGlyph Icon={resolveEntityIcon(entity_type)} label={label} />
             <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
@@ -966,11 +941,11 @@ export function EmbedCard({
               e.stopPropagation();
               setShowModal(true);
             }}
-            className="shrink-0 rounded p-1 opacity-70 transition-opacity hover:bg-overlay-fill-3 hover:opacity-100"
+            className="shrink-0 rounded p-1 opacity-70 transition-opacity hover:bg-overlay-fill-3 hover:opacity-100 touch:-my-px touch:inline-flex touch:min-w-ds-touch touch:items-center touch:justify-center touch:self-stretch"
             aria-label={t('preview')}
             title={t('preview')}
           >
-            <Eye className="size-3.5" />
+            <Eye className="size-ds-icon-sm" />
           </button>
         </div>
         {showModal && (
@@ -1206,7 +1181,7 @@ export function EntityChip({
           href={getEntityHref('doc', entityId, (h) => withProjectParam(h, submitProjectId)) ?? '#'}
           onClick={(e) => e.stopPropagation()}
           data-copy-ui=""
-          className="inline-flex shrink-0 items-center rounded border border-primary/40 px-1.5 py-0.5 text-xs font-medium text-primary no-underline hover:bg-primary/10"
+          className="inline-flex shrink-0 items-center rounded border border-ds-line-control px-1.5 py-0.5 text-xs font-medium text-primary no-underline hover:bg-ds-action-soft"
         >
           {tChats('assignApproverAndSubmit')}
         </Link>

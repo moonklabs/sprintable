@@ -2,13 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import { MessageSquare } from 'lucide-react';
-import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Button } from '@/components/ui/button';
 import { useChatRail } from './chat-rail-context';
 import { useDashboardContext } from '../../dashboard/dashboard-shell';
 import { isNoProjectAtAll } from './no-project';
-import { ChatsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { ChatsTopBarTitle, TitleTopBarSlot, useChatsTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 
 /**
  * story #2921 S1 — 리스트 본체는 `chats/layout.tsx`(영구 좌측 레일)로 이관됐다. 이 페이지는
@@ -31,8 +29,7 @@ import { ChatsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
  */
 export default function ChatsPage() {
   const t = useTranslations('chats');
-  const tc = useTranslations('common');
-  const { conversationsLoading, conversationCount, conversationsLoadError, retryConversations, roomsAreOrgWide } = useChatRail();
+  const { conversationsLoading, conversationCount, conversationsLoadError, roomsAreOrgWide } = useChatRail();
   // story 4847 — a person with no project at all, on a server that cannot make a room without one, is told so in the list (the rail); this side says nothing more (two different lines would be two voices).
   // On a server that serves the organization's rooms a room can be made with none, so there is something to start and the outlet says «no conversations» like anywhere else.
   const noProjectAtAll = isNoProjectAtAll(useDashboardContext()) && !roomsAreOrgWide;
@@ -43,29 +40,25 @@ export default function ChatsPage() {
           진짜 <h1 id="chat-rail-heading">(대화 목록 레일 제목)이 있고, App Router에서
           layout+page는 항상 동시 마운트라(goals/retro/loops의 loading/loaded
           mutually-exclusive 분기와 다름) 이 자리가 세 번째 h1이었다 — 비-헤딩으로. */}
-      <TopBarSlot title={<ChatsTopBarTitle />} showContextChip />
+      <TitleTopBarSlot title={<ChatsTopBarTitle />} useText={useChatsTopBarTitleText} showContextChip />
       <div className="flex h-full items-center justify-center">
         {!conversationsLoading && (
           conversationsLoadError ? (
-            <div className="flex flex-col items-center gap-3 text-center">
-              {/* role/aria-live는 여기(우측) 한 곳에만 — 좌측 레일도 같은 문장을 그리므로
-                  둘 다 붙이면 스크린리더가 같은 문장을 두 번 읽는다. */}
-              <p role="alert" aria-live="assertive" aria-atomic="true" className="text-sm text-destructive">
-                {t('conversationsLoadFailed')}
-              </p>
-              <Button size="sm" variant="outline" onClick={retryConversations}>
-                {tc('retry')}
-              </Button>
-            </div>
+            // story 5048 ⑤-⑨: a failed list is said ONCE, by the rail's ErrorState (the only alert · the only retry — on a phone only the list column is on the screen). This side is the plain «pick a conversation» empty state — it says no second sentence and has no retry/alert of its own.
+            <EmptyState
+              icon={<MessageSquare className="size-ds-icon-lg text-muted-foreground" />}
+              title={t('selectConversationPrompt')}
+              className="w-full max-w-xs"
+            />
           ) : conversationCount === 0 && noProjectAtAll ? null : conversationCount === 0 ? (
             <EmptyState
-              icon={<MessageSquare className="size-8 text-muted-foreground" />}
+              icon={<MessageSquare className="size-ds-icon-lg text-muted-foreground" />}
               title={t('noConversations')}
               className="w-full max-w-xs"
             />
           ) : (
             <EmptyState
-              icon={<MessageSquare className="size-8 text-muted-foreground" />}
+              icon={<MessageSquare className="size-ds-icon-lg text-muted-foreground" />}
               title={t('selectConversationPrompt')}
               className="w-full max-w-xs"
             />

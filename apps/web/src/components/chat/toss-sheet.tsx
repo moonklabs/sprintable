@@ -315,14 +315,14 @@ export function TossSheet({
                   )}
                 >
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    {c.type === 'dm' ? <MessageSquare className="h-3.5 w-3.5" /> : <Users className="h-3.5 w-3.5" />}
+                    {c.type === 'dm' ? <MessageSquare className="size-ds-icon-sm" /> : <Users className="size-ds-icon-sm" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{name}</span>
                   {alreadyThere ? (
-                    // 유나 규격 정정(design gate 반려, 2026-08-26) — text-primary는 bg-primary/10
+                    // 유나 규격 정정(design gate 반려, 2026-08-26) — text-primary는 bg-ds-action-soft
                     // 위에서 opacity-70(부모 row)과 겹치면 라이트 2.83/다크 3.04로 AA 미달
                     // (hover 시 더 낮음). text-foreground는 같은 조건에서 5.4~6.9 PASS.
-                    <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-micro font-semibold text-foreground">
+                    <span className="shrink-0 rounded-full bg-ds-action-soft px-2 py-0.5 text-micro font-semibold text-foreground">
                       {t('approvalRequestTossAlreadyThereChip')}
                     </span>
                   ) : (

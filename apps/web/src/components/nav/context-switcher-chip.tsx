@@ -116,7 +116,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
           // shrink-[10000]: 제목(기준 폭 = 글자 폭 · shrink 1)과 비례로 줄면 제목도 소수점 픽셀만큼 줄어 고밀도 화면(DPR 2 · 3)에서 «실…»이 된다(캡처 실측).
           // 비율을 1만 배로 두면 제목 몫이 레이아웃 단위(1/64px) 아래라 사실상 0 — 칩이 최소 폭에 닿은 뒤에야 제목이 남은 부족분을 떠안는다.
           // 유나 판단 ②: 태블릿 폭(상단바 막대 640px 이상)에선 칩이 머리글자까지 접히지 않게 120px 바닥 — 그 뒤 모자란 폭은 제목이 말줄임. 폰은 44px 그대로.
-          className="h-11 min-h-0 min-w-11 @[40rem]:min-w-[7.5rem] max-w-[190px] shrink-[10000] justify-start gap-2 overflow-hidden rounded-xl border border-border bg-card px-2 py-1.5 text-left font-normal hover:bg-muted disabled:opacity-60 lg:hidden"
+          className="h-11 min-h-0 @[40rem]:min-w-[7.5rem] touch:@[40rem]:min-w-[7.5rem] max-w-[190px] shrink-[10000] justify-start gap-2 overflow-hidden rounded-xl border border-border bg-card px-2 py-1.5 text-left font-normal hover:bg-muted disabled:opacity-60 lg:hidden"
           aria-label={t('switcherMobileTriggerAria')}
         >
           <OrgInitial name={s.displayOrg} className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-brand text-xs font-semibold text-brand-foreground" />
@@ -137,7 +137,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
               className="size-11 min-h-0 min-w-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label={t('switcherOrgSettingsAria')}
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="size-ds-icon-md" />
             </Button>
           </SheetHeader>
 
@@ -145,7 +145,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
             {/* story #3147 §③ 검색(신규) — 현 조직 프로젝트만 필터(9+ 대응). */}
             <div className="sticky top-0 z-10 bg-background px-1 pb-2 pt-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-ds-icon-sm -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <Input
                   type="search"
                   value={s.searchQuery}
@@ -162,7 +162,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
             </div>
             {s.currentOrgLoading && (
               <div className="flex items-center gap-2 px-4 py-2.5 text-sm text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="size-ds-icon-sm animate-spin" />
                 <span>{tCommon('loading')}</span>
               </div>
             )}
@@ -179,7 +179,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                     disabled={s.pending}
                     onClick={() => void s.switchProject(project.projectId)}
                     aria-current={isCurrent ? 'true' : undefined}
-                    className={`min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isCurrent ? 'bg-brand/10' : ''}`}
+                    className={`w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isCurrent ? 'bg-brand/10' : ''}`}
                   >
                     <OrgInitial
                       name={project.projectName}
@@ -187,7 +187,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                     />
                     <span className="min-w-0 flex-1 truncate text-editorial-ui text-foreground">{project.projectName}</span>
                     {/* 유나 규격 — 색만 의존 금지(브랜드 배경+글리프 이중 표식). */}
-                    {isCurrent && <Check className="h-4 w-4 shrink-0 text-brand" />}
+                    {isCurrent && <Check className="size-ds-icon-sm shrink-0 text-brand" />}
                   </Button>
                 );
               })
@@ -196,9 +196,9 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
               type="button"
               variant="ghost"
               onClick={() => s.setCreateProjectOpen(true)}
-              className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text"
+              className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text"
             >
-              <Plus className="h-4 w-4 shrink-0" />
+              <Plus className="size-ds-icon-md shrink-0" />
               <span className="text-sm">{t('switcherNewProject')}</span>
             </Button>
 
@@ -225,7 +225,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                   </div>
                   {isLoading ? (
                     <div className="flex items-center gap-2 px-4 py-2.5 text-sm text-muted-foreground">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="size-ds-icon-sm animate-spin" />
                       <span>{tCommon('loading')}</span>
                     </div>
                   ) : orgProjects && orgProjects.length > 0 ? (
@@ -236,10 +236,10 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                         variant="ghost"
                         disabled={s.pending}
                         onClick={() => void s.switchOrgAndProject(org.orgId, project.projectId)}
-                        className="min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60"
+                        className="w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60"
                       >
                         <span className="min-w-0 flex-1 truncate text-editorial-ui">{project.projectName}</span>
-                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                        <ChevronRight className="size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
                       </Button>
                     ))
                   ) : (
@@ -248,10 +248,10 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                       variant="ghost"
                       disabled={s.pending}
                       onClick={() => void s.switchOrg(org.orgId)}
-                      className="min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal text-muted-foreground hover:bg-accent hover:text-muted-foreground disabled:opacity-60"
+                      className="w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal text-muted-foreground hover:bg-accent hover:text-muted-foreground disabled:opacity-60"
                     >
                       <span className="flex-1 text-editorial-ui">{t('switcherSwitchToOrg')}</span>
-                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      <ChevronRight className="size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
                     </Button>
                   )}
                 </div>
@@ -263,9 +263,9 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                 type="button"
                 variant="ghost"
                 onClick={() => s.setCreateOrgOpen(true)}
-                className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent"
+                className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent"
               >
-                <Plus className="h-4 w-4 shrink-0" />
+                <Plus className="size-ds-icon-md shrink-0" />
                 <span className="text-sm">{t('switcherNewOrganization')}</span>
               </Button>
             </div>
@@ -293,7 +293,7 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                       disabled={acc.busy !== null || isActive}
                       onClick={() => void acc.handleSwitch(account)}
                       aria-current={isActive ? 'true' : undefined}
-                      className={`min-h-11 w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isActive ? 'bg-brand/10' : ''}`}
+                      className={`w-full justify-start gap-2.5 rounded-lg px-3.5 py-2.5 text-left font-normal hover:bg-accent disabled:opacity-60 ${isActive ? 'bg-brand/10' : ''}`}
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
                         {firstGraphemes(label, 1).toUpperCase()}
@@ -308,8 +308,8 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                           )
                         )}
                       </span>
-                      {isActive && <Check className="h-4 w-4 shrink-0 text-brand" />}
-                      {acc.busy === account.account_id && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />}
+                      {isActive && <Check className="size-ds-icon-sm shrink-0 text-brand" />}
+                      {acc.busy === account.account_id && <Loader2 className="size-ds-icon-sm shrink-0 animate-spin text-muted-foreground" />}
                     </Button>
                   );
                 })}
@@ -318,9 +318,9 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                   variant="ghost"
                   disabled={acc.atCap || acc.busy !== null}
                   onClick={() => void acc.handleAdd()}
-                  className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text disabled:opacity-60"
+                  className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-brand-text hover:bg-accent hover:text-brand-text disabled:opacity-60"
                 >
-                  {acc.busy === 'add' ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                  {acc.busy === 'add' ? <Loader2 className="size-ds-icon-md animate-spin" /> : <Plus className="size-ds-icon-md" />}
                   <span className="flex-1 text-sm">{acc.t('addAccount')}</span>
                   {acc.atCap && <span className="text-xs text-muted-foreground">{acc.t('capReached')}</span>}
                 </Button>
@@ -329,9 +329,9 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                   variant="ghost"
                   disabled={acc.busy !== null}
                   onClick={() => void acc.handleSignOut('this')}
-                  className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
+                  className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
                 >
-                  <LogOut className="size-4" />
+                  <LogOut className="size-ds-icon-md" />
                   <span className="text-sm">{acc.others.length > 0 ? acc.t('signOutThis') : acc.tc('logout')}</span>
                 </Button>
                 {acc.others.length > 0 && (
@@ -340,9 +340,9 @@ export function ContextSwitcherChip({ orgs, currentOrgId, projects, currentProje
                     variant="ghost"
                     disabled={acc.busy !== null}
                     onClick={() => void acc.handleSignOut('all')}
-                    className="min-h-11 w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
+                    className="w-full justify-start gap-2 rounded-lg px-3.5 py-2.5 text-left font-normal text-destructive hover:bg-muted"
                   >
-                    <LogOut className="size-4" />
+                    <LogOut className="size-ds-icon-md" />
                     <span className="text-sm">{acc.t('signOutAll')}</span>
                   </Button>
                 )}

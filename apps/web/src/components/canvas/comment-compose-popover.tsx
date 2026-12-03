@@ -113,14 +113,14 @@ export function CommentComposePopover({ onSubmit, onCancel, style, className, dr
           type="button"
           onClick={() => { clearBody(); onCancel(); }}
           // story #4373 — 누름 영역 모바일 44px · 데스크톱 32px.
-          className="min-h-11 rounded-md border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted sm:min-h-8"
+          className="touch:min-h-ds-touch rounded-md border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted sm:min-h-8"
         >
           {t('newThreadCancelAction')}
         </button>
         <button
           type="button"
           onClick={handleSubmit}
-          className="min-h-11 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 sm:min-h-8"
+          className="touch:min-h-ds-touch rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-ds-ink-2 sm:min-h-8"
         >
           {t('newThreadSubmitAction')}
         </button>

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ds/skeleton';
 import { fetchWithAuth } from '@/lib/db/client';
 import { isSystemPublisher, runtimeLabel } from '@/lib/runtime-capabilities';
 import {
@@ -167,7 +167,7 @@ export function ConnectRulesV3Agents({ isAdmin }: { isAdmin: boolean }) {
           const projectName = agent.project_id ? projectsById?.[agent.project_id] : undefined;
 
           return (
-            <div key={agent.id} className="rounded-md border border-border bg-muted/30 text-sm" data-testid="connect-rules-v3-agent-row">
+            <div key={agent.id} className="rounded-md border border-border bg-ds-surface-sunk text-sm" data-testid="connect-rules-v3-agent-row">
               <Button
                 type="button"
                 variant="ghost"

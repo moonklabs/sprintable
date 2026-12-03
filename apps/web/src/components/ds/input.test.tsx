@@ -24,11 +24,12 @@ const input = () => container.querySelector('[data-slot="ds-input"]') as HTMLInp
 const area = () => container.querySelector('[data-slot="ds-textarea"]') as HTMLTextAreaElement;
 
 describe('ds Input', () => {
-  it('높이 36 · sunk 바탕 · line-control 경계 · 초점 action', async () => {
+  it('높이 40 · 흰 바탕 · line-control 경계(3:1) · 초점 중립', async () => {
     await render(<Input aria-label="이름" />);
     const cls = input().className;
     expect(cls).toContain('h-ds-control');
-    expect(cls).toContain('bg-ds-surface-sunk');
+    expect(cls).toContain('bg-ds-surface'); // story 5048 ②a(D4): 흰 칸 + #818181 3:1 경계
+    expect(cls).not.toContain('bg-ds-surface-sunk');
     expect(cls).toMatch(/(^|\s)border-ds-line-control(\s|$)/);
     // 4906 · 글 칸의 초점 = 중립 테두리 한 단계 짙어짐 — 파란 틀(action 테두리 · 고리) 0
     expect(cls).toContain('focus-visible:border-ds-ink-2');
@@ -43,7 +44,7 @@ describe('ds Input', () => {
     expect(input().className).not.toMatch(/(^|\s)h-ds-control(\s|$)/);
   });
 
-  it('⭐폰은 16px(text-base)이고 lg부터 본문 13 — iOS가 16px 미만 칸에서 화면을 확대하지 않게', async () => {
+  it('⭐폰은 16px(text-base)이고 lg부터 본문 14 — iOS가 16px 미만 칸에서 화면을 확대하지 않게', async () => {
     await render(<Input aria-label="이름" />);
     expect(input().className).toMatch(/(^|\s)text-base(\s|$)/);
     expect(input().className).toContain('lg:text-ds-body');
@@ -79,7 +80,7 @@ describe('ds Textarea', () => {
     const cls = area().className;
     expect(cls).toContain('min-h-16');
     expect(cls).toContain('resize-y');
-    expect(cls).toContain('bg-ds-surface-sunk');
+    expect(cls).toContain('bg-ds-surface');
     expect(cls).toContain('aria-invalid:border-ds-failed');
     expect(cls).toMatch(/(^|\s)text-base(\s|$)/);
   });

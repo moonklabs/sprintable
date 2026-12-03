@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAdoptPrehydrationValues } from '@/hooks/use-adopt-prehydration-values';
 import { SprintableLogo } from '@/components/brand/sprintable-logo';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ds/button';
+import { Input } from '@/components/ds/input';
 
 export default function ForgotPasswordPage() {
   const t = useTranslations('forgotPassword');
@@ -43,7 +44,7 @@ export default function ForgotPasswordPage() {
             <p className="text-sm text-muted-foreground">
               {t('sentMessage')}
             </p>
-            <Link href="/login" className="block text-sm font-medium text-brand-text hover:text-brand-text/85">
+            <Link href="/login" className="flex touch:min-h-ds-touch items-center justify-center text-sm font-medium text-brand-text hover:text-ds-ink-2">
               {t('backToLogin')}
             </Link>
           </div>
@@ -54,22 +55,23 @@ export default function ForgotPasswordPage() {
               type="email"
               placeholder={t('emailPlaceholder')}
               autoComplete="email"
-              className="h-auto px-4 py-3"
               ref={emailRef}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
               disabled={loading}
             />
-            <button
+            <Button
+              variant="primary"
+              size="lg"
+              className="w-full"
               onClick={handleSubmit}
               disabled={loading || !email.trim()}
-              className="flex w-full min-h-[44px] items-center justify-center rounded-lg bg-brand px-4 py-3 text-sm font-medium text-brand-foreground transition hover:bg-brand/90 disabled:opacity-50"
             >
               {loading ? t('sending') : t('submitButton')}
-            </button>
+            </Button>
             <p className="text-center text-sm text-muted-foreground">
-              <Link href="/login" className="font-medium text-brand-text hover:text-brand-text/85">
+              <Link href="/login" className="inline-flex touch:min-h-ds-touch items-center font-medium text-brand-text hover:text-ds-ink-2">
                 {t('backToLogin')}
               </Link>
             </p>

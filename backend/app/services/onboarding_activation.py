@@ -20,7 +20,7 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -101,30 +101,53 @@ async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID) -> bool:
     return await is_org_first_roundtrip_done(db, org_id)
 
 
+def _roundtrip_agent_lines(org_conversation_id):
+    """the agent lines of ONE room (`org_conversation_id` = the room column of the outer query) that came AFTER a person's line of the same room: `(AgentMsg, select of AgentMsg)`.
+
+    «an agent line with an EARLIER person line in the room» is the same fact as «an agent line AFTER the room's FIRST person line» — so the room is asked ONCE for its first person line
+    (a scalar `min`), and the agent lines are compared with that one time. Asking it line by line (`EXISTS (a person line earlier than THIS agent line)`) lets the planner pair every agent line
+    with every earlier person line: 1.4 million comparisons for a room of 4 000 lines in the measuring world (story 5120)."""
+    HumanMsg = aliased(ConversationMessage)
+    AgentMsg = aliased(ConversationMessage)
+    AgentSender = aliased(TeamMember)
+    first_person_line_at = (
+        select(func.min(HumanMsg.created_at))
+        .where(HumanMsg.conversation_id == org_conversation_id, _is_human_member(HumanMsg.sender_id))
+        # this subquery sits TWO selects below the one that holds `conversations`: without an explicit correlation SQLAlchemy adds `conversations` to ITS OWN from list — the minimum is then taken over
+        # every room joined with every room (a table-wide aggregate that does not depend on the room at all)
+        .correlate_except(HumanMsg)
+        .scalar_subquery()
+    )
+    return AgentMsg, (
+        select(AgentMsg)
+        .join(AgentSender, AgentSender.id == AgentMsg.sender_id)
+        .where(AgentMsg.conversation_id == org_conversation_id, AgentSender.type == "agent", AgentMsg.created_at > first_person_line_at)
+    )
+
+
+def _org_roundtrip_exists_condition(org_conversation_id):
+    """story 5120 (dev 12-03: 15 of this query ran for up to 1 100 s, the dev pool was held and every signed-in screen hung) — «this room has an agent line AFTER a person's line», asked FROM the organization's rooms.
+
+    The old statement started at `conversation_messages` (every organization's lines — 163 448 on dev) and met the organization only at the end (`conversations.org_id`): when the matching line was late or absent the
+    planner read the whole table, once per line for the person-before-it probe. Now the organization's rooms come first (`conversations.org_id`) and each room is asked with the room-and-time index
+    (`ix_conversation_messages_conv_created`): the cost follows the ORGANIZATION'S size, never the server's."""
+    _, q = _roundtrip_agent_lines(org_conversation_id)
+    return q.exists()
+
+
+def _org_roundtrip_first_at(org_conversation_id):
+    """when the first such agent line of the room was written (a scalar subquery — orders the rooms by it)"""
+    agent_msg, q = _roundtrip_agent_lines(org_conversation_id)
+    return q.with_only_columns(func.min(agent_msg.created_at)).scalar_subquery()
+
+
 async def is_org_first_roundtrip_done(db: AsyncSession, org_id: uuid.UUID) -> bool:
     """휴먼 발신 메시지 "이후"에 온 최초 agent 발신 메시지 존재(같은 conversation 안 순서조건).
-    존재만 보면 #3157과 어긋난다(디디 지적) — 반드시 human_msg.created_at < agent_msg.created_at."""
-    HumanMsg = aliased(ConversationMessage)
-    AgentSender = aliased(TeamMember)
-
-    human_before = (
-        select(HumanMsg.id)
-        .where(
-            HumanMsg.conversation_id == ConversationMessage.conversation_id,
-            _is_human_member(HumanMsg.sender_id),
-            HumanMsg.created_at < ConversationMessage.created_at,
-        )
-        .exists()
-    )
+    존재만 보면 #3157과 어긋난다(디디 지적) — 반드시 human_msg.created_at < agent_msg.created_at.
+    story 5120 — 조직의 방에서 출발한다(`_org_roundtrip_exists_condition`): 비용이 그 조직 크기에 비례."""
     stmt = (
-        select(ConversationMessage.id)
-        .join(AgentSender, AgentSender.id == ConversationMessage.sender_id)
-        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
-        .where(
-            Conversation.org_id == org_id,
-            AgentSender.type == "agent",
-            human_before,
-        )
+        select(Conversation.id)
+        .where(Conversation.org_id == org_id, _org_roundtrip_exists_condition(Conversation.id))
         .limit(1)
     )
     row = (await db.execute(stmt)).first()
@@ -150,8 +173,6 @@ async def get_first_instruction_conversation_id(
     골라지면 랜딩 뒤 발신이 403(conversations.py의 (conversation_id, member_id) 비참여자
     거부와 동형 — 그 403 자체는 옳다, 애초에 링크가 거기로 가면 안 된다). `requester_user_id`
     의 human TeamMember가 참여자인 대화만 후보로 좁힌다."""
-    HumanMsg = aliased(ConversationMessage)
-    AgentSender = aliased(TeamMember)
     RequesterParticipant = aliased(ConversationParticipant)
 
     requester_is_participant = (
@@ -163,26 +184,11 @@ async def get_first_instruction_conversation_id(
         .exists()
     )
 
-    human_before = (
-        select(HumanMsg.id)
-        .where(
-            HumanMsg.conversation_id == ConversationMessage.conversation_id,
-            _is_human_member(HumanMsg.sender_id),
-            HumanMsg.created_at < ConversationMessage.created_at,
-        )
-        .exists()
-    )
+    # story 5120 — from the organization's rooms (see `_org_roundtrip_exists_condition`); the room that holds the EARLIEST such agent line comes first, as before
     roundtrip_conv_id = (await db.execute(
         select(Conversation.id)
-        .join(ConversationMessage, ConversationMessage.conversation_id == Conversation.id)
-        .join(AgentSender, AgentSender.id == ConversationMessage.sender_id)
-        .where(
-            Conversation.org_id == org_id,
-            AgentSender.type == "agent",
-            human_before,
-            requester_is_participant,
-        )
-        .order_by(ConversationMessage.created_at.asc())
+        .where(Conversation.org_id == org_id, requester_is_participant, _org_roundtrip_exists_condition(Conversation.id))
+        .order_by(_org_roundtrip_first_at(Conversation.id).asc())
         .limit(1)
     )).scalar_one_or_none()
     if roundtrip_conv_id is not None:

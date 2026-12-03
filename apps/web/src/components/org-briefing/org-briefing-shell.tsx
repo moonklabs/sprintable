@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -11,13 +11,14 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PublishedSection } from './today-sections';
 import { CountBadge } from '@/components/ds/count-badge';
+import { ErrorState } from '@/components/ds/error-state';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { isSafeInternalPath } from '@/lib/auth/internal-path';
 import { isNoProjectAtAll, projectsUnknownBecauseFailed } from '@/app/(authenticated)/chats/no-project';
 import { ActivationChecklistBanner } from '@/components/dashboard/activation-checklist-banner';
 import { HomeScreen } from '@/components/home/home-screen';
 import { useHomeModel } from '@/components/home/home-model-provider';
-import { AgentStateSection } from './agent-state-section';
+import { ControlBoard } from './control-board/control-board';
 import { InstructionStrip } from './instruction-strip';
 import { TodayPairCard } from './today-pair-card';
 
@@ -56,6 +57,12 @@ export function OrgBriefingShell() {
   // story #4888 — the home reads the SAME model the navigation bar's badge reads (components/home/home-model-provider)
   const { model, sources, loadError, partial, retry } = useHomeModel();
   const th = useTranslations('home');
+  // story 5033 — the board's per-channel «확인 필요» count = the rows of «내 손이 필요해요» that belong to a project (the same rows the list below draws; no second count)
+  const needsHandByProject = useMemo(() => {
+    const byProject: Record<string, number> = {};
+    for (const row of model?.needsHand ?? []) if (row.ref.projectId) byProject[row.ref.projectId] = (byProject[row.ref.projectId] ?? 0) + 1;
+    return byProject;
+  }, [model]);
 
   // story #3831 후속(페드루 PO 確定, 2026-09-13 14:22Z) — `?focus=compose` 딥링크(컴패니언
   // 단축키, story #3832)는 소비 뒤 URL에서 지운다(뒤로가기·새로고침마다 재포커스되면
@@ -76,15 +83,16 @@ export function OrgBriefingShell() {
   return (
     // story #4277(민 기기 #1) — 셸 본문 열(flex-col) 안에서 mx-auto(자동 여백)가 stretch를 꺼 이 뿌리가 «내용 폭»으로 줄었다 → 긴 제목(한 줄
     // 말줄임 · nowrap)의 폭이 그대로 뿌리 폭(최대 max-w-4xl = 896px)이 돼 402폭에서 가로로 밀어야 «승인하고 서명» · «보내기»가 보였다.
-    // w-full로 열 폭을 채우고(말줄임이 제 폭 안에서 동작) mx-auto는 넓은 화면 가운데 정렬만 맡는다.
-    <div className="mx-auto w-full max-w-4xl space-y-6 p-4 lg:p-6">
+    // w-full로 열 폭을 채운다(말줄임이 제 폭 안에서 동작).
+    // story 5031 (C1 step 5c · PO): the home fills the inset — no centred 896 column any more (`mx-auto max-w-4xl` is gone): at 1440 that left ≈ 230 empty px each side, and the list + detail wanted the room. The body padding stays 24 (`lg:p-6`).
+    <div className="w-full space-y-6 p-4 lg:p-6">
       {/* story 4773 (AC3, PO 10-25) — the top band: the phone app, a phone paired with nothing → one line + [컴퓨터와 페어링]. The instruction box below stays where hands expect it (4762 AC3: Send clear of the support button). */}
       <TodayPairCard />
       {showCreateBanner ? (
         <Alert role="status" data-testid="home-create-project-banner">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <span>{t('projectRequiredCreate')}</span>
-            <Button asChild size="sm" data-testid="home-create-project-button">
+            <Button asChild size="sm" className="touch:min-h-ds-touch touch:min-w-ds-touch" data-testid="home-create-project-button">
               <Link href={flatHref(`/settings?tab=projects&next=${encodeURIComponent(nextTarget as string)}`)}>{t('projectRequiredCreateButton')}</Link>
             </Button>
           </AlertDescription>
@@ -98,7 +106,8 @@ export function OrgBriefingShell() {
 
       <div className="flex items-baseline justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-foreground">{t('title')}</h1>
+          {/* story 5031 (C1 [6]): from lg the top bar's path already says «홈» (org › 홈) — the page's h1 stays (ONE h1, the heading a screen reader lands on) but is not drawn a second time; the phone's bar has no path, so there it is drawn as before */}
+          <h1 className="text-ds-title text-ds-ink lg:sr-only">{t('title')}</h1>
           <p className="mt-1 text-sm text-muted-foreground"><ViewerDate value={today} options={{ month: 'long', day: 'numeric', weekday: 'long' }} /></p>
         </div>
         {model && model.badge > 0 ? (
@@ -114,14 +123,11 @@ export function OrgBriefingShell() {
       </div>
 
       {loadError && !model ? (
-        <div className="flex flex-col items-center gap-3 py-10 text-center">
-          <p role="alert" className="text-sm text-destructive">{t('loadErrorTitle')}</p>
-          <Button size="sm" variant="outline" onClick={retry}>{tc('retry')}</Button>
-        </div>
+        <ErrorState title={t('loadErrorTitle')} onRetry={retry} data-testid="home-load-error" />
       ) : !model || !sources ? (
         <div className="space-y-3" aria-hidden="true">
-          <Card className="h-24 animate-pulse bg-muted/30" />
-          <Card className="h-24 animate-pulse bg-muted/30" />
+          <Card className="h-24 animate-pulse bg-ds-surface-sunk" />
+          <Card className="h-24 animate-pulse bg-ds-surface-sunk" />
         </div>
       ) : (
         <div className="space-y-6">
@@ -129,11 +135,14 @@ export function OrgBriefingShell() {
             // the last read failed, or part of it could not be read: the list below is what WAS read — said, with a way to read again (never passed off as complete)
             <div role="status" className="flex items-center justify-between gap-3 text-sm text-muted-foreground" data-testid="home-incomplete-notice">
               <span>{loadError ? t('loadErrorTitle') : th('partialNotice')}</span>
-              <Button size="sm" variant="outline" onClick={retry}>{tc('retry')}</Button>
+              {/* story 5031 (C1 [6]): the same phone press as the no-model error's (44 where a finger is; the look is the same) */}
+              <Button size="sm" variant="outline" onClick={retry} className="touch:min-h-ds-touch touch:min-w-ds-touch">{tc('retry')}</Button>
             </div>
           ) : null}
+          {/* story 5033 (C3) — the home opens on the control board: one line per project (progress · the faces placed in it · what needs you), the «열외» lane, one filter; «내 손이 필요해요» (the list + its detail) stays right under it.
+              The old «에이전트 상태» line list is replaced by the faces (the same state words); every agent's full state sentence stays on the face's tooltip and in the agents place. Keyed by the organization: switching organizations drops everything the board held (codex 5958). */}
+          <ControlBoard key={dashboard.orgId ?? 'no-org'} needsHandByProject={needsHandByProject} />
           <HomeScreen model={model} sources={sources} partial={partial || loadError} />
-          <AgentStateSection />
           <PublishedSection published={sources.snapshot.published} usage={sources.snapshot.usage} />
         </div>
       )}

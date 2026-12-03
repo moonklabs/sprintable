@@ -43,6 +43,10 @@ _KNOWN = {
     "app/routers/desktop_relay.py::put_files",
     # story 4988 — the same device token: ONE chunk of its SEALED answer to a DOWNLOAD (the row is that device's own: command id + the token's setup id; in order, a few ahead of the phone at most; the server cannot open the envelope; the PERSON's route judges the project)
     "app/routers/desktop_relay.py::put_files_chunk",
+    # story 5025 (C1) — the same device token: the computer pulls the SIGNED set of what its own pinned phones may do (the rows are this setup's own pins · agents; the set is computed from `can_command` · `can_view`, which ARE the access resolvers), the keys it checks sets with (no row at all), and reports counts of its own refusals (ids + a number)
+    "app/routers/desktop_relay.py::get_capabilities",
+    "app/routers/desktop_relay.py::get_attest_keys",
+    "app/routers/desktop_relay.py::put_capability_rejections",
     # story 4977 B2 — the same device token: ONE sealed record of the person's history the computer keeps (the row is that computer's own: its setup id; the server cannot open the envelope; the room is judged to be
     # of the token's own org; the PERSON's routes (desktop_records.py) judge the room per reader on every read, so a record written into a room its person is not in is reachable by nobody)
     "app/routers/desktop_relay.py::put_record",
@@ -57,6 +61,8 @@ _KNOWN = {
     # and its list of QR-pinned phone keys — the device's own rows, no project entity
     "app/routers/desktop_relay.py::post_permission_request",
     "app/routers/desktop_relay.py::post_permission_withdraw",
+    # story 5025 (B1) — the same device token: the question «which of the phones I pinned may read this agent's cards?» — it reads only that computer's own pins and the card's receiver chain (people of the token's organization), no project-owned entity; it stores nothing
+    "app/routers/desktop_relay.py::post_seal_targets",
     # story #4580 AC2 — the same device token: a network question's host for its second answer (confirm-host) and the host it then
     # added (host-added) — that device's own permission request row (setup_id · request_id), its own agent; no project entity
     "app/routers/desktop_relay.py::post_permission_confirm_host",
@@ -92,7 +98,6 @@ _KNOWN = {
     "app/routers/auth_native_bootstrap.py::native_bootstrap_challenge",
     "app/routers/conversations.py::add_participant",
     "app/routers/conversations.py::get_conversation",
-    "app/routers/conversations.py::list_conversations_by_work_item",
     "app/routers/conversations.py::mark_conversation_read",
     "app/routers/conversations.py::release_circuit_breaker_endpoint",
     "app/routers/conversations.py::set_conversation_mute",
@@ -110,6 +115,10 @@ _KNOWN = {
     "app/routers/event_notifications.py::list_notifications",
     "app/routers/event_notifications.py::mark_all_read",
     "app/routers/event_notifications.py::mark_read",
+    # story 5080 — deleting an event definition is an ORGANISATION-level act (an owner/admin of the org · never an agent): it must count
+    # every project's role bindings, repeat schedules and sent cards of the key — narrowing to the caller's accessible projects would let
+    # a definition that a project they cannot see still uses be deleted. The count is the guard, not a read of those projects
+    "app/routers/events.py::delete_event_definition",
     "app/routers/events.py::agent_event_stream",
     "app/routers/events.py::get_event_publish_history",
     "app/routers/events.py::get_my_channel_connection_status",

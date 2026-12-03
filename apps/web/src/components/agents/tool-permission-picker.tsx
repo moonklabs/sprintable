@@ -74,7 +74,7 @@ function GroupRow({
   const toolCount = group.tools.length;
   return (
     <div className="rounded-md">
-      <div className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted">
+      <div className="flex items-center gap-3 rounded-md px-2 py-1.5 touch:min-h-ds-touch hover:bg-muted">
         <GroupCheckbox
           checked={checked}
           disabled={disabled}
@@ -93,9 +93,9 @@ function GroupRow({
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
             aria-label={t('toolPermissions.expandTools', { group: label })}
-            className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded p-0.5 touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`size-ds-icon-sm transition-transform ${expanded ? 'rotate-180' : ''}`} />
           </button>
         )}
       </div>
@@ -196,15 +196,15 @@ export function ToolPermissionPicker({ value, onChange, disabled }: ToolPermissi
 
         {/* Core — 항상 허용 잠금 행 */}
         {coreGroups.map((g) => (
-          <div key={g.key} className="flex items-center gap-3 rounded-md bg-muted px-2 py-1.5">
+          <div key={g.key} className="flex items-center gap-3 rounded-md bg-muted px-2 py-1.5 touch:min-h-ds-touch">
             <GroupCheckbox checked disabled ariaLabel={label(g.key)} />
             <span className="flex-1 text-sm text-foreground">{t('toolPermissions.coreAlways')}</span>
-            <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            <Lock className="size-ds-icon-sm text-muted-foreground" aria-hidden />
           </div>
         ))}
 
         {/* 전체 그룹 마스터 행 */}
-        <div className="flex items-center gap-3 border-y border-border px-2 py-1.5">
+        <div className="flex items-center gap-3 border-y border-border px-2 py-1.5 touch:min-h-ds-touch">
           <GroupCheckbox
             checked={allNormalSelected}
             indeterminate={someNormalSelected}
@@ -237,7 +237,7 @@ export function ToolPermissionPicker({ value, onChange, disabled }: ToolPermissi
           <span className="text-xs text-muted-foreground">{t('toolPermissions.selectedSummary')}</span>
           <Badge variant="secondary" className="text-muted-foreground">{label('core')}</Badge>
           {normalGroups.filter((g) => selected.has(g.key)).map((g) => (
-            <Badge key={g.key} className="bg-brand/15 text-brand-text">{label(g.key)}</Badge>
+            <Badge key={g.key} className="bg-ds-action-soft text-brand-text">{label(g.key)}</Badge>
           ))}
           {selected.has(ADMIN_SCOPE) && (
             <Badge className="border-destructive text-destructive" variant="outline">{label('admin')}</Badge>

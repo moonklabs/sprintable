@@ -177,16 +177,16 @@ describe('computeStaleTokenAllowlist — TOKEN_ALLOWLIST 죽은 항목 탐지', 
 // 살아있던 값이 이후 별도 사유로 죽은 것이라 이 pin에서 뺀다(SP/WIP와 같은 결말,
 // 원인만 다르다).
 describe('실측 — story #3922가 PO·QA·PM·AU·SP·WIP를 判定대로 정리했다', () => {
-  it('PO·QA·PM은 TOKEN_ALLOWLIST 안(역할 약어 패밀리)', () => {
-    for (const t of ['PO', 'QA', 'PM']) {
+  it('PO·QA는 TOKEN_ALLOWLIST 안(역할 약어 패밀리)', () => { // story 5036: PM는 값이 사라져 아래 «남아있지 않다» 묶음으로 옮김 · AU는 결제 되돌림(main)으로 이미 그 묶음
+    for (const t of ['PO', 'QA']) {
       expect(TOKEN_ALLOWLIST.has(t)).toBe(true);
     }
   });
 
-  it('SP·WIP·AU는 ko.json 어디에도 남아있지 않다(baseline도 TOKEN_ALLOWLIST도 불필요)', () => {
+  it('SP·WIP·AU·PM는 ko.json 어디에도 남아있지 않다(baseline도 TOKEN_ALLOWLIST도 불필요 — SP·WIP는 한국어로 전환, AU는 결제 되돌림, PM는 story 5036이 옛 온보딩 역할 목록을 걷어 사라짐)', () => {
     const koJson = loadKoJson(KO_JSON_PATH);
     const refs = scanKoValues(koJson);
-    for (const t of ['SP', 'WIP', 'AU']) {
+    for (const t of ['SP', 'WIP', 'AU', 'PM']) {
       expect(TOKEN_ALLOWLIST.has(t)).toBe(false);
       expect(refs.some((r) => r.token === t)).toBe(false);
     }

@@ -56,7 +56,7 @@ export function ProjectAccessPicker({ selected, onChange, disabled = false, idPr
       <p className="text-xs text-muted-foreground">{t('switcherAccessHint')}</p>
       {agents === null ? (
         <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" data-testid="project-access-loading">
-          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          <Loader2 className="size-ds-icon-sm animate-spin" aria-hidden />
           <span>{tCommon('loading')}</span>
         </div>
       ) : loadError ? (
@@ -67,7 +67,7 @@ export function ProjectAccessPicker({ selected, onChange, disabled = false, idPr
       ) : agents.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="project-access-empty">{t('switcherAccessEmpty')}</p>
       ) : (
-        <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-input p-2" data-testid="project-access-list">
+        <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-input p-2 touch:px-4" data-testid="project-access-list">
           {agents.map((a) => {
             const id = `${idPrefix}-agent-${a.id}`;
             return (
@@ -80,7 +80,7 @@ export function ProjectAccessPicker({ selected, onChange, disabled = false, idPr
                   data-testid="project-access-checkbox"
                   data-agent-id={a.id}
                 />
-                <label htmlFor={id} className="min-w-0 flex-1 truncate text-sm">{a.name}</label>
+                <label htmlFor={id} className="min-w-0 flex-1 truncate text-sm touch:py-3">{a.name}</label>
               </li>
             );
           })}

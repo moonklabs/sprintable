@@ -181,7 +181,7 @@ export function NewConversationModal({ projectId, allowNoProject = false, onClos
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <DialogTitle className="text-sm font-semibold text-foreground">{t('newConversation')}</DialogTitle>
           <button type="button" onClick={onClose} aria-label={tc('close')} className="text-muted-foreground hover:text-foreground">
-            <X className="h-4 w-4" />
+            <X className="size-ds-icon-sm" />
           </button>
         </div>
 
@@ -203,13 +203,13 @@ export function NewConversationModal({ projectId, allowNoProject = false, onClos
                     aria-pressed={selected.includes(m.id)}
                     className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${
                       selected.includes(m.id)
-                        ? 'bg-primary/10 text-primary'
+                        ? 'bg-ds-action-soft text-primary'
                         : 'text-foreground hover:bg-muted'
                     }`}
                   >
                     <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-muted text-micro font-medium text-muted-foreground">
                       {/* [SID:4286 · 유나 결정 2] 이름이 없으면 날것 «?» 대신 아이콘(에이전트 Bot · 사람 User — 4646 공용 표식). */}
-                      {m.name ? firstGraphemes(m.name, 2).toUpperCase() : <UnnamedMemberIcon type={m.type} className="h-3 w-3" aria-hidden />}
+                      {m.name ? firstGraphemes(m.name, 2).toUpperCase() : <UnnamedMemberIcon type={m.type} aria-hidden />}
                     </div>
                     {/* [SID:4286 · 유나 12:06Z] 라벨은 «이름 없는 구성원»(타입은 원 아이콘 · 표식) — 이름 없는 행이 둘 이상이면 겹친 행에만 «· ID 앞 8자»(memberRowLabels · 꼬리 규칙 한 곳). */}
                     <RowName className="flex-1" label={rowLabels.get(m.id) ?? memberDisplayLabel(m.name, tc)} id={m.id} />
@@ -224,7 +224,7 @@ export function NewConversationModal({ projectId, allowNoProject = false, onClos
                     {m.type === 'agent' && factsById[m.id]?.verified === false ? (
                       <Badge variant="warning" className="shrink-0">{ta('agentNotConnected')}</Badge>
                     ) : null}
-                    {selected.includes(m.id) && <Check className="h-3.5 w-3.5 flex-shrink-0 text-primary" />}
+                    {selected.includes(m.id) && <Check className="size-ds-icon-sm flex-shrink-0 text-primary" />}
                   </button>
                 </li>
               ))}
@@ -232,7 +232,7 @@ export function NewConversationModal({ projectId, allowNoProject = false, onClos
           )}
 
           {projectsFailed ? (
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground" role="alert" data-testid="new-room-projects-failed">
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-ds-surface-sunk px-3 py-2 text-xs text-muted-foreground" role="alert" data-testid="new-room-projects-failed">
               <span>{t('projectsLoadFailed')}</span>
               <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()} data-testid="new-room-retry-projects">{t('projectsRetry')}</Button>
             </div>

@@ -1,0 +1,439 @@
+{
+  "_about": "story 5074 (K4b) — the ONE file the event card builder's tests (apps/web/src/lib/event-card-builder.test.ts) and the server's gate tests (backend/tests/test_5074_event_block_template_contract.py) both read. templates: an event definition's block_template as the server stores it — the builder must read it and write it back IDENTICAL (canonical JSON), and the server's gate (validate_block_template + validate_block_template_refs) answers `ok` or `refused`. builds: what the builder's own editing functions write for a spec — the server must take it. publish: can the card's payload (a payload `current` allows) be published as the button's target event — `fits` ⇒ the server's validate_event_payload passes for EVERY listed payload; `misfit` ⇒ it refuses at least one; `unprovable` ⇒ no claim.",
+  "payloadSchemaOfCycle": {
+    "type": "object",
+    "properties": {
+      "stage": { "type": "string" },
+      "work_item_id": { "type": "string" },
+      "note": { "type": "string" }
+    },
+    "required": ["stage", "work_item_id"],
+    "additionalProperties": false
+  },
+  "templates": [
+    {
+      "name": "a cycle card: header · fields (one optional) · two buttons (one limited to people and a role)",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [
+        { "type": "header", "text": "**{{payload.stage}}** 로 넘어갔습니다" },
+        { "type": "fields", "fields": [
+          { "label": "대상", "value": "{{payload.work_item_id}}" },
+          { "label": "메모", "value": "{{payload.note}}", "optional": true }
+        ] },
+        { "type": "actions", "actions": [
+          { "label": "승인", "action": "publish", "definition_key": "org.acme.approved", "auth": { "human_only": true, "role": ["pm"] } },
+          { "label": "반려", "action": "publish", "definition_key": "org.acme.rejected" }
+        ] }
+      ] },
+      "server": "ok",
+      "webIssues": []
+    },
+    {
+      "name": "the other namespaces: t · label (the server does not read them) and ref.work_item (the one kind it computes)",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [
+        { "type": "text", "text": "{{t.targetLabel}}: {{label.stage}} {{ref.work_item}}" },
+        { "type": "fields", "fields": [{ "label": "{{t.targetLabel}}", "value": "{{ref.work_item}}" }] }
+      ] },
+      "server": "ok",
+      "webIssues": []
+    },
+    {
+      "name": "an auth written out in full stays as written (human_only false · an empty role list)",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "actions", "actions": [{ "label": "열기", "action": "publish", "definition_key": "org.acme.open", "auth": { "human_only": false, "role": [] } }] }] },
+      "server": "ok",
+      "webIssues": []
+    },
+    {
+      "name": "a mustache with spaces is plain text to every renderer — it stays text, byte for byte",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "text", "text": "{{ payload.stage }} 와 {{payload.stage}}" }] },
+      "server": "ok",
+      "webIssues": []
+    },
+    {
+      "name": "a block type outside the four stays RAW (the server's gate refuses it — the JSON view shows why)",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "header", "text": "t" }, { "type": "divider" }] },
+      "server": "refused",
+      "webIssues": []
+    },
+    {
+      "name": "an unknown key in a known block keeps the block RAW (nothing is dropped)",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "header", "text": "t", "style": "big" }] },
+      "server": "ok",
+      "webIssues": []
+    },
+    {
+      "name": "a fields row with an extra key keeps the block RAW",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "fields", "fields": [{ "label": "a", "value": "b", "hint": "x" }] }] },
+      "server": "ok",
+      "webIssues": []
+    },
+    {
+      "name": "an action that is not `publish` keeps the block RAW (the server's v1 takes publish only)",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "actions", "actions": [{ "label": "웹훅", "action": "webhook", "definition_key": "org.acme.x" }] }] },
+      "server": "refused",
+      "webIssues": []
+    },
+    {
+      "name": "a payload key the event does not have: the builder says so before the save, the server refuses at the save",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "text", "text": "{{payload.nope}}" }] },
+      "server": "refused",
+      "webIssues": [{ "code": "payloadUnknown", "blockIndex": 0, "name": "nope" }]
+    },
+    {
+      "name": "a ref kind the server cannot compute",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "text", "text": "{{ref.sprint}}" }] },
+      "server": "refused",
+      "webIssues": [{ "code": "refUnknown", "blockIndex": 0, "name": "sprint" }]
+    },
+    {
+      "name": "an empty header text",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "header", "text": "" }] },
+      "server": "refused",
+      "webIssues": [{ "code": "textEmpty", "blockIndex": 0 }]
+    },
+    {
+      "name": "a button without a label or an event key",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "actions", "actions": [{ "label": "", "action": "publish", "definition_key": "" }] }] },
+      "server": "refused",
+      "webIssues": [{ "code": "actionLabelEmpty", "blockIndex": 0, "rowIndex": 0 }, { "code": "actionKeyEmpty", "blockIndex": 0, "rowIndex": 0 }]
+    },
+    {
+      "name": "a fields block without a row",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "fields", "fields": [] }] },
+      "server": "refused",
+      "webIssues": [{ "code": "fieldsNoRows", "blockIndex": 0 }]
+    },
+    {
+      "name": "a buttons block without a button",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "template": { "blocks": [{ "type": "actions", "actions": [] }] },
+      "server": "refused",
+      "webIssues": [{ "code": "actionsNoRows", "blockIndex": 0 }]
+    }
+  ],
+  "builds": [
+    {
+      "name": "header + a plain row + an optional row + a button limited to people and a role + a button with no limit",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "spec": [
+        { "kind": "header", "text": "**{{payload.stage}}** 로 넘어갔습니다" },
+        { "kind": "fields", "rows": [
+          { "label": "대상", "value": "{{payload.work_item_id}}" },
+          { "label": "메모", "value": "{{payload.note}}", "optional": true }
+        ] },
+        { "kind": "actions", "rows": [
+          { "label": "승인", "definitionKey": "org.acme.approved", "humanOnly": true, "roles": ["pm"] },
+          { "label": "반려", "definitionKey": "org.acme.rejected" }
+        ] }
+      ],
+      "template": { "blocks": [
+        { "type": "header", "text": "**{{payload.stage}}** 로 넘어갔습니다" },
+        { "type": "fields", "fields": [
+          { "label": "대상", "value": "{{payload.work_item_id}}" },
+          { "label": "메모", "value": "{{payload.note}}", "optional": true }
+        ] },
+        { "type": "actions", "actions": [
+          { "label": "승인", "action": "publish", "definition_key": "org.acme.approved", "auth": { "human_only": true, "role": ["pm"] } },
+          { "label": "반려", "action": "publish", "definition_key": "org.acme.rejected" }
+        ] }
+      ] }
+    },
+    {
+      "name": "a text with the other namespaces",
+      "payload_schema": "$payloadSchemaOfCycle",
+      "spec": [{ "kind": "text", "text": "{{t.targetLabel}}: {{label.stage}} {{ref.work_item}}" }],
+      "template": { "blocks": [{ "type": "text", "text": "{{t.targetLabel}}: {{label.stage}} {{ref.work_item}}" }] }
+    }
+  ],
+  "publish": [
+    {
+      "name": "the same schema",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "stage": "review" }, { "stage": "review", "note": "x" }]
+    },
+    {
+      "name": "the target needs a key the current schema only sometimes carries",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" }, "owner": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" }, "owner": { "type": "string" } }, "required": ["stage", "owner"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "required", "key": "owner" }],
+      "payloads": [{ "stage": "review" }, { "stage": "review", "owner": "m1" }]
+    },
+    {
+      "name": "the target needs a key the current schema cannot carry at all",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" }, "owner": { "type": "string" } }, "required": ["stage", "owner"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "required", "key": "owner" }],
+      "payloads": [{ "stage": "review" }]
+    },
+    {
+      "name": "the current schema carries a key a closed target does not know",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "extra", "key": "note" }],
+      "payloads": [{ "stage": "review" }, { "stage": "review", "note": "x" }]
+    },
+    {
+      "name": "a current schema that is not closed may carry any key — a closed target refuses some",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"] },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "extra", "key": "*" }],
+      "payloads": [{ "stage": "review" }, { "stage": "review", "whatever": 1 }]
+    },
+    {
+      "name": "the same key with another type",
+      "current": { "type": "object", "properties": { "count": { "type": "string" } }, "required": ["count"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "count": { "type": "integer" } }, "required": ["count"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "type", "key": "count" }],
+      "payloads": [{ "count": "3" }]
+    },
+    {
+      "name": "the target takes every word the current schema allows",
+      "current": { "type": "object", "properties": { "stage": { "type": "string", "enum": ["a", "b"] } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string", "enum": ["a", "b", "c"] } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "stage": "a" }, { "stage": "b" }]
+    },
+    {
+      "name": "the current schema allows a word the target does not",
+      "current": { "type": "object", "properties": { "stage": { "type": "string", "enum": ["a", "b", "c"] } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string", "enum": ["a", "b"] } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "enum", "key": "stage" }],
+      "payloads": [{ "stage": "a" }, { "stage": "c" }]
+    },
+    {
+      "name": "the target puts a word list on a key the current schema leaves free",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string", "enum": ["a", "b"] } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "enum", "key": "stage" }],
+      "payloads": [{ "stage": "a" }, { "stage": "zzz" }]
+    },
+    {
+      "name": "the same format on both sides (the server checks formats)",
+      "current": { "type": "object", "properties": { "work_item_id": { "type": "string", "format": "uuid" } }, "required": ["work_item_id"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "work_item_id": { "type": "string", "format": "uuid" } }, "required": ["work_item_id"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "work_item_id": "6f1c1c1e-1b8f-4d83-9a62-0c8f4f7e9a10" }]
+    },
+    {
+      "name": "the target checks a format the current schema does not — beyond what can be proven",
+      "current": { "type": "object", "properties": { "work_item_id": { "type": "string" } }, "required": ["work_item_id"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "work_item_id": { "type": "string", "format": "uuid" } }, "required": ["work_item_id"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "work_item_id": "6f1c1c1e-1b8f-4d83-9a62-0c8f4f7e9a10" }, { "work_item_id": "pr-3084" }]
+    },
+    {
+      "name": "the target checks a pattern",
+      "current": { "type": "object", "properties": { "code": { "type": "string" } }, "required": ["code"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "code": { "type": "string", "pattern": "^[a-z]+$" } }, "required": ["code"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "code": "abc" }, { "code": "ABC1" }]
+    },
+    {
+      "name": "the target bounds a number the current schema leaves free",
+      "current": { "type": "object", "properties": { "n": { "type": "integer" } }, "required": ["n"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 1, "maximum": 5 } }, "required": ["n"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "n": 3 }, { "n": 9 }]
+    },
+    {
+      "name": "the very same bound on both sides",
+      "current": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 1, "maximum": 5 } }, "required": ["n"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 1, "maximum": 5 } }, "required": ["n"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "n": 1 }, { "n": 5 }]
+    },
+    {
+      "name": "a condition at the top of the target (oneOf) is beyond this check",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false, "oneOf": [{ "required": ["a"] }] },
+      "verdict": "unprovable",
+      "payloads": [{ "a": "x" }]
+    },
+    {
+      "name": "the target knows more keys than the current schema carries — none of them required",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "string" }, "owner": { "type": "string" } }, "required": ["stage"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "stage": "review" }]
+    },
+    {
+      "name": "an open current may carry a key only the target lists (PO case: target `note` integer) — the server refuses a wrong value, so never «fits»",
+      "current": { "type": "object", "properties": { "stage": { "type": "string" } }, "required": ["stage"] },
+      "target": { "type": "object", "properties": { "stage": { "type": "string" }, "note": { "type": "integer" } }, "required": ["stage"] },
+      "verdict": "unprovable",
+      "reasons": [{ "code": "unprovable", "key": "note" }],
+      "payloads": [{ "stage": "review" }, { "stage": "review", "note": "x" }]
+    },
+    {
+      "name": "both require x · current says nothing of x except «the rest are numbers» — the target wants a string",
+      "current": { "type": "object", "required": ["x"], "additionalProperties": { "type": "number" } },
+      "target": { "type": "object", "required": ["x"], "properties": { "x": { "type": "string" } } },
+      "verdict": "unprovable",
+      "payloads": [{ "x": 1 }]
+    },
+    {
+      "name": "a closed current never carries the target's own keys",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "a": { "type": "string" }, "x": { "type": "string", "enum": ["p", "q"] } }, "required": ["a"] },
+      "verdict": "fits",
+      "payloads": [{ "a": "z" }]
+    },
+    {
+      "name": "the rest of the keys is a schema current may or may not use — a closed target cannot be judged",
+      "current": { "type": "object", "additionalProperties": { "enum": [] } },
+      "target": { "type": "object", "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{}]
+    },
+    {
+      "name": "a whole number is also a number: integer on the current side fits a number on the target side",
+      "current": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "number" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "x": 1 }, { "x": -7 }]
+    },
+    {
+      "name": "a number on the current side is not always an integer",
+      "current": { "type": "object", "properties": { "x": { "type": "number" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "type", "key": "x" }],
+      "payloads": [{ "x": 1 }, { "x": 1.5 }]
+    },
+    {
+      "name": "boolean has two values: both inside the target's list fits",
+      "current": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "ok": { "enum": [true, false] } }, "required": ["ok"], "additionalProperties": false },
+      "verdict": "fits",
+      "payloads": [{ "ok": true }, { "ok": false }]
+    },
+    {
+      "name": "boolean against a list that leaves one value out",
+      "current": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "ok": { "enum": [true] } }, "required": ["ok"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "enum", "key": "ok" }],
+      "payloads": [{ "ok": true }, { "ok": false }]
+    },
+    {
+      "name": "a current that says something beyond this check (minProperties) — the counter-example might be ruled out by it",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false, "minProperties": 1 },
+      "target": { "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "a": "x" }]
+    },
+    {
+      "name": "the target's schema of a key is `false` (refuses every value) — a closed current that carries the key cannot be «fits»",
+      "current": { "type": "object", "properties": { "x": { "type": "string" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": false }, "required": ["x"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "x": "a" }]
+    },
+    {
+      "name": "the current's schema of a key is `true` (anything) and the target adds a pattern — the same condition is not on current's side",
+      "current": { "type": "object", "properties": { "x": true }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "pattern": "^a$" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "x": "a" }, { "x": "b" }]
+    },
+    {
+      "name": "the current's own key contradicts itself (a number that must be a word): no payload exists, nothing can be proven",
+      "current": { "type": "object", "properties": { "x": { "type": "number", "enum": ["not-number"] } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
+    },
+    {
+      "name": "a closed current that requires a key it does not list admits no payload — no counter-example exists for the key the target requires",
+      "current": { "type": "object", "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "y": { "type": "string" } }, "required": ["y"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
+    },
+    {
+      "name": "a key that must be a number and the word x at once (const against type) admits nothing — no counter-example for the key the closed target does not know",
+      "current": { "type": "object", "properties": { "x": { "type": "number", "const": "x" } }, "required": ["x"], "additionalProperties": false },
+      "target": { "type": "object", "properties": {}, "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
+    },
+    {
+      "name": "a key whose lower bound is above its upper bound admits nothing",
+      "current": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 9, "maximum": 3 } }, "required": ["n"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "n": { "type": "string" } }, "required": ["n"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": []
+    },
+    {
+      "name": "a key with a satisfiable bound still counts: integer 1..5 against a string target is a misfit",
+      "current": { "type": "object", "properties": { "n": { "type": "integer", "minimum": 1, "maximum": 5 } }, "required": ["n"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "n": { "type": "string" } }, "required": ["n"], "additionalProperties": false },
+      "verdict": "misfit",
+      "reasons": [{ "code": "type", "key": "n" }],
+      "payloads": [{ "n": 3 }]
+    },
+    {
+      "name": "current lists values AND has a condition of its own (pattern) that rules one out — no counter-example can be named from the list alone",
+      "current": { "type": "object", "properties": { "k": { "type": "string", "enum": ["a", "b"], "pattern": "^a$" } }, "required": ["k"], "additionalProperties": false },
+      "target": { "type": "object", "properties": { "k": { "type": "string", "enum": ["a"] } }, "required": ["k"], "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "k": "a" }]
+    },
+    {
+      "name": "a current that does not say «object» takes a word as a payload — the target that takes only objects refuses it, so never «fits» (codex: the one false `fits`)",
+      "current": {},
+      "target": { "type": "object" },
+      "verdict": "unprovable",
+      "payloads": [{}, "x"]
+    },
+    {
+      "name": "a current of type string against a target of type object",
+      "current": { "type": "string" },
+      "target": { "type": "object" },
+      "verdict": "unprovable",
+      "payloads": ["x"]
+    },
+    {
+      "name": "current lets a key in through patternProperties (not through properties) — the target types that key: never «fits» (codex: the second false `fits`)",
+      "current": { "type": "object", "patternProperties": { "^x$": { "type": "number" } }, "additionalProperties": false },
+      "target": { "type": "object", "properties": { "x": { "type": "string" } }, "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{}, { "x": 1 }]
+    },
+    {
+      "name": "current has alternatives (oneOf) the properties list does not show — never «fits»",
+      "current": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false, "oneOf": [{ "required": ["a"] }, { "properties": { "a": { "type": "integer" } } }] },
+      "target": { "type": "object", "properties": { "a": { "type": "string" } }, "additionalProperties": false },
+      "verdict": "unprovable",
+      "payloads": [{ "a": "x" }]
+    },
+    {
+      "name": "the target types a key that is also a word of every object (toString) — it is a key like any other, not «already there»",
+      "current": { "type": "object" },
+      "target": { "type": "object", "properties": { "toString": { "type": "string" } } },
+      "verdict": "unprovable",
+      "payloads": [{}, { "toString": 1 }]
+    }
+  ]
+}

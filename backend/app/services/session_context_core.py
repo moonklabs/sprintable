@@ -40,8 +40,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.activity_log import ActivityLog
-from app.services.dashboard_core import get_my_work
+from app.services.dashboard_core import get_member_identity, get_my_work
 from app.services.judgment_core import list_judgments
+from app.services.org_time import org_time_block
 
 DEFAULT_RECENT_ACTIVITY_LIMIT = 10
 
@@ -87,6 +88,7 @@ async def get_session_context(
         session, org_id=org_id, member_id=member_id, project_id=project_id,
         accessible_project_ids=accessible_project_ids,
     )
+    for_member = await get_member_identity(session, org_id=org_id, member_id=member_id)  # story 5100 — whose «my_stories / my_tasks» these are
 
     judgments_by_work_item: dict[str, dict] = {}
     for item in (*my_stories, *my_tasks):
@@ -109,7 +111,10 @@ async def get_session_context(
     return {
         "my_stories": my_stories,
         "my_tasks": my_tasks,
+        "for_member": for_member,
         "judgments_by_work_item": judgments_by_work_item,
         "recent_activity_since": since,
         "recent_activity_by_work_item": recent_activity_by_work_item,
+        # story 5115 — what time it is and which day it is for the organization (every timestamp above is UTC)
+        "time": await org_time_block(session, org_id),
     }

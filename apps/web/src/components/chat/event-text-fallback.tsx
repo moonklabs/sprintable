@@ -2,7 +2,9 @@
 
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { composeEventBodyFallback, entityLinksToLabels, EVENT_CARD_HEADER } from './event-block-card';
+import { composeEventBodyFallback, entityLinksToLabels } from './event-block-card';
+import { BlockCard } from './blocks/block-card';
+import type { ChatBlockV2 } from './blocks/block-types';
 
 // the bubble has no organization domain labels at hand (reading them per bubble would be one request per message): a status the org renamed shows the standard label, an unknown slug shows as it is
 const NO_DOMAIN_LABELS = { statusLabel: () => undefined, entityTypeLabel: () => undefined };
@@ -32,17 +34,19 @@ export function EventTextFallback({ content, eventKey, payload, refs, definition
     tBoard, tCage, tDashboard, tEventCard, tEntity: tChats, tOutcomeLoop, domainLabels, eventDefinitionName,
   });
   if (!model) return null;
+  // story 5067 (K1b): the same card as every other event — the head, the person's words and the other fields are the chat blocks' own parts (an event drawn as text is a card with fewer parts, not another shape)
+  const wordsBlock: ChatBlockV2 | null = model.words ? { type: 'text', text: renderWords ? model.words : entityLinksToLabels(model.words) } : null;
+  const blocks: ChatBlockV2[] = [
+    { type: 'header', text: model.head },
+    ...(wordsBlock ? [wordsBlock] : []),
+    ...(model.items.length > 0 ? [{ type: 'fields', fields: model.items.map((it) => ({ label: it.label, value: it.value })) } as ChatBlockV2] : []),
+  ];
   return (
-    <div data-testid="event-text-fallback" className="min-w-0 space-y-1">
-      <p className={EVENT_CARD_HEADER}>{model.head}</p>
-      {model.words ? (renderWords ? <div className="whitespace-pre-wrap">{renderWords(model.words)}</div> : <p className="whitespace-pre-wrap">{entityLinksToLabels(model.words)}</p>) : null}
-      {model.items.length > 0 ? (
-        <ul className="list-disc space-y-0.5 pl-4">
-          {model.items.map((it, i) => (
-            <li key={`${it.label}-${i}`}><span className="text-muted-foreground">{it.label}</span>{': '}{it.value}</li>
-          ))}
-        </ul>
-      ) : null}
+    <div data-testid="event-text-fallback" className="min-w-0 text-left">
+      <BlockCard
+        blocks={blocks}
+        renderBlock={(b) => (renderWords && b === wordsBlock && b.type === 'text' ? <div className="whitespace-pre-wrap text-ds-body text-ds-ink [overflow-wrap:anywhere]">{renderWords(b.text)}</div> : undefined)}
+      />
     </div>
   );
 }

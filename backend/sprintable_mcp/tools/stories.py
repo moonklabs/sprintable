@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 
 from mcp.types import CallToolResult, TextContent
+from pydantic import Field
 
 from ..api_client import client
 from ..response import err, ok, ok_paginated
@@ -35,9 +36,17 @@ class ListStoriesInput(SprintableInput):
     epic_id: str | None = None
     status: StoryStatus | None = None
     priority: StoryPriority | None = None
-    assignee_id: str | None = None
+    assignee_id: str | None = Field(
+        default=None,
+        description="담당자 member id로 거른다 — 사람의 «내 장»은 그 사람의 member id로 거른다(받은 글을 보낸 사람 = get_chat_message의 sender.id).",
+    )
     limit: int | None = None
     cursor: str | None = None  # 이전 호출의 X-Next-Cursor 헤더 값을 그대로 넘기면 다음 페이지.
+
+
+class DeleteStoryInput(SprintableInput):
+    # story 5041 — the same UUID rule as get_story (a UUID, never a free string in the path)
+    story_id: uuid.UUID
 
 
 class GetStoryInput(SprintableInput):
@@ -178,11 +187,22 @@ async def list_stories(args: ListStoriesInput) -> list[TextContent]:
         return err(exc)
 
 
+async def delete_story(args: DeleteStoryInput) -> list[TextContent]:
+    """story 5041 — asks for a story to be deleted for good. The agent does not delete it: the server keeps the ask, a person presses a card in chat, and the delete then runs under THEIR
+    name and rights. The answer is `status: pending_approval` (a 202), not a deletion."""
+    try:
+        return ok(await client.delete(f"/api/v2/stories/{args.story_id}"))
+    except Exception as exc:
+        return err(exc)
+
+
 async def get_story(args: GetStoryInput) -> list[TextContent]:
     """story 4615: one story in full — description · acceptance criteria · status · assignees · epic. The server's own read
     (`GET /api/v2/stories/{id}`), so its org/project scope check is the same: another org's story or a missing one is 404."""
     try:
-        return ok(await client.get(f"/api/v2/stories/{args.story_id}"))
+        from .chat_card import with_reference_hint  # story 5059 (D): a line beside the reference token
+
+        return ok(with_reference_hint(await client.get(f"/api/v2/stories/{args.story_id}")))
     except Exception as exc:
         return err(exc)
 

@@ -40,7 +40,101 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 # 라이브 실측(2026-08-14, 착수 시 재검증)으로 「PR N」(해시 없는 형태)의 실사례는
 # 확인되지 않았다: 그 형태는 애초에 `_BARE_STORY_REF_RE`가 `#`을 요구해 매치 자체가 없다.
 # story #3652(PO 確定 2026-09-07) — 「pull #N」도 「PR #N」과 같은 축(PR을 풀어 쓴 형).
-_PR_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9_])(?:[Pp][Rr]|[Pp]ull)\s*$")
+# story 5063 (K3, AC6): the words after which a «#N» is NOT a story's number: a PULL REQUEST («PR» · «pull» · «pull request» · «merge request» · «MR» · the Korean words), with the word for «number» between them
+# («PR number #763»), and the words of a ROW of a table or a list («row» · «line» · and the Korean «줄» · «행» — «표 줄 #9»). The Korean words are written as \u escapes (the BE Korean-strings guard reads a Hangul literal as a user
+# sentence). An opening quote or bracket may stand between the word and the number («PR 번호 «#763»»). Measured 11-30: an agent's «PR 번호 «#763» · 표 줄 «#9 · #13»» was turned into three stories' links.
+_PR_PREFIX_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9_])"
+    r"(?:[Pp][Rr]s?|[Pp]ull(?:[\s_-]*[Rr]equest)?|[Mm]erge[\s_-]*[Rr]equest|[Mm][Rr]s?|\ud480\s*\ub9ac\ud018(?:\uc2a4\ud2b8)?|\uba38\uc9c0\s*\uc694\uccad)(?:\s*(?:number|no\.?|\ubc88\ud638))?"
+    r"|(?<![A-Za-z0-9_\uac00-\ud7a3])(?:[Rr]ow|[Ll]ine|\uc904|\ud589)"  # (a row word standing ALONE: «\uc9c4\ud589 #5» — «progress #5» — ends in «\ud589» and is a story's number)
+    r")[\s\u00ab\u201c\"'\u300c\u300e(\[]*$"
+)
+# «#9 · #13» / «#9, #13» / «#9 and #13»: the numbers of a LIST — the words that decide are the ones before the FIRST of them
+_NUMBER_CHAIN_RE = re.compile(r"#\d+[\s\u00bb\u201d\"'\u300d\u300f)\]]*(?:[\u00b7,/\u3001]|and|\uc640|\uacfc)[\s\u00ab\u201c\"'\u300c\u300e(\[]*$")
+
+
+# story 5082 (codex 12-01): «#5074 (PR)» — the words of a pull request AFTER the number, in a bracket right behind it, say the same as the words before it (the escapes: «\u300c» «\u300e» «\uff08» are the Korean / full-width brackets)
+_PR_SUFFIX_RE = re.compile(r"[ \t]*[(\[\u300c\u300e\uff08]\s*(?:[Pp][Rr]s?|[Pp]ull(?:[\s_-]*[Rr]equest)?|[Mm][Rr]s?)\s*[)\]\u300d\u300f\uff09]")
+_PREFIX_WINDOW = 200  # characters before a «#N» that decide whether it is a pull request's / a row's number — a bounded look-back (the work per candidate stays constant however long the message is)
+_CHAIN_STEPS = 20  # numbers of a «#9 · #13 · …» list that are walked back over
+
+
+# story 5063 AC7 — a «#N» that sits INSIDE an address (`https://host/path#12`, `[label](https://host/a#15)`) is the address's own fragment, never a story: lifting it rewrites the address. The address is the run of
+# non-space characters the number belongs to; it is an address when `://` stands in it before the number. Bounded per number (a window, no copy of the text before it).
+_URL_WINDOW = 300
+_SPACE_RE = re.compile(r"\s")
+
+
+_URL_CLOSERS = ")]>\"'`\u00bb\u300d\u300f"
+
+
+def _inside_url(content: str, start: int) -> bool:
+    lo = max(0, start - _URL_WINDOW)
+    head = content[lo:start]
+    parts = _SPACE_RE.split(head)
+    run = parts[-1]
+    if lo > 0 and len(parts) == 1:
+        return True  # (a run of more than the window with no space in it: the address may have begun before the window — the number is left alone, never rewritten inside one)
+    at = run.rfind("://")
+    # the address ends at a closing mark («(https://x.com/a)#12»: the number follows the address, it is not its fragment)
+    return at >= 0 and not any(c in run[at + 3:] for c in _URL_CLOSERS)
+
+
+# story 5063 AC7 (PO 11-30) — an ADDRESS in the words is never rewritten: the person who reads the line has to be able to go to it. The GitHub PR address that is linked to a story (story 3652) used to be swapped for the story's
+# link — which both took the address away and, when the address went on (`…/pull/6121#issuecomment-1`), left its tail dangling. Now the address stays exactly as written, and the story it is linked to is shown as the card under
+# the words instead (`linked_pr_url_story_ids` → `choose_unfurl`).
+_GITHUB_URL_PREFIX = "https://github.com/"
+
+
+def _not_a_story_prefix(content: str, start: int) -> bool:
+    """is the «#N» at `start` after the words of a pull request / a row — or after other numbers of such a list? Bounded work: a window of _PREFIX_WINDOW characters and at most _CHAIN_STEPS walked-back numbers
+    (a message of thousands of «#1 · #2 · …» costs the same per number as a short one — measured 11-30: the unbounded walk took 18 s for a thousand)."""
+    head = content[max(0, start - _PREFIX_WINDOW):start]
+    for _ in range(_CHAIN_STEPS):
+        m = _NUMBER_CHAIN_RE.search(head)
+        if m is None:
+            break
+        head = head[:m.start()]
+    return _PR_PREFIX_RE.search(head) is not None
+
+
+# story 5063 (K3, AC6): a «#N» that is the WHOLE cell of a markdown table, in a column whose header says it is a ROW NUMBER (number · order · no. · # · id), is the row's number — not a story. «번호» · «순번» as \u escapes.
+_NUMBERING_HEADER_RE = re.compile(r"^\s*(?:\ubc88\ud638|\uc21c\ubc88|\ubc88|no\.?|num(?:ber)?|idx|index|id|#)\s*$", re.IGNORECASE)
+
+
+_TABLE_LINE_MAX = 2000  # a table row longer than this is not read as one
+_TABLE_BLOCK_MAX = 200  # nor a table taller than this (the header is looked for no further up)
+
+
+def _in_numbering_table_cell(content: str, pos: int) -> bool:
+    """is the «#N» at `pos` the whole cell of a table row, under a header that names a row-number column? Bounded work (a line cap · a block cap · no copy of the text before it)."""
+    ls = content.rfind("\n", 0, pos) + 1
+    le = content.find("\n", pos)
+    le = len(content) if le < 0 else le
+    if le - ls > _TABLE_LINE_MAX:
+        return False
+    line = content[ls:le]
+    if not line.lstrip().startswith("|"):
+        return False
+    rel = pos - ls
+    cs = line.rfind("|", 0, rel) + 1
+    ce = line.find("|", rel)
+    ce = len(line) if ce < 0 else ce
+    if re.fullmatch(r"#\d+", line[cs:ce].strip()) is None:
+        return False
+    column = line[:cs].count("|") - 1  # (the leading pipe opens no cell)
+    # the table block: the contiguous lines that start with a pipe; its first line is the header
+    first = ls
+    for _ in range(_TABLE_BLOCK_MAX):
+        if first == 0:
+            break
+        prev = content.rfind("\n", 0, first - 1) + 1
+        if not content[prev:first - 1].lstrip().startswith("|") or first - prev > _TABLE_LINE_MAX:
+            break
+        first = prev
+    header_end = content.find("\n", first)
+    header = content[first:(len(content) if header_end < 0 else header_end)][:_TABLE_LINE_MAX].strip().strip("|").split("|")
+    return 0 <= column < len(header) and _NUMBERING_HEADER_RE.match(header[column]) is not None
 
 # story #3652(PO 確定 2026-09-07) — «owner/repo#N»(슬래시 있음)은 레포가 org 원장에
 # 있는지와 무관하게 항상 story 승격에서 제외한다(rule① "owner/repo#N → 치환 0"은
@@ -153,7 +247,13 @@ def extract_bare_story_ref_candidates(
         end = m.end()
         if end < len(content) and _LATIN_RE.match(content[end]):
             continue
-        if _PR_PREFIX_RE.search(content, 0, start):
+        if _not_a_story_prefix(content, start):
+            continue
+        if _PR_SUFFIX_RE.match(content, end):
+            continue
+        if _in_numbering_table_cell(content, start):
+            continue
+        if _inside_url(content, start):
             continue
         if _SLASH_QUALIFIED_REPO_RE.search(content, 0, start):
             continue
@@ -297,8 +397,6 @@ async def promote_bare_story_refs(
     pr_story_by_key: dict[tuple[str, int], uuid.UUID] = {
         (r.repo_full_name, r.pr_number): r.story_id for r in pr_link_rows
     }
-    org_pr_numbers = frozenset(r.pr_number for r in pr_link_rows)
-
     result = content
     promoted_ids: set[uuid.UUID] = set()
 
@@ -313,8 +411,8 @@ async def promote_bare_story_refs(
     if explicit:
         story_ids_needed = {
             pr_story_by_key[(repo, n)]
-            for _, _, repo, n in explicit
-            if (repo, n) in pr_story_by_key
+            for start_, _, repo, n in explicit
+            if (repo, n) in pr_story_by_key and not content.startswith(_GITHUB_URL_PREFIX, start_)
         }
         title_by_id: dict[uuid.UUID, str] = {}
         if story_ids_needed:
@@ -325,6 +423,8 @@ async def promote_bare_story_refs(
             )).all()
             title_by_id = {sid: title for sid, title in rows}
         for start, end, repo, pr_number in sorted(explicit, key=lambda c: c[0], reverse=True):
+            if content.startswith(_GITHUB_URL_PREFIX, start):
+                continue  # story 5063 AC7 — an address is left exactly as written (its story is shown as the card under the words); its number still counts below as «said as a PR»
             story_id = pr_story_by_key.get((repo, pr_number))
             if story_id is None or story_id not in title_by_id:
                 continue  # 레포는 식별됐지만(원장 유일 일치) 그 PR에 스토리 링크가 없다 — 본문 그대로.
@@ -350,8 +450,12 @@ async def promote_bare_story_refs(
     # 모호함이다(실사고: "PR #4052(URL 포함) 머지됐는. #4052 관련..." — 뒤 #4052가 org_pr_
     # numbers엔 없어도(링크 전) story #4052로 오승격됐다). org_pr_numbers(영속 원장)와
     # message_pr_numbers(이 메시지 자체가 증언하는 PR 번호)를 합쳐 하나의 모호 집합으로 본다.
+    # story 5082 (PO 12-01, the rule② narrowing): the ledger-wide test «the same N is also a linked PR's number anywhere in the org» is GONE. Measured on dev 12-01: this org's linked PRs already carry the numbers 5064 · 5074 · 5077 · 5078 · 5079 · 5080 · 5081 · 5082 (99 linked
+    # PR numbers between 5000 and 5100), so every story number of the 5000s counted as «ambiguous» and a bare «#5074» was lifted in NO room at all (references 0 in the teacher's DM, the lanes' rooms, the PO's own room). A number is a story's number HERE when this room's PROJECT has a
+    # story with it — the lookup below says so; a ledger-only number (no such story) has nothing to be swapped for and stays as written. What the story 3652 incident needed is kept and stands on its own: the words of a pull request («PR» · «pull» · «MR» …) before the number, `owner/repo#N`,
+    # a repo's NAME before «#N», a GitHub address (all above, or in the extract) and — right here — what THIS message itself says about the number (`message_pr_numbers`). The lifted link still keeps the original «#N» in front of the title (rule③).
     message_pr_numbers = frozenset(n for _, _, _, n in explicit)
-    candidates = [c for c in candidates if c[2] not in org_pr_numbers and c[2] not in message_pr_numbers]
+    candidates = [c for c in candidates if c[2] not in message_pr_numbers]
     if not candidates:
         return result, promoted_ids
 
@@ -368,15 +472,76 @@ async def promote_bare_story_refs(
     if not story_by_number:
         return result, promoted_ids
 
-    # 뒤에서부터 치환 — 앞쪽 매치의 인덱스가 뒤 치환으로 밀리지 않게.
-    for start, end, number in sorted(candidates, key=lambda c: c[0], reverse=True):
+    # story 5089 (PO 12-01) — a story is LINKED ONCE in a message. Measured on 12-01: the same «#N» four times became four long title links (54 → 506 characters), an explicit link of the story + its bare number kept both, and
+    # an agent's report grew several times over. Now: a bare «#N» of a story whose link is ALREADY in the words (typed by the sender · or lifted just above from `repo#N`) is left exactly as written, and of the bare
+    # numbers of one story only the FIRST (in the order of the words) becomes the link — the rest stay `#N`, short. The rule reads the words, so a message written again (an edit) never grows: its own link is «already there».
+    from app.services.mention_parser import extract_chat_entity_mentions  # (a function-local import: mention_parser imports the other way at module level)
+    already_linked: set[uuid.UUID] = {eid for etype, eid in extract_chat_entity_mentions(result) if etype == "story"}
+    chosen: list[tuple[int, int, uuid.UUID, str]] = []
+    for start, end, number in sorted(candidates, key=lambda c: c[0]):  # (the order of the words: the FIRST of a story is the one that is linked)
         found = story_by_number.get(number)
         if found is None:
             continue
         story_id, title = found
+        if story_id in already_linked:
+            continue
         token = build_reference_token("story", story_id, f"#{number} {title}")
         if token is None:
             continue
+        already_linked.add(story_id)
+        chosen.append((start, end, story_id, token))
+    # 뒤에서부터 치환 — 앞쪽 매치의 인덱스가 뒤 치환으로 밀리지 않게.
+    for start, end, story_id, token in sorted(chosen, key=lambda c: c[0], reverse=True):
         result = result[:start] + token + result[end:]
         promoted_ids.add(story_id)
     return result, promoted_ids
+
+
+async def linked_pr_url_story_ids(db: AsyncSession, *, org_id: uuid.UUID, content: str, limit: int = 5, sender_id: uuid.UUID | None = None) -> list[uuid.UUID]:
+    """story 5063 AC7 — the stories that the GitHub PR addresses in `content` are linked to (story 3652's ledger `pull_request_story_link`), in the order of the addresses, each once. The words are NOT touched: these are what
+    the card under the words may show (`choose_unfurl(extra_story_ids=…)`). No address → no database read. Addresses inside code · quotes · quoted lines are not «new references» (the same protection a promotion has)."""
+    if not content or _GITHUB_PR_URL_RE.search(content) is None:
+        return []
+    from app.models.pm import Story
+    from app.models.pull_request_story_link import PullRequestStoryLink
+    from app.services.pr_story_link import normalize_repo
+
+    protected = _protected_spans(content)
+    wanted: list[tuple[str, int]] = []
+    for m in _GITHUB_PR_URL_RE.finditer(content):
+        if _in_protected_span(m.start(), protected):
+            continue
+        key = (normalize_repo(m.group(1)), int(m.group(2)))
+        if key not in wanted:
+            wanted.append(key)
+        if len(wanted) >= limit:
+            break
+    if not wanted:
+        return []
+    rows = (await db.execute(
+        select(PullRequestStoryLink.repo_full_name, PullRequestStoryLink.pr_number, PullRequestStoryLink.story_id).where(
+            PullRequestStoryLink.org_id == org_id, PullRequestStoryLink.deleted_at.is_(None),
+            PullRequestStoryLink.pr_number.in_({n for _, n in wanted}),
+        )
+    )).all()
+    story_by_key = {(r.repo_full_name, r.pr_number): r.story_id for r in rows}
+    ids = [story_by_key[k] for k in wanted if k in story_by_key]
+    if not ids:
+        return []
+    alive = {sid for (sid,) in (await db.execute(select(Story.id).where(Story.id.in_(set(ids)), Story.org_id == org_id, Story.deleted_at.is_(None)))).all()}
+    out: list[uuid.UUID] = []
+    for sid in ids:
+        if sid in alive and sid not in out:
+            out.append(sid)
+    if sender_id is not None and out:
+        # story 5068 (codex 11-30): only a story the SENDER may see becomes a reference of the message — an address must not hand the id of a story of a project the sender has no access to to the room's readers
+        from app.services.project_auth import has_project_access
+        from app.services.reference_registry import PROJECT_ID_RESOLVERS
+
+        seen: list[uuid.UUID] = []
+        for sid in out:
+            pid = await PROJECT_ID_RESOLVERS["story"](db, org_id, sid)
+            if pid is not None and await has_project_access(db, sender_id, pid, org_id):
+                seen.append(sid)
+        out = seen
+    return out

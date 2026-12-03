@@ -8,7 +8,7 @@ import { getFileIcon } from '@/lib/file-icon';
 import { formatFileSize } from '@/components/docs/extensions/file-node';
 import { FILE_TINT_CLASS, fileExtLabel, fileTypeTint } from '@/lib/storage/format';
 import type { Asset } from '@/lib/storage/types';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ds/skeleton';
 import { fetchWithAuth } from '@/lib/db/client';
 import type { ReadingPanelTarget } from '@/components/chat/reading-panel';
 import { withProjectParam } from '@/lib/with-project-param';
@@ -77,11 +77,11 @@ export function AssetEmbedCard({ entityId, label, onOpenReadingPanel }: AssetEmb
   // ── 로딩: 스켈레톤 카드 ──
   if (loading) {
     return (
-      <div className={`mt-2 flex max-w-[300px] items-center gap-2.5 rounded-md border px-2.5 py-2 ${cardSurface}`}>
-        <Skeleton variant="rect" className="size-[38px] shrink-0 rounded-sm" />
+      <div className={`mt-2 flex max-w-75 items-center gap-2.5 rounded-md border px-2.5 py-2 ${cardSurface}`}>
+        <Skeleton className="size-[38px] shrink-0" />
         <div className="min-w-0 flex-1 space-y-1.5">
-          <Skeleton variant="text" className="h-3 w-3/4" />
-          <Skeleton variant="text" className="h-2.5 w-1/3" />
+          <Skeleton className="h-3 w-3/4" />
+          <Skeleton className="h-2.5 w-1/3" />
         </div>
       </div>
     );
@@ -90,9 +90,9 @@ export function AssetEmbedCard({ entityId, label, onOpenReadingPanel }: AssetEmb
   // ── 미존재(graceful): 평문 라벨 + 파일 글리프, 링크/화살표 없음 ──
   if (missing || !asset) {
     return (
-      <div className="mt-2 flex max-w-[300px] items-center gap-2.5 rounded-md border border-border bg-muted/40 px-2.5 py-2">
+      <div className="mt-2 flex max-w-75 items-center gap-2.5 rounded-md border border-border bg-ds-surface-sunk px-2.5 py-2">
         <span className="grid size-[38px] shrink-0 place-items-center rounded-sm bg-muted text-ds-ink-2">
-          {fileGlyph(null, 'size-[17px]')}
+          {fileGlyph(null, 'size-ds-icon-sm')}
         </span>
         <div className="min-w-0 flex-1">
           <p className={`truncate text-xs font-semibold ${nameTone}`}>{label}</p>
@@ -111,13 +111,13 @@ export function AssetEmbedCard({ entityId, label, onOpenReadingPanel }: AssetEmb
     <>
       {/* 썸네일 38×38 — 타입 틴트 글리프(서명 썸네일 필드 부재 → 글리프, 추후 affordance). */}
       <span className={`grid size-[38px] shrink-0 place-items-center overflow-hidden rounded-sm ${tint}`}>
-        {fileGlyph(asset.content_type, 'size-[17px]')}
+        {fileGlyph(asset.content_type, 'size-ds-icon-sm')}
       </span>
       <div className="min-w-0 flex-1">
         <p className={`truncate text-xs font-semibold ${nameTone}`}>{asset.name}</p>
         <p className={`mt-px text-editorial-meta ${metaTone}`}>{meta}</p>
       </div>
-      <ExternalLink className={`size-[15px] shrink-0 ${arrowTone}`} aria-hidden />
+      <ExternalLink className={`size-ds-icon-sm shrink-0 ${arrowTone}`} aria-hidden />
     </>
   );
 
@@ -128,7 +128,7 @@ export function AssetEmbedCard({ entityId, label, onOpenReadingPanel }: AssetEmb
         onClick={() =>
           onOpenReadingPanel({ kind: 'attachment', assetId: asset.id, label: asset.name, contentType: asset.content_type })
         }
-        className={`mt-2 flex max-w-[300px] items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors ${cardSurface}`}
+        className={`mt-2 flex max-w-75 items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors ${cardSurface}`}
       >
         {inner}
       </button>
@@ -139,7 +139,7 @@ export function AssetEmbedCard({ entityId, label, onOpenReadingPanel }: AssetEmb
     <Link
       // story #4231 4차 B — 채팅 임베드는 다른 프로젝트 자산일 수 있다 → 자산 자기 project_id(현재 p 아님).
       href={withProjectParam(`/storage?asset=${asset.id}`, asset.project_id ?? null)}
-      className={`mt-2 flex max-w-[300px] items-center gap-2.5 rounded-md border px-2.5 py-2 no-underline transition-colors ${cardSurface}`}
+      className={`mt-2 flex max-w-75 items-center gap-2.5 rounded-md border px-2.5 py-2 no-underline transition-colors ${cardSurface}`}
     >
       {inner}
     </Link>

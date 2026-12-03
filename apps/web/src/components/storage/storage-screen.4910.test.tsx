@@ -175,7 +175,8 @@ describe('층 · 크기', () => {
   it('⭐격자: 카드 얼굴 = rowOthers · 그림 칸 = 우물(highest) · 눌림 44 이상', async () => {
     await act(async () => { root.render(intl(<StorageAssetGrid assets={[A]} selectedAssetId={null} onSelect={noop} onDelete={noop} onDownload={noop} />)); });
     const card = container.querySelector<HTMLElement>('[data-testid="storage-asset-grid"] > button')!;
-    expect(card.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-ds-surface-high', 'min-h-ds-touch']));
+    expect(card.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-ds-surface-high', 'touch:min-h-ds-touch'])); // 5096: the 44 is the phone's — the card is ≥ 44 high on a mouse anyway
+    expect(card.className.split(/\s+/)).not.toContain('min-h-ds-touch');
     expect(card.querySelector('.bg-ds-surface-highest')).not.toBeNull();
     expect(card.getAttribute('aria-label')).toBe('brief.pdf'); // 카드마다 다른 이름(반복 행 액션 이름 가드)
   });
@@ -195,7 +196,7 @@ describe('필터 줄 — 폰 폭(실측: 한 줄에 다 넣으면 검색칸이 �
     const filters = container.querySelector<HTMLElement>('[data-testid="storage-filters"]')!;
     expect(filters.className.split(/\s+/)).toContain('flex-wrap');
     const input = filters.querySelector<HTMLInputElement>('input[type="search"]')!;
-    expect(input.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-full', 'min-w-0', 'sm:basis-auto', 'sm:flex-1', 'sm:max-w-[300px]']));
+    expect(input.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-full', 'min-w-0', 'sm:basis-auto', 'sm:flex-1', 'sm:max-w-75']));
   });
 });
 

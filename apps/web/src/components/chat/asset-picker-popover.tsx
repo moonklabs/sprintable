@@ -7,7 +7,7 @@ import { getFileIcon } from '@/lib/file-icon';
 import { formatFileSize } from '@/components/docs/extensions/file-node';
 import { FILE_TINT_CLASS, fileExtLabel, fileTypeTint } from '@/lib/storage/format';
 import type { Asset } from '@/lib/storage/types';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ds/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { fetchWithAuth } from '@/lib/db/client';
@@ -139,11 +139,11 @@ export function AssetPickerPopover({ projectId, currentFolderId, onSelect, onClo
       ref={containerRef}
       role="dialog"
       aria-label={t('assetPickerTitle')}
-      className="absolute bottom-14 left-3 z-40 flex max-h-[380px] w-[372px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-[var(--elev-overlay)]"
+      className="absolute bottom-14 left-3 z-40 flex max-h-95 w-93 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-[var(--elev-overlay)]"
     >
       {/* 헤더 */}
       <div className="flex items-center gap-2 px-3 pb-2 pt-3 text-xs font-semibold">
-        <FolderOpen className="size-4 shrink-0 text-info" aria-hidden />
+        <FolderOpen className="size-ds-icon-sm shrink-0 text-info" aria-hidden />
         <span className="text-foreground">{t('assetPickerTitle')}</span>
         <span className="ml-auto rounded-md border border-border bg-muted px-1 py-px text-micro font-normal text-muted-foreground">
           esc
@@ -152,7 +152,7 @@ export function AssetPickerPopover({ projectId, currentFolderId, onSelect, onClo
 
       {/* 검색 */}
       <div className="relative mx-3 mb-2">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-ds-icon-sm -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
           ref={searchRef}
           type="text"
@@ -180,7 +180,7 @@ export function AssetPickerPopover({ projectId, currentFolderId, onSelect, onClo
               onClick={() => setScope(s.id)}
               aria-pressed={on}
               className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-editorial-meta transition-colors ${
-                on ? 'border-transparent bg-info/10 font-semibold text-foreground' : 'border-border text-muted-foreground hover:bg-muted'
+                on ? 'border-transparent bg-info-tint font-semibold text-foreground' : 'border-border text-muted-foreground hover:bg-muted'
               }`}
             >
               {/* story #2023 ⓑ: 상태 점=L5, 브랜드 아님 */}
@@ -207,10 +207,10 @@ export function AssetPickerPopover({ projectId, currentFolderId, onSelect, onClo
           <ul className="space-y-0.5">
             {[0, 1, 2, 3].map((i) => (
               <li key={i} className="flex items-center gap-2.5 px-2 py-2">
-                <Skeleton variant="rect" className="size-[30px] shrink-0 rounded-sm" />
+                <Skeleton className="size-[30px] shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <Skeleton variant="text" className="h-3 w-2/3" />
-                  <Skeleton variant="text" className="h-2.5 w-2/5" />
+                  <Skeleton className="h-3 w-2/3" />
+                  <Skeleton className="h-2.5 w-2/5" />
                 </div>
               </li>
             ))}
@@ -226,7 +226,7 @@ export function AssetPickerPopover({ projectId, currentFolderId, onSelect, onClo
                   onClick={() => setReloadKey((k) => k + 1)}
                   className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                 >
-                  <RefreshCw className="size-3.5" aria-hidden />
+                  <RefreshCw className="size-ds-icon-sm" aria-hidden />
                   {t('assetPickerRetry')}
                 </button>
               }
@@ -269,7 +269,7 @@ export function AssetPickerPopover({ projectId, currentFolderId, onSelect, onClo
                   >
                     {/* 썸네일 30×30 — 타입 틴트 글리프(서명 썸네일 필드 부재 → 글리프). */}
                     <span className={`grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-sm ${tint}`}>
-                      <Icon className="size-4" />
+                      <Icon className="size-ds-icon-sm" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate text-xs text-foreground ${sel ? 'font-semibold' : ''}`}>

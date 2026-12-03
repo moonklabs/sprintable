@@ -131,10 +131,10 @@ function HypothesisCard({ hypothesis }: { hypothesis: RetroHypothesisResult }) {
     <div
       className={cn(
         'flex flex-col gap-2 rounded-xl border p-3.5',
-        isVerified && 'border-success-border bg-success-tint/40',
-        isFalsified && 'border-border bg-muted/40',
-        isMeasuring && 'border-dashed border-border bg-muted/20',
-        hypothesis.status === 'killed' && 'border-border bg-muted/40 opacity-70',
+        isVerified && 'border-success-border bg-success-tint',
+        isFalsified && 'border-border bg-ds-background',
+        isMeasuring && 'border-dashed border-border bg-ds-background',
+        hypothesis.status === 'killed' && 'border-border bg-ds-background opacity-70',
       )}
     >
       <div className="flex items-start justify-between gap-2">
@@ -164,21 +164,21 @@ function HypothesisCard({ hypothesis }: { hypothesis: RetroHypothesisResult }) {
           />
         </>
       ) : isMeasuring ? (
-        <p className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className="size-1.5 rounded-full border border-dashed border-muted-foreground" aria-hidden />
           {hypothesis.measure_after ? t('hMeasuringNote', { date: hypothesis.measure_after.slice(0, 10) }) : t('hMeasuringNoteNoDate')}
         </p>
       ) : null}
 
       {isFalsified ? (
-        <p className="flex items-center gap-1.5 text-[10.5px] text-info">
-          <Badge variant="info" className="text-[9.5px]">{t('hLearnBadge')}</Badge>
+        <p className="flex items-center gap-1.5 text-xs text-info">
+          <Badge variant="info" className="text-xs">{t('hLearnBadge')}</Badge>
           {t('hLearnNote')}
         </p>
       ) : null}
 
       {hypothesis.href && (isVerified || isFalsified) ? (
-        <a href={hypothesis.href} className="self-start text-[10px] text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground">
+        <a href={hypothesis.href} className="self-start text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground">
           {t('hViewLink')}
         </a>
       ) : null}
@@ -206,9 +206,9 @@ function SynthesisBlock({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-info-tint/10 p-4">
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-info-tint p-4">
       <div className="flex items-center gap-2">
-        <Sparkles className="size-3.5 text-info" aria-hidden />
+        <Sparkles className="size-ds-icon-sm text-info" aria-hidden />
         <h2 className="flex-1 text-sm font-semibold text-foreground">{t('synthesisTitle')}</h2>
         <Badge variant="info">{t('aiDraftBadge')}</Badge>
       </div>
@@ -225,17 +225,17 @@ function SynthesisBlock({
                 className="flex-1"
               />
             ) : (
-              <p className="flex-1 text-[13px] leading-snug text-foreground">
+              <p className="flex-1 text-xs leading-snug text-foreground">
                 {drafts[i] ?? item.text}
-                {item.source ? <span className="ml-1.5 block text-[10px] text-muted-foreground">{item.source}</span> : null}
+                {item.source ? <span className="ml-1.5 block text-xs text-muted-foreground">{item.source}</span> : null}
               </p>
             )}
           </div>
         ))}
       </div>
 
-      <div className="flex items-center gap-2 border-t border-border/70 pt-2.5">
-        {editing ? <p className="flex-1 text-[10px] text-muted-foreground">{t('synthesisEditHint')}</p> : <p className="flex-1 text-[10px] text-muted-foreground">{t('synthesisFooterNote')}</p>}
+      <div className="flex items-center gap-2 border-t border-border pt-2.5">
+        {editing ? <p className="flex-1 text-xs text-muted-foreground">{t('synthesisEditHint')}</p> : <p className="flex-1 text-xs text-muted-foreground">{t('synthesisFooterNote')}</p>}
         <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setEditing((v) => !v)}>
           {editing ? t('synthesisEditDone') : t('synthesisEdit')}
         </Button>
@@ -280,7 +280,7 @@ function RecommendationCard({
 
   if (seeded) {
     return (
-      <div className="flex flex-col gap-2 rounded-xl border border-success-border bg-success-tint/40 p-3.5">
+      <div className="flex flex-col gap-2 rounded-xl border border-success-border bg-success-tint p-3.5">
         <p className="text-sm font-medium leading-snug text-foreground">{statement}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="success">{t('recSeededBadge')}</Badge>
@@ -300,22 +300,22 @@ function RecommendationCard({
 
       {rec.metric_definition ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="chip" className="text-[10px]">
+          <Badge variant="chip" className="text-xs">
             {t('recMetricChip', { metric: rec.metric_definition.metric, dir: rec.metric_definition.direction === 'down' ? th('dirDown') : th('dirUp'), target: fmt(rec.metric_definition.target) })}
           </Badge>
         </div>
       ) : null}
 
       {rec.rationale ? (
-        <p className="flex items-start gap-1.5 text-[10.5px] leading-snug text-muted-foreground">
+        <p className="flex items-start gap-1.5 text-xs leading-snug text-muted-foreground">
           <span className="text-info" aria-hidden>{t('recWhyPrefix')}</span>
           {rec.rationale}
         </p>
       ) : null}
 
-      <div className="flex items-center gap-2 border-t border-border/70 pt-2.5">
+      <div className="flex items-center gap-2 border-t border-border pt-2.5">
         {bucket ? (
-          <span className="flex flex-1 items-center gap-1.5 text-[10px] text-muted-foreground">
+          <span className="flex flex-1 items-center gap-1.5 text-xs text-muted-foreground">
             {t('recConfidenceLabel')}
             <span className="h-1 w-9 overflow-hidden rounded-full bg-muted">
               <span className="block h-full rounded-full bg-info" style={{ width: `${barWidth}%` }} />
@@ -399,7 +399,7 @@ export function SprintCloseCockpit({
       <TallyHeader hypotheses={hypotheses} />
 
       <div className="space-y-2">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{t('hypothesesSectionTitle')}</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">{t('hypothesesSectionTitle')}</p>
         {hypotheses.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t('hEmptyNone')}</p>
         ) : measuringOnly ? (
@@ -425,8 +425,8 @@ export function SprintCloseCockpit({
       ) : synthesis ? (
         <SynthesisBlock synthesis={synthesis} onRegenerate={() => void handleGenerate()} />
       ) : (
-        <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-muted/20 p-5 text-center">
-          <Sparkles className="size-4 text-info" aria-hidden />
+        <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-ds-surface-sunk p-5 text-center">
+          <Sparkles className="size-ds-icon-lg text-info" aria-hidden />
           <p className="text-xs text-muted-foreground">{t('synthesisGenerateHint')}</p>
           {generateError ? <p className="text-xs text-destructive" role="alert" aria-live="assertive" aria-atomic="true">{t('synthesisGenerateFailed')}</p> : null}
           <Button variant="outline" size="sm" onClick={() => void handleGenerate()}>
@@ -438,7 +438,7 @@ export function SprintCloseCockpit({
       {!generating && synthesis && nextHypotheses.length > 0 ? (
         <div className="space-y-2.5">
           <div className="flex items-center gap-2">
-            <Sparkles className="size-3.5 text-info" aria-hidden />
+            <Sparkles className="size-ds-icon-sm text-info" aria-hidden />
             <h2 className="text-sm font-semibold text-foreground">{t('recTitle')}</h2>
             <Badge variant="info">{t('aiDraftBadge')}</Badge>
           </div>
@@ -457,8 +457,8 @@ export function SprintCloseCockpit({
               </div>
             ))}
           </div>
-          <div className="flex items-start gap-2 rounded-lg border border-info-border bg-info-tint/30 p-2.5 text-[10.5px] leading-snug text-foreground">
-            <span className="font-semibold text-info" aria-hidden>ⓘ</span>
+          <div className="flex items-start gap-2 rounded-lg border border-info-border bg-info-tint p-2.5 text-xs leading-snug text-foreground">
+            <span className="font-semibold text-foreground" aria-hidden>ⓘ</span>
             {t('hitlBanner')}
           </div>
         </div>

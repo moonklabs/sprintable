@@ -51,10 +51,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const render = async (strict = false) => {
+const render = async (strict = false, extra: { appLine?: boolean } = {}) => {
   const screen = (
     <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
-      <FirstScreen orgId="org-1" chatsHref="/chats" orgName="MinhFour의 조직" onFinish={vi.fn()} />
+      <FirstScreen orgId="org-1" projectId="proj-1" chatsHref="/chats" orgName="MinhFour의 조직" onFinish={vi.fn()} {...extra} />
     </NextIntlClientProvider>
   );
   await act(async () => { root.render(strict ? <StrictMode>{screen}</StrictMode> : screen); });
@@ -62,14 +62,31 @@ const render = async (strict = false) => {
 const has = (id: string) => !!container.querySelector(`[data-testid="${id}"]`);
 
 describe('FirstScreen inside the Mac app (story 4763 AC14)', () => {
+  it('[SID:5036] a Mac app person ON THE FIRST-RUN LINE (a new account — the form says appLine) is not sent away: the three ways are the screen, in their in-app shape', async () => {
+    (window as { sprintableDesktop?: unknown }).sprintableDesktop = bridge();
+    await render(false, { appLine: true });
+    expect(replace).not.toHaveBeenCalled(); // reverted (every Mac app person is sent to the start screen) → called here
+    expect(has('connect-branches')).toBe(true);
+    expect(has('connect-branch-new-open')).toBe(true);
+    expect(has('connect-branches-download')).toBe(false); // already in the app: no download card
+    expect(container.textContent).not.toContain('데스크톱 앱에서 해요');
+  });
+
+  it('[SID:5036] the project id alone does not make it the line — only the form\'s appLine does (anyone else in the app goes to the start screen as before)', async () => {
+    (window as { sprintableDesktop?: unknown }).sprintableDesktop = bridge();
+    await render(false, {});
+    expect(replace).toHaveBeenCalledWith('/desktop/setup');
+    expect(has('connect-branches')).toBe(false);
+  });
+
   it('goes to the app\'s setup page once, and draws no download card', async () => {
     (window as { sprintableDesktop?: unknown }).sprintableDesktop = bridge();
     await render();
     expect(replace).toHaveBeenCalledTimes(1);
     expect(replace).toHaveBeenCalledWith('/desktop/setup');
     expect(has('onboarding-first-mac')).toBe(false);
-    expect(has('onboarding-first-open-app')).toBe(false);
-    expect(container.textContent).not.toContain('에이전트는 내 Mac에서 돌아가요');
+    expect(has('connect-branch-new-open')).toBe(false);
+    expect(container.textContent).not.toContain('에이전트를 연결해요');
   });
 
   it('the destination carries the project like every other flat entrance (`?p=`) — and only that', async () => {
@@ -94,12 +111,12 @@ describe('FirstScreen inside the Mac app (story 4763 AC14)', () => {
     expect(replace.mock.calls[0]).toEqual(['/desktop/setup']);
   });
 
-  it('in a browser (no bridge) nothing changes: the download card, the open-the-app link, the finish link; no navigation', async () => {
+  it('in a browser (no bridge) nothing changes: the three ways (with the open-the-app links), the download card, the finish link; no navigation', async () => {
     await render();
     expect(replace).not.toHaveBeenCalled();
     expect(has('onboarding-first-mac')).toBe(true);
-    expect(has('onboarding-first-open-app')).toBe(true);
-    expect(container.textContent).toContain('에이전트는 내 Mac에서 돌아가요'); // the Mac title of the card (the card's own button text waits for the download info, which the stubbed fetch does not give)
+    expect(has('connect-branch-new-open')).toBe(true);
+    expect(container.textContent).toContain('에이전트를 연결해요'); // the step's title (the download card's own button text waits for the download info, which the stubbed fetch does not give)
     expect(has('onboarding-first-finish')).toBe(true);
   });
 

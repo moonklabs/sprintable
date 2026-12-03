@@ -332,7 +332,7 @@ async def test_channel_draft_creation_rejects_cross_org_source_content_item():
 
 
 @pytest.mark.anyio
-async def test_campaign_create_human_only_agent_gets_403():
+async def test_campaign_create_agent_may_create_and_is_recorded_as_the_agent():
     from app.main import app
 
     engine, Session = await _session_factory()
@@ -344,8 +344,9 @@ async def test_campaign_create_human_only_agent_gets_403():
         _setup_org_scoped_app(app, Session, org_id, user_id=agent_id, agent=True)
         async with _client_for(app) as client:
             r = await client.post(f"/api/v2/organizations/{org_id}/campaigns", json={"name": "가을 캠페인"})
-            assert r.status_code == 403, r.text
-            assert r.json()["error"]["code"] == "CAMPAIGN_CREATE_HUMAN_ONLY"
+            # story 5041 · PO 11-27 — a campaign is a name and two dates (nothing leaves the product): an agent makes it, as itself
+            assert r.status_code == 201, r.text
+            assert r.json()["created_by_member_id"] == str(agent_id)
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()
@@ -679,8 +680,8 @@ async def test_agent_can_set_source_but_still_cannot_approve_or_publish():
             r_publish = await client.post(
                 f"/api/v2/organizations/{org_id}/channel-posts/drafts/{channel_draft_id}/publish",
             )
-            assert r_publish.status_code == 403, r_publish.text
-            assert r_publish.json()["error"]["code"] == "CHANNEL_POST_PUBLISH_HUMAN_ONLY"
+            # story 5041 B2 — an agent's publish is a card a person presses (tests/test_5041_publish_cards_realdb.py); this agent holds no grant on the draft's project, so it is the plain «not found» — and nothing is published
+            assert r_publish.status_code == 404, r_publish.text
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()
