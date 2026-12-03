@@ -21,10 +21,6 @@ def test_google_auth_default_says_no_credentials_and_names_the_rule():
         google.auth.default()
 
 
-def test_the_environment_file_variable_is_gone_inside_a_test():
-    assert "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ
-
-
 def test_apply_takes_a_variable_that_was_set_away_and_refuses_the_lookup(monkeypatch):
     # a developer's shell has the variable set BEFORE the test starts: `embedding_client.has_credentials` believes that variable alone and goes on to a real Vertex client
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "/somebody/real/creds.json")
@@ -35,10 +31,14 @@ def test_apply_takes_a_variable_that_was_set_away_and_refuses_the_lookup(monkeyp
         google.auth.default()
 
 
-def test_the_embedding_client_answers_none_without_any_vertex_client():
-    """the path of the five failing tests, in miniature: no credentials → `embed_text` is None at once and no Vertex client is ever built"""
+def test_the_embedding_client_answers_none_without_any_vertex_client(monkeypatch):
+    """the path of the five failing tests, in miniature, on ANY machine: first the developer's computer is made (a shell variable set · an ADC file that loads), then what the autouse fixture does
+    for every test (`apply`) — `embed_text` is `None` at once and no Vertex client is ever built. Without `apply` (or with half of it) `has_credentials` is true here and the mocked client IS built."""
     from app.services import embedding_client
 
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "/somebody/real/creds.json")
+    monkeypatch.setattr(google.auth, "default", lambda *a, **k: (object(), "a-real-project"))
+    _no_real_credentials.apply(monkeypatch)
     with patch("google.genai.Client") as client_cls:
         assert embedding_client.has_credentials() is False
         assert embedding_client.embed_text("a statement to embed") is None
