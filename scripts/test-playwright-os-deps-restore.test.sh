@@ -144,7 +144,32 @@ EOF
   # shellcheck disable=SC2086
   PW_DEBS_DIR="$B/bundle" PW_DPKG="dpkg $DPKG_FLAGS" PW_DPKG_QUERY="dpkg-query --admindir=$B/admin" PW_SKIP_APT_CHECK=1 GITHUB_OUTPUT="$T/gh_out" LC_ALL=C bash "$SCRIPT" > "$T/b_stdout2" 2>&1
   expect "B4 a bundle that lacks the upgrade the Breaks asks for (libfoo 1.3 missing) is NOT called restored" "$(grep -qx 'restored=false' "$T/gh_out"; echo $?)"
-elif [ -n "${CI:-}" ]; then
+
+  # ── Part C (INFORMATION, not an assertion · story 5127, PO's question): would `apt-get install --no-download ./*.deb` (local debs only · no mirror) put the same bundle in place WITHOUT --force-breaks,
+  # ordering the unpacks itself? Private apt + dpkg state, a root-owned apt run, every line below prints as a ::notice annotation so the answer can be read off the check run.
+  if [ "${GITHUB_ACTIONS:-}" = "true" ] && command -v apt-get > /dev/null 2>&1 && command -v sudo > /dev/null 2>&1; then
+    reset_admin
+    rm -f "$B/bundle/"*.deb
+    dpkg-deb --root-owner-group --build "$B/pkg1" "$B/bundle/libfoo-data_1.3_all.deb" > /dev/null 2>&1
+    dpkg-deb --root-owner-group --build "$B/pkg2" "$B/bundle/libfoo_1.3_all.deb" > /dev/null 2>&1
+    mkdir -p "$B/apt/state/lists/partial" "$B/apt/cache/archives/partial"
+    cat > "$B/apt/apt.conf" <<EOF
+Dir::State "$B/apt/state";
+Dir::State::status "$B/admin/status";
+Dir::Cache "$B/apt/cache";
+Dir::Etc::sourcelist "/dev/null";
+Dir::Etc::sourceparts "/dev/null";
+DPkg::Options { "--admindir=$B/admin"; "--instdir=$B/root"; "--force-not-root"; "--force-script-chrootless"; "--no-triggers"; };
+APT::Get::AllowUnauthenticated "true";
+Debug::NoLocking "true";
+EOF
+    c_out="$(APT_CONFIG="$B/apt/apt.conf" LC_ALL=C timeout 120 sudo -E apt-get install -y --no-download --no-install-recommends "$B"/bundle/libfoo-data_1.3_all.deb "$B"/bundle/libfoo_1.3_all.deb 2>&1)"; c_rc=$?
+    c_have="$(dpkg-query --admindir="$B/admin" -W -f='${Version}' libfoo 2>/dev/null)/$(dpkg-query --admindir="$B/admin" -W -f='${Version}' libfoo-data 2>/dev/null)"
+    echo "::notice title=5127 Part C apt-get --no-download::rc=${c_rc} libfoo/libfoo-data after=${c_have} · $(printf '%s' "$c_out" | tr '\n' '|' | cut -c1-600)"
+    echo "info C1 apt-get --no-download of the bundle without --force-breaks: rc=${c_rc} versions(libfoo/data)=${c_have}"
+    sudo rm -rf "$B/apt" "$B/admin" "$B/root" 2> /dev/null || true
+  fi
+elif [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   fail "B0 Part B needs dpkg-deb and dpkg and this CI machine has none — a skipped real-dpkg part would let the check pass without checking"
 else
   echo "SKIP named — Part B (real dpkg · synthetic debs): dpkg-deb / dpkg not found on this machine; it runs in CI (Guards job · ubuntu-latest)"
