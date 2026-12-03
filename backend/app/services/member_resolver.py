@@ -916,8 +916,15 @@ async def org_recipient_ids(
     (dev: 4 stories' assignees). Returns the canonical ids — who the delivery is for."""
     if not member_ids:
         return set()
-    canonical = set((await canonicalize_member_ids(member_ids, session)).values())
-    return await filter_org_member_ids(canonical, org_id, session)
+
+    async def _compute() -> set[uuid.UUID]:
+        canonical = set((await canonicalize_member_ids(member_ids, session)).values())
+        return await filter_org_member_ids(canonical, org_id, session)
+
+    # story 5120: one chat send asked this for the same participants three times (alias read + webhook read + member read each time) — kept for the length of the send (callers get a copy)
+    from app.services.request_memo import remember
+
+    return set(await remember(session, ("org_recipient_ids", frozenset(member_ids), org_id), _compute))
 
 
 async def org_mention_ids(

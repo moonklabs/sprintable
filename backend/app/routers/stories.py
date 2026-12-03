@@ -62,12 +62,22 @@ router = APIRouter(prefix="/api/v2/stories", tags=["stories", "Work"])
 logger = logging.getLogger(__name__)
 
 
+def _actor_memo(db: AsyncSession) -> dict:
+    """story 5120 — the actor answers kept for the length of this request's session (a session is one request); a stand-in session with no `info` dict keeps nothing"""
+    info = getattr(db, "info", None)
+    return info.setdefault("_resolved_team_member_id", {}) if isinstance(info, dict) else {}
+
+
 async def _resolve_actor_info(
     db: AsyncSession, actor_id: uuid.UUID | None
 ) -> tuple[str | None, str | None, str | None]:
     """Returns (name, role, member_type) for a TeamMember ID."""
     if not actor_id:
         return None, None, None
+    # story 5120: the actor was just resolved by `_resolve_team_member_id` in this request — its name · role · type were kept there (no second statement for the same row)
+    _kept = _actor_memo(db).get(("info", actor_id))
+    if _kept is not None:
+        return _kept
     result = await db.execute(select(TeamMember).where(TeamMember.id == actor_id).limit(1))
     member = result.scalar_one_or_none()
     return (
@@ -3114,6 +3124,11 @@ async def list_comments(
 
 async def _resolve_team_member_id(auth: AuthContext, org_id: uuid.UUID, db: AsyncSession) -> uuid.UUID:
     user_id = uuid.UUID(str(auth.user_id))
+    # story 5120: one request resolved the same actor up to three times (the line engine, the gate, the event) — once per session (a session is one request)
+    memo = _actor_memo(db)
+    memo_key = (user_id, org_id)
+    if memo_key in memo:
+        return memo[memo_key]
     result = await db.execute(
         select(TeamMember)
         .where(
@@ -3125,12 +3140,16 @@ async def _resolve_team_member_id(auth: AuthContext, org_id: uuid.UUID, db: Asyn
     )
     member = result.scalar_one_or_none()
     if member:
+        memo[memo_key] = member.id
+        memo[("info", member.id)] = (member.name, member.role, member.type)
         return member.id
     # 0d68ad20: grant-only/admin 휴먼(team_member 행 없음)도 org 멤버면 403 금지 — SSOT canonical
     # member id(org_member.id)로 폴백(conversations/notification_preferences와 동일 패턴). 비-멤버는
     # resolve_member가 400.
     from app.services.member_resolver import resolve_member
-    return (await resolve_member(auth, org_id, db)).id
+    resolved = (await resolve_member(auth, org_id, db)).id
+    memo[memo_key] = resolved
+    return resolved
 
 
 @router.post("/{id}/comments", response_model=CommentResponse, status_code=201)

@@ -259,6 +259,8 @@ async def test_status_transition_200():
             return result
 
         session.execute = mock_execute
+        # story 5120: the status change reads the story the route already loaded from the session (`session.get`) instead of asking again — the double answers the same row
+        session.get = AsyncMock(return_value=backlog_story)
 
         async with client as c:
             resp = await c.patch(
@@ -285,6 +287,8 @@ async def test_status_nonsequential_jump_allowed_with_violation():
             result.scalar_one_or_none.return_value = story
             return result
         session.execute = mock_execute
+        # story 5120: the status change reads the story the route already loaded from the session (`session.get`) instead of asking again — the double answers the same row
+        session.get = AsyncMock(return_value=story)
 
         # story #2687: 동기 webhook 재시도(최대 3회·1s/2s backoff)가 이 요청의 db 세션
         # 커넥션을 물고 있는 채로 돌아 PATCH 응답을 5초대까지 지연시켰다(pool_size=3+
@@ -321,6 +325,8 @@ async def test_status_update_returns_new_value_not_stale():
             return result
 
         session.execute = mock_execute
+        # story 5120: the status change reads the story the route already loaded from the session (`session.get`) instead of asking again — the double answers the same row
+        session.get = AsyncMock(return_value=original)
 
         async with client as c:
             resp = await c.patch(
@@ -353,6 +359,8 @@ async def test_status_transition_each_step_200(from_status: str, to_status: str)
             return result
 
         session.execute = mock_execute
+        # story 5120: the status change reads the story the route already loaded from the session (`session.get`) instead of asking again — the double answers the same row
+        session.get = AsyncMock(return_value=story)
 
         async with client as c:
             resp = await c.patch(
@@ -376,6 +384,8 @@ async def test_status_same_status_idempotent_200(status: str):
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = story
         session.execute = AsyncMock(return_value=mock_result)
+        # story 5120: the status change reads the story the route already loaded from the session (`session.get`) instead of asking again — the double answers the same row
+        session.get = AsyncMock(return_value=story)
 
         async with client as c:
             resp = await c.patch(
@@ -406,6 +416,8 @@ async def test_status_backward_transition_allowed(from_status: str, to_status: s
             result.scalar_one_or_none.return_value = story
             return result
         session.execute = mock_execute
+        # story 5120: the status change reads the story the route already loaded from the session (`session.get`) instead of asking again — the double answers the same row
+        session.get = AsyncMock(return_value=story)
 
         async with client as c:
             resp = await c.patch(

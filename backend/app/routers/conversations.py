@@ -1187,10 +1187,9 @@ async def _dispatch_conversation_event(
     if not participant_ids:
         return []
 
-    member_rows = (await db.execute(
-        select(TeamMember.id, TeamMember.type).where(TeamMember.id.in_(participant_ids))
-    )).all()
-    member_type_map = {r[0]: r[1] for r in member_rows}
+    from app.services.request_memo import member_types
+
+    member_type_map = await member_types(db, set(participant_ids))
 
     # E-EVENT-1CONFIG(이중수신 박멸): webhook-covered agent recipient 는 SSE enqueue 스킵 —
     # webhook 경로(deliver_conversation_message_webhook)가 동일 메시지를 전달하므로(대칭). covered
@@ -4031,6 +4030,21 @@ async def _lock_message_to_correct(
     return row
 
 
+def _with_send_memo(fn):
+    """story 5120 — run the send with the answers it asks for twice kept for its length (`app.services.request_memo`); `functools.wraps` keeps the function's name · signature · source for readers (`inspect` follows `__wrapped__`)"""
+    import functools
+
+    @functools.wraps(fn)
+    async def _wrapped(conversation_id, body, background_tasks, *, db, **kw):
+        from app.services.request_memo import scope
+
+        with scope(db):
+            return await fn(conversation_id, body, background_tasks, db=db, **kw)
+
+    return _wrapped
+
+
+@_with_send_memo
 async def send_message_core(
     conversation_id: uuid.UUID,
     body: SendMessageRequest,

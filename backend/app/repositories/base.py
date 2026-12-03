@@ -43,6 +43,14 @@ class BaseRepository(Generic[T]):
         )
         return result.scalar_one_or_none()
 
+    async def get_loaded(self, id: uuid.UUID) -> T | None:
+        """`get` that answers from the session's identity map when the row is already loaded in this request (no statement) and
+        asks the database only when it is not — same org rule as `get`. story 5120: a status change read the same story row 5 times in one request."""
+        obj = await self.session.get(self.model, id)
+        if obj is None or getattr(obj, "org_id", None) != self.org_id:
+            return None
+        return obj
+
     async def list_by_ids(self, ids: list[uuid.UUID]) -> list[T]:
         """배치 앵커 조회(story ca37b2b0 ②의 `StoryRepository.list_by_ids`와 동일 계약을
         제네릭화 — story #2262 PR② 칩 상태 배치조회가 epic/task/doc/artifact에도 같은

@@ -209,12 +209,19 @@ async def members_holding_rooms_channel_project(db, conversation_id: uuid.UUID, 
 
     if not member_ids:
         return set()
-    row = (await db.execute(
-        select(Conversation.is_project_channel, Conversation.project_id).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
-    )).first()
-    if row is None:
-        return set()
-    return await members_holding_channel_project(db, is_project_channel=bool(row[0]), project_id=row[1], org_id=org_id, member_ids=member_ids)
+
+    async def _compute() -> set[uuid.UUID]:
+        row = (await db.execute(
+            select(Conversation.is_project_channel, Conversation.project_id).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
+        )).first()
+        if row is None:
+            return set()
+        return await members_holding_channel_project(db, is_project_channel=bool(row[0]), project_id=row[1], org_id=org_id, member_ids=member_ids)
+
+    # story 5120: the same room asked about the same recipients by three callers of one send — kept for the length of the send (callers get a copy)
+    from app.services.request_memo import remember
+
+    return set(await remember(db, ("rooms_channel_project_holders", conversation_id, org_id, frozenset(member_ids)), _compute))
 
 
 async def conversation_project(db, conversation_id: uuid.UUID, org_id: uuid.UUID) -> tuple[bool, uuid.UUID | None]:

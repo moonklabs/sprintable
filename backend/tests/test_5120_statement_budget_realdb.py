@@ -26,10 +26,10 @@ from tests.test_5041_agent_action_realdb import (
 
 pytestmark = [pytest.mark.skipif(not _REAL_DB_URL, reason="needs a real PG (PARITY/ALEMBIC_DATABASE_URL)")]
 
-# ── the budgets (statements) — measured on develop e9dc649fe (steady calls: status change 134–142 · card 99 · person's send 102), then a margin of 4 ──
-STATUS_CHANGE_STATEMENTS_MAX = 146
-STATUS_CARD_STATEMENTS_MAX = 103
-HUMAN_SEND_STATEMENTS_MAX = 106
+# ── the budgets (statements) — measured (steady calls), then a margin of 4. Before story 5120's first reductions: status change 134–142 · card 99 · person's send 102. After them: 126–134 · 95 · 99 ──
+STATUS_CHANGE_STATEMENTS_MAX = 138
+STATUS_CARD_STATEMENTS_MAX = 99
+HUMAN_SEND_STATEMENTS_MAX = 103
 
 
 class _Counter:
