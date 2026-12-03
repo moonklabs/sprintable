@@ -39,7 +39,12 @@ runs:
         set -euo pipefail
         # self-check (story #4750): this path must not have run apt at all (apt appends one Start-Date entry per install/upgrade run)
         APT_RUNS_BEFORE="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
-        bash "${{ github.action_path }}/restore-debs.sh"
+        # the script answers through `restored=` and exits 0 for every failure it knows; one that dies anyway (syntax error · a command it did not expect to fail) is a failed restore as well —
+        # the steps below only run after a SUCCESSFUL step, so a crash here would end the job red and never reach the apt road
+        if ! bash "${{ github.action_path }}/restore-debs.sh"; then
+          echo "::warning title=Playwright OS-deps cache restore failed → apt (story #5127)::restore-debs.sh exited non-zero — installing from the apt mirror instead (the job continues)"
+          echo "restored=false" >> "$GITHUB_OUTPUT"
+        fi
         APT_RUNS_AFTER="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
         if [ "${APT_RUNS_BEFORE:-0}" != "${APT_RUNS_AFTER:-0}" ]; then
           echo "::error title=apt ran on the cache-hit path (story #4750)::apt history entries ${APT_RUNS_BEFORE:-0} -> ${APT_RUNS_AFTER:-0}"
@@ -80,6 +85,11 @@ runs:
       shell: bash -e {0}
       run: |
         set -euo pipefail
+        # story 5127: after a FAILED restore dpkg may hold half-unpacked packages (`dpkg -i` stops at the first refusal); finish what can be finished and let apt repair the rest before the install below
+        if [ "${{ steps.pw-restore.outputs.restored }}" = "false" ]; then
+          sudo dpkg --configure -a || true
+          sudo apt-get install -f -y || true
+        fi
         # keep the downloaded .debs (the runner VM keeps them by default; this makes it explicit). Which .debs to cache is decided
         # by package identity afterwards (name=version of what this install added or upgraded) — not by file time or by a
         # before/after listing: apt stamps a download with the mirror's Last-Modified, and a .deb the image already held in the

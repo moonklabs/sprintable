@@ -25,7 +25,8 @@ cat > "$T/bin/fake-dpkg" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
-  *--audit*) if [ "${FAKE_AUDIT_DIRTY:-0}" = 1 ]; then echo "The following packages are only half configured, probably due to problems configuring them the first time:"; echo " libfoo"; fi; exit 0 ;;
+  *--audit*) [ "${FAKE_AUDIT_FAIL:-0}" = 1 ] && exit 2
+             if [ "${FAKE_AUDIT_DIRTY:-0}" = 1 ]; then echo "The following packages are only half configured, probably due to problems configuring them the first time:"; echo " libfoo"; fi; exit 0 ;;
   *--configure*) exit 0 ;;
   *-i*)
     if [ "${FAKE_INSTALL_FAIL:-0}" = 1 ]; then echo "dpkg: regarding libfoo-data_1.3_all.deb containing libfoo-data, breaks libfoo" >&2; exit 1; fi
@@ -82,6 +83,12 @@ expect "A9 a manifest package dpkg does not have at all: restored=false" "$([ "$
 new_case; FAKE_AUDIT_DIRTY=1 run_restore
 expect "A10 dpkg --audit reports a half-installed package: restored=false · ONE warning" "$([ "$(cat "$T/rc")" = 0 ] && out_is false && one_warning; echo $?)"
 
+new_case; FAKE_AUDIT_FAIL=1 run_restore
+expect "A12 dpkg --audit itself fails (rc != 0): restored=false — an unreadable database is not a clean one" "$([ "$(cat "$T/rc")" = 0 ] && out_is false && one_warning; echo $?)"
+
+new_case; printf '\n\n' > "$T/c/bundle/pkgs.txt"; run_restore
+expect "A13 a manifest of blank lines only names no package: restored=false" "$([ "$(cat "$T/rc")" = 0 ] && out_is false && one_warning; echo $?)"
+
 new_case; printf '\nlibfoo=1.3\n' > "$T/c/bundle/pkgs.txt"; printf '1.3' > "$T/c/after/libfoo"; run_restore
 expect "A11 a blank line in the manifest is skipped (restored=true)" "$([ "$(cat "$T/rc")" = 0 ] && out_is true; echo $?)"
 
@@ -137,6 +144,8 @@ EOF
   # shellcheck disable=SC2086
   PW_DEBS_DIR="$B/bundle" PW_DPKG="dpkg $DPKG_FLAGS" PW_DPKG_QUERY="dpkg-query --admindir=$B/admin" PW_SKIP_APT_CHECK=1 GITHUB_OUTPUT="$T/gh_out" LC_ALL=C bash "$SCRIPT" > "$T/b_stdout2" 2>&1
   expect "B4 a bundle that lacks the upgrade the Breaks asks for (libfoo 1.3 missing) is NOT called restored" "$(grep -qx 'restored=false' "$T/gh_out"; echo $?)"
+elif [ -n "${CI:-}" ]; then
+  fail "B0 Part B needs dpkg-deb and dpkg and this CI machine has none — a skipped real-dpkg part would let the check pass without checking"
 else
   echo "SKIP named — Part B (real dpkg · synthetic debs): dpkg-deb / dpkg not found on this machine; it runs in CI (Guards job · ubuntu-latest)"
 fi

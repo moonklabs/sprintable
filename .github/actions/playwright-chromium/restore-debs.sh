@@ -42,15 +42,20 @@ fi
 cat "$LOG"
 
 # the same package set the miss run installed: every name=version of the manifest is now what dpkg has
+checked=0
 while IFS='=' read -r name want; do
   [ -n "$name" ] || continue
+  checked=$((checked + 1))
   have="$("${DPKG_QUERY[@]}" -W -f='${db:Status-Abbrev}${Version}\n' "$name" 2>/dev/null || true)"
   if ! grep -qxF -- "ii $want" <<< "$have"; then
     giveup "$name: the manifest wants ii $want, dpkg has ${have:-none}"
   fi
 done < "$DEBS_DIR/pkgs.txt"
+[ "$checked" -gt 0 ] || giveup "the package manifest (pkgs.txt) names no package"
 
-audit="$("${DPKG[@]}" --audit 2>&1 || true)"
+audit_rc=0
+audit="$("${DPKG[@]}" --audit 2>&1)" || audit_rc=$?
+[ "$audit_rc" -eq 0 ] || giveup "dpkg --audit itself failed (rc=$audit_rc)"
 [ -z "$audit" ] || giveup "dpkg --audit reports packages not fully installed: $(head -n1 <<< "$audit" | cut -c1-160)"
 
 if [ "${PW_SKIP_APT_CHECK:-0}" != "1" ]; then
