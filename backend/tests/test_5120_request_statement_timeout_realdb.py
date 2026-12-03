@@ -144,3 +144,62 @@ async def test_a_statement_over_the_limit_is_cancelled_by_the_database_not_waite
         await session.execute(text("SELECT pg_sleep(0.6)"))
     finally:
         await _drain(agen)
+
+
+@pytest.mark.anyio
+async def test_an_operation_that_lifts_the_limit_has_none_in_this_and_the_next_transactions(monkeypatch):
+    """the few person-started operations whose ONE statement may run long (deleting a whole organisation = one cascading DELETE) lift the limit: no limit now, and none after a commit either"""
+    from app.core import database
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "db_request_statement_timeout_ms", 30_000)
+    agen = database.get_db(request=_request("/api/v2/organizations/x"))
+    session = await _first(agen)
+    try:
+        assert await _shown(session) == "30s"
+        await database.lift_statement_timeout(session)
+        assert await _shown(session) == "0", "this transaction"
+        await session.commit()
+        assert await _shown(session) == "0", "the next transaction (the listener must not set the limit again)"
+    finally:
+        await _drain(agen)
+
+
+def test_the_organisation_deleting_routes_lift_the_limit_before_the_cascading_delete():
+    """the two routes that delete a whole organisation (the owner's `DELETE /organizations/{id}` and the account closure) call `lift_statement_timeout` BEFORE the repository's delete"""
+    import inspect
+
+    from app.routers import account, organizations
+
+    org_src = inspect.getsource(organizations.delete_organization)
+    assert org_src.index("lift_statement_timeout(session)") < org_src.index("repo.delete_by_user("), "organisation delete: lift first"
+    acc_src = inspect.getsource(account.delete_account)
+    assert acc_src.index("lift_statement_timeout(session)") < acc_src.index("repo.delete_for_account_closure("), "account closure: lift first"
+
+
+@pytest.mark.anyio
+async def test_asking_twice_for_the_same_session_sends_the_limit_once_and_a_rollback_keeps_it(monkeypatch):
+    from sqlalchemy import event
+
+    from app.core import database
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "db_request_statement_timeout_ms", 30_000)
+    sent: list[str] = []
+
+    def _grab(conn, cursor, statement, parameters, context, executemany):
+        sent.append(statement)
+
+    event.listen(database.engine.sync_engine, "before_cursor_execute", _grab)
+    agen = database.get_db(request=_request("/api/v2/stories"))
+    session = await _first(agen)
+    try:
+        assert database.apply_request_statement_timeout(session, _request("/api/v2/stories")) is True  # asked again for the same session
+        assert await _shown(session) == "30s"
+        sets = [q for q in sent if q.lstrip().upper().startswith("SET LOCAL STATEMENT_TIMEOUT")]
+        assert len(sets) == 1, f"the limit was sent {len(sets)} times for one transaction: {sets}"
+        await session.rollback()  # the transaction after a rollback begins again with the limit
+        assert await _shown(session) == "30s"
+    finally:
+        event.remove(database.engine.sync_engine, "before_cursor_execute", _grab)
+        await _drain(agen)

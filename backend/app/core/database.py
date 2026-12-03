@@ -189,12 +189,30 @@ def apply_request_statement_timeout(session: AsyncSession, request: Request | No
     path = request.url.path if request is not None else ""
     if path.startswith(STATEMENT_TIMEOUT_EXEMPT_PATH_PREFIXES):
         return False
+    if session.info.get(STATEMENT_TIMEOUT_APPLIED_KEY):
+        return True  # already on this session: a second listener would send the same statement twice per transaction
+    session.info[STATEMENT_TIMEOUT_APPLIED_KEY] = True
 
     @event.listens_for(session.sync_session, "after_begin")
     def _set_statement_timeout(_session, _transaction, connection) -> None:  # noqa: ANN001
+        if session.info.get(STATEMENT_TIMEOUT_LIFTED_KEY):
+            return  # a handler that asked for no limit (`lift_statement_timeout`): the next transaction begins with the database's own default
         connection.exec_driver_sql(f"SET LOCAL statement_timeout = {ms}")
 
     return True
+
+
+STATEMENT_TIMEOUT_LIFTED_KEY = "_5120_statement_timeout_lifted"
+STATEMENT_TIMEOUT_APPLIED_KEY = "_5120_statement_timeout_applied"
+
+
+async def lift_statement_timeout(session: AsyncSession) -> None:
+    """story 5120 — for the few person-started operations whose ONE statement may legitimately run longer than the request limit (deleting a whole organisation: a single `DELETE FROM organizations` cascades to
+    every message and row of it): no limit for this transaction (`SET LOCAL statement_timeout = 0`) and for the transactions the session begins after it. Call it first, before the long statement."""
+    from sqlalchemy import text
+
+    session.info[STATEMENT_TIMEOUT_LIFTED_KEY] = True
+    await session.execute(text("SET LOCAL statement_timeout = 0"))
 
 
 async def get_db(background_tasks: BackgroundTasks = None, request: Request = None) -> AsyncGenerator[AsyncSession, None]:  # type: ignore[assignment]
