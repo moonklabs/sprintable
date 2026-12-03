@@ -511,21 +511,84 @@ def test_guard_goes_red_for_both_lists_unknown_names_and_a_missing_reason(manife
     assert "dev_only에 사유가 없음(10자 이상): unattached-snapshot" in guard_violations(no_reason, _backend_cron_routes(), _fe_cron_routes())
 
 
-def test_every_cron_handler_checks_the_secret_before_it_awaits_anything():
-    """prod's apply asks each job's route WITHOUT a credential (a 401 means «exists»): that is only safe while no handler does any work before `verify_cron` — pinned for every route"""
+def _statements_before_verify(source: str) -> list[str] | None:
+    """the statements of a handler's body that come BEFORE the one that calls `verify_cron(request)` (the docstring aside); None when it never calls it at the top level of the body"""
+    import ast
+    import textwrap
+
+    fn = ast.parse(textwrap.dedent(source)).body[0]
+    body = list(fn.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) and isinstance(body[0].value.value, str):
+        body = body[1:]
+    before: list[str] = []
+    for stmt in body:
+        calls_verify = any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == "verify_cron" for n in ast.walk(stmt))
+        if calls_verify:
+            return before
+        before.append(ast.unparse(stmt))
+    return None
+
+
+def test_every_cron_handler_checks_the_secret_before_it_does_anything_else():
+    """prod's apply asks each job's route WITHOUT a credential (a 401 means «exists»): that is only safe while no handler does ANY work before `verify_cron` — no await, no call, no assignment
+    (codex 6205: an `await`-only check let a synchronous write before the check pass) — the first statement of every handler's body is the check. Pinned for every route."""
     import inspect
 
     from app.routers.cron import router
 
-    bad = []
+    bad = {}
     for route in router.routes:
-        src = inspect.getsource(route.endpoint)
-        body = src.split(":\n", 1)[-1] if "\n    verify_cron" not in src else src
-        first_await = src.find("await ")
-        verify = src.find("verify_cron(request)")
-        if verify == -1 or (first_await != -1 and first_await < verify):
-            bad.append(route.path)
-    assert bad == [], f"handlers that work before checking the cron secret: {bad}"
+        before = _statements_before_verify(inspect.getsource(route.endpoint))
+        if before != []:
+            bad[route.path] = before
+    assert bad == {}, f"handlers that do something before checking the cron secret (or never check it): {bad}"
+
+
+def test_the_handler_check_sees_a_write_before_the_check_and_a_missing_check():
+    ok = "async def h(request):\n    \"\"\"doc\"\"\"\n    verify_cron(request)\n    await work()\n"
+    sync_write = "async def h(request, db):\n    db.execute('DELETE FROM t')\n    verify_cron(request)\n"
+    awaited = "async def h(request):\n    await work()\n    verify_cron(request)\n"
+    never = "async def h(request):\n    await work()\n"
+    assert _statements_before_verify(ok) == []
+    assert _statements_before_verify(sync_write) == ["db.execute('DELETE FROM t')"]
+    assert _statements_before_verify(awaited) == ["await work()"]
+    assert _statements_before_verify(never) is None
+
+
+def test_the_route_probe_never_follows_a_redirect():
+    """a 307/308 on a prod route would replay the POST at another address: the probe returns the 3xx itself (and the check then stops on it — only 401/403 passes)"""
+    import http.server
+    import threading
+
+    mod = _load_apply_module()
+    hits: list[str] = []
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def _do(self):
+            hits.append(f"{self.command} {self.path}")
+            if self.path == "/start":
+                self.send_response(307)
+                self.send_header("Location", "/after")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+
+        do_GET = do_POST = _do
+
+        def log_message(self, *a):  # noqa: ANN002
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _H)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        assert mod._http_probe(f"http://127.0.0.1:{port}/start", "POST") == 307
+        assert hits == ["POST /start"], hits
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def _prod_run(manifest, mod, probe, *extra, live=None):

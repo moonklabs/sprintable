@@ -301,9 +301,13 @@ def _http_probe(uri: str, method: str) -> int:
     import urllib.error
     import urllib.request
 
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):  # noqa: ANN002, ANN003 — a redirect is never followed: a 307/308 would replay the POST at another address (codex 6205); its 3xx is the answer, and the check stops on it
+            return None
+
     request = urllib.request.Request(uri, method=method, data=b"" if method == "POST" else None)
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 — https address of the environment's own API (checked in main)
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=10) as response:  # noqa: S310 — https address of the environment's own API (checked in main)
             return int(response.status)
     except urllib.error.HTTPError as exc:
         return int(exc.code)
