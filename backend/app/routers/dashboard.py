@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id
 from app.dependencies.database import get_read_db
 from app.schemas.dashboard import DashboardResponse
-from app.services.dashboard_core import MemberNotFoundError, get_my_work
+from app.services.dashboard_core import MemberNotFoundError, get_member_identity, get_my_work
 from app.services.org_time import org_time_block
 
 router = APIRouter(prefix="/api/v2/dashboard", tags=["dashboard", "Work"])
@@ -40,10 +40,11 @@ async def get_dashboard(
         my_stories, my_tasks = await get_my_work(
             session, org_id=org_id, member_id=member_id, project_id=project_id, accessible_project_ids=accessible,
         )
+        for_member = await get_member_identity(session, org_id=org_id, member_id=member_id)  # story 5100 — whose work this is
     except MemberNotFoundError as e:
         raise HTTPException(status_code=404, detail="Member not found or inactive") from e
 
-    # story 5115 — the time basis an agent needs before it says «today / yesterday»
+    # story 5115 — the time basis an agent needs before it says «today / yesterday»; story 5100 — and whose work this is
     return DashboardResponse(
-        my_stories=my_stories, my_tasks=my_tasks, open_memos=[], time=await org_time_block(session, org_id),
+        my_stories=my_stories, my_tasks=my_tasks, open_memos=[], time=await org_time_block(session, org_id), for_member=for_member,
     )

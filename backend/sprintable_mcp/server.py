@@ -802,7 +802,8 @@ _TOOL_DEFS: list[tuple] = [
      "[일감] 미완료 태스크 목록.",
      OverdueMemberInput, get_overdue_tasks),
     ("sprintable_get_recent_activity",
-     "[일감] 최근 프로젝트 활동 조회." + time_basis_note(),
+     "[일감] 최근 프로젝트 활동 조회 — 프로젝트 **전체**의 움직임이다(최근 바뀐 스토리 · 메모에는 담당 · 만든 이 칸이 없어 누구 일인지 못 가른다 — agent_id가 있는 건 에이전트 실행뿐)."
+     " 사람 한 명의 일은 my_dashboard(member_id) · list_stories(assignee_id)로 본다." + time_basis_note(),
      ActivityInput, get_recent_activity),
     ("sprintable_get_goal_progress",
      "[일감] 목표 진행 현황 조회.",
@@ -821,7 +822,8 @@ _TOOL_DEFS: list[tuple] = [
      "프로젝트 팀 멤버 목록 조회.",
      SprintableInput, list_team_members),
     ("sprintable_my_dashboard",
-     "팀원 대시보드 요약 조회." + time_basis_note(),
+     "팀원 대시보드 요약 조회 — 담당 스토리 · 태스크(끝난 것은 안 실림). member_id를 안 주면 이 에이전트 자신의 것이다. 사람이 «내 일 · 내가 한 일»을 물으면"
+     " 그 사람의 member id를 member_id로 줘야 그 사람 것이 나온다(받은 글을 보낸 사람 = get_chat_message의 sender.id). 응답 for_member가 누구 것인지 말해 준다(id · name · type)." + time_basis_note(),
      DashboardInput, my_dashboard),
     ("sprintable_list_projects",
      "이 키(멤버)가 접근 가능한 프로젝트 목록 조회(id·이름·org) — 무권한/타조직 미노출.",
@@ -895,7 +897,7 @@ _TOOL_DEFS: list[tuple] = [
      ListJudgmentsInput, list_judgments),
     # 세션 시작 컨텍스트 (1) — story #2268(C-10, E-CONNECT)
     ("sprintable_get_session_context",
-     "세션 시작 컨텍스트 — 내 stories/tasks + 거기 붙은 판단/정정 + (since를 주면) 그 뒤"
+     "세션 시작 컨텍스트 — «내» stories/tasks(member_id를 안 주면 이 에이전트 자신의 것 — 사람이 물은 «내 일»이 아니다 · 사람의 일은 그 사람의 member id로) + 거기 붙은 판단/정정 + (since를 주면) 그 뒤"
      " 최근 활동을 한 호출로 준다. since에 직전 세션 종료 시각(ISO 8601)을 주면 그 뒤"
      " 활동만 옴 — 안 주면 recent_activity는 null(모름, 빈 목록 아님). progress.txt 같은"
      " 제품 밖 파일 대신 이 도구가 그 자리를 대신한다."

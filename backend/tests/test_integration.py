@@ -270,11 +270,13 @@ async def test_dashboard_get_via_conftest(test_client, mock_session, project_id)
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = project_id
     mock_result.all.return_value = []
+    mock_result.first.return_value = (member_id, "Member", "human")  # story 5100 — the identity lookup behind `for_member`
     mock_session.execute = AsyncMock(return_value=mock_result)
 
     resp = await test_client.get(f"/api/v2/dashboard?member_id={member_id}&project_id={project_id}")
     assert resp.status_code == 200
     assert "my_stories" in resp.json()
+    assert resp.json()["for_member"]["id"] == str(member_id)
 
 
 @pytest.mark.anyio
