@@ -14,6 +14,8 @@ story #2380: `Event.status`와 `Event.read_at`은 별개 축이다 — `status`�
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import json
 import logging
 import random
@@ -209,11 +211,34 @@ def _compute_backfill_mode(
     return exceed, (_BACKFILL_MAX_EVENTS if exceed else 100)
 
 
-def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) -> bool:
-    """연결 중인 에이전트 모든 큐에 SSE 페이로드 전송. True=1개 이상 전달, False=미연결.
+_push_batch: "contextvars.ContextVar[list | None]" = contextvars.ContextVar("push_batch", default=None)
 
-    _from_listener=True: LISTEN 수신기에서 호출 시 pg_notify 재발행 금지 (무한 루프 차단).
+
+@contextlib.contextmanager
+def push_batch():
+    """story 5120 — a BROADCAST (the same event to every member of an organisation / project, a loop of `_push_to_agent`) sends its cross-instance NOTIFYs as ONE statement of ONE
+    transaction when it ends (`event_broker.publish_many`), instead of one session per member (3 round trips each: the statement, BEGIN, COMMIT — a status change in an organisation of 24
+    paid 78 of them, and that per-member scatter is what grew the 11-09 pool exhaustion). The local queues are still filled member by member as before; a nested batch joins the outer one;
+    what was collected is sent even when the block raised.
     """
+    if _push_batch.get() is not None:
+        yield
+        return
+    batch: list = []
+    token = _push_batch.set(batch)
+    try:
+        yield
+    finally:
+        _push_batch.reset(token)
+        if batch:
+            from app.services.event_broker import event_broker
+            from app.services.pg_pubsub import fire_and_forget
+            fire_and_forget(event_broker.publish_many(batch))
+
+
+def _push_local(member_id: str, payload: dict) -> tuple[bool, dict]:
+    """story 5120 — the LOCAL half of `_push_to_agent`: put the payload on every queue this instance holds for the member. Returns (delivered to at least one queue, the payload with its transient id).
+    The cross-instance half (NOTIFY · Redis replay) is `_push_to_agent` for one member and `_push_to_agents` for a whole broadcast (ONE statement for all of them)."""
     is_db_backed = bool(payload.get("event_id"))
     # #2158 리뷰 반영(오르테가군 ①, 2026-07-24 — PR 전 지적): DB event_id가 없는 B계열은
     # 발행 시점에 안정적 id를 **한 번만** 부여한다. 이전엔 generate()의 라이브 루프가 yield
@@ -272,6 +297,16 @@ def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) 
                     # 극단적 경합 — 이번 push만 포기(무한 재시도 금지). 연결은 dict에 남아
                     # 다음 push부터 정상 도달(agent_gateway.py wake_agent과 동일 근거).
                     pass
+    return pushed, payload
+
+
+def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) -> bool:
+    """연결 중인 에이전트 모든 큐에 SSE 페이로드 전송. True=1개 이상 전달, False=미연결.
+
+    _from_listener=True: LISTEN 수신기에서 호출 시 pg_notify 재발행 금지 (무한 루프 차단).
+    """
+    pushed, payload = _push_local(member_id, payload)
+    is_db_backed = bool(payload.get("event_id"))
     if not _from_listener:
         # prod 커넥션 누수 근본fix(2026-07-08) — 참조 미보관 create_task는 GC가 pg_notify()의
         # async with async_session_factory() 도중 태스크를 조기수거할 수 있다(공식 문서 경고) —
@@ -281,7 +316,11 @@ def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) 
         # 추가 발행(기본 off, 무회귀).
         from app.services.event_broker import event_broker
         from app.services.pg_pubsub import fire_and_forget
-        fire_and_forget(event_broker.publish("agent", member_id, payload.get("event_type", ""), payload))
+        batch = _push_batch.get()
+        if batch is not None:
+            batch.append(("agent", member_id, payload.get("event_type", ""), payload))  # story 5120: sent with the rest of its broadcast (`push_batch`)
+        else:
+            fire_and_forget(event_broker.publish("agent", member_id, payload.get("event_type", ""), payload))
         # #2158: DB event_id가 없는 B계열(transient push — conversation.read·presence·
         # conversation.working 등)만 재생 버퍼에 기록한다. A계열(event_id 有)은 DB backfill이
         # 이미 커버하므로 여기서도 기록하면 재연결 시 이중배달(구조적으로 막아야 하는 것,
@@ -342,8 +381,9 @@ async def push_to_org_members(
                 {"org_id": org_id},
             )
             ids = {str(r[0]) for r in rows.all()}
-    for mid in ids:
-        _push_to_agent(mid, {"event_type": event_type, **data})
+    with push_batch():
+        for mid in ids:
+            _push_to_agent(mid, {"event_type": event_type, **data})
 
 
 def _should_skip_live_event(eid: str | None, sent_event_ids: set[str]) -> bool:

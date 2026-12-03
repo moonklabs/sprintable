@@ -210,8 +210,10 @@ async def emit_story_status_changed(
 
         member_ids = await project_accessible_member_ids(db, org_id, story.project_id)
         sse_payload = {"event_type": "story.status_changed", **event_data}
-        for member_id in member_ids:
-            _push_to_agent(str(member_id), dict(sse_payload))
+        from app.routers.events import push_batch
+        with push_batch():  # story 5120: one NOTIFY statement for all members, not one session each
+            for member_id in member_ids:
+                _push_to_agent(str(member_id), dict(sse_payload))
     except Exception:
         logger.warning(
             "status_changed SSE 포워딩 실패(story=%s project=%s)",

@@ -49,6 +49,10 @@ class EventBroker(Protocol):
         self, target: Literal["org", "agent"], target_id: str, event_type: str, data: dict
     ) -> None: ...
 
+    async def publish_many(
+        self, events: "list[tuple[Literal['org', 'agent'], str, str, dict]]"
+    ) -> None: ...
+
     async def publish_atomic(
         self,
         db: "AsyncSession",
@@ -141,6 +145,21 @@ class DualPublishEventBroker:
 
         if settings.event_broker_redis_dual_publish_enabled:
             fire_and_forget(_redis_publish(target, target_id, event_type, data, event_id))
+
+    async def publish_many(
+        self, events: "list[tuple[Literal['org', 'agent'], str, str, dict]]"
+    ) -> None:
+        """story 5120 — the same as `publish` for each event, but all NOTIFYs of the batch go out in ONE statement of ONE transaction (`pg_notify_many`).
+        Every event keeps its own `_broker_event_id`; the Redis shadow publish (off by default) stays one task per event (no database)."""
+        from app.core.config import settings
+        from app.services.pg_pubsub import fire_and_forget, pg_notify_many
+
+        batch = [(target, target_id, event_type, {**data, "_broker_event_id": str(uuid.uuid4())}) for target, target_id, event_type, data in events]
+        await pg_notify_many(batch)
+
+        if settings.event_broker_redis_dual_publish_enabled:
+            for (target, target_id, event_type, data), (_t, _i, _e, sent) in zip(events, batch):
+                fire_and_forget(_redis_publish(target, target_id, event_type, data, sent["_broker_event_id"]))
 
     async def publish_atomic(
         self,
@@ -267,6 +286,18 @@ class OutboxEventBroker:
 
         if settings.event_broker_outbox_enabled:
             await _insert_outbox_row(target, target_id, event_type, data)
+
+    async def publish_many(
+        self, events: "list[tuple[Literal['org', 'agent'], str, str, dict]]"
+    ) -> None:
+        """story 5120 — the batch goes through the inner broker's one-statement NOTIFY; the outbox rows (flag off by default) are still one short transaction each, as in `publish`."""
+        await self._inner.publish_many(events)
+
+        from app.core.config import settings
+
+        if settings.event_broker_outbox_enabled:
+            for target, target_id, event_type, data in events:
+                await _insert_outbox_row(target, target_id, event_type, data)
 
     async def publish_atomic(
         self,

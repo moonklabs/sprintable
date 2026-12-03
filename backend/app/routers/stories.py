@@ -2672,8 +2672,10 @@ async def update_story(
                 "actor_id": str(actor_id) if actor_id else None,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
-            for member_id in _pos_member_ids:
-                _push_to_agent(str(member_id), dict(_pos_payload))
+            from app.routers.events import push_batch
+            with push_batch():  # story 5120: one NOTIFY statement for all members, not one session each
+                for member_id in _pos_member_ids:
+                    _push_to_agent(str(member_id), dict(_pos_payload))
         except Exception:
             logger.warning(
                 "position_changed SSE 포워딩 실패(story=%s project=%s)",
