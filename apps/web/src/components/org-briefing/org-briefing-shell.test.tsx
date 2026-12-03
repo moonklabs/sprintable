@@ -186,6 +186,12 @@ describe('OrgBriefingShell — story #4935: 프로젝트가 하나도 없는 사
     expect(new URL(href, 'https://x.test').searchParams.get('next')).toBe('/flow?_prRetry=1'); // the address they pressed, intact (encoded once)
   });
 
+  it('⭐touch에서는 «프로젝트 만들기»가 44 이상 — 새 사람이 처음 보는 화면의 단추(story 5048 AC4 · 폰 7/9가 아닌 전부)', async () => {
+    await mountNoProject('next=%2Fflow');
+    const cls = button()!.className;
+    expect(cls).toContain('touch:min-h-ds-touch'); expect(cls).toContain('touch:min-w-ds-touch');
+  });
+
   it('⭐next에 `&`가 들어 있어도(/goals?filter=a&_prRetry=1) 단추가 그 주소를 한 덩어리로 실어 간다 — 인코딩이 빠지면 뒷부분이 떨어져 나간다', async () => {
     await mountNoProject(`next=${encodeURIComponent('/goals?filter=a&_prRetry=1')}`);
     const href = button()!.getAttribute('href')!;
@@ -532,6 +538,19 @@ describe('OrgBriefingShell — 로드 실패(에러를 삼키지 않는다)', ()
     expect(container.textContent).toContain('불러오지 못했어요');
     expect(container.textContent).not.toContain('모두 확인했어요');
   });
+
+  it('⭐story 5048 ⑤-⑨ — 홈 읽기 실패는 ds ErrorState(role=alert · ds 다시 시도 하나) — 붉은 글 한 줄 + 작은 단추가 아니다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })));
+    await mount();
+    const es = container.querySelector('[data-testid="home-load-error"]') as HTMLElement;
+    expect(es.getAttribute('data-slot')).toBe('ds-error-state');
+    expect(es.getAttribute('role')).toBe('alert');
+    expect(es.textContent).toContain('불러오지 못했어요');
+    const retry = [...es.querySelectorAll('button')].filter((b) => b.textContent === '다시 시도');
+    expect(retry).toHaveLength(1);
+    expect(retry[0]!.getAttribute('data-slot')).toBe('ds-button');
+    expect(container.querySelector('p.text-destructive')).toBeNull(); // the old bare red sentence
+  });
 });
 
 // story #4762 (AC1 · AC3) — one press of the instruction line sends when the person has exactly one agent DM; the send button keeps clear of the support button.
@@ -752,3 +771,21 @@ describe('OrgBriefingShell — story #4762 AC3 지원 버튼이 [보내기]를 �
     expect(form.className).not.toMatch(/flex-wrap/);
   });
 });
+
+describe('OrgBriefingShell — story 5033 관제판', () => {
+  it('⭐홈은 관제판으로 열린다: 관제판(또는 그 불러오는 자리 · 오류)이 «내 손이 필요해요» 목록보다 위에 선다', async () => {
+    stubToday(EMPTY_TODAY);
+    await mount();
+    const board = container.querySelector('[data-testid="control-board"], [data-testid="control-board-loading"], [data-testid="control-board-error"]');
+    const list = container.querySelector('[data-testid="home-screen"]');
+    expect(board, '관제판 자리가 홈에 있다').not.toBeNull();
+    expect(list).not.toBeNull();
+    expect(board!.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_FOLLOWING, '관제판이 목록보다 앞에 온다').toBeTruthy();
+  });
+  it('옛 «에이전트 상태» 줄 목록은 홈에 더 그려지지 않는다(얼굴이 같은 낱말로 말한다)', async () => {
+    stubToday(EMPTY_TODAY);
+    await mount();
+    expect(container.querySelector('[data-testid="agent-state-section"]')).toBeNull();
+  });
+});
+

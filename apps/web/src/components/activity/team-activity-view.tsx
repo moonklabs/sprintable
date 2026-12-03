@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ds/button';
 import { useToast } from '@/components/ui/toast';
 import { EmptyState } from '@/components/ds/empty-state';
+import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { FilterSelect, type FilterOption } from './filter-select';
@@ -108,7 +109,7 @@ function ActorAvatar({ name, isSystem }: { name: string; isSystem: boolean }) {
       aria-hidden
       className={cn(
         'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-        isSystem ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-primary',
+        isSystem ? 'bg-muted text-muted-foreground' : 'bg-ds-action-soft text-primary',
       )}
     >
       {initial}
@@ -152,7 +153,7 @@ function FeedRow({
     : null;
 
   return (
-    <li className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition hover:bg-muted/50">
+    <li className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition hover:bg-ds-surface-high">
       <ActorAvatar name={actorName} isSystem={item.actor_id === null} />
       <div className="min-w-0 flex-1">
         {/* [SID:4311 PR 3 · 유나 잘림 순서] 곁글(동사) → 이름 순으로 잘리고 꼬리는 늘 보인다 — 동사는 `flex-1`(바탕 0 · 남는 폭만 차지) ·
@@ -163,7 +164,7 @@ function FeedRow({
         </p>
         {item.object_type ? (
           <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-secondary-foreground">
               {item.object_type}
             </span>
             {label ? (
@@ -177,7 +178,7 @@ function FeedRow({
             ) : null}
           </p>
         ) : null}
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className="tabular-nums">#{item.activity_seq}</span>
           <span aria-hidden>·</span>
           <span>{relativeTime(item.occurred_at, locale)}</span>
@@ -383,21 +384,15 @@ export function TeamActivityView({ projectId }: { projectId: string }) {
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* 정규화됨 pill + 캡션 바 (팀활동 탭만 — 시각/의미 차별화 생명선) */}
-        <div className="flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/80 bg-muted/40 px-[22px] py-[11px]">
-          <span
-            className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold text-info"
-            style={{
-              border: '1px solid color-mix(in oklch, var(--info) 35%, transparent)',
-              backgroundColor: 'color-mix(in oklch, var(--info) 8%, transparent)',
-            }}
-          >
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-ds-background px-[22px] py-[11px]">
+          <span className="shrink-0 rounded-full border border-info bg-info-tint px-2 py-0.5 text-xs font-semibold text-foreground">
             {t('normalizedPill')}
           </span>
-          <span className="text-[12.5px] text-muted-foreground">{t('caption')}</span>
+          <span className="text-xs text-muted-foreground">{t('caption')}</span>
         </div>
 
         {/* 필터바 (감사 로그 필터바 톤 정합 — actor·object·verb·time range·AC③) */}
-        <div className="flex-shrink-0 border-b border-border/80 px-6 py-3">
+        <div className="flex-shrink-0 border-b border-border px-6 py-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <div className="flex flex-wrap items-center gap-2">
               <FilterSelect value={actorFilter} onValueChange={setActorFilter} options={actorOptions} label={t('filterActor')} className="w-36" />
@@ -437,16 +432,8 @@ export function TeamActivityView({ projectId }: { projectId: string }) {
               ))}
             </SkeletonGroup>
           ) : loadError ? (
-            <div className="flex h-64 items-center justify-center" role="alert">
-              <EmptyState
-                title={tc('error')}
-                description={tc('errorDescription')}
-                action={(
-                  <Button onClick={() => setReloadTick((n) => n + 1)}>
-                    {tc('retry')}
-                  </Button>
-                )}
-              />
+            <div className="flex h-64 items-center justify-center">
+              <ErrorState description={tc('errorDescription')} onRetry={() => setReloadTick((n) => n + 1)} />
             </div>
           ) : items.length === 0 ? (
             <div className="flex h-64 items-center justify-center">

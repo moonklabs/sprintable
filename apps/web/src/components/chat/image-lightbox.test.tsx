@@ -298,3 +298,231 @@ describe('ImageLightbox — 창 접근 이름([SID:4375])', () => {
     expect(dialog().getAttribute('aria-label')).toBe(IMG2.alt);
   });
 });
+
+// ── story #5002 — 영상 첨부도 사진처럼 크게 본다 ──────────────────────────────────────────────
+const VID1 = { storedUrl: 'att-v1.mp4', alt: '영상1', kind: 'video' as const };
+const SIGNED_V1 = 'https://storage.googleapis.com/bucket/att-v1.mp4?sig=v';
+
+describe('ImageLightbox — story #5002 영상 모드', () => {
+  it('영상 항목은 <video controls autoPlay playsInline>을 서명 URL로 렌더하고 이미지 · 확대 힌트는 안 그린다', async () => {
+    mockFetchFor({ 'att-v1.mp4': SIGNED_V1 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[VID1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    const video = document.querySelector('video');
+    expect(video).not.toBeNull();
+    expect(video?.getAttribute('src')).toBe(SIGNED_V1);
+    expect(video?.hasAttribute('controls')).toBe(true);
+    expect(video?.hasAttribute('autoplay')).toBe(true);
+    expect(video?.hasAttribute('playsinline')).toBe(true);
+    expect(document.querySelector('img[data-next-image="true"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('더블탭');   // the zoom hint belongs to pictures
+    // the shared chrome is the same as for a picture: close + open-original
+    expect(document.querySelector('[aria-label="닫기"]')).not.toBeNull();
+    const openOriginal = Array.from(document.querySelectorAll('a')).find((a) => a.getAttribute('href') === SIGNED_V1);
+    expect(openOriginal?.getAttribute('target')).toBe('_blank');
+  });
+
+  it('이미지 · 영상이 섞인 목록은 첨부 순서대로 함께 넘어간다(영상이 빠지지 않는다)', async () => {
+    mockFetchFor({ 'att-1.png': SIGNED1, 'att-v1.mp4': SIGNED_V1, 'att-2.png': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG1, VID1, IMG2]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('1 / 3');
+    expect(document.querySelector('img[data-next-image="true"]')?.getAttribute('src')).toBe(SIGNED1);
+
+    const next = () => document.querySelector('[aria-label="다음 이미지"]') as HTMLButtonElement;
+    await act(async () => { next().dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('2 / 3');
+    expect(document.querySelector('video')?.getAttribute('src')).toBe(SIGNED_V1);
+    expect(document.querySelector('img[data-next-image="true"]')).toBeNull();
+
+    await act(async () => { next().dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('3 / 3');
+    expect(document.querySelector('video')).toBeNull();
+    expect(document.querySelector('img[data-next-image="true"]')?.getAttribute('src')).toBe(SIGNED2);
+  });
+
+  it('영상 위에서 시작한 터치 끌기는 다음 항목으로 넘기지 않는다(재생 막대를 끄는 손)', async () => {
+    mockFetchFor({ 'att-v1.mp4': SIGNED_V1, 'att-2.png': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[VID1, IMG2]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const video = document.querySelector('video') as HTMLVideoElement;
+    const touch = (type: string, x: number) => {
+      const ev = new Event(type, { bubbles: true }) as Event & { touches?: unknown; changedTouches?: unknown };
+      ev.touches = [{ clientX: x }]; ev.changedTouches = [{ clientX: x }];
+      return ev;
+    };
+    await act(async () => {
+      video.dispatchEvent(touch('touchstart', 300));
+      video.dispatchEvent(touch('touchend', 100));   // a left swipe of 200px that began on the video
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).toContain('1 / 2');   // still the video
+    expect(document.querySelector('video')).not.toBeNull();
+  });
+
+  it('재생이 실패(코덱 미지원)하면 형식 안내 + 다운로드 링크', async () => {
+    mockFetchFor({ 'att-v1.mp4': SIGNED_V1 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[VID1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { document.querySelector('video')?.dispatchEvent(new Event('error')); });
+    expect(document.body.textContent).toContain('지원하지 않는 형식');
+    expect(document.querySelector('video')).toBeNull();
+    const dl = document.querySelector('a[download]');
+    expect(dl?.getAttribute('href')).toBe(SIGNED_V1);
+  });
+
+  it('닫기 · 이전 · 다음 단추는 손가락 기기에서 44 바닥을 가진다(touch:size-11 — 영상 크게 보기를 폰에서 누를 수 있게)', async () => {
+    mockFetchFor({ 'att-1.png': SIGNED1, 'att-v1.mp4': SIGNED_V1, 'att-2.png': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG1, VID1, IMG2]} startIndex={1} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    for (const label of ['닫기', '이전 이미지', '다음 이미지']) {
+      const el = document.querySelector(`[aria-label="${label}"]`);
+      expect(el, label).not.toBeNull();
+      expect(el!.className, label).toContain('touch:size-11');
+    }
+  });
+
+  it('영상에 초점이 있을 때 ←/→는 넘기기로 가로채지 않는다(영상의 앞뒤 건너뛰기 기본 동작) — 다른 곳에서는 여전히 넘어간다', async () => {
+    mockFetchFor({ 'att-v1.mp4': SIGNED_V1, 'att-2.png': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[VID1, IMG2]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    // a <video> that holds the focus (here outside the dialog's own React tree so the event certainly reaches the window listener)
+    const focused = document.createElement('video');
+    document.body.appendChild(focused);
+    await act(async () => { focused.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    focused.remove();
+    expect(document.body.textContent).toContain('1 / 2');            // not paged: the video keeps its own seek key
+    expect(document.querySelector('video')).not.toBeNull();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('2 / 2');            // elsewhere the arrow still pages
+  });
+
+  it('빨리 넘겨도 늦게 도착한 앞 항목의 서명 응답은 지금 항목을 덮지 못한다(옛 영상 주소 · 옛 «만료»)', async () => {
+    let releaseFirst: (() => void) | null = null;
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const path = new URL(String(input), 'http://localhost').searchParams.get('path') ?? '';
+      if (path === 'att-v1.mp4') {
+        await new Promise<void>((r) => { releaseFirst = r; });          // the video's answer is held back
+        return { ok: true, status: 200, json: async () => ({ data: { url: SIGNED_V1 } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ data: { url: SIGNED2 } }) };
+    }));
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[VID1, IMG2]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    const next = document.querySelector('[aria-label="다음 이미지"]') as HTMLButtonElement;
+    await act(async () => { next.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('img[data-next-image="true"]')?.getAttribute('src')).toBe(SIGNED2);   // now on the picture
+    await act(async () => { releaseFirst?.(); await new Promise((r) => setTimeout(r, 30)); });              // the video's late answer arrives (and is let settle)
+    expect(document.querySelector('video')).toBeNull();                                                  // it must not draw a video over the picture
+    expect(document.querySelector('img[data-next-image="true"]')?.getAttribute('src')).toBe(SIGNED2);
+  });
+
+  it('폰 폭에서는 크게 보기 바탕이 속이 안 비치게 꽉 차고, 데스크톱 폭은 예전 80% 그대로다(story 5010)', async () => {
+    mockFetchFor({ 'att-1.png': SIGNED1 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+    expect(overlay).not.toBeNull();
+    expect(overlay!.className).toContain('max-md:bg-scrim-solid');   // below md: solid, nothing of the room behind it shows
+    expect(overlay!.className).toContain('bg-scrim-3');              // md and up: the same 80% as before
+  });
+
+  it('속이 안 비치는 색 토큰이 두 테마에 정의돼 있다(없으면 폰에서 바탕이 투명으로 돌아간다)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const css = readFileSync(resolve(__dirname, '../../app/globals.css'), 'utf8');
+    expect(css.match(/--scrim-solid:\s*oklch\(0 0 0\)/g)?.length).toBe(2);                 // light and dark blocks
+    expect(css).toContain('--color-scrim-solid: var(--scrim-solid)');                          // the utility `bg-scrim-solid` exists
+  });
+});
+
+describe('ImageLightbox — story 5071 터치 44', () => {
+  it('⭐원본 열기 링크 · 다시 받기 · 다운로드 링크도 터치에서 44(닫기 · 이전 · 다음은 이미 44)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const path = await import('node:path');
+    const src = readFileSync(path.join(__dirname, 'image-lightbox.tsx'), 'utf8');
+    expect(src, 'open-original link').toContain('flex size-9 touch:size-11 items-center justify-center rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim"\n                >\n                  <ExternalLink');
+    expect((src.match(/touch:min-h-ds-touch touch:min-w-ds-touch/g) ?? []).length, 'the retry button and the download link').toBe(2);
+  });
+});
+
+describe('ImageLightbox — story 5073 이미지 복사 · 다운로드', () => {
+  const open = async (items: Array<{ storedUrl: string; alt: string; kind?: 'image' | 'video' }>) => {
+    mockFetchFor({ 'att-1.png': SIGNED1, 'vid.mp4': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={items} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  };
+
+  it('⭐그림이면 «이미지 복사» · «다운로드» 단추가 뜨고 «원본 새 탭에서 열기»는 그대로 — 영상이면 둘 다 안 뜬다', async () => {
+    await open([IMG1]);
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).not.toBeNull();
+    expect(document.querySelector('button[aria-label="다운로드"]')).not.toBeNull();
+    expect(document.querySelector('a[aria-label="원본 새 탭에서 열기"]')).not.toBeNull();
+    for (const b of ['이미지 복사', '다운로드']) expect(document.querySelector(`button[aria-label="${b}"]`)!.className).toContain('touch:size-11');
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await open([{ storedUrl: 'vid.mp4', alt: '영상', kind: 'video' }]);
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="다운로드"]')).toBeNull();
+  });
+
+  it('⭐«이미지 복사»를 누르면 지금 쥔 서명 주소의 그림이 image/png로 클립보드에 쓰인다', async () => {
+    const written: Array<Record<string, unknown>> = [];
+    class Item { constructor(readonly items: Record<string, unknown>) {} }
+    vi.stubGlobal('ClipboardItem', Item);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: () => {} })));
+    vi.stubGlobal('navigator', { clipboard: { write: vi.fn(async (items: Item[]) => { written.push(items[0]!.items); await Promise.all(Object.values(items[0]!.items) as Promise<unknown>[]); }) } });
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => (String(input) === SIGNED1 ? { ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1])], { type: 'image/png' }) } : (base as typeof fetch)(input, init))));
+    await open([IMG1]);
+    const fetchSpy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    await act(async () => { (document.querySelector('button[aria-label="이미지 복사"]') as HTMLButtonElement).click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(written).toHaveLength(1);
+    expect(Object.keys(written[0]!)).toEqual(['image/png']);
+    expect(fetchSpy.mock.calls.some((c) => c[0] === SIGNED1), 'the picture\'s bytes were read from the signed link the view holds').toBe(true);
+  });
+
+  it('⭐그림 위 우클릭이면 «이미지 복사» · «이미지 저장…» 메뉴가 그 안에 뜬다(대화상자 밖이면 눌리지 않는다)', async () => {
+    await open([IMG1]);
+    const img = document.querySelector('[data-modal-popup] img[data-next-image="true"]') as HTMLElement;
+    await act(async () => { img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 })); });
+    const menu = document.querySelector('[data-modal-popup] [role="menu"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(menu.closest('[data-modal-popup]'), 'inside the dialog popup').not.toBeNull();
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent)).toEqual(['이미지 복사', '이미지 저장…']);
+  });
+
+  it('⭐같은 자리에 다른 그림이 들어오면(items 교체 · index 그대로) 쥔 서명 주소는 앞 그림 것 — «이미지 복사» · «다운로드»를 내지 않는다(새 그림 이름으로 앞 그림 바이트를 읽지 않게)', async () => {
+    mockFetchFor({ 'att-1.png': SIGNED1, 'att-2.png': SIGNED2 });
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).not.toBeNull();
+    await act(async () => {
+      root.render(wrap(<ImageLightbox items={[IMG2]} startIndex={0} conversationId="conv-1" onClose={() => {}} />));
+    });
+    // the held link was signed for att-1.png: it is not offered for att-2.png
+    expect(document.querySelector('button[aria-label="이미지 복사"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="다운로드"]')).toBeNull();
+  });
+});

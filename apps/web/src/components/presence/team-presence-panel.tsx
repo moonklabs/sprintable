@@ -15,7 +15,7 @@ type GroupKey = 'working' | 'online' | 'offline';
 const GROUP_DOT: Record<GroupKey, string> = {
   working: 'bg-info',
   online: 'bg-success',
-  offline: 'bg-muted-foreground/40',
+  offline: 'bg-ds-line-strong',
 };
 
 function groupItems(items: TeamPresenceItem[]): { key: GroupKey; items: TeamPresenceItem[] }[] {
@@ -52,7 +52,7 @@ function AuthFailureBadge({ info }: { info: AgentAuthFailureInfo | undefined }) 
       // variant="warning"이 이미 쓰는 관례(border-warning-border)를 그대로 맞춘다.
       className="inline-flex shrink-0 items-center gap-1 rounded-md border border-warning-border bg-warning-tint px-1.5 py-0.5 text-micro font-semibold text-foreground"
     >
-      <KeyRound className="size-2.5 shrink-0" aria-hidden />
+      <KeyRound className="size-3 shrink-0" aria-hidden />
       {t('authFailureBadge')}
     </span>
   );
@@ -129,16 +129,16 @@ export function TeamPresencePanel({
 
   return (
     <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl">
-      <header className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-3">
+      <header className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
         <h2 className="text-sm font-semibold text-foreground">{t('panelTitle')}</h2>
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
             aria-label={t('panelTitle')}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-ds-surface-high hover:text-foreground"
           >
-            <X className="size-4" />
+            <X className="size-ds-icon-sm" />
           </button>
         ) : null}
       </header>

@@ -67,8 +67,8 @@ function WikiLinkView({ node, editor }: ReactNodeViewProps) {
         }`}
       >
         {isNotFound
-          ? <AlertCircle className="size-3 flex-shrink-0" />
-          : <FileText className="size-3 flex-shrink-0" />}
+          ? <AlertCircle className="size-ds-icon-sm flex-shrink-0" />
+          : <FileText className="size-ds-icon-sm flex-shrink-0" />}
         {title}
       </span>
     </NodeViewWrapper>
@@ -184,11 +184,11 @@ function WikiLinkMenu({
           onClick={() => command(item)}
           className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
             i === selectedIndex
-              ? 'bg-primary/10 text-primary'
+              ? 'bg-ds-action-soft text-primary'
               : 'text-foreground hover:bg-muted'
           }`}
         >
-          <FileText className="size-3.5 flex-shrink-0 text-muted-foreground" />
+          <FileText className="size-ds-icon-sm flex-shrink-0 text-muted-foreground" />
           <span className="truncate text-xs">{item.title}</span>
         </button>
       ))}

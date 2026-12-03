@@ -191,20 +191,45 @@ function stubArtifactPreviewThenDetail(
   });
 }
 
-describe('AC3/AC4 — artifact는 레코드마다 갈린다(FK 있으면 ②, 전부 없으면 ③)', () => {
-  it('story_id가 있는 artifact는 "상위 스토리로 가요"로 그 story로 간다', async () => {
-    stubArtifactPreviewThenDetail(async () => ({
-      ok: true,
-      json: async () => ({ data: { story_id: 's-1', epic_id: null, doc_id: null } }),
+describe('story 5065 — an artifact is opened on ITS OWN screen (first), wherever the modal is opened from; the parent is no longer the link', () => {
+  const ownLink = (id: string) => document.querySelector(`a[href="/artifacts/${id}"]`);
+  const parentLinks = () => [...document.querySelectorAll('a')].filter((a) => /상위 (스토리|목표|문서)로 가요/.test(a.textContent ?? ''));
+
+  for (const [name, parent] of [
+    ['story', { story_id: 's-1', epic_id: null, doc_id: null }],
+    ['epic', { story_id: null, epic_id: 'e-1', doc_id: null }],
+    ['doc', { story_id: null, epic_id: null, doc_id: 'd-1' }],
+    ['no parent at all', { story_id: null, epic_id: null, doc_id: null }],
+  ] as const) {
+    it(`⭐artifact with ${name}: the footer link is the artifact's own screen /artifacts/{id} («전체 보기») — never the parent (reverted → the parent's address or no link)`, async () => {
+      stubArtifactPreviewThenDetail(async () => ({ ok: true, json: async () => ({ data: { ...parent, org_slug: 'acme', project_slug: 'content' } }) }));
+      await act(async () => {
+        root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a1" title="목업 A" status={null} />));
+      });
+      await openCard();
+      await flush();
+      const link = ownLink('a1');
+      expect(link).not.toBeNull();
+      expect(link!.textContent).toContain('전체 보기');
+      expect(parentLinks()).toEqual([]);
+      expect(document.querySelector('a[href^="/flow?story="], a[href^="/goals/"], a[href^="/docs?id="]')).toBeNull();
+    });
+  }
+
+  it('the artifact\'s own detail is still read for its body (the thumbnail) — only the LINK changed', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.includes('/api/visual-artifacts/preview')) return { ok: true, json: async () => ({ data: { projectId: 'p-owning' } }) };
+      return { ok: true, json: async () => ({ data: { story_id: 's-1', epic_id: null, doc_id: null } }) };
     }));
     await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a1" title="목업 A" status={null} />));
+      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a-body" title="목업 B" status={null} />));
     });
     await openCard();
     await flush();
-    const link = document.querySelector('a[href="/flow?story=s-1"]');
-    expect(link).not.toBeNull();
-    expect(link!.textContent).toContain('상위 스토리로 가요');
+    expect(calls).toContain('/api/visual-artifacts/a-body');
+    expect(calls.some((u) => u.startsWith('/api/docs/preview'))).toBe(false); // the parent doc lookup that fed the old parent link is gone
   });
 
   it('story #3208 핵심 처방 — 뷰어가 다른 project를 보던 중이어도 preview가 해소한 project_id를 detail fetch에 X-Project-Id로 명시 실어 보낸다(«현재 project»로 스코프되지 않음)', async () => {
@@ -227,120 +252,6 @@ describe('AC3/AC4 — artifact는 레코드마다 갈린다(FK 있으면 ②, �
     expect(detailCall).toBeDefined();
     // Headers는 이름을 소문자로 정규화한다.
     expect(detailCall!.headers['x-project-id']).toBe('p-owning');
-  });
-
-  it('epic_id만 있으면 그 epic(/goals/)으로 간다 — 풋터 문구도 "상위 목표로 가요"(story #3935 CHANGES, epic 부모는 「스토리」가 아니다)', async () => {
-    stubArtifactPreviewThenDetail(async () => ({
-      ok: true,
-      json: async () => ({ data: { story_id: null, epic_id: 'e-9', doc_id: null } }),
-    }));
-    await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a2" title="목업 B" status={null} />));
-    });
-    await openCard();
-    await flush();
-    const link = document.querySelector('a[href="/goals/e-9"]');
-    expect(link).not.toBeNull();
-    expect(link!.textContent).toContain('상위 목표로 가요');
-  });
-
-  // story #2642(BE #3044) — ArtifactResponse는 artifact 자기 행의 org_id/project_id를
-  // 직접 싣는다(부모 hop 불필요) — story_id/epic_id 분기 둘 다 이 값을 그대로 쓴다.
-  it('story_id + org_slug/project_slug가 있는 artifact는 크로스프로젝트 부모 story로 직행한다', async () => {
-    stubArtifactPreviewThenDetail(async () => ({
-      ok: true,
-      json: async () => ({ data: { story_id: 's-1', epic_id: null, doc_id: null, org_slug: 'acme', project_slug: 'content' } }),
-    }));
-    await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a6" title="목업 E" status={null} />));
-    });
-    await openCard();
-    await flush();
-    expect(document.querySelector('a[href="/acme/content/flow?story=s-1"]')).not.toBeNull();
-    expect(document.querySelector('a[href="/flow?story=s-1"]')).toBeNull();
-  });
-
-  it('epic_id + org_slug/project_slug가 있는 artifact는 크로스프로젝트 부모 epic으로 직행한다', async () => {
-    stubArtifactPreviewThenDetail(async () => ({
-      ok: true,
-      json: async () => ({ data: { story_id: null, epic_id: 'e-9', doc_id: null, org_slug: 'acme', project_slug: 'content' } }),
-    }));
-    await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a7" title="목업 F" status={null} />));
-    });
-    await openCard();
-    await flush();
-    expect(document.querySelector('a[href="/acme/content/goals/e-9"]')).not.toBeNull();
-    expect(document.querySelector('a[href="/goals/e-9"]')).toBeNull();
-  });
-
-  // story #2642(PO 08-14, «FE 단독 가능» 조각) — doc_id가 있는 artifact도 이제 #2168(doc
-  // own-href)과 동형으로 그 doc 자신이 속한 project로 직행한다. 이전엔 project 무관 bare
-  // `/docs?id=`(그나마도 [ws]/[proj]/docs 라이브 라우트가 `?id=`를 안 읽어 죽은 링크였다 —
-  // 이 처방이 그 사각도 같이 없앤다).
-  it('doc_id가 있는 artifact — 그 doc이 속한 project로 직행한다(#2168 재사용, 새 BE 없음)', async () => {
-    stubFetch(async (url) => {
-      if (url.includes('/api/visual-artifacts/preview')) {
-        return { ok: true, json: async () => ({ data: { projectId: 'p-current' } }) };
-      }
-      if (url.includes('/api/visual-artifacts/')) {
-        if (url.includes('/exports')) return { ok: true, json: async () => ({ data: [] }) };
-        if (url.includes('/versions/')) return { ok: false, json: async () => ({}) };
-        return { ok: true, json: async () => ({ data: { story_id: null, epic_id: null, doc_id: 'doc-9' } }) };
-      }
-      if (url.includes('/api/docs/preview')) {
-        expect(url).toContain('doc-9');
-        return { ok: true, json: async () => ({ data: { slug: 'other-doc', orgSlug: 'acme', projectSlug: 'content', projectId: 'p-9' } }) };
-      }
-      return { ok: false, json: async () => ({}) };
-    });
-    await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a4" title="목업 C" status={null} />));
-    });
-    await openCard();
-    await flush(8);
-    const link = document.querySelector('a[href="/acme/content/docs/other-doc/view"]');
-    expect(link).not.toBeNull();
-    expect(link!.textContent).toContain('상위 문서로 가요');
-    // 옛 project-무관 bare 링크가 더는 안 남아야 한다(진짜로 직행 링크로 교체됐는지 확認).
-    expect(document.querySelector('a[href="/docs?id=doc-9"]')).toBeNull();
-  });
-
-  it('doc_id가 있는 artifact — doc preview 조회 실패 시 기존 bare `/docs?id=`로 우아하게 폴백한다(회귀 아님, ④ 원칙)', async () => {
-    stubFetch(async (url) => {
-      if (url.includes('/api/visual-artifacts/preview')) {
-        return { ok: true, json: async () => ({ data: { projectId: 'p-current' } }) };
-      }
-      if (url.includes('/api/visual-artifacts/')) {
-        if (url.includes('/exports')) return { ok: true, json: async () => ({ data: [] }) };
-        if (url.includes('/versions/')) return { ok: false, json: async () => ({}) };
-        return { ok: true, json: async () => ({ data: { story_id: null, epic_id: null, doc_id: 'doc-10' } }) };
-      }
-      return { ok: false, json: async () => ({}) }; // /api/docs/preview 도 이걸로 실패.
-    });
-    await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a5" title="목업 D" status={null} />));
-    });
-    await openCard();
-    await flush(8);
-    const link = document.querySelector('a[href="/docs?id=doc-10"]');
-    expect(link).not.toBeNull();
-    expect(link!.textContent).toContain('상위 문서로 가요');
-  });
-
-  it('전부 null(독립 artifact)이면 회색·행동0 "열 수 있는 화면이 없어요"(거짓 링크 금지)', async () => {
-    stubArtifactPreviewThenDetail(async () => ({
-      ok: true,
-      json: async () => ({ data: { story_id: null, epic_id: null, doc_id: null } }),
-    }));
-    await act(async () => {
-      root.render(wrap(<EmbedCard entity_type="artifact" entity_id="a3" title="독립 목업" status={null} />));
-    });
-    await openCard();
-    await flush();
-    // 링크가 없어야 한다 — 있으면 "갈 수 있다고 말하고 배신하는"(유나 판정) 거짓.
-    expect(document.querySelectorAll('a[href^="/goals/"], a[href^="/flow?story="], a[href^="/docs?id="]').length).toBe(0);
-    expect(document.body.textContent).toContain('열 수 있는 화면이 없어요');
   });
 });
 
@@ -406,8 +317,9 @@ describe('story #2614 AC1/AC3 — artifact(부모 없는 독립 목업)는 몸�
     // AC3 회귀 가드 — 지원 타입(artifact)에서 "미리보기 없음" 문구가 뜨면 빨간불.
     expect(document.body.textContent).not.toContain('이 엔티티는 별도 미리보기가 없습니다');
     expect(document.querySelector('[data-artifact-thumbnail]')).not.toBeNull();
-    // 부모가 없다는 사실 자체는 안 바뀌었다 — 풋터는 여전히 "갈 곳 없음"(거짓 링크 금지 유지).
-    expect(document.body.textContent).toContain('열 수 있는 화면이 없어요');
+    // story 5065 — a parent-less artifact now has a place to go all the same: its OWN screen (the footer link), so the old «갈 곳 없음» is gone for it.
+    expect(document.body.textContent).not.toContain('열 수 있는 화면이 없어요');
+    expect(document.querySelector('a[href^="/artifacts/"]')?.textContent).toContain('전체 보기');
   });
 });
 

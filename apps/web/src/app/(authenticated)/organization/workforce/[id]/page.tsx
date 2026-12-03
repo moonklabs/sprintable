@@ -3,39 +3,40 @@
 import { useEmbeddedServer } from '@/components/embedded-server-context';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatAgentRuntimeLine } from '@/components/agents/agent-management-tab';
 import { sessionStateLabel } from '@/components/chat/agent-session-strip';
 import type { SessionLimit } from '@/lib/agent-session-limit';
 import type { SessionRun } from '@/lib/agent-session-run';
-import { AlertTriangle, ArrowLeft, Check, Copy, MinusCircle, Pencil, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Check, Copy, MinusCircle, Pencil, X, XCircle } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { AgentApiKeyManager } from '@/components/agents/agent-api-key-manager';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 import { AgentConnectionSettingsSection } from '@/components/agents/agent-connection-settings-section';
 import { MessagingPolicySection } from '@/components/agents/messaging-policy-section';
 import { AgentRunProfileSection } from '@/components/agents/agent-run-profile-section';
+import { AgentRunsList } from '@/components/agents/agent-runs-list';
 import { isDesktopRuntime } from '@/lib/agent-run-profile';
 import { Button } from '@/components/ui/button';
 import { Button as DsButton } from '@/components/ds/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ds/tabs';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
-import { EmptyState } from '@/components/ds/empty-state';
+import { ErrorState } from '@/components/ds/error-state';
 import { Card } from '@/components/ds/card';
 import { Chip } from '@/components/ds/chip';
+import { ComputerSummaryValue } from '@/components/agents/computer-summary-value';
 import { IconButton } from '@/components/ds/icon-button';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ds/menu';
 import { PageFrame } from '@/components/ds/page-frame';
 import { PageSplit } from '@/components/ds/page-split';
 import { SummaryCard } from '@/components/ds/summary-card';
-import { TopBarSlot } from '@/components/nav/top-bar-slot';
-import { AgentsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { AgentsTopBarTitle, TitleTopBarSlot, useAgentsTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { OperatorInput } from '@/components/ui/operator-control';
 import { OperatorDropdownSelect } from '@/components/ui/operator-dropdown-select';
 import { DetailCard } from '@/components/agents/detail-card';
 import { AgentProjectAccessSection } from '@/components/settings/agent-project-access-section';
+import { AgentActionPolicySection } from '@/components/agents/agent-action-policy-section';
 import { Avatar } from '@/components/shared/avatar';
 import { AvatarEditCard } from '@/components/shared/avatar-edit-card';
 import { MemberNotificationPreferencesSummary } from '@/components/agents/member-notification-preferences-summary';
@@ -67,14 +68,15 @@ const RUNTIME_STATUS_UI: Record<
 > = {
   supported: { labelKey: 'runtimeSupported', helpKey: 'runtimeSupportedHelp', Icon: Check },
   partial: { labelKey: 'runtimePartial', helpKey: 'runtimePartialHelp', Icon: AlertTriangle },
-  unsupported: { labelKey: 'runtimeUnsupported', helpKey: 'runtimeUnsupportedHelp', Icon: XCircle },
+  // story 5035 follow-up (PO's Two-Pass): «커맨드 미지원» is a PROPERTY of the runtime (Claude Code · Codex · Cursor are all «unsupported» and work fine) — not an error: a neutral dash icon, not the failure cross
+  unsupported: { labelKey: 'runtimeUnsupported', helpKey: 'runtimeUnsupportedHelp', Icon: MinusCircle },
   unset: { labelKey: 'runtimeUnset', helpKey: 'runtimeUnsetHelp', Icon: MinusCircle },
   unknown: { labelKey: 'runtimeUnknown', helpKey: 'runtimeUnknownHelp', Icon: XCircle },
 };
 
-/** story 4912 (C1): the status chip's tone — colour only where it MEANS something (supported = done · partial = needs a hand · unsupported/unknown = failed · unset = neutral). */
+/** story 4912 (C1): the status chip's tone — colour only where it MEANS something (supported = done · partial = needs a hand · unknown = failed · unsupported / unset = neutral: a property, not an error — story 5035 follow-up). */
 const RUNTIME_CHIP_TONE: Record<RuntimeStatus, 'neutral' | 'done' | 'needs-hand' | 'failed'> = {
-  supported: 'done', partial: 'needs-hand', unsupported: 'failed', unset: 'neutral', unknown: 'failed',
+  supported: 'done', partial: 'needs-hand', unsupported: 'neutral', unset: 'neutral', unknown: 'failed',
 };
 
 interface AgentMember {
@@ -82,7 +84,7 @@ interface AgentMember {
   name: string;
   type: 'human' | 'agent';
   role: string;
-  project_id: string;
+  project_id: string | null; // story 5057: null for an agent that holds no project
   is_active: boolean;
   webhook_url: string | null;
   created_by: string | null;
@@ -147,7 +149,7 @@ function isWebhookUrlAllowed(url: string): boolean {
   return /^http:\/\/(localhost|127\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)/i.test(url);
 }
 
-type DetailTab = 'run' | 'keys' | 'notify' | 'access';
+type DetailTab = 'run' | 'runs' | 'keys' | 'notify' | 'access';
 
 export default function AgentDetailPage() {
   const embedded = useEmbeddedServer();
@@ -273,7 +275,8 @@ export default function AgentDetailPage() {
     }
   }, []);
 
-  const fetchWebhookConfigs = useCallback(async (projectId: string) => {
+  const fetchWebhookConfigs = useCallback(async (projectId: string | null) => {
+    if (!projectId) return; // story 5057: a webhook config belongs to a project — an agent that holds none has no config to read
     // story 933248fa 재오픈: GET은 기본 caller-scope라 project_id만으로는 "내(caller) 웹훅"만
     // 돌아온다 — admin이 타 멤버(id) 상세를 보는 중이면 ?member_id=로 그 타깃을 명시 조회해야
     // BE의 admin override(list_webhook_configs)가 실제로 작동한다(write_ok≠read_success).
@@ -466,19 +469,15 @@ export default function AgentDetailPage() {
     const kind = loadError ?? 'failed';
     const backToList = () => { const flatHref = flatHrefRef.current; router.push(flatHref('/organization/workforce?tab=manage')); }; // (read at the press · the ratchet knows the `flatHref(` wrap by this name)
     return (
-      <div className="w-full max-w-3xl mx-auto p-6" data-testid="agent-detail-load-error" data-kind={kind} role="alert">
-        <EmptyState
-          icon="error"
+      <div className="w-full max-w-3xl mx-auto p-6">
+        <ErrorState
+          data-testid="agent-detail-load-error"
+          data-kind={kind}
           title={ta(kind === 'notfound' ? 'detailNotFound' : 'detailLoadFailed')}
-          action={(
-            <div className="flex flex-wrap justify-center gap-2">
-              {kind === 'failed' ? (
-                <DsButton variant="primary" onClick={() => { setLoading(true); void fetchAgent().then((isCurrent) => { if (isCurrent) setLoading(false); }); }}>{tc('retry')}</DsButton>
-              ) : null}
-              <DsButton variant="secondary" onClick={backToList}>{ta('backToList')}</DsButton>
-            </div>
-          )}
-        />
+          onRetry={kind === 'failed' ? () => { setLoading(true); void fetchAgent().then((isCurrent) => { if (isCurrent) setLoading(false); }); } : undefined}
+        >
+          <DsButton variant="secondary" onClick={backToList}>{ta('backToList')}</DsButton>
+        </ErrorState>
       </div>
     );
   }
@@ -591,16 +590,7 @@ export default function AgentDetailPage() {
     ...(computerLine ? [{
       id: 'computer',
       label: ta('detailSummaryComputer'),
-      value: (
-        <span data-testid="agent-running-on" className="flex flex-col gap-0.5">
-          <span>{computerLine}</span>
-          {canManageDevices && computerSetupId ? (
-            <Link href={flatHref(`/desktop#device=${computerSetupId}`)} className="whitespace-nowrap text-ds-small font-medium text-ds-action-text hover:underline" data-testid="agent-see-devices">
-              {ta('seeConnectedDevices')}
-            </Link>
-          ) : null}
-        </span>
-      ),
+      value: <ComputerSummaryValue line={computerLine} devicesHref={canManageDevices && computerSetupId ? flatHref(`/desktop#device=${computerSetupId}`) : null} devicesLabel={ta('seeConnectedDevices')} />,
     }] : []),
     // the key list is read for the people who may manage keys only (canEditBase); for others «no key» would be a guess
     ...(showKeysTab && keysReadOk ? [{ id: 'key', label: ta('detailSummaryKey'), value: hasActiveKey ? ta('detailSummaryKeyHas') : ta('detailSummaryKeyNone') }] : []),
@@ -609,12 +599,8 @@ export default function AgentDetailPage() {
 
   return (
     <PageFrame width="wide">
-      <TopBarSlot title={<AgentsTopBarTitle />} showContextChip />
-      {/* story #1990: replace, 기본 push 아님 — 뒤로가기 재진입 트랩 방지(§3.2). story 4912 (A2): the back link keeps its place; the big «조직 에이전트» title is gone (the top bar says the screen's name). */}
-      <Link href={flatHref('/organization/workforce?tab=manage')} replace className="inline-flex w-fit items-center gap-1.5 text-ds-small text-ds-ink-3 hover:text-ds-ink" data-testid="agent-detail-back">
-        <ArrowLeft className="h-4 w-4" />
-        {ta('title')}
-      </Link>
+      <TitleTopBarSlot title={<AgentsTopBarTitle />} useText={useAgentsTopBarTitleText} showContextChip />
+      {/* story 5035 (C5): no «← 에이전트» link here any more — the list is on the left (wide) or the sheet's own ✕ closes to it (phone); a back link beside its own list is a second door to the same place. */}
 
       <PageSplit asideLabel={ta('detailSideLabel')} aside={<SummaryCard title={ta('detailSummaryTitle')} items={summaryItems} emptyText={ta('detailSummaryEmpty')} emptyLabel={ta('detailSummaryEmptyLabel')} />}>
         <div className="flex flex-col gap-6">
@@ -636,10 +622,10 @@ export default function AgentDetailPage() {
                 className="max-w-32"
               />
               <button type="button" onClick={() => void handleSaveEdit()} disabled={savingEdit} aria-label={tc('save')} className="text-success transition hover:opacity-80 disabled:opacity-50">
-                <Check className="h-4 w-4" />
+                <Check className="size-ds-icon-sm" />
               </button>
               <button type="button" onClick={() => setEditingName(false)} aria-label={tc('cancel')} className="text-muted-foreground hover:text-foreground">
-                <X className="h-4 w-4" />
+                <X className="size-ds-icon-sm" />
               </button>
             </div>
           ) : (
@@ -661,7 +647,7 @@ export default function AgentDetailPage() {
                       aria-label={tc('edit')}
                       className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <Pencil className="size-ds-icon-sm" />
                     </button>
                   )}
                 </div>
@@ -735,6 +721,7 @@ export default function AgentDetailPage() {
       <Tabs value={shownTab} onValueChange={(v) => setDetailTab(v as DetailTab)}>
         <TabsList aria-label={ta('detailTabsLabel')} data-testid="agent-detail-tabs">
           <TabsTrigger value="run">{ta('detailTabRun')}</TabsTrigger>
+          <TabsTrigger value="runs">{ta('detailTabRuns')}</TabsTrigger>
           {showKeysTab ? <TabsTrigger value="keys">{ta('detailTabKeys')}</TabsTrigger> : null}
           {showNotifyTab ? <TabsTrigger value="notify">{ta('detailTabNotify')}</TabsTrigger> : null}
           <TabsTrigger value="access">{ta('detailTabAccess')}</TabsTrigger>
@@ -843,7 +830,7 @@ export default function AgentDetailPage() {
             description={t('agentFakechatDescription')}
             action={freshApiKey ? (
               <DsButton variant="secondary" onClick={() => void handleCopyFakechatEnvKey()}>
-                {fakechatEnvKeyCopied ? <Check className="h-3.5 w-3.5" /> : <><Copy className="mr-1 h-3.5 w-3.5" />{ta('fakechatEnvCopyExport')}</>}
+                {fakechatEnvKeyCopied ? <Check className="size-ds-icon-md" /> : <><Copy className="mr-1 size-ds-icon-md" />{ta('fakechatEnvCopyExport')}</>}
               </DsButton>
             ) : undefined}
           >
@@ -880,6 +867,10 @@ export default function AgentDetailPage() {
           </DetailCard>
         ) : null}
 
+        </TabsContent>
+        {/* story 5035 (C5): this agent's run history — the same list as «전체 보기 › 실행 기록», narrowed to this agent by the server's own `agent_id` filter (no backend change). Not kept mounted: it makes three calls when it opens. */}
+        <TabsContent value="runs" className="pt-4">
+          <AgentRunsList agentId={id} />
         </TabsContent>
         <TabsContent value="keys" keepMounted className="space-y-6 pt-4">
         {/* API Keys */}
@@ -1006,6 +997,8 @@ export default function AgentDetailPage() {
           projects={projects}
           canEdit={(orgRole === 'admin' || orgRole === 'owner') && !isSystemPublisherAgent}
         />
+        {/* story 5041 ② — what this agent may do on its own, per project (an organisation owner / admin's setting; the server refuses everyone else, and the section then draws nothing) */}
+        {(orgRole === 'admin' || orgRole === 'owner') && !isSystemPublisherAgent ? <AgentActionPolicySection agentId={id} projects={projects} /> : null}
         </TabsContent>
       </Tabs>
         </div>

@@ -15,11 +15,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
+import { EventCardBuilder } from '@/components/organization/event-card-builder';
 import { EventDefinerForm } from '@/components/organization/event-definer-form';
 import { type DefinerFormState, deriveDefinition, emptyFormState, tryReverseParse, validateKeySuffix, withHeaderName } from '@/components/organization/event-definer-logic';
 import { useSampleText } from '@/components/organization/use-sample-text';
 
 import { type EventDefinitionResponse } from '@/components/loops/loop-create-dialog';
+import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { fetchWithAuth } from '@/lib/db/client';
 
 import { useJsonFieldDraft } from '@/hooks/use-json-field-draft';
@@ -71,13 +73,17 @@ function parseJsonField(raw: string, field: string): Record<string, unknown> {
 interface EventFormDraft {
   name: string; keySuffix: string; payloadSchema: string; routing: string; blockTemplate: string;
   humanOnly: boolean; rolesCsv: string; definerState: DefinerFormState; tab: 'basic' | 'advanced'; advancedOnly: boolean;
+  /** story 5074 — the card shape in the advanced tab: built with blocks (first) or the JSON text (a draft saved before this had none → blocks) */
+  blockView?: 'build' | 'json';
 }
 
 export function EventFormDialog({
-  mode, target, open, onOpenChange, orgSlug, onSaved, t, tc, addToast,
+  mode, target, open, onOpenChange, orgSlug, onSaved, t, tc, addToast, definitions = [],
 }: {
   mode: 'create' | 'edit';
   target?: EventDefinition | null;
+  /** story 5074 — the events a button of the card may send: the list the page already holds (the disabled ones too) */
+  definitions?: readonly EventDefinition[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orgSlug: string;
@@ -110,11 +116,12 @@ export function EventFormDialog({
         definerState: parsed ?? emptyFormState(),
         tab: parsed ? 'basic' : 'advanced',
         advancedOnly: !parsed,
+        blockView: 'build',
       };
     }
     return {
       name: '', keySuffix: '', payloadSchema: DEFAULT_PAYLOAD_SCHEMA, routing: DEFAULT_ROUTING, blockTemplate: '',
-      humanOnly: false, rolesCsv: '', definerState: emptyFormState(), tab: 'basic', advancedOnly: false,
+      humanOnly: false, rolesCsv: '', definerState: emptyFormState(), tab: 'basic', advancedOnly: false, blockView: 'build',
     };
   }, [mode, target, orgSlug]);
   const [form, setForm, clearFormDraft] = useJsonFieldDraft<EventFormDraft>(
@@ -124,11 +131,14 @@ export function EventFormDialog({
     initialForm,
   );
   const { name, keySuffix, payloadSchema, routing, blockTemplate, humanOnly, rolesCsv, definerState, tab, advancedOnly } = form;
+  const blockView = form.blockView ?? 'build';
+  const tCard = useTranslations('eventCardBuilder');
   const setName = (v: string) => setForm((f) => ({ ...f, name: v }));
   const setKeySuffix = (v: string) => setForm((f) => ({ ...f, keySuffix: v }));
   const setPayloadSchema = (v: string) => setForm((f) => ({ ...f, payloadSchema: v }));
   const setRouting = (v: string) => setForm((f) => ({ ...f, routing: v }));
   const setBlockTemplate = (v: string) => setForm((f) => ({ ...f, blockTemplate: v }));
+  const setBlockView = (v: 'build' | 'json') => setForm((f) => ({ ...f, blockView: v }));
   const setHumanOnly = (v: boolean) => setForm((f) => ({ ...f, humanOnly: v }));
   const setRolesCsv = (v: string) => setForm((f) => ({ ...f, rolesCsv: v }));
   const setDefinerState = (v: DefinerFormState) => setForm((f) => ({ ...f, definerState: v }));
@@ -253,8 +263,9 @@ export function EventFormDialog({
         body: JSON.stringify({ definition_key: savedKey, payload: publishPayload }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-        setTestPublishResult({ ok: false, message: body?.error?.message ?? `HTTP ${res.status}` });
+        // story 5081 — the server's sentence for a person (`user_message` — which field and why for a payload that does not fit); never jsonschema's words, never a bare «HTTP N»
+        const body = await res.json().catch(() => null);
+        setTestPublishResult({ ok: false, message: extractBackendErrorMessage(body, t) ?? t('eventErrorGeneric') });
         return;
       }
       setTestPublishResult({ ok: true });
@@ -278,15 +289,16 @@ export function EventFormDialog({
             `contents` keeps the dialog's layout as before. */}
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'basic' | 'advanced')} className="contents">
         <DialogHeader>
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle>{mode === 'create' ? t('eventCreateDialogTitle') : t('eventEditDialogTitle')}</DialogTitle>
+          {/* story 5074 (PO) — on a phone the tab row used to eat the title's width (one letter per line): the title keeps its own width and the tabs drop to their own line when they do not fit beside it */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-testid="event-dialog-head">
+            <DialogTitle className="shrink-0">{mode === 'create' ? t('eventCreateDialogTitle') : t('eventEditDialogTitle')}</DialogTitle>
               <TabsList activateOnFocus className="shrink-0">
                 <TabsTrigger value="basic" disabled={advancedOnly}>
                   {t('definerTabBasic')}
                 </TabsTrigger>
                 <TabsTrigger value="advanced">
                   {t('definerTabAdvanced')}
-                  {advancedOnly ? <Badge variant="warning" className="ml-1 text-[9px]">{t('definerAdvancedOnlyBadge')}</Badge> : null}
+                  {advancedOnly ? <Badge variant="warning" className="ml-1 text-xs">{t('definerAdvancedOnlyBadge')}</Badge> : null}
                 </TabsTrigger>
               </TabsList>
           </div>
@@ -304,7 +316,7 @@ export function EventFormDialog({
               채워져 있어 "생략"할 이유가 없다 — 사람이 지우고 빈 채로 저장하면 서버가
               422로 막는다, BE 계약 그대로 클라도 재확인). */}
           <div className="mb-3">
-            <label className="mb-1 block text-[11px] font-semibold text-muted-foreground" htmlFor="event-name">
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="event-name">
               {t('eventNameLabel')}
             </label>
             <Input
@@ -314,7 +326,7 @@ export function EventFormDialog({
               placeholder={t('eventNamePlaceholder')}
               className="text-base lg:text-sm"
             />
-            {!name.trim() ? <p className="mt-1 text-[11px] text-muted-foreground">{t('eventNameHint')}</p> : null}
+            {!name.trim() ? <p className="mt-1 text-xs text-muted-foreground">{t('eventNameHint')}</p> : null}
           </div>
           <TabsContent value="basic" className="rounded-sm text-[length:inherit] leading-[inherit] focus-visible:ring-2 focus-visible:ring-ring">
             <EventDefinerForm
@@ -330,7 +342,7 @@ export function EventFormDialog({
           <TabsContent value="advanced" className="rounded-sm text-[length:inherit] leading-[inherit] focus-visible:ring-2 focus-visible:ring-ring">
             <div className="space-y-3">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-muted-foreground" htmlFor="event-key">
+                <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="event-key">
                   {t('eventKeyLabel')}
                 </label>
                 {mode === 'create' ? (
@@ -340,11 +352,11 @@ export function EventFormDialog({
                       <Input id="event-key" value={keySuffix} onChange={(e) => setKeySuffix(e.target.value)} className="font-mono text-base lg:text-sm" />
                     </div>
                     {advancedKeyError ? (
-                      <p className="mt-1 text-[11px] text-destructive">
+                      <p className="mt-1 text-xs text-destructive">
                         {advancedKeyError === 'empty' ? t('definerKeyErrorEmpty') : t('definerKeyErrorCharset')}
                       </p>
                     ) : (
-                      <p className="mt-1 text-[11px] text-muted-foreground">{t('definerKeyHint')}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{t('definerKeyHint')}</p>
                     )}
                   </>
                 ) : (
@@ -353,9 +365,23 @@ export function EventFormDialog({
               </div>
               <JsonField id="event-payload-schema" label={t('eventPayloadSchemaLabel')} value={payloadSchema} onChange={setPayloadSchema} />
               <JsonField id="event-routing" label={t('eventRoutingLabel')} value={routing} onChange={setRouting} />
-              <JsonField id="event-block-template" label={`${t('eventBlockTemplateLabel')} (${tc('optional')})`} value={blockTemplate} onChange={setBlockTemplate} />
+              {/* story 5074 — the card shape is built with blocks first; the JSON text stays one click away and both work on the same text */}
+              <div className="space-y-1.5" data-testid="event-block-template-section">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {blockView === 'build' ? <span className="text-sm font-medium text-foreground">{`${tCard('cardShapeLabel')} (${tc('optional')})`}</span> : <span />}
+                  <div role="group" aria-label={tCard('viewLabel')} className="inline-flex gap-1">
+                    <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'build'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('build')}>{tCard('viewBuild')}</Button>
+                    <Button type="button" size="sm" variant="ghost" aria-pressed={blockView === 'json'} className="aria-pressed:bg-ds-surface-high aria-pressed:font-semibold aria-pressed:text-ds-ink" onClick={() => setBlockView('json')}>{tCard('viewJson')}</Button>
+                  </div>
+                </div>
+                {blockView === 'build' ? (
+                  <EventCardBuilder value={blockTemplate} onChange={setBlockTemplate} payloadSchemaText={payloadSchema} definitions={definitions} onShowJson={() => setBlockView('json')} />
+                ) : (
+                  <JsonField id="event-block-template" label={`${t('eventBlockTemplateLabel')} (${tc('optional')})`} value={blockTemplate} onChange={setBlockTemplate} />
+                )}
+              </div>
               <div className="space-y-1.5">
-                <label className="flex items-center gap-2 text-sm text-foreground">
+                <label className="flex items-center gap-2 text-sm text-foreground touch:min-h-ds-touch">
                   <input type="checkbox" checked={humanOnly} onChange={(e) => setHumanOnly(e.target.checked)} className="size-4" />
                   {t('eventActionAuthHumanOnlyLabel')}
                 </label>
@@ -369,7 +395,7 @@ export function EventFormDialog({
             </div>
           </TabsContent>
           {error ? (
-            <p role="alert" aria-live="assertive" className="mt-3 rounded-md border border-destructive/30 bg-destructive-tint px-3 py-2 text-xs text-foreground">
+            <p role="alert" aria-live="assertive" className="mt-3 rounded-md border border-destructive bg-destructive-tint px-3 py-2 text-xs text-foreground">
               {error}
             </p>
           ) : null}
@@ -398,7 +424,7 @@ export function EventFormDialog({
 function JsonField({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (v: string) => void }) {
   return (
     <div>
-      <label className="mb-1 block text-[11px] font-semibold text-muted-foreground" htmlFor={id}>{label}</label>
+      <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor={id}>{label}</label>
       <textarea
         id={id}
         rows={4}
@@ -443,13 +469,16 @@ export function TestPublishDialog({
         body: JSON.stringify({ definition_key: target.key, payload: parsedPayload }),
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null) as { error?: { message?: string }; detail?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+        // story 5081 — the server's sentence for a person (which field of the payload you typed does not fit · who may publish this) — never jsonschema's words, never a bare «HTTP N»
+        const body = await res.json().catch(() => null);
+        setError(extractBackendErrorMessage(body, t) ?? t('eventErrorGeneric'));
+        return;
       }
       addToast({ type: 'success', title: t('eventTestPublishSuccessToast') });
       onOpenChange(false);
     } catch (e) {
-      setError(e instanceof JsonFieldParseError ? t('eventJsonParseError', { field: e.field }) : e instanceof Error ? e.message : String(e));
+      // (the browser's own exception text — «Failed to fetch» — is English and says nothing to a person)
+      setError(e instanceof JsonFieldParseError ? t('eventJsonParseError', { field: e.field }) : t('eventErrorGeneric'));
     } finally {
       setSending(false);
     }
@@ -464,7 +493,7 @@ export function TestPublishDialog({
         </DialogHeader>
         <JsonField id="event-test-publish-payload" label={t('eventTestPublishPayloadLabel')} value={payload} onChange={setPayload} />
         {error ? (
-          <p role="alert" aria-live="assertive" className="rounded-md border border-destructive/30 bg-destructive-tint px-3 py-2 text-xs text-foreground">
+          <p role="alert" aria-live="assertive" className="rounded-md border border-destructive bg-destructive-tint px-3 py-2 text-xs text-foreground">
             {error}
           </p>
         ) : null}
@@ -495,6 +524,29 @@ export function DeactivateEventDialog({
       description={t('eventDeactivateDialogBody', { key: target?.key ?? '' })}
       cancelLabel={tc('cancel')}
       confirmLabel={t('eventDeactivateConfirmCta')}
+      onConfirm={() => { if (target) onConfirm(target); }}
+    />
+  );
+}
+
+/** story 5080 — the delete question (one confirm — a rare hand, so it lives in the row menu, never a standing button). The server decides what may go (a used event is refused in its own sentence). */
+export function DeleteEventDialog({
+  target, onOpenChange, onConfirm, t, tc,
+}: {
+  target: EventDefinition | null;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (def: EventDefinition) => void;
+  t: ReturnType<typeof useTranslations>;
+  tc: ReturnType<typeof useTranslations>;
+}) {
+  return (
+    <ConfirmDialog
+      open={target !== null}
+      onOpenChange={onOpenChange}
+      title={t('eventDeleteDialogTitle')}
+      description={t('eventDeleteDialogBody', { key: target?.key ?? '' })}
+      cancelLabel={tc('cancel')}
+      confirmLabel={t('eventDeleteConfirmCta')}
       onConfirm={() => { if (target) onConfirm(target); }}
     />
   );

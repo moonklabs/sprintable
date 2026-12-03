@@ -7,7 +7,6 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ArrowLeft, Bell, Bot, CheckCheck, ChevronDown, ChevronRight, Inbox as InboxIcon, Info, Zap, ZapOff, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Button as DsButton } from '@/components/ds/button';
-import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { Badge } from '@/components/ui/badge';
 import { AgentIdentity } from '@/components/ui/agent-identity';
 import { ApprovalsQueue } from '@/components/inbox/approvals-queue';
@@ -28,7 +27,7 @@ import { useOrgDomainLabels } from '@/hooks/use-org-domain-labels';
 import { useEventDefinitionNames } from '@/hooks/use-event-definition-names';
 import { formatAtLeast } from '@/lib/format-at-least';
 import { useFlatHref } from '@/hooks/use-flat-href';
-import { InboxTopBarTitle, useInboxTabLabels } from '@/components/nav/flat-tab-top-bar';
+import { InboxTopBarSlot, useInboxTabLabels } from '@/components/nav/flat-tab-top-bar';
 import { useViewerTimeZone } from '@/components/viewer-time-zone';
 import { dayKeyIn, formatViewerDate, shiftDayKey } from '@/lib/viewer-time-zone';
 
@@ -109,7 +108,7 @@ function AgentJoinedDetailPanel({
     <div className="flex flex-1 flex-col gap-4 px-6 py-6">
       <div className="flex items-start gap-3">
         <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-overlay-fill-1 text-muted-foreground">
-          <Bot className="size-6" />
+          <Bot className="size-ds-icon-lg" />
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -123,7 +122,7 @@ function AgentJoinedDetailPanel({
       </div>
 
       {notification.body ? (
-        <div className="rounded-xl border border-overlay-line-1 bg-muted/55 p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
+        <div className="rounded-xl border border-overlay-line-1 bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
           {notification.body}
         </div>
       ) : null}
@@ -528,16 +527,16 @@ export default function InboxPage() {
 
   return (
     <>
-      <TopBarSlot
-        title={<InboxTopBarTitle tab={activeTab} unreadCount={unreadCount} />}
+      <InboxTopBarSlot
+        tab={activeTab}
+        unreadCount={unreadCount}
         actions={
           // story #4277 — 402폭에서 글자 버튼이 셸 TopBar의 shrink-0 액션 칸을 넓혀 상단바가 가로로 넘쳤다(409/402). 스프린트 상단바 관례:
           // 폰은 아이콘만 · 글자는 sm 이상 · 접근 이름은 aria-label로 유지.
-          <DsButton variant="secondary" onClick={markAllRead} disabled={unreadCount === 0} aria-label={t('markAllRead')} iconStart={<CheckCheck className="size-4 sm:hidden" aria-hidden="true" />}>
+          <DsButton variant="secondary" onClick={markAllRead} disabled={unreadCount === 0} aria-label={t('markAllRead')} iconStart={<CheckCheck className="size-ds-icon-md sm:hidden" aria-hidden="true" />}>
             <span className="hidden sm:inline">{t('markAllRead')}</span>
           </DsButton>
         }
-        showContextChip
       />
 
       {/* story #4130 — 셸이 더 이상 뷰포트 높이 캡을 안 주므로(min-h-0 제거, #4121 픽스)
@@ -546,14 +545,14 @@ export default function InboxPage() {
           #4131, --shell-chrome-h가 TopBar 표시 여부+모바일 탭바를 CSS만으로 합성한 SSOT). */}
       <div className="flex h-[calc(100svh-var(--shell-chrome-h))] min-h-0 flex-col overflow-hidden">
         {/* 탭 — 오늘(Attention Queue) / 알림 / 결재함(게이트). AQ는 전용 뷰로 병행 추가(기존 탭 대체 아님). */}
-        <div className="flex shrink-0 border-b border-border/80 px-4">
+        <div className="flex shrink-0 border-b border-border px-4">
           {INBOX_TABS.map(({ key, label }) => (
             <button
               key={key}
               type="button"
               onClick={() => router.replace(flatHref(`/inbox${key === 'notifications' ? '' : `?tab=${key}`}`), { scroll: false })}
               aria-current={activeTab === key ? 'page' : undefined}
-              className={`border-b-2 px-4 py-2.5 text-xs font-medium transition-colors ${
+              className={`border-b-2 px-4 py-2.5 touch:min-h-ds-touch text-xs font-medium transition-colors ${
                 activeTab === key
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -584,17 +583,17 @@ export default function InboxPage() {
             그 데이터(/api/inbox pending)는 이제 attention 탭의 AttentionQueueView가 흡수해
             보여준다(별 패널 제거, GATE/STEER/BLOCK/Q 병합). */}
         {workflowExecs.length > 0 && (
-          <div className="shrink-0 border-b border-border/80 px-4 py-3">
+          <div className="shrink-0 border-b border-border px-4 py-3">
             <p className="mb-2 text-editorial-meta font-medium text-muted-foreground">{t('workflowExecutionLabel')}</p>
             <div className="flex flex-col gap-1.5">
               {workflowExecs.slice(0, 5).map((exec) => (
-                <div key={exec.id} className="flex items-center gap-2 rounded-lg bg-muted/55 px-3 py-2 text-xs">
+                <div key={exec.id} className="flex items-center gap-2 rounded-lg bg-ds-surface-sunk px-3 py-2 text-xs">
                   {exec.status === 'matched' ? (
                     // story #2590(TIER1 아이콘) — text-warning은 tint 유무와 무관하게 3.0 미달
                     // (실측, #2420 doc) — text-foreground로 잠정 통일.
-                    <Zap className="h-3.5 w-3.5 shrink-0 text-foreground" />
+                    <Zap className="size-ds-icon-sm shrink-0 text-foreground" />
                   ) : (
-                    <ZapOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <ZapOff className="size-ds-icon-sm shrink-0 text-muted-foreground" />
                   )}
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     {exec.rule_name ?? exec.event_type}
@@ -614,7 +613,7 @@ export default function InboxPage() {
             (lg+ unchanged). lg(1024px) matches MOBILE_BREAKPOINT/GNB lg:hidden SSOT — md(768px)
             caused a 768-1023 tablet seam where the mobile bottom-tab shell and this master-detail
             split disagreed on what "mobile" means. */}
-        <div className={`flex w-full min-w-[320px] flex-col border-r border-border/80 lg:max-w-[420px] max-lg:min-w-0 ${selectedId ? 'max-lg:hidden' : ''}`}>
+        <div className={`flex w-full min-w-80 flex-col border-r border-border lg:max-w-105 max-lg:min-w-0 ${selectedId ? 'max-lg:hidden' : ''}`}>
           <div className="focus-inset flex-1 overflow-y-auto py-2">
             {loading ? (
               <div className="space-y-2 px-3 pt-2">
@@ -624,7 +623,7 @@ export default function InboxPage() {
               </div>
             ) : loadFailed ? (
               // story #4295 — 못 불러온 것은 «알림 없음»과 다른 사실 — 결재 큐(gate-inbox-load-error)와 같은 모양 · 다시 시도.
-              <div className="mx-3 mt-2 rounded-xl border border-dashed border-destructive/30 bg-destructive-tint px-4 py-5 text-center" data-testid="inbox-notifications-load-error">
+              <div className="mx-3 mt-2 rounded-xl border border-dashed border-destructive bg-destructive-tint px-4 py-5 text-center" data-testid="inbox-notifications-load-error">
                 <p className="text-sm text-foreground">{t('notificationsLoadError')}</p>
                 <Button variant="outline" size="sm" className="mt-2" onClick={retryFirstPage}>
                   {tCommon('retry')}
@@ -641,14 +640,14 @@ export default function InboxPage() {
                   {/* 목업 ③: 날짜 section 라벨(calm·NOT uppercase) */}
                   <p className="px-3 pt-3 pb-1 text-editorial-meta font-medium text-muted-foreground">{section.label}</p>
                   {/* 목업 ④: dense rows — per-item 카드 테두리 제거·divide-y로 구분·content-dominant */}
-                  <div className="divide-y divide-border/60">
+                  <div className="divide-y divide-border">
                     {section.items.map((item) => {
                       // f2ec5395: status_changed 그룹 엔트리(접힘 default·chevron 토글·헤더클릭=내비+일괄읽음).
                       if (item.kind === 'group') {
                         const expanded = expandedGroups.has(item.key);
                         return (
                           <div key={`group-${item.key}`} data-row-key={`group-${item.key}`}>
-                            <div className="relative flex items-stretch transition hover:bg-muted/40">
+                            <div className="relative flex items-stretch transition hover:bg-ds-surface-high">
                               {/* story #2023 ⓑ: 미읽음=L5(시스템 상태), 브랜드 아님 */}
                               {item.hasUnread ? <span className="absolute left-0 top-0 h-full w-0.5 bg-ds-action" aria-hidden /> : null}
                               <button
@@ -658,7 +657,7 @@ export default function InboxPage() {
                                 aria-label={expanded ? t('collapseHistory') : t('expandHistory')}
                                 className="flex shrink-0 items-center px-2 text-muted-foreground transition hover:text-foreground"
                               >
-                                {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                                {expanded ? <ChevronDown className="size-ds-icon-sm" /> : <ChevronRight className="size-ds-icon-sm" />}
                               </button>
                               <button
                                 type="button"
@@ -667,7 +666,7 @@ export default function InboxPage() {
                                 className="flex min-w-0 flex-1 items-start gap-3 py-2.5 pr-3 text-left"
                               >
                                 <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-overlay-fill-1 text-muted-foreground">
-                                  <NotifIcon type={item.latest.type} fallback={Bell} className="size-4" />
+                                  <NotifIcon type={item.latest.type} fallback={Bell} className="size-ds-icon-sm" />
                                 </div>
                                 <div className="min-w-0 flex-1 space-y-0.5">
                                   <div className="flex items-start justify-between gap-2">
@@ -698,7 +697,7 @@ export default function InboxPage() {
                               <div className="space-y-1.5 py-2 pl-9 pr-3">
                                 {item.notifications.map((n, idx) => (
                                   <div key={n.id} className="flex items-center gap-2 text-xs">
-                                    <span className={`size-1.5 shrink-0 rounded-full ${idx === 0 ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                                    <span className={`size-1.5 shrink-0 rounded-full ${idx === 0 ? 'bg-success' : 'bg-ds-line-strong'}`} />
                                     <span className="min-w-0 flex-1 truncate text-foreground">{composeNotificationDisplay(n, t, eventPreviewHelpers).title}</span>
                                     <span className="shrink-0 text-micro text-muted-foreground">{formatTime(n.created_at)}</span>
                                   </div>
@@ -759,12 +758,12 @@ export default function InboxPage() {
                           type="button"
                           onClick={() => void selectNotification(notification)}
                           aria-current={isSelected ? 'true' : undefined}
-                          className={`relative flex w-full items-start gap-3 px-3 py-2.5 text-left transition ${isSelected ? 'bg-accent' : 'hover:bg-muted/40'}`}
+                          className={`relative flex w-full items-start gap-3 px-3 py-2.5 text-left transition ${isSelected ? 'bg-accent' : 'hover:bg-ds-surface-high'}`}
                         >
                           {/* 목업 ④: unread=좌측 accent strip(박시 카드 bg 대체). story #2023 ⓑ: L5(시스템 상태), 브랜드 아님 */}
                           {!notification.is_read ? <span className="absolute left-0 top-0 h-full w-0.5 bg-ds-action" aria-hidden /> : null}
                           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-overlay-fill-1 text-muted-foreground">
-                            <NotifIcon type={notification.type} fallback={Info} className="size-4" />
+                            <NotifIcon type={notification.type} fallback={Info} className="size-ds-icon-sm" />
                           </div>
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-start justify-between gap-2">
@@ -819,9 +818,9 @@ export default function InboxPage() {
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className="flex shrink-0 items-center gap-1.5 border-b border-border/80 px-4 py-2.5 text-sm font-medium text-muted-foreground transition hover:text-foreground lg:hidden"
+              className="flex shrink-0 items-center gap-1.5 border-b border-border px-4 py-2.5 text-sm font-medium text-muted-foreground transition hover:text-foreground lg:hidden"
             >
-              <ArrowLeft className="size-4" />
+              <ArrowLeft className="size-ds-icon-md" />
               {t('backToList')}
             </button>
           ) : null}
@@ -837,7 +836,7 @@ export default function InboxPage() {
             <div className="flex flex-1 flex-col gap-4 px-6 py-6">
               <div className="flex items-start gap-3">
                 <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-overlay-fill-1 text-muted-foreground">
-                  <NotifIcon type={selectedNotification.type} fallback={Info} className="size-5" />
+                  <NotifIcon type={selectedNotification.type} fallback={Info} className="size-ds-icon-md" />
                 </div>
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -854,7 +853,7 @@ export default function InboxPage() {
               </div>
 
               {selectedDisplay?.body ? (
-                <div className="rounded-xl border border-overlay-line-1 bg-muted/55 p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
+                <div className="rounded-xl border border-overlay-line-1 bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
                   {selectedDisplay.body}
                 </div>
               ) : null}
@@ -881,8 +880,8 @@ export default function InboxPage() {
             )
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-              <div className="flex size-14 items-center justify-center rounded-xl bg-muted/55">
-                <InboxIcon className="size-6 text-muted-foreground" />
+              <div className="flex size-14 items-center justify-center rounded-xl bg-ds-surface-sunk">
+                <InboxIcon className="size-ds-icon-lg text-muted-foreground" />
               </div>
               <p className="text-sm font-medium text-muted-foreground">{t('selectToView')}</p>
             </div>

@@ -91,3 +91,21 @@ export function segmentMessageContent(
   flushText();
   return segments;
 }
+
+/**
+ * story 5091 (PO 12-01) — a link group in the words that the server's progress card already shows is drawn ONCE: the card stays (it carries the state and the done bar the group lacks) and the group is dropped — only when EVERY
+ * object of the group (kind + id) is among the card's pointers; a partial overlap draws both (the group names something the card does not). Web only: the stored message and the server are untouched, and an older message gets
+ * the same treatment. `covered` = the card's pointers (`under_refs`) of a card that IS drawn; null / empty = nothing is dropped.
+ */
+export function dropGroupsCoveredByCard(
+  segments: MessageSegment[],
+  covered: ReadonlyArray<{ kind: string; ref: string }> | null | undefined,
+): MessageSegment[] {
+  if (!covered || covered.length === 0) return segments;
+  const have = new Set(covered.map((c) => `${c.kind.toLowerCase()}:${c.ref.toLowerCase()}`));
+  return segments.filter((seg) => !(
+    seg.kind === 'group'
+    && seg.refs.length > 0
+    && seg.refs.every((r) => have.has(`${seg.entityType.toLowerCase()}:${r.entityId.toLowerCase()}`))
+  ));
+}

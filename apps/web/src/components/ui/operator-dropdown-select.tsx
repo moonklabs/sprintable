@@ -54,13 +54,13 @@ export function OperatorDropdownSelect({
             type="button"
             {...(ariaLabelledBy ? { id: triggerId, 'aria-labelledby': `${ariaLabelledBy} ${triggerId}` } : {})}
             className={cn(
-              'flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50',
+              'flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-ds-surface-high disabled:cursor-not-allowed disabled:opacity-50',
               !selectedOption && 'text-muted-foreground',
               className,
             )}
           >
             <span className="truncate">{displayLabel}</span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <ChevronDown className="size-ds-icon-md shrink-0 text-muted-foreground" />
           </button>
         }
       />
@@ -72,7 +72,7 @@ export function OperatorDropdownSelect({
             onClick={() => !option.disabled && onValueChange(option.value)}
           >
             <span className="flex-1 truncate">{option.label}</span>
-            {option.value === value && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+            {option.value === value && <Check className="size-ds-icon-sm shrink-0 text-primary" />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

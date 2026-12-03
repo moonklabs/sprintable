@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import os
 import secrets
 import uuid
@@ -96,7 +97,63 @@ def _ok(data: object, status_code: int = 200) -> JSONResponse:
     return JSONResponse({"data": data, "error": None, "meta": None}, status_code=status_code)
 
 
+# story 5125 — the refused sign-in / OAuth answers that leave ONE log line. Cloud Run's request log was the only place a refused sign-in could be counted; on the VM there is none (Caddy's access log keeps no
+# address and no URI, uvicorn's access lines are not shipped on purpose), and a wrong password is written to the audit TABLE only. The prod login-error probe (infra/probe_prod_auth_errors.py) reads this line.
+# CLOSED: only these code constants are ever logged — never a value of the request (no e-mail, no user id, no address, no token, no user agent, no message text). A test pins that every code is one the source really answers with.
+AUTH_OUTCOME_CODES = frozenset({
+    "INVALID_CREDENTIALS", "ACCOUNT_LOCKED",  # password sign-in (and a provider sign-in whose account is no longer valid)
+    "INVALID_TOTP", "TOTP_LOCKED", "TOTP_REPLAYED",  # the second step of a password sign-in (`TOTP_REQUIRED` is NOT here: it is the step being asked for, not a failure)
+    "SETUP_CODE_REQUIRED", "SIGNUP_CLOSED",  # a sign-up refused by this server's owner rules (`server_owner_setup.signup_refusal`: the code comes back dynamically — `_err(refusal[0], …)`)
+    "OAUTH_EMAIL_NOT_VERIFIED",  # a provider identity whose e-mail the provider did not verify, matching an existing account
+    "INVALID_STATE", "INVALID_PROVIDER", "OAUTH_MISSING_INFO", "TOS_NOT_ACCEPTED", "EMAIL_CONFLICT",  # the OAuth callback's own answers
+    "OAUTH_TOKEN_EXCHANGE_FAILED", "OAUTH_NO_TOKEN", "OAUTH_USERINFO_FAILED",  # the code→token→userinfo exchange (`OAuthExchangeError`)
+    "LINK_SESSION_MISMATCH", "PROVIDER_ALREADY_LINKED",  # linking a provider to a signed-in account
+})
+
+
+# A flood of refused answers must not become a flood of log lines (and of Cloud Logging bytes): the OAuth callback has no per-address limit, so an anonymous caller can make it answer INVALID_STATE as often as it likes.
+# Per code and per process, at most this many lines a minute. The FIRST answer past the limit writes one `auth_outcome_suppressed` line at once (count=1: the flood is visible even if it stops dead), the rest of that
+# minute is COUNTED and written as one more `auth_outcome_suppressed` line when the next minute's first answer of that code arrives. A flood that stops dead leaves the tail of its last minute unwritten — an under-count
+# of the suppressed part only; the lines kept stay exact, and the first line says the limit was hit.
+_OUTCOME_LINES_PER_MINUTE = 60
+_outcome_window: dict[str, list[int]] = {}  # code -> [minute, lines written this minute, suppressed and not yet written, 1 once the first suppression of this minute was written]
+
+
+def _write_suppressed(code: str, count: int) -> None:
+    logger.warning(
+        "auth.outcome suppressed code=%s count=%s", code, count,
+        extra={"structured": {"event": "auth_outcome_suppressed", "code": code, "count": count}},
+    )
+
+
+def _note_auth_outcome(code: str, status_code: int) -> None:
+    minute = int(time.monotonic() // 60)
+    window = _outcome_window.setdefault(code, [minute, 0, 0, 0])
+    if window[0] != minute:
+        carried = window[2]
+        window[:] = [minute, 0, 0, 0]
+        if carried:
+            _write_suppressed(code, carried)
+    if window[1] >= _OUTCOME_LINES_PER_MINUTE:
+        if not window[3]:
+            window[3] = 1
+            _write_suppressed(code, 1)  # the limit was hit: say so at once
+        else:
+            window[2] += 1
+        return
+    window[1] += 1
+    logger.warning(
+        "auth.outcome code=%s status=%s", code, status_code,
+        extra={"structured": {"event": "auth_outcome", "code": code, "status": status_code}},  # no user id · no e-mail · no address · no token
+    )
+
+
 def _err(code: str, message: str, status_code: int = 400, *, headers: dict[str, str] | None = None) -> JSONResponse:
+    if code in AUTH_OUTCOME_CODES:
+        try:
+            _note_auth_outcome(code, status_code)
+        except Exception:  # the log line is best effort: a failing handler / filter must never turn a 400 / 401 answer into a 500
+            pass
     return JSONResponse(
         {"data": None, "error": {"code": code, "message": message}, "meta": None},
         status_code=status_code,
@@ -140,6 +197,7 @@ class RegisterRequest(BaseModel):
     display_name: str  # AC3: 필수
     tos_accepted: bool = False
     invite_token: str | None = None  # AC2: 초대 토큰 (가입 후 자동 수락)
+    setup_code: str | None = None  # story 5023: a workspace server with no owner yet asks for its setup code (see services/server_owner_setup.py)
     # story #3204(acquisition 계측) — proxy.ts의 first-touch 쿠키를 FE route.ts가 그대로
     # 실어 보낸다(신뢰 경계 밖 값, 자유 텍스트로만 취급 — 인가/조회 키로 안 씀).
     signup_utm_source: str | None = None
@@ -1233,6 +1291,14 @@ async def _refresh_session_context(
             return {}
         return md
     if rt_org_id is not None and rt_org_id in live_orgs:
+        # story 5041 (④ lap): the session's project is re-applied ONLY while it is still a project the person can reach in this org. One that was deleted since the token was made (the person deleted the project they stand
+        # in — or an agent's card for it was pressed) is no longer a row `users.last_project_id` may point at (a foreign-key violation: the refresh was a 500); the resolution below then lands on a live project, or on none.
+        # The project row is locked FOR KEY SHARE first (the lock the foreign-key write would take anyway): the delete road takes the row FOR UPDATE before it removes it, so a delete in flight finishes first (and the access check below then
+        # says no) or waits for this transaction — it can no longer slip in between «reachable» and the write.
+        if rt_project_id is not None:
+            await session.execute(select(Project.id).where(Project.id == rt_project_id).with_for_update(key_share=True))
+            if not await has_project_access(session, user.id, rt_project_id, rt_org_id):
+                rt_project_id = None
         if rt_project_id is not None:
             user.last_project_id = rt_project_id
         return await _build_app_metadata(user, session, org_id=rt_org_id, project_id=rt_project_id)
@@ -1265,6 +1331,12 @@ async def register(
 ) -> JSONResponse:
     if not body.tos_accepted:
         return _err("TOS_NOT_ACCEPTED", "You must accept the Terms of Service to register", 400)
+
+    # story 5023: a workspace server's first-owner rule is judged BEFORE anything about the e-mail is said (a closed server does not tell a stranger which addresses exist)
+    from app.services import server_owner_setup
+    refusal = await server_owner_setup.signup_refusal(session, email=body.email, setup_code_given=body.setup_code, invite_token=body.invite_token)
+    if refusal is not None:
+        return _err(refusal[0], refusal[1], 403)
 
     existing = await _get_user_by_email(session, body.email)
     if existing:
@@ -2314,6 +2386,12 @@ async def oauth_callback(
             # `email_verified` 참) — 예전엔 무조건 True여서 공급자가 «미확인»이라 한 주소도 초대 자동 수락 문을 열었다.
             if not body.tos_accepted:
                 return _err("TOS_NOT_ACCEPTED", "You must accept the Terms of Service to register", 400)
+            # story 5023: a workspace server's first-owner rule holds for a sign-up by a provider too. BY DESIGN a provider can never make the FIRST owner of a server: the setup code is typed with a password sign-up (the server host has no provider
+            # configured anyway), so here there is no code — with no owner this is refused (SETUP_CODE_REQUIRED) and with an owner only an invitation opens it.
+            from app.services import server_owner_setup
+            refusal = await server_owner_setup.signup_refusal(session, email=email, setup_code_given=None, invite_token=body.invite_token)
+            if refusal is not None:
+                return _err(refusal[0], refusal[1], 403)
             from app.services.agent_onboarding_config import resolve_locale_from_request
             user = User(
                 email=email,
@@ -2574,7 +2652,12 @@ async def reset_password(
     if _hashlib.sha256(user.hashed_password.encode()).hexdigest()[:16] != pw_sig:
         return _err("INVALID_TOKEN", "Reset token has already been used", 400)
 
-    if not user.email_verified:
+    from app.services import server_owner_setup
+
+    # story 5023 (f): on a workspace SERVER (no mail) a reset link is never mailed — the owner HANDS it over (5023 d), and whoever opens it (the owner himself, too) has proved no mailbox. So there it does not take the
+    # «unproved account» road below: it would make the account `email_verified` (which opens `/invites/mine` — every other organization's pending invitation for that address, no token) and drop the person's two-factor
+    # secret and provider links (the owner stepping round them). It takes the road of a verified account: the password changes, every refresh session ends (an access token already issued lives out its hour, as for any verified account's reset), nothing else is touched.
+    if not user.email_verified and not server_owner_setup.enabled():
         # story 4725 (Didi): the mailed reset link proves the mailbox of an account nobody had proved — the owner takes it over: verified, the new password,
         # and what an earlier squatter may have left (provider identities, a two-factor secret, every sign-in) dropped. A VERIFIED account keeps its
         # provider links and its two-factor secret through a reset (only sessions end, below).
@@ -3056,6 +3139,9 @@ class AuthMeResponse(BaseModel):
     resolved_default_project_id: str | None = None
     is_project_ambiguous: bool = False
     accessible_project_ids: list[str] = []
+    # story 5095 (B): this server takes an AGENT's send with a `client_nonce` and answers a send that comes again with the same token with the message it already made (never a second copy). The MCP reads it at connection and
+    # sends again after a lost answer ONLY when it is true — an older server has no such field (false for the reader), and a second send there would be a second message. Always true on a server that has this field.
+    agent_send_nonce: bool = True
     # story #3195(온보딩·FE) — 온보딩 1/4가 "이메일 인증 필요"를 제출(400) 前에 선제 고지하려면
     # 이 신호가 필요했다. api_key 컨텍스트(에이전트)는 User 행이 없어 None(무의미 — 온보딩 게이트
     # 자체가 인간 전용이라 agent 소비처는 이 필드를 참조하지 않는다).

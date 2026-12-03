@@ -177,7 +177,7 @@ export function KanbanTrustColumn({
       ref={setNodeRef}
       data-board-column={id}
       // 4908 — 열은 «내용 칸 층»(LAYER.panel): 바탕과 카드 사이를 면으로 가른다(바탕 → 열 ≥ 0.03 · 열 → 카드 ≥ 0.05, layer-rule.test). 잠긴 열은 같은 면에 안내 글만 다르다.
-      className={`flex h-full w-[280px] min-w-[240px] flex-col rounded-xl border p-3 transition lg:[@media(max-height:600px)]:py-2 ${LAYER.panel} ${
+      className={`flex h-full w-70 min-w-60 flex-col rounded-xl border p-3 transition lg:[@media(max-height:600px)]:py-1.5 ${LAYER.panel} ${
         closedDuringDrag ? 'border-ds-line opacity-45' : isOver ? 'border-ds-action ring-1 ring-ds-action' : 'border-ds-line'
       }`}
     >
@@ -185,22 +185,22 @@ export function KanbanTrustColumn({
         {/* story #2969 §1.3-b(doc proofline-system-layer-2969, PR-6) — 유나 실픽셀 갭 fix:
             kanban-column.tsx(클래식 축)만 하고 이 파일(6단계 신뢰축=기본 보드 화면)을
             놓쳤던 것. 컬럼헤더=소헤딩(Heading 무게), 크기(text-xs)·sans 불변. */}
-        <h3 className="flex items-center gap-2 text-xs font-extrabold text-ds-ink">
+        <h3 className="flex items-center gap-2 text-xs font-extrabold text-ds-ink lg:[@media(max-height:600px)]:leading-5"> {/* story 5048 T0 ②d: 글자 16/24 — 낮은 창(≤ 600)에서는 제목 줄높이 20으로(열 칸 ≥ 90) */}
           <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
           {label}
           {locked && <Lock className="size-3 text-ds-ink-3" aria-hidden="true" />}
         </h3>
         <div className="flex items-center gap-1.5">
-          <span className="text-xs tabular-nums text-ds-ink-3">{hasMore ? `${stories.length}+` : stories.length}</span>
+          <span className="text-xs tabular-nums text-ds-ink-3 lg:[@media(max-height:600px)]:leading-5">{hasMore ? `${stories.length}+` : stories.length}</span>
           {!locked && onCreateStory ? (
             <button
               type="button"
               aria-label={t('addStory')}
               title={t('addStory')}
               onClick={startCompose}
-              className="flex h-5 w-5 items-center justify-center rounded text-ds-ink-3 transition hover:bg-ds-surface-high hover:text-ds-ink"
+              className="flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded text-ds-ink-3 transition hover:bg-ds-surface-high hover:text-ds-ink"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="size-ds-icon-sm" />
             </button>
           ) : null}
         </div>
@@ -212,7 +212,7 @@ export function KanbanTrustColumn({
       )}
 
       {!locked && composing ? (
-        <div className="mb-2 rounded-xl border border-primary/30 bg-background/50 p-2">
+        <div className="mb-2 rounded-xl border border-ds-line-control bg-background/50 p-2">
           <Input
             ref={inputRef}
             autoFocus
@@ -254,7 +254,7 @@ export function KanbanTrustColumn({
       <SortableContextCompat items={stories.map((s) => s.id)} strategy={verticalListSortingStrategy} disabled={locked}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-1.5 [&>*]:shrink-0">
           {stories.length === 0 && !composing ? (
-            <div className="flex min-h-[100px] items-center justify-center px-4 text-center">
+            <div className="flex min-h-25 items-center justify-center px-4 text-center">
               <p className="text-xs text-ds-ink-3">{t('noStories')}</p>
             </div>
           ) : null}

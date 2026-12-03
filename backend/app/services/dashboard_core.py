@@ -14,11 +14,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.pm import Story, Task
 from app.models.team import TeamMember
-from app.schemas.dashboard import StoryItem, TaskItem
+from app.schemas.dashboard import ForMember, StoryItem, TaskItem
 
 
 class MemberNotFoundError(ValueError):
     """member_id가 caller org 소속 활성 멤버가 아님 — 호출 라우터가 404로 번역한다."""
+
+
+async def get_member_identity(session: AsyncSession, *, org_id: uuid.UUID, member_id: uuid.UUID) -> ForMember:
+    """story 5100 — who `member_id` is (id · name · type), for the `for_member` field of the answers that list a member's work. The same org + active rule as `get_my_work`
+    (call it after: a member that is not there is the same `MemberNotFoundError`)."""
+    row = (await session.execute(
+        select(TeamMember.id, TeamMember.name, TeamMember.type).where(
+            TeamMember.id == member_id, TeamMember.org_id == org_id, TeamMember.is_active.is_(True)
+        ).limit(1)
+    )).first()
+    if row is None:
+        raise MemberNotFoundError(f"member {member_id} not found or inactive in org {org_id}")
+    return ForMember(id=row[0], name=row[1] or "", type=row[2])
 
 
 async def get_my_work(

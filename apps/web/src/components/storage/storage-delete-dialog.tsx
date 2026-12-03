@@ -52,20 +52,20 @@ export function StorageDeleteDialog({ asset, open, onOpenChange, onDeleted }: St
           showCloseButton={false}
           // [SID:4375] 머리 줄이 보이는 제목이다(DialogTitle 아님 → 창 이름 0이던 자리) — 그 줄로 창 이름을 잇는다(배치 무변경).
           aria-labelledby={asset ? titleId : undefined}
-          className="flex w-[440px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[440px]"
+          className="flex w-110 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-110"
         >
           {asset ? (
             <>
               {/* Header — 고정(scroll 영역 밖) */}
-              <div id={titleId} className="flex shrink-0 items-center gap-[9px] px-[18px] pb-[6px] pt-[18px] text-[15px] font-[650] text-foreground">
+              <div id={titleId} className="flex shrink-0 items-center gap-[9px] px-[18px] pb-[6px] pt-[18px] text-xs font-[650] text-foreground">
                 <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-destructive-tint text-destructive">
-                  <AlertTriangle className="size-[15px]" />
+                  <AlertTriangle className="size-ds-icon-sm" />
                 </span>
                 {t('deleteTitle')}
               </div>
 
               {/* Body — usage list가 길면 이 영역만 내부 스크롤(footer는 항상 노출) */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-[18px] pb-[14px] pt-[4px] text-[13px] leading-[1.55] text-muted-foreground">
+              <div className="min-h-0 flex-1 overflow-y-auto px-[18px] pb-[14px] pt-1 text-xs leading-[1.55] text-muted-foreground">
                 {t.rich('deleteBody', {
                   name: asset.name,
                   // story #4120 — 조사를 문자열에 고정하지 않고 렌더 시점에 결정적으로 고른다
@@ -77,8 +77,8 @@ export function StorageDeleteDialog({ asset, open, onOpenChange, onDeleted }: St
                 {usageCount > 0 ? (
                   <>
                     {/* story #2590(TIER1) — tint 위 계열색 글자는 text-foreground(#2420 규칙). */}
-                    <div className="mt-[10px] flex items-center gap-2 rounded-[0.5rem] bg-warning/15 px-3 py-[10px] text-[12px] font-semibold text-foreground">
-                      <Link2 className="size-[15px] shrink-0" />
+                    <div className="mt-[10px] flex items-center gap-2 rounded-[0.5rem] bg-warning-tint px-3 py-[10px] text-xs font-semibold text-foreground">
+                      <Link2 className="size-ds-icon-sm shrink-0" />
                       {t('deleteImpact', { count: usageCount })}
                     </div>
                     <div className="mt-[10px]">

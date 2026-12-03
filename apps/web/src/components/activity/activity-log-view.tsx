@@ -7,6 +7,7 @@ import { Button as DsButton } from '@/components/ds/button';
 import { Icon } from '@/components/ds/icon';
 import { useToast } from '@/components/ui/toast';
 import { EmptyState } from '@/components/ds/empty-state';
+import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { FilterSelect, type FilterOption } from './filter-select';
@@ -19,7 +20,7 @@ import { useViewerTimeZone } from '@/components/viewer-time-zone';
 import { actorRowLabels, memberDisplayLabel, memberOptionLabels } from '@/lib/member-display';
 import { dateKeysToInstants, defaultPastDaysDateRange, resolveDisplayTimezone } from '@/lib/schedule-format';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
-import { ActivityTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { ActivityTopBarTitle, TitleTopBarSlot, useActivityTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { SectionHeader } from '@/components/ds/section-header';
 import { AuditDetail } from './audit-detail';
@@ -306,11 +307,11 @@ export function ActivityLogView({ projectId }: ActivityLogViewProps) {
 
   return (
     <>
-      <TopBarSlot title={<ActivityTopBarTitle />} showContextChip />
+      <TitleTopBarSlot title={<ActivityTopBarTitle />} useText={useActivityTopBarTitleText} showContextChip />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Filters */}
-        <div className="flex-shrink-0 border-b border-border/80 px-6 py-3">
+        <div className="flex-shrink-0 border-b border-border px-6 py-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <div className="flex flex-wrap items-center gap-2">
               <FilterSelect value={actorFilter} onValueChange={setActorFilter} options={actorOptions} label={t('filterActor')} className="w-36" />
@@ -354,15 +355,7 @@ export function ActivityLogView({ projectId }: ActivityLogViewProps) {
             </div>
           ) : loadError ? (
             <div className="flex h-64 items-center justify-center">
-              <EmptyState
-                title={tc('error')}
-                description={tc('errorDescription')}
-                action={
-                  <DsButton onClick={reload} iconStart={<Icon name="refresh" size={14} />}>
-                    {tc('retry')}
-                  </DsButton>
-                }
-              />
+              <ErrorState description={tc('errorDescription')} onRetry={reload} />
             </div>
           ) : loading ? (
             <SkeletonGroup label={tc('loading')} className="space-y-1.5">
@@ -373,7 +366,7 @@ export function ActivityLogView({ projectId }: ActivityLogViewProps) {
               title={t('emptyTitle')}
               description={t('emptyDescription')}
               action={
-                <DsButton onClick={reload} iconStart={<Icon name="refresh" size={14} />}>
+                <DsButton onClick={reload} iconStart={<Icon name="refresh" size="md" />}>
                   {t('reload')}
                 </DsButton>
               }
@@ -417,7 +410,7 @@ export function ActivityLogView({ projectId }: ActivityLogViewProps) {
           )}
         </div>
         {isWide && !forbidden && !loadError && (isXl || selected) ? (
-          <aside aria-label={t('detailHeading')} className="w-[360px] shrink-0 overflow-y-auto border-l border-ds-line p-4">
+          <aside aria-label={t('detailHeading')} className="w-90 shrink-0 overflow-y-auto border-l border-ds-line p-4">
             {selected ? (
               <AuditDetail ref={detailRef} id={DETAIL_ID} item={selected} actorLabel={selected.actor_id ? actorLabels.get(selected.actor_id) ?? null : null} claim={auditClaim(selected)} onClose={closeDetail} />
             ) : (

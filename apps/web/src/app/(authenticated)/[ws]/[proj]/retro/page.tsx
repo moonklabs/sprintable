@@ -151,9 +151,9 @@ export default function RetroPage() {
         actions={
           <Button size="sm" variant="outline" onClick={() => setShowCreateForm((v) => !v)}>
             {showCreateForm ? (
-              <><X className="mr-1.5 h-3.5 w-3.5" />{tc('cancel')}</>
+              <><X className="mr-1.5 size-ds-icon-md" />{tc('cancel')}</>
             ) : (
-              <><Plus className="mr-1.5 h-3.5 w-3.5" />{t('newSession')}</>
+              <><Plus className="mr-1.5 size-ds-icon-md" />{t('newSession')}</>
             )}
           </Button>
         }
@@ -168,7 +168,7 @@ export default function RetroPage() {
       <div className="focus-inset flex flex-col gap-0">
         {/* Create new session — toggle via TopBar button */}
         {showCreateForm && (
-          <div className="flex-shrink-0 border-b border-border/80 px-4 py-4">
+          <div className="flex-shrink-0 border-b border-border px-4 py-4">
             <div className="flex flex-wrap gap-2">
               <Input
                 id="retro-title-input"
@@ -207,7 +207,7 @@ export default function RetroPage() {
           {loading ? (
             <div className="space-y-3">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-muted/50" />
+                <div key={i} className="h-16 animate-pulse rounded-xl bg-ds-surface-sunk" />
               ))}
             </div>
           ) : loadError ? (
@@ -218,12 +218,12 @@ export default function RetroPage() {
             // 다음 행동을 빈상태 중심에 둔다. 컨테이너 bg는 공유 EmptyState 기본(형제와 동일)이라
             // 손대지 않는다(다크 blend는 EmptyState 공통 축·retro 특정 아님).
             <EmptyState
-              icon={<History className="size-8" />}
+              icon={<History className="size-ds-icon-lg" />}
               title={t('noSessions')}
               description={t('noSessionsDescription')}
               action={
                 <Button size="sm" onClick={() => setShowCreateForm(true)}>
-                  <Plus className="size-4" />
+                  <Plus className="size-ds-icon-md" />
                   {t('noSessionsCta')}
                 </Button>
               }
@@ -234,7 +234,7 @@ export default function RetroPage() {
                 <Link
                   key={session.id}
                   href={`/${wsSlug}/${projSlug}/retro/${session.id}`}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3 transition hover:bg-muted/40"
+                  className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3 transition hover:bg-ds-surface-high"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-foreground">{session.title}</p>

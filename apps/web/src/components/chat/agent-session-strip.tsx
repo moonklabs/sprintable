@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { AlertTriangle, Check, Circle, CircleDashed, CircleDot, Loader2, SquareX, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Circle, CircleDashed, CircleDot, Loader2, SquareX, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Chip } from '@/components/ds/chip';
+import { IconButton } from '@/components/ds/icon-button';
+import type { RoomHeadChip } from '@/components/chat/room-head';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { fetchWithAuth } from '@/lib/db/client';
@@ -179,7 +182,14 @@ async function readView(agentId: string): Promise<View | null> {
   }
 }
 
-export function AgentSessionStrip({ agentId, conversationId }: { agentId: string; conversationId: string }) {
+/** story 5106 — the room head's own parts, handed to the strip when the strip IS the room's whole head (lg up, a DM with an agent): the tag · the people · the «+» · the «⋯» menu join the state on ONE line. Below lg the shell's own bar carries them and none is given. */
+export interface StripHead { tag?: string | null; subline?: string | null; chips: RoomHeadChip[]; moreCount?: number; addLabel: string; onAdd?: () => void; trailing?: ReactNode }
+
+export function AgentSessionStrip({ agentId, conversationId, head, onRecordsOpener }: {
+  agentId: string; conversationId: string; head?: StripHead;
+  /** story 5106 — the «기록» button left the row (the «⋯» menu holds it): the strip hands the page the way to open ITS sheet (the one that goes through this session's computer), or null while there is none */
+  onRecordsOpener?: (open: (() => void) | null) => void;
+}) {
   // story 4684 (Kadir 5084): the view is kept WITH the agent it was read for. A read that fails keeps the last view (a network blip must not blank the
   // strip) — but only that same agent's: when the DM moves from A to B and B's first read comes back empty, A's lines (its stop, its run, its
   // computer) must not show on B's screen. Not a `key` at one call site: every caller is covered.
@@ -209,15 +219,75 @@ export function AgentSessionStrip({ agentId, conversationId }: { agentId: string
     return () => { off = true; clearInterval(id); };
   }, [agentId, nudges]);
 
-  if (!view?.state) return null; // not on a computer · no session: the DM as it was
-  return <Strip view={{ ...view, state: shownState(view) }} readAt={readAt} agentId={agentId} conversationId={conversationId} reread={() => setNudges((n) => n + 1)} />;
+  if (!view?.state) return head ? <HeadOnlyRow head={head} /> : null; // not on a computer · no session: the DM as it was (below lg) — at lg up the room head's one row, with no state
+
+  return <Strip view={{ ...view, state: shownState(view) }} readAt={readAt} agentId={agentId} conversationId={conversationId} reread={() => setNudges((n) => n + 1)} head={head} onRecordsOpener={onRecordsOpener} />;
+}
+
+/** the strip's outer box: the strip as it was (below lg · a person who is not at the head) — or, lg up, the ROOM HEAD (`room-head`, which the page tests and the pair list look for) with the strip inside it */
+function StripRoot({ head, children }: { head?: StripHead; children: ReactNode }) {
+  const inner = 'text-xs [&>a]:mt-1 [&>a]:block [&>p]:mt-1';
+  return head ? (
+    <header className="flex-shrink-0 border-b border-ds-line px-6 py-2" data-testid="room-head"><div className={inner} data-testid="agent-session-strip">{children}</div></header>
+  ) : (
+    <div className={`border-b border-border px-4 py-2 ${inner}`} data-testid="agent-session-strip">{children}</div>
+  );
+}
+
+function HeadTag({ tag, subline }: { tag?: string | null; subline?: string | null }) {
+  return (
+    <>
+      {tag ? <Chip data-testid="room-head-tag">{tag}</Chip> : null}
+      {subline ? <p className="m-0 min-w-0 shrink-[3] truncate text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="room-head-subline">{subline}</p> : null}
+    </>
+  );
+}
+
+/** the people of the room, drawn small on the row (names only — the agent's connection words are in the disclosure): a cut «…» when the row is full, and the «+» that ends the people (add a person) */
+function HeadPeople({ head, withState }: { head: StripHead; withState: boolean }) {
+  return (
+    <span className="flex min-w-0 shrink items-center gap-1.5 text-ds-mono-md text-ds-ink-3" data-testid="room-head-people">
+      <span className="flex min-w-0 items-center gap-2 truncate" data-testid="room-head-chips">
+        {head.chips.map((c) => (
+          <span key={c.id} className="inline-flex min-w-0 items-center gap-1.5 text-ds-small text-ds-ink" data-testid="room-head-chip">{c.who}{withState ? (c.state ?? null) : null}</span>
+        ))}
+        {(head.moreCount ?? 0) > 0 ? <span className="tabular-nums" data-testid="room-head-more">+{head.moreCount}</span> : null}
+      </span>
+    </span>
+  );
+}
+
+/** what the state chip opens besides the run line: the agent's connection (the chip's own state word) — the room's facts that left the row. Null when the room has none. */
+function headFacts(head: StripHead): ReactNode {
+  const stated = head.chips.filter((c) => c.state);
+  if (stated.length === 0 && !head.onAdd) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="agent-session-room-facts">
+      {stated.map((c) => <span key={c.id} className="inline-flex items-center gap-1.5 text-ds-small text-ds-ink" data-testid="room-head-chip-state">{c.who}{c.state}</span>)}
+      {head.onAdd ? <IconButton icon="add" iconSize="sm" label={head.addLabel} onClick={head.onAdd} data-testid="room-head-add" className="size-ds-tag" /> : null}
+    </div>
+  );
+}
+
+/** lg up, a DM with an agent that has NO session on a computer (or the first read is not back): the room head's one row — the tag · the people with their words · «⋯» — no state yet, and no second row (the room head was two rows + this) */
+function HeadOnlyRow({ head }: { head: StripHead }) {
+  return (
+    <StripRoot head={head}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-testid="agent-session-row">
+        <HeadTag tag={head.tag} subline={head.subline} />
+        <HeadPeople head={head} withState />
+        {head.onAdd ? <IconButton icon="add" iconSize="sm" label={head.addLabel} onClick={head.onAdd} data-testid="room-head-add" className="size-ds-tag" /> : null}
+        {head.trailing ? <span className="ml-auto flex shrink-0 items-center gap-1" data-testid="agent-session-trailing">{head.trailing}</span> : null}
+      </div>
+    </StripRoot>
+  );
 }
 
 /** what the strip's line says after a press: on its way, or how it ended (stop · instruction keep their own verbs — Yuna 12:47Z; an
  *  end of the session borrows the stop's lines — Yuna ①: no new words of its own, an end that went through shows the ended state) */
 type Result = { verb: Verb; busy: true } | { verb: Verb; busy: false; outcome: CommandOutcome };
 
-function Strip({ view, readAt, agentId, conversationId, reread }: { view: View & { state: SessionState }; readAt: number; agentId: string; conversationId: string; reread: () => void }) {
+function Strip({ view, readAt, agentId, conversationId, reread, head, onRecordsOpener }: { view: View & { state: SessionState }; readAt: number; agentId: string; conversationId: string; reread: () => void; head?: StripHead; onRecordsOpener?: (open: (() => void) | null) => void }) {
   const t = useTranslations('chats.agentSession');
   const flatHref = useFlatHref();
   const { inPhoneApp: phone, phoneCall } = usePhoneBridge();
@@ -231,6 +301,8 @@ function Strip({ view, readAt, agentId, conversationId, reread }: { view: View &
   // first focus is [취소]
   const [endOpen, setEndOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false); // story #4951 ①c: the «바뀐 파일» sheet
+  const [detailsOpen, setDetailsOpen] = useState(false); // story 5106: the state chip's disclosure (the run line · the room's facts)
+  const detailsId = useId();
   // story 4977 (B3-2b): the «기록» sheet — the history of this chat, opened by the phone's shell. Only inside the app, and only when THIS shell says it opens records (`shell.caps` · read, never guessed from a version).
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [recordsShell, setRecordsShell] = useState(false);
@@ -336,45 +408,83 @@ function Strip({ view, readAt, agentId, conversationId, reread }: { view: View &
 
   const showChanges = view.can_read_changes === true && typeof view.session_key === 'string' && view.session_key !== '';
   const changesButton = showChanges ? <Button size="sm" variant="outline" onClick={() => setChangesOpen(true)} data-testid="agent-changes-open">{t('changes.button')}</Button> : null;
+  // story 5106 (PO 12-02): the «기록» button is not on the row any more — the room's «⋯» menu holds it. The sheet stays HERE (it goes through THIS session's computer); the page gets the way to open it
   const showRecords = phone && recordsShell && hasComputer;
-  const recordsButton = showRecords ? <Button size="sm" variant="outline" onClick={() => setRecordsOpen(true)} data-testid="agent-records-open">{t('records.button')}</Button> : null;
+  useEffect(() => {
+    onRecordsOpener?.(showRecords ? () => setRecordsOpen(true) : null);
+    return () => onRecordsOpener?.(null);
+  }, [showRecords, onRecordsOpener]);
+  // story 5106: the buttons of the one row. [바뀐 파일] and [멈춤] (the handle that cuts a runaway) are ALWAYS on the first row; [지금 지시] · [세션 끝내기] take the first row when there is room and wrap to a second only when there is not
+  // ([결과 확인] takes the place of the button it follows). Same conditions as before — only the places moved.
+  const stopOrCheck = canStop ? (checkOnly
+    ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{t('button.checkResult')}</Button>
+    : <Button size="sm" variant="outline" disabled={busy} onClick={() => void run('stop')}>{t('button.stop')}</Button>) : null;
+  const secondary = canStop
+    ? (pending && !checkOnly
+      ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{t('button.checkResult')}</Button>
+      : !pending && canInstruct ? <Button size="sm" variant="outline" disabled={busy} onClick={() => setSheetOpen(true)}>{t('button.instruct')}</Button> : null)
+    : canEnd
+      ? (pending
+        ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{t('button.checkResult')}</Button>
+        : <Button size="sm" variant="outline" disabled={busy} onClick={() => setEndOpen(true)}>{t('button.endSession')}</Button>)
+      : null;
+  const roomFacts = head ? headFacts(head) : null; // the agent's connection words and the «+» — the room's facts, kept out of the row (PO 12-02: «연결됨» in the disclosure only)
+  // story 5106 (PO 12-02 ruling C): the computer's NAME is what gives way on a phone — the strip without the room head (the phone app · below lg) keeps [상태 칩] [바뀐 파일] [멈춤] [지금 지시] on ONE row and writes the name in the chip's disclosure instead; the room head (lg up) has room and keeps it on the row
+  const deviceName = view.device_name?.trim() ? view.device_name : null;
+  const deviceInRow = head ? deviceName : null;
+  const deviceInDetails = head ? null : deviceName;
+  const hasDetails = Boolean(view.run) || Boolean(roomFacts) || Boolean(deviceInDetails); // the chip opens something only when there is something in it
+  const chipClass = unknown ? 'inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-muted-foreground'
+    : 'inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-foreground';
+  const chipInner = (
+    <>
+      <Shape className={`shrink-0 ${view.state === 'idle' || shapeState === 'paused_limit' ? 'size-2' : 'size-3'} ${tone}${view.state === 'working' ? ' animate-spin' : ''}`} aria-hidden />
+      <span className="min-w-0 truncate">{label}</span>
+      {hasDetails ? <ChevronDown className={`size-3 shrink-0 text-muted-foreground transition-transform ${detailsOpen ? 'rotate-180' : ''}`} aria-hidden /> : null}
+    </>
+  );
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-2 text-xs" data-testid="agent-session-strip">
-      <span
-        className={unknown ? 'inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-muted-foreground'
-          : 'inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-foreground'}
-        data-testid="agent-session-chip"
-      >
-        <Shape className={`${view.state === 'idle' || shapeState === 'paused_limit' ? 'size-2' : 'size-3'} ${tone}${view.state === 'working' ? ' animate-spin' : ''}`} aria-hidden />
-        {label}
-      </span>
-      {view.device_name ? <span className="text-muted-foreground">{view.device_name}</span> : null}
-      {canStop ? (
-        <span className="ml-auto flex gap-2" data-testid="agent-session-buttons">
-          {changesButton}
-          {recordsButton}
-          {checkOnly ? null : <Button size="sm" variant="outline" disabled={busy} onClick={() => void run('stop')}>{t('button.stop')}</Button>}
-          {pending
-            ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{t('button.checkResult')}</Button>
-            : canInstruct ? <Button size="sm" variant="outline" disabled={busy} onClick={() => setSheetOpen(true)}>{t('button.instruct')}</Button> : null}
-        </span>
-      ) : canEnd ? (
-        <span className="ml-auto flex gap-2" data-testid="agent-session-buttons">
-          {changesButton}
-          {recordsButton}
-          {pending
-            ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{t('button.checkResult')}</Button>
-            : <Button size="sm" variant="outline" disabled={busy} onClick={() => setEndOpen(true)}>{t('button.endSession')}</Button>}
-        </span>
-      ) : changesButton || recordsButton ? (
-        // no other buttons: these stand alone at the right end. With others they join THEIR group — two `ml-auto` groups would split the free space and leave it floating mid-row
-        <span className="ml-auto flex gap-2" data-testid="agent-changes-buttons">{changesButton}{recordsButton}</span>
+    <StripRoot head={head}>
+      {/* story 5106: the row is two boxes that may wrap: the PRIMARY group (tag · facts · state · computer · people · [바뀐 파일] [멈춤] · «⋯») never wraps inside — the computer's name and the people give way with «…» — and the SECONDARY group ([지금 지시] · [세션 끝내기] · [결과 확인]) takes a second row only when the first has no room (measured: with the parts wrapping one by one, a long computer name pushed [멈춤] under the row) */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-testid="agent-session-row">
+        <div className="flex min-w-0 flex-auto items-center gap-2" data-testid="agent-session-primary">
+          {head ? <HeadTag tag={head.tag} subline={head.subline} /> : null}
+          {hasDetails ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              title={label}
+              className={`${chipClass} h-auto min-w-0 shrink font-normal touch:min-h-ds-touch touch:px-3`}
+              aria-expanded={detailsOpen}
+              aria-controls={detailsOpen ? detailsId : undefined}
+              aria-label={`${label} — ${t('details.toggle')}`}
+              onClick={() => setDetailsOpen((o) => !o)}
+              data-testid="agent-session-chip"
+            >
+              {chipInner}
+            </Button>
+          ) : (
+            <span className={`${chipClass} min-w-0 shrink`} title={label} data-testid="agent-session-chip">{chipInner}</span>
+          )}
+          {deviceInRow ? <span className="min-w-0 truncate text-muted-foreground" title={deviceInRow} data-testid="agent-session-device">{deviceInRow}</span> : null}
+          {head ? <HeadPeople head={head} withState={false} /> : null}
+          {changesButton || stopOrCheck ? <span className="ml-auto flex shrink-0 gap-2" data-testid="agent-session-buttons">{changesButton}{stopOrCheck}</span> : null}
+          {head?.trailing ? <span className={`${changesButton || stopOrCheck ? '' : 'ml-auto '}flex shrink-0 items-center gap-1`} data-testid="agent-session-trailing">{head.trailing}</span> : null}
+        </div>
+        {secondary ? <span className="flex shrink-0 gap-2" data-testid="agent-session-more-buttons">{secondary}</span> : null}
+      </div>
+      {detailsOpen && hasDetails ? (
+        <div id={detailsId} className="mt-2 flex flex-col gap-1.5 rounded-md border border-border bg-card p-3" data-testid="agent-session-details">
+          {deviceInDetails ? <p className="min-w-0 break-words text-muted-foreground" data-testid="agent-session-device">{t('details.computer', { name: deviceInDetails })}</p> : null}
+          <RunLine run={view.run ?? null} wrap />
+          {roomFacts}
+        </div>
       ) : null}
       {result ? <ResultLine result={result} /> : <Line view={view} now={readAt} phone={phone} href={flatHref('/inbox?tab=gates')} />}
       <InboxLine view={view} />
       <WorkHoldLine view={view} />
       <WidenedLine view={view} />
-      <RunLine run={view.run ?? null} />
       {showRecords ? <AgentRecordsSheet key={`${view.setup_id as string}/${conversationId}`} conversationId={conversationId} setupId={view.setup_id as string} deviceName={view.device_name} open={recordsOpen} onOpenChange={setRecordsOpen} /> : null}
       {showChanges ? (
         <AgentChangesSheet agentId={agentId} sessionKey={view.session_key ?? ''} deviceName={view.device_name} filesHref={phone && typeof view.setup_id === 'string' && view.setup_id ? `/phone-files?setup_id=${encodeURIComponent(view.setup_id)}&agent_id=${encodeURIComponent(agentId)}` : null} open={changesOpen} onOpenChange={setChangesOpen} />
@@ -422,7 +532,7 @@ function Strip({ view, readAt, agentId, conversationId, reread }: { view: View &
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </StripRoot>
   );
 }
 
@@ -487,11 +597,11 @@ function ResultLine({ result }: { result: Result }) {
 // story 4686 (AC2 · Yuna run-info-1014 (2)): one muted line under the status — «{model} · 생각 깊이 {effort} · {account}» in the run settings
 // screen's own words; under the status line (the status reads first), none when the server tells nothing of what it runs on. One line, cut
 // at its end when it does not fit; the title carries it whole.
-function RunLine({ run }: { run: SessionRun | null }) {
+function RunLine({ run, wrap = false }: { run: SessionRun | null; wrap?: boolean }) {
   const ta = useTranslations('agents');
   if (!run) return null;
   const text = runInfoLine(run, ta);
-  return <p className="w-full truncate text-muted-foreground" title={text} data-testid="agent-session-run">{text}</p>;
+  return <p className={`w-full text-muted-foreground ${wrap ? 'break-keep [overflow-wrap:anywhere]' : 'truncate'}`} title={text} data-testid="agent-session-run">{text}</p>;
 }
 
 // story 4684 (Yuna ux1-copy §L ② ③): one line under the status when THIS computer receives no new work for the agent. ② another place is

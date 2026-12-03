@@ -688,6 +688,56 @@ async def insert_chat_mentions(
     created_by: uuid.UUID,
     target_types: frozenset[str] = frozenset(ENTITY_RESOLVERS),
     auto_story_ids: frozenset[uuid.UUID] = frozenset(),
+    extra_story_ids: tuple[uuid.UUID, ...] = (),
+) -> ChatMentionResult:
+    """채팅 «보내기» 길: 새 메시지의 참조를 넣는다(insert-only — `known_new=True`). 한 줄이라도 «이미 있던 메시지의 본문이 바뀌는» 길이면 이 함수가 아니라 `reconcile_chat_mentions`를 부른다."""
+    return await _chat_mentions(
+        db, org_id=org_id, message_id=message_id, content=content, created_by=created_by,
+        target_types=target_types, auto_story_ids=auto_story_ids, known_new=True, extra_story_ids=extra_story_ids,
+    )
+
+
+async def reconcile_chat_mentions(
+    db: AsyncSession,
+    *,
+    org_id: uuid.UUID,
+    message_id: uuid.UUID,
+    content: str,
+    created_by: uuid.UUID,
+    target_types: frozenset[str] = frozenset(ENTITY_RESOLVERS),
+    auto_story_ids: frozenset[uuid.UUID] = frozenset(),
+    extra_story_ids: tuple[uuid.UUID, ...] = (),
+) -> ChatMentionResult:
+    """story 5066 (K5c-2) — 채팅 «편집» 길(이미 있던 메시지의 본문 / 블록이 바뀌는 `PATCH /{conversation_id}/messages/{message_id}`): `known_new=True`를 걷은 **완전 reconcile**.
+    «채팅 메시지는 안 바뀐다»는 전제(`insert_chat_mentions`의 insert-only)가 이 길에서는 깨져 있다 — 새 글에서 빠진 토큰의 참조는 지워야(`removed`) 낡은 참조가 조용히 남지 않는다
+    (그래서 `test_1993_mention_parser`의 가드가 «메시지 편집 라우트가 생기면 RED»였고, 이제는 «메시지 편집 라우트는 모두 이 함수를 부른다»로 다시 묶였다).
+    `auto_story_ids`의 뜻은 보내기와 같다(서버가 맨 «#N»을 토큰으로 올린 스토리 — origin 'auto' / 그 밖은 'explicit'): 호출자가 «이번 글에서 올린 것»(요약을 새로 쓴 경우) 또는
+    «이 메시지에 이미 auto로 저장돼 있던 것»(글을 그대로 둔 경우)을 넘겨, 같은 토큰의 origin이 갱신 한 번에 뒤바뀌지 않게 한다."""
+    return await _chat_mentions(
+        db, org_id=org_id, message_id=message_id, content=content, created_by=created_by,
+        target_types=target_types, auto_story_ids=auto_story_ids, known_new=False, extra_story_ids=extra_story_ids,
+    )
+
+
+async def auto_story_ids_of_chat_message(db: AsyncSession, *, org_id: uuid.UUID, message_id: uuid.UUID) -> set[uuid.UUID]:
+    """the stories a message already points at with origin 'auto' (a bare «#N» the server turned into a token at send) — an edit that leaves the words alone hands these back to `reconcile_chat_mentions`, so the origin of a token is not flipped by an update."""
+    return set((await db.execute(select(Reference.target_id).where(
+        Reference.org_id == org_id, Reference.source_type == "chat_message", Reference.source_field == "body",
+        Reference.source_id == message_id, Reference.target_type == "story", Reference.origin == "auto",
+    ))).scalars().all())
+
+
+async def _chat_mentions(
+    db: AsyncSession,
+    *,
+    org_id: uuid.UUID,
+    message_id: uuid.UUID,
+    content: str,
+    created_by: uuid.UUID,
+    target_types: frozenset[str],
+    auto_story_ids: frozenset[uuid.UUID],
+    known_new: bool,
+    extra_story_ids: tuple[uuid.UUID, ...] = (),
 ) -> ChatMentionResult:
     """채팅 write-path: insert-only(메시지 불변 전제 — 재조정 불필요). 같은 트랜잭션(caller 의
     세션 그대로 사용·별도 커밋 없음) — 실패 시 예외가 그대로 propagate 되어 caller(메시지 전송
@@ -743,10 +793,14 @@ async def insert_chat_mentions(
         (etype, eid, "mention", "auto" if (etype == "story" and eid in auto_story_ids) else "explicit")
         for etype, eid in all_pairs
     ]
+    # story 5063/5068: the stories the GitHub PR addresses of the words are linked to are references of the message too (origin 'auto') although the address stays as written — no token in the words points at them
+    for sid in extra_story_ids:
+        if not any(e == "story" and i == sid for e, i, _, _ in extracted_refs):
+            extracted_refs.append(("story", sid, "mention", "auto"))
     result = await reconcile_entity_references(
         db, org_id=org_id, source_type="chat_message", source_field="body",
         source_id=message_id, extracted_refs=extracted_refs, created_by=created_by,
-        target_types=target_types, known_new=True,
+        target_types=target_types, known_new=known_new,
     )
     # story #2316: 코어가 못 보는 축(추출조차 실패한 토큰) — 래퍼가 직접 찾아 dropped에
     # 얹는다(위 find_malformed_chat_tokens docstring 참조, #2301 "얇은 변환" 예외 아님).

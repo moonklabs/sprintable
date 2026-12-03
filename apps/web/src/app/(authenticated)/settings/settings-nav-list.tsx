@@ -18,35 +18,46 @@ interface SettingsNavProps {
   activeTab: string;
   /** where the «연동» link goes (the page adds the project / flat-path rule) */
   integrationsHref: string;
+  /** story 5037: where a link row that names a nav-catalog screen (`navId`) goes (the page reads the catalog and adds the project / flat-path rule) — null = the catalog has no such screen: the row is not drawn */
+  hrefFor: (navId: string) => string | null;
 }
+
+// story 5031 (C1 step 5c · PO): from lg the section rows are 40 high (the kit's control height — they were the list's 56 with a 224 column); below lg they stay 56 (a phone's whole-screen list, as before). The sides stay 16 (`px-4` of the row).
+// codex 5c: the kit's 44 touch floor applies from lg too (a tablet / an iPad is ≥ lg with a finger) — the repo's own `touch` variant (design-system.css: coarse pointer · no hover · the phone shell), stacked with lg so a phone keeps its 56.
+const LG_ROW = 'lg:min-h-ds-control lg:py-ds-1 lg:touch:min-h-ds-touch';
+// the loading skeleton row has the SAME height rule as a real row (56 phone · 40 lg · 44 lg+touch), or the column jumps when the rows arrive (settings-nav-list.test.tsx pins the two class sets as one rule)
+const SKELETON_H = 'h-ds-row lg:h-ds-control lg:touch:h-ds-touch';
 
 function SettingsNavSkeleton() {
   return (
-    <div className="flex h-14 items-center gap-3 border-b border-ds-line px-4" data-testid="settings-tab-skeleton" aria-hidden="true">
-      <div className="size-[18px] animate-pulse rounded bg-ds-surface-high" />
+    <div className={cn('flex items-center gap-3 border-b border-ds-line px-4', SKELETON_H)} data-testid="settings-tab-skeleton" aria-hidden="true">
+      <div className="size-ds-icon-sm animate-pulse rounded bg-ds-surface-high" />
       <div className="h-3 w-24 animate-pulse rounded bg-ds-surface-high" />
     </div>
   );
 }
 
-export function SettingsNav({ groups, activeTab, integrationsHref }: SettingsNavProps) {
+export function SettingsNav({ groups, activeTab, integrationsHref, hrefFor }: SettingsNavProps) {
   const t = useTranslations('settings');
+  const tNav = useTranslations('nav');
   const row = (item: SettingsNavItem) => {
+    const href = item.kind === 'link' ? (item.navId ? hrefFor(item.navId) : integrationsHref) : null;
+    if (item.kind === 'link' && href === null) return null;
     const active = item.kind === 'tab' && item.id === activeTab;
     const inner = (
       <>
-        <Icon name={item.icon} size={18} className={item.danger ? 'text-ds-failed' : 'text-ds-ink-2'} />
-        <span className={cn('min-w-0 flex-1 truncate text-ds-body font-semibold', item.danger ? 'text-ds-failed' : 'text-ds-ink')}>{t(item.labelKey)}</span>
+        <Icon name={item.icon} size="sm" className={item.danger ? 'text-ds-failed' : 'text-ds-ink-2'} />
+        <span className={cn('min-w-0 flex-1 truncate text-ds-body font-semibold', item.danger ? 'text-ds-failed' : 'text-ds-ink')}>{item.ns === 'nav' ? tNav(item.labelKey) : t(item.labelKey)}</span>
         <Icon name="chevron_right" className="text-ds-ink-3 lg:hidden" />
       </>
     );
     return item.kind === 'link' ? (
-      <ListRow key={item.id} asChild>
-        <Link href={integrationsHref} className="w-full">{inner}</Link>
+      <ListRow key={item.id} asChild className={LG_ROW}>
+        <Link href={href!} className="w-full" data-settings-link={item.id}>{inner}</Link>
       </ListRow>
     ) : (
       // below lg the list is only ever shown INSTEAD of a pane (the whole screen), so a tinted «selected» row there points at nothing — the tint is for the side-by-side layout (≥lg); `aria-current` stays at every width
-      <ListRow key={item.id} asChild selected={active} className="max-lg:bg-transparent">
+      <ListRow key={item.id} asChild selected={active} className={cn('max-lg:bg-transparent', LG_ROW)}>
         <TabsPrimitive.Tab value={item.id} data-settings-tab={item.id} className="w-full">{inner}</TabsPrimitive.Tab>
       </ListRow>
     );

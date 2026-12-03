@@ -148,7 +148,7 @@ async def test_cp5_messages_admin_nonparticipant_human_conv_403():
     auth.claims = {"app_metadata": {}}
 
     with pytest.raises(HTTPException) as ei:
-        await list_messages(conv_id, db=db, auth=auth, org_id=org_id)  # type: ignore[arg-type]
+        await list_messages(conv_id, limit=30, before=None, after=None, around=None, thread_id=None, db=db, auth=auth, org_id=org_id)  # type: ignore[arg-type]  # story 5060: every query parameter named (a direct call gets Query(...) objects for the ones it leaves out)
     assert ei.value.status_code == 403
 
 
@@ -170,6 +170,6 @@ async def test_cp5_messages_admin_nonparticipant_agent_only_ok():
     auth.user_id = str(uuid.uuid4())
     auth.claims = {"app_metadata": {}}
 
-    resp = await list_messages(conv_id, limit=30, before=None, thread_id=None,
+    resp = await list_messages(conv_id, limit=30, before=None, after=None, around=None, thread_id=None,   # story 5060: the call names every query parameter (a direct call gets Query(...) objects for the ones it leaves out)
                                db=db, auth=auth, org_id=org_id)  # type: ignore[arg-type]
     assert resp["data"] == []  # 게이트 통과 → 빈 메시지 목록

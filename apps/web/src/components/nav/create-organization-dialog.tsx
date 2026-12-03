@@ -17,6 +17,7 @@ import { useFlatHref } from '@/hooks/use-flat-href';
 import { isEEEnabled } from '@/lib/ee';
 import { limitCopy } from '@/lib/plan-limit-copy';
 import { Input } from '@/components/ui/input';
+import { newOrgBody } from '@/lib/new-org-body';
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$|^[a-z0-9]$/;
 
@@ -110,7 +111,8 @@ export function CreateOrganizationDialog({
       const res = await fetch('/api/organizations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(slug.trim() ? { name: name.trim(), slug: slug.trim() } : { name: name.trim() }),
+        // story 5115: the zone of THIS browser is the new organization's starting time zone (a new organization starts empty)
+        body: JSON.stringify(newOrgBody(slug.trim() ? { name: name.trim(), slug: slug.trim() } : { name: name.trim() })),
       });
       const json = await res.json() as { data?: { id: string; name: string; slug: string }; error?: { code?: string; message?: string }; detail?: { code?: string; message?: string } | string };
       if (!res.ok) {

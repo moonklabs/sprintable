@@ -21,6 +21,7 @@ export const RAIL_ICON_BY_ITEM_ID: Record<string, IconName> = {
   'org-generation-connectors': 'memory',
   'org-content-rules': 'checklist',
   'org-events': 'bolt',
+  'org-card-templates': 'view_agenda',
   'org-trust': 'military_tech',
   'org-roles': 'shield',
   activity: 'assignment',
@@ -32,6 +33,12 @@ export const RAIL_ICON_BY_ITEM_ID: Record<string, IconName> = {
   // 그 밖의 화면(OTHER_NAV_ITEMS) — 폰 «전체» 맨 아래 구역이 같은 표로 그린다
   rewards: 'emoji_events',
   'channel-chat': 'forum',
+  'loop-queue': 'checklist',
+  // story 5031 (C1) — the four places of the new shell (home has no glyph of its own yet: «newsmode» until the design system adds one)
+  'depth1-home': 'newsmode',
+  'depth1-chat': 'chat_bubble',
+  'depth1-agents': 'smart_toy',
+  'depth1-settings': 'settings',
   // 막대에만 있는 단추(항목이 아니다)
   org: 'domain',
   search: 'search',

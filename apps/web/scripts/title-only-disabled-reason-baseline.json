@@ -7,7 +7,6 @@
   "counts": {
     "components/canvas/edit-canvas.tsx::button::{artifactId ? undefined : t('specPinToolUnavailableForNewArtifact')}": 1,
     "components/canvas/export-dialog.tsx::button::{f === 'png' && !pngAllowed ? t('exportPngUnavailableForHtml') : undefined}": 1,
-    "components/chat/event-block-card.tsx::Button::{t('eventActionUnauthorized')}": 1,
     "components/chat/file-viewer.tsx::button::{tChats('fullscreen')}": 1,
     "components/chat/file-viewer.tsx::button::{tChats('mediaDownload')}": 1,
     "components/chat/reading-panel.tsx::button::{targetLabel(item)}": 1,

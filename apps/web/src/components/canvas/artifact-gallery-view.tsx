@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { TopBarSlot } from '@/components/nav/top-bar-slot';
-import { ArtifactsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { ArtifactsTopBarTitle, TitleTopBarSlot, useArtifactsTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { PageFrame } from '@/components/ds/page-frame';
 import { PageHead } from '@/components/ds/page-head';
 import { Button } from '@/components/ds/button';
@@ -141,7 +141,7 @@ function ArtifactCard({
             onClick={onOpen}
             title={axisT('galleryOpenArtifactAction')}
             aria-label={`${axisT('galleryOpenArtifactAction')} · ${artifact.title}`}
-            className="block min-h-ds-touch w-full rounded-ds-control text-left outline-none focus-visible:ring-2 focus-visible:ring-ds-action"
+            className="block touch:min-h-ds-touch w-full rounded-ds-control text-left outline-none focus-visible:ring-2 focus-visible:ring-ds-action"
           >
             <ArtifactThumbnail
               artifactId={artifact.id}
@@ -154,7 +154,7 @@ function ArtifactCard({
         <Link
           href={detailHref}
           title={axisT('galleryOpenDetailAction')}
-          className="flex min-h-ds-touch flex-col gap-2 px-3 pt-2.5 pb-3 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action"
+          className="flex touch:min-h-ds-touch flex-col gap-2 px-3 pt-2.5 pb-3 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action"
         >
           <span className="min-w-0 truncate text-ds-body font-semibold text-ds-ink">{artifact.title}</span>
           <span className="flex flex-wrap items-center gap-1.5 no-underline">
@@ -327,7 +327,7 @@ export function ArtifactGalleryView({ projectId }: { projectId: string }) {
   return (
     <PageFrame width="wide" data-testid="artifact-gallery">
       {/* 4910 — 제목은 위 막대 한 곳(`ArtifactsTopBarTitle` — 로딩 폴백 loading.tsx와 같은 정의). 본문에 제목(h1)은 없다. */}
-      <TopBarSlot title={<ArtifactsTopBarTitle />} showContextChip />
+      <TitleTopBarSlot title={<ArtifactsTopBarTitle />} useText={useArtifactsTopBarTitleText} showContextChip />
 
       {creating ? (
         <ArtifactEditor

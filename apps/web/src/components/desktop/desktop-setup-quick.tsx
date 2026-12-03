@@ -1,5 +1,7 @@
 'use client';
 
+import { desktopApp } from '@/lib/desktop-app';
+import { APP_FIRST_RUN_PATH, setupHandsAppNewAccountToOnboarding } from '@/lib/auth/onboarding-next';
 import { useEmbeddedServer } from '@/components/embedded-server-context';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -19,7 +21,8 @@ import { EmailVerifyGateCard, useEmailVerifyGate } from '@/components/auth/email
 import { appSetupLink, nativeReturnApp, RETURN_APP_PARAM } from '@/lib/auth/native-return-app';
 import { putOrgRemoteControl, useOrgRemoteControl } from '@/lib/org-remote-control';
 import { useSearchParams } from 'next/navigation';
-import { agentRoomOf, heldProjectOf, roomShort, setupFragment, isFolderRefused, moveConfirmBody, movableState, type AgentRoom, type AttachableAgent, type HeldProject, type DesktopRuntime, type SetupQuery } from '@/lib/desktop-setup';
+import { clearLineProject, readLineProject } from '@/lib/onboarding/line-project';
+import { agentRoomOf, heldProjectOf, roomShort, setupFragment, isFolderRefused, moveConfirmBody, movableState, appCannotDrive, type AgentRoom, type AttachableAgent, type HeldProject, type DesktopRuntime, type SetupQuery } from '@/lib/desktop-setup';
 import { agentLimitOf, type AgentLimit } from '@/lib/agent-limit';
 import { pickEuroJosa, pickIGaJosa } from '@/lib/korean-particle'; // 4713: «{file}가 · {runtime}로» — the particle follows the word (the scoped honorific guard forbids a fixed one after a placeholder)
 import { AGENT_NAME_MAX, AGENT_ROLE_MAX, defaultSoloRuntime, folderTracePick, readTypedAgent, shownProjectName, soloConfirmBody, soloNewOrgConfirmBody, soloOutcome, soloStartBlock, usableRuntimes, writeTypedAgent } from '@/lib/desktop-setup-quick';
@@ -48,7 +51,7 @@ function progressIdOf(fromAnswer: unknown, fromAddress: string | null): string |
   return fromAddress && SETUP_UUID.test(fromAddress) ? fromAddress : null;
 }
 
-export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }: { query: SetupQuery; onTeam: () => void; /** story 4832: the app can take a move → a link under the card to the recipe page with «이미 있는 에이전트 옮기기» chosen (a person with agents already is not left to guess that the team link holds it) */ onMove?: () => void; /** story 4711 (`agent=` branch): the recruiter's agent, already checked movable — the card's ① is that one agent (read-only) and «시작» is the MOVE confirmation, never a new agent */ agent?: AttachableAgent; /** the move could not be confirmed because the agent is no longer movable (left the project …): the wrapper falls to the recipe page with its reasons */ onNotMovable?: () => void }) {
+export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable, serverHost = false }: { query: SetupQuery; /** story 5036: this web is a workspace server host's (an organization-less person stays on this card there: its onboarding has no first-run line) */ serverHost?: boolean; onTeam: () => void; /** story 4832: the app can take a move → a link under the card to the recipe page with «이미 있는 에이전트 옮기기» chosen (a person with agents already is not left to guess that the team link holds it) */ onMove?: () => void; /** story 4711 (`agent=` branch): the recruiter's agent, already checked movable — the card's ① is that one agent (read-only) and «시작» is the MOVE confirmation, never a new agent */ agent?: AttachableAgent; /** the move could not be confirmed because the agent is no longer movable (left the project …): the wrapper falls to the recipe page with its reasons */ onNotMovable?: () => void }) {
   const t = useTranslations('desktop.setup');
   const tNewOrg = useTranslations('desktopOnboarding');
   const tOnboarding = useTranslations('onboarding');
@@ -123,12 +126,23 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
   }, [orgMode.kind, isAdmin, orgId, agent]);
   const [copied, setCopied] = useState<DesktopRuntime | null>(null);
 
+  // story 5036 (codex): the hand-over to the onboarding is decided when the invitation read ANSWERS — by then the page may be gone, or the account may have an organization after all (the context refreshed)
+  const mountedRef = useRef(true);
+  const orgIdRef = useRef(orgId);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  useEffect(() => { orgIdRef.current = orgId; }, [orgId]);
   const inviteReads = useRef(0); // codex self-QA: only the LATEST read decides (a late failure must not overwrite a read that already succeeded)
   async function readInvites() {
     const mine = ++inviteReads.current;
     try {
       const list = await fetchMyInvites();
       if (mine !== inviteReads.current) return;
+      // story 5036 (C6): a new account in the Mac app (no organization · no invitation) is handed to the first-run line — the onboarding makes the organization behind the scene, then ① the first project → ② the three ways → ③ the
+      // project's channel. The card stays «checking» (the spinner) while the page changes: one move, no way back (setupHandsAppNewAccountToOnboarding). Invited people, the web, a server host: the card, as before.
+      if (setupHandsAppNewAccountToOnboarding({ inMacApp: desktopApp() !== undefined, invites: list.length, serverHost })) {
+        if (mountedRef.current && !orgIdRef.current) window.location.replace(APP_FIRST_RUN_PATH);
+        return;
+      }
       setOrgMode(list.length ? { kind: 'invited', invites: list } : { kind: 'new' });
     } catch {
       if (mine !== inviteReads.current) return;
@@ -163,7 +177,13 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
   const askedByPress = limitAskRaw && limitAskRaw.folderKey === (folder?.shown ?? '') ? limitAskRaw : null;
   const refused = isFolderRefused(query.folder) ? query.folder.refused : null;
   // the project the app found for this folder counts only if this organization really has it — else it is a new project by the folder's name
-  const matched = folder?.projectId && !newOrg ? orgProjects.find((p) => p.projectId === folder.projectId) : undefined;
+  const folderMatched = folder?.projectId && !newOrg ? orgProjects.find((p) => p.projectId === folder.projectId) : undefined;
+  // story 5036 (C6 · the first-run line in the Mac app, PO 11-26 (가) «프로젝트 두 번 생김 금지»): a person who made their first project in step ① and pressed «새로 만들기» comes here with that
+  // project as the line's own (lib/onboarding/line-project.ts — checked against what this organization really has). A folder the app already knows a project for keeps that project (the
+  // app's own record wins); otherwise the agent is seated in the line's project — never a second one named by the folder.
+  const lineMark = readLineProject();
+  const lineSeat = !folderMatched && !agent && !newOrg && lineMark && lineMark.orgId === orgId ? orgProjects.find((p) => p.projectId === lineMark.projectId) : undefined;
+  const matched = folderMatched ?? lineSeat;
   // story 4934: a folder that would need a NEW project in an organization whose plan has no room for one asks at once — the same project the 402 names, chosen by
   // [넣고 만들기] only (nothing is put there on its own). A folder whose project the organization has (matched) makes no new project: no question.
   const limitAsk = askedByPress ?? (folder && !agent && !newOrg && !matched && heldProject ? { id: heldProject.id, name: heldProject.name, folderKey: folder.shown } : null);
@@ -247,11 +267,14 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
     try {
       const res = newOrg
         ? await fetchWithAuth('/api/desktop/setup-codes/confirm-solo-new-org', { ...json, body: JSON.stringify(soloNewOrgConfirmBody(query.code, runtime, folder, orgName, { name: agentName, role: roleTyped })) })
-        : await fetchWithAuth('/api/desktop/setup-codes/confirm-solo', { ...json, body: JSON.stringify(soloConfirmBody(query.code, runtime, matched ? folder : { ...folder, projectId: undefined }, { name: agentName, role: roleTyped }, useProject)) });
+        : await fetchWithAuth('/api/desktop/setup-codes/confirm-solo', { ...json, body: JSON.stringify(soloConfirmBody(query.code, runtime, folderMatched ? folder : { ...folder, projectId: undefined }, { name: agentName, role: roleTyped }, useProject ?? lineSeat?.projectId)) });
       if (res.ok) {
         const okBody = await res.json().catch(() => null) as { project_id?: string; org_id?: string; setup_id?: string } | null;
         const made = progressIdOf(okBody?.setup_id, query.setupId);
         setMadeSetupId(made);
+        // story 5036: the first-run line's mark stays only while it is TRUE — the agent really went into the line's project. Seated anywhere else (the folder is bound to another project · the server chose one) it is used up here,
+        // so the progress screen's step ③ never opens the channel of a project the setup did not use (codex 5036)
+        if (lineMark && (okBody?.project_id ?? (lineSeat ? lineSeat.projectId : folderMatched?.projectId)) !== lineMark.projectId) clearLineProject();
         // the tab has no project (or no organization) yet: the one made (or used) becomes the tab's, the way the recipe setup does
         if ((newOrg || !projectId) && !(await joinNewOrg(newOrg ? okBody : { project_id: okBody?.project_id ?? useProject ?? matched?.projectId }))) { setView({ kind: 'done-reload' }); return; }
         await turnPhoneControlOn(newOrg ? okBody?.org_id ?? null : orgId); // story 4670 AC1: after the start went through — the one PUT, or none
@@ -301,7 +324,7 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
 
   if (orgMode.kind === 'invite-failed') return <InviteCheckFailedCard onRetry={() => { setOrgMode({ kind: 'checking' }); void readInvites(); }} />;
   if (newOrg && verifyGate.kind === 'closed') return <EmailVerifyGateCard gate={verifyGate} />;
-  if (orgMode.kind === 'checking' || (newOrg && verifyGate.kind === 'reading')) return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  if (orgMode.kind === 'checking' || (newOrg && verifyGate.kind === 'reading')) return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   // the setup values are only in memory (the page took them off the address): a reload that lands on THIS page puts them back first
   const reloadKeepingSetup = () => { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + setupFragment(query)); window.location.reload(); };
   if (orgMode.kind === 'invited') return <InvitedInApp invites={orgMode.invites} onReload={reloadKeepingSetup} />;
@@ -349,9 +372,9 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
   const withVersion = (r: DesktopRuntime) => query.versions?.[r];
   return (
     <div className="flex flex-col gap-3">
-      <Card className="break-keep flex flex-col gap-5 overflow-clip p-6" data-testid="quick-card">
+      <Card className="break-keep flex flex-col gap-3 overflow-clip p-6 lg:[@media(max-height:600px)]:gap-2 lg:[@media(max-height:600px)]:py-4" data-testid="quick-card">{/* story 5048 T0 ②a: gap-5 → gap-4 — the name · role fields are 40 high now (ui Input follows the kit, they were 36); the 4 px per gap brings the role field back above the stuck row on a 539 px window */}
         {/* story 4710 (Yuna 4710-copy-1016 · the correction's «{name} 에이전트 시작하기»): from a hire the card is about THAT agent */}
-        <h1 className="text-lg font-semibold">{agent ? t('quick.titleAgent', { name: agent.name }) : t('quick.title')}</h1>
+        <h1 className="text-lg font-semibold lg:[@media(max-height:600px)]:leading-6">{agent ? t('quick.titleAgent', { name: agent.name }) : t('quick.title')}</h1>
 
         <section aria-labelledby="quick-step-agent" className="flex flex-col gap-2">
           <h2 id="quick-step-agent" className="text-sm font-medium">① {agent ? t('quick.stepAgent') : t('quick.stepTool')}</h2>
@@ -391,7 +414,7 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
         </section>
 
         {agent || !runtime ? null : (
-        <section aria-labelledby="quick-step-name" className="flex flex-col gap-3">
+        <section aria-labelledby="quick-step-name" className="flex flex-col gap-2">
           <h2 id="quick-step-name" className="text-sm font-medium">② {t('quick.stepName')}</h2>
           <div className="flex flex-col gap-1">
             <label htmlFor="quick-agent-name" className="text-xs text-muted-foreground">{t('quick.nameLabel')}</label>
@@ -464,7 +487,7 @@ export function DesktopSetupQuick({ query, onTeam, onMove, agent, onNotMovable }
             <div className="flex gap-3 rounded-md border p-3" data-testid="setup-phone-control">
               <Checkbox id="quick-phone-control" checked={phoneControl} onCheckedChange={(checked) => setPhoneControl(checked === true)} disabled={starting} className="mt-0.5 size-5 self-start" />
               <label htmlFor="quick-phone-control" className="block min-w-0 flex-1 cursor-pointer break-keep">
-                <span className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="size-4 shrink-0 text-primary" aria-hidden />{t('phoneControl.label')}</span>
+                <span className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="size-ds-icon-sm shrink-0 text-primary" aria-hidden />{t('phoneControl.label')}</span>
                 <span className="mt-0.5 block text-xs text-muted-foreground">{t('phoneControl.help')}</span>
               </label>
             </div>
@@ -543,11 +566,11 @@ export function DesktopSetupAgent({ query, onTeam }: { query: SetupQuery; onTeam
     // leaving a project (or the page): nothing of its answer is kept for the next one — A → B → A never shows A's old list while A is read again (self-QA)
     return () => { off = true; clearTimeout(limit); setRead(null); };
   }, [wanted, project]);
-  const fallback = <DesktopSetup code={query.code} runtimes={query.runtimes} blocked={query.blocked} setupId={query.setupId} old={query.old ?? []} canMove={query.canMove === true} preselect={query.agent ?? null} />;
+  const fallback = <DesktopSetup code={query.code} runtimes={query.runtimes} blocked={query.blocked} setupId={query.setupId} old={query.old ?? []} canMove={query.canMove === true} preselect={query.agent ?? null} appRuntimeWords={query.appRuntimeWords ?? []} />;
   if (!wanted) return fallback;
-  if (!read || read.project !== project) return <Card className="p-6"><Loader2 className="size-4 animate-spin" aria-label={t('loading')} /></Card>;
+  if (!read || read.project !== project) return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   const found = gone ? undefined : read.agents?.find((a) => a.id === query.agent);
   const runtimes = usableRuntimes(query);
-  if (!found || movableState(found, runtimes) !== 'ok') return fallback;
+  if (!found || appCannotDrive(found, query.appRuntimeWords ?? []) || movableState(found, runtimes) !== 'ok') return fallback; // story 5009: an agent of a runtime this app cannot drive is the recipe page's «app outdated» row, never a quick start
   return <DesktopSetupQuick query={query} onTeam={onTeam} agent={found} onNotMovable={() => setGone(true)} />;
 }

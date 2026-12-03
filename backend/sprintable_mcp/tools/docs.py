@@ -19,6 +19,10 @@ class ListDocsInput(SprintableInput):
     cursor: str | None = None  # #2191: 이전 호출의 meta.next_cursor 값을 그대로 넘기면 다음 페이지
 
 
+class DeleteDocInput(SprintableInput):
+    doc_id: str
+
+
 class GetDocInput(SprintableInput):
     """story #3324 — 이벤트 payload·참조 토큰(`entity:doc:id`)·게이트 neutral_facts는 전부
     doc id를 주는데, 이 도구는 slug만 받아 «Doc not found»로 막혔다(담롱·PO 둘 다 오늘 같은
@@ -115,6 +119,14 @@ async def list_docs(args: ListDocsInput) -> list[TextContent]:
         return err(exc)
 
 
+async def delete_doc(args: DeleteDocInput) -> list[TextContent]:
+    """story 5041 — asks for a doc to be deleted for good: the server keeps the ask, a person presses a card, the delete runs under THEIR name (answer: `pending_approval`, 202)."""
+    try:
+        return ok(await client.delete(f"/api/v2/docs/{args.doc_id}"))
+    except Exception as exc:
+        return err(exc)
+
+
 async def get_doc(args: GetDocInput) -> list[TextContent]:
     """slug 또는 doc_id로 문서 단건 조회 — 본문(content) 포함.
 
@@ -131,8 +143,10 @@ async def get_doc(args: GetDocInput) -> list[TextContent]:
     (기존 계약대로) slug로 해소.
     """
     try:
+        from .chat_card import with_reference_hint  # story 5059 (D): a line beside the reference token
+
         if args.doc_id:
-            return ok(await client.get(f"/api/v2/docs/{args.doc_id}"))
+            return ok(with_reference_hint(await client.get(f"/api/v2/docs/{args.doc_id}")))
         result = await client.get(
             "/api/v2/docs", params={"project_id": client.require_project_id(), "slug": args.slug}
         )
@@ -140,7 +154,7 @@ async def get_doc(args: GetDocInput) -> list[TextContent]:
         if not summaries:
             return err(f"Doc not found: {args.slug}")
         doc_id = summaries[0]["id"]
-        return ok(await client.get(f"/api/v2/docs/{doc_id}"))
+        return ok(with_reference_hint(await client.get(f"/api/v2/docs/{doc_id}")))
     except Exception as exc:
         return err(exc)
 

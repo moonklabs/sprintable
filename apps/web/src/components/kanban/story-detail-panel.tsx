@@ -1726,7 +1726,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                         disabled={savingStatus || isCurrent}
                         onClick={() => { if (!isCurrent) void handleChangeStatus(col.id); }}
                       >
-                        <Check className={`size-4 ${isCurrent ? '' : 'opacity-0'}`} />
+                        <Check className={`size-ds-icon-sm ${isCurrent ? '' : 'opacity-0'}`} />
                         {getStatusLabel?.(col.id) ?? t(statusKeyMap[col.id] ?? col.i18nKey)}
                       </MenuItem>
                     );
@@ -1795,7 +1795,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                       aria-label={t('panelMoreActions')}
                       data-testid="story-detail-more"
                     >
-                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                      <MoreHorizontal className="size-ds-icon-sm" aria-hidden="true" />
                     </Button>
                   }
                 />
@@ -1906,7 +1906,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                         aria-pressed={selected}
                         className={`h-auto min-h-0 w-full min-w-0 items-center justify-start gap-2 whitespace-normal rounded px-2 py-1.5 text-left text-sm ${selected ? 'font-medium text-foreground' : 'font-normal text-muted-foreground'}`}
                       >
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ds-surface-sunk text-micro font-medium text-foreground">
+                        <span className="flex h-5 w-5 shrink-0 items-center leading-none justify-center rounded-full bg-ds-surface-sunk text-micro font-medium text-foreground">
                           {/* story #4284 — 이름 없는 구성원은 타입대로 아이콘(에이전트 Bot · 사람 User · UnnamedMemberIcon 정본 · 유나 판정). */}
                           {m.name ? firstGraphemes(m.name, 2).toUpperCase() : <UnnamedMemberIcon type={m.type} />}
                         </span>
@@ -2109,7 +2109,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                     onPaste={handlePasteAttach}
                     projectId={projectId}
                     placeholder={t('markdownPlaceholder')}
-                    className="field-sizing-content min-h-[160px] resize-y py-2 font-mono lg:text-sm"
+                    className="field-sizing-content min-h-40 resize-y py-2 font-mono lg:text-sm"
                     autoFocus
                     getEntityTypeLabel={getEntityTypeLabel}
                     entityCandidatesLabel={t('entityCandidatesLabel')}
@@ -2169,7 +2169,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                     onChange={setAcDraft}
                     projectId={projectId}
                     placeholder={t('markdownPlaceholder')}
-                    className="field-sizing-content min-h-[160px] resize-y py-2 font-mono lg:text-sm"
+                    className="field-sizing-content min-h-40 resize-y py-2 font-mono lg:text-sm"
                     autoFocus
                     getEntityTypeLabel={getEntityTypeLabel}
                     entityCandidatesLabel={t('entityCandidatesLabel')}
@@ -2272,7 +2272,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
               ) : null}
               {uploadingAttachment && (
                 <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin" /> {t('loading')}
+                  <Loader2 className="size-ds-icon-sm animate-spin" /> {t('loading')}
                 </div>
               )}
               {/* story #2105 2차 — handleAttachFiles가 재시도 전 setAttachError(false)를 먼저
@@ -2344,10 +2344,10 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                           <span className="min-w-0 truncate">{blocker?.title ?? `#${d.from_id.slice(0, 6)}`}</span>
                           {blocker?.status ? <span className="ml-auto shrink-0 font-mono text-micro opacity-60">{resolveStatusLabel(blocker.status)}</span> : null}
                         </Button>
-                        <Button type="button" variant="quiet" onClick={() => void handleToggleDepType(d)} disabled={updatingDepId === d.id} className={cn('h-auto -my-1 shrink-0 rounded p-1.5 hover:bg-warning/20', HOVER_REVEAL, HOVER_REVEAL_HIT)} aria-label={t('dep.toggleType')} title={t('dep.toggleType')}>
+                        <Button type="button" variant="quiet" onClick={() => void handleToggleDepType(d)} disabled={updatingDepId === d.id} className={cn('h-auto -my-1 shrink-0 rounded p-1.5 hover:bg-warning-tint', HOVER_REVEAL, HOVER_REVEAL_HIT)} aria-label={t('dep.toggleType')} title={t('dep.toggleType')}>
                           <ArrowLeftRight className="size-3" />
                         </Button>
-                        <Button type="button" variant="quiet" onClick={() => void handleRemoveDep(d.id)} className={cn('h-auto -my-1 shrink-0 rounded p-1.5 hover:bg-warning/20', HOVER_REVEAL, HOVER_REVEAL_HIT)} aria-label={t('dep.remove')}>
+                        <Button type="button" variant="quiet" onClick={() => void handleRemoveDep(d.id)} className={cn('h-auto -my-1 shrink-0 rounded p-1.5 hover:bg-warning-tint', HOVER_REVEAL, HOVER_REVEAL_HIT)} aria-label={t('dep.remove')}>
                           <X className="size-3" />
                         </Button>
                       </div>
@@ -2611,7 +2611,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
                     placeholder={t('commentInputPlaceholder')}
                     value={commentInput}
                     onChange={(e) => setCommentInput(e.target.value)}
-                    className="flex field-sizing-content min-h-[80px] resize-none px-2.5"
+                    className="flex field-sizing-content min-h-20 resize-none px-2.5"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                         void handleSubmitComment();

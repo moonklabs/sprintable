@@ -70,6 +70,9 @@ class ResolvedMember:
     # story #4846 — the runtime kind of an agent (`members.runtime_type`), set only where a caller is resolved through the `members` anchor (an api-key caller of a room). The
     # `team_members` view carried it and the send path reads it (`system-publisher` is judged by it), so an anchor-resolved caller must carry it too. None for everyone else.
     runtime_type: str | None = field(default=None)
+    # story 5122 — an agent a person DELETED (the name shell of 5055 ③: `members.deleted_at` filled, its profile rows gone): `name` already reads «{name} (지운 에이전트)» (`retired_display_name` — one
+    # function for every place a name is read), and this marker lets a client that draws names in its own language say it its own way.
+    retired: bool = field(default=False)
 
 
 def is_human_member_condition(member_id_col, *, user_id: uuid.UUID | None = None):
@@ -486,6 +489,36 @@ async def _reserved_publisher_members(
     }
 
 
+def retired_display_name(name: str | None, locale: str = "ko") -> str | None:
+    """story 5122 — how an agent a person DELETED is named wherever a name is read: «{name} (지운 에이전트)» · en «{name} (deleted agent)». The name is kept (two deleted agents in one room stay
+    two); an agent with no name stays unnamed (the caller's own «unnamed» wording). ONE function: the bell · the activity stream · the room's sender line · the chat list's names all read it
+    through `_retired_agent_members`, so they cannot say it differently."""
+    if not name:
+        return None
+    from app.services.i18n_catalog import t
+
+    return f"{name} ({t('member.retired_agent_suffix', locale)})"
+
+
+async def _retired_agent_members(session: AsyncSession, ids: set[uuid.UUID], org_id: uuid.UUID | None = None) -> dict[uuid.UUID, ResolvedMember]:
+    """story 5055 ③ — an agent that was RETIRED (`members.deleted_at` filled; its profile rows are gone, so the `team_members` view no longer shows it) still has records: a story's assignee, a message's sender,
+    an audit line. Its `members` row stays as a name shell, and this is what reads it — the name and «agent», nothing else (no avatar · runtime · project). Like the view lookup above it takes the ids it is
+    given as they are (the caller holds them from rows it may read); a retired agent has no keys, so nothing here can act as it."""
+    from app.models.member import Member
+
+    stmt = select(Member.id, Member.org_id, Member.name).where(Member.id.in_(ids), Member.type == "agent", Member.deleted_at.is_not(None),
+        # a RETIRED shell has no runtime (the retirement empties it); a deleted reserved row — the system publisher — keeps its own and stays unresolved (story 4868: «a deleted publisher is not supplemented»)
+        Member.runtime_type.is_(None),
+    )
+    if org_id is not None:
+        stmt = stmt.where(Member.org_id == org_id)
+    rows = (await session.execute(stmt)).all()
+    return {
+        mid: ResolvedMember(id=mid, user_id=None, name=retired_display_name(nm), type="agent", role="member", org_id=oid, project_id=None, retired=True)
+        for mid, oid, nm in rows
+    }
+
+
 async def _lookup_members_by_ids_legacy(
     ids: set[uuid.UUID],
     session: AsyncSession,
@@ -541,6 +574,11 @@ async def _lookup_members_by_ids_legacy(
                 project_id=None,
                 departed=bool(om.user_id) and om.user_id in departed_users,
             )
+
+    # story 5055 ③ — what is still missing after the view and the people may be a RETIRED agent's name shell (an id taken only for a genuine orphan: nothing extra is read on the usual paths)
+    still_missing = ids - set(result.keys())
+    if still_missing:
+        result.update(await _retired_agent_members(session, still_missing, org_id))
 
     # orphan/삭제 멤버: TM도 OrgMember도 아닌 ID → fallback(크래시 방지). story #3203 —
     # name=None(예전엔 str(mid)[:8] — uuid 노출 표시결함 원인지 중 하나, ResolvedMember
@@ -664,11 +702,14 @@ async def _lookup_members_by_ids_anchor(
 
     for orig_id, m in resolved_member_for.items():
         if m.type == "agent":
+            # story 5122 — an agent a person DELETED (the name shell: `deleted_at` filled, runtime emptied — the same test as `_retired_agent_members`) reads «name (지운 에이전트)» here too
+            _retired = m.deleted_at is not None and m.runtime_type is None
             result[orig_id] = ResolvedMember(
-                id=m.id, user_id=None, name=m.name, type="agent",
+                id=m.id, user_id=None, name=retired_display_name(m.name) if _retired else m.name, type="agent",
                 role=role_by_member.get(m.id, "member"), org_id=m.org_id,
                 project_id=proj_by_member.get(m.id),
                 avatar_url=m.avatar_url,
+                retired=_retired,
             )
         else:
             # story #3755 — display_name 없으면(또는 user_id 자체가 없으면) None(id 문자열 0).
@@ -861,6 +902,9 @@ async def resolve_member_display_name(
     )).scalars().first()
     if tm is not None:
         return tm.name
+    retired = await _retired_agent_members(session, {member_id}, org_id)   # story 5055 ③: a retired agent's name shell (this organisation's)
+    if member_id in retired:
+        return retired[member_id].name
 
     om = (await session.execute(
         select(OrgMember).where(
@@ -889,8 +933,15 @@ async def org_recipient_ids(
     (dev: 4 stories' assignees). Returns the canonical ids — who the delivery is for."""
     if not member_ids:
         return set()
-    canonical = set((await canonicalize_member_ids(member_ids, session)).values())
-    return await filter_org_member_ids(canonical, org_id, session)
+
+    async def _compute() -> set[uuid.UUID]:
+        canonical = set((await canonicalize_member_ids(member_ids, session)).values())
+        return await filter_org_member_ids(canonical, org_id, session)
+
+    # story 5120: one chat send asked this for the same participants three times (alias read + webhook read + member read each time) — kept for the length of the send (callers get a copy)
+    from app.services.request_memo import remember
+
+    return set(await remember(session, ("org_recipient_ids", frozenset(member_ids), org_id), _compute))
 
 
 async def org_mention_ids(
@@ -923,14 +974,15 @@ async def conversation_member_ids_in_org(
     org-checked at most writes, but not all (a config-named approver · a bridge mapping's conversation); the delivery must not
     depend on that. `humans_only`: of those, the people (story #4505 — judged on the canonical ids, after the alias is
     resolved: a participant stored under an old human id is a person too)."""
-    from app.models.conversation import Conversation, ConversationParticipant
+    from app.services.request_memo import room_participants
 
-    ids = set((await session.execute(
-        select(ConversationParticipant.member_id)
-        .join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
-        .where(ConversationParticipant.conversation_id == conversation_id, Conversation.org_id == org_id)
-    )).scalars().all())
+    # story 5120: the room's participant rows are read once for the length of a send (the router and the dispatch both ask) — only the rows of THIS org's room count here
+    ids = {r[0] for r in await room_participants(session, conversation_id) if r[2] == org_id}
     recipients = await org_recipient_ids(ids, org_id, session)
+    # story #5032 (C2): a project's channel reaches only who holds its project NOW (a seat that outlived its access is not a recipient)
+    from app.services.conversation_auth import members_holding_rooms_channel_project
+
+    recipients = await members_holding_rooms_channel_project(session, conversation_id, org_id, recipients)
     if humans_only and recipients:
         from sqlalchemy import column, values
         from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -949,17 +1001,17 @@ async def conversation_member_ids_of_its_org(
     """story #4500 (AC2) — the same rule as `conversation_member_ids_in_org` where the caller holds no org (a message carries
     none — its conversation does): the participants that are members of the conversation's own org. One query reads the
     participants with that org."""
-    from app.models.conversation import Conversation, ConversationParticipant
+    from app.services.request_memo import room_participants
 
-    rows = (await session.execute(
-        select(ConversationParticipant.member_id, Conversation.org_id)
-        .join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
-        .where(ConversationParticipant.conversation_id == conversation_id)
-    )).all()
+    rows = await room_participants(session, conversation_id)  # story 5120: read once for the length of a send
     if not rows:
         return set()
-    recipients = await org_recipient_ids({r[0] for r in rows}, rows[0][1], session)
-    return await without_agents_lacking_the_rooms_project(session, conversation_id, rows[0][1], recipients)
+    recipients = await org_recipient_ids({r[0] for r in rows}, rows[0][2], session)
+    # story #5032 (C2): …and a project's channel reaches only who holds its project NOW
+    from app.services.conversation_auth import members_holding_rooms_channel_project
+
+    recipients = await members_holding_rooms_channel_project(session, conversation_id, rows[0][2], recipients)
+    return await without_agents_lacking_the_rooms_project(session, conversation_id, rows[0][2], recipients)
 
 
 async def without_agents_lacking_the_rooms_project(
@@ -974,6 +1026,25 @@ async def without_agents_lacking_the_rooms_project(
     asks nothing of an agent's projects, and a person is never asked (AC2: a participant reads whatever their project access)."""
     if not member_ids:
         return member_ids
+    # story 5120: whether ONE agent lacks the room's project does not depend on who else is asked about — the router asks about the room's recipients, the dispatch about the same minus the sender and the
+    # excluded: inside a send each member is asked about once (the room's project too), whatever set it comes in
+    from app.services.request_memo import bucket
+
+    known = bucket(session, ("agents_lacking_project", conversation_id, org_id))
+    if known is None:
+        return member_ids - await _agents_lacking_the_rooms_project(session, conversation_id, org_id, member_ids)
+    missing = set(member_ids) - known.keys()
+    if missing:
+        cut = await _agents_lacking_the_rooms_project(session, conversation_id, org_id, missing)
+        for mid in missing:
+            known[mid] = mid in cut
+    return {mid for mid in member_ids if not known[mid]}
+
+
+async def _agents_lacking_the_rooms_project(
+    session: AsyncSession, conversation_id: uuid.UUID, org_id: uuid.UUID, member_ids: set[uuid.UUID],
+) -> set[uuid.UUID]:
+    """the AGENTS among `member_ids` that do not have the room's project (none when the room has no project) — the cut `without_agents_lacking_the_rooms_project` takes"""
     from app.models.conversation import Conversation
     from app.models.member import Member
     from app.services.conversation_auth import agent_project_valid_for_room
@@ -982,15 +1053,14 @@ async def without_agents_lacking_the_rooms_project(
         select(Conversation.project_id).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
     )).scalar_one_or_none()
     if project_id is None:
-        return member_ids
+        return set()
     agents = set((await session.execute(
         select(Member.id).where(Member.id.in_(member_ids), Member.org_id == org_id, Member.type == "agent")
     )).scalars().all())
-    cut = {
+    return {
         a for a in agents
         if not await agent_project_valid_for_room(session, caller_is_agent=True, caller_id=a, conv_project_id=project_id, org_id=org_id)
     }
-    return member_ids - cut
 
 
 async def filter_org_member_ids(

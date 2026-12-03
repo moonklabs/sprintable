@@ -5,16 +5,16 @@ import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import { ARIA_DISABLED_FACE, DISABLED_FACE } from './disabled-face';
-import { Icon } from './icon';
+import { Icon, type IconSize } from './icon';
 
 /**
- * UI-3(a9d56577) 새 Button — doc ui3-token-names-and-component-list-v0 §4 #1. 변형 넷(주 · 보조 · 조용 · 위험) × 크기 둘(28 · 36).
+ * UI-3(a9d56577) 새 Button — doc ui3-token-names-and-component-list-v0 §4 #1. 변형 넷(주 · 보조 · 조용 · 위험) × 크기 둘(md · lg — story 5048 T0 ①부터 둘 다 높이 40: 조작 높이는 40 하나).
  * 상태: 호버 · 눌림 · 초점(2px action 링) · 비활성(실선 흐린 면 + 글 ink-3 — disabled-face.ts) · 로딩(글 유지 + 도는 아이콘 · 눌러도 안 간다).
  * 위험은 «모양»만 — 확인 한 단계는 호출부가 Dialog로 붙인다. 폰은 누름 영역이 44 이상(보이는 크기와 무관).
  */
 export const buttonVariants = cva(
   [
-    'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-ds-control border font-semibold',
+    'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-ds-control border font-medium', // story 5048 T0 ②a(키트): 단추 글자는 16 Medium(500)
     'transition-[filter,background-color] duration-(--ds-duration-fast) motion-reduce:transition-none outline-none',
     'focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background',
     `active:brightness-90 disabled:pointer-events-none disabled:brightness-100 ${DISABLED_FACE}`,
@@ -26,18 +26,21 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary: 'border-ds-action bg-ds-action text-ds-on-action hover:brightness-95',
-        secondary: 'border-ds-line-control bg-transparent text-ds-ink hover:bg-ds-surface-high',
+        secondary: 'border-transparent bg-ds-surface-sunk text-ds-ink hover:bg-ds-surface-high', // 키트: 보조 단추 = 옅은 회색 채움(윤곽 없음)
         quiet: 'border-transparent bg-transparent text-ds-ink-2 hover:bg-ds-surface-high hover:text-ds-ink',
         danger: 'border-ds-failed bg-transparent text-ds-failed hover:bg-ds-failed-soft',
       },
       size: {
-        md: 'h-ds-control-sm px-3 text-ds-small',
+        md: 'h-ds-control-sm px-4 text-ds-body', // 좌우 여백 16 · 글자 16/24 Medium(키트) — md · lg가 같은 모양(높이 40 하나)
         lg: 'h-ds-control px-4 text-ds-body',
       },
     },
     defaultVariants: { variant: 'secondary', size: 'md' },
   },
 );
+
+/** 단추 크기별 안쪽 아이콘 단계 — 한 표(story 5048 ④ PO 11-27). md · lg 둘 다 높이 40 하나(40 높이 조작 = md 20)라 같은 단계. 로딩 스피너가 이 표를 따른다(호출부 `iconStart`도 같은 단계로 둔다). */
+const BUTTON_ICON_STEP = { md: 'md', lg: 'md' } as const satisfies Record<'md' | 'lg', IconSize>;
 
 type ButtonBase = Omit<ButtonPrimitive.Props, 'children' | 'onClick'> & VariantProps<typeof buttonVariants> & {
   /** 불러오는 중 — 글은 그대로 두고 앞에 도는 아이콘, `aria-busy`, 눌러도 아무 일도 없다(asChild의 자식 onClick도 막는다). */
@@ -53,7 +56,7 @@ export type ButtonProps = ButtonBase & ({ asChild?: false; children?: ReactNode 
 export function Button({ className, variant, size, loading = false, iconStart, asChild = false, children, disabled, onClick, ...props }: ButtonProps) {
   const cls = cn(buttonVariants({ variant, size }), className);
   const blocked = loading || !!disabled;
-  const spinner = loading ? <Icon name="progress_activity" size={14} spin /> : iconStart;
+  const spinner = loading ? <Icon name="progress_activity" size={BUTTON_ICON_STEP[size ?? 'md']} spin /> : iconStart;
 
   if (asChild) {
     const child = Children.only(children);

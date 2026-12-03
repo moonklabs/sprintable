@@ -32,7 +32,7 @@ function WaveformCanvas({ analyser }: { analyser: AnalyserNode | null }) {
       analyser.getByteTimeDomainData(data);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.beginPath();
-      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--destructive').trim() || '#ef4444';
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--destructive').trim() || 'currentColor';
       ctx.lineWidth = 2;
       const sliceWidth = canvas.width / data.length;
       let x = 0;
@@ -50,7 +50,7 @@ function WaveformCanvas({ analyser }: { analyser: AnalyserNode | null }) {
     return () => cancelAnimationFrame(rafRef.current);
   }, [analyser]);
 
-  return <canvas ref={canvasRef} width={240} height={48} className="w-full max-w-[240px] rounded bg-foreground/90" />;
+  return <canvas ref={canvasRef} width={240} height={48} className="w-full max-w-60 rounded bg-foreground/90" />;
 }
 
 // ─── Progress Bar (AC7) ───
@@ -101,12 +101,12 @@ function DropZone({ onFile, t }: { onFile: (file: File) => void; t: (key: string
       onDrop={handleDrop}
       onClick={() => inputRef.current?.click()}
       className={`mt-3 flex cursor-pointer flex-col items-center rounded-lg border-2 border-dashed p-4 text-center transition-colors ${
-        dragging ? 'border-brand/40 bg-brand/5' : 'border-border hover:border-border/70'
+        dragging ? 'border-ds-line-control bg-ds-surface-sunk' : 'border-border hover:border-border'
       }`}
     >
       <span className="text-2xl">📁</span>
       <span className="mt-1 text-xs text-muted-foreground">{t('dropAudioFile')}</span>
-      <span className="text-[10px] text-muted-foreground">{t('supportedFormats')}</span>
+      <span className="text-xs text-muted-foreground">{t('supportedFormats')}</span>
       <input
         ref={inputRef}
         type="file"
@@ -314,7 +314,7 @@ export function AudioRecorder({
         {isRecording && (
           <>
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-destructive" />
-            <span className="shrink-0 font-mono text-sm text-foreground/80">{formatDuration(duration)}</span>
+            <span className="shrink-0 font-mono text-sm text-ds-ink-2">{formatDuration(duration)}</span>
             <div className="w-full sm:w-auto">
               <WaveformCanvas analyser={analyser} />
             </div>

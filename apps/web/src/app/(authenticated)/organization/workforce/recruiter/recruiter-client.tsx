@@ -22,6 +22,8 @@ import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { useChatsHref } from '@/app/dashboard/dashboard-shell';
 import { cn } from '@/lib/utils';
 import { Stepper } from '@/components/ds/stepper'; // story 4889 (W3)
+import { Banner } from '@/components/ds/banner';
+import { Button as DsButton } from '@/components/ds/button';
 import { pickEulReulJosa, pickEunNeunJosa } from '@/lib/korean-particle';
 import { VerifyRail, useVerificationRail } from '@/app/onboarding/verify-rail';
 import { emitOnboardingEvent, beaconOnboardingEvent } from '@/app/onboarding/onboarding-telemetry';
@@ -239,7 +241,7 @@ function RecruitSummary({ title, empty, items }: { title: string; empty: string;
       <p className="mb-2 text-xs font-semibold text-muted-foreground">{title}</p>
       <ul className="m-0 flex list-none flex-wrap gap-2 p-0 lg:flex-col lg:gap-3">
         {items.map((it) => (
-          <li key={it.key} data-summary-key={it.key} data-filled={it.value ? 'true' : 'false'} className="min-w-0 rounded-lg bg-muted/40 px-2.5 py-1.5 lg:bg-transparent lg:p-0">
+          <li key={it.key} data-summary-key={it.key} data-filled={it.value ? 'true' : 'false'} className="min-w-0 rounded-lg bg-ds-surface-sunk px-2.5 py-1.5 lg:bg-transparent lg:p-0">
             <span className="block text-xs text-muted-foreground">{it.label}</span>
             <span className={cn('block break-keep text-sm wrap-anywhere', it.value ? 'font-medium text-foreground' : 'text-muted-foreground')}>{it.value ?? empty}</span>
           </li>
@@ -270,11 +272,11 @@ function CopyDownloadButtons({
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       <Button variant="outline" size="sm" onClick={() => void handleCopy()}>
-        {copied ? <><Check className="h-3.5 w-3.5" />{t('copied')}</> : <><Copy className="h-3.5 w-3.5" />{t('copy')}</>}
+        {copied ? <><Check className="size-ds-icon-md" />{t('copied')}</> : <><Copy className="size-ds-icon-md" />{t('copy')}</>}
       </Button>
       {copyFailed ? <span role="alert" className="text-xs text-destructive">{tc('copyFailedSelectManually')}</span> : null}
       <Button variant="outline" size="sm" onClick={() => downloadTextFile(filename, content)}>
-        <Download className="h-3.5 w-3.5" />{t('download')}
+        <Download className="size-ds-icon-md" />{t('download')}
       </Button>
     </div>
   );
@@ -627,10 +629,10 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
             data-testid={`recruiter-found-${found.runtime}`}
             className={cn(
               'relative h-auto min-w-0 flex-col items-start gap-1 whitespace-normal rounded-xl p-2.5 text-left',
-              sel ? 'border-primary/60 ring-1 ring-primary/40' : 'hover:border-primary/30',
+              sel ? 'border-ds-action ring-1 ring-ds-line-control' : 'hover:border-ds-line-control',
             )}
           >
-            {sel && <Check className="absolute right-2 top-2 h-3.5 w-3.5 text-primary" aria-hidden />}
+            {sel && <Check className="absolute right-2 top-2 size-ds-icon-sm text-primary" aria-hidden />}
             <span className="text-xs font-bold text-foreground">{runtimeDisplayName(cap)}</span>
             <span className="text-micro text-muted-foreground">{t('foundHereVersion', { version: found.version })}</span>
             <span className="w-full truncate font-mono text-micro text-muted-foreground" title={found.executable}>{found.executable}</span>
@@ -658,9 +660,9 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
             aria-pressed={sel}
             title={found.executable}
             data-testid={`recruiter-found-${found.runtime}`}
-            className={cn('h-auto min-w-0 gap-1.5 rounded-lg px-2.5 py-1.5', sel ? 'border-primary/60 ring-1 ring-primary/40' : 'hover:border-primary/30')}
+            className={cn('h-auto min-w-0 gap-1.5 rounded-lg px-2.5 py-1.5', sel ? 'border-ds-action ring-1 ring-ds-line-control' : 'hover:border-ds-line-control')}
           >
-            {sel && <Check className="h-3.5 w-3.5 text-primary" aria-hidden />}
+            {sel && <Check className="size-ds-icon-sm text-primary" aria-hidden />}
             <span className="text-xs font-bold text-foreground">{runtimeDisplayName(cap)}</span>
             <span className="text-micro text-muted-foreground">{t('foundHereVersion', { version: found.version })}</span>
           </Button>
@@ -686,11 +688,10 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
           </div>
         </div>
       ) : runtimeCapabilitiesError ? (
-        <div role="alert" aria-live="assertive" aria-atomic="true" className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
-          <p className="text-sm font-medium text-foreground">{t('runtimeLoadError')}</p>
-          <p className="text-xs text-muted-foreground">{t('runtimeLoadErrorNote')}</p>
-          <Button variant="ghost" size="sm" onClick={() => void fetchRuntimeCapabilities()}>{t('retry')}</Button>
-        </div>
+        <Banner tone="failed" action={<DsButton variant="secondary" onClick={() => void fetchRuntimeCapabilities()}>{t('retry')}</DsButton>}>
+          <p className="m-0 font-medium">{t('runtimeLoadError')}</p>
+          <p className="m-0 text-ds-small text-ds-ink-2">{t('runtimeLoadErrorNote')}</p>
+        </Banner>
       ) : (
         <>
           {/* story 4680 (D2 · Yuna G-1): inside the app, what it found on this computer comes first and is the default; nothing found →
@@ -705,7 +706,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
           ) : null}
           {bridge && foundHere.length === 0 ? (
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="recruiter-found-none">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
               <span>
                 {t('foundHereNone')}{' '}
                 <a href={appSetupLink(null)} className="font-medium text-primary hover:underline" data-testid="recruiter-found-install">{t('foundHereInstall')}</a>
@@ -724,13 +725,13 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                     onClick={() => chooseRuntime(rc.slug)}
                     className={cn(
                       'relative flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors',
-                      sel ? 'border-primary/60 ring-1 ring-primary/40' : 'border-border hover:border-primary/30',
+                      sel ? 'border-ds-action ring-1 ring-ds-line-control' : 'border-border hover:border-ds-line-control',
                     )}
                   >
-                    {sel && <Check className="absolute right-2 top-2 h-3.5 w-3.5 text-primary" aria-hidden />}
+                    {sel && <Check className="absolute right-2 top-2 size-ds-icon-sm text-primary" aria-hidden />}
                     <span className={cn(
                       'flex h-6 w-6 items-center justify-center rounded-md bg-muted text-xs font-bold text-muted-foreground',
-                      sel && 'bg-primary/15 text-primary',
+                      sel && 'bg-ds-action-soft text-primary',
                     )}>
                       {rc.icon ?? firstGraphemes(runtimeDisplayName(rc), 1).toUpperCase()}
                     </span>
@@ -745,7 +746,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
             <p className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">{t('runtimeComingSoonLabel')}</p>
             <div className="grid grid-cols-3 gap-2">
               {comingSoonRuntimes.map((rc) => (
-                <button key={rc.slug} type="button" disabled className="flex cursor-not-allowed flex-col items-start gap-1 rounded-xl border border-border bg-muted/40 p-2.5 text-left opacity-55">
+                <button key={rc.slug} type="button" disabled className="flex cursor-not-allowed flex-col items-start gap-1 rounded-xl border border-border bg-ds-surface-sunk p-2.5 text-left opacity-55">
                   <span className="flex h-6 w-6 items-center justify-center rounded-md bg-muted text-xs font-bold text-muted-foreground">
                     {rc.icon ?? firstGraphemes(runtimeDisplayName(rc), 1).toUpperCase()}
                   </span>
@@ -758,12 +759,12 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
         </>
       )}
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
         {t('runtimeGuide')}
       </p>
       {runtime === 'connector' && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
           {t('runtimeCustomOtherGuide')}
         </p>
       )}
@@ -1144,7 +1145,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                 aria-pressed={selected}
                 className={cn(
                   'rounded-md border px-4 py-4 text-left transition',
-                  selected ? 'border-primary/40 bg-primary/10' : 'border-border bg-muted/30 hover:bg-muted',
+                  selected ? 'border-ds-line-control bg-ds-surface-sunk' : 'border-border bg-ds-background hover:bg-muted',
                 )}
               >
                 <div className="flex items-center justify-between gap-3">
@@ -1156,7 +1157,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       {mode === 'org' ? tSettings('agentScopeAllProjectsBody') : tSettings('agentScopeSpecificProjectsBody')}
                     </p>
                   </div>
-                  {selected ? <CheckCircle2 className="size-5 shrink-0 text-primary" aria-hidden /> : null}
+                  {selected ? <CheckCircle2 className="size-ds-icon-md shrink-0 text-primary" aria-hidden /> : null}
                 </div>
               </button>
             );
@@ -1179,25 +1180,25 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   aria-pressed={selected}
                   className={cn(
                     'rounded-md border px-4 py-4 text-left transition',
-                    selected ? 'border-primary/40 bg-primary/10' : 'border-border bg-muted/30 hover:bg-muted',
+                    selected ? 'border-ds-line-control bg-ds-surface-sunk' : 'border-border bg-ds-background hover:bg-muted',
                   )}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <p className="truncate text-sm font-semibold text-foreground">{project.name}</p>
-                    {selected ? <CheckCircle2 className="size-5 shrink-0 text-primary" aria-hidden /> : null}
+                    {selected ? <CheckCircle2 className="size-ds-icon-md shrink-0 text-primary" aria-hidden /> : null}
                   </div>
                 </button>
               );
             })}
           </div>
         ) : (
-          <div className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          <div className="rounded-md border border-border bg-ds-surface-sunk px-4 py-3 text-sm text-muted-foreground">
             {tSettings('agentScopeAllProjectsHint', { count: orgProjects?.length ?? 0 })}
           </div>
         )}
 
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
           {t('scopeStepGuide')}
         </p>
         <p className="text-xs text-muted-foreground">{tSettings('agentSeatCaption')}</p>
@@ -1215,7 +1216,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
   return (
     <div className={cn('mx-auto flex w-full flex-1 flex-col gap-4 p-4', oneScreen ? 'max-w-2xl' : 'max-w-5xl')}>
       {showTopBar ? (
-        <TopBarSlot title={<h1 className="flex items-center gap-2 text-sm font-medium"><IdCard className="h-4 w-4" aria-hidden />{t('title')}</h1>} showContextChip />
+        <TopBarSlot title={<h1 className="flex items-center gap-2 text-sm font-medium"><IdCard className="size-ds-icon-sm" aria-hidden />{t('title')}</h1>} showContextChip />
       ) : null}
       {onExit ? (
         <button
@@ -1223,7 +1224,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
           onClick={onExit}
           className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ChevronLeft className="h-3.5 w-3.5" />
+          <ChevronLeft className="size-ds-icon-sm" />
           {tAgents('backToList')}
         </button>
       ) : null}
@@ -1265,17 +1266,16 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
               {roleError ? (
                 // story #2105 2차 — 로드 실패도 결과다(#2096/#2105 1차와 동일 원칙). fetchRoleTemplates가
                 // 재시도 전 setRoleError(false)를 먼저 호출해 매 시도마다 언마운트→리마운트된다.
-                <div role="alert" aria-live="assertive" aria-atomic="true" className="flex items-center gap-2">
-                  <p className="text-sm text-destructive">{t('roleLoadError')}</p>
-                  <Button variant="ghost" size="sm" onClick={() => void fetchRoleTemplates()}>{t('retry')}</Button>
-                </div>
+                <Banner tone="failed" action={<DsButton variant="secondary" onClick={() => void fetchRoleTemplates()}>{t('retry')}</DsButton>}>
+                  {t('roleLoadError')}
+                </Banner>
               ) : !roleTemplates ? (
                 <p className="text-sm text-muted-foreground">{t('roleLoading')}</p>
               ) : (
                 <>
                   {/* 선생님 피드백(2026-07-07, ~110직군): 플랫 리스트 탐색 불가 — 검색 + division 그루핑. */}
                   <div className="relative">
-                    <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                    <Search className="absolute left-2.5 top-1/2 size-ds-icon-sm -translate-y-1/2 text-muted-foreground" aria-hidden />
                     <Input
                       type="text"
                       value={roleQuery}
@@ -1303,12 +1303,12 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                                 onClick={() => { setSelectedRoleSlug(role.slug); setEquipSkip(false); setHired(null); setStartHere({ kind: 'idle' }); }}
                                 className={cn(
                                   'relative flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors',
-                                  sel ? 'border-primary/60 ring-1 ring-primary/40' : 'border-border hover:border-primary/30',
+                                  sel ? 'border-ds-action ring-1 ring-ds-line-control' : 'border-border hover:border-ds-line-control',
                                 )}
                               >
-                                {sel && <Check className="absolute right-2.5 top-2.5 h-4 w-4 text-primary" aria-hidden />}
+                                {sel && <Check className="absolute right-2.5 top-2.5 size-ds-icon-sm text-primary" aria-hidden />}
                                 <span className="flex items-center gap-2 text-sm font-bold text-foreground">
-                                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                                  <Icon className="size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
                                   {role.name}
                                 </span>
                                 {role.description && <span className="text-xs leading-relaxed text-muted-foreground">{role.description}</span>}
@@ -1337,7 +1337,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                 onClick={() => { setEquipSkip(true); setSelectedRoleSlug(null); }}
                 className={cn(
                   'flex w-full items-center justify-between gap-3 rounded-xl border border-dashed p-2.5 text-left text-sm transition-colors',
-                  equipSkip ? 'border-primary/60 bg-primary/5 ring-1 ring-primary/40' : 'border-border/60 hover:border-primary/30',
+                  equipSkip ? 'border-ds-action bg-ds-surface-sunk ring-1 ring-ds-line-control' : 'border-border hover:border-ds-line-control',
                 )}
               >
                 <div className="min-w-0">
@@ -1345,12 +1345,12 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   <p className="text-xs text-muted-foreground">{t('equipSkipCardBody')}</p>
                 </div>
                 {equipSkip
-                  ? <CheckCircle2 className="size-5 shrink-0 text-primary" aria-hidden />
+                  ? <CheckCircle2 className="size-ds-icon-md shrink-0 text-primary" aria-hidden />
                   : <Badge variant="chip" className="shrink-0 text-micro">{t('equipSkipBadge')}</Badge>}
               </button>
 
               <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                 {t('roleGuide')}
               </p>
               {oneScreen ? (
@@ -1433,7 +1433,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
               {renderScopeChooser()}
 
               {equipSkip ? (
-                <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+                <div className="space-y-3 rounded-xl border border-border bg-ds-surface-sunk p-3">
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-muted-foreground">{tSettings('agentNameLabel')}</label>
                     <Input
@@ -1465,7 +1465,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
               ) : null}
 
               <div className={`flex justify-between gap-2 ${STEP_ACTIONS_STICKY}`} data-testid="recruiter-step-actions">
-                <Button variant="ghost" onClick={() => setStep(1)}><ChevronLeft className="h-4 w-4" />{t('back')}</Button>
+                <Button variant="ghost" onClick={() => setStep(1)}><ChevronLeft className="size-ds-icon-md" />{t('back')}</Button>
                 {equipSkip ? (
                   <Button
                     variant="hero"
@@ -1494,7 +1494,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
 
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-foreground">{t('agentQuestion')}</p>
-                <div className="space-y-2.5 rounded-xl border border-info-border bg-info-tint/40 p-3">
+                <div className="space-y-2.5 rounded-xl border border-info-border bg-info-tint p-3">
                   <div className="flex w-fit rounded-lg border border-border bg-muted p-1">
                     <button
                       type="button"
@@ -1517,7 +1517,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       value={newAgentName}
                       onChange={(e) => setNewAgentName(e.target.value)}
                       placeholder={suggestedAgentName || t('agentNamePlaceholder')}
-                      // 이 칸은 info-tint 조상 안이라 불투명 면(bg-card)이 흐린 안내 글자를 받친다(dark:도 불투명 — 부품의 dark:bg-input/30이 덮지 않게).
+                      // 이 칸은 info-tint 조상 안이라 불투명 면(bg-card)이 흐린 안내 글자를 받친다(dark:도 불투명 — 부품의 dark:bg-ds-surface-sunk이 덮지 않게).
                       // placeholder:text-muted-foreground는 부품이 이미 내지만, 정적 가드(verify-no-muted-on-tint)는 부품 안의 클래스를 못 봐서 불투명 경계를 읽도록 여기에도 적는다.
                       className="bg-card placeholder:text-muted-foreground dark:bg-card"
                     />
@@ -1537,8 +1537,8 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       {((agents) => { const labels = memberOptionLabels(agents.map((a) => ({ ...a, type: 'agent' })), tc); return agents.map((a) => <option key={a.id} value={a.id}>{labels.get(a.id)}</option>); })(existingAgents ?? [])}
                     </Select>
                   )}
-                  <p className="flex items-start gap-1.5 text-xs text-info">
-                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <p className="flex items-start gap-1.5 text-xs text-foreground">
+                    <Sparkles className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                     {t('agentInlineNote')}
                   </p>
                 </div>
@@ -1607,12 +1607,12 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                     <p className="break-keep text-xs text-muted-foreground">{t('connectElsewhereNote')}</p>
                   </div>
                   <div className="flex justify-start pt-1">
-                    <Button variant="ghost" onClick={() => setStep(2)}><ChevronLeft className="h-4 w-4" />{t('back')}</Button>
+                    <Button variant="ghost" onClick={() => setStep(2)}><ChevronLeft className="size-ds-icon-md" />{t('back')}</Button>
                   </div>
                 </div>
               ) : (
               <div className={`flex justify-between gap-2 ${STEP_ACTIONS_STICKY}`} data-testid="recruiter-step-actions">
-                <Button variant="ghost" onClick={() => setStep(2)}><ChevronLeft className="h-4 w-4" />{t('back')}</Button>
+                <Button variant="ghost" onClick={() => setStep(2)}><ChevronLeft className="size-ds-icon-md" />{t('back')}</Button>
                 <Button variant="hero" disabled={recruiting} onClick={() => void handleRecruit()}>
                   {recruiting ? t('recruiting') : t('recruitCta')}
                 </Button>
@@ -1630,21 +1630,21 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                 <p className="text-sm font-semibold text-foreground">{t('equipCreatedTitle', { name: equipResult.name })}</p>
                 {equipRuntimeSaveWarning && (
                   <p role="alert" className="flex items-start gap-1.5 rounded-md border border-warning-border bg-warning-tint p-2 text-xs text-foreground">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                     {t('equipRuntimeSaveWarning')}
                   </p>
                 )}
                 {equipResult.api_key ? (
                   <div className="space-y-1">
                     <p className="text-xs font-medium text-foreground">{t('equipKeyOnceLabel')}</p>
-                    <code className="block break-all rounded border border-border bg-background p-2 font-mono text-xs text-foreground/80">
+                    <code className="block break-all rounded border border-border bg-background p-2 font-mono text-xs text-ds-ink-2">
                       {equipResult.api_key}
                     </code>
                     {/* story #2362(2026-07-31) — 여기 있던 「이 포트로 접속하세요」 안내는
                         죽은 안내였다(fakechat은 다이얼아웃 방식, 포트를 안 쓴다). 이 화면이
                         이미 쥔 위 키가 그대로 fakechat이 필요로 하는 그 키라 재사용한다. */}
                     {/* story #4240 — 같은 안내 문구(①②③)라 같은 분절 방지(break-keep). */}
-                    <div className="space-y-1 pt-1 text-xs text-muted-foreground break-keep">
+                    <div className="space-y-1 pt-1 text-xs text-foreground break-keep">
                       <p className="flex flex-wrap items-center gap-1.5">
                         <Badge variant="info">SSE</Badge>
                         {tSettings('agentFakechatEnvKeyInstruction')}
@@ -1667,7 +1667,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                         {t('equipMcpConfigLabel')} <span className="font-mono font-normal text-foreground">{mcpConfigFilename}</span>
                       </p>
                       <Button variant="glass" size="sm" onClick={() => void handleCopyEquipMcp()}>
-                        {equipMcpCopied ? <><Check className="size-3" />{t('copied')}</> : <>{t('copy')}</>}
+                        {equipMcpCopied ? <><Check className="size-ds-icon-md" />{t('copied')}</> : <>{t('copy')}</>}
                       </Button>
                     </div>
                     {equipMcpCopyFailed ? <p role="alert" className="text-xs text-foreground">{tc('copyFailedSelectManually')}</p> : null}
@@ -1676,7 +1676,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                         {t('codexConfigTomlPathNote', CODEX_PATH_NOTE_PARAMS)}
                       </p>
                     )}
-                    <pre className="overflow-x-auto rounded-md border border-border bg-muted/30 p-3 text-xs text-foreground/80">
+                    <pre className="overflow-x-auto rounded-md border border-border bg-ds-surface-sunk p-3 text-xs text-ds-ink-2">
                       {buildMcpConfigText(equipResult.mcp_config, runtime)}
                     </pre>
                   </div>
@@ -1700,11 +1700,11 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   A-1(수 하드코딩 금지) — kitOrientingTitle에서 "2가지"/count를 뺐다: 축이
                   늘 때마다(예: 런타임별 단계 수가 갈리는 날) 그 수가 다시 거짓이 되는 재발
                   구조이기 때문이다. */}
-              <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+              <div className="space-y-2 rounded-xl border border-border bg-ds-surface-sunk p-3">
                 <p className="text-sm font-bold text-foreground">{t('kitOrientingTitle', { role: selectedRole.name })}</p>
                 <div className="grid gap-2 sm:grid-cols-3">
                   <div className="flex items-start gap-2 rounded-lg border border-border bg-card p-2.5">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-micro font-bold text-primary">1</span>
+                    <span className="flex h-5 w-5 shrink-0 items-center leading-none justify-center rounded-full bg-ds-action-soft text-micro font-bold text-primary">1</span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1">
                         <p className="text-xs font-bold text-foreground">{t('kitOrientingConnectLabel')}</p>
@@ -1738,7 +1738,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       여기서 말한다. 매핑에 없는(아직 등재 안 된) 런타임이면 "아직 없다"를
                       명시적으로 말한다 — 침묵하지 않는다(§2 처방 그대로). */}
                   <div className="flex items-start gap-2 rounded-lg border border-border bg-card p-2.5">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-micro font-bold text-primary">2</span>
+                    <span className="flex h-5 w-5 shrink-0 items-center leading-none justify-center rounded-full bg-ds-action-soft text-micro font-bold text-primary">2</span>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground">{t('kitOrientingWakeLabel')}</p>
                       {/* story #2434(유나양 규격 v1, 2026-08-03) — "실행하세요"류 지시형은 그 경로를
@@ -1784,7 +1784,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                     </div>
                   </div>
                   <div className="flex items-start gap-2 rounded-lg border border-border bg-card p-2.5">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-micro font-bold text-primary">3</span>
+                    <span className="flex h-5 w-5 shrink-0 items-center leading-none justify-center rounded-full bg-ds-action-soft text-micro font-bold text-primary">3</span>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground">{t('kitOrientingGuideLabel')}</p>
                       {/* story #2648(boss 08-14 재현·PO 특定) — guideFilename(SPRINTABLE_ONBOARDING.md)이
@@ -1834,18 +1834,18 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       다운로드가 "/"를 살리지 못함) "config.toml" 평문으로만 받는다. 실제 저장
                       위치(.codex/config.toml)는 별도 문장으로 명시 — AC1(공식 스키마·경로 안내). */}
                   {runtime === 'codex' && (
-                    <p className="border-b border-border bg-muted/20 px-3 py-2 text-xs leading-relaxed text-foreground">
+                    <p className="border-b border-border bg-ds-background px-3 py-2 text-xs leading-relaxed text-foreground">
                       {t('codexConfigTomlPathNote', CODEX_PATH_NOTE_PARAMS)}
                     </p>
                   )}
-                  <pre className="overflow-x-auto bg-muted/40 p-3 text-xs leading-relaxed">{mcpConfigText}</pre>
+                  <pre className="overflow-x-auto bg-ds-surface-sunk p-3 text-xs leading-relaxed">{mcpConfigText}</pre>
                 </div>
               ) : (
                 // 커넥터-라우팅 런타임(connector/grok/pi/openclaw/opencode)은 mcp_config=null —
                 // (story #2857 후속 — hermes는 이제 HTTP_MCP_CAPABLE_RUNTIMES 편입으로 mcp_config를
                 // 받아 이 분기를 안 탄다. 옛 목록에 남겨두면 주석이 실제와 어긋나 §0급 오도가 된다.)
                 // MCP transport가 없어 .mcp.json 자체가 무의미. 문자열 "null" 렌더/복사 방지(story 6f6ac081 후속).
-                <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+                <div className="rounded-md border border-dashed border-border bg-ds-surface-sunk p-3 text-xs text-muted-foreground">
                   {t('mcpNotApplicable')}
                 </div>
               )}
@@ -1855,8 +1855,8 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   <span className="font-mono text-xs text-foreground">📄 {guideFilename} <span className="text-muted-foreground">{t('guideFileNote')}</span></span>
                   <CopyDownloadButtons content={recruitResult.system_prompt} filename={guideFilename} copied={copiedGuide} onCopied={() => setCopiedGuide(true)} />
                 </div>
-                <p className="flex items-start gap-1.5 border-b border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <p className="flex items-start gap-1.5 border-b border-border bg-ds-background px-3 py-2 text-xs text-muted-foreground">
+                  <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                   {/* story 5ea9bafe(P1-b): "전달하세요"만으론 HOW가 없다는 유나 UX 지적 — 런타임-aware
                       구체적 방법(MCP-native=작업폴더에 두고 읽으라 지시 / 커넥터=수동 연결 完 後 전달). */}
                   {recruitResult.mcp_config
@@ -1867,14 +1867,14 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       })
                     : t('guideFileDeliveryNoteConnector', { filename: guideFilename, josa: pickEulReulJosa(guideFilename) })}
                 </p>
-                <pre className="max-h-64 overflow-auto bg-muted/40 p-3 text-xs leading-relaxed whitespace-pre-wrap">{recruitResult.system_prompt}</pre>
+                <pre className="max-h-64 overflow-auto bg-ds-surface-sunk p-3 text-xs leading-relaxed whitespace-pre-wrap">{recruitResult.system_prompt}</pre>
               </div>
 
               <div className="space-y-2 rounded-md border border-border p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">🔑 {t('scopeTitle')}</span>
                   <Button variant="ghost" size="sm" onClick={() => setShowRotateConfirm(true)}>
-                    <RefreshCw className="h-3.5 w-3.5" />{t('rotate')}
+                    <RefreshCw className="size-ds-icon-md" />{t('rotate')}
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1923,7 +1923,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   stdio는 세션 연결만으로 SSE ack가 자동 진행)를 이 안내에도 적용한다 — stdio는
                   "tool을 호출해야 완료된다"가 아니라 "연결되면 자동 완료된다"가 맞는 문장이다. */}
               <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <Info className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                 {t(
                   resolveVerifyGuideKey(Boolean(recruitResult.mcp_config), recruitResult.default_transport),
                   { runtime: currentRuntimeDisplayName, josa: pickEulReulJosa(currentRuntimeDisplayName) },
@@ -1934,7 +1934,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   connect-step(#3114)에만 넣었던 「Claude Code 재시작」 명시 안내를 여기에도 둔다 —
                   설정만 붙이고 재시작 안 하면 검증이 영원히 pending(무한 폴링). info 톤(미확認≠에러). */}
               <div className="flex items-start gap-2 rounded-md border border-info-border bg-info-tint px-3 py-2.5 text-xs text-foreground">
-                <RotateCw className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <RotateCw className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                 <span>{tOnboarding('restartAfterConfig')}</span>
               </div>
 
@@ -1948,7 +1948,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                       {t('verifyExampleLabel')} <span className="font-mono text-foreground">&ldquo;{t('verifyExamplePrompt')}&rdquo;</span>
                     </span>
                     <Button variant="outline" size="sm" onClick={() => void handleCopyVerifyPrompt()} className="shrink-0" data-testid="recruiter-verify-prompt-copy">
-                      {rail.copiedVerifyPrompt ? <><Check className="h-3.5 w-3.5" />{t('copied')}</> : <><Copy className="h-3.5 w-3.5" />{t('copy')}</>}
+                      {rail.copiedVerifyPrompt ? <><Check className="size-ds-icon-md" />{t('copied')}</> : <><Copy className="size-ds-icon-md" />{t('copy')}</>}
                     </Button>
                   </div>
                   {/* story #4372 — 복사가 실패해도 버튼만 «복사»로 남던 자리(훅의 copyVerifyPromptFailed를 안 읽음). 온보딩 연결 화면과 같은 패널. */}
@@ -1969,7 +1969,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   </span>
                 </p>
                 <Button variant="ghost" size="sm" onClick={() => void handleVerify()} disabled={verifying}>
-                  <RefreshCw className={cn('h-3.5 w-3.5', verifying && 'animate-spin')} />{t('verifyRetry')}
+                  <RefreshCw className={cn('size-ds-icon-md', verifying && 'animate-spin')} />{t('verifyRetry')}
                 </Button>
               </div>
               <VerifyRail steps={displaySteps} />
@@ -1977,7 +1977,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                   재시도한다(prod 5회). 확인 중임을 명시. verified/timeout이면 자동으로 사라진다. */}
               {awaitingVerification && !timedOut && (
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                  <Loader2 className="size-ds-icon-sm shrink-0 animate-spin" aria-hidden />
                   {tOnboarding('verifyWaiting')}
                 </p>
               )}
@@ -2001,12 +2001,12 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                 // (신규 가입 온보딩, 1회성)보다 크다는 것이 결함으로 판정된 근거. 레일이 이미 단계
                 // 전환을 aria-live로 말하므로 이 배너는 "완료" 한 마디만 — 중복 낭독하지 않는다.
                 // story #2590(TIER3) — tint 위 계열색 글자는 text-foreground(#2420 규칙).
-                <div role="status" aria-live="polite" aria-atomic="true" className="rounded-md border border-success/20 bg-success/10 px-3 py-2.5 text-sm text-foreground">
+                <div role="status" aria-live="polite" aria-atomic="true" className="rounded-md border border-success bg-success-tint px-3 py-2.5 text-sm text-foreground">
                   {tOnboarding('verifiedBanner')}
                 </div>
               )}
 
-              <div className="flex items-center gap-3 rounded-md border border-success/20 bg-success/10 p-3">
+              <div className="flex items-center gap-3 rounded-md border border-success bg-success-tint p-3">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
                   {firstGraphemes(activeAgentName, 1) || '🪪'}
                 </span>
@@ -2015,7 +2015,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
                     {activeAgentName || t('deployedAgentFallback')}
                     <Badge variant="success">{t('deployedMember')}</Badge>
                   </p>
-                  <p className="text-xs text-muted-foreground">{selectedRole?.name} · {t('deployedNote')}</p>
+                  <p className="text-xs text-foreground">{selectedRole?.name} · {t('deployedNote')}</p>
                 </div>
                 {/* story #2224(선생님 정정 2026-07-30, 진입점 전수 스윕) — `/board` 삭제 후
                     `/flow?view=list`로 흡수. 라벨("보드에서 보기")은 목적지 콘텐츠(칸반)가
@@ -2025,7 +2025,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
               </div>
 
               <p className="flex items-start gap-1.5 text-xs text-info">
-                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <Sparkles className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
                 {t('executionBoundaryNote')}
               </p>
 
@@ -2058,7 +2058,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit }:
               ) : null}
 
               <div className="flex justify-between gap-2 pt-2">
-                <Button variant="ghost" onClick={() => setStep(4)}><ChevronLeft className="h-4 w-4" />{t('back')}</Button>
+                <Button variant="ghost" onClick={() => setStep(4)}><ChevronLeft className="size-ds-icon-md" />{t('back')}</Button>
                 {/* story #3179(S3c) — /dashboard 폐합, 홈=chat 재조준. story #4017 — 목적지 모듈. story 4680: glass while [이 컴퓨터에서
                     시작] is the hero; the old rule (hero once verified) otherwise */}
                 <Link href={chatsHref} onClick={handleFinish}><Button variant={startHereMode(Boolean(bridge), currentCapability) ? 'glass' : verified ? 'hero' : 'glass'}>{t('finish')}</Button></Link>

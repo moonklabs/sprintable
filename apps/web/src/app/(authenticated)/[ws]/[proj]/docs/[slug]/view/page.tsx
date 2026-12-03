@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { DocContentRenderer } from '@/components/docs/doc-content-renderer';
+import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { DocToc } from '@/components/docs/doc-toc';
 import { DocMiniToc } from '@/components/docs/doc-mini-toc';
 import { useActiveDocHeading } from '@/components/docs/doc-active-heading';
@@ -116,10 +117,12 @@ export default function DocViewPage() {
   // 자체 제목은 이 시점에 아직 모른다 — 지어내지 않는다).
   if (doc === null) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <>
         <h1 className="sr-only">{t('title')}</h1>
-        <p className="text-ds-small text-ds-ink-3">{t('loading')}</p>
-      </div>
+        <SkeletonGroup label={t('loading')} className="flex flex-col gap-3 p-6">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16" />)}
+        </SkeletonGroup>
+      </>
     );
   }
 
@@ -165,7 +168,7 @@ export default function DocViewPage() {
             {/* story 4892 — ⋯ 메뉴 = ds Menu(Base UI: 열고 닫기 · 화살표 · Esc · 초점 복원). 항목 · 이름 · 규칙(공유 lg 미만 전용 · 읽기 전용 문서엔 삭제 없음 · 삭제는 사람만)은 그대로. */}
             <Menu>
               <MenuTrigger aria-label={t('moreActions')} className="inline-flex size-7 items-center justify-center rounded-ds-control text-ds-ink-2 transition-colors outline-none hover:bg-ds-surface-high hover:text-ds-ink focus-visible:ring-2 focus-visible:ring-ds-action touch:size-11">
-                <Icon name="more_horiz" size={16} />
+                <Icon name="more_horiz" size="md" />
               </MenuTrigger>
               <MenuContent align="end" className="w-48">
                 <MenuItem className="lg:hidden" icon="share" onClick={() => setShareDialogOpen(true)} data-testid="docs-reader-menu-share">

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ErrorState } from '@/components/ds/error-state';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { usePhoneBridge } from '@/components/providers/phone-bridge-context';
 import { useOrgRemoteControl, putOrgRemoteControl } from '@/lib/org-remote-control';
@@ -83,10 +84,7 @@ export function PhoneFirstScreen({ orgId, chatsHref, macDownloadEnabled = false,
 
   if (read.kind === 'failed') {
     return (
-      <Card className="break-keep flex flex-col gap-3 p-6" data-testid="onboarding-phone-read-failed">
-        <p role="alert" className="text-sm text-muted-foreground">{t('result.readFailed')}</p>
-        <div><Button variant="outline" onClick={reload}>{t('result.retry')}</Button></div>
-      </Card>
+      <ErrorState data-testid="onboarding-phone-read-failed" title={t('result.readFailed')} retryLabel={t('result.retry')} onRetry={reload} />
     );
   }
 
@@ -217,10 +215,7 @@ function RemoteOff({ orgId, onTurnedOn }: { orgId: string | null; onTurnedOn: ()
       {rc === null ? (
         // who may turn it on is not known yet (still reading → nothing drawn) or could not be read (a line and one retry — never a dead end)
         readFailed ? (
-          <div className="space-y-2" data-testid="onboarding-phone-off-read-failed">
-            <p role="alert" className="text-sm text-muted-foreground">{t('result.readFailed')}</p>
-            <div><Button variant="outline" onClick={onTurnedOn}>{t('result.retry')}</Button></div>
-          </div>
+          <ErrorState data-testid="onboarding-phone-off-read-failed" size="inline" title={t('result.readFailed')} retryLabel={t('result.retry')} onRetry={onTurnedOn} />
         ) : null
       ) : (
         <p className="text-sm text-muted-foreground">{canChange ? t(computer ? 'off.bodyOwnerComputer' : 'off.bodyOwner') : t(computer ? 'off.bodyOtherComputer' : 'off.bodyOther')}</p>
@@ -338,7 +333,7 @@ function StartCard({ computer, agents, chatHref, onRemoteOff, onListChanged, not
         {agents.length > 1 ? (
           <PickRow label={t('start.agentLabel')} value={agent?.name ?? null} onOpen={() => setSheet('agent')} disabled={frozen} testId="onboarding-phone-agent" />
         ) : (
-          <div className="flex min-h-11 flex-col justify-center" data-testid="onboarding-phone-agent-fixed">
+          <div className="flex touch:min-h-ds-touch flex-col justify-center" data-testid="onboarding-phone-agent-fixed">
             <span className="text-xs text-muted-foreground">{t('start.agentLabel')}</span>
             <span className="text-sm font-medium text-foreground">{agents[0].name}</span>
           </div>
@@ -348,7 +343,7 @@ function StartCard({ computer, agents, chatHref, onRemoteOff, onListChanged, not
       </Card>
       <div className="space-y-1">
         <Button size="lg" className="w-full whitespace-nowrap" disabled={busy || locked || reason !== null} onClick={() => void start()} data-testid="onboarding-phone-start-go">
-          {busy ? <>{standing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" data-testid="onboarding-phone-standing" /> : null}{t('start.starting')}</> : t('start.action')}
+          {busy ? <>{standing ? <Loader2 className="size-ds-icon-md animate-spin" aria-hidden="true" data-testid="onboarding-phone-standing" /> : null}{t('start.starting')}</> : t('start.action')}
         </Button>
         {reason ? <p className="text-xs text-muted-foreground" data-testid="onboarding-phone-reason">{reason}</p> : null}
       </div>
@@ -389,7 +384,7 @@ function StartCard({ computer, agents, chatHref, onRemoteOff, onListChanged, not
 function PickRow({ label, value, onOpen, disabled = false, testId }: { label: string; value: string | null; onOpen: () => void; disabled?: boolean; testId: string }) {
   return (
     <Button type="button" variant="outline" disabled={disabled} onClick={onOpen} data-testid={testId}
-      className="h-auto min-h-11 w-full justify-between gap-2 px-3 py-2 text-left font-normal">
+      className="h-auto w-full justify-between gap-2 px-3 py-2 text-left font-normal">
       <span className="flex min-w-0 flex-col items-start">
         <span className="text-xs text-muted-foreground">{label}</span>
         <span className="max-w-full truncate text-sm font-medium text-foreground">{value ?? '—'}</span>
@@ -412,7 +407,7 @@ function PickSheet({ title, rows, selected, onPick, onClose }: { title: string; 
           {rows.map((r) => (
             <li key={r.id}>
               <Button type="button" variant="ghost" role="option" aria-selected={r.id === selected} onClick={() => onPick(r.id)} data-testid="onboarding-phone-sheet-row"
-                className={`h-auto min-h-11 w-full justify-between px-3 py-2 text-left text-sm ${r.id === selected ? 'bg-muted font-semibold' : 'font-normal'}`}>
+                className={`h-auto min-h-ds-control touch:min-h-ds-touch w-full justify-between px-3 py-2 text-left text-sm ${r.id === selected ? 'bg-muted font-semibold' : 'font-normal'}`}>
                 <span className="truncate">{r.name}</span>
                 {r.id === selected ? <span aria-hidden="true">✓</span> : null}
               </Button>

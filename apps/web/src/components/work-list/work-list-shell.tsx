@@ -53,7 +53,7 @@ function FilterDropdown({
             size="sm"
             className={cn(
               'h-8 gap-1.5 font-medium',
-              isSelected && 'border-primary bg-primary/10 text-foreground',
+              isSelected && 'border-primary bg-ds-surface-sunk text-foreground',
             )}
           >
             {icon}
@@ -227,7 +227,7 @@ export function WorkListShell({ projectId }: { projectId: string }) {
           <>
             <div className="flex flex-wrap items-center gap-2">
               <FilterDropdown
-                icon={<ListFilter className="size-3.5 shrink-0" aria-hidden="true" />}
+                icon={<ListFilter className="size-ds-icon-sm shrink-0" aria-hidden="true" />}
                 ariaLabel={t('filterGoalAriaLabel')}
                 selectedLabel={selectedGoalLabel}
                 placeholder={t('filterAllGoals')}
@@ -250,7 +250,7 @@ export function WorkListShell({ projectId }: { projectId: string }) {
                 size="sm"
                 aria-pressed={filters.mineOnly}
                 onClick={() => setFilters({ mineOnly: !filters.mineOnly, delegatedOnly: false })}
-                className={cn('h-8 font-medium', filters.mineOnly && 'border-primary bg-primary/10 text-foreground')}
+                className={cn('h-8 font-medium', filters.mineOnly && 'border-primary bg-ds-surface-sunk text-foreground')}
               >
                 {t('filterMine')}
               </Button>
@@ -260,7 +260,7 @@ export function WorkListShell({ projectId }: { projectId: string }) {
                 size="sm"
                 aria-pressed={filters.delegatedOnly}
                 onClick={() => setFilters({ delegatedOnly: !filters.delegatedOnly, mineOnly: false })}
-                className={cn('h-8 font-medium', filters.delegatedOnly && 'border-primary bg-primary/10 text-foreground')}
+                className={cn('h-8 font-medium', filters.delegatedOnly && 'border-primary bg-ds-surface-sunk text-foreground')}
               >
                 {t('filterDelegated')}
               </Button>
@@ -303,7 +303,7 @@ export function WorkListShell({ projectId }: { projectId: string }) {
         {/* 데스크톱 aside — use-mobile.ts 기존 lg(1024) 문턱 재사용(새 breakpoint 0). */}
         {detailPanel && !isMobile ? (
           // [SID:4369] Esc 규칙의 층 뿌리 — 여러 줄 칸에서 빠져나온 초점이 여기로(tabIndex=-1).
-          <aside data-work-list-detail="" tabIndex={-1} className="w-[360px] shrink-0 border-l border-border outline-none">
+          <aside data-work-list-detail="" tabIndex={-1} className="w-90 shrink-0 border-l border-border outline-none">
             <DetailPanelSlot host={panelHost} />
           </aside>
         ) : null}

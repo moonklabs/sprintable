@@ -89,7 +89,7 @@ function SessionsForOrg({ orgId, orgSyncPending }: { orgId: string | undefined; 
       <section className="space-y-2" data-testid="phone-sessions" aria-labelledby="phone-sessions-heading">
         <h2 id="phone-sessions-heading" className="text-ds-card-title font-semibold text-ds-ink">{t('title')}</h2>
         <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="phone-sessions-read-failed">
-          {t('readFailed')} <Button variant="outline" size="sm" className="min-h-11" onClick={readList}>{t('retry')}</Button>
+          {t('readFailed')} <Button variant="outline" size="sm" className="touch:min-h-ds-touch" onClick={readList}>{t('retry')}</Button>
         </p>
       </section>
     );
@@ -346,7 +346,7 @@ function ComputerCard({ computer, phoneKeyId, onChanged, frozen, held }: { compu
           <p className="text-xs text-muted-foreground">{t('title')}</p>
         </header>
         <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="phone-sessions-stale">
-          {t('readFailed')} <Button variant="outline" size="sm" className="min-h-11" onClick={() => void look()}>{t('retry')}</Button>
+          {t('readFailed')} <Button variant="outline" size="sm" className="touch:min-h-ds-touch" onClick={() => void look()}>{t('retry')}</Button>
         </p>
       </Card>
     );
@@ -385,7 +385,7 @@ function ComputerCard({ computer, phoneKeyId, onChanged, frozen, held }: { compu
           <p className="text-sm font-semibold text-foreground">{device}</p>
           <p className="text-xs text-muted-foreground">{t('title')}</p>
         </div>
-        {usageAgent ? <Button variant="outline" size="sm" className="min-h-11" onClick={() => setUsageOpen(true)} data-testid="phone-sessions-usage">{t('usage.button')}</Button> : null}
+        {usageAgent ? <Button variant="outline" size="sm" className="touch:min-h-ds-touch" onClick={() => setUsageOpen(true)} data-testid="phone-sessions-usage">{t('usage.button')}</Button> : null}
       </header>
       {usageAgent ? <AgentUsageSheet agentId={usageAgent} open={usageOpen} onOpenChange={setUsageOpen} /> : null}
       {elsewhere ? <p role="status" className="text-xs text-muted-foreground" data-testid="phone-sessions-elsewhere">{elsewhere === 'mac' ? t('elsewhere.mac') : t('elsewhere.phone')}</p> : null}
@@ -404,14 +404,14 @@ function ComputerCard({ computer, phoneKeyId, onChanged, frozen, held }: { compu
 
       {stale ? (
         <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="phone-sessions-stale">
-          {t('readFailed')} <Button variant="outline" size="sm" className="min-h-11" onClick={() => void look()}>{t('retry')}</Button>
+          {t('readFailed')} <Button variant="outline" size="sm" className="touch:min-h-ds-touch" onClick={() => void look()}>{t('retry')}</Button>
         </p>
       ) : null}
       {!read.remoteControl ? <p role="status" className="text-xs text-muted-foreground" data-testid="phone-sessions-card-remote-off">{t(computerGuest ? 'remoteOffComputer' : 'remoteOff')}</p> : null}
       <p role="status" aria-live="polite" className="text-xs text-foreground" data-testid="phone-sessions-line">
         {line ? resultText(t, line.key, computerGuest) : ''}
       </p>
-      {pending ? <Button variant="outline" size="sm" className="min-h-11" disabled={checkLocked} onClick={() => void check()} data-testid="phone-sessions-check">{t('result.checkResult')}</Button> : null}
+      {pending ? <Button variant="outline" size="sm" className="touch:min-h-ds-touch" disabled={checkLocked} onClick={() => void check()} data-testid="phone-sessions-check">{t('result.checkResult')}</Button> : null}
     </Card>
   );
 }
@@ -430,7 +430,7 @@ function Idle({ agents, counts, countsMissing, view, t, time, nameOf, busy, unre
           {counts ? <p className="text-xs text-foreground" data-testid="phone-sessions-end-all-count">{counts.pressable > 0 ? t('endAllCount', { k: counts.pressable, n: counts.total }) : t('endAllNone')}</p> : null}
           {countsMissing ? <p className="text-xs text-muted-foreground" data-testid="phone-sessions-end-all-count-wait">{t('endAllCountWait')}</p> : null}
           {/* the computer-wide button waits for a valid count: a press whose reach the person was not told is not offered */}
-          <Button variant="outline" className="min-h-11" disabled={busy || unreachable || countsMissing || (counts !== null && counts.pressable === 0)} onClick={onEndAll} data-testid="phone-sessions-end-all">{t('endAll')}</Button>
+          <Button variant="outline" disabled={busy || unreachable || countsMissing || (counts !== null && counts.pressable === 0)} onClick={onEndAll} data-testid="phone-sessions-end-all">{t('endAll')}</Button>
         </div>
       ) : null}
       {/* a disabled button always has its reason as text — also the [세션 시작] of an agent that ended on its own */}
@@ -443,7 +443,7 @@ function Idle({ agents, counts, countsMissing, view, t, time, nameOf, busy, unre
             return (
               <li key={a.agent_member_id} className="flex items-center justify-between gap-2" data-testid="phone-sessions-agent">
                 <span className="text-sm">{name}</span>
-                <Button variant="ghost" size="sm" className="min-h-11" disabled={busy || unreachable} aria-label={t('endOneAria', { name })} onClick={() => onEndOne(a.agent_member_id)}>{t('endOne')}</Button>
+                <Button variant="ghost" size="sm" className="touch:min-h-ds-touch" disabled={busy || unreachable} aria-label={t('endOneAria', { name })} onClick={() => onEndOne(a.agent_member_id)}>{t('endOne')}</Button>
               </li>
             );
           }
@@ -452,7 +452,7 @@ function Idle({ agents, counts, countsMissing, view, t, time, nameOf, busy, unre
               <li key={a.agent_member_id} className="space-y-1" data-testid="phone-sessions-agent-ended">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm">{name}</span>
-                  <Button variant="ghost" size="sm" className="min-h-11" disabled={busy || unreachable} aria-label={t('startOneAria', { name })} onClick={() => onStartOne(a.agent_member_id)}>{t('startOne')}</Button>
+                  <Button variant="ghost" size="sm" className="touch:min-h-ds-touch" disabled={busy || unreachable} aria-label={t('startOneAria', { name })} onClick={() => onStartOne(a.agent_member_id)}>{t('startOne')}</Button>
                 </div>
                 <p className="text-xs text-muted-foreground">{t('endedRow', { time: time(own.at) })}</p>
               </li>
@@ -502,10 +502,10 @@ function Panel({ view, t, nameOf, busy, unreachable, runningCount, names, onSubm
       {unreachable ? <p className="text-xs text-muted-foreground">{t('unreachable')}</p> : null}
       {one && agentId === undefined ? null : (
       <div className="flex gap-2">
-        <Button className="min-h-11" disabled={busy || unreachable || !allReady} onClick={() => onSubmit(agentId)} data-testid="phone-sessions-submit">
+        <Button disabled={busy || unreachable || !allReady} onClick={() => onSubmit(agentId)} data-testid="phone-sessions-submit">
           {busy ? t('action.running') : one ? t(idleOnly ? 'action.submitOneIdle' : 'action.submitOne') : t('action.submitAll')}
         </Button>
-        <Button variant="outline" className="min-h-11" disabled={busy || unreachable} onClick={() => onCancel(agentId)} data-testid="phone-sessions-cancel">{t('panel.cancel')}</Button>
+        <Button variant="outline" disabled={busy || unreachable} onClick={() => onCancel(agentId)} data-testid="phone-sessions-cancel">{t('panel.cancel')}</Button>
       </div>
       )}
     </div>
@@ -568,7 +568,7 @@ function RowEditor({ row, t, name, busy, unreachable, onEdit }: {
   const fill = row.state === 'needs_you';
   if (!open) {
     return (
-      <Button variant="outline" size="sm" className="min-h-11" disabled={busy || unreachable} aria-label={t(fill ? 'edit.fillAria' : 'edit.fixAria', { name })}
+      <Button variant="outline" size="sm" className="touch:min-h-ds-touch" disabled={busy || unreachable} aria-label={t(fill ? 'edit.fillAria' : 'edit.fixAria', { name })}
         onClick={() => { setBaseRev(row.rev); setOpen(true); }} data-testid="phone-sessions-edit-open">
         {t(fill ? 'edit.fill' : 'edit.fix')}
       </Button>
@@ -605,8 +605,8 @@ function RowEditor({ row, t, name, busy, unreachable, onEdit }: {
       {tooLong ? <p role="status" className="text-xs text-muted-foreground" data-testid="phone-sessions-edit-too-long">{t('edit.tooLong', { max: EDIT_FIELD_MAX })}</p> : null}
       {!typed ? <p className="text-xs text-muted-foreground" data-testid="phone-sessions-edit-nothing">{t('edit.nothingTyped')}</p> : null}
       <div className="flex gap-2">
-        <Button className="min-h-11" disabled={busy || unreachable || !typed || tooLong} onClick={() => void save()} data-testid="phone-sessions-edit-save">{busy ? t('edit.saving') : t('edit.save')}</Button>
-        <Button variant="outline" className="min-h-11" onClick={() => setOpen(false)} data-testid="phone-sessions-edit-close">{t('edit.close')}</Button>
+        <Button disabled={busy || unreachable || !typed || tooLong} onClick={() => void save()} data-testid="phone-sessions-edit-save">{busy ? t('edit.saving') : t('edit.save')}</Button>
+        <Button variant="outline" onClick={() => setOpen(false)} data-testid="phone-sessions-edit-close">{t('edit.close')}</Button>
       </div>
     </div>
   );
@@ -624,7 +624,7 @@ function OutCard({ view, t, time, names, busy, unreachable, onStart }: { view: C
       {o.warn === 'full' ? <p className="text-xs text-muted-foreground">{t('out.warnFull')}</p> : null}
       {o.stillWorking.length > 0 ? <p className="text-xs text-muted-foreground">{t('out.stillWorking', { names: names(o.stillWorking) })}</p> : null}
       {unreachable ? <p className="text-xs text-muted-foreground">{t('unreachable')}</p> : null}
-      <Button className="min-h-11" disabled={busy || unreachable} onClick={onStart} data-testid="phone-sessions-start-all">{t('startAll')}</Button>
+      <Button disabled={busy || unreachable} onClick={onStart} data-testid="phone-sessions-start-all">{t('startAll')}</Button>
     </div>
   );
 }

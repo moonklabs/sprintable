@@ -69,7 +69,7 @@ function OutputCardHeader({ kindTitle, evidence, isCurrent }: { kindTitle: strin
 }
 
 // story #3164/#3785 회귀가드 — rounded+border+카드표면 bg 조합은 손코딩 카드라 Card 프리미티브를
-// 쓴다(surface='solid'가 border-border/80+bg-card를 이미 낸다).
+// 쓴다(surface='solid'가 border-border+bg-card를 이미 낸다).
 function OutputCard({ children }: { children: React.ReactNode }) {
   return <Card className="overflow-hidden">{children}</Card>;
 }
@@ -188,7 +188,7 @@ function AnimaticCard({ evidence, isCurrent }: { evidence: EvidenceItem; isCurre
       <div className="flex items-stretch gap-3 p-3">
         <div className="flex aspect-[9/16] w-[110px] shrink-0 items-center justify-center rounded-lg border border-border bg-gradient-to-b from-info-tint to-muted">
           <span className="flex size-8 items-center justify-center rounded-full bg-card/90 text-brand shadow">
-            <Play className="size-4" fill="currentColor" />
+            <Play className="size-ds-icon-md" fill="currentColor" />
           </span>
         </div>
         <div className="flex flex-1 flex-col gap-1.5 text-xs">

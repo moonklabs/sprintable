@@ -8,6 +8,7 @@ import { hasNoVisibleText, remarkStripHtmlComments, stripHtmlCommentsFromPlainTe
 import { Check, Copy, MessageSquare, MessageSquareReply, MoreHorizontal } from 'lucide-react';
 import { Card } from '@/components/ds/card';
 import { Chip } from '@/components/ds/chip';
+import { Icon } from '@/components/ds/icon';
 import { useTranslations } from 'next-intl';
 import { ConfirmDialog } from '@/components/ds/dialog';
 import { ViewerDate } from '@/components/viewer-time-zone';
@@ -29,6 +30,7 @@ import { AttachmentFile } from './attachment-file';
 import { ImageLightbox, type LightboxItem } from './image-lightbox';
 import type { ReadingPanelTarget } from './reading-panel';
 import { MessageContextMenu, type CiteAction } from './message-context-menu';
+import { ImageActionsHost, type PressedImage } from './image-actions-host';
 import { SenderProfilePopover } from './sender-profile-popover';
 import { type PresenceStatus } from './presence-dot';
 import { Avatar } from '@/components/shared/avatar';
@@ -36,12 +38,21 @@ import { ReferenceSuggestionRow } from './reference-suggestion-row';
 import { IntentSuggestionCard } from './intent-suggestion-card';
 import { parseHitlRequest } from '@/lib/hitl-classifier';
 import { WithheldDeliveryLine } from './withheld-delivery-line';
+import { DeliveryDecisionLine } from './delivery-decision-line';
+import { DeliveryTimingLine } from './delivery-timing';
 import { HitlApprovalCard, type HitlAnswer } from './hitl-approval-card';
 import { ApprovalRequestCard, type CardState } from './approval-request-card';
-import { EVENT_CARD_SHELL, EventBlockCard, isMachineEventContent } from './event-block-card';
+import { ChatCard } from './cards/card-catalog';
+import { ChatBlocks } from './blocks/chat-blocks';
+import { CorrectionLines } from './correction-lines';
+import { parseBlocks } from './blocks/parse-blocks';
+import { parseUnderRefs, UnderRefsCard } from './blocks/under-refs-card';
+import { parseBlockAnswers } from '@/lib/chat-block-answers';
+import { parseCardRef } from './cards/card-kinds';
+import { EventBlockCard, isMachineEventContent } from './event-block-card';
 import { EventTextFallback } from './event-text-fallback';
 import { parseBlockTemplate, type EventDefinitionSummary } from '@/lib/block-template';
-import { segmentMessageContent } from './message-segments';
+import { dropGroupsCoveredByCard, segmentMessageContent } from './message-segments';
 import { classifyChatHref, HAS_MENTION_RE, MENTION_RE, splitPlainUrls } from './chat-link-rules';
 import { EmbedGroup } from './embed-group';
 import { toEmbedCardOpenPanel } from './embed-card-open-panel-adapter';
@@ -49,6 +60,7 @@ import { ReportMessageSummary } from './report-message-summary';
 import { ServerCommandResultCard } from './server-command-result-card';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { LAYER } from '@/components/ds/layers';
+import { isSystemPublisher } from '@/lib/runtime-capabilities';
 
 interface ChatBubbleProps {
   message: ChatMessage;
@@ -58,10 +70,14 @@ interface ChatBubbleProps {
   isGrouped?: boolean;
   /** [SID:4311 PR 3] 목록이 actorRowLabels로 지은 발신자 라벨(같은 이름 둘이면 «· ID 앞 8자») — 머리글자 · 아바타는 원래 이름. */
   senderLabel?: string;
+  /** story 5032 (C2) — a room member's name by id, for the sender's «→ @○○에게만 전달» line (the room's participants; absent = no names) */
+  deliveryNameOf?: (memberId: string) => string | undefined;
   onOpenThread?: (message: ChatMessage) => void;
   /** the context menu's «답글 달기» where there is no reply button to draw — a message INSIDE a thread (its replies are flat: «reply» means «write in this thread»). Never draws a button. */
   onMenuReply?: (message: ChatMessage) => void;
   onDelete?: (messageId: string) => void;
+  /** story 5066 (K5c-3) — go to another message of this room (the correction lines' buttons: «수정본 보기» · «이전 메시지»). Absent = the lines show their words only. */
+  onGoToMessage?: (messageId: string) => void;
   /** story #2349 — 생략하면(undefined) 컨텍스트 메뉴에 「사용자 차단」 항목 자체가 안 뜬다
    * (자기 메시지엔 호출부가 안 넘긴다). 실제 차단 확認/API 호출은 호출부(ChatView) 몫 —
    * 여기는 의도만 위로 전달한다. */
@@ -116,6 +132,8 @@ interface ContextMenuState {
   y: number;
   /** story 4855 — the text the person had selected in this message when the menu opened ('' = none). */
   selectedText?: string;
+  /** story 5073 — the picture the right-click landed on (copy · save of THAT picture lead the menu); absent = a right-click anywhere else in the message */
+  image?: PressedImage;
 }
 
 // story #2671 — EmbedCard(ME-S5 원조 카드 렌더)가 실 렌더 경로에 미배선이던 것을 여기서
@@ -125,6 +143,13 @@ interface ContextMenuState {
 // hast 노드를 항상 건네준다(옵션 켤 필요 없음) — 그 `node.children`(렌더된 React가 아닌
 // 원본 AST)으로만 "링크 하나뿐"을 정확히 잰다(렌더된 children으로는 이미 자식 컴포넌트
 // 타입이 뭉개져 있어 못 잰다).
+/** story 5062 (K2) — the LINE a press leaves in the room carries `block_answer` (message · block · value · label · options); null when the value is not that */
+function parseBlockAnswerLine(raw: unknown): { label: string } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  return typeof r.label === 'string' && r.label.length > 0 && typeof r.message_id === 'string' ? { label: r.label } : null;
+}
+
 type HastTextLike = { type?: string; value?: string; children?: HastTextLike[] };
 type HastElementLike = { type?: string; tagName?: string; properties?: { href?: unknown }; children?: HastTextLike[] };
 
@@ -159,7 +184,7 @@ function hasSelectedText(): boolean {
 /** how long a plain click on an inline code span waits before it copies (a second click or a selection in that time ends it) */
 export const INLINE_CODE_COPY_DELAY_MS = 400;
 
-function CopyableCode({ raw, inline, className }: { raw: string; inline: boolean; className: string }) {
+function CopyableCode({ raw, inline, className, onMine = false }: { raw: string; inline: boolean; className: string; onMine?: boolean }) {
   const t = useTranslations('chats');
   const tc = useTranslations('common');
   const [copied, setCopied] = useState(false);
@@ -220,14 +245,14 @@ function CopyableCode({ raw, inline, className }: { raw: string; inline: boolean
             실패가 안 보였다. 눈에 보이는 3초짜리 알림을 별도로 낸다(<code> 자체는
             이미 선택 가능한 원문이라 여기선 문구만). */}
         {copyFailed && (
-          <span role="alert" data-copy-ui="" className="ml-1 text-xs text-destructive">{tc('copyFailedSelectManually')}</span>
+          <span role="alert" data-copy-ui="" className={`ml-1 text-xs ${onMine ? 'text-ds-on-mine' : 'text-destructive'}`}>{tc('copyFailedSelectManually')}</span>
         )}
       </>
     );
   }
 
   return (
-    <span className="group/code relative block">
+    <span className="group/code relative block touch:min-h-8">
       <code className={className}>{raw}</code>
       <button
         type="button"
@@ -236,7 +261,9 @@ function CopyableCode({ raw, inline, className }: { raw: string; inline: boolean
         title={copyFailed ? tc('copyFailedSelectManually') : copied ? t('copied') : t('copyCode')}
         className="absolute right-1 top-1 rounded p-1 opacity-60 transition hover:bg-overlay-fill-3 group-hover/code:opacity-100"
       >
-        {copied ? <Check className="size-3.5" /> : <Copy className={copyFailed ? 'size-3.5 text-destructive' : 'size-3.5'} />}
+        {/* story 5071 — the copy button is drawn 24 px: on a touch screen a transparent band inside it reaches 10 px out on every side → a 44 px press (the drawn button is unchanged; the code beneath keeps its look). The block is at least 32 px high on touch: a ONE-line block is ~18 px and the <pre> clips (overflow-x-auto) what lies below its 10 px padding — the band's lower 10 px would be cut (codex 11-30) */}
+        <span aria-hidden="true" data-testid="chat-bubble-code-copy-hit" className="absolute -inset-2.5 hidden touch:block" />
+        {copied ? <Check className="size-ds-icon-sm" /> : <Copy className={copyFailed ? 'size-ds-icon-sm text-destructive' : 'size-ds-icon-sm'} />}
       </button>
     </span>
   );
@@ -244,8 +271,10 @@ function CopyableCode({ raw, inline, className }: { raw: string; inline: boolean
 
 // story #ec57c80c(v2 3호) — report-message-summary.tsx가 「전문 보기」 펼침 상태에서 이
 // 컴포넌트를 그대로 재사용한다(사본 분화 금지 — 접힘 해제 시 원래 렌더 경로와 완전히 동일).
-export function ChatMarkdown({ content: rawContent, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey }: {
+export function ChatMarkdown({ content: rawContent, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, coveredByCard }: {
   content: string; isMine: boolean; references: ChatMessage['references'];
+  /** story 5091 — the pointers of the progress card drawn under these words: a link group whose objects are all among them is not drawn twice (see `dropGroupsCoveredByCard`) */
+  coveredByCard?: ReadonlyArray<{ kind: string; ref: string }> | null;
   entityStatusByKey?: Record<string, EntityStatusFetchState>;
   onOpenReadingPanel?: (target: ReadingPanelTarget) => void;
   /** story #2905(S2c②) — gate 단건 sole-link 참조가 ApprovalRequestCard(Block Kit 리치 블록,
@@ -257,11 +286,13 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
   // 됐다(옛 solid bg-primary 위 흰 글자 전제가 깨졌다). 이제 양쪽 다 밝은 무채/blue-soft
   // 패널 위 어두운 ink라 isMine으로 갈릴 이유가 없다 — Proof Capsule(proof-capsule.tsx)도
   // 발화자와 무관하게 항상 proof-ink/proof-ink-2를 쓰는 것과 같은 이치.
-  const text = 'text-foreground';
+  // story 5048 T0 ①(키트 결): 내 글 줄(ds-mine)은 «진한 바탕»(라이트 검정 · 다크 흰)이라 그 위 글자는 ds-on-mine 세트다 — 위 «양쪽 다 밝은 패널이라 isMine으로 갈릴 이유가 없다»는 전제는 이번에 끝났다.
+  const text = isMine ? 'text-ds-on-mine' : 'text-foreground';
   // 4906 — 글 줄 면(남의 글 ds-surface-high · 내 글 ds-mine) 위의 보조 글 · 링크는 ds 글자 토큰: 옛 muted-foreground/primary는 새 면 위에서 4.5:1을 못 넘었다(다크 ds-mine 위 3.5:1).
-  const muted = 'text-ds-ink-2';
-  const codeBg = 'bg-muted text-foreground';
-  const border = 'border-border';
+  const muted = isMine ? 'text-ds-on-mine-2' : 'text-ds-ink-2';
+  const codeBg = isMine ? 'bg-ds-surface text-ds-ink' : 'bg-muted text-foreground'; // 진한 바탕 위 코드는 «밝은 칩»(면 색 + 본문 글자)
+  const border = isMine ? 'border-ds-on-mine-2' : 'border-border';
+  const mentionText = isMine ? 'text-ds-on-mine-link decoration-ds-on-mine-link/40' : 'text-ds-action-text decoration-ds-action-text/40';
 
   // story #4197 — 내부 HTML 주석(`<!-- linear-comment-id … -->`). 마크다운·코드 문법이 하나라도 있으면(들여쓰기 코드 포함)
   // 마크다운 경로에서 remarkStripHtmlComments가 AST의 주석 노드만 뺀다(코드 안 `<!--`는 안 건드림). 문법이 전혀 없는
@@ -322,7 +353,7 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
         const openReadingPanel = toEmbedCardOpenPanel(onOpenReadingPanel);
         return <EmbedCard entity_type={ref.entityType} entity_id={ref.entityId} title={label} status={status} onOpenReadingPanel={openReadingPanel} />;
       }
-      return <p className={`mb-1.5 [overflow-wrap:anywhere] text-sm leading-relaxed last:mb-0 ${text}`}>{children}</p>;
+      return <p className={`mb-1.5 [overflow-wrap:anywhere] text-sm leading-normal last:mb-0 ${text}`}>{children}</p>;
     },
     strong: ({ children }: { children?: React.ReactNode }) => <strong className={`font-semibold ${text}`}>{children}</strong>,
     em: ({ children }: { children?: React.ReactNode }) => <em className={`italic ${text}`}>{children}</em>,
@@ -334,6 +365,7 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
         <CopyableCode
           raw={raw}
           inline={inline}
+          onMine={isMine}
           className={`rounded px-1 py-0.5 font-mono text-xs [overflow-wrap:anywhere] ${codeBg}`}
         />
       );
@@ -355,7 +387,7 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
     td: ({ children }: { children?: React.ReactNode }) => <td className={`border-b px-2 py-1 ${border} ${text}`}>{children}</td>,
     ul: ({ children }: { children?: React.ReactNode }) => <ul className={`mb-1.5 ml-4 list-disc space-y-0.5 text-sm ${text}`}>{children}</ul>,
     ol: ({ children }: { children?: React.ReactNode }) => <ol className={`mb-1.5 ml-4 list-decimal space-y-0.5 text-sm ${text}`}>{children}</ol>,
-    li: ({ children }: { children?: React.ReactNode }) => <li className={`text-sm leading-relaxed ${text}`}>{children}</li>,
+    li: ({ children }: { children?: React.ReactNode }) => <li className={`text-sm leading-normal ${text}`}>{children}</li>,
     blockquote: ({ children }: { children?: React.ReactNode }) => <blockquote className={`mb-1.5 border-l-2 pl-3 ${border} ${muted}`}>{children}</blockquote>,
     a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
       if (href?.startsWith('mention:')) {
@@ -363,7 +395,7 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
         // 전제였다. blue-soft로 바뀐 지금은 발화자 무관하게 같은 밝은 배경이라 갈릴 이유가
         // 없다(위 text/muted/codeBg/border와 동일 논리).
         return (
-          <span className="font-medium text-ds-action-text underline decoration-ds-action-text/40">
+          <span className={`font-medium underline ${mentionText}`}>
             {children}
           </span>
         );
@@ -406,11 +438,11 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
       if (kind === 'mail') return <a href={href} draggable={false} className={`underline underline-offset-2 ${text}`}>{children}</a>;
       return <a href={href} target="_blank" rel="noopener noreferrer" draggable={false} className={`underline underline-offset-2 ${text}`}>{children}</a>;
     },
-  }), [text, muted, codeBg, border, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, flatHref]);
+  }), [isMine, text, muted, codeBg, border, mentionText, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, flatHref]);
 
   if (!hasMarkdown && !hasMention) {
     return (
-      <span className={`whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed ${text}`}>
+      <span className={`whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-normal ${text}`}>
         {/* story 4854 — a plain message (no markdown character) used to show an address as dead text; the plain path links http(s) addresses now (whitespace and line breaks stay as typed) */}
         {splitPlainUrls(content).map((part, i) => part.kind === 'url'
           ? <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className={`underline underline-offset-2 ${text}`}>{part.value}</a>
@@ -426,7 +458,7 @@ export function ChatMarkdown({ content: rawContent, references, entityStatusByKe
   // 회귀 0)로 흘러가고, 2개↑ 연속 sole-link 세그먼트만 EmbedGroup(캐러셀/간결 리스트/gate
   // 접힘)으로 대체된다. references(유령·asset 판정)는 그룹 판별에도 같은 SSOT를 쓴다
   // (message-segments.ts가 resolveEmbedDecision을 직접 호출).
-  const segments = segmentMessageContent(prepared, references);
+  const segments = dropGroupsCoveredByCard(segmentMessageContent(prepared, references), coveredByCard);
 
   return (
     <>
@@ -488,7 +520,7 @@ export function visibleMessageText(root: HTMLElement | null, fallback: string): 
 }
 
 export function ChatBubble({
-  message, isMine, plainRow = false, isGrouped = false, senderLabel, onOpenThread, onMenuReply, onDelete, onBlockUser, presenceStatus, isWorking = false,
+  message, isMine, plainRow = false, isGrouped = false, senderLabel, deliveryNameOf, onOpenThread, onMenuReply, onDelete, onGoToMessage, onBlockUser, presenceStatus, isWorking = false,
   highlight = false, projectId, isCiteAnchor = false, isCiteInRange = false, citeAction, entityStatusByKey,
   hitlAnswer = null, onRespondHitl, eventDefinitionsByKey, onOpenReadingPanel, onFillComposer, gateByKey,
 }: ChatBubbleProps) {
@@ -505,6 +537,20 @@ export function ChatBubble({
   // 달리 sniffing(정규식 매칭) 없이 구조화 필드 존재만으로 판별 — BE가 이미 결정한 사실이라
   // FE가 다시 추측할 이유가 없다.
   const approvalTarget = !isDeleted ? message.approval_target ?? null : null;
+  // story 5034 (C4): a card the SERVER put on this message («kind + reference») — drawn by the catalogue, for the viewer
+  const chatCard = !isDeleted ? message.card ?? null : null; // (an approval_target outranks it in the chain below — one order, in one place)
+  // story 5059 (A): the object the server chose to show UNDER an agent's words (the words stay — `card` above is the card INSTEAD of them). Only an ordinary text bubble of an agent carries it (the other shapes are drawn whole by their own branch).
+  const unfurlRef = !isDeleted && isAgent && !chatCard ? parseCardRef(message.unfurl) : null;
+  // story 5063 (K3): the progress card the SERVER put under an agent's words — pointers only; each row is read for the viewer
+  const underRefs = !isDeleted && isAgent && !chatCard ? parseUnderRefs(message.under_refs) : null;
+  // story 5061 (K1): the blocks an AGENT sent (a person never writes them) are drawn as ONE card INSTEAD of the words (the words are the server's summary of them — what an older web and an agent reading through MCP see). Nothing the web can
+  // draw (an unknown type · a line that does not fit) = null = the words are drawn as before.
+  const chatBlocks = !isDeleted && isAgent && !chatCard ? parseBlocks(message.blocks) : null;
+  // story 5066 (K5): a card of blocks is a wide thing (progress rows · a table · a fixed-height item card) — on a TOUCH screen its column takes the row's width minus the 36 px avatar gutter instead of 72 % (a phone showed it ~200 px wide, an item card's title cut to two letters a line, PO 11-30). Under a mouse the usual 72 % / reply-button cap (story 4887) stays: the hover reply button sits outside this column and needs its room. The unusual case (a narrow desktop window) keeps the old rule.
+  const blocksCardShown = chatBlocks !== null && !message.event;
+  // story 5062 (K2): the press that stands for each answered block of this card, and — on the LINE a press leaves in the room — what that line answers (drawn as a small line, not a bubble)
+  const blockAnswers = !isDeleted ? parseBlockAnswers(message.block_answers) : null;
+  const blockAnswerLine = !isDeleted ? parseBlockAnswerLine(message.block_answer) : null;
   // story #2637 AC0-a — approval_target과 동일 규율(구조화 필드 존재만으로 판별).
   const eventTarget = !isDeleted ? message.event ?? null : null;
   // story #2637 AC2/PO 리뷰(head 80319636c ①) — block_template이 실제로 파싱 가능할 때만
@@ -523,14 +569,21 @@ export function ChatBubble({
   const isLiteral = !isCmd && message.content.startsWith('//');
   // story 4921 — an event message drawn as TEXT (its definition has no card template · the definitions could not be read · an old message with no `event` at all) shows the definition's name (or «이벤트»), the person's own
   // words and the other fields as a readable list — never the machine header line («[이벤트] preset.x») or raw key names, and the content is not dropped (PO 11-13 18:3xZ). Cards and ordinary messages are untouched.
-  const eventTextFallback = !eventBlockTemplate && !approvalTarget && !serverCommand && !isDeleted && isMachineEventContent(message.content);
+  const eventTextFallback = !eventBlockTemplate && !approvalTarget && !chatCard && !serverCommand && !isDeleted && isMachineEventContent(message.content);
   const displayContent = isLiteral ? dequoteLiteral(message.content) : message.content;
+  // story 5101: the agent's OWN words that came with the card — shown above it. Only when the server says so (`words_are_summary === false`): a summary the server wrote for the card (`true`) · an older server that does not tell (null) · empty words stay the card alone, as before.
+  const ownWordsBesideCard = blocksCardShown && message.words_are_summary === false && displayContent.trim() !== '';
   // story #4197·#4200(유나 결정) — 보여 줄 글자 0(빈 문자열·공백뿐·주석뿐, 단일 술어 hasNoVisibleText)이면 기본 텍스트
   // 말풍선 자리에서: 첨부가 있으면 말풍선을 생략하고 첨부만, 첨부가 없으면 «표시할 내용이 없는 메시지예요».
   // references 메타는 조건에 없다 — 참조 카드는 본문 안 entity 토큰이 있어야 그려지고, 토큰이 있으면 글자가 0이 아니다.
   // 삭제·차단·승인·이벤트·서버 커맨드·HITL·커맨드 분기가 먼저 이긴다(그 메시지는 본문이 비어도 카드로 그려진다).
   const noVisibleText = hasNoVisibleText(displayContent);
   const hasAttachments = (message.attachments?.length ?? 0) > 0;
+  // story 5091 (PO 12-01): the progress card the SERVER put under the words is drawn ONLY in the shapes below (one predicate — the card and the dedupe read the same one); when it is drawn, a link group of the words that it already shows is not
+  // drawn twice (`dropGroupsCoveredByCard` — every object of the group among the card's pointers; a partial overlap draws both). Words that are only such groups leave no text block at all (no empty bubble).
+  const underRefsShown = underRefs !== null && !approvalTarget && !serverCommand && !hitlRequest && !isCmd && !(eventTarget && eventBlockTemplate) && !eventTextFallback && !chatBlocks;
+  const coveredByCard = underRefsShown ? underRefs : null;
+  const wordsAllCovered = coveredByCard !== null && !noVisibleText && dropGroupsCoveredByCard(segmentMessageContent(displayContent, message.references), coveredByCard).length === 0;
   const cmdName = isCmd ? commandName(message.content) : null;
   const args = isCmd ? commandArgs(message.content) : '';
   const displayName = isMine ? t('you') : (senderLabel || message.sender_name || t('team'));
@@ -550,16 +603,21 @@ export function ChatBubble({
   const attachmentConversationId = message.conversation_id || message.memo_id;
   const imageAttachmentEntries = useMemo(() => {
     const atts = message.attachments ?? [];
-    const isImageAtt = (a: (typeof atts)[number]) => Boolean(a.url) && a.content_type?.startsWith('image/');
+    // story #5002 — 크게 볼 수 있는 첨부 = 이미지 + 영상(오디오 · 그 외 파일은 아님). 좌우 넘기기가 둘을 첨부 순서대로 함께 넘긴다.
+    const isViewableAtt = (a: (typeof atts)[number]) => Boolean(a.url) && Boolean(a.content_type?.startsWith('image/') || a.content_type?.startsWith('video/'));
     return atts.map((att, pos) => ({
       att,
-      imageIndex: isImageAtt(att) ? atts.slice(0, pos).filter(isImageAtt).length : undefined,
+      imageIndex: isViewableAtt(att) ? atts.slice(0, pos).filter(isViewableAtt).length : undefined,
     }));
   }, [message.attachments]);
   const lightboxItems: LightboxItem[] = useMemo(
     () => imageAttachmentEntries
       .filter((e) => e.imageIndex !== undefined)
-      .map((e) => ({ storedUrl: e.att.url!, alt: e.att.name ?? e.att.filename ?? t('attachmentFileAlt') })),
+      .map((e): LightboxItem => ({
+        storedUrl: e.att.url!,
+        alt: e.att.name ?? e.att.filename ?? t('attachmentFileAlt'),
+        kind: e.att.content_type?.startsWith('video/') ? 'video' : 'image',
+      })),
     [imageAttachmentEntries, t],
   );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -600,7 +658,10 @@ export function ChatBubble({
     // a touch «context menu» on the text is the platform's long press (selection): not ours
     if (touch && touchStartedOnText(e.target)) return;
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, selectedText: selectionInThisMessage() });
+    // story 5073 — a right-click ON a picture of this message: the menu leads with that picture's «copy image» · «save image» (the page's menu wins over the browser's own, so without this a picture had none)
+    const frame = !touch && e.target instanceof Element ? e.target.closest<HTMLElement>('[data-attachment-image]') : null;
+    const image = frame?.dataset.storedUrl ? { storedUrl: frame.dataset.storedUrl, name: frame.dataset.name ?? '' } : undefined;
+    setContextMenu({ x: e.clientX, y: e.clientY, selectedText: selectionInThisMessage(), ...(image ? { image } : {}) });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [message.id]);
 
@@ -712,7 +773,7 @@ export function ChatBubble({
           e.preventDefault();
           e.stopPropagation();
         }}
-        className={`group/bubble flex scroll-mt-4 gap-2 transition-shadow ${isMine && !plainRow ? 'flex-row-reverse' : 'flex-row'} ${isGrouped ? 'mt-0.5' : 'mt-2'} ${highlight ? 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background' : ''} ${(isCiteAnchor || isCiteInRange) ? 'border-l-[3px] border-l-primary pl-1' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ds-action`}
+        className={`group/bubble flex scroll-mt-4 gap-2 transition-shadow ${isMine && !plainRow ? 'flex-row-reverse' : 'flex-row'} ${isGrouped ? 'mt-1' : 'mt-4'} ${highlight ? 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background' : ''} ${(isCiteAnchor || isCiteInRange) ? 'border-l-[3px] border-l-primary pl-1' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ds-action`}
         onContextMenu={handleContextMenu}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -728,8 +789,10 @@ export function ChatBubble({
             tabIndex={isMine ? undefined : 0}
             onClick={isMine ? undefined : handleOpenProfilePopover}
             onKeyDown={isMine ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpenProfilePopover(e); } }}
-            className={`flex-shrink-0 ${isMine ? '' : 'cursor-pointer'}`}
+            className={`relative flex-shrink-0 ${isMine ? '' : 'cursor-pointer'}`}
           >
+            {/* story 5048 T0 AC4 2차 고침 — the 28 px avatar is a press (opens the person's card): on touch its PRESS area is 44 — a transparent band inside it reaches 8 px out on every side (the avatar's own drawing is unchanged). */}
+            {!isMine && <span aria-hidden="true" data-testid="chat-bubble-avatar-hit" className="absolute -inset-2 hidden touch:block" />}
             {/* story #2349 — "상대 프로필" 진입점. 자기 자신 아바타는 클릭 불가(role/tabIndex도 안 붙임).
                 story #2901(3335)+#2921 S4(3339) 합성(유나 확定 5규칙, avatar-unification-design-memo-2921) —
                 Avatar가 정본(사본 분화 금지) — shape(에이전트=circle·human=square)·idle blue 링·
@@ -756,8 +819,8 @@ export function ChatBubble({
             the row → page. With it, the column respects max-w and the inner content contains
             itself — whitespace-pre-wrap code wraps, <pre> scrolls (overflow-x-auto), URLs break. */}
         {/* story 4887 (UI-4 P6-a) — where a mouse can hover, the reply button (28 px + 4 px gap) and the continuation's hover time (≈ 47 px, 56 px with room for font and locale) sit OUTSIDE this column on its outer side, beside the 36 px avatar gutter: so — where that button is drawn (`--reply-cap`, not inside a thread) — the column may take at most the row's width minus 128 px (36 gutter + 36 button + 56 time), or the usual 72%, whichever is smaller. From a ~490 px window up the 72% still wins (nothing changes); in a narrower window the bubble gives way so the time stays on screen at any width. Touch has no hover time and its reply button sits in the time line below, so it keeps the plain 72%; so does a bubble inside a thread (no reply button there). */}
-        <div data-chat-content="" className={`relative flex min-w-0 max-w-[72%] [@media(pointer:fine)_and_(hover:hover)]:max-w-[min(72%,calc(100%_-_var(--reply-cap,0px)))] flex-col gap-0.5 ${isMine && !plainRow ? 'items-end' : 'items-start'}${plainRow ? ' !max-w-full' : ''}`}
-          style={onOpenThread ? ({ '--reply-cap': '128px' } as CSSProperties) : undefined}>
+        <div data-chat-content="" className={`relative flex min-w-0 max-w-[min(72%,var(--container-ds-bubble))] [@media(pointer:fine)_and_(hover:hover)]:max-w-[min(72%,var(--container-ds-bubble),calc(100%_-_var(--reply-cap,0px)))] flex-col gap-0.5 ${isMine && !plainRow ? 'items-end' : 'items-start'}${plainRow ? ' !max-w-full' : ''}${blocksCardShown ? ' touch:!max-w-[calc(100%_-_36px)]' : ''}`}
+          style={onOpenThread ? ({ '--reply-cap': '144px' } as CSSProperties) /* story 5048 T0 ②d: 128 → 144 — the hover time is 16 px now (it was 10): 36 gutter + 36 button + 72 time */ : undefined}>
           {/* story 4887 (UI-4 P6-a · AC3 «답글 아이콘 상시»): the first reply used to sit behind a right-click / «⋯» menu (two hands). ONE reply control opens the thread at once, in the place each kind of device can use:
               · a MOUSE (this button — hover-capable, fine pointer): beside the bubble on its outer side, transparent until the row is hovered or holds keyboard focus (WCAG 1.4.13; the repo's HOVER_REVEAL shape — lib/hover-reveal.ts), still in the tab order (opacity, never display:none, on a mouse device);
               · a TOUCH screen (the twin in the time line below): always shown at 44 × 44 right beside «⋯», so the two controls form one row-local cluster that cannot reach into the previous or next message. Each twin is display:none exactly where the other shows (the same two media conditions as «⋯»), so a screen reader or the Tab key meets one.
@@ -771,7 +834,7 @@ export function ChatBubble({
               onClick={handleOpenThread}
               className={`absolute top-0 inline-flex h-7 min-h-0 w-7 min-w-0 items-center justify-center rounded-full border-0 p-0 text-muted-foreground opacity-100 touch:hidden pointer-fine:opacity-0 pointer-fine:group-hover/bubble:opacity-100 pointer-fine:group-focus-within/bubble:opacity-100 pointer-fine:focus-visible:opacity-100 ${isMine && !plainRow ? 'right-full mr-1' : 'left-full ml-1'}`}
             >
-              <MessageSquareReply className="h-4 w-4" aria-hidden="true" />
+              <MessageSquareReply className="size-ds-icon-sm" aria-hidden="true" />
             </Button>
           )}
           {/* Sender name — hidden when grouped */}
@@ -782,11 +845,14 @@ export function ChatBubble({
                 tabIndex={isMine ? undefined : 0}
                 onClick={isMine ? undefined : handleOpenProfilePopover}
                 onKeyDown={isMine ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpenProfilePopover(e); } }}
-                className={`text-editorial-meta font-medium text-muted-foreground ${isMine ? '' : 'cursor-pointer hover:underline'}`}
+                // story 5070 — on a touch screen the NAME is no separate press: it is drawn 16 px high and there is no room around it for a 44 px band (the row above ends in its «⋯» · reply buttons' zones and the bubble's own words begin 2 px below — a band
+                // would take presses from them), and the avatar beside it opens the SAME profile with its 44 px band (story 5048). `pointer-events-none` on touch leaves the name to a mouse, a keyboard and a screen reader (role · tabIndex stay).
+                className={`text-editorial-meta font-medium text-muted-foreground touch:pointer-events-none ${isMine ? '' : 'cursor-pointer hover:underline'}`}
               >
                 {displayName}
               </span>
-              {isAgent && (
+              {isAgent && !isSystemPublisher(message.sender_runtime_type) && (
+                // story 5041 (PO 11-27) — «시스템 발행» is the server's own voice, not an agent a person talks to: no «Agent» label on it
                 // story #3049(2984-S1) — AgentIdentity 프리미티브(헤어라인+proof-blue 신호
                 // dot) 채택, soft-fill 폐지.
                 <AgentIdentity />
@@ -803,26 +869,29 @@ export function ChatBubble({
               무시하고 새어나간다(재현·측정 확認 — 아래 근거 참고). max-w-full로 컬럼의 269px
               상한을 이 자식에도 강제해야 안의 pre(overflow-x-auto)·표(overflow-x-auto 래퍼)가
               비로소 자기 박스 안에서 스크롤된다. */}
+          {/* story 5066 (K5c-3): the two ends of a correction — never on a tombstone */}
+          {!isDeleted && <CorrectionLines correctedById={message.corrected_by?.id ?? null} correctsId={message.corrects ?? null} onGoTo={onGoToMessage} />}
           {isDeleted ? (
             // story #2319 — tombstone placeholder. 색/경고 없이 무채색(story #2299 AC⑤와 같은
             // 규율 — 「끊어짐」은 사실 표시일 뿐 에러가 아니다).
-            <div className={`min-w-0 max-w-full rounded-xl px-3.5 py-2 text-sm italic text-ds-ink-2 ${
-              isMine ? `rounded-tr-sm ${LAYER.rowOthers}` : `rounded-tl-sm ${LAYER.rowOthers}`
+            <div className={`min-w-0 max-w-full rounded-ds-bubble px-3.5 py-2.5 text-sm italic text-ds-ink-2 ${
+              isMine ? `rounded-tr-ds-tail ${LAYER.rowOthers}` : `rounded-tl-ds-tail ${LAYER.rowOthers}`
             }`}>
               {t('deletedMessagePlaceholder')}
             </div>
           ) : isBlockedSender && !blockedMessageRevealed ? (
             // story #2349 — tombstone과 다르다: 서버는 내용을 그대로 내려준다. 여기서 클라가
             // 가리고, "보기"로 펼칠 수 있어야 한다(PO 규격 — 되돌릴 수 없는 tombstone과 구분).
-            <div className={`min-w-0 max-w-full rounded-xl px-3.5 py-2 text-sm italic text-ds-ink-2 ${
-              isMine ? `rounded-tr-sm ${LAYER.rowOthers}` : `rounded-tl-sm ${LAYER.rowOthers}`
+            <div className={`min-w-0 max-w-full rounded-ds-bubble px-3.5 py-2.5 text-sm italic text-ds-ink-2 ${
+              isMine ? `rounded-tr-ds-tail ${LAYER.rowOthers}` : `rounded-tl-ds-tail ${LAYER.rowOthers}`
             }`}>
               {t('blockedSenderMessagePlaceholder')}{' '}
               <button
                 type="button"
                 onClick={() => setBlockedMessageRevealed(true)}
-                className="not-italic underline underline-offset-2 hover:text-foreground"
+                className="not-italic underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
               >
+                {/* story 5079 — «보기» ends the placeholder's sentence: on a touch screen it is a 44 × 44 button (a taller box, not a transparent band — a band would lie over the sentence's last words and take a long press that starts a text selection) */}
                 {t('blockedSenderMessageReveal')}
               </button>
             </div>
@@ -832,6 +901,27 @@ export function ChatBubble({
               eventDefinitionsByKey={eventDefinitionsByKey}
               gateByKey={gateByKey}
             />
+          ) : chatCard ? (
+            <ChatCard card={chatCard} />
+          ) : blockAnswerLine && !isAgent ? (
+            // story 5062 (K2): a person's press on a card, said in their name — one quiet line (the words the server wrote stay in `content`: an older web and the agent read those)
+            <p data-testid="chat-block-answer-line" className="m-0 flex min-w-0 max-w-full items-center gap-1.5 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">
+              <Icon name="check_circle" className="shrink-0 text-ds-done" />
+              <span className="min-w-0">{t('blockChoicesBy', { name: displayName, label: blockAnswerLine.label })}</span>
+            </p>
+          ) : chatBlocks && !eventTarget ? (
+            <>
+            {ownWordsBesideCard && (
+              <div data-testid="chat-bubble-blocks-words" className={`min-w-0 max-w-full text-sm leading-normal ${isMine ? 'text-ds-on-mine' : 'text-foreground'} [overflow-wrap:anywhere]`}>
+                <ReportMessageSummary
+                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
+                  references={message.references} entityStatusByKey={entityStatusByKey}
+                  onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
+                />
+              </div>
+            )}
+            <div data-testid="chat-bubble-blocks" className="min-w-0 max-w-full"><ChatBlocks blocks={chatBlocks} conversationId={message.conversation_id ?? message.memo_id} messageId={message.id} answers={blockAnswers} preset={message.preset ?? null} updated={message.updated ?? null} /></div>
+            </>
           ) : eventTarget && eventBlockTemplate ? (
             <EventBlockCard
               template={eventBlockTemplate}
@@ -867,7 +957,7 @@ export function ChatBubble({
                 <div className="mt-0.5 font-mono text-ds-body text-ds-ink-2 [&_p]:mb-0">
                   <ChatMarkdown
                     content={args}
-                    isMine={isMine}
+                    isMine={false} /* story 5048 T0 ①: the args sit on the command Card's own (light) face, not on the own-message face — the on-mine colours would be white on white */
                     references={message.references}
                     entityStatusByKey={entityStatusByKey}
                     onOpenReadingPanel={onOpenReadingPanel}
@@ -877,40 +967,40 @@ export function ChatBubble({
               )}
             </Card>
           ) : eventTextFallback ? (
-            // story 4906 (PO 11-14, «이벤트는 카드 · 사람이 한 말은 말풍선»): an event message with no card template is drawn in the SAME shell as the template card (EVENT_CARD_SHELL: one face · one line · one corner) — its head · words · list are the card's own structure; the gray bubble reads as something a person said
-            <div data-testid="chat-bubble-text" data-event-card="text" className={`${EVENT_CARD_SHELL} text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]`}>
+            // story 5067 (K1b · from 4906): an event message with no card template is drawn as the SAME card as the template card (the blocks' own `BlockCard`) — its head · words · list are the card's own parts; a person's own words stay a bubble
+            <div data-testid="chat-bubble-text" data-event-card="text" className="min-w-0 max-w-full">
               <EventTextFallback
                 content={message.content} eventKey={eventTarget?.event_key} payload={eventTarget?.payload}
                 refs={eventTarget?.refs as Record<string, unknown> | undefined}
                 definition={eventTarget?.event_key ? eventDefinitionsByKey?.[eventTarget.event_key] : null}
                 eventDefinitionName={(key) => eventDefinitionsByKey?.[key]?.name ?? undefined}
-                renderWords={(words) => <ChatMarkdown content={words} isMine={isMine} references={message.references} entityStatusByKey={entityStatusByKey} onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey} />}
+                renderWords={(words) => <ChatMarkdown content={words} isMine={false} references={message.references} entityStatusByKey={entityStatusByKey} onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey} />}
               />
             </div>
           ) : noVisibleText ? (
             hasAttachments ? null : (
               // story #4197·#4200(유나 확정) — 보여 줄 글자도 첨부도 없는 메시지. 빈 말풍선 대신 «삭제된 메시지»와
-              // 같은 틀(italic muted·bg-muted/50·경고색·펼치기 없음).
-              <div className={`min-w-0 max-w-full rounded-xl px-3.5 py-2 text-sm italic text-ds-ink-2 ${
-                isMine ? `rounded-tr-sm ${LAYER.rowOthers}` : `rounded-tl-sm ${LAYER.rowOthers}`
+              // 같은 틀(italic muted·bg-ds-background·경고색·펼치기 없음).
+              <div className={`min-w-0 max-w-full rounded-ds-bubble px-3.5 py-2.5 text-sm italic text-ds-ink-2 ${
+                isMine ? `rounded-tr-ds-tail ${LAYER.rowOthers}` : `rounded-tl-ds-tail ${LAYER.rowOthers}`
               }`} data-testid="chat-bubble-empty-placeholder">
                 {t('emptyMessagePlaceholder')}
               </div>
             )
-          ) : (
+          ) : wordsAllCovered ? null : (
             /* story #2921 S4(유나 확定) — 버블=무채 panel(내 메시지=blue-soft). 옛
                bg-primary(solid 채색)+text-primary-foreground(흰 글자)를 proof-blue-soft
                (밝은 틴트)+text-foreground(어두운 ink)로 — Proof Capsule과 같은 어휘(옅은
                배경 위 ink, 색은 아이콘/배지가 진다는 #2420 규율과 동형). */
             // story 4887 (UI-4 P4-b · AC3 B3) — an AGENT's message has no bubble: the head line above (name · tag · time) says who, and the text sits on the page. A person's message (mine or another person's) keeps its bubble — it is the bubble that tells the two kinds apart at a glance (B3: «에이전트 글만 말풍선 없는 평문»).
-            <div data-testid="chat-bubble-text" className={`min-w-0 max-w-full text-sm leading-relaxed text-foreground [overflow-wrap:anywhere] ${
+            <div data-testid="chat-bubble-text" className={`min-w-0 max-w-full text-sm leading-normal ${isMine ? 'text-ds-on-mine' : 'text-foreground'} [overflow-wrap:anywhere] ${
               plainRow
                 ? `rounded-lg ${isMine ? LAYER.rowMine : LAYER.rowOthers} px-3 py-2`
                 : isMine
-                  ? `rounded-xl rounded-tr-sm ${LAYER.rowMine} px-3.5 py-2`
+                  ? `rounded-ds-bubble rounded-tr-ds-tail ${LAYER.rowMine} px-3.5 py-2.5`
                   : isAgent
-                    ? `rounded-lg rounded-tl-sm ${LAYER.rowOthers} px-3.5 py-2`
-                    : `rounded-xl rounded-tl-sm ${LAYER.rowOthers} px-3.5 py-2`
+                    ? `rounded-ds-bubble rounded-tl-ds-tail ${LAYER.rowOthers} px-3.5 py-2.5`
+                    : `rounded-ds-bubble rounded-tl-ds-tail ${LAYER.rowOthers} px-3.5 py-2.5`
             }`} data-bubble={plainRow ? 'plain' : 'filled'}>
               {/* story #ec57c80c(v2 3호) — report성 밀도 재설계는 에이전트 메시지에만
                   적용한다(진단·처방 전부 "에이전트 report성 메시지" 범위, human 메시지는
@@ -918,7 +1008,7 @@ export function ChatBubble({
                   이면 곧바로 ChatMarkdown으로 폴백하므로 인간 메시지 경로는 항상 원본 그대로. */}
               {isAgent ? (
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine}
+                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
@@ -928,8 +1018,22 @@ export function ChatBubble({
             </div>
           )}
 
+          {underRefsShown && underRefs && (
+            <div data-testid="chat-bubble-under-refs" className="min-w-0 max-w-full"><UnderRefsCard refs={underRefs} /></div>
+          )}
+
+          {/* story 5059 (A) — the object the agent's words point at, drawn as the card the viewer's own rights allow (ChatCard reads it for the viewer). Not for the other shapes (approval · event · command · hitl): they are drawn whole above. */}
+          {unfurlRef && !approvalTarget && !serverCommand && !hitlRequest && !isCmd && !(eventTarget && eventBlockTemplate) && !eventTextFallback && (
+            <div data-testid="chat-bubble-unfurl" className="min-w-0 max-w-full">
+              <ChatCard card={message.unfurl} />
+            </div>
+          )}
+
           {/* story #4430 — right under the sender's own bubble, above the suggestion/reference rows */}
           {!isDeleted && <WithheldDeliveryLine withheld={message.delivery_withheld} isMine={isMine} />}
+          {/* story 5032 (C2) — who the server really delivered it to (agents by name · people as a count) */}
+          {!isDeleted && <DeliveryDecisionLine decision={message.delivery_decision} isMine={isMine} nameOf={deliveryNameOf ?? (() => undefined)} />}
+          {!isDeleted && <DeliveryTimingLine mode={message.delivery_mode} log={message.delivery_log} isMine={isMine} nameOf={deliveryNameOf ?? (() => undefined)} />}
 
           {/* story #2349(유나 design:changes) — "보기"로 펼친 뒤 되돌릴 문턱이 없으면
               "이걸 누르면 계속 보이나?"가 걸려 아예 안 누르게 된다(가리기+확認 가능을 둘 다
@@ -938,8 +1042,9 @@ export function ChatBubble({
             <button
               type="button"
               onClick={() => setBlockedMessageRevealed(false)}
-              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
             >
+              {/* story 5079 — «숨기기» stands on its own line under the message: on a touch screen it is a taller button (a band would lie over the time line's «⋯» · reply buttons just below it) */}
               {t('blockedSenderMessageHide')}
             </button>
           )}
@@ -947,13 +1052,13 @@ export function ChatBubble({
           {/* story #2283 — 보낸 직후 그 메시지 바로 아래에서 한 번 제안(작성자 본인에게만,
               isMine 게이트는 컴포넌트 내부에서 건다). ⛔남의 메시지엔 안 뜬다. tombstone된
               메시지엔 제안할 실 내용이 없다(story #2319). */}
-          {!isCmd && !isDeleted && !hitlRequest && !approvalTarget && !(eventTarget && eventBlockTemplate) && <ReferenceSuggestionRow messageId={message.id} content={message.content} isMine={isMine} projectId={projectId} />}
+          {!isCmd && !isDeleted && !hitlRequest && !approvalTarget && !chatCard && !(eventTarget && eventBlockTemplate) && <ReferenceSuggestionRow messageId={message.id} content={message.content} isMine={isMine} projectId={projectId} />}
 
           {/* story #2638(P3=B1) — «승인 주시면»류 의도 문구를 말로만 쓰고 실제 기제(상신·완료
               전환·배정)를 안 거는 재발을 능동 제안으로 잡는다. ReferenceSuggestionRow와 동일
               게이트(isMine·비명령·비삭제) — 두 제안이 동시에 뜨는 것 자체는 막지 않는다(서로
               다른 축의 별개 제안이라 배타적일 이유가 없다). */}
-          {!isCmd && !isDeleted && !hitlRequest && !approvalTarget && !(eventTarget && eventBlockTemplate) && (
+          {!isCmd && !isDeleted && !hitlRequest && !approvalTarget && !chatCard && !(eventTarget && eventBlockTemplate) && (
             <IntentSuggestionCard
               messageId={message.id}
               content={message.content}
@@ -974,6 +1079,19 @@ export function ChatBubble({
                 const href = att.url;
                 if (!href) return null;
                 const label = att.name ?? att.filename ?? t('attachmentFileAlt');
+                if (imageIndex !== undefined && att.content_type?.startsWith('video/')) {
+                  // story #5002 — 영상: 칸을 누르면 사진처럼 크게 보기(라이트박스)가 열리고 재생은 거기서.
+                  return (
+                    <AttachmentMedia
+                      key={href ?? i}
+                      storedUrl={href}
+                      conversationId={attachmentConversationId}
+                      label={label}
+                      kind="video"
+                      onOpen={() => setLightboxIndex(imageIndex)}
+                    />
+                  );
+                }
                 if (imageIndex !== undefined) {
                   return (
                     <AttachmentImage
@@ -1043,7 +1161,8 @@ export function ChatBubble({
               onClick={handleOpenMenuButton}
               className={`absolute top-1/2 hidden h-8 min-h-0 w-8 min-w-0 -translate-y-1/2 items-center justify-center rounded-full border-0 p-0 text-muted-foreground touch:inline-flex ${isMine && !plainRow ? 'right-full mr-1' : 'left-full ml-1'}`}
             >
-              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              <MoreHorizontal className="size-ds-icon-sm" aria-hidden="true" />
+              {/* story 5107 — the «⋯» body is already a 44 box on touch (ui Button `touch:min-h/min-w-ds-touch` beats `min-h-0 min-w-0`): no press band is drawn (story 5048's 6 px band made it a 56 box that lay over the reply twin). The twin starts 4 px beyond it (ml/mr-13). */}
             </Button>
             {onOpenThread && (
               <Button
@@ -1052,9 +1171,9 @@ export function ChatBubble({
                 data-testid="chat-bubble-reply-button-touch"
                 aria-label={isMine ? t('replyToMyMessage') : t('replyToMessageFrom', { name: displayName })}
                 onClick={handleOpenThread}
-                className={`absolute top-1/2 hidden h-11 min-h-0 w-11 min-w-0 -translate-y-1/2 items-center justify-center rounded-full border-0 p-0 text-muted-foreground touch:inline-flex ${isMine && !plainRow ? 'right-full mr-10' : 'left-full ml-10'}`}
+                className={`absolute top-1/2 hidden h-11 min-h-0 w-11 min-w-0 -translate-y-1/2 items-center justify-center rounded-full border-0 p-0 text-muted-foreground touch:inline-flex ${isMine && !plainRow ? 'right-full mr-13' : 'left-full ml-13'}`}
               >
-                <MessageSquareReply className="h-4 w-4" aria-hidden="true" />
+                <MessageSquareReply className="size-ds-icon-sm" aria-hidden="true" />
               </Button>
             )}
           </span>
@@ -1065,7 +1184,8 @@ export function ChatBubble({
               type="button"
               onClick={handleOpenThread}
               data-chat-meta=""
-              className="mt-0.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/8"
+              // story 5070 — «N개의 답글» is a real 44 px target on a touch screen (a taller button, not a band: a band here would lie over the «⋯» · reply buttons of the time line above — the row is only as tall as it needs, 20 px more on a row that has replies)
+              className="mt-0.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-ds-action-soft touch:mt-2.5 touch:min-h-ds-touch"
             >
               <MessageSquare className="h-3 w-3" />
               {t('replyCount', { count: replyCount })}
@@ -1086,22 +1206,28 @@ export function ChatBubble({
       ) : null}
 
       {/* AC1/AC2: 컨텍스트 메뉴 */}
-      {contextMenu && (
-        <MessageContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          isMine={isMine}
-          onReply={handleOpenThread}
-          onCopy={handleCopy}
-          selectedText={contextMenu.selectedText}
-          onCopySelection={handleCopySelection}
-          onDelete={handleDelete}
-          onClose={() => setContextMenu(null)}
-          citeAction={citeAction}
-          isDeleted={isDeleted}
-          onBlock={onBlockUser}
-        />
-      )}
+      {contextMenu && (() => {
+        const menu = (imageActions?: { onCopyImage: () => void; onSaveImage: () => void }) => (
+          <MessageContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            isMine={isMine}
+            onReply={handleOpenThread}
+            onCopy={handleCopy}
+            selectedText={contextMenu.selectedText}
+            onCopySelection={handleCopySelection}
+            onDelete={handleDelete}
+            onClose={() => setContextMenu(null)}
+            citeAction={citeAction}
+            isDeleted={isDeleted}
+            onBlock={onBlockUser}
+            imageActions={imageActions}
+          />
+        );
+        const image = contextMenu.image;
+        // story 5073 — the picture's actions (and the toast hook they need) exist only while the menu of a picture is open
+        return image ? <ImageActionsHost image={image} scope={{ conversationId: attachmentConversationId }}>{(actions) => menu(actions)}</ImageActionsHost> : menu();
+      })()}
 
       {onDelete ? (
         <ConfirmDialog

@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ReadingPanelTarget } from './reading-panel';
 
 /**
@@ -27,4 +27,16 @@ export const ReadingPanelProvider = ReadingPanelContext.Provider;
 
 export function useReadingPanel(): ReadingPanelContextValue | null {
   return useContext(ReadingPanelContext);
+}
+
+/**
+ * story 5065 — what is opened from INSIDE one chat message knows which message it was (a chip in the words · a card · a server card all open through this context): the entity target it hands on carries `fromMessageId`, so the room can write
+ * the way back to that very line. Outside a chat tree (no provider above) it changes nothing.
+ */
+export function ReadingPanelOrigin({ messageId, children }: { messageId: string; children: ReactNode }) {
+  const parent = useReadingPanel();
+  const value = useMemo<ReadingPanelContextValue | null>(() => (
+    parent ? { ...parent, open: (target) => parent.open(target.kind === 'entity' ? { ...target, fromMessageId: messageId } : target) } : null
+  ), [parent, messageId]);
+  return value ? <ReadingPanelContext.Provider value={value}>{children}</ReadingPanelContext.Provider> : <>{children}</>;
 }

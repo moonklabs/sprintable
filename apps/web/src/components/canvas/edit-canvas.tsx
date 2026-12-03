@@ -35,7 +35,7 @@ function NodeBox({ node, selectedId, onSelect }: { node: ResolvedNode; selectedI
       aria-current={selected ? 'true' : undefined}
       className={cn(
         'block w-full rounded-md border p-2 text-left text-xs transition-colors',
-        selected ? 'border-primary ring-1 ring-primary/40' : 'border-border hover:border-primary/30',
+        selected ? 'border-primary ring-1 ring-ds-line-control' : 'border-border hover:border-ds-line-control',
       )}
     >
       <span className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">{node.type}</span>
@@ -142,7 +142,7 @@ export function EditCanvas({ tree, selectedId, onSelect, artifactId, canvasBound
           title={artifactId ? undefined : t('specPinToolUnavailableForNewArtifact')}
           className={cn(
             'flex items-center gap-1 rounded-md border px-2 py-1 text-editorial-meta font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-            pinToolActive ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted',
+            pinToolActive ? 'border-primary bg-ds-surface-sunk text-primary' : 'border-border text-muted-foreground hover:bg-muted',
           )}
         >
           <FileText className="size-3" aria-hidden />
@@ -151,7 +151,7 @@ export function EditCanvas({ tree, selectedId, onSelect, artifactId, canvasBound
         {showPlacementHint ? <p className="text-editorial-meta text-muted-foreground">{t('specPinPlacementHint')}</p> : null}
       </div>
 
-      <div className="h-[420px] w-full">
+      <div className="h-105 w-full">
         <ArtifactStage
           format="tree"
           content=""

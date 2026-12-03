@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -117,6 +117,7 @@ async def update_project(
     ):
         raise HTTPException(status_code=404, detail="Project not found")
     data = body.model_dump(exclude_unset=True)
+    existing_name = existing.name  # read before the update (the repository refreshes the same object)
 
     # story 139d2405(S-slug-infra): slug rename — 형식/org 내 유일성(자기 제외, 충돌 시 409 —
     # organizations rename과 동형) 검증 + 이력 기록(향후 S-route-project의 301 해소용).
@@ -137,11 +138,17 @@ async def update_project(
     project = await repo.update(id, **data)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
+    if "name" in data and data["name"] != existing_name:
+        # story #5032 (C2): the project's channel room is titled with the project's name — a rename carries over (no channel = nothing to do)
+        from app.services.project_channel import retitle_project_channel_quietly
+
+        await retitle_project_channel_quietly(session, project_id=id, title=project.name)
     return ProjectResponse.model_validate(project)
 
 
 @router.delete("/{id}", status_code=200)
 async def delete_project(
+    request: Request,
     id: uuid.UUID,
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id),
@@ -152,6 +159,21 @@ async def delete_project(
 
     repo = ProjectRepository(session, org_id)
     project = await repo.get(id)
+    # story 5041 B3 — an AGENT's deletion of a project is ALWAYS a card (or, by the user's setting, a block — never «go on»): a person presses it and the stored call runs as them, so the road still asks the presser to be an
+    # organisation owner / admin. The card says what goes with the project, in numbers. The agent must see the project (the gate asks the AGENT's identity: 404 otherwise, the same as the road's own answer).
+    from app.services import agent_action
+
+    _agent = await agent_action.calling_agent(session, auth, org_id, request)
+    if _agent is not None:
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        _decision = await agent_action.gate_agent_call(
+            request, session, auth=auth, agent=_agent, org_id=org_id, project_id=id, action_key="project.delete",
+            target_label=await agent_action.deletion_card_label(session, org_id=org_id, project_id=id, name=project.name),
+        )
+        if _decision is None:  # never (no auto slot) — and were it ever, the agent does not walk into the owner / admin path
+            raise HTTPException(status_code=403, detail="Project 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)")
+        return _decision
     # 미접근 멤버에겐 존재 비노출(404).
     if project is None or not await has_project_access(
         session, uuid.UUID(auth.user_id), id, org_id
@@ -173,6 +195,9 @@ async def delete_project(
         id=uuid.uuid4(), org_id=org_id, actor_id=resolved.id,
         entity_type="project", entity_id=id, entity_title=project.name,
     ))
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: deleting a whole project purges every table that holds its rows (`project_purge`) — a statement may run longer than the request limit
     ok = await repo.delete(id)
     if not ok:
         raise HTTPException(status_code=404, detail="Project not found")

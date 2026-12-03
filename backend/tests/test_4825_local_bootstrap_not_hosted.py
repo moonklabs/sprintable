@@ -26,6 +26,8 @@ ALLOWED = {
     "backend/tests/test_4796_vm_env.py",
     "backend/tests/test_4825_local_bootstrap_not_hosted.py",
     "backend/tests/test_4825_local_bootstrap_realdb.py",
+    "backend/tests/test_5023a_first_owner_realdb.py",  # story 5023: a test that switches the embedded install on to try the server's first-owner rule
+    "backend/tests/test_5023d_owner_reset_realdb.py",  # story 5023 (d): a test that switches the embedded install on (the same way) to try the owner's password-reset link, which exists only on a server host
     "deploy/vm/bin/render_env.py",
     # story 4824's web side: SOURCE code (and its test) that reads the switch the app sets for its own server — not a deployment file; a hosted
     # web deployment never sets it and keeps the build-time rewrite
@@ -47,6 +49,9 @@ ALLOWED = {
     "apps/web/src/app/(authenticated)/desktop/page.4829.test.tsx",
     "apps/web/src/app/(authenticated)/desktop/page.4889.test.tsx",  # story 4889: the «이 컴퓨터» page shape in local and in hosted mode (same reason)
     "apps/web/src/app/(authenticated)/desktop/pair/page.4829.test.tsx",
+    # story 5024 (F1): tests that must SET the switch to show how a page and `serverHostMode` tell a server host from the desktop app's own server and from a hosted deployment (the code itself asks `isEmbeddedServer()` and names nothing)
+    "apps/web/src/lib/server-host-mode.test.ts",
+    "apps/web/src/app/onboarding/page.5024.f1.test.tsx",
 }
 _SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next", "dist", "build", ".pytest_cache", ".mypy_cache"}
 

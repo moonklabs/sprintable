@@ -7,10 +7,10 @@ include해 무중단 별칭 서빙을 구현한다.
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_verified_org_id
@@ -436,6 +436,7 @@ async def update_goal(
 @router.delete("/{id}", status_code=200)
 async def delete_goal(
     id: uuid.UUID,
+    request: Request,
     repo: GoalRepository = Depends(_get_repo),
     session: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
@@ -465,7 +466,23 @@ async def delete_goal(
 
     resolved = await resolve_member(auth, org_id, session)
     if resolved.type != "human":
-        raise HTTPException(status_code=403, detail="Goal 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)")
+        # story 5041 — kept as an ask a person presses (see delete_story)
+        from app.services import agent_action
+
+        from app.models.pm import Story
+        from app.services.i18n_catalog import t
+
+        # the goal takes its stories with it — the card says how many
+        from app.services.project_auth import require_project_access
+
+        await require_project_access(session, uuid.UUID(auth.user_id), goal.project_id, org_id)  # before anything of the project is counted
+        _n = int(await session.scalar(select(func.count()).select_from(Story).where(Story.epic_id == goal.id, Story.deleted_at.is_(None))) or 0)
+        _decision = await agent_action.gate_agent_call(
+            request, session, auth=auth, agent=resolved, org_id=org_id, project_id=goal.project_id, action_key="goal.delete",
+            target_label=lambda loc, _g=goal, _c=_n: t("agent_action.target.goal_with_stories", loc, title=_g.title, n=_c),
+        )
+        if _decision is not None:
+            return _decision  # `auto` (the user's setting): no card — the call goes on, as the agent, under the agent's own rights
 
     if not await is_org_owner_or_admin(session, uuid.UUID(auth.user_id), org_id):
         raise HTTPException(
@@ -557,6 +574,7 @@ class GoalTransitionRequest(BaseModel):
 
 @router.post("/{id}/transition", response_model=GoalResponse)
 async def transition_goal_endpoint(
+    request: Request,
     id: uuid.UUID,
     body: GoalTransitionRequest,
     session: AsyncSession = Depends(get_db),
@@ -572,6 +590,23 @@ async def transition_goal_endpoint(
     from app.services.goal_events import emit_goal_status_changed
     from app.services.member_resolver import resolve_member
 
+    # story 5041 B5 — an AGENT's «start this goal» (to `active`: a person's decision) is an approval card a person presses (their name, their rights), or what the user's setting says — never «go on» (no auto slot): the
+    # agent that would be let through has no right to it. Any other transition keeps the road as it was.
+    if body.status == "active":
+        from app.services import agent_action
+
+        _agent = await agent_action.calling_agent(session, auth, org_id, request)
+        if _agent is not None:
+            _row = (await session.execute(select(Goal.project_id, Goal.title).where(Goal.id == id, Goal.org_id == org_id))).first()
+            if _row is None:
+                raise HTTPException(status_code=404, detail={"code": "EPIC_NOT_FOUND", "message": "EPIC_NOT_FOUND"})
+            _decision = await agent_action.gate_agent_call(
+                request, session, auth=auth, agent=_agent, org_id=org_id, project_id=_row[0], action_key="goal.activate",
+                target_label=agent_action.card_text(_row[1], "—", 100),
+            )
+            if _decision is None:  # never (no auto slot) — and were it ever, the agent keeps the road's own refusal
+                raise HTTPException(status_code=403, detail={"code": "HUMAN_CONFIRM_REQUIRED", "message": "starting a goal (the activation) is a person's decision"})
+            return _decision
     caller = await resolve_member(auth, org_id, session)
     try:
         # E-GLANCE wedge #2: 전이 前 old_status 포착(overlay-gate로 실제 미변경일 수도 있음 —

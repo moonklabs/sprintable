@@ -130,7 +130,7 @@ function SuggestionChips({
             disabled={attachingId !== null}
             onClick={() => void attachGoal(c.id)}
             className={cn(
-              'rounded-full border border-brand/40 bg-brand/5 px-2.5 py-1 text-editorial-meta text-brand-text transition hover:bg-brand/10 disabled:opacity-50',
+              'rounded-full border border-ds-line-control bg-ds-action-soft px-2.5 py-1 text-editorial-meta text-brand-text transition hover:bg-ds-action-soft disabled:opacity-50',
             )}
           >
             {t('bucketGoalChip', { text: c.text })}
@@ -168,7 +168,7 @@ function BucketRow({ story, onAttached }: { story: BucketStory; onAttached: (sto
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}
-          className="shrink-0 rounded-md px-2 py-1 text-editorial-meta font-medium text-brand-text hover:bg-brand/10"
+          className="shrink-0 rounded-md px-2 py-1 text-editorial-meta font-medium text-brand-text hover:bg-ds-action-soft"
         >
           {expanded ? t('bucketHideSuggestion') : t('bucketShowSuggestion')}
         </button>
@@ -236,7 +236,7 @@ export function UnattachedBucket({ projectId }: { projectId: string }) {
       <div className="space-y-2 border-t border-border p-3">
         {stories === null ? (
           <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            <Loader2 className="size-ds-icon-sm animate-spin" aria-hidden="true" />
             {t('loading')}
           </div>
         ) : loadError ? (

@@ -633,18 +633,44 @@ describe('스펙 · 설정이 진단에 연결돼 있다 (story 4927)', () => {
     expect(wait).toContain('── 진단 만들기 실패 (story 4927) ──');
   });
 
-  it('⭐실패 때 올리는 artifact의 `path:`는 정확히 두 폴더(playwright-report · server-logs) — 로그인 상태(`playwright/.auth/`) · 그 밖의 어떤 경로도 못 얹는다(카디르 렌즈: 변이가 살아남았던 자리)', () => {
-    const at = ci.indexOf('- name: Upload Playwright report');
-    expect(at).toBeGreaterThan(0);
-    const step = ci.slice(at, ci.indexOf('\n\n', at) > 0 ? ci.indexOf('\n\n', at) : undefined);
-    expect(ci.split('- name: Upload Playwright report').length - 1).toBe(1); // one such step
-    const block = /path: \|\n((?:\s+\S.*\n?)+)/.exec(step);
-    expect(block, 'the upload path is a two-line block').not.toBeNull();
-    const paths = block![1]!.split('\n').map((l) => l.trim()).filter(Boolean).filter((l) => !/^(retention-days|if-no-files-found|name|uses|with|if):/.test(l));
-    expect(paths.slice(0, 2)).toEqual(['apps/web/playwright-report/', 'apps/web/playwright/server-logs/']);
-    expect(paths).toHaveLength(2);
-    expect(step).not.toMatch(/\.auth|storageState|owner\.json/);
-    expect(step).not.toMatch(/include-hidden-files/); // no hidden file goes up by switch either
+  it('⭐실패 때 올리는 artifact의 `path:`는 잡마다 정해진 폴더뿐 — 로그인 상태(`playwright/.auth/`) · 그 밖의 어떤 경로도 못 얹는다(카디르 렌즈: 변이가 살아남았던 자리 · story 5116: 업로드 스텝이 두 잡에 하나씩)', () => {
+    const jobOf = (id: string) => { const s0 = ci.indexOf(`\n  ${id}:`); expect(s0, `job ${id} exists`).toBeGreaterThan(0); const rest = ci.slice(s0 + 1); const n = rest.search(/\n  [a-z0-9-]+:\n/); return n > 0 ? rest.slice(0, n) : rest; };
+    const uploadOf = (job: string) => { const at = job.indexOf('- name: Upload Playwright report'); expect(at).toBeGreaterThan(0); expect(job.split('- name: Upload Playwright report').length - 1).toBe(1); return job.slice(at, job.indexOf('\n\n', at) > 0 ? job.indexOf('\n\n', at) : undefined); };
+    const pathsOf = (step: string) => { const block = /path: \|\n((?:\s+\S.*\n?)+)/.exec(step); expect(block, 'the upload path is a block').not.toBeNull(); return block![1]!.split('\n').map((l) => l.trim()).filter(Boolean).filter((l) => !/^(retention-days|if-no-files-found|name|uses|with|if):/.test(l)); };
+    expect(ci.split('- name: Upload Playwright report').length - 1).toBe(2); // exactly one per job — no third one added elsewhere
+    const contrast = uploadOf(jobOf('contrast-guard-e2e'));
+    expect(pathsOf(contrast)).toEqual(['apps/web/playwright-report/', 'apps/web/playwright/server-logs/']);
+    const layout = uploadOf(jobOf('layout-e2e'));
+    expect(pathsOf(layout)).toEqual(['apps/web/playwright-report/', 'apps/web/test-results/']);
+    for (const step of [contrast, layout]) {
+      expect(step).not.toMatch(/\.auth|storageState|owner\.json/);
+      expect(step).not.toMatch(/include-hidden-files/); // no hidden file goes up by switch either
+    }
+  });
+
+  it('⭐layout e2e는 자기 잡(layout-e2e)에서 2조각으로 돈다 — 서버 · DB · 빌드 없음 · Contrast guard 잡 안에는 없다(25분 한도에 닿던 까닭 · story 5116)', () => {
+    const s0 = ci.indexOf('\n  layout-e2e:'); expect(s0).toBeGreaterThan(0);
+    const rest = ci.slice(s0 + 1); const n = rest.search(/\n  [a-z0-9-]+:\n/); const job = n > 0 ? rest.slice(0, n) : rest;
+    const code = job.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    expect(code).toContain('shard: [1, 2]');
+    expect(code).toContain('pnpm --filter web e2e:layout --shard=${{ matrix.shard }}/2'); // the two halves (1/2 and 2/2) are every layout spec exactly once
+    expect(code).toContain('fail-fast: false');
+    expect(code).toContain("needs.detect-changed-scope.outputs.web_changed != 'false'"); // skipped exactly when the Contrast guard job is
+    expect(code).toMatch(/uses: \.\/\.github\/actions\/playwright-chromium\n/); // the exact action (a name that only STARTS with it does not count)
+    expect(code).not.toMatch(/services:|uv run|uvicorn|pnpm --filter web build|next start|PLAYWRIGHT_BASE_URL/); // no server, no DB, no build
+    // the stub check runs before the specs (a bad stub fails by name, not as 1300 red specs)
+    expect(code.indexOf('check-layout-stubs.mjs')).toBeGreaterThan(0);
+    expect(code.indexOf('check-layout-stubs.mjs')).toBeLessThan(code.indexOf('e2e:layout'));
+    // the Contrast guard job no longer runs the layout specs (they were 55–66% of its time)
+    const c0 = ci.indexOf('\n  contrast-guard-e2e:'); const crest = ci.slice(c0 + 1); const cn = crest.search(/\n  [a-z0-9-]+:\n/); const contrast = (cn > 0 ? crest.slice(0, cn) : crest).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    expect(contrast).not.toMatch(/e2e:layout|Run layout e2e|check-layout-stubs/);
+    expect(contrast).toMatch(/uses: \.\/\.github\/actions\/playwright-chromium\n/); // both jobs install the browser through the ONE action
+    // a change to the shared action file runs the web e2e too (the changed-scope filter names it)
+    expect(ci).toContain("^\\.github/actions/playwright-chromium/");
+    // the action keeps the workflow default shell (`bash -e {0}` — no pipefail): the «no google-chrome source» grep | tee exits 1 on purpose
+    const action = readFileSync(join(WEB, '..', '..', '.github/actions/playwright-chromium/action.yml'), 'utf8');
+    expect(action).toContain('shell: bash -e {0}');
+    expect(action).not.toMatch(/shell: bash\n/);
   });
 
   it('⭐CI 잡(contrast-guard-e2e)의 웹 e2e는 전부 프로덕션 빌드 한 번 + `next start` 위에서 돈다 — 빌드 1 · 서버 → 대비 → 카드 면 → 모바일 폭 → 데스크톱 설정 → 서버 끔 → (v3 플래그 서버 → v3 좁은 폭 → 끔) · 스텝마다 PLAYWRIGHT_BASE_URL · `pnpm dev` 0 (story 4927)', () => {
@@ -655,7 +681,7 @@ describe('스펙 · 설정이 진단에 연결돼 있다 (story 4927)', () => {
     const job = nextJob > 0 ? after.slice(0, nextJob) : after;
     const steps = job.split('\n      - name:').slice(1).map((chunk) => '- name:' + chunk);
     const at = (needle: string) => steps.findIndex((st) => st.startsWith(`- name: ${needle}`) || st.startsWith(`- name: "${needle}`));
-    const order = ['Run layout e2e', 'Build web (production', 'Start production server (next start', 'Run contrast-guard e2e', 'Run card-surface e2e', 'Run mobile-width overflow e2e', 'Run desktop setup', 'Stop production server\n', 'Start production server with the v3 flags', 'Run v3 narrow-width overflow e2e', 'Stop production server (v3 flags)'];
+    const order = ['Build web (production', 'Start production server (next start', 'Run contrast-guard e2e', 'Run card-surface e2e', 'Run mobile-width overflow e2e', 'Run desktop setup', 'Stop production server\n', 'Start production server with the v3 flags', 'Run v3 narrow-width overflow e2e', 'Stop production server (v3 flags)'];
     const idx = order.map((n) => (n.endsWith('\n') ? steps.findIndex((st) => st.startsWith('- name: Stop production server\n')) : at(n)));
     order.forEach((n, i) => expect(idx[i], `step «${n.trim()}» exists`).toBeGreaterThanOrEqual(0));
     for (let i = 1; i < idx.length; i += 1) expect(idx[i], `«${order[i].trim()}» comes after «${order[i - 1].trim()}»`).toBeGreaterThan(idx[i - 1]);

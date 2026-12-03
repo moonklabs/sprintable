@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy import or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,7 @@ from app.repositories.story import StoryRepository
 from app.repositories.story_assignee import StoryAssigneeRepository
 from app.routers.agent_gateway import wake_agent
 from app.routers.gates import GateResponse, to_gate_response
-from app.services import mcp_attachment_upload
+from app.services import agent_action, mcp_attachment_upload
 from app.services.asset_registry import DEFAULT_CONTAINER, sync_attachment_assets
 from app.schemas.story import (
     AttachmentCandidate,
@@ -62,12 +62,39 @@ router = APIRouter(prefix="/api/v2/stories", tags=["stories", "Work"])
 logger = logging.getLogger(__name__)
 
 
+_ACTOR_MEMO_KEY = "_resolved_team_member_id"
+
+
+def _actor_memo(db: AsyncSession) -> dict:
+    """story 5120 — the actor answers kept for the length of this request's session (a session is one request); a stand-in session with no `info` dict keeps nothing.
+    A ROLLBACK forgets them (it expires every object of the session, so the old code's re-read would have seen the database again): the first call on a session registers the one `after_rollback` listener."""
+    info = getattr(db, "info", None)
+    if not isinstance(info, dict):
+        return {}
+    memo = info.get(_ACTOR_MEMO_KEY)
+    if memo is None:
+        memo = info[_ACTOR_MEMO_KEY] = {}
+        sync_session = getattr(db, "sync_session", None)
+        if sync_session is not None:
+            from sqlalchemy import event
+
+            @event.listens_for(sync_session, "after_rollback")
+            def _forget_actors(_session) -> None:  # noqa: ANN001
+                _session.info.pop(_ACTOR_MEMO_KEY, None)
+
+    return memo
+
+
 async def _resolve_actor_info(
     db: AsyncSession, actor_id: uuid.UUID | None
 ) -> tuple[str | None, str | None, str | None]:
     """Returns (name, role, member_type) for a TeamMember ID."""
     if not actor_id:
         return None, None, None
+    # story 5120: the actor was just resolved by `_resolve_team_member_id` in this request — its name · role · type were kept there (no second statement for the same row)
+    _kept = _actor_memo(db).get(("info", actor_id))
+    if _kept is not None:
+        return _kept
     result = await db.execute(select(TeamMember).where(TeamMember.id == actor_id).limit(1))
     member = result.scalar_one_or_none()
     return (
@@ -2645,8 +2672,10 @@ async def update_story(
                 "actor_id": str(actor_id) if actor_id else None,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
-            for member_id in _pos_member_ids:
-                _push_to_agent(str(member_id), dict(_pos_payload))
+            from app.routers.events import push_batch
+            with push_batch():  # story 5120: one NOTIFY statement for all members, not one session each
+                for member_id in _pos_member_ids:
+                    _push_to_agent(str(member_id), dict(_pos_payload))
         except Exception:
             logger.warning(
                 "position_changed SSE 포워딩 실패(story=%s project=%s)",
@@ -2720,6 +2749,7 @@ async def update_story(
 @router.delete("/{id}", status_code=200)
 async def delete_story(
     id: uuid.UUID,
+    request: Request,
     repo: StoryRepository = Depends(_get_repo),
     session: AsyncSession = Depends(get_db),
     org_id: uuid.UUID = Depends(get_verified_org_id),
@@ -2734,7 +2764,15 @@ async def delete_story(
 
     resolved = await resolve_member(auth, org_id, session)
     if resolved.type != "human":
-        raise HTTPException(status_code=403, detail="Story 삭제는 휴먼 멤버만 가능합니다 (에이전트 API키 차단)")
+        # story 5041 — an agent is not told «no»: the server keeps the ask and a person presses it (the call then runs under THEIR rights). app/services/agent_action.py
+        _asked = await repo.get(id)
+        if _asked is None:
+            raise HTTPException(status_code=404, detail="Story not found")
+        _decision = await agent_action.gate_agent_call(
+            request, session, auth=auth, agent=resolved, org_id=org_id, project_id=_asked.project_id, action_key="story.delete", target_label=_asked.title,
+        )
+        if _decision is not None:
+            return _decision  # `auto` (the user's setting): no card — the call goes on, as the agent, under the agent's own rights
 
     story = await repo.get(id)
     if story is None:
@@ -3105,6 +3143,11 @@ async def list_comments(
 
 async def _resolve_team_member_id(auth: AuthContext, org_id: uuid.UUID, db: AsyncSession) -> uuid.UUID:
     user_id = uuid.UUID(str(auth.user_id))
+    # story 5120: one request resolved the same actor up to three times (the line engine, the gate, the event) — once per session (a session is one request)
+    memo = _actor_memo(db)
+    memo_key = (user_id, org_id)
+    if memo_key in memo:
+        return memo[memo_key]
     result = await db.execute(
         select(TeamMember)
         .where(
@@ -3116,12 +3159,16 @@ async def _resolve_team_member_id(auth: AuthContext, org_id: uuid.UUID, db: Asyn
     )
     member = result.scalar_one_or_none()
     if member:
+        memo[memo_key] = member.id
+        memo[("info", member.id)] = (member.name, member.role, member.type)
         return member.id
     # 0d68ad20: grant-only/admin 휴먼(team_member 행 없음)도 org 멤버면 403 금지 — SSOT canonical
     # member id(org_member.id)로 폴백(conversations/notification_preferences와 동일 패턴). 비-멤버는
     # resolve_member가 400.
     from app.services.member_resolver import resolve_member
-    return (await resolve_member(auth, org_id, db)).id
+    resolved = (await resolve_member(auth, org_id, db)).id
+    memo[memo_key] = resolved
+    return resolved
 
 
 @router.post("/{id}/comments", response_model=CommentResponse, status_code=201)

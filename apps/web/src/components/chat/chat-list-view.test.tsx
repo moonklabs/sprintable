@@ -840,7 +840,7 @@ describe('ChatListView — window.focus 강제 재fetch·중복 coalescing (stor
 // story #2969 §1.3-b(doc proofline-system-layer-2969, PR-5) — 대화명=Claim(600)로 재분류
 // (구조·크기 불변, preview는 이미 Body-small 부합이라 무편집).
 describe('ChatListView — 대화명 Claim 무게(story #2969 PR-5)', () => {
-  it('대화명이 font-semibold(Claim 무게)를 갖는다', async () => {
+  it('대화명이 14 Medium(본문 단 · text-ds-body)이다 — story 5048 ②c → 채팅 밀도 11-27: 20 → 14(목록 줄 60)', async () => {
     stubFetchWithConversations([{
       id: 'conv-dm-1', type: 'dm', title: '유나',
       latest_message: null, updated_at: '2026-08-23T00:00:00Z', unread_count: 0,
@@ -852,8 +852,8 @@ describe('ChatListView — 대화명 Claim 무게(story #2969 PR-5)', () => {
     await mount();
     const nameEl = [...container.querySelectorAll('span')].find((el) => el.textContent === '유나');
     expect(nameEl).not.toBeUndefined();
-    expect(nameEl?.className).toContain('font-semibold');
-    expect(nameEl?.className).not.toContain('font-medium');
+    expect(nameEl?.className).toContain('text-ds-body');
+    expect(nameEl?.className).not.toContain('font-semibold');
   });
 
   // 카디르 QA독립검증(PR#3405) — PR-5가 ConversationRow만 커버해 OutsideProjectRow의 동일
@@ -1189,6 +1189,14 @@ describe('ChatListView — 목록 fetch 실패 축(story #3790)', () => {
     const rail = readRailCapture(container);
     expect(rail.error).toBe('true');
     expect(rail.loading).toBe('false');
+    // story 5048 ⑤-⑨: the failed list is the ds ErrorState — the ONLY alert and the ONLY retry (the outlet beside it is a plain empty state)
+    const es = container.querySelector('[data-testid="chat-list-load-error"]') as HTMLElement;
+    expect(es.getAttribute('data-slot')).toBe('ds-error-state');
+    expect(es.getAttribute('role')).toBe('alert');
+    expect(es.textContent).toContain(koMessages.chats.conversationsLoadFailed);
+    const retry = [...es.querySelectorAll('button')].filter((b) => b.textContent === koMessages.common.retry);
+    expect(retry).toHaveLength(1);
+    expect(retry[0]!.getAttribute('data-slot')).toBe('ds-button');
   });
 
   it('agent 탭 fetch 실패(my는 성공) → 에이전트 탭 활성 시 좌우가 모두 실패를 말한다(my N건 무관)', async () => {

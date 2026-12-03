@@ -96,6 +96,34 @@ async def _get_or_create_approval_dm(
     )
 
 
+async def lock_rooms_in_id_order(db: AsyncSession, room_ids: "list[uuid.UUID] | set[uuid.UUID]") -> None:
+    """story 5053 — take the row lock of every room a fan-out is about to write into, in ONE order (the room id), before the first message goes in.
+
+    Every message insert raises its room's `updated_at` (the trigger of migration 0506), which takes that room's row lock until the transaction ends. A card fan-out writes SEVERAL rooms in one transaction;
+    two fan-outs that reach the same rooms in opposite orders (the approver lists have no order of their own) used to be able to wait on each other → `deadlock detected`. Taking the locks up front in
+    id order makes every such transaction queue in the same order instead."""
+    ids = sorted({r for r in room_ids if r is not None}, key=str)
+    if ids:
+        await db.execute(select(Conversation.id).where(Conversation.id.in_(ids)).order_by(Conversation.id).with_for_update())
+
+
+async def prepare_card_rooms(
+    db: AsyncSession, *, org_id: uuid.UUID, project_id: uuid.UUID, requester_id: uuid.UUID, approver_ids: "list[uuid.UUID]",
+) -> None:
+    """get-or-create the DM of the requester with each approver (the loop that writes the cards finds them again), then lock them all in room-id order — see `lock_rooms_in_id_order`.
+    A DM that cannot be made here is left to the loop, which reports it the way it always did."""
+    room_ids: list[uuid.UUID] = []
+    # in approver-id order, so two fan-outs that make the SAME missing DMs make them in the same order (a unique-key wait between two transactions creating one DM each must not cross)
+    for approver_id in sorted(set(approver_ids), key=str):
+        try:
+            async with db.begin_nested():
+                conv = await _get_or_create_approval_dm(db, org_id=org_id, project_id=project_id, requester_id=requester_id, approver_id=approver_id)
+                room_ids.append(conv.id)
+        except Exception:  # noqa: BLE001 — the writing loop owns the failure report
+            logger.warning("approval fan-out: room for approver %s could not be prepared", approver_id, exc_info=True)
+    await lock_rooms_in_id_order(db, room_ids)
+
+
 async def dispatch_approval_request_cards(
     db: AsyncSession,
     *,
@@ -163,7 +191,7 @@ async def dispatch_approval_request_cards(
         )
         designated_approver_id = None
 
-    from app.routers.conversations import _dispatch_conversation_event
+    from app.routers.conversations import dispatch_conversation_event_live
     from app.services.member_resolver import lookup_members_by_ids
 
     requester = (await lookup_members_by_ids({requester_id}, db)).get(requester_id)
@@ -202,6 +230,9 @@ async def dispatch_approval_request_cards(
     # 새 나간다). recipients가 이미 비지 않았음을 위에서 확인했으므로, 끝까지 돌고도
     # delivered_count==0이면 "성공과 전멸이 같은 무음"인 그 갭 그대로다.
     delivered_count = 0
+
+    # story 5053 — the rooms of every recipient are locked in room-id order BEFORE the first card goes in (two fan-outs reaching the same rooms in opposite orders must queue, not deadlock)
+    await prepare_card_rooms(db, org_id=org_id, project_id=project_id, requester_id=requester_id, approver_ids=list(recipients))
 
     for approver_id in recipients:
         try:
@@ -285,7 +316,7 @@ async def dispatch_approval_request_cards(
                         )
                     )
                     await db.flush()
-                    await _dispatch_conversation_event(db, conv, msg, org_id, requester)
+                    await dispatch_conversation_event_live(db, conv, msg, org_id, requester)
                 else:
                     msg = ConversationMessage(
                         conversation_id=conv.id,
@@ -311,7 +342,7 @@ async def dispatch_approval_request_cards(
                     )
                     db.add(msg)
                     await db.flush()
-                    await _dispatch_conversation_event(db, conv, msg, org_id, requester)
+                    await dispatch_conversation_event_live(db, conv, msg, org_id, requester)
             delivered_count += 1
         except Exception as exc:  # noqa: BLE001 — best-effort, 개별 승인자 실패가 상신을 막지 않음.
             # story #4156(2026-09-22, 페드루 PO 確定) — #4153이 닫은 것은 FK 위반 1종(승인자
@@ -597,6 +628,7 @@ async def dispatch_approval_result_reply(
     decision: str,
     resolution_note: str | None,
     event_type: str = "doc_approval_resolved",
+    chosen_option: str | None = None,
 ) -> None:
     """story #2624: 게이트 해소(승인/반려) 결과를 상신자에게 회신 — dispatch_approval_
     request_cards의 반대 방향(승인자→상신자). P2(#3007)는 상신→승인자 카드 전방 경로만
@@ -619,7 +651,7 @@ async def dispatch_approval_result_reply(
     if not project_id or resolver_id == requester_id:
         return
 
-    from app.routers.conversations import _dispatch_conversation_event
+    from app.routers.conversations import dispatch_conversation_event_live
     from app.services.member_resolver import lookup_members_by_ids
 
     resolver = (await lookup_members_by_ids({resolver_id}, db)).get(resolver_id)
@@ -635,6 +667,15 @@ async def dispatch_approval_result_reply(
     content = f"'{title}' 결재 결과: {decision_label}"
     if resolution_note:
         content += f"\n사유: {resolution_note}"
+    if chosen_option:
+        # story 5062 (K2) — a decision request answered by pressing one of its OPTIONS: the agent must not read «승인» (= «my assumption is confirmed») for «B was chosen». The line opens with the question and
+        # who chose what; a note the person added follows.
+        from app.services.i18n_catalog import t
+        from app.services.org_locale import resolve_org_locale
+
+        content = t("chat_blocks.answered_decision", await resolve_org_locale(db, org_id), question=title, name=resolver.name or t("chat_blocks.someone", await resolve_org_locale(db, org_id)), label=chosen_option)
+        if resolution_note:
+            content += "\n" + t("chat_blocks.answered_decision_note", await resolve_org_locale(db, org_id), note=resolution_note)
 
     try:
         async with db.begin_nested():
@@ -659,12 +700,13 @@ async def dispatch_approval_result_reply(
                         "gate_id": str(gate_id),
                         "decision": decision,
                         "resolution_note": resolution_note,
+                        **({"chosen_option": chosen_option} if chosen_option else {}),
                     },
                 },
             )
             db.add(msg)
             await db.flush()
-            await _dispatch_conversation_event(db, conv, msg, org_id, resolver)
+            await dispatch_conversation_event_live(db, conv, msg, org_id, resolver)
     except Exception:  # noqa: BLE001 — best-effort, 회신 실패가 해소를 막지 않음.
         logger.warning(
             "approval-result 회신 배달 실패 work_item=%s requester=%s",
@@ -720,7 +762,7 @@ async def dispatch_approval_discussion_reply(
     if not doc.project_id or resolver_id == requester_id:
         return
 
-    from app.routers.conversations import _dispatch_conversation_event
+    from app.routers.conversations import dispatch_conversation_event_live
     from app.services.member_resolver import lookup_members_by_ids
 
     resolver = (await lookup_members_by_ids({resolver_id}, db)).get(resolver_id)
@@ -758,7 +800,7 @@ async def dispatch_approval_discussion_reply(
             )
             db.add(msg)
             await db.flush()
-            await _dispatch_conversation_event(db, conv, msg, org_id, resolver)
+            await dispatch_conversation_event_live(db, conv, msg, org_id, resolver)
     except Exception:  # noqa: BLE001 — best-effort, 회신 실패가 논의 요청 자체를 막지 않음.
         logger.warning(
             "approval-discussion 회신 배달 실패 doc=%s requester=%s",
@@ -1004,7 +1046,7 @@ async def dispatch_approval_card_toss(
     if existing is not None:
         return False
 
-    from app.routers.conversations import _dispatch_conversation_event
+    from app.routers.conversations import dispatch_conversation_event_live
     from app.services.member_resolver import lookup_members_by_ids
 
     members = await lookup_members_by_ids({designated_approver_id, tossed_by_id}, db)
@@ -1047,7 +1089,7 @@ async def dispatch_approval_card_toss(
         )
         db.add(msg)
         await db.flush()
-        await _dispatch_conversation_event(db, conv, msg, org_id, tossed_by)
+        await dispatch_conversation_event_live(db, conv, msg, org_id, tossed_by)
     return True
 
 
@@ -1323,8 +1365,8 @@ async def maybe_nudge_draft_doc_shared_in_chat(
             # 작성자)가 실려 DB의 sender_id(트리거한 사람)와 릴레이 표시가 서로 다른 두
             # 사람을 가리키는 이중 오귀속이었다(실사고: Sprintable 원본=댄·릴레이 표시=담롱,
             # 둘 다 문장을 안 씀) — 같은 system_member를 넘겨 두 층이 항상 일치하게 한다.
-            from app.routers.conversations import _dispatch_conversation_event
-            await _dispatch_conversation_event(db, conv, msg, org_id, system_member)
+            from app.routers.conversations import dispatch_conversation_event_live
+            await dispatch_conversation_event_live(db, conv, msg, org_id, system_member)
 
             # story #3380 AC — 감사축(activity_logs)도 채팅 sender와 같은 판정을 든다.
             # channel_posts.py::_publish_channel_post 등 기존 platform-action 관례

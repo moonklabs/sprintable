@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependencies.auth import AuthContext, get_current_user
 from app.dependencies.database import get_db
 from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+from app.services.event_definition_lock import event_definition_use_lock
 from app.services.project_auth import get_project_role, is_org_owner_or_admin
 
 router = APIRouter(prefix="/api/v2/projects", tags=["recipe-repeat-schedules"])
@@ -192,6 +193,8 @@ async def resume_repeat_schedule(
         raise HTTPException(status_code=403, detail="project owner or org owner/admin required")
 
     schedule = await _get_schedule_or_404(session, project_id=project_id, schedule_id=schedule_id)
+    # story 5083 — a resume makes a repeat RUN again: it holds the event key's lock (shared) so an unapply of that event's application (exclusive) that is counting the running repeats waits for it, never misses it
+    await event_definition_use_lock(session, org_id, schedule.definition_key, exclusive=False)
     schedule.status = "active"
     schedule.consecutive_failure_count = 0
     schedule.pause_reason = None

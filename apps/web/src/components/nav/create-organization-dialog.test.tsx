@@ -76,7 +76,7 @@ describe('CreateOrganizationDialog — the switcher\'s request (story 4721 keeps
     vi.stubGlobal('fetch', fetchMock);
     const { onCreated } = await mount();
     await fillAndSubmit();
-    expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body)).toEqual({ name: 'Test Org', slug: 'test-org' });
+    expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body)).toEqual({ name: 'Test Org', slug: 'test-org', timezone: expect.any(String) }); // story 5115: + the browser's zone
     expect(onCreated).toHaveBeenCalledWith('o-1');
   });
 });
@@ -323,6 +323,6 @@ describe('CreateOrganizationDialog — 바탕 부품(story 4831)', () => {
     const form = document.body.querySelector('form') as HTMLFormElement;
     await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-    expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body)).toEqual({ name: 'Test Org', slug: 'my-org' });
+    expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body)).toEqual({ name: 'Test Org', slug: 'my-org', timezone: expect.any(String) }); // story 5115: + the browser's zone
   });
 });

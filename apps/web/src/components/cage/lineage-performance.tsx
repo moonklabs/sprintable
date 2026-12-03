@@ -113,7 +113,7 @@ function LineageTree({ edges, snapshotsByDerivedId }: {
         return (
           <div key={node.sourceEvidenceId} className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-brand bg-transparent px-2 py-1.5">
-              <Badge className="bg-brand/15 text-foreground">{t('lineageTreeMasterBadge')}</Badge>
+              <Badge className="bg-ds-action-soft text-foreground">{t('lineageTreeMasterBadge')}</Badge>
               {masterTitle
                 ? <span className="text-xs font-semibold text-foreground">{masterTitle}</span>
                 : <span className="font-mono text-editorial-meta text-muted-foreground">{shortId(node.sourceEvidenceId)}</span>}
@@ -163,13 +163,13 @@ function RankedHookList({ hookKeys, summaries }: { hookKeys: string[]; summaries
               {i + 1}
             </span>
             <span className="flex-1 truncate text-xs font-medium text-foreground">{hookKey}</span>
-            <div className="h-2 w-[120px] shrink-0 overflow-hidden rounded-full bg-muted">
+            <div className="h-2 w-30 shrink-0 overflow-hidden rounded-full bg-muted">
               <div className="h-full rounded-full bg-info" style={{ width: `${widthPct}%` }} />
             </div>
             <span className="w-[90px] shrink-0 text-right text-xs font-semibold tabular-nums text-foreground">
               {value !== null ? value.toLocaleString() : <span className="text-editorial-meta font-normal text-muted-foreground">{t('rankedHooksPending')}</span>}
             </span>
-            <span className="w-[64px] shrink-0 text-right text-editorial-meta text-muted-foreground">
+            <span className="w-16 shrink-0 text-right text-editorial-meta text-muted-foreground">
               {summary ? t('rankedHooksVariantCount', { n: summary.variant_count }) : null}
             </span>
           </Card>

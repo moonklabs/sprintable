@@ -84,7 +84,7 @@ export function GoalTrustRail({ outcomeStatus, measureAfter, createdAt, epicId, 
               human={{ name: '', role: '' }}
             />
           ) : (
-            <div className="border border-dashed border-proof-blue/40 px-3 py-2">
+            <div className="border border-dashed border-proof-blue px-3 py-2">
               <div className="text-editorial-ui font-bold text-proof-blue">{t('trustRailOutcomePending')}</div>
               {measureAfter ? <div className="mt-0.5 font-mono text-editorial-meta text-muted-foreground">{t('outcomeAwaitingMeasure')} · {fmtScheduled(measureAfter)}</div> : null}
             </div>
@@ -96,7 +96,7 @@ export function GoalTrustRail({ outcomeStatus, measureAfter, createdAt, epicId, 
           <li className="relative">
             <span className="absolute -left-5 top-2 size-2 rounded-full border-2 border-background bg-proof-amber" />
             <div className="flex items-center gap-1.5 text-editorial-ui font-medium text-foreground">
-              <FlaskConical className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <FlaskConical className="size-ds-icon-sm text-muted-foreground" aria-hidden="true" />
               {t('trustRailHypotheses', { count: hypCount })}
             </div>
           </li>
@@ -113,7 +113,7 @@ export function GoalTrustRail({ outcomeStatus, measureAfter, createdAt, epicId, 
         </li>
       </ol>
 
-      <div className="mt-6 border border-border bg-muted/30 p-3">
+      <div className="mt-6 border border-border bg-ds-background p-3">
         <div className="font-mono text-micro uppercase tracking-[0.12em] text-muted-foreground">{t('trustRailColorRuleTitle')}</div>
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           {/* story #3099(DS·AA 후속) — green 소형텍스트(12px) AA 미달, text-proof-ink로

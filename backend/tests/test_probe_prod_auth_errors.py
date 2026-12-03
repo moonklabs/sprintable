@@ -228,6 +228,7 @@ def test_hours_input_is_bounded():
 def _fixed_known():
     k = probe.Known()
     k.web_errors, k.be_codes, k.handoff_actions, k.versions = set(KNOWN_ERRORS), set(KNOWN_BE), set(HANDOFF), ["checkout", "origin/main"]
+    k.switch_routes, k.switch_reasons = {"switch-org", "switch-project"}, {"no_token", "superseded", "unknown", "ended"}
     return k
 
 
@@ -243,28 +244,296 @@ def test_a_failing_gcloud_prints_its_error_as_the_result(monkeypatch, capsys):
     assert "PERMISSION_DENIED: The caller does not have permission" in out
 
 
+def _vm_run(alive=("backend", "frontend"), fail_on=None, calls=None):
+    """a fake `gcloud`: the presence check (`--limit=1`) answers a timestamp for the containers that are «alive», an empty answer for the others; every read answers an empty list"""
+    def fake_run(cmd):
+        assert cmd[:3] == ["gcloud", "logging", "read"], f"the default probe must only read logs, never list Cloud Run services: {cmd[:4]}"
+        flt = cmd[3]
+        if calls is not None:
+            calls.append((flt, cmd))
+        if "--limit=1" in cmd:
+            return "2026-12-03T00:00:00Z\n" if any(f'labels.container="{c}"' in flt for c in alive) else ""
+        if fail_on and fail_on in flt:
+            raise probe._GcloudError(f"PERMISSION_DENIED on {fail_on} read")
+        return "[]"
+    return fake_run
+
+
 def test_one_failing_branch_does_not_stop_the_others(monkeypatch, capsys):
     calls = []
+    monkeypatch.setattr(probe, "_run", _vm_run(fail_on="state_check", calls=calls))
+    monkeypatch.setattr(probe, "build_known", _fixed_known)
+    monkeypatch.setenv("HOURS", "6")
+    assert probe.main() == 1, "a branch that could not read makes the run RED (an error printed under a green job is the silent pass this probe must not make) — the other branches still ran"
+    out = capsys.readouterr().out
+    assert "VM sprintable-vm-prod" in out  # the VM's name is the stream; dev's VM is not read
+    assert "PERMISSION_DENIED on state_check read" in out
+    assert out.count("(해당 항목 없음)") == 4  # the other four branches (③a · ③c · ③d · ③b) ran and are empty
+    assert len(calls) == 2 + 5  # two presence checks, then five reads
+    assert all("sprintable-vm-dev" not in flt for flt, _ in calls)
+    assert all("run.googleapis.com" not in flt and "cloud_run_revision" not in flt and "service_name" not in flt for flt, _ in calls), "no Cloud Run resource is read any more"
 
-    def fake_run(cmd):
-        if cmd[:4] == ["gcloud", "run", "services", "list"]:
-            return "sprintable-frontend-prod\nsprintable-backend-prod\nsprintable-backend-dev\n"
-        flt = cmd[3]
-        calls.append(flt)
-        if "state_check" in flt:
-            raise probe._GcloudError("PERMISSION_DENIED on state_check read")
-        return "[]"
 
-    monkeypatch.setattr(probe, "_run", fake_run)
+def test_the_vm_filter_names_the_instance_the_containers_log_and_the_container():
+    flt = probe._vm_filter("prod", "backend")
+    assert 'resource.type="gce_instance"' in flt
+    assert 'labels."compute.googleapis.com/resource_name"="sprintable-vm-prod"' in flt
+    assert 'logName:"/logs/containers"' in flt
+    assert 'labels.container="backend"' in flt
+    assert "sprintable-vm-dev" in probe._vm_filter("dev", "frontend")
+
+
+@pytest.mark.parametrize("dead", ["backend", "frontend"])
+def test_an_empty_source_is_a_named_failure_not_a_quiet_zero(monkeypatch, capsys, dead):
+    """the root of story 5125: the old probe read a log that no longer exists, got nothing, and passed. A container with NO line in the window is «could not read», not «no errors»."""
+    alive = tuple(c for c in ("backend", "frontend") if c != dead)
+    calls = []
+    monkeypatch.setattr(probe, "_run", _vm_run(alive=alive, calls=calls))
+    monkeypatch.setattr(probe, "build_known", _fixed_known)
+    monkeypatch.setenv("HOURS", "6")
+    assert probe.main() == 1
+    out = capsys.readouterr().out
+    assert "✗ [원천 없음]" in out and dead in out and "sprintable-vm-prod" in out
+    assert "(해당 항목 없음)" not in out and "## " not in out, "no section may print «nothing found» when the source itself is empty"
+    assert all("--limit=1" in cmd for _, cmd in calls), "it stops at the presence check: nothing else is read"
+
+
+def test_the_branches_without_a_vm_source_are_named_in_the_output_not_silently_zero(monkeypatch, capsys):
+    monkeypatch.setattr(probe, "_run", _vm_run())
     monkeypatch.setattr(probe, "build_known", _fixed_known)
     monkeypatch.setenv("HOURS", "6")
     assert probe.main() == 0
     out = capsys.readouterr().out
-    assert "웹 서비스: sprintable-frontend-prod · 백엔드 서비스: sprintable-backend-prod" in out  # dev 는 안 읽는다
-    assert "PERMISSION_DENIED on state_check read" in out
-    assert out.count("(해당 항목 없음)") == 4  # 나머지 네 갈래(②·④·③a·③b)는 돌았고 비어 있다
-    assert len(calls) == 5
-    assert all("sprintable-backend-dev" not in c for c in calls)
+    for title in ("② 웹 요청 /login?error=", "④ 웹 앱 링크 길", "⑤ 요청 타임라인"):
+        assert f"⊘ {title}" in out, title
+    assert out.count("VM에 원천 없음 · 안 읽음") == 3
+    assert "## ②" not in out and "## ④" not in out
+
+
+def test_the_source_check_reads_one_entry_only_and_prints_no_log_text(monkeypatch):
+    seen = []
+
+    def fake_run(cmd):
+        seen.append(cmd)
+        return "2026-12-03T00:00:00Z\nSOMETHING A LOG LINE SAID\n"
+
+    monkeypatch.setattr(probe, "_run", fake_run)
+    assert probe._source_alive(probe._vm_filter("prod", "backend")) is True
+    assert "--limit=1" in seen[0] and "--format=value(timestamp)" in seen[0]
+
+
+# ── story 5125: the three backend lines the VM keeps ───────────────────────────────────────────────────────────────────────
+
+def _outcome(ts: str, code="INVALID_CREDENTIALS", status=401, event="auth_outcome") -> dict:
+    return {"timestamp": ts, "jsonPayload": {"event": event, "code": code, "status": status, "severity": "WARNING", "message": f"auth.outcome code={code} status={status}",
+                                             "email": SECRETS[0], "user_id": SECRETS[1], "ip": SECRETS[2], "ua": SECRETS[3]}}
+
+
+def test_auth_outcomes_count_by_code_and_status_with_times_and_nothing_else():
+    es = [_outcome("2026-12-03T01:00:00Z"), _outcome("2026-12-03T02:00:00Z"), _outcome("2026-12-03T03:00:00Z", "OAUTH_NO_TOKEN", 400)]
+    out = probe.agg_auth_outcomes(es, KNOWN_BE | {"INVALID_CREDENTIALS"})
+    assert out == [
+        "  INVALID_CREDENTIALS  → 401  2건 (처음 2026-12-03T01:00:00Z · 마지막 2026-12-03T02:00:00Z)",
+        "  OAUTH_NO_TOKEN  → 400  1건 (처음 2026-12-03T03:00:00Z · 마지막 2026-12-03T03:00:00Z)",
+    ]
+    _no_secret("\n".join(out))
+
+
+def test_auth_outcomes_fold_a_code_outside_the_closed_list_and_a_status_that_is_not_a_number():
+    out = probe.agg_auth_outcomes([_outcome("2026-12-03T01:00:00Z", "SECRETCODE_teacher@example.com", 401), _outcome("2026-12-03T01:00:00Z", "INVALID_STATE", "401; rm -rf"), _outcome("2026-12-03T01:00:00Z", "INVALID_STATE", True)], KNOWN_BE)
+    text = "\n".join(out)
+    assert "(other)  → 401" in text and "INVALID_STATE  → ?" in text
+    assert "SECRETCODE" not in text and "teacher@" not in text and "rm -rf" not in text
+
+
+def test_auth_outcomes_count_the_lines_the_backend_suppressed_so_a_flood_is_visible():
+    es = [_outcome("2026-12-03T01:00:00Z", "INVALID_STATE", 400),
+          {"timestamp": "2026-12-03T02:00:00Z", "jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": 940}},
+          {"timestamp": "2026-12-03T03:00:00Z", "jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": 60}},
+          {"timestamp": "2026-12-03T03:00:00Z", "jsonPayload": {"event": "auth_outcome_suppressed", "code": "teacher@example.com", "count": 5}},
+          {"jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": "9; rm -rf"}},
+          {"jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": True}},
+          {"jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": -4}},
+          {"jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": 0}}]
+    out = probe.agg_auth_outcomes(es, KNOWN_BE)
+    assert out == [
+        "  INVALID_STATE  → 400  1건 (처음 2026-12-03T01:00:00Z · 마지막 2026-12-03T01:00:00Z)",
+        "  INVALID_STATE  → 줄 한도(분당)로 건너뛴 것  1000건 이상",
+        "  (other)  → 줄 한도(분당)로 건너뛴 것  5건 이상",
+    ]
+    _no_secret("\n".join(out))
+
+
+def test_a_huge_suppressed_count_is_clamped_not_dropped_so_a_big_flood_never_reads_as_none():
+    es = [{"jsonPayload": {"event": "auth_outcome_suppressed", "code": "INVALID_STATE", "count": 10**12}}]
+    assert probe.agg_auth_outcomes(es, KNOWN_BE) == [f"  INVALID_STATE  → 줄 한도(분당)로 건너뛴 것  {10**9}건 이상"]
+
+
+def test_a_timestamp_that_is_not_a_string_never_crashes_an_aggregator():
+    bad = [123, 4.5, ["x"], {"a": 1}, True]
+    for ts in bad:
+        assert probe.agg_auth_outcomes([{"timestamp": ts, "jsonPayload": {"event": "auth_outcome", "code": "INVALID_STATE", "status": 400}}], KNOWN_BE) == ["  INVALID_STATE  → 400  1건 (처음 ? · 마지막 ?)"]
+        assert probe.agg_refresh_failures([{"timestamp": ts, "jsonPayload": {"message": "auth.refresh 실패 reason=invalid_jwt"}}], frozenset({"invalid_jwt"})) == ["  reason=invalid_jwt  1건 (처음 ? · 마지막 ?)"]
+        assert probe.agg_switch_refusals([{"timestamp": ts, "jsonPayload": {"event": "switch_refused", "route": "switch-org", "reason": "ended"}}], frozenset({"switch-org"}), frozenset({"ended"})) == ["  switch-org  reason=ended  1건 (처음 ? · 마지막 ?)"]
+        assert probe.agg_state_checks([{"timestamp": ts, "textPayload": "auth.oauth.callback.state_check outcome=ok provider=google native=true"}]) == ["  ?  outcome=ok  provider=google  native=true  1건"]
+
+
+def test_auth_outcomes_ignore_other_events_and_malformed_entries():
+    es = [_outcome("2026-12-03T01:00:00Z", event="switch_refused"), {}, {"jsonPayload": []}, {"jsonPayload": {"event": "auth_outcome"}}, {"jsonPayload": "x"}]
+    assert probe.agg_auth_outcomes(es, KNOWN_BE) == ["  (other)  → ?  1건 (처음 ? · 마지막 ?)"]  # an auth_outcome with neither a code nor a status is still counted, folded — not dropped
+
+
+def _refresh_line(ts: str, reason: str) -> dict:
+    return {"timestamp": ts, "jsonPayload": {"message": f"auth.refresh 실패 reason={reason} key={SECRETS[7]} user_id={SECRETS[1]}"}}
+
+
+def test_refresh_failures_print_only_the_reason_word_never_the_key_or_the_user():
+    known = frozenset({"invalid_jwt", "token_not_found_or_revoked_or_expired"})
+    out = probe.agg_refresh_failures([_refresh_line("2026-12-03T01:00:00Z", "invalid_jwt"), _refresh_line("2026-12-03T02:00:00Z", "invalid_jwt"), _refresh_line("2026-12-03T03:00:00Z", "something_new_secret")], known)
+    assert out == [
+        "  reason=invalid_jwt  2건 (처음 2026-12-03T01:00:00Z · 마지막 2026-12-03T02:00:00Z)",
+        "  reason=(other)  1건 (처음 2026-12-03T03:00:00Z · 마지막 2026-12-03T03:00:00Z)",
+    ]
+    _no_secret("\n".join(out))
+    assert "something_new_secret" not in "\n".join(out)
+
+
+def test_refresh_failures_ignore_lines_that_are_not_a_refresh_failure():
+    assert probe.agg_refresh_failures([{"jsonPayload": {"message": "something else reason=invalid_jwt"}}, {}, {"textPayload": None}], frozenset({"invalid_jwt"})) == []
+
+
+def test_switch_refusals_are_a_closed_pair_of_words():
+    es = [{"timestamp": "2026-12-03T01:00:00Z", "jsonPayload": {"event": "switch_refused", "route": "switch-org", "reason": "ended"}},
+          {"timestamp": "2026-12-03T02:00:00Z", "jsonPayload": {"event": "switch_refused", "route": "switch-project", "reason": "ended"}},
+          {"timestamp": "2026-12-03T03:00:00Z", "jsonPayload": {"event": "switch_refused", "route": "teacher@example.com", "reason": "token=eyJ"}},
+          {"timestamp": "2026-12-03T04:00:00Z", "jsonPayload": {"event": "other"}}]
+    out = probe.agg_switch_refusals(es, frozenset({"switch-org", "switch-project"}), frozenset({"no_token", "superseded", "unknown", "ended"}))
+    assert out == [
+        "  (other)  reason=(other)  1건 (처음 2026-12-03T03:00:00Z · 마지막 2026-12-03T03:00:00Z)",
+        "  switch-org  reason=ended  1건 (처음 2026-12-03T01:00:00Z · 마지막 2026-12-03T01:00:00Z)",
+        "  switch-project  reason=ended  1건 (처음 2026-12-03T02:00:00Z · 마지막 2026-12-03T02:00:00Z)",
+    ]
+    _no_secret("\n".join(out))
+
+
+def test_the_switch_words_are_read_from_the_source_and_agree_with_what_the_code_really_does():
+    """the closed lists are built from the source (develop ∪ main) like the others; here the extraction is checked against the syntax tree of the real file"""
+    import ast
+
+    text = (_INFRA_DIR.parent / "backend" / "app" / "routers" / "auth.py").read_text(encoding="utf-8")
+    routes, reasons = probe.extract_switch_words(text)
+    tree = ast.parse(text)
+    true_reasons: set[str] = set()
+    true_routes: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "_claim_switching_session":
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "_refuse":
+                    true_reasons |= {c.value for c in ast.walk(call.args[2]) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_claim_switching_session":
+            true_routes |= {kw.value.value for kw in node.keywords if kw.arg == "route" and isinstance(kw.value, ast.Constant)}
+    assert reasons == true_reasons and routes == true_routes, (reasons, true_reasons, routes, true_routes)
+    assert {"no_token", "superseded", "unknown", "ended"} <= reasons and {"switch-org", "switch-project"} <= routes
+
+
+def test_the_switch_words_follow_a_new_reason_and_route_without_an_edit_here():
+    text = 'x = await _claim_switching_session(s, u, t, route="switch-team", successor_id=i)\nreturn _refuse("A_CODE", "msg", "brand_new_reason")\nreturn _refuse("B_CODE", "m", "left" if row else "right")\nlog("route=\\"switch-nope\\"")'
+    routes, reasons = probe.extract_switch_words(text)
+    assert routes == {"switch-team"} and reasons == {"brand_new_reason", "left", "right"}
+
+
+def test_the_known_lists_carry_the_switch_words_of_both_versions():
+    def fake(path):
+        if path != probe._SRC_BE_AUTH:
+            return [("checkout", "x"), ("origin/main", "x")]
+        return [("checkout", 'c(route="switch-org")\n_refuse("A", "m", "ended")'), ("origin/main", 'c(route="switch-old")\n_refuse("A", "m", "old_reason")')]
+
+    k = probe.build_known(fake)
+    assert k.switch_routes == {"switch-org", "switch-old"} and k.switch_reasons == {"ended", "old_reason"}
+
+
+def test_the_outcome_read_asks_for_the_suppressed_lines_too_or_a_flood_is_hidden(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(probe, "_run", _vm_run(calls=calls))
+    monkeypatch.setattr(probe, "build_known", _fixed_known)
+    monkeypatch.setenv("HOURS", "6")
+    assert probe.main() == 0
+    capsys.readouterr()
+    reads = [flt for flt, _ in calls if "auth_outcome" in flt]
+    assert len(reads) == 1
+    assert 'jsonPayload.event="auth_outcome"' in reads[0] and 'jsonPayload.event="auth_outcome_suppressed"' in reads[0]
+
+
+def test_the_sign_up_refusal_codes_are_in_the_closed_list_built_from_the_source():
+    assert probe.extract_signup_codes('def f():\n    return "SIGNUP_CLOSED", "msg"\n    return None\n    return "A_CODE" , "m"\n    log("NOT_ONE")') == {"SIGNUP_CLOSED", "A_CODE"}
+
+    def fake(path):
+        if path == probe._SRC_BE_SIGNUP:
+            return [("checkout", 'return "SETUP_CODE_REQUIRED", "m"'), ("origin/main", 'return "SIGNUP_CLOSED", "m"')]
+        return [("checkout", "x"), ("origin/main", "x")]
+
+    assert probe.build_known(fake).be_codes == {"SETUP_CODE_REQUIRED", "SIGNUP_CLOSED"}
+    real = probe.extract_signup_codes((_INFRA_DIR.parent / "backend" / "app" / "services" / "server_owner_setup.py").read_text(encoding="utf-8"))
+    assert {"SETUP_CODE_REQUIRED", "SIGNUP_CLOSED"} <= real
+
+
+def test_refresh_reasons_are_built_from_the_source_and_the_real_source_has_the_ones_the_story_is_about():
+    assert probe.extract_refresh_reasons('logger.warning("auth.refresh 실패 reason=invalid_jwt")\nlogger.warning("auth.refresh 실패 reason=a_b2 key=%s")\nlog("refresh reason=nope")') == {"invalid_jwt", "a_b2"}
+    real = probe.extract_refresh_reasons((_INFRA_DIR.parent / "backend" / "app" / "routers" / "auth.py").read_text(encoding="utf-8"))
+    assert {"invalid_jwt", "not_refresh_type", "person_rate_limited", "token_not_found_or_revoked_or_expired", "user_not_found", "session_invalidated_by_password_change"} <= real
+
+
+def test_the_known_lists_carry_the_refresh_reasons_of_both_versions():
+    def fake(path):
+        return [("checkout", "x"), ("origin/main", "x")] if path != probe._SRC_BE_AUTH else [("checkout", 'w("auth.refresh 실패 reason=aaa")'), ("origin/main", 'w("auth.refresh 실패 reason=bbb")')]
+
+    assert probe.build_known(fake).refresh_reasons == {"aaa", "bbb"}
+
+
+def test_the_backend_words_read_the_apps_own_severity_key_because_the_agent_sets_none(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(probe, "_run", _vm_run(calls=calls))
+    monkeypatch.setattr(probe, "build_known", _fixed_known)
+    monkeypatch.setenv("HOURS", "6")
+    assert probe.main() == 0
+    capsys.readouterr()
+    word_reads = [flt for flt, _ in calls if "OAUTH_" in flt]
+    assert len(word_reads) == 1
+    assert 'jsonPayload.severity=("WARNING" OR "ERROR" OR "CRITICAL")' in word_reads[0]
+    assert "severity>=WARNING" not in word_reads[0], "the log entry's own severity is not set by the agent (it would match nothing)"
+
+
+def test_a_gcloud_error_in_the_timeline_is_not_called_an_absent_source(monkeypatch, capsys):
+    def fake_run(cmd):
+        if cmd[:4] == ["gcloud", "run", "services", "list"]:
+            return "sprintable-frontend-prod\nsprintable-backend-prod\n"
+        raise probe._GcloudError("PERMISSION_DENIED on the request log")
+
+    monkeypatch.setattr(probe, "_run", fake_run)
+    monkeypatch.setattr(probe, "edge_versions", lambda *a, **k: "?")
+    monkeypatch.setattr(probe, "edge_static_cache", lambda *a, **k: [])
+    monkeypatch.setattr(probe, "build_route_templates", lambda *a, **k: (frozenset({("x",)}), []))
+    assert probe.run_timeline("2026-12-03T00:00:00Z", "2026-12-03T01:00:00Z", "prod") == 1
+    out = capsys.readouterr().out
+    assert "PERMISSION_DENIED on the request log" in out
+    assert "✗ ⑤ 요청 타임라인 — Cloud Run 요청 로그를 읽지 못했다" in out
+    assert "[원천 없음]" not in out, "a failed read is not «the source is empty»"
+
+
+def test_the_timeline_with_no_request_lines_is_a_named_failure(monkeypatch, capsys):
+    def fake_run(cmd):
+        if cmd[:4] == ["gcloud", "run", "services", "list"]:
+            return "sprintable-frontend-prod\nsprintable-backend-prod\n"
+        return "[]"
+
+    monkeypatch.setattr(probe, "_run", fake_run)
+    monkeypatch.setattr(probe, "edge_versions", lambda *a, **k: "?")
+    monkeypatch.setattr(probe, "edge_static_cache", lambda *a, **k: [])
+    monkeypatch.setattr(probe, "build_route_templates", lambda *a, **k: (frozenset({("x",)}), []))
+    assert probe.run_timeline("2026-12-03T00:00:00Z", "2026-12-03T01:00:00Z", "prod") == 1
+    out = capsys.readouterr().out
+    assert "✗ [원천 없음] ⑤ 요청 타임라인" in out and "VM에는 요청 로그가 없다" in out
+    assert "⚠ ⑤ 타임라인은 Cloud Run 요청 로그만 읽는다" in out
 
 
 # ── 닫힌 목록은 소스에서 실행 때 만든다 (develop ∪ main) ─────────────────────────────────────────────────────────────────────
@@ -558,6 +827,9 @@ def test_timeline_mode_runs_only_the_timeline_with_the_window_in_the_filter(monk
         if cmd[:4] == ["gcloud", "run", "services", "list"]:
             return "sprintable-frontend-prod\nsprintable-backend-prod\nsprintable-frontend-dev\nsprintable-realtime-prod\n"
         calls.append(cmd)
+        if "run.googleapis.com%2Frequests" in cmd[3] and "NOT httpRequest.requestUrl" in cmd[3]:
+            import json as _json
+            return _json.dumps([_req("2026-10-15T07:00:00Z", "/")])  # one request line: the timeline needs a source that holds something (story 5125: an empty one is a named failure)
         return "[]"
 
     monkeypatch.setattr(probe, "_run", fake_run)
@@ -567,8 +839,9 @@ def test_timeline_mode_runs_only_the_timeline_with_the_window_in_the_filter(monk
     monkeypatch.setenv("TIMELINE_START", "2026-10-15T06:50:00Z")
     monkeypatch.setenv("TIMELINE_END", "2026-10-15T07:50:00Z")
     monkeypatch.setenv("TIMELINE_ENV", "prod")
-    assert probe.main() == 0
+    assert probe.main() == 1, "the timeline reads Cloud Run request logs only — the app is on the VM — so it is never the whole picture: red even when it read lines (codex 5125)"
     out = capsys.readouterr().out
+    assert "[원천 일부 없음] ⑤ 요청 타임라인" in out and "전체" in out and "⚠ ⑤ 타임라인은 Cloud Run 요청 로그만 읽는다" in out
     assert "env=prod" in out and "sprintable-frontend-prod" in out and "sprintable-backend-prod" in out
     assert "sprintable-frontend-dev" not in out and "realtime" not in out          # dev · 실시간 서비스는 안 읽는다
     assert "state_check" not in out and "① " not in out                            # 기존 칸은 안 돈다
@@ -584,7 +857,7 @@ def test_timeline_mode_runs_only_the_timeline_with_the_window_in_the_filter(monk
     assert all("--order=asc" in c for c in calls)
     monkeypatch.setenv("TIMELINE_ENV", "dev")
     calls.clear()
-    assert probe.main() == 0
+    assert probe.main() == 1
     assert "sprintable-frontend-dev" in capsys.readouterr().out and "sprintable-frontend-prod" not in "".join(c[3] for c in calls)
 
 

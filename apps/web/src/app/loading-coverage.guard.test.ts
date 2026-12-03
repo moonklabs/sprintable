@@ -158,15 +158,15 @@ function announcesStatus(loadingFile: string): boolean {
 // 판마다 따로 대조한다(까디르 검수 P2 — 합집합 하나로 대조하면 OFF/ON이 뒤바뀌어도 통과했다). 늘거나 빠지면 여기 고치고 loading.tsx를 같이 확인.
 // story #4885(UI-2 AC4 PR 1) — 새 사이드바는 플래그 없이 하나라 두 판의 차이는 탭바의 v3 목적지(/today · /chat · work-list)뿐이다(/connect-rules는 꺼진 시안으로 더는 메뉴 목적지가 아니다).
 const EXPECTED_OFF = [
-  '/activity', '/channel', '/chats', '/content', '/content/channel-posts', '/inbox', '/more', '/org-briefing', '/organization/channels',
-  '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
+  '/activity', '/channel', '/chats', '/content', '/content/channel-posts', '/inbox', '/loop-queue', '/more', '/org-briefing', '/organization/channels',
+  '/organization/card-templates', '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
   '/organization/members', '/organization/roles', '/organization/trust', '/organization/workforce', '/organization/workforce/api-keys',
   '/organization/workforce/runs', '/rewards', '/settings', 'resource:artifacts', 'resource:docs', 'resource:flow', 'resource:goals',
   'resource:loops', 'resource:storage',
 ].sort();
 const EXPECTED_ON = [
-  '/activity', '/channel', '/chats', '/content', '/content/channel-posts', '/inbox', '/more', '/org-briefing', '/organization/channels',
-  '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
+  '/activity', '/channel', '/chats', '/content', '/content/channel-posts', '/inbox', '/loop-queue', '/more', '/org-briefing', '/organization/channels',
+  '/organization/card-templates', '/organization/content-rules', '/organization/events', '/organization/generation-connectors', '/organization/insights-board',
   '/organization/members', '/organization/roles', '/organization/trust', '/organization/workforce', '/organization/workforce/api-keys',
   '/organization/workforce/runs', '/rewards', '/settings', 'resource:artifacts', 'resource:docs', 'resource:flow', 'resource:goals',
   'resource:loops', 'resource:storage', '/chat', '/today', 'resource:work-list',
@@ -177,9 +177,9 @@ const EXPECTED_ON = [
 const EXPECTED_CONTAINERS: Record<string, { source: string; container: string }> = {
   '/organization/members': { source: '(authenticated)/organization/members/page.tsx', container: 'mx-auto w-full max-w-3xl space-y-3 p-6' },
   '/settings': { source: '(authenticated)/settings/page.tsx', container: 'mx-auto w-full max-w-3xl p-4 lg:p-6' },
-  '/org-briefing': { source: '../components/org-briefing/org-briefing-shell.tsx', container: 'mx-auto w-full max-w-4xl space-y-6 p-4 lg:p-6' },
+  '/org-briefing': { source: '../components/org-briefing/org-briefing-shell.tsx', container: 'w-full space-y-6 p-4 lg:p-6' }, // story 5031 (5c): the home body fills the inset — the centred max-w-4xl column is gone (the skeleton in org-briefing/loading.tsx follows)
   '/more': { source: '(authenticated)/more/page.tsx', container: 'flex flex-col p-4' },
-  '/today': { source: '../components/today-v3/today-v3-screen.tsx', container: 'min-h-0 w-full shrink-0 overflow-auto border-r border-border p-5 lg:w-[392px]' },
+  '/today': { source: '../components/today-v3/today-v3-screen.tsx', container: 'min-h-0 w-full shrink-0 overflow-auto border-r border-border p-5 lg:w-98' },
   '/chat': { source: '../components/chat-v3/chat-v3-screen.tsx', container: 'flex flex-1 flex-col gap-3 p-5' },
 };
 // 폭 · 여백 컨테이너가 없는(전폭 · 자체 레이아웃) 목적지 — 기본 PageSkeleton(`space-y-6 p-6`) 또는 전용 스켈레톤.
@@ -190,6 +190,7 @@ const NO_CONTAINER: Record<string, string> = {
   '/organization/workforce': '에이전트 화면 전폭',
   '/organization/channels': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/organization/events': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
+  '/organization/card-templates': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/content': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/organization/insights-board': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
   '/content/channel-posts': '4913 한 쪽 틀 — 폭 · 여백은 PageFrame(ds) 한 곳이 정한다 · 로딩도 같은 틀(OrgScreenLoading = PageFrame)이라 갈릴 수 없다(org-frame.guard가 로딩 파일이 그 틀을 쓰는지 본다)',
@@ -201,6 +202,7 @@ const NO_CONTAINER: Record<string, string> = {
   '/organization/workforce/api-keys': '에이전트 키 관리 화면(story #4885 새 입구 — 화면 자체는 그대로)',
   '/rewards': '리워드 화면(story #4885 «그 밖» — 화면 자체는 그대로)',
   '/channel': '채널 채팅 전폭(story #4885 «그 밖» — 화면 자체는 그대로)',
+  '/loop-queue': '지금 개입할 것 큐(story 5031 «그 밖» 입구 — 화면 자체는 그대로 · 기본 PageSkeleton)',
   'resource:artifacts': '산출물 갤러리 전폭',
   'resource:docs': '문서 트리 · 편집기 전폭',
   'resource:flow': '일감 프레임 — 몸 스켈레톤 WorkspaceFrameLoading · 탭 줄은 레이아웃 띠(별 단언)',

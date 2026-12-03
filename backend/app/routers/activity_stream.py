@@ -10,6 +10,7 @@ from app.dependencies.auth import AuthContext, get_current_user, get_verified_or
 from app.dependencies.database import get_db
 from app.schemas.activity_stream import ActivityStreamItem, ActivityStreamResponse
 from app.services.activity_stream import query_activity_stream
+from app.services.live_names import refresh_activity_names
 from app.services.project_auth import has_project_access
 
 router = APIRouter(prefix="/api/v2/activity-stream", tags=["activity-stream", "Trust"])
@@ -82,8 +83,10 @@ async def get_activity_stream(
         limit=limit,
         room_read_clause=await readable_room_clause(db, org_id, auth),
     )
+    items = [ActivityStreamItem.model_validate(row) for row in rows]
+    await refresh_activity_names(db, org_id, items)  # story 5121 — the sender's name NOW in the kept payload (sender.name · sender_name · summary head)
     return ActivityStreamResponse(
-        items=[ActivityStreamItem.model_validate(row) for row in rows],
+        items=items,
         next_after_seq=next_cursor if order == "asc" else None,
         next_before_seq=next_cursor if order == "desc" else None,
     )

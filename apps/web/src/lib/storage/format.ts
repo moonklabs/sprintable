@@ -14,12 +14,12 @@ export type FileTint = 'img' | 'pdf' | 'doc' | 'zip' | 'code';
 
 /** 목업 토큰 매핑(oklch → canonical Tailwind 토큰 유틸리티). */
 export const FILE_TINT_CLASS: Record<FileTint, string> = {
-  img: 'bg-info/15 text-info',
+  img: 'bg-info-tint text-foreground',
   pdf: 'bg-destructive-tint text-destructive',
-  doc: 'bg-success/15 text-success',
+  doc: 'bg-success-tint text-foreground',
   // story #2590(TIER1 아이콘) — text-warning은 tint 유무와 무관하게 3.0 미달(실측, #2420 doc).
   // 형제(img/pdf/doc)는 자기 계열색이 통과라 그대로 두고 zip만 foreground로 잠정 통일.
-  zip: 'bg-warning/15 text-foreground',
+  zip: 'bg-warning-tint text-foreground',
   code: 'bg-muted text-muted-foreground',
 };
 
@@ -80,8 +80,12 @@ export function avatarColor(isAgent: boolean): string {
 
 export function initials(name: string | null | undefined): string {
   // story #4284 — 구성원 이름은 nullable(표시 이름 없는 휴먼) — 빈 이름과 같게 «?»(문자열만 받는 자리용 · 화면 아바타는 사람 아이콘을 쓴다).
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  // story 5032 (C2 · PO 11-27, the second look at 390): a name that starts with a mark — «[4846 실측] …», «(내) …», «·x» — drew «[» as its letter. The letter comes from the first LETTER or digit: leading punctuation is skipped
+  // (an emoji is not punctuation — story 4794 keeps it): the marks are dropped from every word («[A]» → «A», «「A」» → «A», «O'Brien» → «OB»), a word that is only punctuation is left out, and a name made only of punctuation keeps its first character as before.
+  const words2 = words.map((w) => w.replace(/\p{P}+/gu, '')).filter(Boolean);
+  const parts = words2.length > 0 ? words2 : [words[0] ?? ''];
   const first = parts[0] ?? '';
   const isLatin = /[a-zA-Z]/.test(first);
   if (parts.length === 1) {

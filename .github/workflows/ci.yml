@@ -219,7 +219,7 @@ jobs:
           # story #4750 — a change to this workflow file runs the web e2e too (same «self-safety» as the gateway filter above): the
           # Contrast guard job's own steps live in this file, and a change to them that no run exercises merges untested (PR 5186 —
           # the apt-cache change of that job was skipped by this very filter).
-          if grep -qE '^apps/web/|^\.github/workflows/ci\.yml$' <<< "${CHANGED}"; then
+          if grep -qE '^apps/web/|^\.github/workflows/ci\.yml$|^\.github/actions/playwright-chromium/' <<< "${CHANGED}"; then
             echo "web_changed=true" >> "$GITHUB_OUTPUT"
             echo "apps/web/ 또는 ci.yml 변경 있음 — 웹 e2e 실행."
           else
@@ -1652,7 +1652,7 @@ jobs:
         working-directory: backend
         run: |
           set -o pipefail
-          shard_count=6   # the only place the number of shards is written: the matrix of backend-test-work is built from it
+          shard_count=8   # the only place the number of shards is written: the matrix of backend-test-work is built from it (6 → 8, 11-27: see the measurement at `backend-test-work`)
           uv run python scripts/shard_nondestructive_tests.py --plan-out /tmp/shard_plan.json --shard-count "$shard_count" | tee /tmp/shard_split.log
           { echo "## Backend pytest shard plan (story #4731)"; echo '```'; cat /tmp/shard_split.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           echo "shards=$(python3 -c 'import json,sys; print(json.dumps(list(range(int(sys.argv[1])))))' "$shard_count")" >> "$GITHUB_OUTPUT"
@@ -1677,7 +1677,13 @@ jobs:
     # differs between runners cannot drop or double a test). `backend-test` (the required check) reads this job's aggregated result — any leg failed /
     # cancelled / skipped (and the plan job failing, which skips this job) makes it red, as before. The ceiling is per shard (measured: see story 4731).
     needs: [detect-changed-scope, backend-test-shard-plan]
-    timeout-minutes: 15
+    # 11-27 — the ceiling was 15 minutes per shard and a shard on a loaded develop run went over it: shard 3 was cut at 15.3 and 15.2 minutes (develop runs b1201a8 · d4e776c) → the run's result «cancelled» → the dev promotion
+    # stopped («CI cancelled») twice in one day. MEASURED (14 recent runs, job minutes per shard of 6): shard 0 · 1 · 2 · 3 · 4 · 5 = mean 6.2 · 7.7 · 10.4 · 11.9 · 8.9 · 6.2, worst 8.6 · 9.7 · 13.2 · 15.3 (cut) · 11.4 · 7.8. The split
+    # by test COUNT is even (every shard ≈ 2690 tests) but the TIME is not: in one run the pytest wall time per shard was 292 · 538 · 694 · 642 · 367 · 420 s (4.9 → 11.6 min, 2.4×) — a few real-DB files take most of it (the
+    # gateway backlog file ≈ 106 s in its 20 slowest tests, the agent-creator-seat file ≈ 69 s), and they happen to share a shard. The whole suite is ≈ 49 minutes of pytest + ≈ 0.8 min set-up a shard.
+    # So: 8 shards (the same greedy split by count, the same tests, 2 more runners: ideal ≈ 6.2 min a shard, and the 2.4× skew scales down with it — expected worst ≈ 9.5 min, ≈ 12 on a loaded run) and the ceiling at 20 minutes
+    # (≈ 1.5 × that worst: a hung shard is still cut early, a loaded one is not). A split by measured file time (a weights file like the destructive shards') is the next step if the worst shard drifts back up.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -2479,6 +2485,25 @@ jobs:
       - name: "Verify no muted-foreground on tint background (story #3839)"
         run: pnpm --filter web verify:no-muted-on-tint
 
+      # story 5048 ③d 래칫 가드 — 박힌 디자인 값(임의 크기 · 임의 모서리 · 임의 글자 · 직접 그림자 · 인라인 px)과 옛 별칭 색 «새 사용»이 기준선보다 늘면 RED
+      # (키트 규칙: 간격 4/8/12/16/24/32 · 높이 40 · 글자 16 · 그림자 0 · 색은 역할 토큰). 기준선 = scripts/hardcoded-design-values-baseline.json.
+      - name: "Verify no new hardcoded design values — ratchet (story #5048 ③d)"
+        run: pnpm --filter web verify:no-hardcoded-design-values
+
+      # story 5094 — «누름 44는 터치에서만»의 소스 가드: 컴포넌트가 접두 없는 `min-h-ds-touch`(모든 포인터에 44 바닥)를 새로 쓰면 FAIL.
+      # 채팅 카드 부품은 0 · 채팅 밖 지금 있는 자리는 scripts/touch-floor-prefixed-frozen.json에 얼려 늘면 RED(줄면 개수를 맞추게 RED).
+      - name: "Verify touch floor is touch:-prefixed only (story 5094 guard)"
+        run: pnpm --filter web verify:touch-floor-prefixed
+
+      # story 5103 — 로그인류 화면(login · register · forgot-password · reset-password · reset-required · verify-email · invite · native)의 단추 · 입력칸은 ds Button · ds Input만:
+      # 손으로 지은 `py-3` 단추 높이(마우스 44~46)나 `@/components/ui/input` import가 다시 생기면 FAIL(까닭 주석 `login-family-allow:` 없이는).
+      - name: "Verify login-family screens use the ds Button / ds Input only (story 5103 guard)"
+        run: pnpm --filter web verify:login-family-ds-controls
+      # story 5109 — 손으로 지은 네이티브 누름 요소(button · a · role=… · onClick div · 체크박스)가 폰(터치) 바닥(`touch:min-h-ds-touch` 류)도 `native-press-allow: <까닭>` 주석도 없이 새로 생기면 FAIL.
+      # 지금 있는 자리는 scripts/native-press-touch-floor-frozen.json에 얼려 늘면 RED(줄면 개수를 맞추게 RED). 5109 AC0 센서스가 드러낸 빈칸(5105 대본이 [data-slot] 부품만 읽었다).
+      - name: "Verify new native press elements carry a phone 44 floor (story 5109 guard)"
+        run: pnpm --filter web verify:native-press-touch-floor
+
       # story #3826(UX-v3·FE 2) AC1 diff 가드 — globals.css 원시 토큰(--proof-*) 값 교체
       # PR의 diff가 그 파일의 --proof-* 값·radius 값에만 있는지(alias·.dark·tsx diff 0).
       - name: "Verify v3 raw-token PR diff scope (story #3826 AC1)"
@@ -2736,6 +2761,9 @@ jobs:
   contrast-guard-e2e:
     name: "Contrast guard (axe runtime · story #2590 B)"
     runs-on: ubuntu-latest
+    # 25 min: set when this job only ran axe (2026-08-13, story 2590 B) and kept since. What is in it now: backend + build + `next start` + axe + mobile-width +
+    # card-surface + v3 narrow-width (median ≈ 7.5 min · 10 min on a slow runner day, measured over 16 green runs 12-02) — the layout e2e (≈ 10–16 min) moved
+    # out to `layout-e2e` (story 5116). Re-measure before changing the number: if this job passes 15 min, split it again — not raise it.
     timeout-minutes: 25
     # [SID:4659 · PO 06:57Z] 웹 UI 경로가 바뀔 때만(필수 아님). 나머지 PR에서는 건너뛴다.
     needs: [detect-changed-scope]
@@ -2868,135 +2896,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # story #4750 (PO 청 2026-10-22 20:04Z · PR 5185 run 39837455135) — `playwright install --with-deps`의 apt 단계가 거울
-      # (azure.archive.ubuntu.com)에서 글꼴 · xvfb 계열 .deb 13개(19.7MB)를 받는데, 거울이 느린 시각엔 29 kB/s에 11분 21초가 걸려
-      # 이 잡이 25분 한도에 걸렸다(같은 단계: 15:27~16:39 13~39초 · 17:00 3분 · 19:09 · 19:37 11분). 한도만 늘리는 길은 거울이
-      # 느리면 또 걸린다 — 그래서 그 .deb를 (러너 이미지 판 · playwright 판) 키로 캐시하고, 적중하면 apt 없이 `dpkg -i`만 한다.
-      # 글꼴은 빼지 않는다(렌더가 달라지면 axe · 레이아웃 판정이 흔들린다). 못 맞으면(첫 실행 · 이미지 갱신) 옛 길(--with-deps)을
-      # 그대로 타고 받은 .deb를 남긴다. push(develop · main)에서도 이 잡이 돌아 거기서 저장된 캐시를 모든 PR이 읽는다.
-      - name: "Playwright OS-deps cache key (story #4750)"
-        id: pw-deps-key
-        run: |
-          set -euo pipefail
-          PW_VERSION="$(pnpm --filter web exec playwright --version | awk '{print $NF}')"
-          . /etc/os-release
-          echo "key=pw-os-debs-v1-${ID}${VERSION_ID}-${ImageVersion:-noimage}-pw${PW_VERSION}" >> "$GITHUB_OUTPUT"
+      # story #4750 (Playwright chromium + OS-deps .deb cache — the why is in the action file) · story 5116: ONE copy, shared with the layout-e2e job.
+      - name: "Playwright chromium + OS deps (local action · .deb cache · story #4750)"
+        uses: ./.github/actions/playwright-chromium
 
-      - name: "Restore Playwright OS-deps .deb cache (story #4750)"
-        id: pw-debs
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/pw-os-debs
-          key: ${{ steps.pw-deps-key.outputs.key }}
-
-      # story #3751(PO 실측 2026-09-09 17:31Z~) — `playwright install --with-deps`가 내부
-      # `apt-get update`를 돌리는데, GH 러너 이미지에 기본 등록된 google-chrome apt 소스
-      # (dl.google.com)가 이따금 Hash Sum mismatch로 죽어 코드와 무관하게 이 잡을 통째로
-      # 빨갛게 만든다(같은 head가 그 전엔 초록이었다 — 외부 미러 동기화 타이밍 문제).
-      # 우리는 google-chrome apt 패키지를 안 쓴다(playwright가 자체 번들 chromium을 깐다) —
-      # 그 소스 자체를 지워 이 미러 의존을 0으로 만든다.
-      # story #3751 v2(페드루 PO 실측 2026-09-09 18:14Z) — v1(`rm google-chrome*.list`)이
-      # 불발이었다: 잡이 초록이어도 apt update 로그에 `Get:* dl.google.com`이 그대로 서
-      # (미러가 그 사이 회복해 초록이었을 뿐, 처방 덕이 아니다 — "잡 초록"은 이 처방의
-      # 양성대조가 못 된다). 원인 짐작 — noble 러너 이미지는 소스가 `.list` 파일이 아니라
-      # deb822(`google-chrome.sources`) 형태이거나 `/etc/apt/sources.list` 본문에 직접 있어
-      # 이름 글롭이 빈 매치였을 수 있다. 이름이 아니라 **내용**(dl.google.com 문자열)으로
-      # 찾아 지우고, 지운 뒤에도 apt update가 그 호스트를 당기면 **fail-closed**(양성대조를
-      # 이 스텝 자체가 강제) — 미러가 멀쩡해도 소스가 안 지워졌으면 빨강이어야 한다.
-      - name: Remove google-chrome apt source (story #3751)
-        if: steps.pw-debs.outputs.cache-hit != 'true'
-        run: |
-          sudo grep -rlE 'dl\.google\.com' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | tee /tmp/google-src.txt
-          xargs -r -a /tmp/google-src.txt sudo rm -f
-          sudo apt-get update 2>&1 | tee /tmp/apt-update.log
-          if grep -q 'dl\.google\.com' /tmp/apt-update.log; then
-            echo '::error title=google-chrome apt source still active::제거 뒤에도 apt update가 dl.google.com을 당긴다 (story #3751)'
-            exit 1
-          fi
-
-      - name: "Install Playwright chromium + OS deps (apt · cache miss · story #4750)"
-        if: steps.pw-debs.outputs.cache-hit != 'true'
-        id: pw-install-miss
-        run: |
-          set -euo pipefail
-          # keep the downloaded .debs (the runner VM keeps them by default; this makes it explicit). Which .debs to cache is decided
-          # by package identity afterwards (name=version of what this install added or upgraded) — not by file time or by a
-          # before/after listing: apt stamps a download with the mirror's Last-Modified, and a .deb the image already held in the
-          # archive dir is neither new nor newer (PR 5186 run 1: 12 of 13 caught by file time, fonts-freefont-ttf missed).
-          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99keep-debs > /dev/null
-          # «installed» only: dpkg-query -W also lists packages left in the `rc` state (removed, config kept), which a later
-          # reinstall of the same version would not show as a change
-          installed() { dpkg-query -W -f='${db:Status-Abbrev} ${Package}=${Version}\n' | awk '$1 == "ii" { print $2 }' | sort -u; }
-          installed > /tmp/pkgs-before.txt
-          pnpm --filter web exec playwright install --with-deps chromium
-          installed > /tmp/pkgs-after.txt
-          comm -13 /tmp/pkgs-before.txt /tmp/pkgs-after.txt > /tmp/pw-pkgs.txt
-          echo "packages this install added or upgraded: $(wc -l < /tmp/pw-pkgs.txt)"; cat /tmp/pw-pkgs.txt
-          mkdir -p "$HOME/pw-os-debs"
-          sort -u /tmp/pw-pkgs.txt > /tmp/pw-want.txt
-          # shellcheck disable=SC2016 # (dpkg format fields, not shell variables)
-          for f in /var/cache/apt/archives/*.deb; do
-            [ -e "$f" ] || continue
-            id="$(dpkg-deb -W --showformat='${Package}=${Version}\n' "$f")"
-            if grep -qxF -- "$id" /tmp/pw-want.txt; then sudo cp "$f" "$HOME/pw-os-debs/"; fi
-          done
-          sudo chown -R "$(id -u):$(id -g)" "$HOME/pw-os-debs"
-          # the cache is only worth saving when every package the install added is among the copied .debs — otherwise a later
-          # restore would install a partial set. A short copy is a warning (this run is still green), never a failure.
-          : > /tmp/pw-debset.txt
-          # shellcheck disable=SC2016 # (dpkg format fields, not shell variables)
-          for d in "$HOME"/pw-os-debs/*.deb; do [ -e "$d" ] && dpkg-deb -W --showformat='${Package}=${Version}\n' "$d" >> /tmp/pw-debset.txt; done
-          sort -u -o /tmp/pw-debset.txt /tmp/pw-debset.txt
-          MISSING="$(sort -u /tmp/pw-pkgs.txt | comm -23 - /tmp/pw-debset.txt)"
-          if [ -s /tmp/pw-pkgs.txt ] && [ -z "$MISSING" ]; then
-            cp /tmp/pw-pkgs.txt "$HOME/pw-os-debs/pkgs.txt"
-            echo "captured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning title=Playwright OS-deps .debs not captured (story #4750)::cache not saved; missing: ${MISSING:-<no package list>}"
-          fi
-
-      - name: "Save Playwright OS-deps .deb cache (story #4750)"
-        if: steps.pw-debs.outputs.cache-hit != 'true' && steps.pw-install-miss.outputs.captured == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/pw-os-debs
-          key: ${{ steps.pw-deps-key.outputs.key }}
-
-      - name: "Install Playwright chromium (OS deps from cache · no apt · story #4750)"
-        if: steps.pw-debs.outputs.cache-hit == 'true'
-        run: |
-          # the '${Version}' below is a dpkg format field, not a shell variable
-          # shellcheck disable=SC2016
-          set -euo pipefail
-          APT_RUNS_BEFORE="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
-          sudo dpkg -i "$HOME"/pw-os-debs/*.deb
-          # the same package set the miss run installed: every name=version of the manifest is now what dpkg has
-          while IFS='=' read -r name want; do
-            have="$(dpkg-query -W -f='${db:Status-Abbrev}${Version}\n' "$name" 2>/dev/null || true)"
-            if ! grep -qxF -- "ii $want" <<< "$have"; then
-              echo "::error title=Playwright OS deps differ from the cached set (story #4750)::$name want ii $want have ${have:-none}"
-              exit 1
-            fi
-          done < "$HOME/pw-os-debs/pkgs.txt"
-          echo "cached OS deps in place: $(wc -l < "$HOME/pw-os-debs/pkgs.txt") packages"
-          pnpm --filter web exec playwright install chromium
-          # self-check: this path must not have run apt at all (apt appends one Start-Date entry per install/upgrade run). A path
-          # that goes back to `--with-deps` here would bring the mirror dependency back — and turn this step red.
-          APT_RUNS_AFTER="$(grep -c '^Start-Date' /var/log/apt/history.log 2>/dev/null || true)"
-          if [ "${APT_RUNS_BEFORE:-0}" != "${APT_RUNS_AFTER:-0}" ]; then
-            echo "::error title=apt ran on the cache-hit path (story #4750)::apt history entries ${APT_RUNS_BEFORE:-0} -> ${APT_RUNS_AFTER:-0}"
-            exit 1
-          fi
-
-      # story #4586 — the shared stub plugin of the layout specs, checked by esbuild alone (no browser): an unlisted next/ or
-      # @/app import still bundles and runs, and an unlisted module fails by name. A red step fails this job.
-      - name: "Layout stub check (esbuild · story #4586)"
-        run: pnpm --filter web exec node e2e/support/check-layout-stubs.mjs
-
-      # story #4557 — layout specs (`*.layout.spec.ts`): the page is built from a component's own class strings and the real
-      # Tailwind build, measured in chromium (jsdom computes no layout). No server or sign-in, so it runs before the app starts.
-      - name: Run layout e2e (no server · story #4557)
-        run: pnpm --filter web e2e:layout
+      # story 5116 (PO 12-03) — the layout specs and their stub check moved to the `layout-e2e` job below (2 shards in parallel): they need no server, no
+      # sign-in and no build, and they were 55–66% of this job's time (median 584 s of 1066 s; 933 s on a slow runner day) — a slow day pushed the job over 25 min.
 
       # story #4927 — 이 잡에서 서버를 쓰는 웹 e2e는 전부 «프로덕션 빌드 한 번» 위에서 `next start`로 돈다(고객이 받는 빌드를 잰다 · 서버는 둘: 플래그 OFF 하나 → 끄고 → v3 플래그 하나 · 서버 없는 layout e2e는 빌드 앞).
       # 왜: Contrast guard의 «page marker not seen»(5초 못 봄)은 `pnpm dev`(webpack dev)가 라우트를 처음 방문할 때 컴파일하느라
@@ -3125,6 +3030,65 @@ jobs:
           path: |
             apps/web/playwright-report/
             apps/web/playwright/server-logs/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # story 5116 (PO 12-03) — the layout specs (`*.layout.spec.ts` · story 4557) in their OWN job, 2 shards in parallel. They were a step of the Contrast guard job
+  # (built from component class strings + the real Tailwind build, measured in chromium · no server · no sign-in · no build), 55–66% of its time, and grew by
+  # ~80 specs a day (1258 → 1339 on 12-02) — on a slow runner day the job hit its 25 min limit and cancelled (PRs 6184 · 6186 · violations 0 each time).
+  # Not a required check (same as the Contrast guard job); the PO chain reads every check of a run, so the new names are seen.
+  layout-e2e:
+    name: "Layout e2e (shard ${{ matrix.shard }}/2 · story #5116)"
+    runs-on: ubuntu-latest
+    # ≈ 5.8 min per shard (median) · ≈ 8.7 min on a slow runner day (estimate from the 12-02 step times: 584 s / 933 s halved + ≈ 55 s set-up) — 25 min is ~2.8× that;
+    # re-measure with the first runs of this job.
+    timeout-minutes: 25
+    needs: [detect-changed-scope]
+    if: needs.detect-changed-scope.outputs.web_changed != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          # exactly this patch (story #4446): the same commit must not go red or green by the runner's cached Node (ICU changes the ko time text)
+          node-version: '22.23.3'
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: "Playwright chromium + OS deps (local action · .deb cache · story #4750)"
+        uses: ./.github/actions/playwright-chromium
+
+      # story #4586 — the shared stub plugin of the layout specs, checked by esbuild alone (no browser): an unlisted next/ or
+      # @/app import still bundles and runs, and an unlisted module fails by name. A red step fails this job.
+      - name: "Layout stub check (esbuild · story #4586)"
+        run: pnpm --filter web exec node e2e/support/check-layout-stubs.mjs
+
+      # story #4557 — layout specs: the page is built from a component's own class strings and the real Tailwind build, measured in chromium (jsdom computes
+      # no layout). Half of the specs per job (`--shard=i/2` — Playwright splits by test, so the halves are about equal).
+      - name: Run layout e2e (no server · shard ${{ matrix.shard }}/2 · story #4557)
+        run: pnpm --filter web e2e:layout --shard=${{ matrix.shard }}/2
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-e2e-report-${{ matrix.shard }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
           retention-days: 3
           if-no-files-found: ignore
 

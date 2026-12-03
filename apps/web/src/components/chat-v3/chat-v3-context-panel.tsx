@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ds/skeleton';
 import { fetchWithAuth } from '@/lib/db/client';
 import { getEntityHref } from '@/components/chat/embed-card';
 import { isLinkableRef } from '@/components/verify/evidence-section';
@@ -262,8 +262,8 @@ export function ChatV3ContextPanel({
   const historyActorLabels = actorRowLabels((history.kind === 'ready' ? history.items : []).map((item) => ({ id: item.actor_id, label: item.actor_id ? historyActorLabel(item) : null })));
 
   return (
-    <section className="flex w-full shrink-0 flex-col bg-card lg:w-[340px]" data-testid="chat-v3-context-panel">
-      <div className="flex h-[52px] shrink-0 items-center border-b border-border px-4">
+    <section className="flex w-full shrink-0 flex-col bg-card lg:w-85" data-testid="chat-v3-context-panel">
+      <div className="flex h-13 shrink-0 items-center border-b border-border px-4">
         <h2 className="text-editorial-ui font-bold text-muted-foreground">{t('contextPanelTitle')}</h2>
       </div>
       <div className="flex-1 space-y-4 overflow-auto p-4">
@@ -278,7 +278,7 @@ export function ChatV3ContextPanel({
                 ) : null}
               </Card>
             ) : (
-              <div className="h-16 animate-pulse rounded-md bg-muted/40" aria-hidden="true" />
+              <div className="h-16 animate-pulse rounded-md bg-ds-surface-sunk" aria-hidden="true" />
             )
           ) : (
             <p className="text-xs text-muted-foreground">{t('contextEmptySection')}</p>
@@ -374,7 +374,7 @@ export function ChatV3ContextPanel({
         <div>
           <p className="mb-1.5 text-editorial-meta text-muted-foreground">{t('contextRelatedLabel')}</p>
           {relatedNeedsMe ? (
-            <Link href={todayHref} className="block rounded-md bg-primary/10 px-3 py-2.5 text-xs text-primary" data-testid="chat-v3-related-today-link">
+            <Link href={todayHref} className="block rounded-md bg-ds-action-soft px-3 py-2.5 text-xs text-primary" data-testid="chat-v3-related-today-link">
               {t('contextRelatedTodayLink')}
             </Link>
           ) : (

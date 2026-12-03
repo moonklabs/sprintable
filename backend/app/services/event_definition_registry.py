@@ -82,9 +82,11 @@ class InvalidEventDefinitionKeyError(ValueError):
 class InvalidEventPayloadError(ValueError):
     """payload가 payload_schema를 위반(모르는 필드 포함) — AC3."""
 
-    def __init__(self, message: str, *, errors: list[str]) -> None:
+    def __init__(self, message: str, *, errors: list[str], details: list[dict] | None = None) -> None:
         super().__init__(message)
         self.errors = errors
+        # story 5081 — WHAT was wrong, by field NAME (never a value): [{"kind": "unknown" | "missing" | "mismatch", "field": "<dotted path>"}] — the person's sentence is built from it
+        self.details = details or []
 
 
 class InvalidPayloadSchemaError(ValueError):
@@ -624,8 +626,47 @@ def validate_event_payload(payload_schema: dict, payload: dict) -> None:
     validator_cls = jsonschema.validators.validator_for(payload_schema)
     validator_cls.check_schema(payload_schema)
     validator = validator_cls(payload_schema, format_checker=jsonschema.FormatChecker())
-    errors = [e.message for e in validator.iter_errors(payload)]
+    found = list(validator.iter_errors(payload))
+    errors = [e.message for e in found]
     if errors:
         raise InvalidEventPayloadError(
             f"payload가 payload_schema를 위반합니다({len(errors)}건)", errors=errors,
+            details=_unique_details(d for e in found for d in _payload_issue_details(e)),
         )
+
+
+_MAX_NAMED_EXTRAS = 10
+
+
+def _unique_details(items) -> list[dict]:
+    """a `required` finding is one per missing key and each lists all of them: keep one entry per (kind, field), in the order found"""
+    seen: set[tuple[str, str]] = set()
+    out: list[dict] = []
+    for d in items:
+        k = (d["kind"], d["field"])
+        if k not in seen:
+            seen.add(k)
+            out.append(d)
+    return out
+
+
+def _payload_issue_details(error: "jsonschema.ValidationError") -> list[dict]:
+    """story 5081 — one validator finding → {kind, field}: an unexpected key (named) · a missing required key (named) · anything else = the value at that path does not fit. Names only, never values."""
+    path = [str(p) for p in error.absolute_path]
+    here = ".".join(path)
+
+    def _at(key: object) -> str:
+        return ".".join([*path, str(key)])
+
+    instance, schema = error.instance, error.schema if isinstance(error.schema, dict) else {}
+    if error.validator == "additionalProperties" and isinstance(instance, dict):
+        declared = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        patterns = list((schema.get("patternProperties") or {}).keys()) if isinstance(schema.get("patternProperties"), dict) else []
+        extras = [k for k in instance if k not in declared and not any(re.search(p, str(k)) for p in patterns if isinstance(p, str))]
+        if extras:
+            return [{"kind": "unknown", "field": _at(k)} for k in sorted(extras, key=str)[:_MAX_NAMED_EXTRAS]]
+    if error.validator == "required" and isinstance(instance, dict) and isinstance(error.validator_value, list):
+        missing = [k for k in error.validator_value if k not in instance]
+        if missing:
+            return [{"kind": "missing", "field": _at(k)} for k in missing[:_MAX_NAMED_EXTRAS]]
+    return [{"kind": "mismatch", "field": here}]

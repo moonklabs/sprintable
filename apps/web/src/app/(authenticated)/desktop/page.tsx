@@ -4,6 +4,7 @@ import { DesktopDownloadCard } from '@/components/desktop/desktop-download-card'
 import { PageFrame } from '@/components/ds/page-frame';
 import { DesktopPageHead } from '@/components/desktop/desktop-page-head';
 import { DesktopScreenTitle } from '@/components/desktop/desktop-screen-title';
+import { DesktopSettingsCard } from '@/components/desktop/desktop-settings-card';
 import { DesktopOpenAppCard } from '@/components/desktop/desktop-open-app-card';
 import { DesktopRemoteControlCard } from '@/components/desktop/desktop-remote-control-card';
 import { DesktopRemoteDevices } from '@/components/desktop/desktop-remote-devices';
@@ -11,6 +12,8 @@ import { PhoneSessionManagement } from '@/components/desktop/phone-session-manag
 import { PhoneRelayLocalNotice } from '@/components/desktop/phone-relay-local-notice';
 import { isDesktopDownloadEnabled } from '@/lib/desktop-download-gate';
 import { isEmbeddedServer } from '@/lib/embedded-api-origin';
+import { serverHostMode } from '@/lib/server-host-mode';
+import { ServerHostAgentCard } from '@/components/desktop/server-host-agent-card';
 import { readNavV3FlagsFromEnv } from '@/lib/nav-v3-flags-server';
 import { resolveNavV3Destinations } from '@/lib/nav-v3-destinations';
 
@@ -36,40 +39,59 @@ import { resolveNavV3Destinations } from '@/lib/nav-v3-destinations';
  * story 4829 (공개 2-⑥ (나)) — the phone relay needs the Sprintable server on the internet, which the app's own server (local mode, `isEmbeddedServer()`) does not have: there the three phone
  * cards («원격 제어» · «원격 기기» · «세션 관리») are one line of guidance. Hosted mode draws them as before — each card has its own condition, so the hosted children are
  * exactly what they were.
+ *
+ * story 5024 (AC2) — a workspace SERVER HOST (`isServerHost()`: an embedded server with a public address) is the app's own server too, but it IS the middle server a phone relays through, and this page
+ * is where its OWNER turns the org's «원격 제어» on (the card's own rule: the switch only for an owner — the server's `can_change` — everyone else reads the state). So there: the page opens
+ * without the download switch (a headless server has none), and the phone column draws the «원격 제어» card and nothing else of the phone cards (those wait for the lap on a real
+ * server host). The desktop app's own loopback server (`isEmbeddedServer()` without a public address) is exactly as before.
  */
-export default function DesktopPage() {
-  if (!isDesktopDownloadEnabled(process.env.DESKTOP_DOWNLOAD_ENABLED)) {
+export default async function DesktopPage() {
+  const embedded = isEmbeddedServer();
+  const mode = embedded ? await serverHostMode() : ({ host: false } as const); // story 5024 F1: a server host is known by its backend's own answer too — it may not have its public address yet
+  const serverHost = mode.host;
+  if (!serverHost && !isDesktopDownloadEnabled(process.env.DESKTOP_DOWNLOAD_ENABLED)) {
     redirect(resolveNavV3Destinations(readNavV3FlagsFromEnv()).today.path);
   }
 
-  const local = isEmbeddedServer();
+  const local = embedded && !serverHost; // the app's own loopback server: no middle server at all
+  const origin = mode.host ? mode.origin : null; // story 5024 (AC4): the address the card's command gives `--server` — this server's own, from the server's own setting (null: not set yet — the card then says to set it first)
   // story 4889 (W7~W10): the screen is one composition — a head, two columns (left: the app on this Mac · right: the phone), then the connected computers across the full width.
   // Each card keeps its own condition (a card that says nothing draws nothing), so the columns are plain stacks.
   return (
     <>
       {/* 4913: the title is on the app frame's top bar (the org-screen frame rule), the body starts with the note */}
-      <DesktopScreenTitle />
+      <DesktopScreenTitle serverHost={serverHost} />
       <PageFrame width="wide">
-        <DesktopPageHead />
+        <DesktopPageHead serverHost={serverHost} />
         <div className="grid items-start gap-4 lg:grid-cols-2" data-testid="desktop-columns">
           <div className="min-w-0 space-y-4 empty:hidden" data-testid="desktop-col-app">
-            {/* story #4763 AC5: «앱 열기» first on a Mac, the download right under it */}
-            <DesktopOpenAppCard />
-            <DesktopDownloadCard />
+            {serverHost ? (
+              /* story 5024 (AC4): a server host has no app to open or download — the way to attach an agent to THIS server is the one card */
+              <ServerHostAgentCard origin={origin} />
+            ) : (
+              <>
+                {/* story #4763 AC5: «앱 열기» first on a Mac, the download right under it */}
+                <DesktopOpenAppCard />
+                <DesktopDownloadCard />
+                {/* story 5038 (C8 · B 설정 칸): inside the desktop app only, and only when the app gives its settings — the app's own switches (notices · Dock badge · menu-bar icon · keep the app on); a browser and an older app draw nothing */}
+                <DesktopSettingsCard />
+              </>
+            )}
           </div>
           <div className="min-w-0 space-y-4 empty:hidden" data-testid="desktop-col-phone">
             {/* story 4829: local mode has no phone relay — the three phone cards are one line of guidance */}
             {local ? <PhoneRelayLocalNotice /> : null}
             {/* story #4535 — the org's «원격 제어» (an owner switches it; everyone else reads its state) */}
             {local ? null : <DesktopRemoteControlCard />}
+            {/* story 5024 AC2: …and on a server host (the only phone card drawn there) — an owner switches it on, the server decides who may */}
             {/* story #4533 — «원격 기기»: my phones as pairs, [빼기] only (the web never pairs) */}
-            {local ? null : <DesktopRemoteDevices />}
+            {embedded ? null : <DesktopRemoteDevices />}
             {/* story #4733 — «세션 관리»: end and start the sessions of a paired computer from the phone app (nothing outside the phone app) */}
-            {local ? null : <PhoneSessionManagement />}
+            {embedded ? null : <PhoneSessionManagement />}
           </div>
         </div>
         {/* story #4424 — «연결된 기기» (org owner/admin only; nothing for a member) · story 4832: a local install has one computer — nothing to list or disconnect */}
-        {local ? null : <DesktopDevices />}
+        {embedded ? null : <DesktopDevices />}
       </PageFrame>
     </>
   );

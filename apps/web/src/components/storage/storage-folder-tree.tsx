@@ -68,12 +68,16 @@ function FolderNode({
         className={cn(
           // [SID:4380 · 유나] 초점은 제품 링(안쪽으로 그려 사이드바 스크롤에 안 잘림) — 배경만 바꾸던 초점은 대비 1.05~1.15로 안 보였고
           // 고른 행의 고름 색(bg-ds-action-soft)을 덮어 키보드로 서 있으면 고름이 사라졌다.
-          'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-[13px] text-ds-ink focus-visible:-outline-offset-2',
+          // story 5113 — a finger press is 44 tall on a phone (`touch:`; a mouse keeps the 28 row).
+          'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-xs text-ds-ink touch:min-h-ds-touch focus-visible:-outline-offset-2',
           selected ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'hover:bg-ds-surface-high',
         )}
       >
         <span
-          className="grid w-[14px] place-items-center text-[10px] opacity-55"
+          // story 5113 — the fold arrow is its own press inside the row (it stops the row's «pick the folder»): on a phone its hand area is 44 × 44 from the row's
+          // left edge, while the 16 px drawn arrow (kept at its old spot by `justify-items-start` + `pl-2`) and the layout stay where they were (negative margins give back the extra width; -my gives back the height).
+          // The folder icon right after it lies under the box's right 13 px: on a phone it lets taps through (`touch:pointer-events-none` below), so the whole 44 folds.
+          className="grid w-ds-icon-sm place-items-center text-xs opacity-55 touch:-ml-2 touch:-mr-5 touch:-my-1.5 touch:h-ds-touch touch:w-ds-touch touch:justify-items-start touch:pl-2"
           aria-hidden="true"
           onClick={(e) => {
             if (hasChildren) {
@@ -82,10 +86,10 @@ function FolderNode({
             }
           }}
         >
-          {hasChildren ? (expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />) : null}
+          {hasChildren ? (expanded ? <ChevronDown className="size-ds-icon-sm" /> : <ChevronRight className="size-ds-icon-sm" />) : null}
         </span>
-        <span className="grid size-[15px] place-items-center opacity-80">
-          <FolderIcon className="size-[15px]" />
+        <span className="grid size-ds-icon-sm place-items-center opacity-80 touch:pointer-events-none">
+          <FolderIcon className="size-ds-icon-sm" />
         </span>
         <span className="truncate">{folder.name}</span>
       </div>
@@ -184,27 +188,24 @@ export function StorageFolderTree({
     <aside className="flex min-h-0 w-full flex-col border-r border-ds-line bg-ds-surface">
       {/* 프로젝트 필터(어포던스 — 전환은 앱 레벨 switcher 담당) */}
       <div className="px-3 pb-2 pt-3">
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 rounded-[0.5rem] border border-ds-line bg-ds-surface px-[10px] py-2 text-[12px] text-ds-ink"
-        >
+        {/* story 5113 — it never had a press handler (the switch lives in the app-level switcher), so it is a plain box, not a button that looks pressable and does nothing — and it no longer draws the ⌄ that said «press to open». */}
+        <div className="flex w-full items-center gap-2 rounded-[0.5rem] border border-ds-line bg-ds-surface px-[10px] py-2 text-xs text-ds-ink">
           {/* story #2023 ⓑ: 상태 점=L5, 브랜드 아님 */}
           <span className="size-2 shrink-0 rounded-full bg-ds-action" />
           <span className="truncate">{projectName ?? 'Sprintable'}</span>
-          <ChevronDown className="ml-auto size-3.5 shrink-0 opacity-50" />
-        </button>
+        </div>
       </div>
 
       {/* 폴더 검색 + 새 폴더 */}
       <div className="mx-3 mb-1.5 flex items-center gap-1.5">
         {/* [SID:4380 · 유나] 안의 input은 outline-none — 초점은 감싸는 상자의 제품 링(focus-within)으로 보인다(예전엔 글자 커서뿐). */}
-        <div className="flex min-w-0 flex-1 items-center gap-[7px] rounded-ds-control border border-ds-line-control bg-ds-surface-sunk px-[9px] py-[7px] text-[12px] text-ds-ink-3 focus-within:border-ds-ink-2">
-          <Search className="size-3.5 shrink-0 opacity-60" />
+        <div className="flex min-w-0 flex-1 items-center gap-[7px] rounded-ds-control border border-ds-line-control bg-ds-surface-sunk px-[9px] py-[7px] text-xs text-ds-ink-3 focus-within:border-ds-ink-2">
+          <Search className="size-ds-icon-sm shrink-0 opacity-60" />
           <input
             value={folderSearch}
             onChange={(e) => onFolderSearchChange(e.target.value)}
             placeholder={t('folderSearchPlaceholder')}
-            className="w-full min-w-0 bg-transparent text-base lg:text-[12px] text-ds-ink outline-none placeholder:text-ds-ink-3"
+            className="w-full min-w-0 bg-transparent text-base lg:text-xs text-ds-ink outline-none placeholder:text-ds-ink-3"
           />
         </div>
         <button
@@ -212,9 +213,9 @@ export function StorageFolderTree({
           aria-label={t('newFolderAction')}
           title={t('newFolderAction')}
           onClick={startCreating}
-          className="grid size-[30px] shrink-0 place-items-center rounded-[0.5rem] text-ds-ink-3 hover:bg-ds-surface-high hover:text-ds-ink"
+          className="grid size-[30px] touch:size-ds-touch shrink-0 place-items-center rounded-[0.5rem] text-ds-ink-3 hover:bg-ds-surface-high hover:text-ds-ink"
         >
-          <FolderPlus className="size-[15px]" />
+          <FolderPlus className="size-ds-icon-sm" />
         </button>
       </div>
 
@@ -231,15 +232,15 @@ export function StorageFolderTree({
             }}
             placeholder={t('newFolderPlaceholder')}
             disabled={submitting}
-            className="w-full min-w-0 rounded-md border border-ds-line bg-ds-surface px-2 py-1.5 text-base lg:text-[12px] text-ds-ink outline-none focus-visible:ring-1 focus-visible:ring-ds-action disabled:opacity-60"
+            className="w-full min-w-0 rounded-md border border-ds-line bg-ds-surface px-2 py-1.5 text-base lg:text-xs text-ds-ink outline-none focus-visible:ring-1 focus-visible:ring-ds-action disabled:opacity-60"
           />
-          {createError ? <p className="text-[11px] text-ds-failed" role="alert" aria-live="assertive" aria-atomic="true">{createError}</p> : null}
+          {createError ? <p className="text-xs text-ds-failed" role="alert" aria-live="assertive" aria-atomic="true">{createError}</p> : null}
           <div className="flex items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={cancelCreating}
               disabled={submitting}
-              className="rounded-md px-2 py-1 text-[11px] text-ds-ink-3 hover:bg-ds-surface-high disabled:opacity-60"
+              className="rounded-md px-2 py-1 text-xs text-ds-ink-3 touch:min-h-ds-touch touch:min-w-ds-touch hover:bg-ds-surface-high disabled:opacity-60"
             >
               {t('newFolderCancel')}
             </button>
@@ -247,7 +248,7 @@ export function StorageFolderTree({
               type="button"
               onClick={() => void submitCreate()}
               disabled={submitting}
-              className="rounded-ds-control bg-ds-action px-2 py-1 text-ds-small font-semibold text-ds-on-action hover:brightness-95 disabled:opacity-60"
+              className="rounded-ds-control bg-ds-action px-2 py-1 text-ds-small font-semibold text-ds-on-action touch:min-h-ds-touch touch:min-w-ds-touch hover:brightness-95 disabled:opacity-60"
             >
               {t('newFolderConfirm')}
             </button>
@@ -271,13 +272,13 @@ export function StorageFolderTree({
           }}
           // [SID:4380 · PO] 나무 행과 같은 초점 규칙(제품 링 안쪽 · 고름 색 유지) — 아래 평면 목록 행도 같다.
           className={cn(
-            'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-[13px] focus-visible:-outline-offset-2',
+            'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-xs touch:min-h-ds-touch focus-visible:-outline-offset-2',
             selectedFolderId === null ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'text-ds-ink hover:bg-ds-surface-high',
           )}
         >
           <span className="w-[14px]" />
-          <span className="grid size-[15px] place-items-center opacity-80">
-            <Archive className="size-[15px]" />
+          <span className="grid size-ds-icon-sm place-items-center opacity-80">
+            <Archive className="size-ds-icon-sm" />
           </span>
           <span className="truncate">{t('allAssets')}</span>
         </div>
@@ -297,13 +298,13 @@ export function StorageFolderTree({
                   }
                 }}
                 className={cn(
-                  'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-[13px] focus-visible:-outline-offset-2',
+                  'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-xs touch:min-h-ds-touch focus-visible:-outline-offset-2',
                   selectedFolderId === f.id ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'text-ds-ink hover:bg-ds-surface-high',
                 )}
               >
                 <span className="w-[14px]" />
-                <span className="grid size-[15px] place-items-center opacity-80">
-                  <FolderIcon className="size-[15px]" />
+                <span className="grid size-ds-icon-sm place-items-center opacity-80">
+                  <FolderIcon className="size-ds-icon-sm" />
                 </span>
                 <span className="truncate">{f.name}</span>
               </div>

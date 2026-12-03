@@ -30,7 +30,8 @@ _GROUP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     # 회귀가드가 잡는다).
     ("docs", ("doc", "search_docs", "submit_for_approval")),
     # story #4430: "user_block" — mirror of app/services/mcp_toolset.py (an agent's own block list belongs with chat).
-    ("chat", ("chat", "message", "conversation", "user_block")),
+    # story 5100 (다): "progress_report" — sprintable_send_progress_report posts a chat message (through the same send route) but its name has none of the words above: it would be «core» = always allowed, a way around the chat scope
+    ("chat", ("chat", "message", "conversation", "user_block", "progress_report")),
     ("sprints", ("sprint",)),
     ("hypotheses", ("hypothes",)),
     # 계층 리네이밍 B1(story 1925): "goal" 추가 — 백엔드 SSOT(app/services/mcp_toolset.py)와
@@ -138,8 +139,21 @@ def tool_group(tool_name: str) -> str:
     return _CORE
 
 
+# story 5041 (C0b) — tools the SERVER answers at call time instead of the key's scope: an agent never finds them hidden. For the first nine the server keeps the ask and a person presses
+# a card (app/services/agent_action.py: the call then runs under THEIR name and rights — an agent alone still has no road to a hard delete). `sprintable_delete_artifact` is a soft delete
+# of the caller's OWN artifact and `sprintable_delete_webhook_config` removes the caller's OWN webhook config — neither is a person's to decide. Vendored copy: app/services/mcp_toolset.py
+# and sprintable_mcp/toolset.py must stay the same (tests/test_s2311_vendor_const_sync.py).
+_SERVER_DECIDES_TOOLS: frozenset[str] = frozenset({
+    "sprintable_close_sprint", "sprintable_give_reward", "sprintable_delete_meeting", "sprintable_delete_spec_pin",
+    "sprintable_delete_story", "sprintable_delete_task", "sprintable_delete_goal", "sprintable_delete_doc", "sprintable_delete_sprint",
+    "sprintable_delete_artifact", "sprintable_delete_webhook_config",
+})
+
+
 def is_destructive(tool_name: str) -> bool:
     """S17: lock_files/unlock_files 제외 — 백엔드 SSOT와 동기화(app/services/mcp_toolset.py)."""
+    if tool_name.lower() in _SERVER_DECIDES_TOOLS:
+        return False
     n = tool_name.lower()
     return (
         "delete" in n

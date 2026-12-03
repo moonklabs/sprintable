@@ -32,7 +32,7 @@ interface TeamMember {
 function StageCountBadge({ count }: { count: number }) {
   const tOrg = useTranslations('organization');
   return (
-    <Badge variant="secondary" className="text-[10px]">
+    <Badge variant="secondary" className="text-xs">
       {tOrg('recipeGalleryStageCountBadge', { count })}
     </Badge>
   );
@@ -237,7 +237,7 @@ export function WorkflowTemplateGallerySection({
         </SectionCardHeader>
         <SectionCardBody>
           <div
-            className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive-tint px-3 py-2 text-sm text-foreground"
+            className="flex items-center justify-between gap-2 rounded-md border border-destructive bg-destructive-tint px-3 py-2 text-sm text-foreground"
             data-testid="workflow-gallery-load-error"
           >
             <span>{_t('workflowGalleryLoadFailed')}</span>
@@ -272,8 +272,8 @@ export function WorkflowTemplateGallerySection({
               aria-pressed={selected?.id === def.id}
               disabled={loadingBindings}
               // story #3010(로드맵 P3, L1) — 선택 가능한 인라인 카드는 --elev-card.
-              className={`rounded-lg border p-4 text-left transition hover:border-primary/60 hover:shadow-[var(--elev-card)] disabled:opacity-60 ${
-                selected?.id === def.id ? 'border-primary bg-primary/5' : 'border-border bg-background'
+              className={`rounded-lg border p-4 text-left transition hover:border-ds-action hover:shadow-[var(--elev-card)] disabled:opacity-60 ${
+                selected?.id === def.id ? 'border-primary bg-ds-surface-sunk' : 'border-border bg-background'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -284,7 +284,7 @@ export function WorkflowTemplateGallerySection({
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <StageCountBadge count={cyclicStages(def).length} />
                   {appliedKeys.has(def.key) && (
-                    <Badge variant="success" className="text-[10px]">{_t('workflowGalleryApplied')}</Badge>
+                    <Badge variant="success" className="text-xs">{_t('workflowGalleryApplied')}</Badge>
                   )}
                 </div>
               </div>
@@ -298,7 +298,7 @@ export function WorkflowTemplateGallerySection({
         )}
 
         {selected && !loadingBindings && (
-          <div className="mt-6 rounded-lg border border-border bg-muted/30 p-4 space-y-4">
+          <div className="mt-6 rounded-lg border border-border bg-ds-surface-sunk p-4 space-y-4">
             <div>
               <h3 className="font-semibold text-sm text-foreground">{presetName(selected, tPreset)} {_t('workflowGalleryRoleMappingSuffix')}</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">

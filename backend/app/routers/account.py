@@ -246,6 +246,9 @@ async def delete_account(
     await _revoke_user_refresh_tokens(session, uuid.UUID(str(uid)))
     from app.repositories.organization import OrganizationRepository
 
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(session)  # story 5120: closing an organisation is one cascading DELETE that may take longer than the request limit
     repo = OrganizationRepository(session)
     for org in closing:
         closed = await repo.delete_for_account_closure(uuid.UUID(org["id"]), uid)
@@ -281,6 +284,12 @@ async def delete_account(
             " WHERE user_id = CAST(:uid AS uuid) AND deleted_at IS NULL"
         ),
         {"now": now, "uid": str(uid)},
+    )
+    # story #5032 (C2): the person's seats in every project channel go with the account (same transaction)
+    from app.services.project_channel import unseat_from_all_project_channels
+
+    await unseat_from_all_project_channels(
+        session, member_ids_sql="SELECT id FROM members WHERE user_id = CAST(:uid AS uuid) UNION SELECT id FROM org_members WHERE user_id = CAST(:uid AS uuid)", params={"uid": str(uid)},
     )
     # the person's phones stop receiving pushes with the deletion, in the same transaction (rows not backfilled carry `user_id` NULL, so the member side is needed too — story #4752, Kadir's K8)
     await session.execute(

@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +52,48 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
             q = q.distinct(TeamMember.id).order_by(TeamMember.id)
         result = await self.session.execute(q.limit(limit))
         return list(result.scalars().all())
+
+    # ── story 5057 — an agent that holds NO project ────────────────────────────────────────────────────────────────────────────────────────
+    # `team_members` is a view of (agent × project) lines, so an agent with no project (its setup never finished · its last project was deleted) has no line there: it was missing from the
+    # org list and could not be switched off (404) while its `members` row stayed active and kept its NAME. These two read `members` directly — ONLY for an agent of THIS organization, not
+    # deleted, that the view has NO line for (an agent that has a project is read through the view exactly as before, not one letter changed). The row comes back shaped as a `TeamMember`
+    # (transient · never added to the session) with `project_id` None, so the list answer and the ownership guard take it like any other.
+    def _projectless_agent_query(self):
+        from sqlalchemy.orm import aliased
+
+        owner = aliased(Member)
+        return (
+            select(Member, owner.user_id.label("owner_user_id"))
+            .outerjoin(owner, owner.id == Member.owner_member_id)
+            .where(
+                Member.org_id == self.org_id,
+                Member.type == "agent",
+                Member.deleted_at.is_(None),
+                ~select(TeamMember.id).where(TeamMember.id == Member.id).exists(),
+            )
+        )
+
+    @staticmethod
+    def _as_projectless_team_member(member: Member, owner_user_id: uuid.UUID | None) -> TeamMember:
+        return TeamMember(
+            id=member.id, project_id=None, org_id=member.org_id, user_id=member.user_id, type="agent", name=member.name, role="member",
+            avatar_url=member.avatar_url, agent_config=None, is_active=member.is_active, color="#3385f8", agent_role=None,
+            message_policy_mode=member.message_policy_mode, runtime_type=member.runtime_type, fakechat_port=None, created_by=owner_user_id,
+            last_seen_at=None, active_story_id=None, agent_status=None, can_manage_members=False, created_at=member.created_at, updated_at=member.updated_at,
+        )
+
+    async def get_projectless_agent(self, id: uuid.UUID) -> TeamMember | None:
+        row = (await self.session.execute(self._projectless_agent_query().where(Member.id == id).limit(1))).first()
+        return None if row is None else self._as_projectless_team_member(row[0], row[1])
+
+    async def list_projectless_agents(self, *, is_active: bool | None = None, user_id: uuid.UUID | None = None, limit: int = 1000) -> list[TeamMember]:
+        q = self._projectless_agent_query()
+        if is_active is not None:
+            q = q.where(Member.is_active.is_(is_active))
+        if user_id is not None:
+            q = q.where(Member.user_id == user_id)
+        rows = (await self.session.execute(q.order_by(Member.id).limit(limit))).all()
+        return [self._as_projectless_team_member(r[0], r[1]) for r in rows]
 
     async def list_org_human_members(
         self, user_id: uuid.UUID | None = None, *, include_departed: bool = False
@@ -145,7 +187,9 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
             m_set.pop("is_active")
             turned_on = (await self.session.execute(
                 sa_update(Member)
-                .where(Member.id == member.id, Member.is_active.is_(False))
+                # story 5055 ③: a RETIRED agent (`deleted_at` filled — services/agent_retire.py) is never turned on: a retired name shell that read «on» would be data that lies (the road's own 409 asks first; this is the same
+                # question put to the database, so a retirement that commits between that check and this UPDATE cannot be overtaken). Agents only: a person's row is not touched by this rule.
+                .where(Member.id == member.id, Member.is_active.is_(False), or_(Member.type != "agent", Member.deleted_at.is_(None)))
                 .values(is_active=True, updated_at=func.now())
                 .returning(Member.id)
             )).first() is not None
@@ -184,6 +228,8 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
         org_members 경로에서 처리). 레거시 team_members UPDATE 제거(뷰는 write 불가).
         """
         member = await self.get(id)
+        if member is None:
+            member = await self.get_projectless_agent(id)  # story 5057 — an agent with no project: no line in the view, but a live `members` row
         if member is None:
             return False
         await self.session.execute(

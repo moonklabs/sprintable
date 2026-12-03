@@ -404,6 +404,117 @@ _CATALOG: dict[str, dict[str, str]] = {
     # story #4251(PO 판정) — 원시 발행이 레시피 stage 순서 · 권한을 어겨 거부될 때의 본문. 사람과 에이전트가 같은 문장을 읽고
     # 스스로 멈추게 «무엇이 막혔나(첫 줄) + 지금 stage와 담당(둘째 줄)»을 싣는다(events.py `_stage_publish_rejection_detail`).
     # 문안 = 유나 11:08Z — 자리표시자 뒤에 조사를 두지 않는다(값마다 받침이 달라 «이고/고» · «예요/이에요»가 틀린다).
+    # story 5080 — 조직이 만든 이벤트 정의 지우기(DELETE /definitions/{id}) · 없거나 꺼진 정의를 부른 발행의 404. 문안 = «처음 보는 사람 말» · 자리표시자 뒤에 조사를 두지 않는다(수 + 단위 «곳 · 개 · 장»만).
+    "events.definition_unavailable": {
+        "ko": "이 이벤트({event})는 없거나 꺼져 있어요",
+        "en": "This event ({event}) does not exist or is turned off",
+    },
+    "events.definition_not_found": {
+        "ko": "이 이벤트를 찾지 못했어요",
+        "en": "That event was not found",
+    },
+    "events.definition_delete_default": {
+        "ko": "기본 이벤트는 지울 수 없어요",
+        "en": "A default event can't be deleted",
+    },
+    # story 5081 — a refusal of an event publish, in words (the card's button · the events screen show `user_message` as it is)
+    "events.payload_refused": {
+        "ko": "이 이벤트가 받는 값과 맞지 않아요",
+        "en": "These values don't match what this event accepts",
+    },
+    "events.payload_unknown_field": {
+        "ko": "{field} 칸은 이 이벤트가 받지 않아요",
+        "en": "This event doesn't accept the '{field}' field",
+    },
+    "events.payload_missing_field": {
+        "ko": "{field} 칸이 비어 있어요",
+        "en": "The '{field}' field is empty",
+    },
+    "events.payload_mismatch_field": {
+        "ko": "{field} 칸의 값이 이 이벤트가 받는 꼴과 맞지 않아요",
+        "en": "The value of '{field}' doesn't match what this event accepts",
+    },
+    "events.payload_more": {
+        "ko": "(외 {more}곳)",
+        "en": "(and {more} more)",
+    },
+    "events.payload_routing_invalid": {
+        "ko": "이 이벤트를 알릴 사람을 정하는 값이 비어 있거나 맞지 않아요",
+        "en": "The value that decides who is told about this event is empty or doesn't match",
+    },
+    "events.payload_extra_members_unknown": {
+        "ko": "알릴 사람 가운데 이 조직에 없는 사람이 있어요",
+        "en": "Someone to be told is not a member of this organisation",
+    },
+    "events.payload_work_item_unknown": {
+        "ko": "이 이벤트가 가리키는 일감을 찾을 수 없어요",
+        "en": "The work item this event points to can't be found",
+    },
+    "events.action_denied_human_only": {
+        "ko": "이 단추는 사람만 누를 수 있어요",
+        "en": "Only a person can press this button",
+    },
+    "events.action_denied_role": {
+        "ko": "이 단추는 {roles} 역할만 누를 수 있어요",
+        "en": "Only these roles can press this button: {roles}",
+    },
+    "events.role_label_owner": {"ko": "소유자", "en": "owner"},
+    "events.role_label_admin": {"ko": "관리자", "en": "admin"},
+    "events.role_label_member": {"ko": "멤버", "en": "member"},
+    "events.definition_edit_not_admin": {
+        "ko": "이벤트는 조직 관리자만 만들거나 고칠 수 있어요",
+        "en": "Only an organisation admin can create or change an event",
+    },
+    "events.definition_delete_not_admin": {
+        "ko": "이벤트는 조직 관리자만 지울 수 있어요",
+        "en": "Only an organisation admin can delete an event",
+    },
+    "events.definition_delete_agent": {
+        "ko": "이벤트는 사람 관리자만 지울 수 있어요",
+        "en": "Only a person who is an admin can delete an event",
+    },
+    "events.definition_delete_in_use": {
+        "ko": "프로젝트 {projects}곳에 적용 · 반복 {repeats}개가 걸려 있어 지울 수 없어요 — 적용은 «프로젝트에 적용» 창에서 풀 수 있어요 · 끄기는 바로 돼요",
+        "en": "It is applied in projects ({projects}) and has repeats ({repeats}), so it can't be deleted — you can unapply it in the «Apply to project» window · turning it off works right away",
+    },
+    # (the PO's rule: say only the part that is not zero — «프로젝트 0곳에 적용 · 반복 2개» makes a first-time reader ask «0 places, then why?»; the numbers stay in the body)
+    "events.definition_delete_in_use_projects": {
+        "ko": "프로젝트 {projects}곳에 적용돼 있어 지울 수 없어요 — 적용은 «프로젝트에 적용» 창에서 풀 수 있어요 · 끄기는 바로 돼요",
+        "en": "It is applied in projects ({projects}), so it can't be deleted — you can unapply it in the «Apply to project» window · turning it off works right away",
+    },
+    "events.definition_delete_in_use_repeats": {
+        "ko": "반복 {repeats}개가 걸려 있어 지울 수 없어요 — 끄기는 바로 돼요",
+        "en": "It has repeats ({repeats}), so it can't be deleted — turning it off works right away",
+    },
+    # story 5083 — taking back an application (the «프로젝트에 적용» window): every refusal in words
+    "events.unapply_scope_required": {
+        "ko": "어느 범위의 적용을 풀지 알려 주세요",
+        "en": "Say which scope's application to unapply",
+    },
+    "events.unapply_agent": {
+        "ko": "적용은 사람 관리자만 풀 수 있어요",
+        "en": "Only a person who is an admin can unapply an event",
+    },
+    "events.unapply_not_admin": {
+        "ko": "적용은 조직 관리자만 풀 수 있어요",
+        "en": "Only an organisation admin can unapply an event",
+    },
+    "events.unapply_project_not_found": {
+        "ko": "프로젝트를 찾지 못했어요",
+        "en": "That project can't be found",
+    },
+    "events.definition_not_applied": {
+        "ko": "적용돼 있지 않아요",
+        "en": "It is not applied there",
+    },
+    "events.unapply_repeating": {
+        "ko": "반복 {repeats}개가 돌고 있어요 — 먼저 멈춰 주세요",
+        "en": "{repeats} repeat(s) are still running — pause them first",
+    },
+    "events.definition_delete_has_cards": {
+        "ko": "이 이벤트로 나간 카드가 {cards}장 있어 지울 수 없어요 — 끄기는 돼요",
+        "en": "Cards already sent with this event: {cards}. It can't be deleted — turning it off still works",
+    },
     "events.stage_publish_rejected_not_next": {
         "ko": "{stage} 단계는 지금 낼 수 없어요 — 레시피는 단계를 건너뛰거나 되돌아가지 않아요. 다음에 낼 단계: {next}",
         "en": "The {stage} stage can't be published now — a recipe never skips or goes back a stage. Next stage to publish: {next}",
@@ -950,10 +1061,6 @@ _CATALOG: dict[str, dict[str, str]] = {
     # story #3805 CI 정정(2026-09-11, 카디르 실측·페드루 전달) — engagement_items.py
     # PATCH 3자리(휴먼 전용 403·404·422)의 신규 한글 사용자 문장. 처음부터 카탈로그로
     # 등재(#3796/#3614·events.py와 같은 형).
-    "engagement_items.patch_human_only": {
-        "ko": "반응 항목의 배정·상태 변경은 휴먼 멤버만 가능해요.",
-        "en": "Only human members can change engagement item assignment or status",
-    },
     "engagement_items.not_found": {
         "ko": "반응 항목을 찾을 수 없어요",
         "en": "Engagement item not found",
@@ -1148,10 +1255,6 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # story #3813(Phase3·3-4 PR2, 페드루 PO 確定 2026-09-12) — 뉴스레터 발송
     # 요청 API 사용자 문구(ads_boost.* 형제와 동형 어조, newsletter_send.py 라우터).
-    "newsletter_send.create_human_only": {
-        "ko": "뉴스레터 발송 요청은 휴먼 멤버만 가능해요(에이전트는 초안 작성만).",
-        "en": "Only human members can request a newsletter send (agents may only draft).",
-    },
     "newsletter_send.publication_not_found": {
         "ko": "이 조직에 없는 발행물이에요.",
         "en": "Publication not found in this organization.",
@@ -1264,6 +1367,154 @@ _CATALOG: dict[str, dict[str, str]] = {
         "ko": "payload.kind={kind}는 type={expected_type}로 실려야 해요 (받은 type={received_type}).",
         "en": "payload.kind={kind} must be sent with type={expected_type} (received type={received_type}).",
     },
+    # story 5034 (C4) — the text a card message carries (the web draws the CARD; this line is what an agent reading the room through MCP, or a notification, sees). `{kind}` is the kind's own word below.
+    # story 5061 (K1) — the last line of the words that stand for a blocks message (the web draws the BLOCKS; this is what an agent reading the room through MCP, a notification and an older web see)
+    "chat_blocks.summary_count": {"ko": "카드 블록 {n}개", "en": "{n} blocks"},
+    # story 5066 (K5): the chat PRESETS (services/chat_presets.py) — the card's name (what a person sees) and the words a form adds itself. Words come from the vocabulary table (doc 채팅 카드 낱말 표 v1).
+    "chat_presets.title.progress_report": {"ko": "진행 보고", "en": "Progress report"},
+    "chat_presets.title.pull_request": {"ko": "PR", "en": "Pull request"},
+    "chat_presets.title.decision_request": {"ko": "결정 요청", "en": "Decision request"},
+    "chat_presets.reason_prefix": {"ko": "이유: ", "en": "Reason: "},
+    "chat_presets.meanwhile": {"ko": "그동안 진행하는 작업", "en": "Meanwhile"},
+    "chat_presets.title.status_report": {"ko": "상태 보고", "en": "Status update"},
+    "chat_presets.title.task_request": {"ko": "작업 요청", "en": "Task request"},
+    "chat_presets.title.done_handoff": {"ko": "완료 · 인계", "en": "Done · Handoff"},
+    "chat_presets.title.story_closed": {"ko": "스토리 완료", "en": "Story closed"},
+    "chat_presets.title.handoff": {"ko": "인계", "en": "Handoff"},
+    "chat_presets.title.standup": {"ko": "스탠드업", "en": "Standup"},
+    "chat_presets.title.decision_made": {"ko": "결정 사항", "en": "Decision"},
+    "chat_presets.title.ci_result": {"ko": "CI · 테스트 결과", "en": "CI · Test results"},
+    "chat_presets.title.review_result": {"ko": "리뷰 결과", "en": "Review result"},
+    "chat_presets.title.deployment": {"ko": "배포", "en": "Deployment"},
+    "chat_presets.title.mutation_test": {"ko": "변이 테스트", "en": "Mutation test"},
+    "chat_presets.title.metrics": {"ko": "지표", "en": "Metrics"},
+    "chat_presets.title.measurement": {"ko": "측정 결과", "en": "Measurement"},
+    "chat_presets.title.comparison_table": {"ko": "비교표", "en": "Comparison table"},
+    "chat_presets.title.chart": {"ko": "차트", "en": "Chart"},
+    "chat_presets.title.blocked": {"ko": "진행 막힘", "en": "Blocked"},
+    "chat_presets.title.incident": {"ko": "오류 · 장애", "en": "Error · Incident"},
+    "chat_presets.title.correction": {"ko": "정정", "en": "Correction"},
+    "chat_presets.title.announcement": {"ko": "공지", "en": "Announcement"},
+    "chat_presets.title.event": {"ko": "일정 · 회의", "en": "Event · Meeting"},
+    "chat_presets.target": {"ko": "대상", "en": "Target"},
+    "chat_presets.commit": {"ko": "커밋", "en": "Commit"},
+    "chat_presets.branch": {"ko": "브랜치", "en": "Branch"},
+    "chat_presets.goal": {"ko": "목표", "en": "Goal"},
+    "chat_presets.scope": {"ko": "범위", "en": "Scope"},
+    "chat_presets.done_when": {"ko": "완료 기준", "en": "Done when"},
+    "chat_presets.evidence_prefix": {"ko": "근거: ", "en": "Evidence: "},
+    "chat_presets.assumption_prefix": {"ko": "추정(미확인): ", "en": "Assumption (unverified): "},
+    "chat_presets.finding_prefix": {"ko": "발견: ", "en": "Finding: "},
+    "chat_presets.done_work": {"ko": "완료한 작업", "en": "Done"},
+    "chat_presets.result": {"ko": "결과", "en": "Result"},
+    "chat_presets.limits": {"ko": "제한 사항", "en": "Limits"},
+    "chat_presets.from": {"ko": "보내는 사람", "en": "From"},
+    "chat_presets.to": {"ko": "받는 사람", "en": "To"},
+    "chat_presets.handing_prefix": {"ko": "인계 내용: ", "en": "Handing over: "},
+    "chat_presets.note": {"ko": "주의", "en": "Note"},
+    "chat_presets.question": {"ko": "질문", "en": "Question"},
+    "chat_presets.choice": {"ko": "선택", "en": "Choice"},
+    "chat_presets.condition": {"ko": "조건", "en": "Condition"},
+    "chat_presets.out_of_scope": {"ko": "범위 제외", "en": "Out of scope"},
+    "chat_presets.cause_type": {"ko": "원인 유형", "en": "Cause type"},
+    "chat_presets.environment": {"ko": "환경", "en": "Environment"},
+    "chat_presets.version": {"ko": "버전", "en": "Version"},
+    "chat_presets.measured": {"ko": "측정 대상", "en": "Measured"},
+    "chat_presets.impact": {"ko": "영향", "en": "Impact"},
+    "chat_presets.occurred_at": {"ko": "발생 시각", "en": "Time"},
+    "chat_presets.owner": {"ko": "담당", "en": "Owner"},
+    "chat_presets.blocked_on": {"ko": "막힌 일", "en": "Blocked on"},
+    "chat_presets.waiting_on": {"ko": "기다리는 사람", "en": "Waiting on"},
+    "chat_presets.since": {"ko": "언제부터", "en": "Since"},
+    "chat_presets.needs_prefix": {"ko": "해결에 필요한 것: ", "en": "What unblocks this: "},
+    "chat_presets.before": {"ko": "정정 전", "en": "Before"},
+    "chat_presets.after": {"ko": "정정 후", "en": "After"},
+    "chat_presets.when": {"ko": "일시", "en": "When"},
+    "chat_presets.where": {"ko": "장소", "en": "Where"},
+    "chat_presets.attendees": {"ko": "참석자", "en": "Attendees"},
+    "chat_presets.col_person": {"ko": "사람", "en": "Person"},
+    "chat_presets.col_yesterday": {"ko": "어제", "en": "Yesterday"},
+    "chat_presets.col_today": {"ko": "오늘", "en": "Today"},
+    "chat_presets.col_blocker": {"ko": "막힘", "en": "Blocked"},
+    "chat_presets.col_mutant": {"ko": "변이", "en": "Mutant"},
+    "chat_presets.col_result": {"ko": "결과", "en": "Result"},
+    # story 5062 (K2) — the line a PERSON's press on a card leaves in the room (what the agent that sent the card receives: who · which · among what)
+    "chat_blocks.answered_choice": {"ko": "{name}님의 선택: {label} (선택지: {options})", "en": "{name} chose: {label} (options: {options})"},
+    "chat_blocks.answered_action": {"ko": "{name}님이 단추를 눌렀어요: {label} (단추: {options})", "en": "{name} pressed: {label} (buttons: {options})"},
+    "chat_blocks.someone": {"ko": "누군가", "en": "Someone"},  # (a person whose display name is not known: the line still says it was a person)
+    "chat_blocks.answered_decision": {"ko": "'{question}' — {name}님의 선택: {label}", "en": "'{question}' — {name} chose: {label}"},
+    "chat_blocks.answered_decision_note": {"ko": "덧붙인 말: {note}", "en": "Note: {note}"},
+    "chat_blocks.answered_question": {"ko": "질문: {question}", "en": "Question: {question}"},
+    "chat_card.text_shown": {"ko": "{kind} 카드", "en": "A {kind} card"},
+    "chat_card.text_refused": {"ko": "볼 수 없는 {kind} 카드", "en": "A {kind} card that could not be shown"},
+    "chat_card.kind.story": {"ko": "스토리", "en": "story"},  # (the vocabulary table: 장 → 스토리 — this word reaches a room list preview and a notification)
+    "chat_card.kind.epic": {"ko": "에픽", "en": "epic"},
+    "chat_card.kind.task": {"ko": "태스크", "en": "task"},
+    "chat_card.kind.sprint": {"ko": "스프린트", "en": "sprint"},
+    "chat_card.kind.doc": {"ko": "문서", "en": "doc"},
+    "chat_card.kind.artifact": {"ko": "산출물", "en": "artifact"},
+    "chat_card.kind.hypothesis": {"ko": "가설", "en": "hypothesis"},
+    "chat_card.kind.evidence": {"ko": "증거", "en": "evidence"},
+    "chat_card.kind.kanban": {"ko": "스프린트 칸반", "en": "sprint board"},
+    "chat_card.kind.deploy": {"ko": "프로젝트 소속", "en": "project membership"},
+    # story 5041 (C0b) — an agent asked for something a person must press: the card's words (the SERVER writes them — never the agent) and the reply the agent reads.
+    "agent_action.what.story_delete": {"ko": "스토리 «{target}» 삭제", "en": "Delete story «{target}»"},
+    "agent_action.what.task_delete": {"ko": "태스크 «{target}» 삭제", "en": "Delete task «{target}»"},
+    "agent_action.what.goal_delete": {"ko": "목표 «{target}» 삭제", "en": "Delete goal «{target}»"},
+    "agent_action.what.doc_delete": {"ko": "문서 «{target}» 삭제", "en": "Delete doc «{target}»"},
+    "agent_action.what.sprint_delete": {"ko": "스프린트 «{target}» 삭제", "en": "Delete sprint «{target}»"},
+    "agent_action.what.sprint_close": {"ko": "스프린트 «{target}» 닫기", "en": "Close sprint «{target}»"},
+    "agent_action.what.meeting_delete": {"ko": "회의 «{target}» 삭제", "en": "Delete meeting «{target}»"},
+    "agent_action.what.reward_give": {"ko": "보상 지급 — {target}", "en": "Give a reward — {target}"},
+    "agent_action.what.spec_pin_delete": {"ko": "스펙 핀 삭제 — {target}", "en": "Delete spec pin — {target}"},
+    "agent_action.what.content_rules_update": {"ko": "콘텐츠 규칙 저장 — {target}", "en": "Save the content rules — {target}"},
+    "agent_action.what.agent_run_profile_update": {"ko": "에이전트 실행 설정 바꾸기 — {target}", "en": "Change an agent's run settings — {target}"},
+    "agent_action.what.desktop_computer_disconnect": {"ko": "컴퓨터 «{target}» 연결 해제", "en": "Disconnect the computer «{target}»"},
+    "agent_action.what.desktop_setup_disconnect": {"ko": "데스크톱 연결 «{target}» 해제", "en": "Disconnect the desktop link «{target}»"},
+    "agent_action.what.agent_run_cancel": {"ko": "에이전트 실행 중지 요청 — {target}", "en": "Ask to stop an agent's run — {target}"},
+    "agent_action.what.event_publish_human_only": {"ko": "사람 전용 이벤트 발행 — {target}", "en": "Publish a people-only event — {target}"},
+    "agent_action.what.org_delete": {"ko": "조직 삭제 — {target}", "en": "Delete the organization — {target}"},
+    "agent_action.what.project_delete": {"ko": "프로젝트 삭제 — {target}", "en": "Delete the project — {target}"},
+    "agent_action.deletion_counts_org": {"ko": "«{name}» — 조직을 닫음: 접근 · 키 · 공개 링크 · 채널 토큰이 무효가 돼요 · 프로젝트 {projects}개 · 스토리 {stories}개 · 대화 {conversations}개의 자료는 지워지지 않아요", "en": "«{name}» — the organization is closed: access, keys, public links and channel tokens stop working · the data of {projects} projects · {stories} stories · {conversations} conversations stays"},
+    "agent_action.deletion_counts_project": {"ko": "«{name}» · 스토리 {stories}개 · 할 일 {tasks}개 · 문서 · 스프린트 · 설정까지 이 프로젝트의 자료를 모두 지워요 · 활동 · 감사 · 실행 기록과 대화 {conversations}개는 남아요(프로젝트 없는 방으로)", "en": "«{name}» · deletes its {stories} stories, {tasks} tasks, documents, sprints and settings · activity, audit and run records and {conversations} conversations stay (as rooms with no project)"},
+    "agent_action.what.goal_activate": {"ko": "목표 시작(활성화) — {target}", "en": "Activate the goal — {target}"},
+    "agent_action.what.hypothesis_guided_create": {"ko": "가설 만들고 측정 시작 — {target}", "en": "Create a hypothesis and start measuring — {target}"},
+    "agent_action.what.ads_boost_request": {"ko": "광고 부스트 요청 — {target}", "en": "Request an ads boost — {target}"},
+    "agent_action.what.ads_boost_start": {"ko": "광고 부스트 시작 — {target}", "en": "Start the ads boost — {target}"},
+    "agent_action.what.ads_boost_adopt": {"ko": "광고 계정에 이미 있는 캠페인 연결 — {target}", "en": "Adopt the campaign already in the ad account — {target}"},
+    "agent_action.what.ads_boost_resume": {"ko": "광고 부스트 다시 켜기 — {target}", "en": "Resume the ads boost — {target}"},
+    "agent_action.what.ads_boost_cancel": {"ko": "광고 부스트 취소 — {target}", "en": "Cancel the ads boost — {target}"},
+    "agent_action.what.channel_post_publish": {"ko": "채널 글 발행 — {target}", "en": "Publish the channel post — {target}"},
+    "agent_action.what.channel_post_cancel_scheduled": {"ko": "예약한 채널 글 발행 취소 — {target}", "en": "Cancel the scheduled channel post — {target}"},
+    "agent_action.what.channel_post_unpublish": {"ko": "발행한 채널 글 회수(채널에서 지움) — {target}", "en": "Take the channel post down (deletes it on the channel) — {target}"},
+    "agent_action.what.publication_retry": {"ko": "멈춘 발행 다시 시도 — {target}", "en": "Retry a stopped publication — {target}"},
+    "agent_action.what.site_post_publish": {"ko": "사이트 글 공개 — {target}", "en": "Publish the site post — {target}"},
+    "agent_action.what.site_post_publish_draft": {"ko": "사이트 글 초안 공개 — {target}", "en": "Publish the site post draft — {target}"},
+    "agent_action.what.site_post_unpublish": {"ko": "공개한 사이트 글 비공개로 — {target}", "en": "Unpublish the site post — {target}"},
+    "agent_action.card_text": {"ko": "{what} — 승인 요청 · 요청한 에이전트: {agent}", "en": "{what} — approval requested · asked by the agent: {agent}"},
+    "agent_action.prompt.irreversible": {"ko": "되돌릴 수 없어요. 누르면 누른 분의 이름과 권한으로 바로 실행돼요.", "en": "This cannot be undone. Pressing runs it right away, in your name and with your rights."},
+    "agent_action.prompt.partly": {"ko": "일부는 되돌릴 수 없어요. 누르면 누른 분의 이름과 권한으로 바로 실행돼요.", "en": "Part of this cannot be undone. Pressing runs it right away, in your name and with your rights."},
+    "agent_action.reply_pending": {"ko": "승인 카드를 올렸어요 · 누가 누르면 실행돼요 (요청 {request_id}, {hours}시간 안에 안 눌리면 거절로 닫혀요)", "en": "An approval card is up — it runs when someone presses it (request {request_id}; it closes as a refusal if nobody presses within {hours} hours)"},
+    "agent_action.reply_no_card": {"ko": "승인 요청은 남겼지만 카드를 받을 사람을 찾지 못했어요 (요청 {request_id}) — 사람에게 직접 알려 주세요", "en": "The approval request is saved, but nobody could be found to receive the card (request {request_id}) — tell a person yourself"},
+    "agent_action.screen.prompt": {"ko": "이 일은 사람이 화면에서 직접 해야 해요. 아래에서 화면을 열어 주세요.", "en": "A person does this on the screen themselves. Open the screen below."},
+    "agent_action.screen.channel_connections": {"ko": "채널 연결은 화면에서 직접 해요", "en": "Connect channels on the screen yourself"},
+    "agent_action.screen.generation_connectors": {"ko": "생성 커넥터는 화면에서 직접 설정해요", "en": "Set up generation connectors on the screen yourself"},
+    "agent_action.screen.desktop_setups": {"ko": "데스크톱 연결은 화면에서 직접 확인해요", "en": "Check desktop connections on the screen yourself"},
+    "agent_retire.reactivate_refused": {"ko": "이 에이전트는 정리돼서 다시 켤 수 없어요 · 새로 만들어 주세요", "en": "This agent was retired and can't be turned back on — please create a new one"},
+    # story 5121 — the bell's titles that carry a person's or agent's name (the writers and the read-time rebuild in `services/live_names.py` both read these: one text, one place)
+    "notification.title.mention": {"ko": "{name}님이 나를 멘션했어요", "en": "{name} mentioned you"},
+    "notification.title.new_message": {"ko": "{name}님의 새 메시지", "en": "New message from {name}"},
+    "notification.title.agent_joined": {"ko": "새 에이전트 합류: {name}", "en": "New agent joined: {name}"},
+    # story 5122 — what is said after the name of an agent a person deleted, wherever its name is read: «{name} ({this})»
+    "member.retired_agent_suffix": {"ko": "지운 에이전트", "en": "deleted agent"},
+    "agent_action.blocked": {"ko": "이 동작은 사용자 설정으로 막혀 있어요 — 에이전트는 할 수 없어요.", "en": "This action is blocked by the user's setting — an agent cannot do it."},
+    "agent_action.result.approved": {"ko": "승인되어 실행했어요 — {what}", "en": "Approved and done — {what}"},
+    "agent_action.result.rejected": {"ko": "거절됐어요 — {what}", "en": "Refused — {what}"},
+    "agent_action.result.expired": {"ko": "아무도 누르지 않아 거절로 닫혔어요 — {what}", "en": "Nobody pressed it in time, so it closed as a refusal — {what}"},
+    "agent_action.result.failed": {"ko": "승인됐지만 실행하지 못했어요 — {what} ({reason})", "en": "Approved, but it could not be done — {what} ({reason})"},
+    "agent_action.result.changed": {"ko": "그새 바뀌어서 실행하지 않았어요 — {what} ({reason})", "en": "It changed in the meantime, so nothing was done — {what} ({reason})"},
+    "agent_action.target.goal_with_stories": {"ko": "{title} (안의 스토리 {n}개도 함께 지워져요)", "en": "{title} (its {n} stories go with it)"},
+    "agent_action.result.unfinished": {"ko": "눌렀지만 끝나지 않았어요 — {what}. 다시 누르면 이어서 처리해요(같은 요청은 두 번 처리되지 않아요)", "en": "It was pressed but did not finish — {what}. Pressing again continues it (the same request is never done twice)"},
 }
 
 

@@ -16,6 +16,8 @@ const { useDashboardContextMock } = vi.hoisted(() => ({
   useDashboardContextMock: vi.fn(),
 }));
 
+// story 5031 (5a): the page now puts the current tab's name into the shell's top bar (TopBarSlot needs the shell's TopBarProvider) — this test is not about the bar, so the slot is a no-op here (page.top-bar.5031.test.tsx pins what it publishes)
+vi.mock('@/components/nav/top-bar-slot', () => ({ TopBarSlot: () => null }));
 vi.mock('@/app/dashboard/dashboard-shell', () => ({
   useDashboardContext: () => useDashboardContextMock(),
 }));
@@ -247,7 +249,7 @@ describe('SettingsPage — story #3762: adminChecked 로딩 vs 권한없음 분�
     await mount(<SettingsPage />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    expect(container.textContent).not.toContain(koMessages.settings.tabOrgMembers);
+    expect(container.querySelector('[data-settings-tab="org-members"]'), 'the switched-off org-members TAB is not drawn (the «조직 구성원» LINK row of 사람과 역할 is a different row)').toBeNull();
     // 승격 목적지(조직·프로젝트) 트리거는 정상 렌더 — 가드가 그룹 전체를 과잉 차단하지 않는다.
     expect(container.textContent).toContain(koMessages.settings.tabOrganization);
     expect(container.textContent).toContain(koMessages.settings.tabProjects);

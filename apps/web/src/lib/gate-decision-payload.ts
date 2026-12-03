@@ -13,6 +13,8 @@ export interface GateTransitionBody {
   // story #4190 — 레시피 발행 게이트 승인 화면이 그린 초안(카드가 있을 때만 키가 실린다 — 그 밖의 호출 바디는 byte-동일).
   reviewed_draft_id?: string;
   reviewed_draft_version?: number;
+  /** story 5062 (K2) — a decision request's OPTION pressed as a button (the option text; the server checks it against the request's stored options) */
+  chosen_option?: string;
 }
 
 export function buildGateTransitionBody(params: {
@@ -21,6 +23,7 @@ export function buildGateTransitionBody(params: {
   evidenceViewed?: boolean;
   reviewedHeadSha?: string | null;
   reviewedDraft?: { id: string; version: number } | null;
+  chosenOption?: string | null;
 }): GateTransitionBody {
   const body: GateTransitionBody = {
     status: params.status,
@@ -32,6 +35,7 @@ export function buildGateTransitionBody(params: {
     body.reviewed_draft_id = params.reviewedDraft.id;
     body.reviewed_draft_version = params.reviewedDraft.version;
   }
+  if (params.chosenOption) body.chosen_option = params.chosenOption;
   return body;
 }
 

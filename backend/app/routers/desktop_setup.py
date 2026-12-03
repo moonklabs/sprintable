@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.rate_limit import hit_person_limits, open_setup_limiter
 from app.dependencies.auth import AuthContext, bearer_scheme, get_current_user, get_verified_org_id_no_project_gate
 from app.dependencies.database import get_db
+from app.services import capability_set
 from app.services import desktop_device_token_codes as device_codes
 from app.services.desktop_setup import (
     AGENT_TOOLS_CAP,
@@ -27,6 +28,7 @@ from app.services.desktop_setup import (
     RoleChoice,
     bad_agent_tool_names,
     list_attachable_agents,
+    list_move_extra_agents,
     confirm_move_setup,
     confirm_setup,
     confirm_setup_first_project,
@@ -101,6 +103,27 @@ def _human_only(auth: AuthContext) -> uuid.UUID:
     if _requires_interactive_session(auth):
         raise HTTPException(status_code=403, detail={"code": "person_session_required", "message": "a person's session is required"})
     return uuid.UUID(str(auth.user_id))
+
+
+async def _person_or_open_screen(request: Request, db: AsyncSession, auth: AuthContext, org_id: uuid.UUID | None = None) -> uuid.UUID:
+    """story 5041 (A1, PO 11-28) — the READ roads of the desktop setup page: a person's session as before; an AGENT is answered the same 403 and a CARD with a button to the screen is put in front of the person (nothing is kept to approve) —
+    no plain 403 is left on a road an agent is asked to read. A person's own API key and every caller that is not an agent get the road's own refusal, unchanged. The organisation is the road's own, or the one the agent's key carries."""
+    try:
+        return _human_only(auth)
+    except HTTPException as refusal:
+        from app.services.agent_action import SCREENS, OpenScreenRequired, calling_agent
+
+        oid = org_id
+        claimed = auth.org_id or ((getattr(auth, "claims", None) or {}).get("app_metadata") or {}).get("org_id")
+        if oid is None and claimed:
+            try:
+                oid = uuid.UUID(str(claimed))
+            except ValueError:
+                oid = None
+        agent = await calling_agent(db, auth, oid, request) if (oid is not None and "desktop_setups" in SCREENS) else None
+        if agent is not None:
+            raise OpenScreenRequired("desktop_setups", org_id=oid, agent=agent, detail=refusal.detail) from None
+        raise
 
 
 class SetupCodeRequest(BaseModel):
@@ -616,6 +639,8 @@ async def post_exchange(request: Request, body: ExchangeRequest, db: AsyncSessio
             # [SID:4681] (D3 · piece ③): the setup's project — the app keeps it per agent profile for the project folder's cwd (an
             # added field — an older app ignores it · null for a setup with no project)
             "project_id": str(done.project_id) if done.project_id else None,
+            # story 5025 (C1 · §5.3): the keys the server signs a computer's phone capabilities with — handed over HERE, once (trust on first use: this moment's server). Left out entirely on a server with no signing key (an older answer, byte for byte)
+            **({"attest_keys": keys} if (keys := capability_set.attest_keys()) else {}),
         },
         headers=headers,
     )
@@ -626,7 +651,7 @@ class SetupMember(BaseModel):
     role: str | None = None
     member_id: str
     kind: Literal["agent", "human"]
-    runtime: Literal["claude", "codex"] | None = None
+    runtime: str | None = None  # story 5008: a plain string in an ANSWER (a name the registry knows later must not turn it into a 500); the value is the registry's
     name: str | None = None  # story #4576: a move's agent, by its own name
 
 
@@ -724,13 +749,14 @@ class SetupRecipesResponse(BaseModel):
 
 @router.get("/recipes", response_model=SetupRecipesResponse)
 async def get_setup_recipes(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
 ):
     """PO 16:03Z — the recipes the desktop setup page can start, each with its setup rows worked out by the same function the
     confirmation checks with (the web draws them as they come)."""
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth, org_id)
     return SetupRecipesResponse(
         recipes=[SetupRecipe(**r) for r in await list_setup_recipes(db, org_id=org_id)],
         agent_room=await setup_agent_room(db, org_id),
@@ -740,6 +766,7 @@ async def get_setup_recipes(
 
 @router.get("/recipes/for-new-org", response_model=SetupRecipesResponse)
 async def get_setup_recipes_for_new_org(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
 ):
@@ -748,7 +775,7 @@ async def get_setup_recipes_for_new_org(
     409 has_organization (they read `/recipes`)."""
     from app.services.org_project_create import has_active_org
 
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth)
     retry = hit_person_limits("desktop-recipes-new-org", str(user_id), *RECIPES_NEW_ORG_LIMITS)
     if retry is not None:
         raise _rate_limited(retry)
@@ -763,18 +790,46 @@ async def get_setup_recipes_for_new_org(
 class AttachableAgent(BaseModel):
     id: uuid.UUID
     name: str
-    runtime: Literal["claude", "codex"]
+    runtime: str  # story 5008: see above
     live_keys: int
     last_used_at: datetime | None = None
     in_project: bool
+    # story 5009 (A2 · AC5): the word an app must say (`caps=rt-…`) to drive this runtime — None = every app can. The page compares it with the words the app that opened it said, and shows
+    # «update the app» (never «no such agent», never «not on this computer») for an app from before the runtime
+    needs_capability: str | None = None
+
+
+class RuntimeChoice(BaseModel):
+    id: str
+    needs_capability: str | None = None  # the word an app must have said to drive it (None = every app)
+
+
+class BlankRuntimeAgent(BaseModel):
+    """story 5123 — an active agent of the organization with NO runtime (made the MCP / API way): the move offers it with a runtime to pick from `runtime_choices` (the desktop runtimes the server runs)"""
+    id: uuid.UUID
+    name: str
+    live_keys: int
+    last_used_at: datetime | None = None
+    in_project: bool
+    runtime_choices: list[RuntimeChoice]
+
+
+class UnsupportedAgent(BaseModel):
+    """story 5123 — an active agent on a runtime no desktop app runs: listed turned off, with the reason (it used to vanish)"""
+    id: uuid.UUID
+    name: str
+    runtime_type: str
 
 
 class AttachableAgentsResponse(BaseModel):
     agents: list[AttachableAgent]
+    blank_runtime_agents: list[BlankRuntimeAgent] = []  # story 5123 (additive): the old readers see `agents` as they were
+    unsupported_agents: list[UnsupportedAgent] = []
 
 
 @router.get("/setup/agents", response_model=AttachableAgentsResponse)
 async def get_attachable_agents(
+    request: Request,
     project_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
@@ -783,10 +838,13 @@ async def get_attachable_agents(
     """story #4565 — the existing agents the setup page may offer for a role («이미 있는 에이전트»): this org's, in this project,
     on a desktop runtime — with how many live keys each has (the page's «the move cuts its current connection» line). A
     person who is an owner or admin of the org only, as for the confirmation."""
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth, org_id)
     try:
+        extra = await list_move_extra_agents(db, user_id=user_id, org_id=org_id, project_id=project_id)
         return AttachableAgentsResponse(
             agents=[AttachableAgent(**a) for a in await list_attachable_agents(db, user_id=user_id, org_id=org_id, project_id=project_id)],
+            blank_runtime_agents=[BlankRuntimeAgent(**a) for a in extra["blank"]],
+            unsupported_agents=[UnsupportedAgent(**a) for a in extra["unsupported"]],
         )
     except DesktopSetupError as e:
         raise _error(e) from None
@@ -794,12 +852,13 @@ async def get_attachable_agents(
 
 @router.get("/setups", response_model=SetupListResponse)
 async def get_setups(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
 ):
     """The org's desktop setups for the web list (who · which device · state · keys still active)."""
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth, org_id)
     try:
         return SetupListResponse(setups=[SetupItem(**s) for s in await list_setups(db, user_id=user_id, org_id=org_id)])
     except DesktopSetupError as e:
@@ -822,7 +881,7 @@ class AgentEnded(BaseModel):
     """story #4433 — an agent whose session ended early: its last report and the person's last restart (None if never)."""
     member_id: str
     at: datetime
-    runtime: Literal["claude", "codex"] | None = None
+    runtime: str | None = None  # story 5008
     exit_code: int | None = None
     restarted_at: datetime | None = None
 
@@ -831,7 +890,7 @@ class AgentSignIn(BaseModel):
     """story #4658 — an agent that asks for a sign-in now (cleared by its «signed in»): when it asked, and the runtime's name when known."""
     member_id: str
     at: datetime
-    runtime: Literal["claude", "codex"] | None = None
+    runtime: str | None = None  # story 5008
 
 
 class AgentStartFailed(BaseModel):
@@ -844,7 +903,7 @@ class AgentStartFailed(BaseModel):
         "session_limit", "credentials_missing", "profile_invalid", "unknown_profile", "adapter_prepare_failed", "spawn_failed",
         "not_connected", "bad_reply", "ended", "timeout",
     ] | None = None
-    runtime: Literal["claude", "codex"] | None = None
+    runtime: str | None = None  # story 5008
     limit: int | None = None
     first_member_id: str | None = None
 
@@ -884,13 +943,14 @@ class SetupStatusResponse(BaseModel):
 
 @router.get("/setups/{setup_id}", response_model=SetupStatusResponse)
 async def get_setup_status(
+    request: Request,
     setup_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
 ):
     """PO 08:31Z — one setup's state and the signals read from its events (web progress · folder fallback · failure ⑥)."""
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth, org_id)
     try:
         return SetupStatusResponse(**await setup_status(db, setup_id=setup_id, user_id=user_id, org_id=org_id))
     except DesktopSetupError as e:
@@ -906,13 +966,14 @@ class SetupHandsResponse(BaseModel):
 
 @router.get("/setups/{setup_id}/hands", response_model=SetupHandsResponse)
 async def get_setup_hands(
+    request: Request,
     setup_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
 ):
     """story #4426 ② — «human hands N · first result after M minutes · docs opened K» for one setup (the admin surface is 3801)."""
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth, org_id)
     try:
         return SetupHandsResponse(**await setup_hands(db, setup_id=setup_id, user_id=user_id, org_id=org_id))
     except DesktopSetupError as e:
@@ -930,6 +991,7 @@ class RevokeResponse(BaseModel):
 
 @router.get("/computers", response_model=ComputerListResponse)
 async def get_computers(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
@@ -937,11 +999,36 @@ async def get_computers(
     """story 4734 — the org's desktop setups grouped into computers for the web «연결된 기기» (one line per computer; its setups inside)."""
     from app.services.desktop_computers import list_computers
 
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth, org_id)
     try:
         return ComputerListResponse(**await list_computers(db, user_id=user_id, org_id=org_id))
     except DesktopSetupError as e:
         raise _error(e) from None
+
+
+async def _calling_agent_card_gate(request: Request, db: AsyncSession, auth: AuthContext, org_id: uuid.UUID):
+    """story 5041 B4b — the calling AGENT (its member), or None for a person / a caller the road already refuses its own way"""
+    from app.services.agent_action import calling_agent
+
+    return await calling_agent(db, auth, org_id, request)
+
+
+async def _setup_card_name(db: AsyncSession, org_id: uuid.UUID, setup_id: uuid.UUID) -> str:
+    """the device name a card shows for a setup of THIS organisation (another organisation's id, or none: the road's own «not found»)"""
+    from sqlalchemy import select
+
+    from app.models.desktop_setup import DesktopSetup
+    from app.services.agent_action import card_text
+
+    name = (await db.execute(select(DesktopSetup.device_name).where(DesktopSetup.id == setup_id, DesktopSetup.org_id == org_id))).scalar_one_or_none()
+    if name is None:
+        raise _error(DesktopSetupError("setup_not_found"))
+    return card_text(name, "—", 80)
+
+
+def _person_session_refusal() -> HTTPException:
+    """the road's own refusal of an agent (a person's session is required) — what an agent that holds no project keeps, and what it gets were the user's setting ever to let it through (no auto slot)"""
+    return HTTPException(status_code=403, detail={"code": "person_session_required", "message": "a person's session is required"})
 
 
 class ComputerRevokeResponse(BaseModel):
@@ -954,6 +1041,7 @@ class ComputerRevokeResponse(BaseModel):
 
 @router.delete("/computers/{computer_id}", response_model=ComputerRevokeResponse)
 async def delete_computer(
+    request: Request,
     computer_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
@@ -963,6 +1051,28 @@ async def delete_computer(
     from app.services.desktop_computers import revoke_computer
     from app.services.project_auth import is_org_owner_or_admin
 
+    # story 5041 B4b — an AGENT's «disconnect this computer» is a card a person presses (their session, their rights), or what the user's setting says; no `auto` slot (an agent is never an organisation admin)
+    _agent = await _calling_agent_card_gate(request, db, auth, org_id)
+    if _agent is not None:
+        from app.services import agent_action
+        from app.services.desktop_computers import ComputerGroupingIncomplete, setup_ids_of_computer
+
+        try:
+            _ids = await setup_ids_of_computer(db, org_id, computer_id, live_only=False)
+        except ComputerGroupingIncomplete:
+            _ids = []
+        if not _ids:
+            raise _error(DesktopSetupError("setup_not_found"))
+        _live = await setup_ids_of_computer(db, org_id, computer_id, live_only=True)
+        _label = await _setup_card_name(db, org_id, _ids[0])
+        _refuse = _person_session_refusal()
+        _decision = await agent_action.gate_agent_for_org(
+            request, db, auth=auth, agent=_agent, org_id=org_id, action_key="desktop_computer.disconnect", refuse=_refuse,
+            target_label=_label + (f" (+{len(_live) - 1})" if len(_live) > 1 else ""),
+        )
+        if _decision is None:  # never (no auto slot) — and were it ever, the agent does not walk into the person's code path
+            raise _refuse
+        return _decision
     user_id = _human_only(auth)
     if not await is_org_owner_or_admin(db, user_id, org_id):
         raise _error(DesktopSetupError("not_org_admin"))
@@ -981,6 +1091,7 @@ async def delete_computer(
 
 @router.delete("/setups/{setup_id}", response_model=RevokeResponse)
 async def delete_setup(
+    request: Request,
     setup_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
@@ -988,6 +1099,18 @@ async def delete_setup(
 ):
     from app.services.project_auth import is_org_owner_or_admin
 
+    # story 5041 B4b — an AGENT's «disconnect this desktop line» is a card too (see `delete_computer`)
+    _agent = await _calling_agent_card_gate(request, db, auth, org_id)
+    if _agent is not None:
+        from app.services import agent_action
+
+        _refuse = _person_session_refusal()
+        _decision = await agent_action.gate_agent_for_org(
+            request, db, auth=auth, agent=_agent, org_id=org_id, action_key="desktop_setup.disconnect", refuse=_refuse, target_label=await _setup_card_name(db, org_id, setup_id),
+        )
+        if _decision is None:  # never (no auto slot)
+            raise _refuse
+        return _decision
     user_id = _human_only(auth)
     # a setup is an org-level record (who connected which device): the org owner/admin gate is its guard, checked here at the
     # route and again in the service; the lookup below is scoped to this org, so another org's id is «not found»
@@ -1075,9 +1198,10 @@ async def post_device_token_code(
 
 @router.post("/device-token-codes/peek", response_model=DeviceTokenCodePeek)
 async def post_device_token_code_peek(
+    request: Request,
     body: DeviceTokenCodeBody, db: AsyncSession = Depends(get_db), auth: AuthContext = Depends(get_current_user),
 ):
-    user_id = _human_only(auth)
+    user_id = await _person_or_open_screen(request, db, auth)
     try:
         peeked = await device_codes.peek_code(db, code=body.code, user_id=user_id)
     except DesktopSetupError as e:

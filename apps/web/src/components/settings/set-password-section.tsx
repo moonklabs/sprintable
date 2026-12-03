@@ -153,7 +153,7 @@ export function SetPasswordSection({ onLoadError }: SetPasswordSectionProps = {}
           <p role="status" aria-live="polite" aria-atomic="true" className="text-ds-body text-ds-done">
             {t('setPasswordSuccess')}
           </p>
-          <Link href="/login" className="inline-flex min-h-11 items-center text-ds-body font-medium text-brand-text hover:text-brand-text/85 lg:min-h-0">
+          <Link href="/login" className="inline-flex touch:min-h-ds-touch items-center text-ds-body font-medium text-brand-text hover:text-ds-ink-2 lg:min-h-0">
             {tCommon('goToLogin')}
           </Link>
         </div>
@@ -222,7 +222,7 @@ export function SetPasswordSection({ onLoadError }: SetPasswordSectionProps = {}
               <ul className="divide-y divide-ds-line text-ds-small">
                 <PasswordRuleItem met={rules.length} label={t('setPasswordRuleLength')} />
                 <li className={`flex items-center gap-1.5 py-1.5 ${categoriesMet >= 3 ? 'text-ds-done' : 'text-ds-ink-3'}`}>
-                  {categoriesMet >= 3 ? <Check className="size-3.5 shrink-0" /> : <Circle className="size-3.5 shrink-0" />}
+                  {categoriesMet >= 3 ? <Check className="size-ds-icon-sm shrink-0" /> : <Circle className="size-ds-icon-sm shrink-0" />}
                   <span>{t('setPasswordRuleCategories', { count: categoriesMet })}</span>
                 </li>
               </ul>
@@ -245,7 +245,7 @@ export function SetPasswordSection({ onLoadError }: SetPasswordSectionProps = {}
 function PasswordRuleItem({ met, label }: { met: boolean; label: string }) {
   return (
     <li className={`flex items-center gap-1.5 py-1.5 ${met ? 'text-ds-done' : 'text-ds-ink-3'}`}>
-      {met ? <Check className="size-3.5 shrink-0" /> : <Circle className="size-3.5 shrink-0" />}
+      {met ? <Check className="size-ds-icon-sm shrink-0" /> : <Circle className="size-ds-icon-sm shrink-0" />}
       <span>{label}</span>
     </li>
   );

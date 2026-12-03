@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
+import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { Button } from '@/components/ui/button';
 import { useRenderNonce } from '@/hooks/use-render-nonce';
 import {
@@ -139,7 +140,9 @@ export function SteerDispatchModal({ projectId, items, onClose, onDispatched }: 
 
         <div className="focus-inset max-h-64 overflow-y-auto py-1">
           {agents === null ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">{t('loading')}</p>
+            <SkeletonGroup label={t('loading')} className="flex flex-col gap-2 px-3 py-3">
+              {[0, 1, 2].map((i) => <Skeleton key={i} variant="text" />)}
+            </SkeletonGroup>
           ) : agents.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted-foreground">{t('steerNoAgents')}</p>
           ) : (
@@ -155,13 +158,13 @@ export function SteerDispatchModal({ projectId, items, onClose, onDispatched }: 
                       // story #3053(2984-S5) — subtle 헤어라인 채택, bg-proof-blue-soft 채움
                       // 폐지(체크박스 자체의 solid fill은 기능 신호라 KEEP).
                       className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                        on ? 'border-proof-blue/40 bg-transparent text-foreground' : 'border-border hover:bg-muted/50'
+                        on ? 'border-proof-blue bg-transparent text-foreground' : 'border-border hover:bg-ds-surface-high'
                       }`}
                     >
                       <span className={`flex size-4 shrink-0 items-center justify-center rounded border ${
                         on ? 'border-proof-blue bg-proof-blue text-background' : 'border-border'
                       }`}>
-                        {on ? <Check className="size-3" strokeWidth={3} aria-hidden="true" /> : null}
+                        {on ? <Check className="size-3" aria-hidden="true" /> : null}
                       </span>
                       <RowName label={rowLabels.get(a.id)} id={a.id} />
                     </button>

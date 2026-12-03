@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import json
 import logging
+import hashlib
 import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from sqlalchemy import and_, func, or_, select, text, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +20,7 @@ from sqlalchemy.orm import aliased
 from app.core.datetime_query import OffsetDatetime
 from app.core.config import settings
 from app.core.log_safe import url_host
-from app.core.pagination import assemble_page, decode_cursor
+from app.core.pagination import assemble_page, decode_cursor, encode_cursor
 from app.dependencies.auth import (
     AuthContext,
     RecipeBoundAuth,
@@ -29,7 +30,7 @@ from app.dependencies.auth import (
     get_verified_org_id_no_project_gate,
 )
 from app.dependencies.database import get_db, get_read_db
-from app.models.conversation import Conversation, ConversationMessage, ConversationParticipant
+from app.models.conversation import Conversation, ConversationMessage, ConversationMessageNonce, ConversationParticipant
 from app.models.doc import Doc
 from app.models.event import Event
 from app.models.gate import Gate
@@ -42,8 +43,10 @@ from app.routers.events import _push_to_agent
 from app.schemas.attachment import validate_attachment_url
 from app.services import chat_presence
 from app.services.agent_runtime import supports_deterministic_command
+from app.services.conversation_auth import channel_project_valid  # story #5032 (C2)
 from app.services.text_preview import NOTIFICATION_BODY_PREVIEW_MAX, plain_text_preview
 from app.services import mcp_attachment_upload
+from app.services.live_names import mention_title, new_message_title
 from app.services.asset_registry import DEFAULT_CONTAINER, sync_attachment_assets
 from app.services.command_classifier import classify_command
 from app.services.event_seq import assign_recipient_seq
@@ -264,6 +267,19 @@ async def _is_org_owner_or_admin(auth: AuthContext, org_id: uuid.UUID, db: Async
     return role in ("owner", "admin")
 
 
+async def _refuse_stale_channel_seat(db: AsyncSession, conv: Conversation, member_id: uuid.UUID) -> None:
+    """story #5032 (C2): the participant-only changes of a room (mute · mark read · add a participant · upload a file · status · title) are refused for a seat in a project's CHANNEL that outlived its
+    project access (or whose project is gone) — the same judge as the read. Any other room: nothing asked."""
+    if conv.is_project_channel is not True:
+        return
+    from app.services.conversation_auth import members_holding_channel_project
+
+    if member_id not in await members_holding_channel_project(
+        db, is_project_channel=True, project_id=conv.project_id, org_id=conv.org_id, member_ids={member_id},
+    ):
+        raise HTTPException(status_code=403, detail="Not a participant")
+
+
 async def _conversation_has_human_participant(conversation_id: uuid.UUID, db: AsyncSession, org_id: uuid.UUID) -> bool:
     """True when the room has a participant who is not a confirmed agent of this organization (private: no admin bypass). One definition — `participant_is_agent`
     (conversation_auth), the same expression the readable predicate uses — so the single-room check, the bulk check and the predicate cannot disagree (story #4846 AC11).
@@ -367,7 +383,11 @@ def _list_unread_counts_stmt(member_id: uuid.UUID, conv_id_list: list[uuid.UUID]
                 ConversationMessage.sender_id.is_distinct_from(member_id),
             ),
         )
-        .where(ConversationParticipant.member_id == member_id)
+        # story #5032 (C2): a project's channel counts only for who holds its project NOW (a stale seat counts nothing)
+        .where(
+            ConversationParticipant.member_id == member_id,
+            channel_project_valid(ConversationParticipant.conversation_id, caller_member_id=member_id, org_id=None),
+        )
         .group_by(ConversationParticipant.conversation_id)
     )
     if conv_id_list is not None:
@@ -600,6 +620,36 @@ def sender_org_id_of(sender: "ResolvedMember | TeamMember | None") -> str | None
     return str(org)
 
 
+def _made_answer_data_minimal(made: dict, msg: ConversationMessage | None = None) -> dict:
+    """story 5095 (B ⑤): the part of a stored message's answer that is certain without a read — `id` · `conversation_id` · the words (plain values taken before the commit); `created_at` only when it is loaded on `msg` (a server-set value
+    that a failed refresh leaves unread — never made up)."""
+    data: dict = dict(made)
+    if msg is not None:
+        try:
+            created = msg.created_at
+            if created is not None:
+                data["created_at"] = created.isoformat()
+        except Exception:  # noqa: BLE001 — an unloaded attribute (a failed refresh): left out
+            pass
+    return data
+
+
+async def _made_answer_without_refresh(made: dict) -> dict:
+    """story 5095 (B ⑤): the commit succeeded and the refresh after it did not — the message is in the room, and the answer says «made» with `id` · `conversation_id` · the words · `created_at` (read in a session of its own; left out
+    when that read fails too). No deliveries are made from here (they need the values the refresh was to read); the log line carries the id."""
+    data = _made_answer_data_minimal(made)
+    try:
+        from app.core.database import async_session_factory
+
+        async with async_session_factory() as _s:
+            created = (await _s.execute(select(ConversationMessage.created_at).where(ConversationMessage.id == uuid.UUID(made["id"])))).scalar_one_or_none()
+        if created is not None:
+            data["created_at"] = created.isoformat()
+    except Exception:  # noqa: BLE001
+        logger.warning("send_message: created_at could not be read after the commit message_id=%s", made["id"], exc_info=True)
+    return {"data": data}
+
+
 def _msg_payload(
     msg: ConversationMessage, sender: "ResolvedMember | TeamMember | None",
     *, references: list[dict[str, str]] | None = None,
@@ -676,11 +726,18 @@ def _msg_payload(
     withheld = _meta.get(DELIVERY_WITHHELD_KEY) if isinstance(_meta, dict) else None
     if withheld and viewer_member_id is not None and msg.sender_id == viewer_member_id:
         payload["delivery_withheld"] = withheld
+    # story 5032 (C2) — what the server DECIDED about who receives this line (agents by id · people as a count), shown under the sender's bubble. The sender's reads only (list · single · replies · the
+    # send answer's own echo); no recipient and no observer gets the key at all. Machine fields only — the screen words it. A tombstone serves none.
+    decision = _meta.get(DELIVERY_DECISION_KEY) if isinstance(_meta, dict) else None
+    if isinstance(decision, dict) and viewer_member_id is not None and msg.sender_id == viewer_member_id and msg.deleted_at is None:
+        payload[DELIVERY_DECISION_KEY] = decision
     # E-ACTIVATION S1: typed activation 필드 top-level 노출(없으면 None). connector 헤더 주입용.
     payload.update(_activation_payload(msg))
     # story #4903 — a tombstone serves NO card: the approval / event / server-command cards live in `msg_metadata` and carry words of their own
     # (an approval's resolution note, an event's payload…) that the tombstone (`content = ""`) did not clear. The keys stay, empty (the shape is the same).
-    _cards = (_approval_payload, _event_payload, _server_command_payload)
+    if msg.deleted_at is None:
+        payload.update(_delivery_timing_payload(msg, viewer_member_id))
+    _cards = (_approval_payload, _event_payload, _server_command_payload, _card_payload, _unfurl_payload, _under_refs_payload, _blocks_payload, _block_answers_payload, _updated_payload, _correction_payload)
     for _card in _cards:
         _fields = _card(msg)
         payload.update({k: None for k in _fields} if msg.deleted_at is not None else _fields)
@@ -692,6 +749,50 @@ _ACTIVATION_KINDS = frozenset({"request", "handoff", "result", "ack"})
 # story #4430 — a message a block kept from some participants: the metadata key on the sent line, and the closed reason.
 DELIVERY_WITHHELD_KEY = "delivery_withheld"
 DELIVERY_WITHHELD_REASON_BLOCKED = "recipient_blocked_sender"
+# story 5032 (C2) — the delivery the router actually decided, kept on the sent line for the sender's later reads (metadata key = the payload key = the send answer's key).
+DELIVERY_DECISION_KEY = "delivery_decision"
+
+
+async def _delivery_decision_of(
+    db: AsyncSession, org_id: uuid.UUID, sender_id: uuid.UUID,
+    participant_ids: set[uuid.UUID], routed_ids: set[uuid.UUID], held_back_ids: set[uuid.UUID],
+) -> dict:
+    """story 5032 (C2) — {"agents_delivered": [id…], "agents_not_delivered": [id…], "humans_delivered": n} for one sent line, built on what the ROUTER saw, not on a fresh read of the room:
+
+      · `routed_ids` = the member ids of the router's decisions — already canonical (an old human alias resolved), in this org, living and (in a project's channel) holding the project; `held_back_ids` = who the
+        send then holds back (agents its runtime cannot take a command · a server command already run · people who blocked the sender). delivered = routed − held back − the sender.
+      · people are COUNTED from those delivered ids, never matched against the raw participant rows (a participant stored under an old alias id would otherwise never equal the router's canonical id and the
+        count would fall short) — and never named. Whoever is delivered and is not an agent is a person.
+      · agents are the only ones that need the participant rows (an agent the router left out is in no decision): `participant_ids` is the rows the pre-check read right after routing (the same savepoint — a
+        participant added or removed in the instant between the two reads can be missing from «not delivered» for that one line; the delivered side always comes from the router itself). The ids of those rows are
+        raw, so they are narrowed to AGENTS OF THIS ORGANIZATION THAT ARE NOT DELETED (`members.org_id` · `deleted_at IS NULL` — the same rows the `team_members` view hands the router): a row left by another
+        organization or by a deleted agent is never reported (its id would otherwise be shown to the sender for the first time and kept on the line). An agent that is inactive or lost the room's project is
+        kept: the router leaves it out of its decisions (an agent without the project is cut from a room that has one), so it lands in «not delivered» with no further rule — it IS in the room.
+      · no reason and no name is carried (muted · «only when called» · chain cap · a block · no project — the screen finds the name from the participant list by id).
+    The sender (under its alias id too) is in none of the lists."""
+    from app.models.member import Member
+    from app.services.member_resolver import canonicalize_member_ids
+
+    sender_ids = {sender_id} | set((await canonicalize_member_ids({sender_id}, db)).values())
+    delivered = routed_ids - held_back_ids - sender_ids
+    candidates = (participant_ids | routed_ids) - sender_ids
+    agent_ids: set[uuid.UUID] = set()
+    if candidates:
+        agent_ids = set((await db.execute(
+            select(Member.id).where(
+                Member.id.in_(candidates), Member.org_id == org_id, Member.type == "agent", Member.deleted_at.is_(None),
+            )
+        )).scalars().all())
+    return {
+        "agents_delivered": sorted(str(i) for i in agent_ids & delivered),
+        "agents_not_delivered": sorted(str(i) for i in agent_ids - delivered),
+        "humans_delivered": len(delivered - agent_ids),
+    }
+
+# story 5046 (C13) — the server's record of how a message went into a working agent's turn: the metadata key (server-written only, by the agent's own host report) and the closed «via» words.
+# `turn` = steered into the turn that was running · `next_turn` = held and sent as the next turn (after the running one ended).
+DELIVERY_LOG_KEY = "delivery_log"
+DELIVERY_VIA = frozenset({"turn", "next_turn"})
 
 
 def _activation_meta(req: "SendMessageRequest") -> dict | None:
@@ -714,6 +815,25 @@ def _event_meta(req: "SendMessageRequest") -> dict | None:
     같은 dict에 additive로 실린다. 없으면 None(완전 additive) — publish_registry_event만
     이 필드를 채운다."""
     return {"event": req.event_context} if isinstance(req.event_context, dict) else None
+
+
+def _card_meta(req: "SendMessageRequest") -> dict | None:
+    """story 5034 (C4): req.card({kind, ref}) → msg_metadata['card']. Re-normalised on the way in (the request model already did; this is the one place that writes it). None when absent."""
+    from app.services.chat_card import normalize_card
+
+    card = normalize_card(req.card)
+    return {"card": card} if card else None
+
+
+def _delivery_meta(req: "SendMessageRequest") -> dict | None:
+    """story 5030 — req.delivery_member_ids → msg_metadata['delivery']['member_ids'] (strings). Read by channel_router only; no client payload carries it."""
+    ids = getattr(req, "delivery_member_ids", None)
+    out: dict = {}
+    if ids:
+        out["member_ids"] = [str(i) for i in ids]
+    if getattr(req, "delivery_mode", None) == "after_turn":  # story 5046: `now` is the default — never stored
+        out["mode"] = "after_turn"
+    return {"delivery": out} if out else None
 
 
 def _work_item_meta(req: "SendMessageRequest") -> dict | None:
@@ -743,6 +863,21 @@ def _combined_msg_metadata(req: "SendMessageRequest") -> dict | None:
     wi = _work_item_meta(req)
     if wi:
         merged.update(wi)
+    cd = _card_meta(req)
+    if cd:
+        merged.update(cd)
+    dl = _delivery_meta(req)
+    if dl:
+        merged.update(dl)
+    if getattr(req, "blocks", None):  # story 5061 (K1): already normalized by the request model
+        merged["blocks"] = req.blocks
+        if getattr(req, "preset", None):  # story 5066 (K5): which form the blocks were spread from (blocks sent by hand carry none)
+            merged["preset"] = req.preset
+        # story 5066 (K5c): whose words are they? `True` = the server's summary of the blocks (an update rewrites them with the new blocks) · `False` = the agent's OWN words (never rewritten — not even when they happen to read like a summary).
+        # A row without the key is from before this marker existed: only THEN does an update compare the words with the summary.
+        merged["summary_filled"] = bool(getattr(req, "_summary_filled", False))
+    if getattr(req, "corrects", None):  # story 5066 (K5c-3): which earlier message this one corrects (checked in `send_message_core` before anything is written)
+        merged["corrects"] = str(req.corrects)
     return merged or None
 
 
@@ -818,6 +953,130 @@ def _notification_event(msg: "ConversationMessage", sender_name: str) -> dict:
     card = _event_payload(msg).get("event") or {}
     # story #4903 — the message's id rides on the card (an id, never words): a delete finds ITS notification rows by it (the row has no other link to the message). Written last, like the name.
     return {**card, "sender_name": sender_name, "message_id": str(msg.id)}
+
+
+def _delivery_timing_payload(msg: "ConversationMessage", viewer_member_id: uuid.UUID | None = None) -> dict:
+    """story 5046 (C13): the sender's choice of WHEN a working agent gets this message, and the server's record of when it did. Additive and sparse — a message sent the old way (`now`, nothing reported) carries NO new key:
+    `delivery_mode: "after_turn"` only when the sender chose it (every reader — the agent's host needs it) · `delivery_log: {agent_member_id: {via, at}}` once an agent's host has reported how the message went into its turn
+    (`report_message_delivery`) — the SENDER's reads only, like story 5032's `delivery_decision` (the line under the sender's bubble): no recipient and no observer gets the key.
+    `__dict__`-only read like the other metadata payloads (no lazy load inside the sync serializer)."""
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    if not isinstance(meta, dict):
+        return {}
+    out: dict = {}
+    delivery = meta.get("delivery")
+    if isinstance(delivery, dict) and delivery.get("mode") == "after_turn":
+        out["delivery_mode"] = "after_turn"
+    log = meta.get(DELIVERY_LOG_KEY)
+    if isinstance(log, dict) and viewer_member_id is not None and msg.sender_id == viewer_member_id:
+        clean = {
+            str(k): {"via": v["via"], "at": v["at"]}
+            for k, v in log.items()
+            if isinstance(v, dict) and v.get("via") in DELIVERY_VIA and isinstance(v.get("at"), str)
+        }
+        if clean:
+            out["delivery_log"] = clean
+    return out
+
+
+def _card_payload(msg: "ConversationMessage") -> dict:
+    """story 5034 (C4): msg_metadata['card'] → payload top-level `card` ({kind, ref} or None). Read back through the same `normalize_card` as the write (a stored value that does not fit is served as no card);
+    additive · `__dict__`-only read like the other card payloads (no lazy load inside the sync serializer)."""
+    from app.services.chat_card import normalize_card
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {"card": normalize_card(meta.get("card")) if isinstance(meta, dict) else None}
+
+
+def _updated_payload(msg: "ConversationMessage") -> dict:
+    """story 5066 (K5c-2): `msg_metadata.updated = {n, at}` → payload `updated` (the card's «updated · when · n-th»), only beside blocks that still fit and only in the shape the update writes (a small positive integer and an ISO moment) — anything else is none."""
+    from app.services.chat_blocks import read_blocks
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    raw = meta.get("updated") if isinstance(meta, dict) and read_blocks(meta.get("blocks")) is not None else None
+    if not isinstance(raw, dict):
+        return {"updated": None}
+    n, at = raw.get("n"), raw.get("at")
+    import re
+
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n < 1_000_000 or not isinstance(at, str) or len(at) > 40 or not re.fullmatch(_ISO_MOMENT, at):
+        return {"updated": None}
+    try:
+        datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return {"updated": None}
+    return {"updated": {"n": n, "at": at}}
+
+
+def _blocks_payload(msg: "ConversationMessage") -> dict:
+    """story 5061 (K1): msg_metadata['blocks'] → payload top-level `blocks` (the normalized list or None). Read back through `read_blocks` (a stored value that does not fit is served as none — the message then shows its
+    own words); additive · `__dict__`-only read like the card payloads."""
+    from app.services.chat_blocks import read_blocks
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    blocks = read_blocks(meta.get("blocks")) if isinstance(meta, dict) and meta.get("blocks") is not None else None
+    import re
+
+    raw_preset = meta.get("preset") if blocks is not None and isinstance(meta, dict) else None
+    # (story 5066 K5: the form name — only beside blocks that still fit, and only a NAME: a short lowercase word with underscores, never a stored string of another shape served raw)
+    preset = raw_preset if isinstance(raw_preset, str) and re.fullmatch(r"(?:org\.)?[a-z][a-z0-9_]{0,63}", raw_preset) else None
+    # story 5101: whose words are on this message — `False` = the agent's own (the room shows them beside the card) · `True` = the server's summary (the card alone) · None = no blocks. The same rule the edit road uses.
+    words_are_summary = words_are_server_summary(getattr(msg, "content", None) or "", meta.get("summary_filled", _NO_MARKER), blocks) if blocks is not None else None
+    return {"blocks": blocks, "preset": preset, "words_are_summary": words_are_summary}
+
+
+def _block_answers_payload(msg: "ConversationMessage") -> dict:
+    """story 5062 (K2): `block_answers` — the press that stands for each answered `choices` / `actions` block of a card (None when none) — and `block_answer` on the LINE a press leaves in the room (what it answers: message ·
+    block · value · label · the options; the screen draws it as a small line, not a bubble). A SEPARATE payload piece from `_blocks_payload` (that one's shape is pinned by the K5 tests); additive · `__dict__`-only read."""
+    from app.services.chat_block_answers import served_answers
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {
+        "block_answers": served_answers(meta),
+        "block_answer": meta.get("block_answer") if isinstance(meta, dict) and isinstance(meta.get("block_answer"), dict) else None,
+    }
+
+
+def _correction_payload(msg: "ConversationMessage") -> dict:
+    """story 5066 (K5c-3): msg_metadata['corrects'] / ['corrected_by'] → payload top-level `corrects` (the id of the earlier message this one corrects) and `corrected_by` ({id, at}: the later message that corrected this one).
+    Each is served only in the shape the server writes (a UUID · an ISO moment with its zone) — anything else is none. A keyed read (`__dict__`-only like the other card payloads)."""
+    import re
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    if not isinstance(meta, dict):
+        return {"corrects": None, "corrected_by": None}
+    by = meta.get("corrected_by")
+    by_id = _uuid_text(by.get("id")) if isinstance(by, dict) else None
+    by_at = by.get("at") if isinstance(by, dict) else None
+    ok_at = isinstance(by_at, str) and len(by_at) <= 40 and re.fullmatch(_ISO_MOMENT, by_at) is not None
+    return {"corrects": _uuid_text(meta.get("corrects")), "corrected_by": {"id": by_id, "at": by_at} if by_id and ok_at else None}
+
+
+def _uuid_text(v: object) -> str | None:
+    if not isinstance(v, str) or len(v) > 40:
+        return None
+    try:
+        return str(uuid.UUID(v))
+    except ValueError:
+        return None
+
+
+def _under_refs_payload(msg: "ConversationMessage") -> dict:
+    """story 5063 (K3): msg_metadata['under_refs'] → payload top-level `under_refs` (a list of `{kind, ref}` POINTERS or None). Nothing else about the objects is stored or served here — their title and state are read, for each viewer,
+    by the part that draws the progress card under the words. Read back through `normalize_under_refs` (a stored value that does not fit is none); additive · `__dict__`-only read."""
+    from app.services.chat_agent_help import normalize_under_refs
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {"under_refs": normalize_under_refs(meta.get("under_refs")) if isinstance(meta, dict) else None}
+
+
+def _unfurl_payload(msg: "ConversationMessage") -> dict:
+    """story 5059 (A): msg_metadata['unfurl'] → payload top-level `unfurl` ({kind, ref} or None) — the object an AGENT's words are shown with, under them (the words stay; `card` is the other way: the card instead of the words).
+    Read back through `normalize_unfurl` (a stored value that does not fit is served as none); additive · `__dict__`-only read like the card payloads."""
+    from app.services.chat_card import normalize_unfurl
+
+    meta = (getattr(msg, "__dict__", None) or {}).get("msg_metadata")
+    return {"unfurl": normalize_unfurl(meta.get("unfurl")) if isinstance(meta, dict) else None}
 
 
 def _server_command_payload(msg: "ConversationMessage") -> dict:
@@ -928,10 +1187,9 @@ async def _dispatch_conversation_event(
     if not participant_ids:
         return []
 
-    member_rows = (await db.execute(
-        select(TeamMember.id, TeamMember.type).where(TeamMember.id.in_(participant_ids))
-    )).all()
-    member_type_map = {r[0]: r[1] for r in member_rows}
+    from app.services.request_memo import member_types
+
+    member_type_map = await member_types(db, set(participant_ids))
 
     # E-EVENT-1CONFIG(이중수신 박멸): webhook-covered agent recipient 는 SSE enqueue 스킵 —
     # webhook 경로(deliver_conversation_message_webhook)가 동일 메시지를 전달하므로(대칭). covered
@@ -1013,6 +1271,41 @@ from app.services.event_room_gate import MENTION_WITHOUT_TEXT_KEYS as _MENTION_W
 from app.services.event_room_gate import payload_without_room_words as _payload_without_room_words  # noqa: E402
 
 
+async def dispatch_conversation_event_live(
+    db: AsyncSession,
+    conversation: Conversation,
+    msg: ConversationMessage,
+    org_id: uuid.UUID,
+    sender: "ResolvedMember | TeamMember",
+    **kwargs,
+) -> None:
+    """a word put into a room by any road OTHER than `send_message` (the approval card · its result line · a command's reply card · the gate lines): the Event rows AND — after the
+    commit that keeps the message — the live frames, as `send_message` pushes them (story 5053 · PO 11-27: on dev a card used to arrive in the database and on the next refresh, but
+    an OPEN list never heard of it, because `_dispatch_conversation_event` RETURNS the frames and these roads dropped them). The push is scheduled with the commit
+    (`schedule_after_commit`): a rolled-back savepoint (a best-effort delivery that failed) pushes nothing."""
+    import functools
+
+    from app.routers.events import _push_to_agent
+    from app.services.after_commit import schedule_after_commit
+
+    pushes = await _dispatch_conversation_event(db, conversation, msg, org_id, sender, **kwargs)
+    if not pushes:
+        return
+    # PEOPLE only (PO 11-27 · C0 5030 «an agent is delivered only a word that calls it»): these roads kept the agent's Event row as before (it is read on the agent's own schedule); the
+    # live frame is for the open web lists of the people in the room — an agent's wake is not widened by this function.
+    # The agents are named from the ANCHOR table (`members`), never the `team_members` VIEW: the view lists a person only once they hold a project grant, and an organisation's owner often
+    # has none — a filter «type == human» over the view dropped exactly that person (dev 11-27: the owner's open list never heard of the card). `_dispatch_conversation_event` itself
+    # treats a recipient the view does not know as a person (`member_type_map.get(pid, "human")`); so does this.
+    from app.models.member import Member
+
+    agents = {r[0] for r in (await db.execute(
+        select(Member.id).where(Member.id.in_([uuid.UUID(pid) for pid, _ in pushes]), Member.type == "agent")
+    )).all()}
+    live = [(pid, payload) for pid, payload in pushes if uuid.UUID(pid) not in agents]
+    if live:
+        schedule_after_commit(db, [functools.partial(_push_to_agent, pid, payload) for pid, payload in live])
+
+
 def _mention_payload_without_text(payload: dict, target_id: uuid.UUID) -> dict:
     return _payload_without_room_words(payload, recipient_id=target_id, mention=True)
 
@@ -1071,12 +1364,26 @@ async def _admit_mentioned_non_participants(
         select(Member.id).where(Member.id.in_(named), Member.org_id == conversation.org_id, Member.type == "agent")
     )).scalars().all()) if named else set()
     outside_agents = named_agents & set(outside)
+    # story #5032 (C2): a project's CHANNEL is for whoever holds its project now — a person or an agent. Someone named there who does not keeps the mention (the bell) and nothing of the
+    # words, whether their seat is old (they are in `current`) or they are outside: and an outsider who does not hold the project is never seated (H1: the mention must not open the channel).
+    from app.services.conversation_auth import members_holding_channel_project
+
+    channel_holders: set[uuid.UUID] | None = None
+    if conversation.is_project_channel is True:
+        channel_holders = await members_holding_channel_project(
+            db, is_project_channel=True, project_id=conversation.project_id, org_id=conversation.org_id, member_ids=set(named),
+        )
     for mid in named:
         if mid in current and mid in named_agents and not await agent_project_valid_for_room(
             db, caller_is_agent=True, caller_id=mid, conv_project_id=conversation.project_id, org_id=conversation.org_id,
         ):
             withheld.add(mid)
+        elif channel_holders is not None and mid in current and mid not in channel_holders:
+            withheld.add(mid)
     for mid in _people_first(outside, outside_agents):
+        if channel_holders is not None and mid not in channel_holders:
+            withheld.add(mid)
+            continue
         if not await _may_seat_mentioned(db, conversation, sender, current, mid, is_agent=mid in outside_agents):
             withheld.add(mid)
             continue
@@ -1448,6 +1755,8 @@ class ConversationResponse(BaseModel):
     # story #4179 — free_response(#2603 멘션 전용 라우팅의 방 단위 예외)가 PATCH 응답에만 있어
     # 웹 토글이 새로 열 때마다 off로 읽혔다(그 상태로 다시 저장하면 꺼짐 — 데이터 훼손). additive.
     free_response: bool = False
+    # story #5032 — true for the room a project owns as its channel (one per project); every other room false
+    is_project_channel: bool = False
     # story #4631 C — the flood block of this conversation, while one is open (else absent): when it opened, how it is released
     # (the org's release_mode) and whether the caller may release it (a human org owner/admin — the release API's own rule).
     circuit_breaker: "CircuitBreakerState | None" = None
@@ -1551,10 +1860,63 @@ class SendMessageRequest(BaseModel):
     # 전달 계통 금지)를 지키면서 publish_registry_event가 이 필드로 "이 메시지가 이벤트
     # 발행분임"을 msg_metadata에 실을 수 있게 한다. 공개 REST 문서에는 안 실을 내부 필드.
     event_context: dict | None = None
+    # story 5034 (C4): the card of a message the SERVER chose to draw as a part of the web's catalogue — `{kind, ref}` only (services/chat_card.py). Server-only like `event_context`: the public route's body
+    # model (HttpSendMessageRequest) refuses any value with 422; the server's own in-process callers (the «show it» tool, step 4) set it. An unknown kind or a reference that is not a UUID is refused at once.
+    card: dict | None = None
+    # story 5030 — the members a SERVER-published notice is FOR (the routing of `publish_registry_event` chose them). An agent in a group room receives only the words that call it
+    # (channel_router); a notice is not a call — calling its agents by `mentioned_ids` would add a second event (the mention) and a bell line for each, so the publisher names its
+    # addressees here instead: stored in `msg_metadata['delivery']` (never sent to a client) and read by the router as «addressed». Server only — see HttpSendMessageRequest.
+    delivery_member_ids: list[uuid.UUID] | None = None
+    # story 5046 (C13) — WHEN the sender wants a working agent to get this: `now` (the meaning today and the default — an absent value is `now`: the host steers a working agent at once where its runtime can) or `after_turn`
+    # (hold it until the agent's current turn ends). A person's / an agent's own choice, so the public route takes it; only `after_turn` is stored (`msg_metadata['delivery']['mode']`) and travels in the message payload.
+    delivery_mode: Literal["now", "after_turn"] | None = None
     # story #3828(UX-v3·대화·BE 1) — 이 메시지가 어느 work_item(story·doc 등) 얘기인지
     # 선택 태그. Pydantic 하위모델 자체가 형식 검증(type 누락·id가 UUID 아님 → 422) —
     # 없으면 완전 무변(approval_target과는 별도 namespace, _work_item_meta 참고).
     work_item: MessageWorkItemTag | None = None
+    # story 5061 (K1) — a LIST of blocks the room draws as one card (services/chat_blocks.py: the closed vocabulary · ≤20 blocks · ≤16KB). An AGENT's field: a person sending it is refused in `send_message_core`; a list that does
+    # not fit the vocabulary is a 422 naming the block. With blocks, `content` may be empty — the server fills it with a summary (head · first text · item count).
+    blocks: list[dict] | None = None
+
+    @field_validator("blocks", mode="before")
+    @classmethod
+    def _blocks_fit_the_vocabulary(cls, v: object) -> list[dict] | None:
+        if v is None:
+            return None
+        from app.services.chat_blocks import InvalidBlocksError, normalize_blocks
+
+        try:
+            return normalize_blocks(v)
+        except InvalidBlocksError as e:
+            raise ValueError(str(e)) from e
+
+    # story 5066 (K5) — a PRESET: «a form name + values», spread by the SERVER into `blocks` (services/chat_presets.py). An agent says «progress_report» and gives the title and the items instead of building twenty blocks;
+    # the stored message carries the spread blocks AND `preset` (which form it is). A person is refused like for blocks (the spread IS blocks — `send_message_core`). A preset together with blocks, values without a preset,
+    # an unknown name · a slot the form does not have · a wrong kind · a required slot missing → 422 naming the slot.
+    preset: str | None = None
+    values: dict | None = None
+    # story 5066 (K5c-3) — «this message corrects THAT earlier message of mine»: the id of an earlier message of the SAME sender in the SAME room (not deleted, not corrected yet). An AGENT's field (a person is refused in
+    # `send_message_core`); a message that is not the sender's own, is in another room, is deleted or does not exist is ONE answer (422 — no way to tell them apart). The server stamps `corrected_by` on the earlier message.
+    corrects: uuid.UUID | None = None
+    _summary_filled: bool = PrivateAttr(default=False)  # (story 5066 K5c: set by the send path when the SERVER wrote the words of a card of blocks — stored as `summary_filled`, so an update knows the words are the server's to rewrite)
+    _preset_degraded: str | None = PrivateAttr(default=None)  # (story 5064 K4: set when an organisation's form could no longer be spread and the card went out as words — the reason, told to the sender in the answer)
+    _preset_origin: list[str] | None = PrivateAttr(default=None)  # (set by the send path when it spreads the form: for each block, the slot that made it — so a later refusal at a block position can name the slot instead)
+
+    @model_validator(mode="after")
+    def _spread_the_preset(self) -> "SendMessageRequest":
+        if self.preset is None:
+            if self.values is not None:
+                raise ValueError("values needs a preset (the form name)")
+            return self
+        if self.blocks:
+            raise ValueError("send either blocks or a preset with values — not both")
+        from app.services.chat_presets import InvalidPresetError, validate
+
+        try:
+            validate(self.preset, self.values)  # (an early 422 naming the slot; the blocks are spread in `send_message_core`, where the organisation's language is known)
+        except InvalidPresetError as e:
+            raise ValueError(str(e)) from e
+        return self
 
     @field_validator("attachments")
     @classmethod
@@ -1562,6 +1924,18 @@ class SendMessageRequest(BaseModel):
         if len(v) > _MAX_ATTACHMENTS:
             raise ValueError(f"too many attachments (max {_MAX_ATTACHMENTS})")
         return v
+
+    @field_validator("card", mode="before")
+    @classmethod
+    def _card_is_a_known_kind_and_a_uuid(cls, v: object) -> dict | None:
+        if v is None:
+            return None
+        from app.services.chat_card import normalize_card
+
+        card = normalize_card(v)
+        if card is None:
+            raise ValueError("card must be {kind, ref}: a kind of the closed list and a UUID reference")
+        return card
 
 
 class HttpSendMessageRequest(SendMessageRequest):
@@ -1574,6 +1948,24 @@ class HttpSendMessageRequest(SendMessageRequest):
     input), so nothing the server publishes changes."""
 
     event_context: None = Field(default=None, description="Set by the server only (the card of an event the server published). Sending a value is refused with 422.")
+    card: None = Field(default=None, description="Set by the server only (the chat card a message is drawn as). Sending a value is refused with 422.")
+
+    @field_validator("card", mode="before")
+    @classmethod
+    def _card_is_server_only(cls, v: object) -> None:
+        if v is not None:
+            raise ValueError("card is set by the server only (it is the chat card the server drew this message as); it cannot be sent to this endpoint")
+        return None
+
+    # story 5030 — likewise server only: a caller of the public route could otherwise name itself «addressed» and be delivered every word of a room it is only in.
+    delivery_member_ids: None = Field(default=None, description="Set by the server only (the members a published notice is for). Sending a value is refused with 422.")
+
+    @field_validator("delivery_member_ids", mode="before")
+    @classmethod
+    def _delivery_member_ids_is_server_only(cls, v: object) -> None:
+        if v is not None:
+            raise ValueError("delivery_member_ids is set by the server only (the addressees of a notice the server published); it cannot be sent to this endpoint")
+        return None
 
     @field_validator("event_context", mode="before")
     @classmethod
@@ -1900,6 +2292,7 @@ async def list_conversations(
             } if latest_msg else None,
             "updated_at": conv.updated_at.isoformat(),
             "free_response": conv.free_response,  # story #4179 — 단건 GET과 같은 값(additive).
+            "is_project_channel": bool(conv.is_project_channel),  # story #5032 — same value as the single GET
         })
 
     return {"data": result, "total": total, "limit": limit, "offset": offset}
@@ -1938,20 +2331,28 @@ async def list_conversations_by_work_item(
     참여 술어(`ConversationParticipant.member_id == 캐폴러`)로 좁힌다. org
     전체 태그 존재 조회(참여 무관)는 다른 질문이라 이 route의 축이 아니다(필요해
     지면 별도 이름의 route로, 이 자리에서 슬쩍 겸하지 않는다)."""
+    from app.services.conversation_auth import conversation_readable_predicate
+    from app.services.project_auth import project_access_valid_correlated
+
     caller = await _resolve_member(auth, org_id, db)
+    caller_is_agent = bool(auth.claims.get("app_metadata", {}).get("api_key_id"))
+    readable = conversation_readable_predicate(
+        Conversation.id, caller_member_id=caller.id, org_id=org_id, admin_bypass_eligible=False,
+        agent_project_valid=(
+            or_(Conversation.project_id.is_(None), project_access_valid_correlated(Conversation.project_id, caller_id=uuid.UUID(auth.user_id), org_id=org_id))
+            if caller_is_agent else True
+        ),
+    )
     subq = (
         select(
             ConversationMessage.conversation_id,
             func.max(ConversationMessage.created_at).label("last_tagged_at"),
         )
         .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
-        .join(
-            ConversationParticipant,
-            ConversationParticipant.conversation_id == ConversationMessage.conversation_id,
-        )
         .where(
             Conversation.org_id == org_id,
-            ConversationParticipant.member_id == caller.id,
+            # (the caller being in the room is the predicate's own first branch — its participant test cannot sit beside a join of the same table in this statement)
+            readable,   # story #5032 (C2): the whole read predicate (the agent's project atom too), not the channel atom alone
             ConversationMessage.msg_metadata["work_item"]["type"].astext == work_item_type,
             ConversationMessage.msg_metadata["work_item"]["id"].astext == str(work_item_id),
         )
@@ -2156,6 +2557,7 @@ async def get_conversation(
         created_at=conv.created_at,
         updated_at=conv.updated_at,
         free_response=conv.free_response,
+        is_project_channel=bool(conv.is_project_channel),
     )
     resp.muted = caller_row is not None and caller_row.muted_at is not None
     if caller_row is not None:
@@ -2302,11 +2704,43 @@ async def _authorize_message_read(
     return conv_project_id
 
 
+async def _messages_page_payload(
+    msgs: list[ConversationMessage], db: AsyncSession, auth: AuthContext, org_id: uuid.UUID,
+) -> list[dict]:
+    """The read-road body of one page of top-level (or reply) messages, oldest → newest: sender · runtime type · stored references
+    in one batch each (no per-message round trip), the viewer's blocks (story #2349). ONE builder for the latest page · a page
+    older than a cursor · a page newer than a cursor · the window around one message (story 5060) — so no road can serve a
+    message in a shape another does not."""
+    sender_ids = {m.sender_id for m in msgs if m.sender_id}
+    member_map = await lookup_members_by_ids(sender_ids, db, org_id=org_id)   # story #4868: org_id narrows the reserved-publisher fallback
+    # story #3106 — runtime_type_map도 페이지 전체 1회 배치(위 member_map과 동일 관례).
+    runtime_type_map = await _lookup_sender_runtime_types(sender_ids, db)
+    # story #2263 AC6(오르테가 판정 2026-07-29): 페이지 전체를 쿼리 1회로 해소(N+1 방지) —
+    # 메시지별 왕복 없음.
+    from app.services.mention_parser import fetch_stored_references
+    refs_by_msg = await fetch_stored_references(
+        db, org_id=org_id, source_type="chat_message", source_ids=[m.id for m in msgs],
+    )
+    blocked_sender_ids, viewer_member_id = await _viewer_blocked_sender_ids(auth, org_id, db)
+
+    return [
+        _msg_payload(
+            m, member_map.get(m.sender_id), references=refs_by_msg.get(m.id, []),
+            blocked_sender_ids=blocked_sender_ids,
+            sender_runtime_type=runtime_type_map.get(m.sender_id) if m.sender_id else None,
+            viewer_member_id=viewer_member_id,
+        )
+        for m in msgs
+    ]
+
+
 @router.get("/{conversation_id}/messages")
 async def list_messages(
     conversation_id: uuid.UUID,
     limit: int = Query(default=30, le=200),
     before: str | None = Query(default=None),
+    after: str | None = Query(default=None),
+    around: uuid.UUID | None = Query(default=None),
     thread_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
@@ -2322,53 +2756,176 @@ async def list_messages(
     수 있었다(docs.py·backlinks.py가 각자 발견해 고친 것과 동형 결함 — #2231이 이 함수를
     "참조 구현"으로 지목했는데 정작 이 결함을 안고 있었다). (created_at, id) 복합 cursor로
     이관 — 순수 리팩터 아님, 기존 cursor 무효화.
+
+    story 5060 — two more ways to read the SAME list (the plain call, `before` and `thread_id` are unchanged):
+    - `after=<cursor>` — the page NEWER than a cursor (oldest → newest; the cursor is a `newer_cursor` this road gave, or any
+      `next_cursor`): `meta` = `{has_newer, newer_cursor}` (it says nothing about the older side — the reader keeps its own).
+    - `around=<message id>` — the window AROUND one message of this room (`limit` rows: about half older · the message ·
+      the rest newer): however old the message is, it is reached in ONE call (the deep link no longer climbs page after page).
+      A reply (a message with a parent) is centred as its PARENT — the main list holds top-level messages only; `meta.anchor_id`
+      is the id that was centred (the one the screen scrolls to). `meta` = the older side as always (`has_more` · `next_cursor`)
+      + the newer side (`has_newer` · `newer_cursor`) + `anchor_id`. A message that is not in this room → 404 (the same as one
+      that does not exist: the room is checked first, the message is looked up only inside it). The two never mix with `before`.
     """
     await _authorize_message_read(conversation_id, db, auth, org_id)
+
+    if (after is not None or around is not None) and before is not None:
+        raise HTTPException(status_code=400, detail="`before` cannot be combined with `after` or `around`")
+    if after is not None and around is not None:
+        raise HTTPException(status_code=400, detail="`after` cannot be combined with `around`")
+    if around is not None and thread_id is not None:
+        raise HTTPException(status_code=400, detail="`around` reads the main list; it cannot be combined with `thread_id`")
+    # a window needs room for the line and one line on each side — a smaller one would say «more» without a cursor to go on with (the plain list keeps its own limits as they were)
+    if around is not None and limit < 3:
+        raise HTTPException(status_code=400, detail="`limit` must be at least 3 with `around`")
+    if after is not None and limit < 1:
+        raise HTTPException(status_code=400, detail="`limit` must be at least 1 with `after`")
 
     if thread_id is None:
         thread_filter = ConversationMessage.thread_id.is_(None)
     else:
         thread_filter = ConversationMessage.thread_id == thread_id
+    in_room = (ConversationMessage.conversation_id == conversation_id, thread_filter)
+    key = tuple_(ConversationMessage.created_at, ConversationMessage.id)
+
+    if after is not None:
+        after_dt, after_id = decode_cursor(after)
+        newer_rows = (await db.execute(
+            select(ConversationMessage).where(*in_room, key > tuple_(after_dt, after_id))
+            .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc()).limit(limit + 1)
+        )).scalars().all()
+        has_newer = len(newer_rows) > limit
+        msgs = list(newer_rows[:limit])
+        data = await _messages_page_payload(msgs, db, auth, org_id)
+        if response is not None:
+            response.headers["X-Result-Count"] = str(len(data))
+        return {"data": data, "meta": {"has_newer": has_newer, "newer_cursor": encode_cursor(msgs[-1].created_at, msgs[-1].id) if has_newer and msgs else None}}
+
+    if around is not None:
+        anchor = (await db.execute(
+            select(ConversationMessage).where(ConversationMessage.id == around, ConversationMessage.conversation_id == conversation_id)
+        )).scalar_one_or_none()
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        if anchor.thread_id is not None:
+            anchor = (await db.execute(
+                select(ConversationMessage).where(ConversationMessage.id == anchor.thread_id, ConversationMessage.conversation_id == conversation_id)
+            )).scalar_one_or_none()
+            if anchor is None:
+                raise HTTPException(status_code=404, detail="Message not found")
+        older_n = max(limit // 2, 0)
+        newer_n = max(limit - 1 - older_n, 0)
+        akey = tuple_(anchor.created_at, anchor.id)
+        older_rows = (await db.execute(
+            select(ConversationMessage).where(*in_room, key < akey)
+            .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc()).limit(older_n + 1)
+        )).scalars().all()
+        newer_rows = (await db.execute(
+            select(ConversationMessage).where(*in_room, key > akey)
+            .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc()).limit(newer_n + 1)
+        )).scalars().all()
+        older_page, has_more, next_cursor = assemble_page(older_rows, older_n, lambda m: (m.created_at, m.id))
+        has_newer = len(newer_rows) > newer_n
+        newer_page = list(newer_rows[:newer_n])
+        msgs = list(reversed(older_page)) + [anchor] + newer_page
+        data = await _messages_page_payload(msgs, db, auth, org_id)
+        if response is not None:
+            response.headers["X-Result-Count"] = str(len(data))
+        return {"data": data, "meta": {
+            "next_cursor": next_cursor, "has_more": has_more,
+            "newer_cursor": encode_cursor(newer_page[-1].created_at, newer_page[-1].id) if has_newer and newer_page else None, "has_newer": has_newer,
+            "anchor_id": str(anchor.id),
+        }}
 
     stmt = (
         select(ConversationMessage)
-        .where(ConversationMessage.conversation_id == conversation_id, thread_filter)
+        .where(*in_room)
         .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
         .limit(limit + 1)
     )
     if before:
         before_dt, before_id = decode_cursor(before)
-        stmt = stmt.where(tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(before_dt, before_id))
+        stmt = stmt.where(key < tuple_(before_dt, before_id))
 
     rows = (await db.execute(stmt)).scalars().all()
     page, has_more, next_cursor = assemble_page(rows, limit, lambda m: (m.created_at, m.id))
     # 화면 표시는 오래된→최신 순(자연스러운 대화 순서) — cursor 경계 계산은 desc 원본
     # `page`(assemble_page가 그 순서로 계산)에서 이미 끝났으니 여기서 reverse해도 안전.
     msgs = list(reversed(page))
-
-    sender_ids = {m.sender_id for m in msgs if m.sender_id}
-    member_map = await lookup_members_by_ids(sender_ids, db, org_id=org_id)   # story #4868: org_id narrows the reserved-publisher fallback
-    # story #3106 — runtime_type_map도 페이지 전체 1회 배치(위 member_map과 동일 관례).
-    runtime_type_map = await _lookup_sender_runtime_types(sender_ids, db)
-    # story #2263 AC6(오르테가 판정 2026-07-29): 페이지 전체를 쿼리 1회로 해소(N+1 방지) —
-    # 메시지별 왕복 없음.
-    from app.services.mention_parser import fetch_stored_references
-    refs_by_msg = await fetch_stored_references(
-        db, org_id=org_id, source_type="chat_message", source_ids=[m.id for m in msgs],
-    )
-    blocked_sender_ids, viewer_member_id = await _viewer_blocked_sender_ids(auth, org_id, db)
-
-    data = [
-        _msg_payload(
-            m, member_map.get(m.sender_id), references=refs_by_msg.get(m.id, []),
-            blocked_sender_ids=blocked_sender_ids,
-            sender_runtime_type=runtime_type_map.get(m.sender_id) if m.sender_id else None,
-            viewer_member_id=viewer_member_id,
-        )
-        for m in msgs
-    ]
+    data = await _messages_page_payload(msgs, db, auth, org_id)
 
     # story #3176 선행조건②(읽기 100개 초과 AU 계측): X-Result-Count = 실제 반환 건수.
+    if response is not None:
+        response.headers["X-Result-Count"] = str(len(data))
+    return {"data": data, "meta": {"next_cursor": next_cursor, "has_more": has_more}}
+
+
+@router.get("/{conversation_id}/messages/search")
+async def search_messages(
+    conversation_id: uuid.UUID,
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=20, ge=1, le=50),
+    cursor: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    response: Response = None,  # type: ignore[assignment]
+) -> dict:
+    """GET /api/v2/conversations/{id}/messages/search?q= — story 5060: find a word inside ONE room, newest first.
+
+    - **who**: the same question `list_messages` asks (`_authorize_message_read`: 404 no such room · 403 not a participant) — read BEFORE the word is looked at,
+      so a room the caller cannot read answers the same whatever the word is. Only THIS room's lines are ever searched (`conversation_id = {id}`).
+    - **which lines**: lines that are not deleted (a deleted line's words were scrubbed, and it stays a tombstone in the list — it is never a hit) and not sent by
+      someone the caller has blocked (the list masks those; the search must not be a way round the mask). Replies count (they carry `thread_id` = the parent).
+    - **how**: a partial, case-insensitive match anywhere in the line (`ILIKE '%word%'`, the word escaped so `%` and `_` mean themselves) — the room is one `conversation_id`
+      range, so no extra index (story 5060 measured the largest dev room first). One character is allowed; a word longer than the bound is refused (422), not cut.
+    - **what comes back**: per hit the line's id · its parent id (`thread_id`) · time · sender (id · name · type) · a short piece around the first match (`snippet`
+      · `cut_before` · `cut_after`) — never the whole long line; `meta` = `{next_cursor, has_more}` with the same composite (created_at, id) cursor as the list
+      (a page cut cannot drop or repeat a line that shares a second with another).
+    """
+    await _authorize_message_read(conversation_id, db, auth, org_id)
+
+    from app.services.chat_room_search import SEARCH_WORD_MAX, LIKE_ESCAPE, like_pattern, make_snippet
+
+    word = q.strip()
+    if not word:
+        raise HTTPException(status_code=422, detail="The word to look for is empty")
+    if len(word) > SEARCH_WORD_MAX:
+        raise HTTPException(status_code=422, detail=f"The word to look for is longer than {SEARCH_WORD_MAX} characters")
+
+    blocked_sender_ids, _viewer = await _viewer_blocked_sender_ids(auth, org_id, db)
+
+    stmt = (
+        select(ConversationMessage.id, ConversationMessage.thread_id, ConversationMessage.created_at, ConversationMessage.sender_id, ConversationMessage.content)
+        .where(
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.deleted_at.is_(None),
+            ConversationMessage.content.ilike(like_pattern(word), escape=LIKE_ESCAPE),
+        )
+        .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
+        .limit(limit + 1)
+    )
+    if blocked_sender_ids:
+        stmt = stmt.where(or_(ConversationMessage.sender_id.is_(None), ConversationMessage.sender_id.not_in(blocked_sender_ids)))
+    if cursor:
+        c_dt, c_id = decode_cursor(cursor)
+        stmt = stmt.where(tuple_(ConversationMessage.created_at, ConversationMessage.id) < tuple_(c_dt, c_id))
+
+    rows = (await db.execute(stmt)).all()
+    page, has_more, next_cursor = assemble_page(rows, limit, lambda r: (r.created_at, r.id))
+
+    sender_ids = {r.sender_id for r in page if r.sender_id}
+    member_map = await lookup_members_by_ids(sender_ids, db, org_id=org_id)
+    data = []
+    for r in page:
+        sender = member_map.get(r.sender_id) if r.sender_id else None
+        data.append({
+            "id": str(r.id),
+            "thread_id": str(r.thread_id) if r.thread_id else None,
+            "created_at": r.created_at.isoformat(),
+            "sender": {"id": str(sender.id), "name": sender.name, "type": sender.type} if sender else None,
+            **make_snippet(r.content, word),
+        })
     if response is not None:
         response.headers["X-Result-Count"] = str(len(data))
     return {"data": data, "meta": {"next_cursor": next_cursor, "has_more": has_more}}
@@ -2418,6 +2975,39 @@ async def get_message(
 
 
 MESSAGE_DELETED_EVENT = "conversation.message_deleted"
+MESSAGE_UPDATED_EVENT = "conversation.message_updated"  # story 5066 (K5c): a card of blocks was updated in place — ids and moments only; each screen reads the message again with its own rights
+
+
+async def _people_to_tell(db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, sender_id: uuid.UUID) -> set:
+    """the people (not agents) in the room NOW, by the SAME resolver a new message uses, minus anyone who BLOCKED the sender (a blocked sender's message never reached them, and a frame about it would tell them one existed). Shared by the delete and the update announcements."""
+    from app.services.member_resolver import conversation_member_ids_in_org
+
+    # the reads run inside a savepoint: a failure rolls back only the savepoint, so the session (and the route's own objects) stay usable after the commit
+    async with db.begin_nested():
+        people = await conversation_member_ids_in_org(db, conversation_id, org_id, humans_only=True)
+        blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == sender_id))).scalars().all())
+    return people - blockers
+
+
+async def _announce_message_updated(
+    db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, message_id: uuid.UUID, sender_id: uuid.UUID, thread_id: uuid.UUID | None, created_at: datetime, updated_at: str,
+) -> None:
+    """story 5066 (K5c-2) — tell the room's people that a card was updated, so a screen that stays open reads it again. **ids and moments only** — never the blocks or the words (each screen asks for the message itself and gets what ITS viewer may see);
+    the same people as a delete (`_people_to_tell`); after the commit; a failure here never fails the update (the new blocks are saved, a reload shows them). The agents in the room are NOT woken: an update is not a message to them."""
+    try:
+        people = await _people_to_tell(db, org_id=org_id, conversation_id=conversation_id, sender_id=sender_id)
+        frame = {
+            "event_type": MESSAGE_UPDATED_EVENT,
+            "conversation_id": str(conversation_id),
+            "id": str(message_id),
+            "thread_id": str(thread_id) if thread_id else None,
+            "created_at": created_at.isoformat() if created_at else None,
+            "updated_at": updated_at,
+        }
+        for pid in sorted(people, key=str):
+            _push_to_agent(str(pid), {**frame, "recipient_id": str(pid)})
+    except Exception:
+        logger.warning("conversation.message_updated announce failed conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
 
 
 async def _announce_message_deleted(
@@ -2436,13 +3026,7 @@ async def _announce_message_deleted(
     - **when**: after the commit (the message is a tombstone before anyone hears of it), once — the first delete only.
     - a failure here never fails the delete: the tombstone is committed, a reload still shows it."""
     try:
-        from app.services.member_resolver import conversation_member_ids_in_org
-
-        # the reads run inside a savepoint: a failure rolls back only the savepoint, so the session (and the route's own objects) stay usable after the commit
-        async with db.begin_nested():
-            people = await conversation_member_ids_in_org(db, conversation_id, org_id, humans_only=True)
-            blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == sender_id))).scalars().all())
-        people = people - blockers
+        people = await _people_to_tell(db, org_id=org_id, conversation_id=conversation_id, sender_id=sender_id)
         frame = {
             "event_type": MESSAGE_DELETED_EVENT,
             "conversation_id": str(conversation_id),
@@ -2516,11 +3100,274 @@ async def delete_message(
         db, org_id=org_id, message_id=msg.id, conversation_id=conversation_id, created_at=msg.created_at, old_content=old_content,
         summary_without_words=_build_message_summary("", member.name, False),
     )
+    # story 5066 (K5c-3): a deleted correction takes its mark off the earlier message («corrected» would point at nothing) — the stamp is cleared only where it names THIS message; announced like any change of that message
+    unstamped: tuple[uuid.UUID, uuid.UUID, uuid.UUID | None, datetime] | None = None
+    unstamp_at = datetime.now(timezone.utc).isoformat()
+    corrected_id = _uuid_text((msg.msg_metadata or {}).get("corrects")) if first_delete else None
+    if corrected_id:
+        earlier = (await db.execute(
+            select(ConversationMessage).where(ConversationMessage.id == uuid.UUID(corrected_id), ConversationMessage.conversation_id == conversation_id).with_for_update()
+        )).scalar_one_or_none()
+        by = (earlier.msg_metadata or {}).get("corrected_by") if earlier is not None else None
+        if earlier is not None and isinstance(by, dict) and by.get("id") == str(msg.id):
+            earlier.msg_metadata = {**(earlier.msg_metadata or {}), "corrected_by": None}
+            unstamped = (earlier.id, earlier.sender_id, earlier.thread_id, earlier.created_at)
     await db.commit()
+    if unstamped is not None:
+        await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=unstamped[0], sender_id=unstamped[1], thread_id=unstamped[2], created_at=unstamped[3], updated_at=unstamp_at)
     if first_delete:
         await _announce_message_deleted(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, deleted_at=msg.deleted_at)
 
     return {"id": str(msg.id), "deleted_at": msg.deleted_at.isoformat() if msg.deleted_at else None}
+
+
+BLOCK_ANSWERED_EVENT = "conversation.block_answered"
+
+
+class BlockAnswerBody(BaseModel):
+    """story 5062 (K2) — the press: the stored option's `value` (the label is read from the STORED block, never from here)."""
+
+    model_config = ConfigDict(extra="forbid")
+    value: str = Field(min_length=1, max_length=64)
+
+
+async def _announce_block_answered(
+    db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, message_id: uuid.UUID, block_index: int, answer: dict, presser_id: uuid.UUID,
+) -> None:
+    """story 5062 (K2) — tell the room's people that a card was answered, so another open screen (another tab · another person) turns the card into «○○님이 B를 골랐어요» without a reload.
+    Who: the people in the room NOW, as `_announce_message_deleted` finds them (the org's own members · humans only) — except those who blocked the presser (the line the press leaves is said in
+    their name, which a blocker never receives). What: the card's id · the block's index · the answer that stands (value · label · who · when) — the words the card already showed. After the commit;
+    a failure here never fails the press (the answer is stored: a reload shows it)."""
+    try:
+        from app.services.member_resolver import conversation_member_ids_in_org
+
+        async with db.begin_nested():
+            people = await conversation_member_ids_in_org(db, conversation_id, org_id, humans_only=True)
+            blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == presser_id))).scalars().all())
+        frame = {
+            "event_type": BLOCK_ANSWERED_EVENT, "conversation_id": str(conversation_id), "id": str(message_id),
+            "block_index": block_index, "answer": answer,
+        }
+        for pid in sorted(people - blockers, key=str):
+            _push_to_agent(str(pid), {**frame, "recipient_id": str(pid)})
+    except Exception:
+        logger.warning("conversation.block_answered announce failed conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
+
+
+@router.post("/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer", status_code=200)
+async def answer_message_block(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    block_index: int,
+    body: BlockAnswerBody,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+) -> dict:
+    """POST /api/v2/conversations/{id}/messages/{message_id}/blocks/{index}/answer — story 5062 (K2): a person presses a button of a card (a `choices` / `actions` block).
+
+    The room is read FIRST (`_authorize_message_read`: 404 no room · 403 not a participant — before the message or the value is looked at), then `services/chat_block_answers.answer_block`
+    takes the press ONCE (403 an agent · 404 a deleted message / not a button block · 422 a value the stored block does not have · 409 already answered, with the answer that stands). The press
+    also leaves one line in the room in the presser's name, addressed to the agent that sent the card (what the agent receives); the open screens of the room hear `conversation.block_answered`."""
+    from app.services.chat_block_answers import BlockAnswerError, answer_block
+
+    await _authorize_message_read(conversation_id, db, auth, org_id)
+    member = await _resolve_room_member(auth, org_id, db, conversation_id)
+    try:
+        answer, msg, conv, line = await answer_block(
+            db, org_id=org_id, conversation_id=conversation_id, message_id=message_id, block_index=block_index, value=body.value, member=member,
+        )
+    except BlockAnswerError as e:
+        await db.rollback()
+        if e.status == 409:
+            raise HTTPException(status_code=409, detail={"code": "BLOCK_ALREADY_ANSWERED", "message": e.detail, "answer": e.answer}) from e
+        raise HTTPException(status_code=e.status, detail=e.detail) from e
+    # the line reaches the agent by the road an approval's result line takes (the Event rows now · the live frames to the room's people after the commit)
+    # whoever BLOCKED the presser does not receive the line said in their name (as a blocked sender's message never reaches the blocker — and the `block_answered` frame leaves them out too)
+    blockers = set((await db.execute(select(UserBlock.blocker_member_id).where(UserBlock.blocked_member_id == member.id))).scalars().all())
+    await dispatch_conversation_event_live(db, conv, line, org_id, member, exclude_ids=blockers)
+    await db.commit()
+    await _announce_block_answered(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, block_index=block_index, answer=answer, presser_id=member.id)
+    return {"id": str(msg.id), "block_index": block_index, "answer": answer, "line_id": str(line.id)}
+
+
+class UpdateMessageRequest(BaseModel):
+    """story 5066 (K5c-2) — the body of an UPDATE of a card an agent already sent: the new blocks, as `blocks` OR as a form + values (`preset` + `values`) — exactly one of the two. Nothing else can be changed through it (not the words, not the room)."""
+
+    model_config = ConfigDict(extra="forbid")
+    blocks: list[dict] | None = None
+    preset: str | None = None
+    values: dict | None = None
+
+    @field_validator("blocks", mode="before")
+    @classmethod
+    def _blocks_fit_the_vocabulary(cls, v: object) -> list[dict] | None:
+        if v is None:
+            return None
+        from app.services.chat_blocks import InvalidBlocksError, normalize_blocks
+
+        try:
+            return normalize_blocks(v)
+        except InvalidBlocksError as e:
+            raise ValueError(str(e)) from e
+
+    @model_validator(mode="after")
+    def _exactly_one_way(self) -> "UpdateMessageRequest":
+        if self.preset is None:
+            if self.values is not None:
+                raise ValueError("values needs a preset (the form name)")
+            if not self.blocks:
+                raise ValueError("blocks or a preset with values is required")
+            return self
+        if self.blocks:
+            raise ValueError("send either blocks or a preset with values — not both")
+        from app.services.chat_presets import InvalidPresetError, validate
+
+        try:
+            validate(self.preset, self.values)
+        except InvalidPresetError as e:
+            raise ValueError(str(e)) from e
+        return self
+
+
+_NO_MARKER = object()  # (the key `summary_filled` is not on the row at all — a message from before the marker existed)
+
+
+def words_are_server_summary(words: str, marker: object, blocks: list) -> bool:
+    """story 5101 — whose words stand on a message that carries blocks? `True` = the SERVER's summary of the blocks (the card says it all) · `False` = the agent's OWN words (they must be shown beside the card).
+    ONE rule for the edit road (`update_message_blocks`) and the read payload (`_blocks_payload`) so they can never tell two different stories: the stored marker `summary_filled` when the row has one (`True` only for a real
+    `True`; `False` or a stored null = the agent's words); a row from before the marker existed (the key is NOT there) is the server's words only when they equal the summary of its blocks, in either locale.
+    `marker` = the KEYED read of the stored column by the caller — `meta.get("summary_filled", _NO_MARKER)` — never the whole column (the story 5032 ratchet: no road hands the whole `msg_metadata` on)."""
+    from app.services.chat_blocks import summary_text
+
+    return marker is True or (marker is _NO_MARKER and words in (summary_text(blocks, "ko"), summary_text(blocks, "en")))
+_UPDATED_N_MAX = 999_999  # (the read serves `updated` only below 1_000_000 — the counter stops here)
+_ISO_MOMENT = r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)"  # (a moment with a time AND a zone, every part in its range — never a bare date, never `T24:00`; `fromisoformat` then judges the calendar day)
+
+
+def _answered_block_indexes(answers: object) -> list[int] | None:
+    """the block numbers a person has already answered (`msg_metadata.block_answers`, story 5062 K2: keyed by block NUMBER), or None when the stored value is not a shape we understand — which is read as «cannot be sure»: the caller then refuses to change the message."""
+    if answers is None:
+        return []
+    if not isinstance(answers, dict):
+        return None
+    out: list[int] = []
+    for key in answers:
+        try:
+            out.append(int(key))
+        except (TypeError, ValueError):
+            return None
+    return out
+
+
+@router.patch("/{conversation_id}/messages/{message_id}", status_code=200)
+async def update_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: UpdateMessageRequest,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+) -> dict:
+    """PATCH /api/v2/conversations/{id}/messages/{message_id} — story 5066 (K5c-2): update a card of blocks IN PLACE (a progress report that goes on · a PR that moves from CI to merge).
+
+    - **who**: only the AGENT that sent the message (the read gate first — a person who left the room gets the same 403 as for a delete — then the owner check). A person, another agent: 403. The new blocks are an agent's words, checked by the
+      SAME rules as a send (`_resolve_agent_blocks`: the closed vocabulary · the limits · every object checked against the sender's own rights · a form spread in the organisation's language, a refusal naming the value).
+    - **what**: a message that carries blocks and is not deleted (404 for a deleted one · 422 for a message without blocks). The blocks are replaced WHOLE (and `preset`: the form's name when sent as a form, else none); the words are rewritten with the
+      new blocks' summary only when they were the SERVER's summary (`summary_filled`, or the old summary's exact words) — an agent's own words are kept.
+    - **answers stay true**: a person's answer is kept by the NUMBER of the block (`msg_metadata.block_answers`, story 5062). A block that has an answer must stay exactly where it is and exactly as it is — else 409 — so an answer can never land on another block or
+      on an option nobody saw.
+    - **counted atomically**: the row is locked, `msg_metadata.updated = {n, at}` goes up by one (the card says «updated · when · n-th»).
+    - **no wake, no bell**: nothing but this row changes — no event, no notification, no delivery, no activity row; the room's PEOPLE hear `conversation.message_updated` (ids and moments only) and read the message again; agents are not woken.
+    """
+    room_project_id = await _authorize_message_read(conversation_id, db, auth, org_id)  # (the room's project — the scope a bare «#N» of the new words is read in, as in a send)
+    member = await _resolve_room_member(auth, org_id, db, conversation_id)
+
+    msg = (await db.execute(
+        select(ConversationMessage).where(ConversationMessage.id == message_id, ConversationMessage.conversation_id == conversation_id).with_for_update()
+    )).scalar_one_or_none()
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if msg.sender_id != member.id:
+        raise HTTPException(status_code=403, detail="Not the message owner")
+    if member.type != "agent":
+        raise HTTPException(status_code=403, detail="Blocks are written by agents only")
+    if msg.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    from app.services.chat_blocks import read_blocks, summary_text
+    from app.services.org_locale import resolve_org_locale
+
+    old_blocks = read_blocks((msg.msg_metadata or {}).get("blocks"))
+    if old_blocks is None:
+        raise HTTPException(status_code=422, detail="This message carries no blocks to update")
+    locale = await resolve_org_locale(db, org_id)
+    _degraded: list[str] = []
+    new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=body.blocks, preset=body.preset, values=body.values, locale=locale, degraded=_degraded)
+
+    answered = _answered_block_indexes((msg.msg_metadata or {}).get("block_answers"))
+    if answered is None or any(i < 0 or i >= len(old_blocks) or i >= len(new_blocks) or new_blocks[i] != old_blocks[i] for i in answered):
+        raise HTTPException(status_code=409, detail="A block that has been answered must stay where it is, exactly as it is")
+
+    old_words = msg.content or ""
+    server_words = words_are_server_summary(old_words, (msg.msg_metadata or {}).get("summary_filled", _NO_MARKER), old_blocks)  # (an agent's own words carry `False` · a stored null is no marker either: neither is ever mistaken for the summary)
+    prev = (msg.msg_metadata or {}).get("updated")
+    prev_n = prev.get("n") if isinstance(prev, dict) else None
+    n = min((prev_n if isinstance(prev_n, int) and not isinstance(prev_n, bool) and 0 <= prev_n < 1_000_000 else 0) + 1, _UPDATED_N_MAX)  # (stops at the largest number the read serves — it never wraps back to 1)
+    updated_at = datetime.now(timezone.utc).isoformat()
+
+    # the words (when they are the server's summary) are rewritten from the new blocks — and a message's REFERENCES are read off its words (`entity:` tokens: a head or a first text block may carry one), so what the words point
+    # at is settled again in the same transaction: the same bare «#N» promotion a send does, then a FULL reconcile (`known_new` is off on a road that edits: a reference the new words no longer carry is deleted, never left
+    # behind), then the object shown under the words (5059) is chosen again from what now stands. The agent's own words are not touched — the reconcile still runs (it only confirms what is there; `origin` is kept).
+    from app.services.mention_parser import auto_story_ids_of_chat_message, extract_chat_entity_mentions, fetch_stored_references, reconcile_chat_mentions
+    from app.services.reference_registry import WRITE_TARGET_TYPES_WITH_TARGET_ONLY
+
+    new_words = summary_text(new_blocks, locale) if server_words else old_words
+    auto_ids: set[uuid.UUID] = set()
+    if server_words:
+        explicit_before = {eid for etype, eid in extract_chat_entity_mentions(new_words) if etype == "story"}
+        if room_project_id is not None:  # (a room without a project has no number space: nothing is promoted — as in a send)
+            from app.services.story_ref_promoter import promote_bare_story_refs
+
+            new_words, auto_ids = await promote_bare_story_refs(db, org_id=org_id, project_id=room_project_id, content=new_words)
+        auto_ids -= explicit_before
+    else:  # (the words stay: a story the SEND promoted from a bare number stays 'auto', not turned 'explicit' by this update)
+        auto_ids = await auto_story_ids_of_chat_message(db, org_id=org_id, message_id=msg.id)
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    try:
+        async with db.begin_nested():  # (reads only — a savepoint, so a failed read cannot poison the update's own transaction)
+            pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=new_words, sender_id=msg.sender_id))
+    except Exception:  # noqa: BLE001 — best effort, as in a send
+        logger.warning("pr address story read failed on update (non-blocking) message=%s", msg.id, exc_info=True)
+        pr_story_ids = ()
+    # story 5068: the stories of the GitHub PR addresses stay references of the message (the address itself is never rewritten)
+    await reconcile_chat_mentions(
+        db, org_id=org_id, message_id=msg.id, content=new_words, created_by=msg.sender_id,
+        auto_story_ids=frozenset(auto_ids), target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY, extra_story_ids=pr_story_ids,
+    )
+    unfurl_write: dict = {}
+    if server_words:
+        stored_refs = (await fetch_stored_references(db, org_id=org_id, source_type="chat_message", source_ids=[msg.id])).get(msg.id, [])
+        unfurl = None
+        if stored_refs:
+            try:
+                from app.services.chat_card import choose_unfurl
+
+                async with db.begin_nested():  # (reads only — a failed choice leaves the card without an object, never fails the update)
+                    unfurl = await choose_unfurl(db, org_id=org_id, sender=member, content=new_words, resolved_refs=stored_refs, auto_story_ids=frozenset(auto_ids), extra_story_ids=pr_story_ids)
+            except Exception:  # noqa: BLE001 — best effort, as in a send
+                logger.warning("unfurl choice failed on update (non-blocking) message=%s", msg.id, exc_info=True)
+        unfurl_write = {"unfurl": unfurl}
+    msg.msg_metadata = {**(msg.msg_metadata or {}), "blocks": new_blocks, "preset": body.preset, "updated": {"n": n, "at": updated_at}, **({"summary_filled": True, **unfurl_write} if server_words else {})}
+    if server_words:
+        msg.content = new_words
+    await db.commit()
+    await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=msg.id, sender_id=msg.sender_id, thread_id=msg.thread_id, created_at=msg.created_at, updated_at=updated_at)
+    out: dict = {"id": str(msg.id), "blocks": new_blocks, "preset": body.preset, "content": msg.content, "updated": {"n": n, "at": updated_at}, "words_are_summary": server_words}  # (story 5101: the same flag every other read of the card carries — a consumer that takes this answer as the message must not lose the agent's own words)
+    if _degraded:  # story 5064 K4: the organisation's form could not be spread — the card is now words; the sender hears why
+        out["preset_degraded"] = {"reason": _degraded[0]}
+    return out
 
 
 @router.get("/{conversation_id}/messages/{message_id}/replies")
@@ -2611,13 +3458,20 @@ async def list_working_members(
     )).scalar_one_or_none()
     if participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
+    from app.services.conversation_auth import members_holding_rooms_channel_project   # story #5032 (C2): a seat that outlived its project access sees nothing of a channel
+
+    if sender.id not in await members_holding_rooms_channel_project(db, conversation_id, org_id, {sender.id}):
+        raise HTTPException(status_code=403, detail="Not a participant")
 
     # 본인은 제외 — 내가 typing 중인 건 내 UI에 안 띄움(memo presence.py 동형).
     items = [
         e for e in await chat_presence.list_working(str(conversation_id))
         if e["member_id"] != str(sender.id)
     ]
-    return {"data": items}
+    # story 5046 (C13): per working agent — does a HOST run it? (the web draws the «지금 끼어들기 / 끝나고 이어서» choice only for those). One helper, the same answer the SSE event carries.
+    from app.services.agent_push_reach import with_host_run
+
+    return {"data": await with_host_run(db, items)}
 
 
 @router.patch("/{conversation_id}/mute")
@@ -2648,6 +3502,7 @@ async def set_conversation_mute(
     )).scalar_one_or_none()
     if participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
+    await _refuse_stale_channel_seat(db, conv, sender.id)
 
     participant.muted_at = datetime.now(timezone.utc) if body.muted else None
     await db.commit()
@@ -2678,6 +3533,7 @@ async def mark_conversation_read(
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     sender = await _resolve_room_member(auth, org_id, db, conversation_id)
+    await _refuse_stale_channel_seat(db, conv, sender.id)
     up_to = body.up_to or datetime.now(timezone.utc)
 
     result = await db.execute(_mark_read_update_stmt(conversation_id, sender.id, up_to))
@@ -2799,6 +3655,7 @@ async def add_participant(
     )).scalar_one_or_none()
     if is_participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
+    await _refuse_stale_channel_seat(db, conv, sender.id)
 
     # 추가 대상 멤버가 같은 org인지 확인
     # E-MEMBER-SSOT Phase 0: grant-only 휴먼(org_member)도 참가자로 추가 허용
@@ -2814,6 +3671,14 @@ async def add_participant(
         db, caller_is_agent=getattr(target, "type", None) == "agent", caller_id=body.member_id, conv_project_id=conv.project_id, org_id=org_id,
     ):
         raise HTTPException(status_code=403, detail="Agent has no access to this room's project")
+    # story #5032 (C2): a project's channel is for whoever holds the project — a person with no access to it is not put in it by a participant (an agent is asked above as in any room; here both are)
+    if conv.is_project_channel is True:
+        from app.services.conversation_auth import members_holding_channel_project
+
+        if body.member_id not in await members_holding_channel_project(
+            db, is_project_channel=True, project_id=conv.project_id, org_id=org_id, member_ids={body.member_id},
+        ):
+            raise HTTPException(status_code=403, detail="No access to this channel's project")
 
     # E-MSG-POLICY S1: 참가자 추가도 동일 정책 게이트 (back-door 차단).
     # 기존 참가자 ∪ 신규 대상으로 각 에이전트 정책 재검증 (list 모드 비허용 휴먼 추가 시 403 등).
@@ -2878,11 +3743,308 @@ async def send_message(
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    response: Response = None,  # type: ignore[assignment]  # injected by FastAPI; LAST and optional so a direct call of this function (tests) is unchanged
 ) -> dict:
     """POST /api/v2/conversations/{id}/messages — 전송 + SSE dispatch."""
-    return await send_message_core(conversation_id, body, background_tasks, db=db, auth=auth, org_id=org_id)
+    out = await send_message_core(conversation_id, body, background_tasks, db=db, auth=auth, org_id=org_id)
+    if isinstance(out, SendReplay) and response is not None:
+        response.status_code = 200  # story 5043: the SAME message answered again (nothing new was made) — not a «created»
+    return out
 
 
+class ShowCardRequest(BaseModel):
+    """story 5034 (C4 step 4): the body of «show a card in chat» — an agent names a kind and a reference, nothing else of the card (its looks, its title, the viewer's words are the web's and the viewer's own)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    ref: str
+    note: str | None = Field(default=None, max_length=200, description="One short sentence to go with the card (optional).")
+    # The MCP client puts its own key's context on EVERY POST body (api_client: project_id · org_id · created_by). They are accepted here only so that call is not a 422 — they are never read: who the
+    # agent is, which org and which project it may look at come from its key, not from the body. Any OTHER extra word is still refused.
+    project_id: str | None = Field(default=None, exclude=True)
+    org_id: str | None = Field(default=None, exclude=True)
+    created_by: str | None = Field(default=None, exclude=True)
+
+
+_SHOW_CARD_NOT_FOUND = "Target not found"
+
+
+async def _run_background_tasks_quietly(background_tasks: BackgroundTasks) -> None:
+    """Run what the message road queued for after the response (live delivery · «agent replied» marks) NOW — an exception answer drops them. A task that fails is logged and the next one still runs: the agent's
+    answer must stay the one 404 (never a 500 that tells it something went wrong around its refused card), and the tasks are run once (the list is emptied)."""
+    tasks = list(background_tasks.tasks)
+    background_tasks.tasks.clear()
+    for task in tasks:
+        try:
+            await task()
+        except Exception:  # noqa: BLE001 — logged below; the refusal answer does not depend on it
+            logger.warning("show_card: a background task of the refused card failed", exc_info=True)
+
+
+@router.post("/{conversation_id}/card", status_code=201)
+async def show_card(
+    conversation_id: uuid.UUID,
+    body: ShowCardRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+) -> dict:
+    """POST /api/v2/conversations/{id}/card — an AGENT asks to show an object (kind + reference) in this room as a card (story 5034, C4 step 4).
+
+    The server — not the agent — decides what the card is: it writes `{kind, ref}` through the in-process message road (the public message route refuses a `card`). If the agent can see the object's project the card
+    is posted as the agent's message (201). If it cannot — or the object does not exist, which is NOT told apart — a REFUSED card (`refused_for` = this agent) is posted instead, so each person in the room sees
+    it by THEIR rights (the web: a viewer who can see the object is told which agents can; one who cannot sees «not found»), and the agent itself gets the same 404 «Target not found» either way (no list, no hint).
+    Only an agent key may call this (a person shows a thing by writing its link)."""
+    from app.services.chat_card import TOOL_KINDS, card_text, deploy_card_visible, normalize_card, resolver_kind
+    from app.services.org_locale import resolve_org_locale
+    from app.services.project_auth import has_project_access
+    from app.services.reference_registry import PROJECT_ID_RESOLVERS
+
+    if not (auth.claims.get("app_metadata") or {}).get("api_key_id"):
+        raise HTTPException(status_code=403, detail="agents only")
+    card = normalize_card({"kind": body.kind, "ref": body.ref})
+    if card is None or card["kind"] not in TOOL_KINDS:
+        raise HTTPException(status_code=422, detail="kind must be one of " + ", ".join(TOOL_KINDS) + " and ref a UUID")
+    agent_id = uuid.UUID(auth.user_id)
+    if card["kind"] == "deploy":
+        # a person's placement in a project is not an object of ONE project: the card is allowed by the ROOM's project and the target being an agent of this organization (see deploy_card_visible)
+        visible = await deploy_card_visible(db, org_id, agent_id, conversation_id, uuid.UUID(card["ref"]))
+    else:
+        pid = await PROJECT_ID_RESOLVERS[resolver_kind(card["kind"])](db, org_id, uuid.UUID(card["ref"]))
+        visible = pid is not None and await has_project_access(db, agent_id, pid, org_id)
+    posted = {**card} if visible else {**card, "refused_for": str(agent_id)}
+    out = await send_message_core(
+        conversation_id,
+        SendMessageRequest(content=(body.note or "").strip() or card_text(card["kind"], refused=not visible, locale=await resolve_org_locale(db, org_id)), mentioned_ids=[], card=posted),
+        background_tasks, db=db, auth=auth, org_id=org_id,
+    )
+    if not visible:
+        # the refused card is posted (and committed by the message road) — its live delivery (an exception answer drops the response's background work) is run here; the agent's own answer is the one 404,
+        # the same for «missing» and «not yours»
+        await _run_background_tasks_quietly(background_tasks)
+        raise HTTPException(status_code=404, detail=_SHOW_CARD_NOT_FOUND)
+    return out
+
+
+class DeliveryReportRequest(BaseModel):
+    """story 5046 (C13): what an agent's host tells the server about HOW a chat message went into the agent — only the closed word; the TIME is the server's own clock (a host cannot back- or forward-date it)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    via: Literal["turn", "next_turn"]
+
+
+@router.post("/{conversation_id}/messages/{message_id}/delivery", status_code=200)
+async def report_message_delivery(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: DeliveryReportRequest,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+) -> dict:
+    """POST /api/v2/conversations/{id}/messages/{mid}/delivery — an AGENT's host records how a chat message went into the agent's turn (story 5046, C13).
+
+    Only the recipient itself may write its own line: the caller must be an agent key, and that agent must be a recipient of THIS message (it has the `conversation.message_created` event for it) — anything else
+    (a person, another agent, a message of another room or organization, a missing message) is the same 404. The time is the server's clock; the first report of an agent for a message wins (a repeat answers with the
+    stored line and changes nothing), so a host retry is safe and a later report cannot rewrite history. Stored at `msg_metadata['delivery_log'][agent_member_id]`; served on the message as `delivery_log`."""
+    if not (auth.claims.get("app_metadata") or {}).get("api_key_id"):
+        raise HTTPException(status_code=403, detail="agents only")
+    agent_id = uuid.UUID(auth.user_id)
+    from sqlalchemy import and_, text as _sql
+
+    from app.services.project_auth import has_project_access
+
+    # ONE read decides it all: the message, its room's project, and whether THIS agent has the event for it. A message that exists but is not this agent's costs the same single query as a missing one — nothing
+    # further is looked at for a caller that is not a recipient, so the two cannot be told apart by timing either.
+    found = (await db.execute(
+        select(Conversation.project_id)
+        .select_from(ConversationMessage)
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+        .join(Event, and_(
+            Event.source_entity_id == ConversationMessage.id, Event.recipient_id == agent_id, Event.org_id == org_id,
+            Event.event_type == "conversation.message_created", Event.source_entity_type == "conversation_message",
+        ))
+        .where(ConversationMessage.id == message_id, ConversationMessage.conversation_id == conversation_id, Conversation.org_id == org_id, ConversationMessage.deleted_at.is_(None))
+        .limit(1)
+    )).first()
+    # an agent that has lost the room's project is no longer a reader of the room (story 4846 AC12): it does not write on its messages either (defence in depth — it is not sent them in the first place)
+    if found is None or (found[0] is not None and not await has_project_access(db, agent_id, found[0], org_id)):
+        raise HTTPException(status_code=404, detail="Message not found")
+    # ONE atomic statement: the agent's line is added only if it has none yet (the first report stays — two reports at once: the second waits for the row, re-checks, and changes nothing), and nothing else in the
+    # message's metadata is rewritten (an approval or a card written at the same moment is not lost — no whole-document read-modify-write)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    params = {"mid": message_id, "aid": str(agent_id), "via": body.via, "at": now_iso}
+    # (a message sent without any metadata holds a JSON `null`, not an SQL NULL — `jsonb_set` cannot set a path in a scalar, so anything that is not an object is read as an empty one)
+    doc = "(CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END)"
+    log = "(CASE WHEN jsonb_typeof(metadata->'delivery_log') = 'object' THEN metadata->'delivery_log' ELSE '{}'::jsonb END)"
+    await db.execute(_sql(
+        f"UPDATE conversation_messages SET metadata = jsonb_set({doc}, '{{delivery_log}}', "
+        f"{log} || jsonb_build_object(CAST(:aid AS text), jsonb_build_object('via', CAST(:via AS text), 'at', CAST(:at AS text))), true) "
+        f"WHERE id = :mid AND deleted_at IS NULL AND NOT jsonb_exists({log}, CAST(:aid AS text))"  # (a message deleted since the decision query is a tombstone: nothing is written on it)
+    ), params)
+    stored = (await db.execute(_sql("SELECT metadata->'delivery_log'->CAST(:aid AS text) FROM conversation_messages WHERE id = :mid AND deleted_at IS NULL"), {"mid": message_id, "aid": str(agent_id)})).scalar_one_or_none()
+    await db.commit()
+    line = json.loads(stored) if isinstance(stored, str) else stored
+    if not (isinstance(line, dict) and line.get("via") in DELIVERY_VIA and isinstance(line.get("at"), str)):
+        raise HTTPException(status_code=404, detail="Message not found")  # (cannot happen after the statement above; never serve a line that does not fit the shape)
+    return {"via": line["via"], "at": line["at"]}
+
+
+class SendReplay(dict):
+    """story 5043: the answer of a send whose (room · sender · `client_nonce`) already has its message — that message again (same id), nothing new made, no event sent a second time."""
+
+
+_NONCE_PK = "pk_conversation_message_nonces"
+
+
+def _is_nonce_conflict(exc: IntegrityError) -> bool:
+    """story 5043: THIS primary key and nothing else — by the database's own structured answer (SQLSTATE 23505 and the constraint's exact name), never by a word in the message text."""
+    orig = exc.orig
+    cause = getattr(orig, "__cause__", None) or orig
+    state = getattr(cause, "sqlstate", None) or getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    name = getattr(cause, "constraint_name", None) or getattr(orig, "constraint_name", None)
+    return state == "23505" and name == _NONCE_PK
+
+
+def _content_sha(content: str) -> str:
+    return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
+
+
+def _request_sha(body: "SendMessageRequest") -> str:
+    """story 5095 (B): the digest of a send AS IT CAME. For words alone it is `_content_sha` — the digest 5043 stored, unchanged. An agent's card (`blocks` · `preset` · `values`) is part of what the token stands for: the same token for another
+    card (even with the same or empty words) is another message, refused — not answered with the first card."""
+    card = {"blocks": body.blocks, "preset": body.preset, "values": body.values}
+    if not any(card.values()):
+        return _content_sha(body.content)
+    return hashlib.sha256((_content_sha(body.content) + "\x00" + json.dumps(card, sort_keys=True, ensure_ascii=False, default=str)).encode("utf-8")).hexdigest()
+
+
+async def _replay_of_nonce(db: AsyncSession, conversation_id: uuid.UUID, org_id: uuid.UUID, sender, nonce: str, request_sha: str | None = None) -> SendReplay | None:
+    """story 5043: the message this sender already made in this room with this token, answered as the send's own answer (`data` as the first answer had it) — or None. The first call's side effects (events · notes · wake)
+    happened once, with the first call; the second one only reads."""
+    found = (await db.execute(
+        select(ConversationMessage, ConversationMessageNonce.content_sha256)
+        .join(ConversationMessageNonce, ConversationMessageNonce.message_id == ConversationMessage.id)
+        .join(Conversation, Conversation.id == ConversationMessageNonce.conversation_id)
+        .where(
+            Conversation.org_id == org_id,
+            ConversationMessageNonce.conversation_id == conversation_id,
+            ConversationMessageNonce.sender_id == sender.id,
+            ConversationMessageNonce.client_nonce == nonce,
+        )
+    )).first()
+    if found is None:
+        return None
+    existing, first_sha = found
+    if request_sha is not None and first_sha != request_sha:
+        # the token of ONE send used for other words: not an answer to this call (a client that reuses a token for new words is wrong) — said, not answered with the first words as if they were these. By the digest of the words as they
+        # CAME (the server may have rewritten them in the stored message), and also after the message was deleted
+        raise HTTPException(status_code=409, detail="client_nonce was already used for another message")
+    if existing.conversation_id != conversation_id:
+        # the send was asked of a DM and forked a group: the message lives in the fork — the room's own seat rule applies to it (a person taken out of the fork is not handed its words through the DM)
+        in_fork = (await db.execute(
+            select(ConversationParticipant.id).where(ConversationParticipant.conversation_id == existing.conversation_id, ConversationParticipant.member_id == sender.id)
+        )).scalar_one_or_none()
+        if in_fork is None:
+            raise HTTPException(status_code=403, detail="Not a participant")
+    from app.services.mention_parser import fetch_stored_references
+
+    refs = (await fetch_stored_references(db, org_id=org_id, source_type="chat_message", source_ids=[existing.id])).get(existing.id, [])
+    out = SendReplay({"data": _msg_payload(existing, sender, references=refs)})
+    if existing.conversation_id != conversation_id:
+        # the send was asked of a DM and forked a group: the message lives in the fork, as the first answer said
+        out["forked"] = True
+        out["forked_conversation_id"] = str(existing.conversation_id)
+    return out
+
+
+async def _resolve_agent_blocks(
+    db: AsyncSession, *, org_id: uuid.UUID, sender: Any, blocks: list[dict] | None, preset: str | None, values: dict | None, locale: str, degraded: list[str] | None = None,
+) -> tuple[list[dict], list[str] | None]:
+    """story 5061 (K1) · 5066 (K5/K5c) — the ONE place an AGENT's words «blocks» or «a form + values» become the blocks that are stored: the form is spread in the organisation's language (a refusal names the VALUE), and every object a block points at
+    is checked against the SENDER's own rights (a refusal at a block position is reported as the value that made it when a form was sent). Used by the send path AND by an update (PATCH) — one rule, so the two can never drift apart.
+    The caller has already refused a person (403): this is for agents only. HTTPException 422 on anything that does not fit."""
+    from app.services.chat_blocks import InvalidBlocksError, assert_refs_visible
+
+    origin: list[str] | None = None
+    if preset:
+        from app.services.chat_presets import InvalidPresetError, expand_with_origin
+
+        # story 5064 (K4): `org.<name>` is the CALLER's organisation's own form — read from the database (this organisation's rows only: another organisation's name is simply not found), then spread by the SAME road as a built-in
+        org_form = None
+        org_presets = None
+        if preset.startswith("org."):
+            from app.services import org_chat_presets as ocp
+
+            org_form = await ocp.get_form(db, org_id=org_id, called=preset)
+            if org_form is not None:
+                org_presets = {preset: ocp.row_to_preset(org_form)}
+        try:
+            blocks, origin = expand_with_origin(preset, values, locale, org_presets)
+        except InvalidPresetError as e:
+            reason = ocp.broken_reason(org_form.slots, org_form.blocks) if org_form is not None else None
+            if reason is None:  # (the values do not fit — or the name is unknown: the sender is told, naming the value)
+                raise HTTPException(status_code=422, detail=str(e)) from e
+            # the FORM itself no longer spreads (the vocabulary moved under it): the card is still sent — as words — and the sender is told; the admin sees the form marked broken in the listing
+            try:
+                blocks = ocp.degraded_form_blocks(org_form, values)
+            except InvalidPresetError as e2:
+                raise HTTPException(status_code=422, detail=str(e2)) from e2
+            origin = None
+            if degraded is not None:
+                degraded.append(reason)
+    if not blocks:
+        raise HTTPException(status_code=422, detail="blocks or a preset with values is required")
+    try:
+        await assert_refs_visible(db, org_id=org_id, sender=sender, blocks=blocks)
+    except InvalidBlocksError as e:
+        if origin and e.index is not None and e.index < len(origin):  # (the agent sent a form's values, not blocks — name the value)
+            raise HTTPException(status_code=422, detail=f"values.{origin[e.index]}: {e.reason}") from e
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return blocks, origin
+
+
+async def _lock_message_to_correct(
+    db: AsyncSession, *, conversation_id: uuid.UUID, sender: object, message_id: uuid.UUID,
+) -> ConversationMessage:
+    """story 5066 (K5c-3) — the earlier message a new one says it CORRECTS, locked for the stamp. Only an AGENT corrects (403 for a person — as for blocks); the message must be the sender's OWN, in THIS room, not deleted: anything
+    else (another sender's · another room's · deleted · never there) is ONE answer, 422 — nothing tells them apart, so the id of a message the sender may not touch cannot be probed. A message already corrected is 409 (correct the
+    correction instead): one earlier message has one later version. The row lock makes two corrections of the same message at once end with exactly one winner."""
+    if getattr(sender, "type", None) != "agent":
+        raise HTTPException(status_code=403, detail="Corrections are made by agents only")
+    row = (await db.execute(
+        select(ConversationMessage).where(
+            ConversationMessage.id == message_id,
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.sender_id == sender.id,
+            ConversationMessage.deleted_at.is_(None),
+        ).with_for_update()
+    )).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=422, detail="corrects: there is no message of yours in this room to correct")
+    if (row.msg_metadata or {}).get("corrected_by") is not None:
+        raise HTTPException(status_code=409, detail="That message has already been corrected — correct its correction instead")
+    return row
+
+
+def _with_send_memo(fn):
+    """story 5120 — run the send with the answers it asks for twice kept for its length (`app.services.request_memo`); `functools.wraps` keeps the function's name · signature · source for readers (`inspect` follows `__wrapped__`)"""
+    import functools
+
+    @functools.wraps(fn)
+    async def _wrapped(conversation_id, body, background_tasks, *, db, **kw):
+        from app.services.request_memo import scope
+
+        with scope(db):
+            return await fn(conversation_id, body, background_tasks, db=db, **kw)
+
+    return _wrapped
+
+
+@_with_send_memo
 async def send_message_core(
     conversation_id: uuid.UUID,
     body: SendMessageRequest,
@@ -2912,6 +4074,15 @@ async def send_message_core(
     if after_commit is not None and sender.type != "agent":
         raise ValueError("send_message_core(after_commit=...) is for server-issued (agent) messages only")
 
+    # story 5043 (C10): a send that comes again with the token of a message this sender already made in this room is that message — answered, not made twice (the first answer may have been lost on its way back). Only AFTER the room's
+    # seat checks below — a person who has since lost the seat (left · removed · the project channel's access gone) is refused as before, not handed their old message.
+    # story 5095 (B): an AGENT's send may carry the token too (the MCP makes one per call). The agent's replay stands at the SAME gates as a new message — the seat checks AND the circuit-breaker gate below (a replay placed before it
+    # would walk around an open breaker): a person's replay is answered where it always was (the breaker is not a person's), an agent's right after the breaker gate, before anything is written or any side effect runs.
+    replayable = bool(body.client_nonce) and after_commit is None
+    replays_before_breaker = replayable and sender.type != "agent"
+    request_sha = _request_sha(body)  # the words (and an agent's card) as the send CAME — the server rewrites a bare story number in `body.content` below
+    requested_conversation_id = conversation_id  # (a DM send that forks a group changes `conversation_id` below; the token stays with the room it was asked of)
+
     # 참여자 검증
     participant = (await db.execute(
         select(ConversationParticipant.id).where(
@@ -2919,6 +4090,18 @@ async def send_message_core(
             ConversationParticipant.member_id == sender.id,
         )
     )).scalar_one_or_none()
+    # story #5032 (C2): a seat in a project's channel that outlived its project access (or whose project is gone) says nothing in it — the same rule the read asks
+    if participant is not None and conv.is_project_channel is True and not as_system_publisher:
+        from app.services.conversation_auth import members_holding_channel_project
+
+        if sender.id not in await members_holding_channel_project(
+            db, is_project_channel=True, project_id=conv.project_id, org_id=org_id, member_ids={sender.id},
+        ):
+            raise HTTPException(status_code=403, detail="Not a participant")
+    if participant is not None and replays_before_breaker:
+        replay = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
+        if replay is not None:
+            return replay
     if participant is None and as_system_publisher:
         # story #4764 — the server's own event publisher posting into the assigner <-> assignee DM without joining it (the DM stays the
         # two of them). Only the server path can ask: `after_commit` is never set by an HTTP endpoint, and the sender must be the org's
@@ -2939,8 +4122,15 @@ async def send_message_core(
             and await has_project_access(db, uuid.UUID(auth.user_id), conv.project_id, org_id)
         )
         if may_join:
+            if replays_before_breaker:  # a person who may still join (project access) and sent this token before: that message, before anything is written
+                replay = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
+                if replay is not None:
+                    return replay
             db.add(ConversationParticipant(conversation_id=conversation_id, member_id=sender.id))
             await db.flush()
+            from app.services.request_memo import forget_room_participants
+
+            forget_room_participants(db, conversation_id)  # story 5120: the room just gained a participant — nothing kept about its rows stands
         else:
             raise HTTPException(status_code=403, detail="Not a participant")
 
@@ -2999,6 +4189,13 @@ async def send_message_core(
                 },
             )
 
+    # story 5095 (B): an agent's send that comes again with the token of a message it already made here — answered with that message, AFTER the seat checks and the breaker gate above (an open breaker still refuses it: 423),
+    # BEFORE the working-clear and every other side effect below (a replay only reads — the first call made the events, notes and wake once).
+    if replayable and sender.type == "agent":
+        replay = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
+        if replay is not None:
+            return replay
+
     # 1aeecdde P2: sender 가 이 conversation 에 메시지를 보냄 = 답장 생성 종료 → working clear.
     # fork 분기(아래) 전 **원본 conversation_id** 기준 — working 은 그 conversation 에 set 됐다.
     # 휴먼 sender 면 set 된 적 없어 no-op(무해). agent reply 면 즉시 "...typing" 해제.
@@ -3038,6 +4235,22 @@ async def send_message_core(
     # 구조화 mentioned_ids 하나로 수렴한다. 재도입 필요 시 이 커밋을 되살리지 말고 독립
     # 조각으로 새로 설계할 것(PO 지시) — handle_mention_parser.py 전체·members.handle 채번
     # 호출부(agent_anchor_sync.py)도 같은 커밋에서 함께 제거됨.
+
+    # story 5061 (K1): blocks are an AGENT's words (a person never writes them — 403); every object a block points at is checked against the SENDER's own rights (422 naming the block — never a card made of an object the
+    # agent may not see); with no words of their own the message carries a summary of the blocks (head · first text · item count) — what an agent reading the room through MCP, a notification and an older web see.
+    if body.blocks or body.preset:
+        from app.services.chat_blocks import summary_text
+        from app.services.org_locale import resolve_org_locale
+
+        if sender.type != "agent":
+            raise HTTPException(status_code=403, detail="Blocks are written by agents only")
+        _blocks_locale = await resolve_org_locale(db, org_id)
+        _degraded: list[str] = []
+        body.blocks, body._preset_origin = await _resolve_agent_blocks(db, org_id=org_id, sender=sender, blocks=body.blocks, preset=body.preset, values=body.values, locale=_blocks_locale, degraded=_degraded)
+        body._preset_degraded = _degraded[0] if _degraded else None
+        if not (body.content or "").strip():
+            body.content = summary_text(body.blocks, _blocks_locale)
+            body._summary_filled = True
 
     # story #2629(P0의 @handle 파서와 동형 철학, 2026-08-14): 본문의 맨 스토리 번호(`#24`류)를
     # entity 임베드 토큰으로 서버가 저장 시점에 승격 — 에이전트가 임베드 문법을 배우든 말든
@@ -3175,6 +4388,14 @@ async def send_message_core(
         for a in body.attachments:
             a.width, a.height = await measure_image_dimensions(a.content_type, a.url) or (None, None)
 
+    # story 5066 (K5c-3): a correction names an earlier message of the sender's own — checked and locked BEFORE anything of this send is written (a refusal leaves the room as it was); the few values the announce needs are
+    # taken now (the row is expired by the commit)
+    corrected_seen: tuple[uuid.UUID, uuid.UUID, uuid.UUID | None, datetime] | None = None
+    corrected_row: ConversationMessage | None = None
+    if body.corrects is not None:
+        corrected_row = await _lock_message_to_correct(db, conversation_id=conversation_id, sender=sender, message_id=body.corrects)
+        corrected_seen = (corrected_row.id, corrected_row.sender_id, corrected_row.thread_id, corrected_row.created_at)
+
     msg = ConversationMessage(
         conversation_id=conversation_id,
         sender_id=sender.id,
@@ -3190,11 +4411,34 @@ async def send_message_core(
     )
     db.add(msg)
 
+    # story 5043: the message is written FIRST (the guarded flush), the thread count after it — the count's UPDATE would flush the pending insert itself (autoflush) outside the guard
+    try:
+        await db.flush()
+        if replayable:
+            # the token's row names the message (and the room the send was ASKED of — a fork stores the message elsewhere): the primary key stands for ONE
+            db.add(ConversationMessageNonce(conversation_id=requested_conversation_id, sender_id=sender.id, client_nonce=body.client_nonce, message_id=msg.id, content_sha256=request_sha))
+            await db.flush()
+    except IntegrityError as exc:
+        # two sends of the SAME token at the same moment — the other one made the row first (the partial unique index stands for ONE). This call made nothing: its whole transaction is undone (a fork · a seat) and the answer is the
+        # row that is there. Any other integrity error is not this one's to take.
+        if not replayable or not _is_nonce_conflict(exc):
+            raise
+        # (this call passed every seat check above before it wrote anything; the rollback only takes ITS writes away)
+        await db.rollback()
+        sender = await _resolve_room_member(auth, org_id, db, conversation_id)
+        again = await _replay_of_nonce(db, requested_conversation_id, org_id, sender, body.client_nonce, request_sha)
+        if again is None:
+            raise
+        return again
+
     # reply인 경우 root message의 reply_count / last_reply_at 원자 업데이트
     if root_msg is not None:
         await _bump_thread_counters(db, body.thread_id)
 
-    await db.flush()
+    # story 5066 (K5c-3): the earlier message learns which message corrected it — in THIS transaction (the correction and the stamp stand together or not at all), merged onto the same row (the shape the metadata ratchet allows)
+    corrected_stamp_at = datetime.now(timezone.utc).isoformat()
+    if corrected_row is not None:
+        corrected_row.msg_metadata = {**(corrected_row.msg_metadata or {}), "corrected_by": {"id": str(msg.id), "at": corrected_stamp_at}}
 
     # story #1993(E-KNOWLEDGE-LINK S1): org 지식 연결 레이어 — mentions 정규화 테이블 write-path.
     # insert-only(메시지 불변 전제 — 재조정 불필요). 기존 mentioned_ids(멤버 알림) 파이프라인과
@@ -3210,10 +4454,21 @@ async def send_message_core(
     # 별도 경로로만 채팅 메시지를 인용한다). story #4141 — evidence.py write-path(게이트 핀)도
     # 같은 조합이 필요해져 `WRITE_TARGET_TYPES_WITH_TARGET_ONLY`로 합쳤다(literal 재타이핑 0).
     from app.services.reference_registry import WRITE_TARGET_TYPES_WITH_TARGET_ONLY
+    # story 5068: a GitHub PR address in the words stays EXACTLY as written (the promoter no longer swaps it for the story's link) — the story its pull request is linked to (story 3652) is stored as a reference of the
+    # message (origin 'auto') and, for an agent's words, shown as the card under them. No address → no read.
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    try:
+        async with db.begin_nested():  # (reads only — a savepoint, so a failed read cannot poison the send's own transaction)
+            _pr_story_ids = tuple(await linked_pr_url_story_ids(db, org_id=org_id, content=msg.content or "", sender_id=sender.id))
+    except Exception:  # noqa: BLE001 — best effort: the words are sent without the address's story
+        logger.warning("pr address story read failed (non-blocking) message=%s", msg.id, exc_info=True)
+        _pr_story_ids = ()
     mention_result = await insert_chat_mentions(
         db, org_id=org_id, message_id=msg.id, content=msg.content, created_by=sender.id,
         auto_story_ids=frozenset(_auto_story_ids),
         target_types=WRITE_TARGET_TYPES_WITH_TARGET_ONLY,
+        extra_story_ids=_pr_story_ids,
     )
 
     # story #2889(S2h): #2263 AC6이 남긴 갭(SSE/POST 응답엔 읽기 경로의 references[] 키가
@@ -3225,6 +4480,40 @@ async def send_message_core(
     msg_references = (
         await fetch_stored_references(db, org_id=org_id, source_type="chat_message", source_ids=[msg.id])
     ).get(msg.id, [])
+
+    # story 5059 (A): an AGENT's words that point at an object are shown WITH it — the server chooses the object (the first reference it resolved that the agent itself may see), nobody has to ask for a card. Written next to
+    # the words in the same transaction (the message is not yet serialized: the answer · the live frames · every later read carry it). Any failure of the CHOICE leaves the message as it was (no unfurl), never fails the send.
+    # story 5082 (PO 12-01): the threshold of a «report» — two different objects in a room that has a PERSON in it, three in a room of agents only (read once; the hints below use the same)
+    _report_min_objects = 3
+    # story 5110 (PO 12-02): the same read also says whether the room has a PERSON — the three card hints (use choices · progress card · report card) are for rooms that have one; an unknown stays «yes» (a hint is advisory — a failed read must not take it from a person's room)
+    _room_has_person = True
+    if getattr(sender, "type", None) == "agent":
+        try:
+            async with db.begin_nested():  # (a read in a savepoint: a database error here must not leave the send's own transaction aborted)
+                _room_has_person = await _conversation_has_human_participant(msg.conversation_id, db, org_id)
+                if _room_has_person:
+                    _report_min_objects = 2
+        except Exception:  # noqa: BLE001 — the stricter threshold stays · the room stays «has a person»
+            _room_has_person = True
+            logger.warning("report threshold read failed message=%s", msg.id, exc_info=True)
+    if body.event_context is None and msg_references and getattr(sender, "type", None) == "agent":
+        try:
+            from app.services.chat_agent_help import choose_under_refs
+            from app.services.chat_card import choose_unfurl
+
+            async with db.begin_nested():  # (reads only — a savepoint so that a failed read cannot poison the send's own transaction)
+                # story 5063 (K3): words that point at TWO OR MORE objects GIVEN to this agent are shown as a progress card under them — the POINTERS only (kind · id): the title and the state are read for each viewer
+                # when the screen draws it. Then no single `unfurl` (the card holds those objects).
+                _under = await choose_under_refs(db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, min_objects=_report_min_objects) if not body.blocks and not getattr(body, "preset", None) else None
+                _unfurl = None if _under is not None else await choose_unfurl(
+                    db, org_id=org_id, sender=sender, content=msg.content or "", resolved_refs=msg_references, auto_story_ids=frozenset(_auto_story_ids), extra_story_ids=_pr_story_ids,
+                )
+            if _under is not None:
+                msg.msg_metadata = {**(msg.msg_metadata or {}), "under_refs": _under}
+            if _unfurl is not None:
+                msg.msg_metadata = {**(msg.msg_metadata or {}), "unfurl": _unfurl}  # (the merge onto the SAME line — the shape the metadata ratchet of story 5032 allows)
+        except Exception:  # noqa: BLE001 — best effort: the words are sent without the object
+            logger.warning("unfurl choice failed (non-blocking) message=%s", msg.id, exc_info=True)
 
     # story #2747(2026-08-25, PO 판정) — 이 메시지가 draft 상태 doc을 mention했으면 작성자에게
     # 1회성 넛지(결재 상신 여부를 묻는다). msg_references가 이미 이 메시지의 stored doc
@@ -3307,20 +4596,22 @@ async def send_message_core(
     decisions: list = []
     discord_exclude_ids: set[uuid.UUID] = set()
     preference_excluded_ids: set[uuid.UUID] = set()
+    router_participants: set[uuid.UUID] = set()  # story 5032: the participant rows the pre-check read right after routing — the decision report reuses them (no second read)
+    router_decided = False  # story 5032: True only when the whole pre-check ran — a failed one leaves `decisions` empty, and an unknown decision is never reported as «nobody gets it»
     try:
         async with db.begin_nested():
             from app.services.channel_router import ChannelRouterError, route_message as _route
             decisions = await _route(msg.id, db)
             discord_exclude_ids = {d.member_id for d in decisions if d.channel == "discord"}
             decided_ids = {d.member_id for d in decisions}
-            _participant_rows = (await db.execute(
-                select(ConversationParticipant.member_id).where(
-                    ConversationParticipant.conversation_id == conversation_id,
-                )
-            )).scalars().all()
+            from app.services.request_memo import room_participants
+
+            _participant_rows = [r[0] for r in await room_participants(db, conversation_id)]  # story 5120: the router just read these rows — once per send
             preference_excluded_ids = {
                 pid for pid in _participant_rows if pid != sender.id and pid not in decided_ids
             }
+            router_participants = set(_participant_rows)
+            router_decided = True
     except Exception:
         logger.warning("ChannelRouter pre-check failed message_id=%s — no SSE exclusion", msg.id)
 
@@ -3392,6 +4683,22 @@ async def send_message_core(
             }
             msg.msg_metadata = {**(msg.msg_metadata or {}), DELIVERY_WITHHELD_KEY: withheld_delivery}
 
+    # story 5032 (C2) — what this line is delivered to, as the server decided it: the router's decisions less the agents the send then holds back (`blocked_agent_ids`: a command the runtime cannot take · a server
+    # command already run) and the people who blocked the sender. Reported to the sender only (the send answer · the sender's later reads — kept in metadata beside `delivery_withheld`, merged, never over it).
+    # A report only: nothing above or below reads it. Not reported at all when the router did not decide (pre-check failed) or the read here fails.
+    delivery_decision: dict | None = None
+    if router_decided:
+        try:
+            async with db.begin_nested():
+                delivery_decision = await _delivery_decision_of(
+                    db, org_id, sender.id, router_participants,
+                    {d.member_id for d in decisions}, blocked_agent_ids | user_blocker_ids,
+                )
+            msg.msg_metadata = {**(msg.msg_metadata or {}), DELIVERY_DECISION_KEY: delivery_decision}
+        except Exception:
+            delivery_decision = None
+            logger.warning("delivery_decision compute failed message_id=%s — not reported", msg.id, exc_info=True)
+
     # E-EVENT-1CONFIG + story #2620(P3, DeliveryDecision 단일화): webhook 전달 대상을 요청
     # 트랜잭션서 1회 산출(SSOT) — SSE-skip 결정과 실제 webhook delivery 가 **같은 snapshot**을
     # 쓰게 해 TOCTOU silent loss 를 차단한다(산티아고 Finding 1). 산출된 target 을 그대로
@@ -3457,7 +4764,7 @@ async def send_message_core(
         from app.services.channel_router import _AGENT_CHAIN_DEPTH_CAP
 
         chain_depth = await compute_agent_chain_depth(
-            db, conversation_id, max_scan=_AGENT_CHAIN_DEPTH_CAP,
+            db, conversation_id, max_scan=_AGENT_CHAIN_DEPTH_CAP, memo_scope=(msg.id, len(server_command_cards)),
         )
         if chain_depth > _AGENT_CHAIN_DEPTH_CAP:
             # story #2608 P1 AC1: A↔B 상호멘션류(멘션 자체는 항상 유효해 route_message의
@@ -3577,11 +4884,11 @@ async def send_message_core(
                         await _dispatch_bare(
                             db, org_id=org_id, event_type="conversation.mention",
                             target_member_ids=bare_mention_targets,
-                            title=f"{sender.name or UNNAMED_MEMBER_LABEL}님이 나를 멘션했어요",
+                            title=mention_title(sender.name),
                             body=None,
                             reference_type="conversation", reference_id=conversation_id,
                             source_project_id=conv.project_id,
-                            event={"sender_name": sender.name or UNNAMED_MEMBER_LABEL},
+                            event={"sender_name": sender.name or UNNAMED_MEMBER_LABEL, "sender_id": str(sender.id)},  # story 5121 — the id lets the bell give the sender's NAME NOW (this row names no message)
                             via_outbox=True,
                             human_event_recorded_for=mention_evented,
                         )
@@ -3598,7 +4905,7 @@ async def send_message_core(
                             # 렌더 시점에 이 title 대신 event.sender_name으로 직접 조합).
                             # story #3903 PO PASS 후속 — 「회원님을」→「나를」(inbox.mentionTitle과
                             # 동일 문구·PO 2인칭 통일 지시 그대로 적용, f0083e15dc).
-                            title=f"{sender.name or UNNAMED_MEMBER_LABEL}님이 나를 멘션했어요",
+                            title=mention_title(sender.name),
                             body=plain_text_preview(_preview_content(msg), NOTIFICATION_BODY_PREVIEW_MAX),
                             reference_type="conversation", reference_id=conversation_id,
                             source_project_id=conv.project_id,
@@ -3627,10 +4934,9 @@ async def send_message_core(
         # 하는 유력 용의자 지점(위 blocks와 동일 근거). 이 블록이 4곳 중 처음엔 빠져 있었다 —
         # PR 셀프게이트 뮤테이션 체크(테스트 파일 참조) 중 발견해 즉시 보강.
         async with db.begin_nested():
-            participant_rows = (await db.execute(
-                select(ConversationParticipant.member_id, ConversationParticipant.muted_at)
-                .where(ConversationParticipant.conversation_id == conversation_id)
-            )).all()
+            from app.services.request_memo import room_participants
+
+            participant_rows = [(r[0], r[1]) for r in await room_participants(db, conversation_id)]  # story 5120: read once per send
             # story 4890 — whoever asked not to be told about this message is not pushed, noted or given a bell copy either: the people the channel router left out of this message's decisions
             # (they muted the room by preference, or are on «mentions» and were not mentioned — `preference_excluded_ids`) and the people who muted the room with the toggle (participant `muted_at`,
             # the one the bell's mute rule reads). Before, only the message's own Event honoured that; this notification (inbox row · bell copy · push / personal-webhook jobs) went to them per message.
@@ -3640,6 +4946,11 @@ async def send_message_core(
                 - {sender.id} - discord_exclude_ids - blocked_agent_ids - user_blocker_ids - set(msg.mentioned_ids or [])
                 - preference_excluded_ids - room_muted_ids
             )
+            if candidate_targets:
+                # story #5032 (C2): a project's channel notes · pushes · personal webhooks only who holds its project NOW — the seat rows above are not the judge (a stale seat · a deleted project)
+                from app.services.conversation_auth import members_holding_rooms_channel_project
+
+                candidate_targets = await members_holding_rooms_channel_project(db, conversation_id, org_id, candidate_targets)
             if candidate_targets:
                 # story #3629(3627 클래스) — 위 mention 블록과 동형(filter_human_member_ids).
                 message_targets = list(await filter_human_member_ids(candidate_targets, db))
@@ -3651,7 +4962,7 @@ async def send_message_core(
                         # story #3758 — 위 mention 블록과 동형(sender.name None-safe).
                         # 「새 메시지」는 명사구라 합니다체/해요체 어미 자체가 없음(AC1 대상
                         # 아님, 3903 실측 확認) — 그대로.
-                        title=f"{sender.name or UNNAMED_MEMBER_LABEL}님의 새 메시지",
+                        title=new_message_title(sender.name),
                         body=plain_text_preview(_preview_content(msg), NOTIFICATION_BODY_PREVIEW_MAX),
                         reference_type="conversation", reference_id=conversation_id,
                         source_project_id=conv.project_id,
@@ -3666,12 +4977,27 @@ async def send_message_core(
     # conversation updated_at 갱신
     conv.updated_at = datetime.now(timezone.utc)
 
+    # story 5095 (B ⑤): what is certain of the message before the commit — plain values, not attributes (a refresh that fails can leave the instance's attributes unreadable)
+    _made = {"id": str(msg.id), "conversation_id": str(msg.conversation_id), "content": msg.content}
     if after_commit is None:
         await db.commit()
     else:
         # story #4230 — 호출자 트랜잭션 참여: 커밋은 전이를 연 쪽이 한 번.
         await db.flush()
-    await db.refresh(msg)
+    # story 5095 (B ⑤): from the commit above on, THE MESSAGE EXISTS. Nothing after it may answer «failed» — the sender (a person's screen · an agent's tool) would offer / make a second send of words that are already in the room. A step
+    # that fails here is logged by its name and the message id (no words) and the send goes on; the answer is «made». (A caller that holds the transaction — `after_commit` — has committed nothing: its failure is still its own.)
+    for _attempt in (1, 2):  # a refresh that fails once is usually a connection that went away — the second one gets a fresh connection; the deliveries below need what it reads
+        try:
+            await db.refresh(msg)
+            break
+        except Exception:  # noqa: BLE001
+            if after_commit is not None:
+                raise
+            logger.warning("send_message: refresh after the commit failed (try %d of 2) message_id=%s", _attempt, _made["id"], exc_info=True)
+            if _attempt == 2:
+                # the message is stored and cannot be read back: the answer says «made»; the deliveries (live pushes · webhooks · …) need the values the refresh was to read and are NOT made — said in the log, with the id
+                logger.error("send_message: refresh after the commit failed twice — answering «made» WITHOUT deliveries message_id=%s", _made["id"])
+                return await _made_answer_without_refresh(_made)
 
     # Phase 6-1: human 발신 메시지 → process_event 훅
     # agent sender는 제외 — agent 응답이 다시 트리거해 무한 루프 생기는 것 방지
@@ -3700,30 +5026,49 @@ async def send_message_core(
     # the sending tab's nonce. An agent sender is still left out (its own message must not wake it). The sending tab drops
     # its own echo by the nonce or the id.
     if sender.type != "agent":
-        _echo = {
-            "event_type": "conversation.message_created",
-            **_msg_payload(msg, sender, references=msg_references, viewer_member_id=sender.id),
-            "recipient_id": str(sender.id),
-        }
-        if body.client_nonce:
-            _echo["client_nonce"] = body.client_nonce
-        pending_sse_pushes.append((str(sender.id), _echo))
-        for _card in server_command_cards:  # after the echo of their own line: the card answers it — to the person who typed it too (the recipients above leave the sender out)
-            pending_sse_pushes.append((str(sender.id), {
+        try:  # story 5095 (B ⑤): after the commit — the echo to the person's other tabs is best effort; a failure to build it never turns «made» into «failed»
+            _echo = {
                 "event_type": "conversation.message_created",
-                **_msg_payload(_card, sender, viewer_member_id=sender.id),
+                **_msg_payload(msg, sender, references=msg_references, viewer_member_id=sender.id),
                 "recipient_id": str(sender.id),
-            }))
+            }
+            if body.client_nonce:
+                _echo["client_nonce"] = body.client_nonce
+            pending_sse_pushes.append((str(sender.id), _echo))
+            for _card in server_command_cards:  # after the echo of their own line: the card answers it — to the person who typed it too (the recipients above leave the sender out)
+                pending_sse_pushes.append((str(sender.id), {
+                    "event_type": "conversation.message_created",
+                    **_msg_payload(_card, sender, viewer_member_id=sender.id),
+                    "recipient_id": str(sender.id),
+                }))
+        except Exception:  # noqa: BLE001
+            logger.warning("send_message: the sender's echo could not be built after the commit message_id=%s", msg.id, exc_info=True)
 
     # commit 완료 후 SSE push — Event가 DB에 커밋된 상태에서 push해야 race condition 없음
     def _push_pending_sse() -> None:
         for pid_str, sse_payload in pending_sse_pushes:
-            _push_to_agent(pid_str, sse_payload)
+            try:  # story 5095 (B ⑤): one push that fails does not stop the others, and none of them turns a stored message into «failed»
+                _push_to_agent(pid_str, sse_payload)
+            except Exception:  # noqa: BLE001
+                logger.warning("send_message: a live push failed after the commit message_id=%s", msg.id, exc_info=True)
 
     if after_commit is None:
         _push_pending_sse()
     else:
         after_commit.append(_push_pending_sse)
+
+    # story 5066 (K5c-3): the room's people are told the EARLIER message changed (it now says «corrected») — ids and moments only, as for an update; the agents are not woken by it
+    if corrected_seen is not None:
+        async def _announce_corrected(seen: tuple[uuid.UUID, uuid.UUID, uuid.UUID | None, datetime] = corrected_seen, at: str = corrected_stamp_at) -> None:
+            await _announce_message_updated(db, org_id=org_id, conversation_id=conversation_id, message_id=seen[0], sender_id=seen[1], thread_id=seen[2], created_at=seen[3], updated_at=at)
+
+        if after_commit is None:
+            try:  # story 5095 (B ⑤): the earlier message is already stamped and committed — a failed announcement is a log line, not a failed send
+                await _announce_corrected()
+            except Exception:  # noqa: BLE001
+                logger.warning("send_message: the «corrected» announcement failed after the commit message_id=%s", msg.id, exc_info=True)
+        else:
+            after_commit.append(_announce_corrected)
     # story #2090 정정(2026-07-22, 까심 발견 — 2026-07-21 PR #2375의 착오 정정) + #2132(2026-07-23
     # 근본수정): publish_event()의 org _subscribers fanout은 영구 죽은 레지스트리(story #2059/
     # #2067과 동일 근본)라 실제 SSE 전달 경로가 아니었다 — 그 함수 자체를 삭제했다. L1
@@ -3765,6 +5110,13 @@ async def send_message_core(
             # 같은 결로 여기서도 뺀다(새 쿼리 없음, caller의 값 재사용).
             agent_ids -= {str(bid) for bid in user_blocker_ids}
 
+            # story 5030 — this broadcast sent the raw words to EVERY agent participant's room, whatever the router decided: with «an agent in a group room receives only the words that call
+            # it» the SSE event was withheld but an agent holding a websocket room still got every word (and an explicit `mute` did not hold either). The room is the agent's but its sockets are
+            # the agent's own AND the people who may read the conversation (test_4775) — so the participants the router left out of this message's decisions (`preference_excluded_ids`,
+            # computed above) get their room broadcast with the AGENT'S OWN sockets skipped; the people in it still read the line. Router failed → the set is empty → nothing is withheld
+            # (as for the SSE events: fail open).
+            withheld_agent_ids = {str(pid) for pid in preference_excluded_ids}
+
             if agent_ids:
                 ws_payload = json.dumps({
                     "id": str(msg.id),
@@ -3774,10 +5126,13 @@ async def send_message_core(
                     "content": msg.content,
                     "ts": msg.created_at.isoformat(),
                 })
-                async def _ws_send(ids: set[str] = agent_ids, payload: str = ws_payload) -> None:
+                async def _ws_send(ids: set[str] = agent_ids, payload: str = ws_payload, withheld: set[str] = withheld_agent_ids) -> None:
                     for aid in ids:
                         if aid in _rooms:
-                            await _broadcast(aid, payload, conversation_id=conversation_id)
+                            if aid in withheld:
+                                await _broadcast(aid, payload, conversation_id=conversation_id, skip_own_sockets=True)
+                            else:  # unchanged call for everyone the router delivered to
+                                await _broadcast(aid, payload, conversation_id=conversation_id)
 
                 if after_commit is None:
                     await _ws_send()
@@ -3836,29 +5191,46 @@ async def send_message_core(
 
     # S-C2: agent sender인 경우에만 message_sent 기록 (AC2, AC4, AC5, AC6)
     if sender.type == "agent":
-        from app.services.activity_log import record_activity_bg
-        background_tasks.add_task(
-            record_activity_bg,
-            org_id=org_id,
-            action="message_sent",
-            actor_id=sender.id,
-            actor_type="agent",
-            project_id=conv.project_id,
-            entity_type="conversation",
-            entity_id=conversation_id,
-            context={
-                "message_id": str(msg.id),
-                "content_preview": plain_text_preview(_preview_content(msg), _SUMMARY_PREVIEW_MAX),
-            },
-        )
+        try:  # story 5095 (B ⑤): building the log line's preview happens after the commit — it never fails the send
+            from app.services.activity_log import record_activity_bg
+            background_tasks.add_task(
+                record_activity_bg,
+                org_id=org_id,
+                action="message_sent",
+                actor_id=sender.id,
+                actor_type="agent",
+                project_id=conv.project_id,
+                entity_type="conversation",
+                entity_id=conversation_id,
+                context={
+                    "message_id": str(msg.id),
+                    "content_preview": plain_text_preview(_preview_content(msg), _SUMMARY_PREVIEW_MAX),
+                },
+            )
+        except Exception:  # noqa: BLE001
+            if after_commit is not None:  # nothing was committed here — the caller that holds the transaction hears of it
+                raise
+            logger.warning("send_message: the activity record could not be queued after the commit message_id=%s", msg.id, exc_info=True)
 
-    response: dict = {"data": _msg_payload(msg, sender, references=msg_references)}
+    try:
+        _answer_data = _msg_payload(msg, sender, references=msg_references)
+    except Exception:  # noqa: BLE001 — story 5095 (B ⑤): the message is stored; the answer says so with what is certain of it
+        if after_commit is not None:  # nothing was committed here — the caller that holds the transaction hears of it
+            raise
+        logger.warning("send_message: the answer could not be built after the commit — answering with the message's own fields message_id=%s", msg.id, exc_info=True)
+        _answer_data = _made_answer_data_minimal(_made, msg)
+    response: dict = {"data": _answer_data}
+    if body._preset_degraded:  # story 5064 K4: the organisation's form could not be spread — the card went out as words; the sender hears why
+        response["preset_degraded"] = {"reason": body._preset_degraded}
     if fork_info:
         response["forked"] = True
         response["forked_conversation_id"] = fork_info["forked_conversation_id"]
     # story #4430 — the participants a block kept this message from (a count · a closed reason); absent when none.
     if withheld_delivery:
         response["delivery"] = withheld_delivery
+    # story 5032 (C2): the delivery the server decided (a separate key from `delivery`, which is only the blocked count); absent when it did not decide.
+    if delivery_decision is not None:
+        response[DELIVERY_DECISION_KEY] = delivery_decision
     # story #4761 (D3): the agents this message reaches only when someone makes them look (no webhook · no live stream) — machine
     # fields only (the screen words it); to the sender only, it is the answer to the send and nothing a reader gets.
     if agents_to_wake and sender.type != "agent":
@@ -3883,6 +5255,18 @@ async def send_message_core(
     # 직접 쓰는 경로는 여전히 존재).
     if mention_result.stored or mention_result.dropped:
         response["references"] = {"stored": mention_result.stored, "dropped": mention_result.dropped}
+    # story 5063 (K3): what the PRODUCT tells an agent nobody taught — a numbered list of options could be buttons · which «#N» it turned into stories (an agent's own words only; the answer carries it, the message is not touched)
+    try:
+        from app.services.chat_agent_help import send_hints
+
+        _hints = send_hints(
+            content=msg.content or "", sender_is_agent=getattr(sender, "type", None) == "agent", has_blocks=bool(body.blocks) or bool(getattr(body, "preset", None)),
+            auto_story_ids=frozenset(_auto_story_ids), has_under_refs=bool((msg.msg_metadata or {}).get("under_refs")), min_objects=_report_min_objects, room_has_person=_room_has_person,
+        )
+        if _hints:
+            response["hints"] = _hints
+    except Exception:  # noqa: BLE001 — a hint never fails a send
+        logger.warning("send hints failed message=%s", msg.id, exc_info=True)
     return response
 
 
@@ -3923,6 +5307,7 @@ async def upload_conversation_attachment(
     )).scalar_one_or_none()
     if participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
+    await _refuse_stale_channel_seat(db, conv, sender.id)
 
     data = mcp_attachment_upload.decode_json_attachment(body.content_base64)
 
@@ -3989,6 +5374,7 @@ async def update_conversation_status(
     )).scalar_one_or_none()
     if participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
+    await _refuse_stale_channel_seat(db, conv, requester.id)
 
     now = datetime.now(timezone.utc)
     if body.status == "resolved":
@@ -4040,6 +5426,7 @@ async def update_conversation(
     )).scalar_one_or_none()
     if participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
+    await _refuse_stale_channel_seat(db, conv, requester.id)
 
     if body.title is not None:
         conv.title = body.title

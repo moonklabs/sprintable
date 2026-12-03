@@ -124,7 +124,7 @@ describe('#4253 — slug 없는 문서도 문서 자기 프로젝트(docs/previe
     expect(hrefs()).toContain('/docs/my-doc/view?p=proj-C');
   });
 
-  it('⭐아티팩트의 부모 문서 링크 — /docs?id=…&p=문서 프로젝트', async () => {
+  it('⭐[SID:5065] an artifact\'s link is its OWN screen (/artifacts/{id}) — its parent document is no longer looked up for a link', async () => {
     stubRoutes({
       '/api/visual-artifacts/preview': { data: { projectId: 'proj-A' } },
       '/api/visual-artifacts/art-1': { data: { id: 'art-1', title: '아티팩트', doc_id: 'd-9' } },
@@ -132,7 +132,8 @@ describe('#4253 — slug 없는 문서도 문서 자기 프로젝트(docs/previe
     });
     await renderCard('artifact', 'art-1');
     await clickButton(0);
-    expect(hrefs()).toContain('/docs?id=d-9&p=proj-C');
+    expect(hrefs().some((h) => h === '/artifacts/art-1' || !!h?.startsWith('/artifacts/art-1?'))).toBe(true);
+    expect(hrefs().some((h) => !!h?.startsWith('/docs?id='))).toBe(false);
   });
 });
 
@@ -146,12 +147,13 @@ describe('#4253 — 미리보기 «전체 보기» 폴백은 항목 자기 프�
     expect(hrefs).toContain('/flow?story=s-9&p=proj-C');
   });
 
-  it('⭐아티팩트 → 스토리 · 목표', async () => {
+  it('⭐[SID:5065] 아티팩트 — a parent (story · goal) does not change the link: the artifact\'s own screen, whatever project the parent is in', async () => {
     let hrefs = await renderAndOpen('artifact', 'art-2', {
       '/api/visual-artifacts/preview': { data: { projectId: 'proj-C' } },
       '/api/visual-artifacts/art-2': { data: { id: 'art-2', title: 'A', story_id: 's-2', ...noSlug } },
     });
-    expect(hrefs).toContain('/flow?story=s-2&p=proj-C');
+    expect(hrefs.some((h) => h === '/artifacts/art-2' || !!h?.startsWith('/artifacts/art-2?'))).toBe(true);
+    expect(hrefs.some((h) => !!h?.startsWith('/flow?story='))).toBe(false);
     await act(async () => { root.unmount(); });
     document.querySelectorAll('[data-slot="dialog-portal"], [role="dialog"]').forEach((el) => el.remove());
     root = createRoot(container);
@@ -159,7 +161,8 @@ describe('#4253 — 미리보기 «전체 보기» 폴백은 항목 자기 프�
       '/api/visual-artifacts/preview': { data: { projectId: 'proj-C' } },
       '/api/visual-artifacts/art-3': { data: { id: 'art-3', title: 'A', epic_id: 'e-3', ...noSlug } },
     });
-    expect(hrefs).toContain('/goals/e-3?p=proj-C');
+    expect(hrefs.some((h) => h === '/artifacts/art-3' || !!h?.startsWith('/artifacts/art-3?'))).toBe(true);
+    expect(hrefs.some((h) => !!h?.startsWith('/goals/'))).toBe(false);
   });
 
   // 까디르 codex(4612 델타) · PO 15:17Z — 이 목의 project_id는 이제 실제 계약이다(BE EvidenceResponse GET /{id}가 싣는다 · 같은 PR).

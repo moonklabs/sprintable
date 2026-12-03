@@ -397,7 +397,7 @@ class StoryRepository(BaseRepository[Story]):
     async def set_status(
         self, id: uuid.UUID, new_status: str, violation_level: str = "warn"
     ) -> Story:
-        story = await self.get(id)
+        story = await self.get_loaded(id)
         if story is None:
             raise ValueError(f"Story {id} not found")
 
@@ -417,6 +417,8 @@ class StoryRepository(BaseRepository[Story]):
                     f"Non-sequential transition not allowed: {story.status} → {new_status}"
                 )
 
-        updated = await self.update(id, status=new_status)
-        assert updated is not None
-        return updated
+        # the row is already in hand (`get_loaded` above): set it, flush and read the stored row back once — `update(id, …)` read it twice more
+        story.status = new_status
+        await self.session.flush()
+        await self.session.refresh(story)
+        return story

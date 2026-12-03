@@ -4,6 +4,7 @@ Names · a status word · line counts only — never content. Each test goes red
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -86,6 +87,33 @@ async def _fresh(sid):
 async def _unpolled(cid):
     """The last look at a pending read is a second old (the poll pause, without waiting)."""
     await _sql(f"UPDATE desktop_changes_reads SET polled_at = NULL WHERE command_id = '{cid}'")
+
+
+@contextlib.asynccontextmanager
+async def _within_the_ask_window(monkeypatch, sid):
+    """«Asked again at once» without the wall clock (story 5076 · the same fix as 5075's files road). The rule is `now - the person's last ask < 3 s`, and the last ask's time is the DATABASE's clock at the start of its transaction — so «at once» only holds while the requests in
+    between take under three seconds; a slow runner took longer, the next ask passed the rate gate and met «one open read per computer» (409) instead. Inside this block the service's own clock (`desktop_changes._now`) stands 0.2 s after that last ask, however long the
+    requests really took; outside it the real clock runs again."""
+    from app.services import desktop_changes as dc
+
+    last = (await _sql(fetch=f"SELECT max(created_at) FROM desktop_commands WHERE kind = 'read_changes' AND requested_by = (SELECT requested_by FROM desktop_commands WHERE setup_id = '{sid}' AND kind = 'read_changes' ORDER BY created_at DESC LIMIT 1)"))[0][0]
+    assert last is not None, "the first ask of the test is not on the computer yet"
+    with monkeypatch.context() as m:
+        m.setattr(dc, "_now", lambda: last + timedelta(milliseconds=200))
+        yield
+
+
+@contextlib.asynccontextmanager
+async def _within_the_poll_gap(monkeypatch, cid):
+    """«Looked again at once» without the wall clock (story 5076): the gap is `now - the read's polled_at < 1 s`, and `polled_at` is the service's own clock at the previous look — so inside this block the service's clock stands 0.1 s after that look, however long the requests
+    really took; outside it the real clock runs again."""
+    from app.services import desktop_changes as dc
+
+    polled = (await _sql(fetch=f"SELECT polled_at FROM desktop_changes_reads WHERE command_id = '{cid}'"))[0][0]
+    assert polled is not None, "the previous look of the test has not been counted yet"
+    with monkeypatch.context() as m:
+        m.setattr(dc, "_now", lambda: polled + timedelta(milliseconds=100))
+        yield
 
 
 async def _ask_ready(c, device, agent):
@@ -175,12 +203,13 @@ async def test_04b_a_re_pairing_committed_between_the_first_check_and_the_lock_i
         assert await _commands(sid) == [] and await _rows(sid) == []
 
 
-async def test_05_the_limits_one_open_read_per_computer_one_ask_per_person_per_three_seconds_remote_control_on_a_computer_heard_from(world):
+async def test_05_the_limits_one_open_read_per_computer_one_ask_per_person_per_three_seconds_remote_control_on_a_computer_heard_from(world, monkeypatch):
     async with _client() as c:
         device, agent = await _setup(c, "d4424 mac 4951e")
         sid = device["setup_id"]
         assert (await _ask(c, agent)).status_code == 201
-        r = await _ask(c, agent)  # at once again
+        async with _within_the_ask_window(monkeypatch, sid):  # at once again = inside the three seconds, whatever the runner's speed (story 5076)
+            r = await _ask(c, agent)
         assert (r.status_code, r.json()["error"]["code"]) == (429, "changes_too_fast")
         await _age(sid)
         r = await _ask(c, agent)  # past the pause, but the first read is still open on that computer
@@ -486,14 +515,15 @@ async def test_19_a_session_key_that_passes_to_another_agent_after_the_ask_can_n
         assert [f["name"] for f in (await _get(c, agent, cid2)).json()["files"]] == ["b.txt"]  # back where it was asked: the list is still its own
 
 
-async def test_20_the_pause_outlives_the_reading_and_one_physical_computer_reads_one_list_at_a_time(world):
+async def test_20_the_pause_outlives_the_reading_and_one_physical_computer_reads_one_list_at_a_time(world, monkeypatch):
     async with _client() as c:
         device, agent = await _setup(c, "d4424 mac 4951s")
         sid = device["setup_id"]
         cid = await _ask_ready(c, device, agent)
         assert (await _put(c, device, cid, _list(_file("a.txt")))).status_code == 200
         assert (await _get(c, agent, cid)).status_code == 200  # read: the row is gone
-        r = await _ask(c, agent)  # …the person's three seconds are not
+        async with _within_the_ask_window(monkeypatch, sid):  # …the person's three seconds are not: inside them, whatever the runner's speed (story 5076)
+            r = await _ask(c, agent)
         assert (r.status_code, r.json()["error"]["code"]) == (429, "changes_too_fast")
         await _fresh(sid)
         # two lines of ONE machine: one open read between them
@@ -548,18 +578,20 @@ async def test_22_the_limits_are_counted_under_advisory_locks_a_second_ask_waits
         await blocked_while_held(f"changes-machine:{ORG}:mk-4951-lock", agent, c)
 
 
-async def test_23_a_pending_read_is_looked_at_once_a_second(world):
+async def test_23_a_pending_read_is_looked_at_once_a_second(world, monkeypatch):
     async with _client() as c:
         device, agent = await _setup(c, "d4424 mac 4951v")
         cid = await _ask_ready(c, device, agent)
         r = await _get(c, agent, cid)
         assert (r.status_code, r.json()["state"]) == (200, "delivered")
-        r = await _get(c, agent, cid)  # at once again: no lock is asked for, the person is told to wait a second
+        async with _within_the_poll_gap(monkeypatch, cid):  # at once again = inside the second, whatever the runner's speed (story 5076)
+            r = await _get(c, agent, cid)  # no lock is asked for, the person is told to wait a second
         assert (r.status_code, r.json()["error"]["code"], r.json()["error"]["detail"]) == (429, "changes_polled_too_fast", {"retry_after": 1})
         await _unpolled(cid)
         assert (await _get(c, agent, cid)).status_code == 200
         assert (await _put(c, device, cid, _list(_file("a.txt")))).status_code == 200
-        assert (await _get(c, agent, cid)).status_code == 429  # the look that takes the list is held to the same second
+        async with _within_the_poll_gap(monkeypatch, cid):  # (the same second, inside it)
+            assert (await _get(c, agent, cid)).status_code == 429  # the look that takes the list is held to the same second
         await _unpolled(cid)
         assert [f["name"] for f in (await _get(c, agent, cid)).json()["files"]] == ["a.txt"]
 

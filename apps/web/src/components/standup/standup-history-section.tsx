@@ -97,7 +97,7 @@ export function StandupHistorySection({ projectId, memberNameById = {}, memberNa
     <section className="mt-8 space-y-3">
       <div className="flex items-center gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <ClipboardList className="h-4 w-4" aria-hidden />
+          <ClipboardList className="size-ds-icon-sm" aria-hidden />
           {t('history')}
         </h2>
         {/* story #4302 — 20건씩 받는 목록이라 불러온 수는 전체가 아니다: 더 남았으면 «48+»(formatAtLeast · 유나 판정). 칩은 맨 수만
@@ -110,7 +110,7 @@ export function StandupHistorySection({ projectId, memberNameById = {}, memberNa
             <p className="mb-2 text-xs font-medium text-muted-foreground">{date}</p>
             <div className="space-y-2">
               {byDate[date].map((entry) => (
-                <div key={entry.id} className="min-h-4 text-xs text-foreground/80">
+                <div key={entry.id} className="min-h-4 text-xs text-ds-ink-2">
                   {/* [SID:4286] 작성자 id 조각(앞 8자)을 이름 칸에 싣지 않는다 — 표에 없음 → «알 수 없는 구성원» · 불러오는 중 → 빈 칸. */}
                   <span className="font-medium">{authorLabelById.get(entry.author_id) ?? ''}</span>
                   {entry.done ? <span className="ml-2 text-muted-foreground">✅ {entry.done.slice(0, 80)}{entry.done.length > 80 ? '…' : ''}</span> : null}

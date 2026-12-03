@@ -4,6 +4,7 @@ rules that are the direct road's own (a 30-second ask, a 60-second answer, one w
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
 from datetime import timedelta
@@ -85,6 +86,34 @@ async def _age(sid):
 async def _close(sid):
     await _age(sid)
     await _sql(f"UPDATE desktop_commands SET state = 'done' WHERE setup_id = '{sid}' AND kind = 'direct_open'")
+
+
+@contextlib.asynccontextmanager
+async def _within_the_ask_window(monkeypatch, sid):
+    """«Asked again at once» without the wall clock (story 5076 · the same fix as 5075's files road). The rule is `now - the person's last ask < 1 s`, and the last ask's time is the DATABASE's clock at the start of its transaction — so «at once» only holds while the two requests
+    together take under a second; a slow runner took longer, the second ask passed the rate gate and met «a waiting ask» (409) instead. Inside this block the service's own clock (`desktop_direct._now`) stands 0.2 s after that last ask, however long the requests really
+    took; outside it the real clock runs again."""
+    from app.services import desktop_direct as dd
+
+    # the rule is the PERSON's last ask (on any computer): the person who asked last on this computer, and that person's newest ask
+    last = (await _sql(fetch=f"SELECT max(created_at) FROM desktop_commands WHERE kind = 'direct_open' AND requested_by = (SELECT requested_by FROM desktop_commands WHERE setup_id = '{sid}' AND kind = 'direct_open' ORDER BY created_at DESC LIMIT 1)"))[0][0]
+    assert last is not None, "the first ask of the test is not on the computer yet"
+    with monkeypatch.context() as m:
+        m.setattr(dd, "_now", lambda: last + timedelta(milliseconds=200))
+        yield
+
+
+@contextlib.asynccontextmanager
+async def _within_the_poll_gap(monkeypatch, cid):
+    """«Looked again at once» without the wall clock (story 5076): the gap is `now - the ask's polled_at < 0.5 s`, and `polled_at` is the service's own clock at the first look — so inside this block the service's clock stands 0.1 s after that look, however long the requests
+    really took; outside it the real clock runs again."""
+    from app.services import desktop_direct as dd
+
+    polled = (await _sql(fetch=f"SELECT polled_at FROM desktop_direct_asks WHERE command_id = '{cid}'"))[0][0]
+    assert polled is not None, "the first look of the test has not been counted yet"
+    with monkeypatch.context() as m:
+        m.setattr(dd, "_now", lambda: polled + timedelta(milliseconds=100))
+        yield
 
 
 async def _asked(c, device, sid, phone, **kw):
@@ -178,11 +207,12 @@ async def test_05_the_same_press_key_gives_back_the_first_command_not_a_second(w
         assert len([x for x in await _commands(sid) if x[0] == "direct_open"]) == 1
 
 
-async def test_06_limits_one_ask_a_second_per_person_and_one_waiting_ask_per_person(world):
+async def test_06_limits_one_ask_a_second_per_person_and_one_waiting_ask_per_person(world, monkeypatch):
     async with _client() as c:
         _d, _a, phone, sid = await _setup(c, "d4993 mac f")
         assert (await _ask(c, sid, _body(sid, phone))).status_code == 201
-        r = await _ask(c, sid, _body(sid, phone))
+        async with _within_the_ask_window(monkeypatch, sid):  # at once = inside the second, whatever the runner's speed (story 5076)
+            r = await _ask(c, sid, _body(sid, phone))
         assert r.status_code == 429 and r.json()["error"]["code"] == "direct_too_fast"
         await _age(sid)
         r = await _ask(c, sid, _body(sid, phone))
@@ -260,12 +290,13 @@ async def test_10_a_computer_that_ended_without_an_answer_is_the_answer_and_noth
         assert await _rows(sid) == []
 
 
-async def test_11_a_row_past_its_end_is_gone_and_a_tight_poll_costs_a_429(world):
+async def test_11_a_row_past_its_end_is_gone_and_a_tight_poll_costs_a_429(world, monkeypatch):
     async with _client() as c:
         device, _a, phone, sid = await _setup(c, "d4993 mac k")
         cid, _key = await _asked(c, device, sid, phone)
         assert (await _get(c, sid, cid)).status_code == 200
-        r = await _get(c, sid, cid)
+        async with _within_the_poll_gap(monkeypatch, cid):  # at once = inside the half second, whatever the runner's speed (story 5076)
+            r = await _get(c, sid, cid)
         assert r.status_code == 429 and r.json()["error"]["code"] == "direct_polled_too_fast"
         await _sql(f"UPDATE desktop_direct_asks SET expires_at = now() - interval '1 second' WHERE command_id = '{cid}'")
         assert (await _get(c, sid, cid)).status_code == 404

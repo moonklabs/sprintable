@@ -190,17 +190,17 @@ export function AgentProjectAccessSection({ agentMemberId, projects, canEdit }: 
                       disabled={toggling}
                       onClick={() => void handleToggle(project.id)}
                       className={cn(
-                        'min-w-[72px] shrink-0 gap-1',
+                        'min-w-18 shrink-0 gap-1',
                         // story 4912 (C2c): allowed = the «done» tint with ink text (never a coloured text on a tint); blocked = neutral
                         granted ? 'border-ds-done bg-ds-done-soft text-ds-ink hover:bg-ds-done-soft' : 'text-ds-ink-3',
                       )}
                     >
                       {toggling ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <Loader2 className="size-ds-icon-md animate-spin" />
                       ) : granted ? (
-                        <><Shield className="h-3 w-3" />{t('projectAccessAllowed')}</>
+                        <><Shield className="size-ds-icon-md" />{t('projectAccessAllowed')}</>
                       ) : (
-                        <><ShieldOff className="h-3 w-3" />{t('projectAccessBlocked')}</>
+                        <><ShieldOff className="size-ds-icon-md" />{t('projectAccessBlocked')}</>
                       )}
                     </Button>
                   ) : (
@@ -208,7 +208,7 @@ export function AgentProjectAccessSection({ agentMemberId, projects, canEdit }: 
                       'inline-flex shrink-0 items-center gap-1 text-ds-small',
                       granted ? 'text-ds-done' : 'text-ds-ink-3',
                     )}>
-                      {granted ? <Shield className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
+                      {granted ? <Shield className="size-ds-icon-sm" /> : <ShieldOff className="size-ds-icon-sm" />}
                       {granted ? t('projectAccessAllowed') : t('projectAccessBlocked')}
                     </span>
                   )}

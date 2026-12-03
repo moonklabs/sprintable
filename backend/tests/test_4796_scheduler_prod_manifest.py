@@ -54,10 +54,16 @@ def _live_prod(base: str = OLD) -> list[dict]:
     return out
 
 
-def test_prod_has_exactly_the_four_jobs_it_runs_and_dev_still_has_all_of_its_own(manifest) -> None:
+def _prod_list(manifest) -> list[str]:
+    return list(manifest["environments"]["prod"]["jobs"])
+
+
+def test_prod_has_the_four_it_ran_at_the_cutover_and_the_ones_its_list_adds_and_dev_still_has_all_of_its_own(manifest) -> None:
+    """story 5124: prod's list grew past the four of the 10-28 dump (the list is the manifest's `environments.prod.jobs`; every other job is `dev_only` with a reason) — the four stay, with the -prod suffix"""
     mod = _load()
     prod = mod.desired_jobs(manifest, "prod", SECRET, base_url=API)
-    assert sorted(j.name for j in prod) == sorted(LIVE), "prod's jobs are the four of the live prod project, with the -prod suffix"
+    assert sorted(j.name for j in prod) == sorted(f"{n}-prod" for n in _prod_list(manifest))
+    assert set(LIVE) <= {j.name for j in prod}, "the four live prod jobs are still on prod's list"
     dev = mod.desired_jobs(manifest, "dev", SECRET, base_url="https://dev-api.sprintable.ai")
     assert len(dev) == len(manifest["jobs"]) and len(dev) > 20 and all(j.name.endswith("-dev") for j in dev), "dev takes every job of the manifest as before"
     assert "jobs" not in manifest["environments"]["dev"], "no list for dev: every job"
@@ -74,16 +80,17 @@ def test_every_value_of_a_prod_job_equals_what_runs_today_except_the_address(man
         assert (job.retry["max_retry_attempts"], job.retry["min_backoff"], job.retry["max_backoff"], job.retry["max_doublings"], job.retry["max_retry_duration"]) == (0, "5s", "3600s", 5, "0s"), name
 
 
-def test_the_plan_against_the_live_prod_jobs_is_four_updates_of_the_address_and_nothing_else(manifest) -> None:
+def test_the_plan_against_the_live_prod_jobs_updates_the_address_of_the_four_and_creates_the_rest_of_the_list(manifest) -> None:
     mod = _load()
     desired = mod.desired_jobs(manifest, "prod", SECRET, base_url=API)
     plan = mod.make_plan(desired, _live_prod(), "prod")
-    assert plan.create == [] and plan.unmanaged == [] and plan.unchanged == [], (plan.create, plan.unmanaged)
+    assert plan.unmanaged == [] and plan.unchanged == [], plan.unmanaged
     assert sorted(job.name for job, _ in plan.update) == sorted(LIVE)
     assert all(changed == ["uri"] for _, changed in plan.update), [changed for _, changed in plan.update]
-    # once the address is the new one, applying prod changes nothing at all
+    assert sorted(job.name for job in plan.create) == sorted(f"{n}-prod" for n in _prod_list(manifest) if f"{n}-prod" not in LIVE), "story 5124: the rest of prod's list is created"
+    # once the address is the new one, applying prod changes the four's nothing — only the others are still to create
     again = mod.make_plan(desired, _live_prod(API), "prod")
-    assert again.update == [] and again.create == [] and len(again.unchanged) == 4
+    assert again.update == [] and len(again.unchanged) == 4 and len(again.create) == len(_prod_list(manifest)) - 4
 
 
 def test_without_the_overrides_the_plan_would_have_moved_two_schedules(manifest) -> None:
@@ -136,12 +143,12 @@ class _Fake:
         raise AssertionError(f"unexpected gcloud call: {args}")
 
 
-def test_the_dry_run_of_prod_prints_four_updates_creates_nothing_and_never_prints_the_secret(manifest, capsys) -> None:
+def test_the_dry_run_of_prod_prints_the_four_updates_and_the_creates_changes_nothing_and_never_prints_the_secret(manifest, capsys) -> None:
     mod = _load()
     fake = _Fake(_live_prod())
-    assert mod.main(["--env", "prod", "--base-url", API], run=fake) == 0
+    assert mod.main(["--env", "prod", "--base-url", API], run=fake, probe=lambda uri, method: 401) == 0  # story 5124: the route check is answered (no network in a test)
     out = capsys.readouterr().out
-    assert out.count("UPDATE ") == 4 and "CREATE" not in out and "UNMANAGED" not in out and "UNCHANGED 0" in out and "dry-run" in out
+    assert out.count("UPDATE ") == 4 and out.count("CREATE ") == len(_prod_list(manifest)) - 4 and "UNMANAGED" not in out and "UNCHANGED 0" in out and "dry-run" in out
     assert SECRET not in out
     assert [c for c in fake.calls if c[:3] == ["run", "services", "describe"]] and "sprintable-backend-prod" in " ".join(fake.calls[0]), "the bearer is read from the prod backend (still on Cloud Run at that step)"
     assert not [c for c in fake.calls if c[:3] in (["scheduler", "jobs", "update"], ["scheduler", "jobs", "create"])], "a dry run changes nothing"
@@ -150,7 +157,7 @@ def test_the_dry_run_of_prod_prints_four_updates_creates_nothing_and_never_print
 def test_the_environment_block_of_prod_names_the_prod_backend_and_the_same_region(manifest) -> None:
     prod = manifest["environments"]["prod"]
     assert prod["backend_service"] == "sprintable-backend-prod" and prod["location"] == manifest["environments"]["dev"]["location"]
-    assert prod["jobs"] == ["publication-commands", "a2a-task-deadline-sweep", "storage-usage-warn", "assets-grace-hard-delete"]
+    assert prod["jobs"][:4] == ["publication-commands", "a2a-task-deadline-sweep", "storage-usage-warn", "assets-grace-hard-delete"], "the four of the cutover keep their place at the head of the list"
     for name in prod["jobs"]:
         assert sum(1 for j in manifest["jobs"] if j["name"] == name) == 1, name
 

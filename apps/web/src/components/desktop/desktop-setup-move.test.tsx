@@ -17,6 +17,7 @@ vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => c
 import { EmbeddedServerProvider } from '@/components/embedded-server-context';
 import { DesktopSetup, PROGRESS_FRAGMENT, progressFromFragment, progressWorkdirFromFragment } from './desktop-setup';
 import { SetupProgressView } from './desktop-setup-progress';
+import { readLineProject, writeLineProject } from '@/lib/onboarding/line-project';
 import { moveConfirmBody, moveListOrder, moveRowState, moveProgress, parseSetupQuery, setupFragment, parseSetupFragment, NOT_CONNECTED_AFTER_HANDOVER_MS, type AttachableAgent, type SetupStatus } from '@/lib/desktop-setup';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,6 +34,8 @@ let root: Root;
 let calls: { url: string; method?: string; body?: unknown }[];
 let agentsNow: () => Response;
 let statusNow: () => unknown = () => ({});
+/** story 5036: what GET /api/conversations?project_id=… answers (the project's rooms — the first-run line looks for its channel there); default 404 */
+let roomsNow: () => Response = () => new Response('{}', { status: 404 });
 // story 4670 AC1 — GET/PUT /api/organizations/{id}/remote-control (default 404: not known → no «폰에서도 다루기» row)
 const REMOTE_OFF_OWNER = { enabled: false, can_change: true, enabled_at: null };
 let remoteGet: () => Response = () => new Response('{}', { status: 404 });
@@ -47,6 +50,7 @@ function stub(confirm: () => Response | Promise<Response>) {
     if (url.includes('/api/desktop/setup/agents')) return agentsNow();
     if (url.includes('/api/desktop/setup-codes/')) return confirm();
     if (url.includes('/api/desktop/setups/')) return new Response(JSON.stringify(statusNow()), { status: 200 });
+    if (url.startsWith('/api/conversations?')) return roomsNow();
     if (/\/api\/organizations\/[^/]+\/remote-control$/.test(url)) return init?.method === 'PUT' ? remotePut() : remoteGet();
     return new Response('{}', { status: 404 });
   }));
@@ -201,13 +205,51 @@ describe('[SID:4576] the two ways · the move list', () => {
     expect(isOff(kadir.querySelector('[role=checkbox]'))).toBe(true);
   });
 
+  // story 5009 (A2 · AC5): an agent of a runtime that needs the app's word (`rt-opencode`) — an app from before never said it
+  const OCODE: AttachableAgent = { id: 'a-oc', name: '오픈코드 담당', runtime: 'opencode', live_keys: 0, last_used_at: null, in_project: true, needs_capability: 'rt-opencode' };
+
+  it('[5009 AC5] an app from before OpenCode: the OpenCode agent\'s row is off and says «update the app» — never «not on this computer», never a failed attach', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = () => new Response(JSON.stringify({ agents: [DAN, OCODE] }), { status: 200 });
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />); // the old app never lists opencode and never said rt-opencode
+    await chooseMove();
+    const row = rows().find((r) => r.textContent?.includes('오픈코드 담당'))!;
+    expect(row.dataset.state).toBe('app-outdated');
+    expect(row.textContent).toContain('OpenCode는 지금 쓰는 앱 버전에서는 아직 지원하지 않아요 · 앱을 업데이트해 주세요');
+    expect(row.textContent).not.toContain('이 컴퓨터에 없어요');
+    expect(isOff(row.querySelector('[role=checkbox]'))).toBe(true);
+  });
+
+  it('[5009 AC5] the same list in English; and an app that said rt-opencode (and found it) ticks the row like any other', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = () => new Response(JSON.stringify({ agents: [DAN, OCODE] }), { status: 200 });
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />, 'en');
+    await chooseMove();
+    expect(rows().find((r) => r.textContent?.includes('오픈코드 담당'))!.textContent).toContain("OpenCode isn't supported in this version of the app yet · update the app");
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude', 'opencode']} appRuntimeWords={['rt-opencode']} canMove />);
+    await chooseMove();
+    const ok = rows().find((r) => r.textContent?.includes('오픈코드 담당'))!;
+    expect(ok.dataset.state).toBe('ok');
+    expect(isOff(ok.querySelector('[role=checkbox]'))).toBe(false);
+  });
+
+  it('[5009 AC5] the helpers: a word the app did not say is «outdated» (before «not on this computer»), the list puts those last, and a runtime that needs no word is untouched', () => {
+    expect(moveRowState(OCODE, ['claude'])).toBe('app-outdated');
+    expect(moveRowState(OCODE, ['claude', 'opencode'], ['rt-opencode'])).toBe('ok');
+    expect(moveRowState(OCODE, ['claude'], ['rt-opencode'])).toBe('runtime-missing'); // the app can, the program is not here: the old line
+    expect(moveRowState(DAN, ['claude'])).toBe('ok'); // no needs_capability: as before
+    expect(moveListOrder([OCODE, KADIR, DAN], ['claude'], []).map((a) => a.id)).toEqual(['a-dan', 'a-kadir', 'a-oc']);
+  });
+
   it('a tick shows the 4565 note under it (live key only) · [옮기기] = one confirm with no recipe, no folder, only the ticked agents', async () => {
     stub(() => new Response(JSON.stringify({ setup_id: 's-1', work_item_id: null, members: [] }), { status: 200 }));
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove setupId="s-1" />);
     await chooseMove();
     expect(container.querySelector('[data-testid=setup-moved-note]')).toBeNull(); // nothing said before a tick
     await tick('댄 어윈');
-    expect(container.querySelector('[data-testid=setup-moved-note]')?.textContent).toContain('이 컴퓨터의 앱이 받아 가면 이 에이전트의 지금 연결이 끊겨요');
+    expect(container.querySelector('[data-testid=setup-moved-note]')?.textContent).toContain('옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요');
     await tick('까디르 QA'); // no live key → no note for it
     expect(container.querySelectorAll('[data-testid=setup-moved-note]')).toHaveLength(1);
     expect(startRowLine()).toBe('에이전트 2개를 이 컴퓨터로 옮겨요');
@@ -225,7 +267,7 @@ describe('[SID:4576] the two ways · the move list', () => {
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} />);
     const move = container.querySelector('[data-testid=setup-kind-move]') as HTMLElement;
     expect(isOff(move.querySelector('[role=radio]'))).toBe(true);
-    expect(container.querySelector('[data-testid=setup-kind-move-why]')?.textContent).toBe('이 앱 판에서는 옮길 수 없어요 — 앱을 업데이트해 주세요');
+    expect(container.querySelector('[data-testid=setup-kind-move-why]')?.textContent).toBe('이 앱 버전에서는 옮길 수 없어요 — 앱을 업데이트해 주세요');
     expect(move.textContent).not.toContain('이 조직에서 일하던 에이전트를 이 컴퓨터로 옮겨요');
     // a click on it changes nothing: still the recipe way, no move list, «시작»
     await act(async () => { (move.querySelector('[role=radio]') as HTMLElement).click(); (move as HTMLElement).click(); });
@@ -548,6 +590,89 @@ describe('[SID:4576] the move\'s progress — two steps, by name', () => {
     expect(text()).toContain('이제 이 컴퓨터에서 일해요 — 다음 일감은 평소처럼 받아요');
   });
 
+  describe('[SID:5036 · C6] step ③ in the Mac app — the person who came through the first-run line opens the PROJECT\'S CHANNEL', () => {
+    const allIn = () => base({ tools_connected: [{ member_id: 'm-dan', at: '2026-10-06T04:41:00Z' }, { member_id: 'm-kad', at: '2026-10-06T04:41:02Z' }] });
+    const wayOut = () => [...(container.querySelector('[data-testid=setup-way-out]') as HTMLElement).querySelectorAll('a,button')].map((b) => b.textContent);
+    const withAssign = async (run: () => Promise<void>) => {
+      const assign = vi.fn();
+      const real = window.location;
+      Object.defineProperty(window, 'location', { configurable: true, value: { ...real, pathname: real.pathname, search: real.search, hash: real.hash, assign } });
+      try { await run(); } finally { Object.defineProperty(window, 'location', { configurable: true, value: real }); }
+      return assign;
+    };
+    const press = async () => { await act(async () => { (container.querySelector('[data-testid=setup-line-first-chat]') as HTMLElement).click(); }); for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
+
+    it('the mark + every agent connected → [첫 대화로] stands first, [홈으로 가기] stays; the press goes to the project\'s channel and uses the mark up', async () => {
+      writeLineProject({ orgId: 'o-1', projectId: 'p-1' });
+      statusNow = allIn;
+      roomsNow = () => new Response(JSON.stringify({ data: [{ id: 'dm-1', is_project_channel: false }, { id: 'chan-1', is_project_channel: true }] }), { status: 200 });
+      stub(() => new Response('{}'));
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      expect(wayOut()).toEqual(['첫 대화로', '홈으로 가기']); // reverted (no step ③ here) → only the old way out
+      const assign = await withAssign(press);
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(String(assign.mock.calls[0]![0])).toContain('/chats/chan-1');
+      expect(calls.some((c) => c.url.startsWith('/api/conversations?') && c.url.includes('project_id=p-1'))).toBe(true);
+      expect(readLineProject()).toBeNull();
+    });
+
+    it('the channel cannot be found → the person is not stranded: they go to Today (the way out that was always there)', async () => {
+      writeLineProject({ orgId: 'o-1', projectId: 'p-1' });
+      statusNow = allIn;
+      roomsNow = () => new Response('{}', { status: 500 });
+      stub(() => new Response('{}'));
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      const assign = await withAssign(press);
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(String(assign.mock.calls[0]![0])).not.toContain('/chats/');
+    });
+
+    it('no mark, or a mark of another organization → exactly the old way out: only [홈으로 가기]', async () => {
+      statusNow = allIn;
+      stub(() => new Response('{}'));
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      expect(wayOut()).toEqual(['홈으로 가기']);
+      await act(async () => { root.unmount(); });
+      root = createRoot(container);
+      writeLineProject({ orgId: 'o-other', projectId: 'p-1' });
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      expect(wayOut()).toEqual(['홈으로 가기']);
+      expect(readLineProject()).not.toBeNull(); // another organization's mark is not ours to use up
+    });
+
+    it('a mark of a project the tab is NOT on (stale) → no [첫 대화로] (codex 5036)', async () => {
+      writeLineProject({ orgId: 'o-1', projectId: 'p-other' }); // the tab is on p-1
+      statusNow = allIn;
+      stub(() => new Response('{}'));
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      expect(wayOut()).toEqual(['홈으로 가기']);
+    });
+
+    it('[홈으로 가기] on the line uses the mark up (it is not left for a later, unrelated setup)', async () => {
+      writeLineProject({ orgId: 'o-1', projectId: 'p-1' });
+      statusNow = allIn;
+      stub(() => new Response('{}'));
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      await act(async () => { ([...container.querySelectorAll('[data-testid=setup-way-out] a')].find((a) => a.textContent === '홈으로 가기') as HTMLElement).click(); });
+      expect(readLineProject()).toBeNull();
+    });
+
+    it('while the agents are not all connected yet there is no [첫 대화로] (it is the end of the line, not a skip)', async () => {
+      writeLineProject({ orgId: 'o-1', projectId: 'p-1' });
+      statusNow = () => base({ tools_connected: [{ member_id: 'm-dan', at: '2026-10-06T04:41:00Z' }] });
+      stub(() => new Response('{}'));
+      await mount(<SetupProgressView setupId="s-1" recipeName="" />);
+      await read();
+      expect(container.querySelector('[data-testid=setup-line-first-chat]')).toBeNull();
+    });
+  });
+
   // story 4986 AC5: a MOVE can leave another computer behind — said only once this computer is connected (the old key still worked until then), with a link to the list where it is ended
   describe('[SID:4986] the done screen says what became of the old computer', () => {
     const connectedAll = { tools_connected: [{ member_id: 'm-dan', at: '2026-10-06T04:41:00Z' }, { member_id: 'm-kad', at: '2026-10-06T04:41:02Z' }] };
@@ -864,3 +989,133 @@ describe('[SID:4832] the page can open with «이미 있는 에이전트 옮기�
   });
 });
 
+
+// ── story 5123 (선생님 12-03): an agent made the MCP / API way has NO runtime — the move list used to leave it out without a word ──
+describe('[SID:5123] the move list · an agent without a runtime · an agent on a runtime no app runs', () => {
+  const CHOICES = [{ id: 'claude', needs_capability: null }, { id: 'codex', needs_capability: null }, { id: 'opencode', needs_capability: 'rt-opencode' }];
+  const MCP = { id: 'a-mcp', name: 'MCP 에이전트', live_keys: 1, last_used_at: null, in_project: true, runtime_choices: CHOICES };
+  const MCP_OUT = { id: 'a-mcp-out', name: '팀 밖 MCP', live_keys: 0, last_used_at: null, in_project: false, runtime_choices: CHOICES };
+  const HERMES = { id: 'a-herm', name: '헤르메스', runtime_type: 'hermes' };
+  const answer = (agents: AttachableAgent[], blank: unknown[] = [], unsupported: unknown[] = []) => () => new Response(JSON.stringify({ agents, blank_runtime_agents: blank, unsupported_agents: unsupported }), { status: 200 });
+  const rowOf = (name: string) => rows().find((r) => r.textContent?.includes(name))!;
+  const pick = async (name: string, runtime: string) => {
+    const sel = rowOf(name).querySelector('select') as HTMLSelectElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(sel, runtime);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  const checkbox = (name: string) => rowOf(name).querySelector('[role=checkbox]');
+
+  it('a blank agent is a row (not a missing one) · the checkbox waits for a runtime · an agent on a runtime no app runs is turned off with the reason · the «nothing to move» box does not show', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = answer([DAN], [MCP], [HERMES]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove />);
+    await chooseMove();
+    const row = rowOf('MCP 에이전트');
+    expect(row.dataset.state).toBe('needs-runtime');
+    expect(row.textContent).toContain('무엇으로 일하는 에이전트인지 고르면 옮길 수 있어요');
+    expect(isOff(checkbox('MCP 에이전트'))).toBe(true);
+    expect([...row.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['작업 도구 고르기', 'Claude Code', 'Codex', 'OpenCode']);
+    const other = container.querySelector('[data-testid=setup-move-row-unsupported]') as HTMLElement;
+    expect(other.textContent).toContain('헤르메스');
+    expect(other.textContent).toContain('이 앱에서는 돌릴 수 없는 종류예요');
+    expect(isOff(other.querySelector('[role=checkbox]'))).toBe(true);
+    expect(container.querySelector('[data-testid=setup-move-empty]')).toBeNull();
+  });
+
+  it('picking a runtime makes it tickable · the key warning shows for a key that was NEVER used · the body carries the pick in THAT row only', async () => {
+    stub(() => new Response(JSON.stringify({ setup_id: 's-1', work_item_id: null, members: [] }), { status: 200 }));
+    agentsNow = answer([DAN], [MCP]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove setupId="s-1" />);
+    await chooseMove();
+    await pick('MCP 에이전트', 'claude');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('ok');
+    expect(rowOf('MCP 에이전트').textContent).toContain('Claude Code 에이전트 · 이 컴퓨터로 옮길 수 있어요');
+    expect(isOff(checkbox('MCP 에이전트'))).toBe(false);
+    await tick('MCP 에이전트');
+    const note = rowOf('MCP 에이전트').querySelector('[data-testid=setup-moved-note]');
+    expect(note?.textContent).toContain('옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요'); // last_used_at is null — a key nobody used is cut too
+    await tick('댄 어윈');
+    expect(startRowLine()).toBe('에이전트 2개를 이 컴퓨터로 옮겨요');
+    calls = [];
+    await act(async () => { button('옮기기')!.click(); });
+    await settle();
+    const post = calls.filter((c) => c.method === 'POST')[0];
+    expect(post.body).toEqual({ code: CODE, project_id: 'p-1', roles: [{ role: 'move', agent_id: 'a-dan' }, { role: 'move', agent_id: 'a-mcp', runtime: 'claude' }] });
+  });
+
+  it('a pick this computer lacks reads like any row (the program is not here) · a pick that needs an app word the app did not say is «update the app» · clearing the pick unticks', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = answer([], [MCP]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
+    await chooseMove();
+    await pick('MCP 에이전트', 'codex');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('runtime-missing');
+    expect(rowOf('MCP 에이전트').textContent).toContain('Codex가 이 컴퓨터에 없어요');
+    expect(isOff(checkbox('MCP 에이전트'))).toBe(true);
+    await pick('MCP 에이전트', 'opencode');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('app-outdated');
+    await pick('MCP 에이전트', 'claude');
+    await tick('MCP 에이전트');
+    expect(isOn(checkbox('MCP 에이전트'))).toBe(true);
+    await pick('MCP 에이전트', '');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('needs-runtime');
+    expect(isOn(checkbox('MCP 에이전트'))).toBe(false);
+    expect(startRowLine()).not.toContain('옮겨요 ·');
+  });
+
+  it('a blank agent off the project\'s team is tickable once a runtime is picked — and the body asks the server to put it on the team (add_to_team) beside the pick', async () => {
+    stub(() => new Response(JSON.stringify({ setup_id: 's-1', work_item_id: null, members: [] }), { status: 200 }));
+    agentsNow = answer([], [MCP_OUT]);
+    await mount(<DesktopSetup code={CODE} runtimes={['codex']} canMove setupId="s-1" />);
+    await chooseMove();
+    await pick('팀 밖 MCP', 'codex');
+    expect(rowOf('팀 밖 MCP').dataset.state).toBe('needs-team');
+    await tick('팀 밖 MCP');
+    calls = [];
+    await act(async () => { button('옮기기')!.click(); });
+    await settle();
+    expect(calls.filter((c) => c.method === 'POST')[0].body).toEqual({ code: CODE, project_id: 'p-1', roles: [{ role: 'move', agent_id: 'a-mcp-out', add_to_team: true, runtime: 'codex' }] });
+  });
+
+  it('the empty box says «no agent switched on» (the 4969 test reaches it) · an older server (no new lists) draws the list as it was', async () => {
+    expect(koMessages.desktop.setup.move.listEmpty).toContain('이 조직에 켜 둔 에이전트가 아직 없어요');
+    stub(() => new Response('{}'));
+    agentsNow = () => new Response(JSON.stringify({ agents: [DAN] }), { status: 200 }); // the old shape: {agents} only
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
+    await chooseMove();
+    expect(rows().map((r) => r.dataset.state)).toEqual(['ok']);
+    expect(container.querySelector('[data-testid=setup-move-row-unsupported]')).toBeNull();
+  });
+
+  it('a «put on the team» refresh whose answer carries no such lists leaves the blank rows where they were (codex 5123)', async () => {
+    stub(() => new Response('{}'));
+    const base = globalThis.fetch as unknown as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    const OUTSIDER: AttachableAgent = { id: 'a-out', name: '바깥', runtime: 'claude', live_keys: 0, last_used_at: null, in_project: false };
+    let reads = 0;
+    agentsNow = () => new Response(JSON.stringify(reads++ === 0 ? { agents: [OUTSIDER], blank_runtime_agents: [MCP] } : { agents: [{ ...OUTSIDER, in_project: true }] }), { status: 200 }); // the second answer: an older shape
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/projects/') && url.endsWith('/access')) return new Response('{}', { status: 201 });
+      return base(input, init);
+    }));
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove preselect="a-out" />);
+    const put = container.querySelector('[data-preselect-put]') as HTMLButtonElement | null;
+    expect(put).not.toBeNull();
+    await act(async () => { put!.click(); });
+    await settle();
+    expect(reads).toBeGreaterThanOrEqual(2);
+    await chooseMove();
+    expect(rowOf('MCP 에이전트')).toBeTruthy(); // the refresh did not clear it
+  });
+
+  it('only an unsupported agent: the list shows its row with the reason — «nothing to move» is not the answer', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = answer([], [], [HERMES]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
+    await chooseMove();
+    expect(container.querySelector('[data-testid=setup-move-empty]')).toBeNull();
+    expect(container.querySelector('[data-testid=setup-move-row-unsupported]')?.textContent).toContain('이 앱에서는 돌릴 수 없는 종류예요');
+  });
+});

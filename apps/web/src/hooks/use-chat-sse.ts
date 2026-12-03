@@ -63,6 +63,12 @@ export interface ChatMessage {
   is_blocked_sender?: boolean;
   // story #4430 — participants a block kept this message from (a count, never who) · sent by the server to the sender only
   delivery_withheld?: DeliveryWithheld;
+  // story 5032 (C2) — what the server actually decided about who gets this message (agents delivered · agents not · how many people) · to the sender only; absent = the server did not say (an older server, or its pre-check failed) — never read as «nobody»
+  delivery_decision?: DeliveryDecision;
+  // story 5046 (C13) — WHEN the sender wanted a working agent to get this: only the one non-default word is carried (`after_turn`); absent = «지금» (today's meaning). Every reader of the message has it.
+  delivery_mode?: DeliveryMode;
+  // story 5046 (C13) — how it went into each agent's turn, by agent member id (`turn` = into the running turn · `next_turn` = as a turn of its own) with the server's time — to the sender only; absent = nothing reported yet
+  delivery_log?: DeliveryLog;
   // story #4761 (D3) — the agents this message reaches only when someone makes them look · in the send answer to the sender only
   agent_wake?: AgentWake;
   /** story #2604 P2 — BE(#3007)가 msg_metadata['approval_target']를 payload top-level에
@@ -73,6 +79,28 @@ export interface ChatMessage {
    * story #2624 — 결재 "결과" 회신 메시지(BE #3015)도 같은 필드를 싣되 actions 없이
    * decision/resolution_note를 대신 싣는다 — ApprovalRequestCard는 이 둘을 읽지 않고
    * gate_id로 fetchGate()한 실물(gate.status/resolution_note)만 신뢰하므로 타입만 넓힌다. */
+  /** story 5034 (C4) — the SERVER wrote «a kind + a reference» on this message (`msg_metadata.card`, the closed vocabulary of components/chat/cards/card-kinds.ts; a client's own value is refused 422).
+   * Kept as it came (`unknown`): the card catalogue reads it with `parseCardRef`, and a kind this build does not know is drawn as its «cannot show it» card — never dropped here. Absent = `null`. */
+  card?: unknown;
+  /** story 5059 (A) — the object the SERVER chose to show UNDER an agent's words (`msg_metadata.unfurl`: `{kind, ref}` of the same closed vocabulary as `card`; the words stay — a `card` is drawn INSTEAD of them). Kept whole like `card`; absent = `null`. */
+  unfurl?: unknown;
+  /** story 5063 (K3) — POINTERS (`[{kind, ref}]`, kind story | task) to the work an AGENT reports on that was GIVEN to it: the room draws a progress card under the words, each row read for THE VIEWER (title · state — never stored, never served here). Kept whole; `parseUnderRefs` reads it. */
+  under_refs?: unknown;
+  /** story 5061 (K1) — the LIST of blocks an AGENT sent in this message (`msg_metadata.blocks`, the closed vocabulary of components/chat/blocks/block-types.ts; a person never writes it). Kept whole like `card`: the block parser reads it (a type this build does not know is skipped there). Absent = `null`. */
+  blocks?: unknown;
+  /** story 5066 (K5) — which PRESET (form) the server spread `blocks` from (`msg_metadata.preset`; absent for blocks an agent built by hand). The card's kind icon is chosen by it. */
+  preset?: string | null;
+  /** story 5101 — whose words stand on a message that carries `blocks` (the server decides, by the same rule its edit road uses): `false` = the agent's OWN words (the room shows them beside the card) · `true` = the server's summary of the blocks (the card alone) · absent / null = not told (an older server · no blocks) = the card alone, as before. */
+  words_are_summary?: boolean | null;
+  /** story 5062 (K2) — the press that stands for each answered `choices` / `actions` block of this message: `{ "<block index>": {value, label, by: {id, name}, at} }` (server `block_answers`). Kept whole; `parseBlockAnswers` reads it. */
+  block_answers?: unknown;
+  /** story 5062 (K2) — set on the LINE a press leaves in the room (what it answers: message · block · value · label · the options); the room draws it as a small line, not a bubble. */
+  block_answer?: unknown;
+  /** story 5066 (K5c-2) — `{n, at}`: this card was updated in place, the n-th time at `at` (`msg_metadata.updated`, served beside blocks). Absent = never updated = `null`. */
+  updated?: { n: number; at: string } | null;
+  /** story 5066 (K5c-3) — `corrects`: the id of the EARLIER message of the same sender this one corrects · `corrected_by`: `{id, at}` of the LATER message that corrected this one (the server stamps it). Each only in the shape the server writes; anything else is none. */
+  corrects?: string | null;
+  corrected_by?: { id: string; at: string } | null;
   approval_target?: {
     work_item_type: string; work_item_id: string; gate_id: string;
     actions?: string[]; decision?: string; resolution_note?: string | null;
@@ -181,6 +209,49 @@ export interface DeliveryWithheld {
   conversation_type?: 'dm' | 'group';
 }
 
+/**
+ * story 5032 (C2) — the server's real delivery decision for a message, to its sender only: the agents it went to, the agents it did not (any reason: not called, muted, blocked, lost access…
+ * — the reason is not sent), and how many people it went to (a count, never who). Names are looked up by the screen from the room's participants.
+ */
+export interface DeliveryDecision {
+  agents_delivered: string[];
+  agents_not_delivered: string[];
+  humans_delivered: number;
+}
+
+export type DeliveryMode = 'after_turn';
+export type DeliveryVia = 'turn' | 'next_turn';
+export type DeliveryLog = Record<string, { via: DeliveryVia; at: string }>;
+
+/** story 5046: the exact word only — anything else (`now`, a typo, a number) is «not said» = the default. */
+export function parseDeliveryMode(v: unknown): DeliveryMode | undefined {
+  return v === 'after_turn' ? 'after_turn' : undefined;
+}
+
+/** story 5046: the server's per-agent lines, closed shape — a line with another `via` or no time is dropped; nothing left = nothing (never an empty object that would read as «reported»). */
+export function parseDeliveryLog(v: unknown): DeliveryLog | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: DeliveryLog = {};
+  for (const [agentId, line] of Object.entries(v as Record<string, unknown>)) {
+    if (!agentId || !line || typeof line !== 'object') continue;
+    const { via, at } = line as { via?: unknown; at?: unknown };
+    if ((via === 'turn' || via === 'next_turn') && typeof at === 'string' && at !== '') out[agentId] = { via, at };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** The decision, or nothing when the wire shape is wrong or incomplete (absent must never turn into «delivered to nobody»). */
+export function parseDeliveryDecision(v: unknown): DeliveryDecision | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as { agents_delivered?: unknown; agents_not_delivered?: unknown; humans_delivered?: unknown };
+  const ids = (x: unknown): string[] | undefined => (Array.isArray(x) && x.every((i) => typeof i === 'string' && i) ? (x as string[]) : undefined);
+  const delivered = ids(o.agents_delivered);
+  const notDelivered = ids(o.agents_not_delivered);
+  const humans = o.humans_delivered;
+  if (!delivered || !notDelivered || typeof humans !== 'number' || !Number.isInteger(humans) || humans < 0) return undefined;
+  return { agents_delivered: delivered, agents_not_delivered: notDelivered, humans_delivered: humans };
+}
+
 /** A positive integer count or nothing — anything else from the wire is treated as «nothing withheld». */
 export function parseDeliveryWithheld(v: unknown): DeliveryWithheld | undefined {
   if (!v || typeof v !== 'object') return undefined;
@@ -201,13 +272,41 @@ export function sentMessageFromAnswer(raw: Record<string, unknown>): ChatMessage
   rememberSentHere(typeof payload.id === 'string' ? payload.id : null); // story #4440 — its echo is dropped here
   for (const listener of [...sentHereListeners]) listener(payload); // story #4442 — this tab's lists update their row
   const delivery = parseDeliveryWithheld(raw.delivery);
+  const decision = parseDeliveryDecision(raw.delivery_decision); // story 5032 (C2) — a sibling of `data` too
   const wake = parseAgentWake(raw.agent_wake); // story #4761 (D3) — a sibling of `data` too, like `delivery`
   if (wake && typeof payload.id === 'string') rememberAgentWake(payload.id, wake); // a replaced view (fork · re-read) still draws it
-  const msg = normalizeToMessage(delivery ? { ...payload, delivery_withheld: delivery } : payload);
+  const msg = normalizeToMessage({ ...payload, ...(delivery ? { delivery_withheld: delivery } : {}), ...(decision ? { delivery_decision: decision } : {}) });
   return wake ? { ...msg, agent_wake: wake } : msg;
 }
 
 // Normalize backend _to_chat_message format → ChatMessage
+/** a moment with a time AND a zone, every part in its range, on a day that exists — the SAME judgement the server makes before it serves `updated.at` (a bare date · `T24:00` · February 30th are none) */
+function isRealIsoMoment(at: string): boolean {
+  if (at.length > 40) return false;
+  const m = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/.exec(at);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d && !Number.isNaN(Date.parse(at));
+}
+
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isUuidText(v: unknown): v is string {
+  return typeof v === 'string' && UUID_TEXT.test(v);
+}
+
+function isCorrectedBy(v: unknown): v is { id: string; at: string } {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as { id?: unknown; at?: unknown };
+  return isUuidText(o.id) && typeof o.at === 'string' && isRealIsoMoment(o.at);
+}
+
+function isUpdatedStamp(v: unknown): v is { n: number; at: string } {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as { n?: unknown; at?: unknown };
+  // a moment with a time AND a zone, as the server writes it — never a bare date or a time without a zone
+  return typeof o.n === 'number' && Number.isInteger(o.n) && o.n >= 1 && o.n < 1_000_000 && typeof o.at === 'string' && isRealIsoMoment(o.at);
+}
+
 export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
   const sender = raw.sender as { id?: string; name?: string; type?: string; avatar_url?: string | null; runtime_type?: string | null } | undefined;
   // conversation:message uses conversation_id; chat:message uses thread_id or memo_id
@@ -238,8 +337,31 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
     is_blocked_sender: typeof raw.is_blocked_sender === 'boolean' ? raw.is_blocked_sender : undefined,
     // story #4430 — kept, not dropped with the other unknown fields (a dropped field would be a quiet success again)
     delivery_withheld: parseDeliveryWithheld(raw.delivery_withheld),
+    // story 5032 (C2) — the server's real delivery decision, the sender's own line only (kept whole; absent stays absent)
+    delivery_decision: parseDeliveryDecision(raw.delivery_decision),
+    // story 5046 (C13) — the sender's «끝나고 이어서» word and the server's record of how it went in (the sender's own line only); absent stays absent
+    delivery_mode: parseDeliveryMode(raw.delivery_mode),
+    delivery_log: parseDeliveryLog(raw.delivery_log),
     // story #2604 P2 — BE가 top-level에 항상 키를 싣진 않는 경로(구 메시지 등)도 있어 `?? null`.
     approval_target: (raw.approval_target ?? null) as ChatMessage['approval_target'],
+    // story 5034 (C4) — the server's card word pair, kept whole (approval_target's rule: absent = null).
+    card: raw.card ?? null,
+    // story 5059 (A) — same rule as `card`: kept whole, absent = null.
+    unfurl: raw.unfurl ?? null,
+    under_refs: raw.under_refs ?? null,
+    // story 5061 (K1) — same rule: kept whole, absent = null.
+    blocks: raw.blocks ?? null,
+    // story 5066 (K5): the name of the form only (a string) — anything else is none.
+    preset: typeof raw.preset === 'string' ? raw.preset : null,
+    // story 5101: only a real boolean counts — anything else is «not told» (the card alone, as before)
+    words_are_summary: typeof raw.words_are_summary === 'boolean' ? raw.words_are_summary : null,
+    block_answers: raw.block_answers ?? null,
+    block_answer: raw.block_answer ?? null,
+    // story 5066 (K5c-2): only the shape the server writes ({n: a positive whole number, at: a moment}) — anything else is none
+    updated: isUpdatedStamp(raw.updated) ? { n: raw.updated.n, at: raw.updated.at } : null,
+    // story 5066 (K5c-3): the two ends of a correction, each only in the shape the server writes
+    corrects: isUuidText(raw.corrects) ? raw.corrects : null,
+    corrected_by: isCorrectedBy(raw.corrected_by) ? { id: raw.corrected_by.id, at: raw.corrected_by.at } : null,
     // story #2637 AC0-a — approval_target과 동일 규율.
     event: (raw.event ?? null) as ChatMessage['event'],
     // story #2985 — _activation_payload가 top-level에 싣는 message_kind 그대로.
@@ -252,7 +374,7 @@ export function normalizeToMessage(raw: Record<string, unknown>): ChatMessage {
 /** R2(da9d1781): conversation.working SSE payload — `chat_presence.list_working` 목록. */
 export interface SseWorkingPayload {
   conversation_id: string;
-  working: Array<{ member_id: string; state?: string }>;
+  working: Array<{ member_id: string; state?: string; /** story 5046 (C13): a desktop host runs this agent (the server's word, display only — the web draws the «지금 끼어들기 / 끝나고 이어서» choice only for such agents) */ host_run?: boolean }>;
 }
 
 /** story #1977: conversation.read SSE payload — #1976 mark-read 응답과 동일 shape(본인 타 커넥션 전파). */

@@ -414,7 +414,7 @@ export function DocEditor({
             placeholder={titlePlaceholder ?? tEditor('titlePlaceholder')}
             autoFocus={titleAutoFocus}
             rows={1}
-            className="min-w-[7rem] flex-1 resize-none overflow-hidden whitespace-nowrap bg-transparent text-lg font-bold leading-snug outline-none placeholder:text-muted-foreground"
+            className="min-w-[7rem] flex-1 resize-none overflow-hidden whitespace-nowrap bg-transparent text-lg font-bold leading-snug outline-none placeholder:text-muted-foreground touch:py-2.5"
           />
         ) : null}
         {metaSlot ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline-flex">{metaSlot}</span> : null}
@@ -449,11 +449,11 @@ export function DocEditor({
               onClick={() => onAutosaveToggle(!autosave)}
               title={labels.autosave}
               aria-label={labels.autosave}
-              className="flex shrink-0 items-center"
+              className="flex shrink-0 items-center touch:relative touch:after:absolute touch:after:-inset-x-2 touch:after:-inset-y-3.25"
             >
               <span
                 className={`relative inline-flex h-[18px] w-[30px] flex-shrink-0 items-center rounded-full transition-colors ${
-                  autosave ? 'bg-success' : 'bg-muted-foreground/30'
+                  autosave ? 'bg-success' : 'bg-ds-line-strong'
                 }`}
               >
                 <span
@@ -495,30 +495,30 @@ export function DocEditor({
             onClick={() => editor.chain().focus().toggleBold().run()}
             title={`${tEditor('toolbarBold')} (Ctrl+B)`}
           >
-            <Bold className="size-3.5" />
+            <Bold className="size-ds-icon-sm" />
           </BubbleButton>
           <BubbleButton
             active={editor.isActive('italic')}
             onClick={() => editor.chain().focus().toggleItalic().run()}
             title={`${tEditor('toolbarItalic')} (Ctrl+I)`}
           >
-            <Italic className="size-3.5" />
+            <Italic className="size-ds-icon-sm" />
           </BubbleButton>
           <BubbleButton
             active={editor.isActive('strike')}
             onClick={() => editor.chain().focus().toggleStrike().run()}
             title={tEditor('toolbarStrikethrough')}
           >
-            <Strikethrough className="size-3.5" />
+            <Strikethrough className="size-ds-icon-sm" />
           </BubbleButton>
           <BubbleButton
             active={editor.isActive('code')}
             onClick={() => editor.chain().focus().toggleCode().run()}
             title={tEditor('toolbarInlineCode')}
           >
-            <Code className="size-3.5" />
+            <Code className="size-ds-icon-sm" />
           </BubbleButton>
-          <span className="mx-0.5 h-4 w-px bg-border/60" />
+          <span className="mx-0.5 h-4 w-px bg-ds-line" />
           <BubbleButton
             active={editor.isActive('link')}
             onClick={() => {
@@ -532,14 +532,14 @@ export function DocEditor({
             // story #3776(1층B) — "링크", docs ns의 기존 toolbarLink 키 재사용.
             title={tEditor('toolbarLink')}
           >
-            <Link2 className="size-3.5" />
+            <Link2 className="size-ds-icon-sm" />
           </BubbleButton>
           <BubbleButton
             active={editor.isActive('highlight')}
             onClick={() => editor.chain().focus().toggleHighlight().run()}
             title={tEditor('toolbarHighlight')}
           >
-            <Highlighter className="size-3.5" />
+            <Highlighter className="size-ds-icon-sm" />
           </BubbleButton>
         </BubbleMenu>
         <MobileSelectionMenu editor={editor} />
@@ -588,7 +588,7 @@ export function DocEditor({
             onDragOver={(e) => { if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault(); }}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            className="tiptap-editor-wrapper relative h-full overflow-y-auto p-3 pl-9 max-md:pb-20 max-md:min-h-[50vh]"
+            className="tiptap-editor-wrapper relative h-full overflow-y-auto p-3 pl-9 touch:pl-12 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))] max-md:min-h-[50vh]"
           >
             <EditorContent editor={editor} className="tiptap-content h-full outline-none" />
 
@@ -603,7 +603,7 @@ export function DocEditor({
             {editable && gutterTop !== null ? (
               <div
                 contentEditable={false}
-                className="absolute left-1.5 z-20"
+                className="absolute left-1.5 touch:left-0 z-20"
                 style={{ top: gutterTop }}
                 onMouseDown={(e) => e.preventDefault()}
               >
@@ -614,11 +614,12 @@ export function DocEditor({
                   {...insertKeys.triggerProps}
                   onKeyDown={insertKeys.onTriggerKeyDown}
                   onClick={(e) => { e.stopPropagation(); setInsertMenuOpen((v) => !v); }}
-                  className="flex size-6 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="flex size-6 touch:size-ds-touch items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                  <Plus className="size-3.5" />
+                  <Plus className="size-ds-icon-sm" />
                 </button>
                 {insertMenuOpen ? (
+                  // native-press-allow: a shell around the two menu items that only stops the click from reaching the editor — not a press target itself
                   <div
                     ref={insertMenuRef}
                     {...insertKeys.popoverProps}
@@ -631,18 +632,18 @@ export function DocEditor({
                       type="button"
                       role="menuitem"
                       onClick={openImagePicker}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 touch:min-h-ds-touch text-left text-sm text-foreground transition-colors hover:bg-muted"
                     >
-                      <ImageIcon className="size-4 text-muted-foreground" />
+                      <ImageIcon className="size-ds-icon-sm text-muted-foreground" />
                       {tEditor('attachImage')}
                     </button>
                     <button
                       type="button"
                       role="menuitem"
                       onClick={openFilePicker}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 touch:min-h-ds-touch text-left text-sm text-foreground transition-colors hover:bg-muted"
                     >
-                      <Paperclip className="size-4 text-muted-foreground" />
+                      <Paperclip className="size-ds-icon-sm text-muted-foreground" />
                       {tEditor('attachFile')}
                     </button>
                   </div>
@@ -659,11 +660,11 @@ export function DocEditor({
               data-testid="doc-editor-drop-overlay"
               className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-dashed border-info bg-info/10 text-center"
             >
-              <span className="flex size-9 items-center justify-center rounded-full bg-info/10 text-info">
-                <Plus className="size-4" />
+              <span className="flex size-9 items-center justify-center rounded-full bg-info-tint text-foreground">
+                <Plus className="size-ds-icon-sm" />
               </span>
               <span className="break-keep text-sm font-semibold text-foreground">{tEditor('attachDropTitle')}</span>
-              <span className="break-keep text-xs text-muted-foreground">{tEditor('attachDropHint')}</span>
+              <span className="break-keep text-xs text-foreground">{tEditor('attachDropHint')}</span>
             </div>
           ) : null}
         </div>
@@ -677,7 +678,7 @@ export function DocEditor({
         <div
           role="toolbar"
           aria-label={labels.toolbar}
-          className={`fixed bottom-0 left-0 right-0 z-30 border-t border-border/60 bg-ds-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm transition-transform duration-200 md:hidden ${
+          className={`fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-ds-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm transition-transform duration-200 md:hidden ${
             // [SID:4288] 편집기 초점이 빠진 뒤 Tab이 이 도구막대로 들어오면 숨은 채 초점을 받던 것 — 안에 초점이 있으면 보인다.
             isFocused ? 'translate-y-0' : 'translate-y-full pointer-events-none focus-within:translate-y-0 focus-within:pointer-events-auto'
           }`}
@@ -688,14 +689,14 @@ export function DocEditor({
               ariaLabel={labels.undo}
               onClick={() => editor.chain().focus().undo().run()}
             >
-              <Undo2 className="size-3.5" />
+              <Undo2 className="size-ds-icon-sm" />
             </ToolbarButton>
             <ToolbarButton
               disabled={!editor.can().redo()}
               ariaLabel={labels.redo}
               onClick={() => editor.chain().focus().redo().run()}
             >
-              <Redo2 className="size-3.5" />
+              <Redo2 className="size-ds-icon-sm" />
             </ToolbarButton>
             <Sep />
             <ToolbarButton
@@ -772,9 +773,9 @@ export function BubbleButton({
       title={title}
       // [SID:4379] 서식은 켜고 끄는 것 — 켜짐을 색으로만 보이던 것을 보조기기에도(눌림 상태).
       aria-pressed={active}
-      className={`rounded-md p-1.5 transition-colors ${
+      className={`rounded-md p-1.5 transition-colors touch:min-h-ds-touch touch:min-w-ds-touch ${
         active
-          ? 'bg-primary/14 text-primary'
+          ? 'bg-ds-action-soft text-primary'
           : 'text-muted-foreground hover:bg-accent hover:text-foreground'
       }`}
     >
@@ -783,6 +784,7 @@ export function BubbleButton({
   );
 }
 
+// story 5111 — the phone's bottom toolbar buttons (and the selection bubble's, for a touch-capable desktop) are a 44 press on a finger: `touch:min-h/min-w-ds-touch` (a mouse keeps the 26 / 28). The row is already a one-line `overflow-x-auto` swipe row; the bar grows 43 → 61, inside the 80 the content reserves (`max-md:pb-20`).
 export function ToolbarButton({
   active,
   onClick,
@@ -804,12 +806,12 @@ export function ToolbarButton({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-pressed={active}
-      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition touch:min-h-ds-touch touch:min-w-ds-touch ${
         disabled
-          ? 'cursor-not-allowed border-border/40 bg-card text-muted-foreground opacity-50'
+          ? 'cursor-not-allowed border-border bg-card text-muted-foreground opacity-50'
           : active
-            ? 'border-primary/50 bg-primary/14 text-primary'
-            : 'border-border/60 bg-card text-foreground hover:border-primary/50 hover:text-primary'
+            ? 'border-ds-action bg-ds-surface-sunk text-primary'
+            : 'border-border bg-card text-foreground hover:border-ds-action hover:text-primary'
       }`}
     >
       {children}
@@ -818,5 +820,5 @@ export function ToolbarButton({
 }
 
 function Sep() {
-  return <span className="mx-0.5 h-5 w-px bg-border/60" />;
+  return <span className="mx-0.5 h-5 w-px bg-ds-line" />;
 }

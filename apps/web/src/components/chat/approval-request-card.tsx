@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Button as DsButton } from '@/components/ds/button';
 import { ApprovalActions, ApprovalCard, type ApprovalResolution, type ApprovalState } from '@/components/ds/approval-card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ds/skeleton';
 import { OperatorDropdownSelect, type SelectOption } from '@/components/ui/operator-dropdown-select';
 import { GateSignatureApproval } from '@/components/cage/gate-signature-approval';
 import { GateUndoButton, isUndoEligible } from '@/components/cage/gate-undo-button';
@@ -215,7 +215,7 @@ export function ApprovalRequestCard({ target, eventDefinitionsByKey, gateByKey }
     return unsub;
   }, [mux, target.gate_id, fetchGate]);
 
-  const transition = async (status: 'approved' | 'rejected', note?: string, evidenceViewed?: boolean): Promise<boolean | void> => {
+  const transition = async (status: 'approved' | 'rejected', note?: string, evidenceViewed?: boolean, chosenOption?: string): Promise<boolean | void> => {
     setResolving(true);
     setTransitionError(null);
     try {
@@ -230,7 +230,7 @@ export function ApprovalRequestCard({ target, eventDefinitionsByKey, gateByKey }
         // 거부되는 라이브 회귀 — state.gate(fetchGate 실측)에서 채운다.
         // story #4190 — 레시피 발행 게이트면 서명 패널의 초안 카드가 그린 (draft_id, version)도(없으면 키 없음).
         body: JSON.stringify(buildGateTransitionBody({
-          status, note, evidenceViewed,
+          status, note, evidenceViewed, chosenOption,
           reviewedHeadSha: state.kind === 'ready' ? (state.gate.github_check_run_sha ?? null) : null,
           reviewedDraft: state.kind === 'ready' ? reviewedDraftOf(state.gate) : null,
         })),
@@ -350,6 +350,7 @@ export function ApprovalRequestCard({ target, eventDefinitionsByKey, gateByKey }
         transitionError={transitionError}
         onApprove={(reason, evidenceViewed) => transition('approved', reason, evidenceViewed)}
         onReject={(reason) => transition('rejected', reason)}
+        onChooseOption={(option) => transition('approved', undefined, undefined, option)}
         onDiscuss={(reason) => void discuss(reason)}
         onDiscussClick={() => setDiscussDialogOpen(true)}
         onUndone={() => void fetchGate()}
@@ -379,7 +380,7 @@ export function ApprovalRequestCard({ target, eventDefinitionsByKey, gateByKey }
 }
 
 function ApprovalRequestBody({
-  gate, title, docDiff, onTitleClick, resolving, transitionError, onApprove, onReject, onDiscuss, onDiscussClick, onUndone, eventDefinitionsByKey,
+  gate, title, docDiff, onTitleClick, resolving, transitionError, onApprove, onReject, onChooseOption, onDiscuss, onDiscussClick, onUndone, eventDefinitionsByKey,
   addToast,
 }: {
   gate: GateItem;
@@ -392,6 +393,8 @@ function ApprovalRequestBody({
   transitionError: string | null;
   onApprove: (reason?: string, evidenceViewed?: boolean) => void | Promise<boolean | void>;
   onReject: (reason?: string) => void | Promise<boolean | void>;
+  /** story 5062 (K2) — a decision request's option pressed as a button: approves with that option (the agent then reads «○○님의 선택: …», not «승인») */
+  onChooseOption: (option: string) => void | Promise<boolean | void>;
   /** story #2631 — 고위험(서명) 플로우가 이미 가진 사유 필드를 그대로 재사용해 직접 제출. */
   onDiscuss: (reason: string) => void;
   /** story #2631 — 저위험 플로우엔 사유 입력창이 없어 별도 다이얼로그를 연다. */
@@ -576,7 +579,7 @@ function ApprovalRequestBody({
     : null;
   const resolver = gate.resolver_id ? memberLookup(memberNames, gate.resolver_id, tc, { loaded: memberNamesLoaded }) : null;
   // [SID:4286 · 유나 결정 3] 이름이 줄을 만드는 자리(요청자 · 처리자 줄)는 불러오는 중에도 줄을 그리고 이름만 자리표시(아래가 밀리지 않게).
-  const nameSkeleton = <Skeleton as="span" variant="text" className="h-3 w-20 align-middle" aria-hidden />;
+  const nameSkeleton = <Skeleton as="span" className="h-3 w-20 align-middle" aria-hidden />;
   // story #3258(customer-zero 2차) AC1 — doc 결재 카드도 결정 재료(요약)를 body에 실어야
   // «채팅 밖으로 안 나가고 결정 끝나는» 계약을 만족한다(decisionQuestion과 동일 원칙,
   // doc.py transition_doc()이 심은 gate.neutral_facts.doc_summary 그대로 no-fiction 렌더).
@@ -616,10 +619,10 @@ function ApprovalRequestBody({
       : t('approvalRequestDiscussionRequestedBanner', { reason: discussionRequested.reason }))
     : undefined;
   const waitingOnText = designatedApprover === null
-    ? <Skeleton as="span" variant="text" className="h-3 w-28" aria-hidden />
+    ? <Skeleton as="span" className="h-3 w-28" aria-hidden />
     : t(designatedApprover.fallback ? 'approvalRequestWaitingOnFallback' : 'approvalRequestWaitingOn', { name: designatedApprover.label });
   const tossButton = (
-    <DsButton type="button" variant="quiet" onClick={() => setTossOpen(true)} iconStart={<Forward className="h-3.5 w-3.5" aria-hidden />}>
+    <DsButton type="button" variant="quiet" onClick={() => setTossOpen(true)} iconStart={<Forward className="size-ds-icon-md" aria-hidden />}>
       {t('approvalRequestTossTrigger')}
     </DsButton>
   );
@@ -644,11 +647,21 @@ function ApprovalRequestBody({
       {decisionQuestion ? (
         <div className="flex min-w-0 flex-col gap-1">
           <p className="font-medium">{decisionQuestion}</p>
-          {decisionOptions.length > 0 ? (
-            <ul className="flex flex-col gap-0.5 pl-4">
+          {decisionOptions.length > 0 && pending && canAct && !isDelegatedAway && !needsFullFlow ? (
+            // story 5062 (K2): the options are BUTTONS for the person who may decide (one press resolves the request with that option) — a list of words for everyone else, after it is decided, and where the request needs the signature flow (a note and the evidence check: a one-tap approve would be refused)
+            <ul data-testid="decision-option-buttons" className="m-0 flex list-none flex-col gap-1.5 p-0">
               {decisionOptions.map((opt, i) => (
-                <li key={i} className="list-disc">{opt}</li>
+                <li key={i} className="min-w-0">
+                  <DsButton type="button" variant="secondary" disabled={resolving} onClick={() => void onChooseOption(opt)} className="h-auto touch:min-h-ds-touch w-full justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]">{opt}</DsButton>
+                </li>
               ))}
+            </ul>
+          ) : decisionOptions.length > 0 ? (
+            <ul className="flex flex-col gap-0.5 pl-4">
+              {decisionOptions.map((opt, i) => {
+                const chosen = !pending && gate.neutral_facts?.['chosen_option'] === opt;
+                return <li key={i} className="list-disc" aria-current={chosen ? 'true' : undefined}>{chosen ? <strong>{opt}</strong> : opt}</li>;
+              })}
             </ul>
           ) : null}
           {decisionAssumption ? <p className="text-ds-small text-ds-ink-2">{t('approvalRequestAssumption', { assumption: decisionAssumption })}</p> : null}

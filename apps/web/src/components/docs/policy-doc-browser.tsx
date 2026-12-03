@@ -118,7 +118,7 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
   const policyPanelToggleLabel = policyPanelInlineOpen || policyPanelDrawerOpen ? t('hidePolicySprints') : t('openPolicySprints');
 
   const renderSprintSidebar = ({ mode, closePanel }: { mode: 'inline' | 'drawer'; closePanel: () => void }) => (
-    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-overlay-line-1 bg-muted/75">
+    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-overlay-line-1 bg-muted">
       <div className="space-y-4 overflow-y-auto p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -151,8 +151,8 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
                   className={cn(
                     'w-full rounded-2xl border px-3 py-3 text-left text-sm transition-all',
                     isSelected
-                      ? 'border-brand/20 bg-brand/14 text-brand-text'
-                      : 'border-overlay-line-1 bg-overlay-fill-1 text-foreground/88 hover:bg-overlay-fill-2',
+                      ? 'border-ds-line-control bg-ds-surface-high text-brand-text'
+                      : 'border-overlay-line-1 bg-overlay-fill-1 text-foreground hover:bg-overlay-fill-2',
                   )}
                 >
                   <div className="font-medium">{sprint.title}</div>
@@ -202,7 +202,7 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder={t('policySearchPlaceholder')}
-                  className="h-auto border-overlay-line-1 bg-muted/90 px-4 py-2.5 dark:bg-muted/90"
+                  className="h-auto border-overlay-line-1 bg-muted px-4 py-2.5 dark:bg-muted"
                 />
               </div>
             </div>
@@ -226,8 +226,8 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
                         className={cn(
                           'w-full rounded-2xl border px-3 py-3 text-left text-sm transition-all',
                           isSelected
-                            ? 'border-brand/20 bg-brand/14 text-brand-text'
-                            : 'border-overlay-line-1 bg-overlay-fill-1 text-foreground/88 hover:bg-overlay-fill-2',
+                            ? 'border-ds-line-control bg-ds-surface-high text-brand-text'
+                            : 'border-overlay-line-1 bg-overlay-fill-1 text-foreground hover:bg-overlay-fill-2',
                         )}
                       >
                         <div className="font-medium">{doc.title || doc.epic?.title || t('untitledPolicyDoc')}</div>
@@ -255,7 +255,7 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
                   <ReactMarkdown>{selectedDoc.content?.trim() || t('emptyPolicyEpic')}</ReactMarkdown>
                 </div>
               ) : (
-                <div className="flex min-h-[280px] items-center justify-center text-sm text-muted-foreground">
+                <div className="flex min-h-70 items-center justify-center text-sm text-muted-foreground">
                   {t('selectPolicyEpic')}
                 </div>
               )}

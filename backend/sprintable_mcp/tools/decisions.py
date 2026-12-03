@@ -30,7 +30,10 @@ async def request_decision(args: RequestDecisionInput) -> list[TextContent]:
     """사람 판단이 필요한 순간, AskUserQuestion처럼 블로킹 대기하지 말고 이 도구로 결정을
     발행한 뒤 즉시 `assumption`대로 계속 일한다 — 결재함+해당 채팅에 카드로 뜨고(approve=
     가정 확인, reject=note에 실제 답), 답이 오면 poll_events로 왕복한다. 즉답을 강제하지
-    않는다(원탭 승인 — 서명/근거열람 불요, 빠른 확인이 이 도구의 존재 이유)."""
+    않는다(원탭 승인 — 서명/근거열람 불요, 빠른 확인이 이 도구의 존재 이유).
+
+    `options`를 주면 사람 화면에 선택지 단추로 뜬다 — 하나를 누르면 결과 글이 «'질문' — ○○님의 선택: 라벨»로
+    온다(그 라벨이 답이다 · «승인»이 아니다)."""
     try:
         body: dict = {
             "question": args.question, "assumption": args.assumption,

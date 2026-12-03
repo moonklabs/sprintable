@@ -32,6 +32,7 @@ from tests.test_4983_desktop_files_realdb import (  # the road's own helpers
     _put,
     _rows,
     _setup,
+    _within_the_ask_window,
 )
 
 pytestmark = pytest.mark.anyio
@@ -107,14 +108,15 @@ async def test_04_one_press_key_is_one_question_the_same_kind_again_gives_back_t
         assert await _file_cmds(sid, "file_list") == [] and len(await _file_cmds(sid, "file_read")) == 1
 
 
-async def test_05_a_list_and_an_open_share_one_ask_a_second_per_person_and_one_open_request_per_computer(world):
+async def test_05_a_list_and_an_open_share_one_ask_a_second_per_person_and_one_open_request_per_computer(world, monkeypatch):
     async with _client() as c:
         _d, _a, phone, sid, project = await _setup(c, "d4983r mac e")
         assert (await _ask(c, sid, _read_body(sid, project, phone))).status_code == 201
-        r = await _ask(c, sid, _body(sid, project, phone))  # a list, at once
-        assert r.status_code == 429 and r.json()["error"]["code"] == "files_too_fast"
-        r = await _ask(c, sid, _read_body(sid, project, phone))
-        assert r.status_code == 429 and r.json()["error"]["code"] == "files_too_fast"
+        async with _within_the_ask_window(monkeypatch, sid):  # at once = inside the second, whatever the runner's speed (story 5075)
+            r = await _ask(c, sid, _body(sid, project, phone))  # a list, at once
+            assert r.status_code == 429 and r.json()["error"]["code"] == "files_too_fast"
+            r = await _ask(c, sid, _read_body(sid, project, phone))
+            assert r.status_code == 429 and r.json()["error"]["code"] == "files_too_fast"
         await _age(sid)
         for body in (_body(sid, project, phone), _read_body(sid, project, phone)):
             r = await _ask(c, sid, body)

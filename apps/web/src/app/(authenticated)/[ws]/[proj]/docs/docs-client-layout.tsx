@@ -22,6 +22,7 @@ import { Input } from '@/components/ds/input';
 import { CountBadge } from '@/components/ds/count-badge';
 import { SectionHeader } from '@/components/ds/section-header';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
+import { ErrorState } from '@/components/ds/error-state';
 import { useToast } from '@/components/ui/toast';
 import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { DocsLayoutContext, type Doc, type DocSortMode, type DocUpdate } from './docs-context';
@@ -31,7 +32,7 @@ import { newDocUrl, docUrl } from '@/components/docs/lib/doc-project-url';
 import { newUntitledSlug } from '@/components/docs/lib/doc-slug';
 import { fetchWithAuth } from '@/lib/db/client';
 import { isImeComposing } from '@/lib/ime-composition';
-import { DocsTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { DocsTopBarTitle, TitleTopBarSlot, useDocsTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { applyDocMove, placedFromSiblings, planDocMove, withEffectiveParents, type DocMoveAction, type MenuMovePlan, type MenuMoveResult } from '@/components/docs/lib/doc-move';
 import { applyReorderResult, saveDocOrder } from '@/components/docs/lib/doc-reorder-api';
 
@@ -426,10 +427,10 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
       // story #4277(민 기기 #5) — 402폭에서 «새 폴더» · «새 문서» 글자 버튼이 셸 TopBar의 shrink-0 액션 칸을 넓혀 알림 벨을 화면 밖으로
       // 밀었다. 스프린트 상단바와 같은 관례: 폰(sm 미만)은 아이콘만 · 글자는 sm 이상 · 접근 이름은 aria-label로 늘 유지.
       <div className={cn('flex items-center gap-1.5', !sidebarCollapsed && 'lg:hidden')}>
-        <DsButton variant="quiet" onClick={handleNewFolder} disabled={folderSubmitting} aria-label={t('newFolder')} iconStart={<Icon name="create_new_folder" size={14} />}>
+        <DsButton variant="quiet" onClick={handleNewFolder} disabled={folderSubmitting} aria-label={t('newFolder')} iconStart={<Icon name="create_new_folder" size="md" />}>
           <span className="hidden sm:inline">{t('newFolder')}</span>
         </DsButton>
-        <DsButton onClick={handleNewDoc} aria-label={t('newDoc')} iconStart={<Icon name="add" size={14} />}>
+        <DsButton onClick={handleNewDoc} aria-label={t('newDoc')} iconStart={<Icon name="add" size="md" />}>
           <span className="hidden sm:inline">{t('newDoc')}</span>
         </DsButton>
       </div>
@@ -453,7 +454,7 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
         <DsButton
           type="button"
           variant="secondary"
-          iconStart={<Icon name="add" size={14} />}
+          iconStart={<Icon name="add" size="md" />}
           onClick={handleNewDoc}
           aria-label={t('newDoc')}
           className="hidden lg:inline-flex"
@@ -567,7 +568,7 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
                 무변경. story #7d7634ee(P0) — proof-cut-xs(컷코너) 폐지, 눌린 표면 재질(이후 4919가 걷음)
                 (재질 언어) 채택. */}
             {!tagsCollapsed && (
-              <div className="flex max-h-[120px] flex-wrap gap-1 overflow-y-auto px-4 py-1">
+              <div className="flex max-h-30 flex-wrap gap-1 overflow-y-auto px-4 py-1">
                 {allTags.map((tag) => (
                   // story #3053(2984-S5) — 선택 상태는 subtle 헤어라인 채택, bg-proof-blue-soft
                   // 채움 폐지(비선택 bg-proof-sunk는 무채 중립 배경이라 SHIFT 대상 밖 — S1
@@ -604,16 +605,7 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
           // "0건"으로 남으면 한 화면이 두 말을 하는 자리가 그대로 남는다. 같은 키
           // (indexLoadError, "문서 목록")를 쓰되 폭이 좁아 Alert 대신 로딩 문구가 서던
           // 그 자리에 한 줄 + 텍스트 재시도로.
-          <div className="px-2 py-4">
-            <p className="text-ds-small text-ds-ink-3">{t('indexLoadError')}</p>
-            {/* 유나 정정(10:01Z) — raw 버튼 요소가 DS 게이트 A(verify-no-new-raw-button)를
-                건드렸다. 이 레일 자리의 정본은 variant="link"(hover 배경 자체가 없음 —
-                content/page.tsx:248 실측 그대로, ghost는 좁은 레일에서 hover 사각형이
-                뜬다). 색은 문구가 아니라 행동에 싣는다(오른쪽 destructive 문구와 대칭). */}
-            <DsButton variant="quiet" onClick={() => void fetchTree(selectedTags.length ? selectedTags : undefined)} className="mt-1">
-              {tc('retry')}
-            </DsButton>
-          </div>
+          <ErrorState size="inline" announce={false} title={t('indexLoadError')} onRetry={() => void fetchTree(selectedTags.length ? selectedTags : undefined)} />
         ) : tree.length === 0 ? (
           // story #3784(페드루 짚음 09:49Z) — 고를 문서가 0건인데 왼쪽은 "선택하세요"
           // (`selectDoc`)를 말하고 오른쪽(DocsIndex)은 "아직 쌓인 문서가 없어요"
@@ -671,8 +663,9 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
       {/* 근본 재구현(2076 회귀 후속, 유나양 규격) — currentSlug 없음(목록)=켬, 있음(문서 하나)=
           끔. 이 shell은 단일 문서가 화면을 꽉 채우는 구조(목록+본문 동시 2단 아님)라 이 분기가
           맞다(2단 shell이었다면 항상 켜야 함 — 유나양 규격 예외 조항). */}
-      <TopBarSlot
+      <TitleTopBarSlot
         title={topBarTitle}
+        useText={useDocsTopBarTitleText}
         actions={topBarActions}
         showContextChip={!currentSlug}
       />
@@ -693,7 +686,7 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
             동반(다른 미래 콘텐츠의 동일 결함 클래스 재발 방지). */}
         {!sidebarCollapsed && (
           /* story 4892 (5533 정정, PO 11-10) — 236px at lg (1024~1279: the reading column keeps its width — 544 at 1100), 300px from xl (≥1280, where 300 still leaves the body 820 at 1440) */
-          <aside className="focus-inset relative hidden w-[236px] flex-shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-ds-line bg-ds-background lg:flex xl:w-[300px]">
+          <aside className="focus-inset relative hidden w-59 flex-shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-ds-line bg-ds-background lg:flex xl:w-75">
             <IconButton icon="chevron_left" label={t('hideSidebar')} aria-expanded={!sidebarCollapsed} onClick={handleToggleSidebar} className="absolute right-1 top-1.5 z-10 touch:top-0" />
             {sidebarContent}
           </aside>
@@ -712,9 +705,9 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
               gnbHidden && '-translate-y-[calc(100%+var(--gnb-mobile-height))] focus-within:translate-y-0',
             )}
           >
-            <DsButton variant="secondary" size="lg" onClick={() => setTreeDrawerOpen(true)} aria-label={t('openDocTree')} iconStart={<Icon name="description" size={16} />} className="min-w-0 max-w-full justify-start">
+            <DsButton variant="secondary" size="lg" onClick={() => setTreeDrawerOpen(true)} aria-label={t('openDocTree')} iconStart={<Icon name="description" size="md" />} className="min-w-0 max-w-full justify-start">
               <span className="min-w-0 truncate">{currentDocTitle ?? t('title')}</span>
-              <Icon name="expand_more" size={14} className="shrink-0 text-ds-ink-3" />
+              <Icon name="expand_more" size="md" className="shrink-0 text-ds-ink-3" />
             </DsButton>
           </div>
           )}
@@ -743,7 +736,7 @@ export function DocsClientLayout({ children, wsSlug, projSlug, projectId }: Docs
           aria-modal="true"
           aria-label={t('title')}
           // story #3007(로드맵 P2·PR-E, L1) — 모바일 드로어는 floating이라 --elev-overlay.
-          className="fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col overflow-hidden border-r border-ds-line bg-ds-background shadow-[var(--elev-overlay)] outline-none lg:hidden"
+          className="fixed inset-y-0 left-0 z-50 flex w-70 flex-col overflow-hidden border-r border-ds-line bg-ds-background shadow-[var(--elev-overlay)] outline-none lg:hidden"
           style={{
             transform: `translateX(${(drawerProgress - 1) * 100}%)`,
             transition: drawerDragging ? 'none' : 'transform 280ms cubic-bezier(0.4,0,0.2,1)',

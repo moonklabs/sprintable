@@ -32,11 +32,13 @@ const CONFIRM_LIKE = /confirm|evidence|\back|consent/iu;
 /** 초안을 다른 파일(훅)에서 받는 파일 → 그 출처(src 기준 경로). */
 const VIA: Record<string, { source: string; why: string }> = {
   'components/nav/context-switcher-chip.tsx': { source: 'hooks/use-unified-switcher.ts', why: '새 프로젝트 폼 초안은 useUnifiedSwitcher가 가진다' },
-  'components/nav/unified-switcher.tsx': { source: 'hooks/use-unified-switcher.ts', why: '새 프로젝트 폼 초안은 useUnifiedSwitcher가 가진다' },
+  // story 5032 (C2): the «new project» dialog (and so its multi-line description field) moved out of unified-switcher.tsx into create-project-dialog.tsx — the draft is still the hook's
+  'components/nav/create-project-dialog.tsx': { source: 'hooks/use-unified-switcher.ts', why: '새 프로젝트 폼 초안은 useUnifiedSwitcher가 가진다 — 창은 create-project-dialog가 그리고 상태는 훅이 든다(5032)' },
 };
 
 /** 초안 대상이 아닌 여러 줄 칸 파일 → 사유. */
 const EXEMPT: Record<string, string> = {
+  'components/organization/leaf-editor.tsx': '제어형 부품(story 5074 K4b — value/onChange를 부모가 줌): 카드 템플릿 만들기 페이지(story 5064 K4 W2 · 닫히는 창 밖의 한 장 · «저장»으로 서버에 올림)와 이벤트 정의 창(고급 탭 · 그 창의 폼 전체가 useJsonFieldDraft 초안)이 값을 소유해 판단한다',
   'components/ds/showcase/showcase-parts-a.tsx': '견본 화면(`/design-system`) — 값을 저장하는 폼이 아니라 부품 상태를 보여 주는 견본 · 창 밖',
   'app/(authenticated)/[ws]/[proj]/docs/[slug]/page.tsx': '페이지 본문 — 닫히는 창 · 패널 밖',
   'app/(authenticated)/[ws]/[proj]/goals/[id]/page.tsx': '목표 상세 페이지 편집 폼 — 창 밖(파일의 창은 지우기 확인뿐)',
@@ -48,7 +50,6 @@ const EXEMPT: Record<string, string> = {
   'app/internal-dogfood/page.tsx': '내부 점검 페이지 — 창 밖',
   'app/onboarding/advanced-connect.tsx': '붙일 명령을 보여 주는 읽기 전용 상자(readOnly · 복사가 거절됐을 때만) — 사람이 쓰는 칸이 아님. 초안 훅은 칸 값을 기기 저장소에 남기는데 이 값은 에이전트 키가 든 명령이라 저장하면 안 됨 — 4766',
   'app/onboarding/connect-step.tsx': '온보딩 단계 — 페이지 흐름, 창 밖',
-  'app/onboarding/onboarding-form.tsx': '온보딩 폼 — 페이지 흐름, 창 밖',
   'components/agents/agent-api-key-manager.tsx': '읽기 전용 키 표시(readOnly) — 쓰는 칸 아님',
   'components/agents/agent-connection-settings-section.tsx': '에이전트 상세 페이지 섹션 — 창 밖',
   'components/chat/chat-input.tsx': '자체 보존(스레드 답글 localStorage) — 4370 인벤토리 19행 NO',

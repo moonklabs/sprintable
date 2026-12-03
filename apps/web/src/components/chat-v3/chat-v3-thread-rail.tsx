@@ -43,8 +43,8 @@ export function ChatV3ThreadRail({ threads, meId, selectedId, onSelect }: {
   const tEventCard = useTranslations('eventCard'); // story 4921
 
   return (
-    <section className="flex w-full shrink-0 flex-col border-r border-border bg-card lg:w-[320px]" data-testid="chat-v3-thread-rail">
-      <div className="flex h-[52px] shrink-0 items-center border-b border-border px-4">
+    <section className="flex w-full shrink-0 flex-col border-r border-border bg-card lg:w-80" data-testid="chat-v3-thread-rail">
+      <div className="flex h-13 shrink-0 items-center border-b border-border px-4">
         <h1 className="text-base font-bold text-foreground">{t('threadRailTitle')}</h1>
       </div>
       {threads.length === 0 ? (
@@ -70,8 +70,8 @@ export function ChatV3ThreadRail({ threads, meId, selectedId, onSelect }: {
                   aria-describedby={[roleId, previewId].filter(Boolean).join(' ')}
                   className={
                     isSelected
-                      ? 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border bg-primary/10 px-4 py-3 text-left font-normal whitespace-normal hover:bg-primary/10 focus-visible:ring-inset active:translate-y-0'
-                      : 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border px-4 py-3 text-left font-normal whitespace-normal hover:bg-muted/50 focus-visible:ring-inset active:translate-y-0'
+                      ? 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border bg-ds-action-soft px-4 py-3 text-left font-normal whitespace-normal hover:bg-ds-action-soft focus-visible:ring-inset active:translate-y-0'
+                      : 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border px-4 py-3 text-left font-normal whitespace-normal hover:bg-ds-surface-high focus-visible:ring-inset active:translate-y-0'
                   }
                 >
                   <div className="min-w-0 flex-1">

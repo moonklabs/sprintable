@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { Card } from '@/components/ds/card';
 import { Icon } from '@/components/ds/icon';
 import { ListRow } from '@/components/ds/list-row';
@@ -21,7 +20,7 @@ import { DEFAULT_NAV_V3_FLAGS, scopedResourceHref } from '@/lib/nav-v3-destinati
 import { tabDestinationNavIds, visibleTabLabels } from '@/components/nav/mobile-tab-bar';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
 import { useFlatHref } from '@/hooks/use-flat-href';
-import { MoreTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { MoreTopBarTitle, TitleTopBarSlot, useMoreTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 import { useCommandPaletteOpener } from '@/components/command-palette/command-palette-context';
 
 // story #2682(모바일 IA S2, doc mobile-ia-full-completion-2678 §2.3) — 임시 평면 stub(#1958·
@@ -94,7 +93,7 @@ export default function MorePage() {
           금지(유나양) — 슬롯을 명시적으로 쓰게 해서 켠다.
           story #fddd0e6b(B) — 「전체」(mobileTabBar.more, 탭 이름)와 「전체 메뉴」(페이지
           제목, 새 키)는 다른 값이다 — 재사용 아님. */}
-      <TopBarSlot title={<MoreTopBarTitle />} showContextChip />
+      <TitleTopBarSlot title={<MoreTopBarTitle />} useText={useMoreTopBarTitleText} showContextChip />
       {/* story 4890 (UI-7 · 전체 화면 통째): 폰 «전체»는 한 줄 검색 하나로 시작한다 — 입력칸(이 목록의 화면 이름을 거름) + 오른쪽 돋보기 단추(전체 검색 · 명령 팔레트를 연다). 전엔 «전체 검색 열기» 단추 · «24개 화면 · 7개 구역» ·
           탭 안내 두 줄 · «이 목록에서 …» 입력칸이 첫 내용 앞에 28%를 차지했다. 둘은 여전히 다른 일이라(오른쪽 단추 = 팔레트 · 입력칸 = 이 목록만 거름) 이름을 가른다 — 입력칸은 범위를 말하고(moreSearchPlaceholder) 단추는 «전체 검색 열기». */}
       <div className="mb-4 flex items-center gap-2">
@@ -125,7 +124,7 @@ export default function MorePage() {
               return (
                 <ListRow key={item.id} asChild className="items-start last:border-b-0">
                   <Link href={href} data-testid="more-menu-link">
-                    {glyph ? <Icon name={glyph} size={20} className="mt-0.5 text-ds-ink-3" /> : null}
+                    {glyph ? <Icon name={glyph} size="md" className="mt-0.5 text-ds-ink-3" /> : null}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ds-body font-semibold text-ds-ink">{t(item.labelKey)}</span>
                       {/* 페드루 PO CHANGES①(2026-09-09, 캡처 리뷰) — 설명은 잘리면 정보가 조용히 버려진다(EN 긴 문안이 390px·sm 2열에서 「…」로 죽음). 제목 줄만 truncate, 설명은 줄바꿈 허용. */}
@@ -174,7 +173,7 @@ function ShellShortcuts() {
       {presence ? (
         <ListRow asChild>
           <Button type="button" variant="quiet" onClick={presence.toggle} aria-pressed={presence.open} aria-label={presence.workingCount > 0 ? tPresence('fabLabelWorking', { count: presence.workingCount }) : tPresence('panelTitle')} data-testid="more-shortcut-presence" className="h-auto w-full justify-start gap-3 rounded-none border-0 border-b px-4 py-2 text-left last:border-b-0">
-            <Icon name="groups" size={20} className="text-ds-ink-3" />
+            <Icon name="groups" size="md" className="text-ds-ink-3" />
             <span className="min-w-0 flex-1 text-left text-ds-body font-semibold text-ds-ink">{tPresence('panelTitle')}</span>
             {/* the button's own name carries the number (as the header button did) — the badge is only the picture of it */}
             {presence.workingCount > 0 ? <CountBadge count={presence.workingCount} aria-hidden /> : null}
@@ -184,7 +183,7 @@ function ShellShortcuts() {
       {notes ? (
         <ListRow asChild className="last:border-b-0">
           <Button type="button" variant="quiet" onClick={notes.open} data-testid="more-shortcut-news" className="h-auto w-full justify-start gap-3 rounded-none border-0 border-b px-4 py-2 text-left last:border-b-0">
-            <Icon name="auto_awesome" size={20} className="text-ds-ink-3" />
+            <Icon name="auto_awesome" size="md" className="text-ds-ink-3" />
             <span className="min-w-0 flex-1 text-left text-ds-body font-semibold text-ds-ink">{tNotes('openButtonAriaLabel')}</span>
             {notes.hasUnseen ? <span className="size-2 rounded-full bg-ds-action" aria-hidden /> : null}
           </Button>

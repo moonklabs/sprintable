@@ -9,6 +9,7 @@ import { AgentTag, Chip, Tag } from '../chip';
 import { CountBadge } from '../count-badge';
 import { DataText } from '../data-text';
 import { EmptyState } from '../empty-state';
+import { ErrorState } from '../error-state';
 import { Field } from '../field';
 import { FilterBar } from '../filter-bar';
 import { IconButton } from '../icon-button';
@@ -26,6 +27,7 @@ import { Skeleton, SkeletonGroup } from '../skeleton';
 import { StatusLabel } from '../status-label';
 import { TabNav, TabNavLink } from '../tab-nav';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../tabs';
+import { BigTabsList, BigTabsTrigger } from '../big-tabs';
 import { Toggle } from '../toggle';
 import { ToastCard } from '../toast-card';
 import { ToastContainer } from '../toast';
@@ -132,10 +134,11 @@ export function ShowcasePartsA() {
           </RowList>
         </PageFrame>
       </Block>
-      <Block title="ListRow — 기본 · 촘촘 · 고름 · 내 손이 필요">
+      <Block title="ListRow — 기본 · 촘촘 · 대화(60) · 고름 · 내 손이 필요">
         <div className="overflow-hidden rounded-ds-control border border-ds-line">
           <ListRow leading={<Avatar name="개발" actorType="agent" size={32} decorative />} title="결제 수단 두 개 추가" subtitle="PR-4821 · 14:02" trailing={<Chip tone="done" dot>끝남</Chip>} />
           <ListRow density="compact" title="촘촘한 줄" trailing={<Kbd>⌘K</Kbd>} />
+          <ListRow density="chat" leading={<Avatar name="개발" actorType="agent" size={32} decorative />} title="대화 목록 줄" subtitle="마지막 말 미리보기 · 14:02" />
           <ListRow selected title="고른 줄" subtitle="aria-current" />
           <ListRow needsHand needsHandLabel="내 손이 필요" title="승인이 필요해요" trailing={<Button variant="primary">보기</Button>} />
         </div>
@@ -147,6 +150,10 @@ export function ShowcasePartsA() {
           <Banner tone="failed" onDismiss={noop}>저장하지 못했어요.</Banner>
           <Banner tone="note">일부만 불러왔어요.</Banner>
         </div>
+      </Block>
+      <Block title="ErrorState — 영역 전체를 못 그릴 때(EmptyState와 같은 뼈대 · 제목은 잉크 · 색은 아이콘에만) · inline">
+        <ErrorState title="일감을 불러오지 못했어요" description="잠시 뒤에 다시 해 주세요" onRetry={noop} />
+        <ErrorState size="inline" title="목록 사이 에러 칸" onRetry={noop} />
       </Block>
       <Block title="ToastCard — 오류 · 되돌리기 · 정보">
         <div className="flex flex-col gap-2">
@@ -205,6 +212,15 @@ export function ShowcasePartsA() {
             <TabsTrigger value="c" disabled>끔</TabsTrigger>
           </TabsList>
           <TabsContent value="a"><p className="m-0 py-2 text-ds-body text-ds-ink-2">같은 화면 안 칸 갈아 보이기</p></TabsContent>
+          <TabsContent value="b"><p className="m-0 py-2 text-ds-body text-ds-ink-2">두 번째 칸</p></TabsContent>
+        </Tabs>
+        <Tabs defaultValue="a">
+          {/* story 5048 T0 ②b — 큰 제목 탭(24 Semibold) */}
+          <BigTabsList aria-label="큰 제목 탭">
+            <BigTabsTrigger value="a">대화</BigTabsTrigger>
+            <BigTabsTrigger value="b">문서</BigTabsTrigger>
+          </BigTabsList>
+          <TabsContent value="a"><p className="m-0 py-2 text-ds-body text-ds-ink-2">큰 제목이 곧 탭</p></TabsContent>
           <TabsContent value="b"><p className="m-0 py-2 text-ds-body text-ds-ink-2">두 번째 칸</p></TabsContent>
         </Tabs>
         <TabNav aria-label="팀">

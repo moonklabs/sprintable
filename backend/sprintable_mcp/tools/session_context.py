@@ -5,6 +5,7 @@ MCP로만 붙는다" — 만들어졌는데 도는 자리가 없는 것(오늘 �
 from __future__ import annotations
 
 from mcp.types import TextContent
+from pydantic import Field
 
 from ..api_client import client
 from ..response import err, ok
@@ -12,7 +13,13 @@ from ..schemas import SprintableInput
 
 
 class SessionContextInput(SprintableInput):
-    member_id: str | None = None
+    member_id: str | None = Field(
+        default=None,
+        description=(
+            "누구의 stories/tasks인지 — member id. **안 주면 이 에이전트 자신**의 것이다(사람이 물은 «내 일»이 아니다). "
+            "사람의 일은 그 사람의 member id를 줘야 한다(받은 글을 보낸 사람 = get_chat_message의 sender.id). 응답의 for_member가 누구 것인지 말해 준다."
+        ),
+    )
     # ⭐PO 지시(2026-07-29): 이 필드 설명이 곧 관례다 — 안 적으면 아무도 안 쓴다.
     since: str | None = None  # 마지막 세션 종료 시각(ISO 8601 · **시간대 필수**, 예: …Z · …+09:00)을 주면 그 뒤 활동만 온다.
     activity_limit: int | None = None

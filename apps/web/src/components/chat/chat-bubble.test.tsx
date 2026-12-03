@@ -699,6 +699,31 @@ describe('ChatBubble — story #2572 HITL 승인 요청 버튼 카드', () => {
   });
 });
 
+describe('ChatBubble — story 5034 (C4) 서버가 꽂은 카드(card = {kind, ref})', () => {
+  const CARD_ID = '0d6e953f-6d43-42c1-a87c-b023544497db';
+  const cardMessage = (card: unknown, extra: Partial<ChatMessage> = {}): ChatMessage => ({ ...baseMessage, content: '카드 아래 글', card, ...extra } as ChatMessage);
+
+  it('normalizeToMessage는 card를 있는 그대로 지킨다(모르는 종류여도 떨구지 않는다) — 없으면 null', () => {
+    const raw = { id: 'm1', conversation_id: 'c1', sender_id: 's1', content: 'x', created_at: '2026-11-26T00:00:00Z' };
+    expect(normalizeToMessage({ ...raw, card: { kind: 'story', ref: CARD_ID } }).card).toEqual({ kind: 'story', ref: CARD_ID });
+    expect(normalizeToMessage({ ...raw, card: { kind: 'future-kind', ref: 'x' } }).card).toEqual({ kind: 'future-kind', ref: 'x' });
+    expect(normalizeToMessage(raw).card).toBeNull();
+  });
+  it('카드가 있는 메시지는 카탈로그가 그린다 — 모르는 종류는 «이 앱 버전에서는 볼 수 없어요» 카드(구멍 아님)', async () => {
+    await act(async () => { root.render(wrap(<ChatBubble message={cardMessage({ kind: 'timeline', ref: CARD_ID })} isMine={false} />)); });
+    expect(container.querySelector('[data-testid="chat-card-unknown"]')).not.toBeNull();
+  });
+  it('approval_target이 있으면 그 결재 카드가 먼저다 — 카드 한 갈래는 기존 순서를 밀지 않는다', async () => {
+    const m = cardMessage({ kind: 'timeline', ref: CARD_ID }, { approval_target: { work_item_type: 'doc', work_item_id: CARD_ID, gate_id: CARD_ID, actions: ['approve'] } });
+    await act(async () => { root.render(wrap(<ChatBubble message={m} isMine={false} />)); });
+    expect(container.querySelector('[data-testid="chat-card-unknown"]')).toBeNull();
+  });
+  it('지워진 메시지는 카드를 그리지 않는다', async () => {
+    await act(async () => { root.render(wrap(<ChatBubble message={cardMessage({ kind: 'timeline', ref: CARD_ID }, { deleted_at: '2026-11-26T00:00:00Z' })} isMine={false} />)); });
+    expect(container.querySelector('[data-testid="chat-card-unknown"]')).toBeNull();
+  });
+});
+
 describe('ChatBubble — story #2604 P2 결재 요청(approval_target) 카드', () => {
   const GATE_ID = 'aaaaaaaa-0000-0000-0000-000000000001';
   const approvalMessage: ChatMessage = {
@@ -1126,7 +1151,7 @@ describe('ChatBubble — story #2637 event_definitions block_template 카드', (
     // the four presets the app already knows say their one-line sentence even with no definition read — and the fields stay as a readable list (the content is not dropped)
     expect(text).toContain('작업 상태 변경 · 스토리 진행 중 → 리뷰 중');
     // the head already said the type and both statuses: the list does not say them again — only what the head did not (the target)
-    expect(Array.from(container.querySelectorAll('li')).map((li) => li.textContent)).toEqual(['대상: S-42']);
+    expect(Array.from(container.querySelectorAll('[data-testid="event-text-fallback"] dl > div')).map((row) => `${row.querySelector('dt')?.textContent}: ${row.querySelector('dd')?.textContent}`)).toEqual(['대상: S-42']);
     expect(container.textContent).not.toMatch(/\[이벤트\]|preset\.work|work_item_type|from_status|to_status/); // no machine header line · no raw key names
   });
 
@@ -1135,9 +1160,9 @@ describe('ChatBubble — story #2637 event_definitions block_template 카드', (
       root.render(wrap(<ChatBubble message={EVENT_MESSAGE} isMine={false} />));
     });
     expect(container.querySelector('[data-testid="chat-bubble-text"]')).not.toBeNull();
-    // the «- » list the PO decided on stays a real <li> list (not hyphen literals) — without the raw key names
-    const items = Array.from(container.querySelectorAll('li')).map((li) => li.textContent);
-    expect(items).toEqual(['대상: S-42']); // a real <li> list; the fields the head sentence used (type · from · to) are not repeated in it
+    // the list stays a real structure (the card's label/value grid, not hyphen literals) — without the raw key names
+    const items = Array.from(container.querySelectorAll('[data-testid="event-text-fallback"] dl > div')).map((row) => `${row.querySelector('dt')?.textContent}: ${row.querySelector('dd')?.textContent}`);
+    expect(items).toEqual(['대상: S-42']); // a real label/value list; the fields the head sentence used (type · from · to) are not repeated in it
     expect(items.some((t) => /work_item_type|from_status|to_status/.test(t ?? ''))).toBe(false);
   });
 
@@ -1455,7 +1480,7 @@ describe('ChatBubble — story #2637 event_definitions block_template 카드', (
     expect(container.textContent).not.toContain('`in-progress`');
     const strongEl = Array.from(container.querySelectorAll('strong')).find((e) => e.textContent === 'story');
     expect(strongEl).not.toBeUndefined();
-    expect(strongEl!.className).toContain('font-semibold');
+    expect(strongEl!.className).toContain('font-bold'); // (story 5067: 700 — the card's body is the ds Medium 500, so the old 600 was no longer SEEN as bold; the layout spec pins the gap)
     const codeEls = Array.from(container.querySelectorAll('code')).map((e) => e.textContent);
     expect(codeEls).toEqual(expect.arrayContaining(['in-progress', 'in-review']));
   });
@@ -2021,12 +2046,12 @@ describe('ChatBubble — story #2921 S4(유나 확定, 버블·아바타 Proofli
 
   it('버블=층 규칙의 글 줄(4906) — isMine이면 bg-ds-mine, 아니면 bg-ds-surface-high', async () => {
     // ⛔bg-proof-blue-soft는 에이전트 아바타(ProofAvatar isAgent)에도 붙어 셀렉터가 겹친다 —
-    // 버블 고유 모서리 클래스(rounded-tr-sm/rounded-tl-sm)와 함께 잡아 버블 자신만 특정한다.
+    // 버블 고유 모서리 클래스(rounded-tr-ds-tail/rounded-tl-ds-tail)와 함께 잡아 버블 자신만 특정한다.
     await act(async () => {
       root.render(wrap(<ChatBubble message={{ ...plainMessage, references: [], sender_type: 'human' }} isMine />));
     });
-    expect(container.querySelector('.rounded-tr-sm.bg-ds-mine')).toBeTruthy();
-    expect(container.querySelector('.rounded-tr-sm.bg-ds-surface-high')).toBeNull();
+    expect(container.querySelector('.rounded-tr-ds-tail.bg-ds-mine')).toBeTruthy();
+    expect(container.querySelector('.rounded-tr-ds-tail.bg-ds-surface-high')).toBeNull();
     // 옛 solid 배경+흰 글자 조합이 안 남아있다(눈에 안 보이는 흰 글자 회귀 방지).
     expect(container.querySelector('.bg-primary.text-primary-foreground')).toBeNull();
 
@@ -2035,8 +2060,8 @@ describe('ChatBubble — story #2921 S4(유나 확定, 버블·아바타 Proofli
     await act(async () => {
       root.render(wrap(<ChatBubble message={{ ...plainMessage, references: [], sender_type: 'human' }} isMine={false} />));
     });
-    expect(container.querySelector('.rounded-tl-sm.bg-ds-surface-high')).toBeTruthy();
-    expect(container.querySelector('.rounded-tl-sm.bg-ds-mine')).toBeNull();
+    expect(container.querySelector('.rounded-tl-ds-tail.bg-ds-surface-high')).toBeTruthy();
+    expect(container.querySelector('.rounded-tl-ds-tail.bg-ds-mine')).toBeNull();
   });
 
   // story #2921 S4 후속(2026-08-22, 유나 합성 5규칙 확定·avatar-unification-design-memo-2921) —
@@ -2686,6 +2711,44 @@ describe('ChatBubble — story 4856 첨부 서명 요청은 대화 id를 싣는�
     expect(document.querySelector('img[data-next-image="true"][alt="4856-5.png"]')).not.toBeNull();   // the larger view opened (one picture: no «n / m» counter)
     expect(signed.length).toBeGreaterThan(0);
     expect(signed.every((u) => u.searchParams.get('conversation_id') === CONV)).toBe(true);
+  });
+
+  it('영상 첨부를 누르면 사진처럼 크게 보기가 열리고 재생은 거기서 된다(story #5002)', async () => {
+    const vid = { url: 'org/o/project/p/chat/c/mcp/u-clip.mp4', name: 'clip.mp4', content_type: 'video/mp4', size: 10 };
+    await show(raw({ attachments: [vid] }));
+    signed.length = 0;
+    const tile = Array.from(container.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') ?? '').includes('clip.mp4'));
+    expect(tile).toBeDefined();
+    expect(document.querySelector('[data-modal-popup]')).toBeNull();
+    await act(async () => { tile!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.querySelector('[data-modal-popup]')).not.toBeNull();             // the larger view opened
+    expect(document.querySelector('video')?.getAttribute('src')).toBe('https://signed/org/o/project/p/chat/c/mcp/u-clip.mp4');
+    expect(container.querySelector('video')).toBeNull();                              // not played in the small box
+    expect(signed.every((u) => u.searchParams.get('conversation_id') === CONV)).toBe(true);
+  });
+
+  it('사진 · 영상이 섞인 메시지는 크게 보기에서 첨부 순서대로 함께 넘어간다(영상이 목록에서 빠지지 않는다)', async () => {
+    const png = { url: 'org/o/project/p/chat/c/mcp/u-a.png', name: 'a.png', content_type: 'image/png', size: 10 };
+    const vid = { url: 'org/o/project/p/chat/c/mcp/u-clip.mp4', name: 'clip.mp4', content_type: 'video/mp4', size: 10 };
+    const png2 = { url: 'org/o/project/p/chat/c/mcp/u-b.png', name: 'b.png', content_type: 'image/png', size: 10 };
+    await show(raw({ attachments: [png, vid, png2] }));
+    const tile = Array.from(container.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') ?? '').includes('clip.mp4'));
+    await act(async () => { tile!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('2 / 3');    // the video is the 2nd of three viewable attachments
+    expect(document.querySelector('video')).not.toBeNull();
+  });
+
+  it('음성 · 문서가 사이에 끼어도 영상 칸은 자기 순서의 항목을 연다(보이는 것만 번호를 센다)', async () => {
+    const png = { url: 'org/o/project/p/chat/c/mcp/u-a.png', name: 'a.png', content_type: 'image/png', size: 10 };
+    const pdf = { url: 'org/o/project/p/chat/c/mcp/u-doc.pdf', name: 'doc.pdf', content_type: 'application/pdf', size: 10 };
+    const mp3 = { url: 'org/o/project/p/chat/c/mcp/u-voice.mp3', name: 'voice.mp3', content_type: 'audio/mpeg', size: 10 };
+    const vid = { url: 'org/o/project/p/chat/c/mcp/u-clip.mp4', name: 'clip.mp4', content_type: 'video/mp4', size: 10 };
+    const png2 = { url: 'org/o/project/p/chat/c/mcp/u-b.png', name: 'b.png', content_type: 'image/png', size: 10 };
+    await show(raw({ attachments: [png, pdf, mp3, vid, png2] }));
+    const tile = Array.from(container.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') ?? '').includes('clip.mp4'));
+    await act(async () => { tile!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain('2 / 3');    // png · video · png — the pdf and the voice note are not in the viewer
+    expect(document.querySelector('video')?.getAttribute('src')).toBe('https://signed/org/o/project/p/chat/c/mcp/u-clip.mp4');
   });
 
   it('최상위 메시지는 이전과 같다(대화 id)', async () => {

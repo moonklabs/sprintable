@@ -828,7 +828,8 @@ describe('[4714] codex round 3 — a rejected bridge call and an unreadable org 
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); }); // the retries of the read (1.5 s · 4 s) run out
     await flush();
     expect(byId('onboarding-phone-off-read-failed')?.textContent).toContain('불러오지 못했어요 — 다시 눌러 주세요');
-    expect(byId('onboarding-phone-off-read-failed')?.querySelector('p')?.getAttribute('role')).toBe('alert');
+    expect(byId('onboarding-phone-off-read-failed')?.getAttribute('role')).toBe('alert');
+    expect(byId('onboarding-phone-off-read-failed')?.getAttribute('data-slot')).toBe('ds-error-state'); // story 5048 ⑤ (④): the ds ErrorState (inline in the off card)
     expect(text()).not.toContain('소유자 · 관리자가 켜면');
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent === '다시 불러오기')).toBe(true);
   });
@@ -839,7 +840,8 @@ describe('[4714] a read that failed, and the screen outside the phone app', () =
     fetchWithAuth.mockImplementation(async () => json({}, 500));
     await screen();
     expect(byId('onboarding-phone-read-failed')?.textContent).toContain('불러오지 못했어요 — 다시 눌러 주세요');
-    expect(byId('onboarding-phone-read-failed')?.querySelector('p')?.getAttribute('role')).toBe('alert'); // a failure, not a status (Yuna 4714 §5)
+    expect(byId('onboarding-phone-read-failed')?.getAttribute('role')).toBe('alert'); // a failure, not a status (Yuna 4714 §5)
+    expect(byId('onboarding-phone-read-failed')?.getAttribute('data-slot')).toBe('ds-error-state'); // story 5048 ⑤ (④): the ds ErrorState (was a ui Card + outline Button)
     server();
     await press(Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '다시 불러오기') ?? null);
     expect(byId('onboarding-phone-start')).not.toBeNull();
@@ -856,7 +858,7 @@ describe('[4714] a read that failed, and the screen outside the phone app', () =
 });
 
 describe('[4714] AC1 — the first screen inside the phone app', () => {
-  const first = <FirstScreen orgId="org-1" chatsHref="/chats" orgName="문클랩스" onFinish={() => {}} />;
+  const first = <FirstScreen orgId="org-1" projectId="proj-1" chatsHref="/chats" orgName="문클랩스" onFinish={() => {}} />; // story 5036: a browser's first screen is step ② and needs the project of step ① (the phone app's own screen ignores it)
   it('inside the phone app the Mac-or-not fork is not drawn: «지금은 Mac 앱만 있어요» · the web-way button · the download card are gone, the phone screen is there', async () => {
     await renderIn(first, { phone: true });
     expect(byId('onboarding-first-phone-app')).not.toBeNull();

@@ -322,6 +322,14 @@ class SprintableClient:
         self._base_url = api_url.rstrip("/")
         self._api_key = api_key
 
+    # story 5095 (B): does the server we talk to take an AGENT's send with a `client_nonce` and answer a repeat with the message it already made? Learned from /auth/me (the field `agent_send_nonce`); False until it is read and for any
+    # server that does not say it (an older one) — the send then makes no token and sends again never (a second send there would be a second message).
+    _server_agent_send_nonce: bool = False
+
+    @property
+    def agent_send_nonce(self) -> bool:
+        return self._server_agent_send_nonce
+
     async def _auth_me(self) -> Any:
         """The key check. 401 / 403 → InvalidApiKey; 5xx, a timeout or no connection → ServerUnreachable; any other failure is left as it was."""
         try:
@@ -370,6 +378,7 @@ class SprintableClient:
         0). require_project_id() 가 이 ambiguous 상태를 감지해 가이드 에러를 낸다."""
         data = await self._auth_me()
         self._auth_resolved = True
+        self._server_agent_send_nonce = data.get("agent_send_nonce") is True  # story 5095 (B): what the SERVER says it does — only an explicit true counts
         self._member_id = data.get("member_id") or ""
         self._org_id = data.get("org_id") or ""
         self._project_id = data.get("resolved_default_project_id") or ""
@@ -418,6 +427,7 @@ class SprintableClient:
                     _auth_checked_at[api_key] = time.monotonic() - AUTH_RECHECK_SECONDS + 5.0
                     return cached
                 raise
+            self._server_agent_send_nonce = data.get("agent_send_nonce") is True  # story 5095 (B): a server-wide fact, read from any key's check
             ctx = {
                 "member_id": data.get("member_id") or "",
                 "org_id": data.get("org_id") or "",

@@ -5,6 +5,8 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { InvisibleSample, useViewerTimeZone } from '@/components/viewer-time-zone';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Banner } from '@/components/ds/banner';
+import { Button as DsButton } from '@/components/ds/button';
 import { Card } from '@/components/ds/card';
 import { DesktopEmptyState } from '@/components/desktop/desktop-empty-state';
 import {
@@ -181,13 +183,12 @@ export function DesktopDevices() {
           <p className="text-xs text-muted-foreground">{t('description')}</p>
           <p aria-live="polite" className="break-keep text-xs text-foreground" data-testid="desktop-devices-done">{doneText}</p>
           {loadFailed ? (
-            <p className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="desktop-devices-load-failed">
-              {t('loadFailed')}
-              <Button variant="outline" size="sm" onClick={() => load()}>{t('retry')}</Button>
-            </p>
+            <div data-testid="desktop-devices-load-failed">
+              <Banner tone="failed" action={<DsButton variant="secondary" onClick={() => load()}>{t('retry')}</DsButton>}>{t('loadFailed')}</Banner>
+            </div>
           ) : computers === null ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-ds-icon-sm animate-spin" />
               {tDesktop('loading')}
             </p>
           ) : computers.length === 0 ? (
@@ -288,7 +289,7 @@ function ComputerRow({ computer, linked, onDisconnectAll, onDisconnectSetup }: {
             <p className={`flex flex-wrap items-center gap-2 text-sm ${off ? 'font-medium text-muted-foreground' : 'font-semibold text-foreground'}`}>
               {/* the chevron and the name are one item: a long name wraps inside its own box and the state drops to the next line, never the chevron alone above the name */}
               <span className="flex min-w-0 max-w-full items-center gap-2">
-                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+                <ChevronDown className="size-ds-icon-sm shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
                 <span className="min-w-0 break-words" data-testid="desktop-computer-name">{computer.device_name}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground" data-testid="desktop-computer-state">
@@ -318,7 +319,7 @@ function ComputerRow({ computer, linked, onDisconnectAll, onDisconnectSetup }: {
           ) : null}
         </summary>
         {gap ? <p className="break-keep px-4 pb-2 text-xs text-muted-foreground" data-testid="desktop-computer-pair-gap">{t('pairGap', gap)}</p> : null}
-        <ul className="divide-y divide-border border-t border-border bg-muted/20" data-testid="desktop-computer-setups">
+        <ul className="divide-y divide-border border-t border-border bg-ds-background" data-testid="desktop-computer-setups">
           {computer.setups.map((s) => (
             <DeviceRow key={s.setup_id} device={s} deviceName={computer.device_name} linked={s.setup_id === linked} onDisconnect={() => onDisconnectSetup(s)} />
           ))}
@@ -360,7 +361,7 @@ function DeviceRow({ device, deviceName, linked = false, onDisconnect }: { devic
     <>
       <div className="min-w-0">
         <p className={`flex flex-wrap items-center gap-2 text-sm ${off ? 'font-medium text-muted-foreground' : 'font-semibold text-foreground'}`}>
-          {agents.length > 0 ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden /> : null}
+          {agents.length > 0 ? <ChevronDown className="size-ds-icon-sm shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden /> : null}
           {/* story 4734: the computer's line carries the Mac's name — a setup row inside it does not repeat it */}
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground" data-testid="desktop-device-state">
             <StateDot state={device.state} />
@@ -396,8 +397,9 @@ function DeviceRow({ device, deviceName, linked = false, onDisconnect }: { devic
           </summary>
           <ul className="space-y-1 px-4 pb-3 pl-9 text-xs text-muted-foreground" data-testid="desktop-device-agents">
             {agents.map((a) => (
-              <li key={a.member_id} className="break-keep" data-testid="desktop-device-agent">
-                <Link href={flatHref(`/organization/workforce/${a.member_id}`)} className="font-medium text-foreground hover:underline">{a.name ?? a.member_id}</Link>
+              <li key={a.member_id} className="relative break-keep touch:flex touch:min-h-ds-touch touch:flex-wrap touch:items-center touch:gap-x-1" data-testid="desktop-device-agent">
+                {/* story 5048 T0 AC4 — the name is the row's one press: a stretched link (its `after` covers the row) and, on touch only, the row is 44 tall (the list's line was 16 px — a press a thumb cannot hit). A mouse sees the same list. */}
+                <Link href={flatHref(`/organization/workforce/${a.member_id}`)} className="font-medium text-foreground hover:underline after:absolute after:inset-0">{a.name ?? a.member_id}</Link>
                 {a.role ? ` · ${stageRoleLabel(a.role, tOrg)}` : null}
               </li>
             ))}

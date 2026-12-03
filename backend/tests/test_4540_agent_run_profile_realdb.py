@@ -170,9 +170,23 @@ async def test_04_effort_is_judged_per_runtime_and_model_on_the_saved_result(wor
         many = await c.put(MANY, json={"agent_ids": [codex], "model": "gpt-5.5"}, headers=_person(OWNER))  # effort kept
         assert _code(many) == (422, "invalid_effort") and await _row(codex) == ("gpt-6-sol", "ultra", 2)
 
-        await _set_runtime(claude, "opencode")
+        await _set_runtime(claude, "hermes")  # a runtime no desktop app runs (story 5009: OpenCode is a desktop runtime now)
         assert _code(await put(claude, {"model": None, "effort": None})) == (422, "runtime_not_desktop")
         assert _code(await c.get(OWN, headers=_key(device))) == (409, "runtime_not_desktop")
+
+
+async def test_04b_an_opencode_agent_saves_no_model_and_no_effort_and_the_daemon_reads_it(world):
+    # story 5009 (A2) + 5011: OpenCode is switched on and names no model or effort — «not named» saves, anything named is a 422 (never a 500)
+    async with _client() as c:
+        device = await _device(c, name=f"d5009 mac {uuid.uuid4().hex[:6]}")
+        agent = device["agents"][0]["member_id"]
+        await _set_runtime(agent, "opencode")
+        put = lambda body: c.put(_one(agent), json=body, headers=_person(OWNER))  # noqa: E731
+        assert (await put({"model": None, "effort": None})).status_code == 200
+        assert _code(await put({"model": "some-model", "effort": None})) == (422, "invalid_model")
+        assert _code(await put({"model": None, "effort": "low"})) == (422, "invalid_effort")
+        got = await c.get(OWN, headers=_key(device))
+        assert got.status_code == 200 and (got.json()["runtime"], got.json()["model"], got.json()["effort"]) == ("opencode", None, None)
 
 
 async def test_05_a_runtime_change_from_either_path_sends_model_and_effort_back_to_defaults(world):
@@ -265,13 +279,20 @@ async def test_07_who_may_read_and_change(world):
             await s.commit()
         try:
             for headers in ({"Authorization": f"Bearer {plaintext}", "X-Org-Id": str(ORG)}, _key(device)):
-                r = await c.put(_one(agent), json={"model": "opus", "effort": None}, headers=headers)
-                assert _code(r) == (403, "person_session_required")
+                # a person's script key is still refused (a script key is not a person's pressed button)
                 r = await c.put(MANY, json={"agent_ids": [agent], "effort": "low"}, headers=headers)
                 assert _code(r) == (403, "person_session_required")
+            r = await c.put(_one(agent), json={"model": "opus", "effort": None}, headers={"Authorization": f"Bearer {plaintext}", "X-Org-Id": str(ORG)})
+            assert _code(r) == (403, "person_session_required")
+            # story 5041 (B4): an AGENT's own call to change a profile is no longer refused outright — it is kept as an approval card (202), the profile is untouched, and a person presses it;
+            # only the «unattended» switch stays a person-session-only act (see test_4598_unattended_realdb)
+            r = await c.put(_one(agent), json={"model": "opus", "effort": None}, headers=_key(device))
+            assert r.status_code == 202 and r.json()["status"] == "pending_approval", r.text
         finally:
             await _sql(f"DELETE FROM human_api_keys WHERE member_id = '{OWNER_TM}'")
-        assert _code(await c.get(_one(agent), headers=_key(device)))[0] == 403  # an agent key reads only through /agent-run-profile
+        # story 5041 (PO 11-27 · row 16): an agent key may READ a profile through this road too — and is told it cannot change it (can_change is worked out for the caller)
+            seen_by_key = await c.get(_one(agent), headers=_key(device))
+            assert seen_by_key.status_code == 200 and seen_by_key.json()["can_change"] is False and seen_by_key.json()["can_change_unattended"] is False
         assert await _row(agent) is None
 
         # another org's admin: the agent is not there for them

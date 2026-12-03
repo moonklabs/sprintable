@@ -3,8 +3,10 @@
 // three values and three hands, nothing else. In a browser there is none (`desktopApp()` → undefined) and every screen stays as it
 // is. D2 (hiring in the app) and D3 (a project's folder) read it through this one function — never `window` directly.
 
-export const DESKTOP_RUNTIMES_IN_APP = ['claude', 'codex'] as const;
-export type DesktopRuntimeInApp = (typeof DESKTOP_RUNTIMES_IN_APP)[number];
+import { ENABLED_DESKTOP_RUNTIME_IDS, type EnabledDesktopRuntimeId } from '@/lib/desktop-runtimes';
+
+export const DESKTOP_RUNTIMES_IN_APP = ENABLED_DESKTOP_RUNTIME_IDS; // story 5008 (A1): the one list is lib/desktop-runtimes.ts
+export type DesktopRuntimeInApp = EnabledDesktopRuntimeId;
 
 /** a runtime the app found on this computer — name · version · where (the app's «이 컴퓨터에서 찾은 에이전트» panel's picked ones) */
 export interface DesktopRuntimeFound { runtime: DesktopRuntimeInApp; version: string; executable: string }
@@ -20,6 +22,54 @@ export function appUpdateOfferOf(raw: unknown): AppUpdateOffer | null {
   return Object.freeze({ version: o.version, phase: o.phase as AppUpdateOffer['phase'] });
 }
 
+/** story 5038 (C8 · B 설정 칸): the app's own settings as the page sees them — the app's closed shape (the three notices outside the window, «this computer only», the Dock badge, the menu-bar icon, «keep the app when the window closes»). Booleans only. */
+export const DESKTOP_NOTICE_KINDS = ['needs_hand', 'finished', 'failed'] as const;
+export type DesktopNoticeKind = (typeof DESKTOP_NOTICE_KINDS)[number];
+export interface DesktopSettings {
+  readonly kinds: Readonly<Record<DesktopNoticeKind, boolean>>;
+  readonly thisComputerOff: boolean;
+  readonly dockBadge: boolean;
+  readonly trayIcon: boolean;
+  readonly keepRunning: boolean;
+}
+/** a write: only the keys it names change (`kinds` may name one kind) */
+export interface DesktopSettingsPatch {
+  kinds?: Partial<Record<DesktopNoticeKind, boolean>>;
+  thisComputerOff?: boolean;
+  dockBadge?: boolean;
+  trayIcon?: boolean;
+  keepRunning?: boolean;
+}
+const SETTINGS_FLAGS = ['thisComputerOff', 'dockBadge', 'trayIcon', 'keepRunning'] as const;
+
+/** the settings when they fit the app's closed shape EXACTLY (every flag a boolean, the three kinds booleans) — anything else is «no settings» (null): a half-known shape draws no switch that could lie. A fresh frozen copy. */
+export function desktopSettingsOf(raw: unknown): DesktopSettings | null {
+  const o = raw as Record<string, unknown> | null | undefined;
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const k = o.kinds as Record<string, unknown> | null | undefined;
+  if (!k || typeof k !== 'object' || Array.isArray(k)) return null;
+  for (const kind of DESKTOP_NOTICE_KINDS) if (typeof k[kind] !== 'boolean') return null;
+  for (const f of SETTINGS_FLAGS) if (typeof o[f] !== 'boolean') return null;
+  return Object.freeze({
+    kinds: Object.freeze({ needs_hand: k.needs_hand as boolean, finished: k.finished as boolean, failed: k.failed as boolean }),
+    thisComputerOff: o.thisComputerOff as boolean, dockBadge: o.dockBadge as boolean, trayIcon: o.trayIcon as boolean, keepRunning: o.keepRunning as boolean,
+  });
+}
+
+/** story 5047 (C14): the quick-ask shortcut as the app tells it — the key (the app's own text and the label a person reads, «⌥Space») and where it stands: `registered` (it opens the window) · `conflict` (another app holds the key) · `failed`
+ *  (the system refused for a reason it did not say) · `off` (not running). A fixed shape; anything else is «no shortcut» (null). */
+export const QUICK_SHORTCUT_STATUSES = ['registered', 'conflict', 'failed', 'off'] as const;
+export interface QuickShortcutView { readonly accelerator: string; readonly label: string; readonly status: (typeof QUICK_SHORTCUT_STATUSES)[number] }
+export type QuickShortcutAnswer = { ok: true; shortcut: QuickShortcutView } | { ok: false; code: string; shortcut?: QuickShortcutView };
+
+export function quickShortcutOf(raw: unknown): QuickShortcutView | null {
+  const o = raw as Record<string, unknown> | null | undefined;
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  if (typeof o.accelerator !== 'string' || o.accelerator === '' || o.accelerator.length > 64 || typeof o.label !== 'string' || o.label === '' || o.label.length > 32) return null;
+  if (!(QUICK_SHORTCUT_STATUSES as readonly string[]).includes(o.status as string)) return null;
+  return Object.freeze({ accelerator: o.accelerator, label: o.label, status: o.status as QuickShortcutView['status'] });
+}
+
 export interface SprintableDesktop {
   readonly inApp: true;
   readonly device: { readonly name: string };
@@ -30,7 +80,8 @@ export interface SprintableDesktop {
   /** story 4691: the app's «found here» list as it changes. `listener` is called ONCE right away with the newest list (so a page that
    *  loaded before detection finished — or after — is never raced), then only when the list CHANGES. Returns the unsubscribe.
    *  Absent in an older app (that page keeps the one read above). Read it through `subscribeDesktopApp` — never call it from a screen. */
-  subscribeRuntimes?(listener: (runtimes: readonly DesktopRuntimeFound[]) => void): () => void;
+  /** `accepts` (story 5009): the names this web can act on — the app hands a page only claude · codex unless it asks for more by name (a web older than a name rejects the whole bridge for one entry it does not know) */
+  subscribeRuntimes?(listener: (runtimes: readonly DesktopRuntimeFound[]) => void, opts?: { accepts?: readonly string[] }): () => void;
   /** the OS folder chooser: a folder inside home, or null (canceled · refused — the reason comes back from setProjectFolder) */
   pickFolder(): Promise<string | null>;
   /** start that agent on this computer: the app opens its setup page (with `agent=` in the fragment) — no link round trip */
@@ -49,6 +100,16 @@ export interface SprintableDesktop {
   startUpdate?(): Promise<{ ok: true } | { ok: false; code: string }>;
   /** story 4971 ③: the offered build as it changes (the current one at once, null when none). Absent in an older app. Read it through `subscribeAppUpdate`. */
   subscribeUpdate?(listener: (offer: AppUpdateOffer | null) => void): () => void;
+  /** story 5038 (C8 · B 설정 칸): the app's settings when this page loaded — only an app that keeps a settings file has it (an older app: absent → the page draws no desktop settings). Read it through `desktopSettings`. */
+  readonly settings?: DesktopSettings;
+  /** story 5038: write some of them (a closed patch, true / false only) → the settings as KEPT, or `{ ok:false, code }` (`bad_request` · `write_failed`). Absent in an older app. Call it through `writeDesktopSettings`. */
+  setSettings?(patch: DesktopSettingsPatch): Promise<{ ok: true; settings: DesktopSettings } | { ok: false; code: string }>;
+  /** story 5038: the settings as they change (the current ones at once). Absent in an older app. Read it through `subscribeDesktopSettings`. */
+  subscribeSettings?(listener: (s: DesktopSettings) => void): () => void;
+  /** story 5047 (C14): the quick-ask shortcut when this page loaded — only an app that runs the quick-ask window has it (an older app · a test build: absent → the page draws no shortcut row). Read it through `quickShortcutNow`. */
+  readonly quickAskShortcut?: QuickShortcutView;
+  /** story 5047: change it — the key as text («Alt+Space»); the app checks it, tries it, and keeps the old key when the new one is refused. Answers the shortcut as KEPT, or `{ ok:false, code, shortcut }` (`invalid` · `conflict` · `failed` · `bad_request`). Absent in an older app. Call it through `writeQuickShortcut`. */
+  setQuickAskShortcut?(accelerator: string): Promise<QuickShortcutAnswer>;
 }
 
 /** story 4693: the two files the app looks for, and the runtime each one means (the app's own table — design 4693 §2) */
@@ -63,6 +124,23 @@ const isRuntime = (v: unknown): v is DesktopRuntimeFound => {
   return !!r && typeof r === 'object' && (DESKTOP_RUNTIMES_IN_APP as readonly string[]).includes(r.runtime as string) && typeof r.version === 'string' && typeof r.executable === 'string';
 };
 
+/**
+ * story 5009 · contracts/web-bridge-runtimes.json: the app's list as THIS web can use it. An entry whose runtime NAME this web does not know is left out — the bridge stays, that name is simply not
+ * shown (a name is never a reason to refuse the whole bridge: the next program the app finds must not take the bridge from a web that is older than its name). Everything else keeps its old strictness:
+ * an entry that is no object, has no string `runtime`, or is a KNOWN name with a wrong shape is not our app → undefined (the bridge is refused).
+ */
+export function readRuntimes(list: unknown): DesktopRuntimeFound[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const out: DesktopRuntimeFound[] = [];
+  for (const r of list) {
+    if (!r || typeof r !== 'object' || typeof (r as { runtime?: unknown }).runtime !== 'string') return undefined;
+    if (!(DESKTOP_RUNTIMES_IN_APP as readonly string[]).includes((r as { runtime: string }).runtime)) continue;
+    if (!isRuntime(r)) return undefined;
+    out.push(r);
+  }
+  return out;
+}
+
 const MAX_APP_VERSION = 64;
 /** story 4970: the app's build string, or undefined (an older app · anything that is not a short string) */
 export function appVersionOf(bridge: SprintableDesktop | undefined): string | undefined {
@@ -75,7 +153,8 @@ export function desktopAppOf(candidate: unknown): SprintableDesktop | undefined 
   const d = candidate as Partial<SprintableDesktop> | null | undefined;
   if (!d || typeof d !== 'object' || d.inApp !== true) return undefined;
   if (!d.device || typeof d.device !== 'object' || typeof d.device.name !== 'string') return undefined;
-  if (!Array.isArray(d.runtimes) || !d.runtimes.every(isRuntime)) return undefined;
+  const readable = readRuntimes(d.runtimes);
+  if (!readable) return undefined;
   if (typeof d.pickFolder !== 'function' || typeof d.startHere !== 'function' || typeof d.setProjectFolder !== 'function') return undefined;
   // 4691: the fourth hand is OPTIONAL (an older app has none → the page keeps its first read) — but present means a function
   if (d.subscribeRuntimes !== undefined && typeof d.subscribeRuntimes !== 'function') return undefined;
@@ -84,8 +163,19 @@ export function desktopAppOf(candidate: unknown): SprintableDesktop | undefined 
   // 4971: the update hands are optional the same way (an older app has none → no update line); present means a function
   if (d.startUpdate !== undefined && typeof d.startUpdate !== 'function') return undefined;
   if (d.subscribeUpdate !== undefined && typeof d.subscribeUpdate !== 'function') return undefined;
-  return d as SprintableDesktop;
+  // 5038: the settings hands are optional the same way (an older app has none → no desktop settings); present means a function
+  if (d.setSettings !== undefined && typeof d.setSettings !== 'function') return undefined;
+  if (d.subscribeSettings !== undefined && typeof d.subscribeSettings !== 'function') return undefined;
+  if (d.setQuickAskShortcut !== undefined && typeof d.setQuickAskShortcut !== 'function') return undefined; // 5047: the same way
+  if (readable.length === (d.runtimes as unknown[]).length) return d as SprintableDesktop;
+  // a name this web does not know was left out: the same bridge, without it — ONE copy per (bridge · list the app gave): `desktopApp()` is read by useSyncExternalStore, which wants the same object while nothing changed
+  const hit = trimmed.get(d as object);
+  if (hit && sameList(hit.list, readable)) return hit.out; // (compared by content: a bridge that hands a new array object on every read is still the same list)
+  const out = { ...d, runtimes: readable } as SprintableDesktop;
+  trimmed.set(d as object, { list: readable, out });
+  return out;
 }
+const trimmed = new WeakMap<object, { list: readonly DesktopRuntimeFound[]; out: SprintableDesktop }>();
 
 /** story 4693: ask the app about a folder. The answer is read like the first read of the runtimes: anything off the closed shape is dropped (a
  *  trace of a file that is not in the table · an agent id the page did not ask about · more than eight ids), and an app without the hand, a
@@ -160,12 +250,13 @@ export function subscribeDesktopApp(listen: () => void): () => void {
     try {
       stopBridge = raw.subscribeRuntimes((next) => {
         // the app's answer is checked like the first read: anything off the closed shape is ignored (the page keeps what it has)
-        if (!Array.isArray(next) || !next.every(isRuntime)) return;
+        const list = readRuntimes(next);
+        if (!list) return;
         const have = latestRuntimes ?? rawBridge()?.runtimes ?? [];
-        if (sameList(have, next)) return;
-        latestRuntimes = [...next];
+        if (sameList(have, list)) return;
+        latestRuntimes = list;
         for (const l of [...listeners]) l();
-      });
+      }, { accepts: DESKTOP_RUNTIMES_IN_APP });
     } catch { stopBridge = null; }
   }
   return () => {
@@ -234,8 +325,86 @@ export async function pressAppUpdate(bridge?: SprintableDesktop): Promise<'ok' |
   } catch { return 'failed'; }
 }
 
+// ── story 5038 (C8 · B 설정 칸): the app's settings — read at load, then pushed. Drawn ONLY when the app gives all three (the value, `setSettings`, `subscribeSettings`): an older app has none of them → no desktop settings cell.
+//    The SAME values give the SAME object (useSyncExternalStore must not loop). ──
+let pushedSettings: DesktopSettings | undefined; // undefined = nothing pushed yet (the load-time value stands)
+let settingsNow: DesktopSettings | null = null;
+const settingsListeners = new Set<() => void>();
+let stopSettings: (() => void) | null = null;
+let settingsBridge: SprintableDesktop | undefined; // the bridge the pushed value and the subscription belong to (codex: a page whose bridge object is replaced must not keep the old one's values or its subscription)
+const sameSettings = (a: DesktopSettings | null, b: DesktopSettings | null) => (a === null || b === null ? a === b : JSON.stringify(a) === JSON.stringify(b));
+
+/** everything kept for one bridge is dropped when the page's bridge is another object than the one it was kept for (the old subscription is let go) */
+function settingsFor(raw: SprintableDesktop | undefined): void {
+  if (settingsBridge === raw) return;
+  if (stopSettings) { const stop = stopSettings; stopSettings = null; try { stop(); } catch { /* the old app is gone */ } }
+  settingsBridge = raw;
+  pushedSettings = undefined;
+  settingsNow = null;
+}
+
+/** the app's settings right now, or null (a browser · an older app · the app gave no settings, or not in the closed shape · it lacks the write hand — then there is nothing the page may offer) */
+export function desktopSettings(): DesktopSettings | null {
+  const raw = rawBridge();
+  settingsFor(raw);
+  if (!raw || typeof raw.setSettings !== 'function' || typeof raw.subscribeSettings !== 'function') return null;
+  const next = pushedSettings !== undefined ? pushedSettings : desktopSettingsOf(raw.settings);
+  if (sameSettings(settingsNow, next)) return settingsNow;
+  settingsNow = next;
+  return settingsNow;
+}
+
+/** story 5038 — for useSyncExternalStore: tell me when the settings changed (the app calls back at once with the current ones). Nothing to subscribe to → a no-op. One subscription to the app is shared by all. */
+export function subscribeDesktopSettings(listen: () => void): () => void {
+  const raw = rawBridge();
+  settingsFor(raw);
+  if (!raw?.subscribeSettings) return () => undefined;
+  settingsListeners.add(listen);
+  if (!stopSettings) {
+    try {
+      stopSettings = raw.subscribeSettings((next) => {
+        const checked = desktopSettingsOf(next);
+        if (!checked) return; // not the closed shape: ignored (the page keeps what it has)
+        const have = pushedSettings !== undefined ? pushedSettings : desktopSettingsOf(raw.settings);
+        if (sameSettings(have, checked)) { pushedSettings = checked; return; }
+        pushedSettings = checked;
+        for (const l of [...settingsListeners]) l();
+      });
+    } catch { stopSettings = null; }
+  }
+  return () => {
+    settingsListeners.delete(listen);
+    if (settingsListeners.size === 0 && stopSettings) {
+      const stop = stopSettings;
+      stopSettings = null;
+      try { stop(); } catch { /* the app is gone */ }
+    }
+  };
+}
+
+/** story 5038: write some settings — the app's `setSettings(patch)`; the answer carries the settings AS KEPT (the switch shows that, never what was asked). Never rejects: `unsupported` = an older app · `failed` = the app refused or could not write (the switch stays as it was). */
+export async function writeDesktopSettings(patch: DesktopSettingsPatch, bridge?: SprintableDesktop): Promise<'ok' | 'failed' | 'unsupported'> {
+  const raw = bridge ?? rawBridge();
+  if (typeof raw?.setSettings !== 'function') return 'unsupported';
+  const mine = rawBridge(); // the page's bridge at the time of the press — the store is kept for it (an answer that comes after another bridge took over is not applied)
+  settingsFor(mine);
+  try {
+    const r = await raw.setSettings(patch);
+    const kept = r && typeof r === 'object' && (r as { ok?: unknown }).ok === true ? desktopSettingsOf((r as { settings?: unknown }).settings) : null;
+    if (!kept) return 'failed';
+    // the answer belongs to the bridge it came from: if the page has another bridge by now, the new one's values are not touched
+    if (settingsBridge === mine && rawBridge() === mine) { const changed = !sameSettings(settingsNow, kept); pushedSettings = kept; if (changed) for (const l of [...settingsListeners]) l(); }
+    return 'ok';
+  } catch { return 'failed'; }
+}
+
 /** tests only: forget the app's list and the shared subscription */
 export function __resetDesktopAppForTest(): void {
+  pushedSettings = undefined;
+  settingsNow = null;
+  settingsListeners.clear();
+  stopSettings = null;
+  settingsBridge = undefined;
   pushedOffer = undefined;
   offerNow = null;
   offerListeners.clear();
@@ -244,4 +413,40 @@ export function __resetDesktopAppForTest(): void {
   derived = null;
   listeners.clear();
   stopBridge = null;
+}
+
+
+// ── story 5047 (C14): the quick-ask shortcut — read at load; a write answers with the shortcut AS KEPT (no push: this page is the only place it is changed). Drawn ONLY when the app gives the value AND the hand. ───────────────────────
+/** the shortcut right now, or null (a browser · an older app · a test build · a value that is not the fixed shape · no write hand — then there is nothing the page may offer) */
+export function quickShortcutNow(bridge: SprintableDesktop | undefined = rawBridge()): QuickShortcutView | null {
+  if (!bridge || typeof bridge.setQuickAskShortcut !== 'function') return null;
+  return quickShortcutOf(bridge.quickAskShortcut);
+}
+
+export type QuickShortcutWrite =
+  | { kind: 'ok'; shortcut: QuickShortcutView }
+  /** the app answered no: `invalid` (not a shortcut) · `conflict` (another app holds it) · `failed` (the system would not say why / anything else) — and the shortcut as kept, when it said */
+  | { kind: 'refused'; code: 'invalid' | 'conflict' | 'failed'; shortcut: QuickShortcutView | null }
+  /** nothing usable came back (the call threw · an answer in no known shape) */
+  | { kind: 'error' };
+
+/** how long the page waits for the app's answer to a change before it says «no answer» (a hand that never answers must not leave the row busy for good — codex 5047) */
+export const QUICK_SHORTCUT_WAIT_MS = 10_000;
+
+export async function writeQuickShortcut(accelerator: string, bridge: SprintableDesktop | undefined = rawBridge()): Promise<QuickShortcutWrite> {
+  if (!bridge || typeof bridge.setQuickAskShortcut !== 'function') return { kind: 'error' };
+  let answer: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    answer = await Promise.race([
+      Promise.resolve(bridge.setQuickAskShortcut(accelerator)),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), QUICK_SHORTCUT_WAIT_MS); }),
+    ]);
+  } catch { return { kind: 'error' }; } finally { clearTimeout(timer); }
+  const a = answer as { ok?: unknown; shortcut?: unknown; code?: unknown } | null;
+  if (!a || typeof a !== 'object') return { kind: 'error' };
+  const kept = quickShortcutOf(a.shortcut);
+  if (a.ok === true) return kept ? { kind: 'ok', shortcut: kept } : { kind: 'error' };
+  if (a.ok === false) return { kind: 'refused', code: a.code === 'invalid' || a.code === 'conflict' ? a.code : 'failed', shortcut: kept };
+  return { kind: 'error' };
 }

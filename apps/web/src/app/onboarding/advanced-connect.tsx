@@ -1,39 +1,38 @@
 'use client';
 
-// story 4766 (AC1–AC4): the web way, folded under «고급» on the first screen — for a person who already runs Claude Code or Codex on this
-// computer and does not want the app. One press makes the project, the agent and its key and copies the ONE line to paste in a terminal
-// (it registers the hosted server and opens the agent with the first message — see lib/onboarding/connect-command.ts). The connection
-// panel (4761) then turns «connected» by itself when the agent makes its first tool call. Four steps in all: open this fold · press ·
-// paste · allow the tool in the agent.
+// story 4766 (AC1–AC4) · story 5036 (C6 · branch 3 of step ②): the web way — for a person who already runs Claude Code or Codex on this
+// computer and does not want the app. One press makes the agent and its key — on the project step ① made (5036: never a project of its
+// own with a made name) — and copies the ONE line to paste in a terminal (it registers the hosted server and opens the agent with the first
+// message — see lib/onboarding/connect-command.ts). The connection panel (4761) then turns «connected» by itself when the agent makes its first
+// tool call, and tells the page (`onConnected`): step ③ — the first conversation — is the page's, shared by all three branches (it used to
+// be two buttons at the foot of this panel). Three steps here: press · paste · allow the tool in the agent.
 //
 // What the screen says about the key (Kadir's lens · PO): the line holds it, so shell history · clipboard · the agent's settings file keep
 // it — said by name, with [키 폐기] in the same place. It is shown masked, once; the clipboard is the only place it is copied from.
 // What the web does NOT do (4765's line · PO): it never runs anything on the computer and does not guess what is installed there — it names
 // the two programs it needs, gives the install commands (the same constants the app's setup screen uses) and says the app checks them.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, KeyRound, Loader2, Terminal } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cardVariants } from '@/components/ds/card';
 import { cn } from '@/lib/utils';
-import { fetchWithAuth, refreshSessionAfterChange } from '@/lib/db/client';
+import { fetchWithAuth } from '@/lib/db/client';
 import { copyPromisedText, copyTextSafely } from '@/lib/clipboard';
 import { ViewerDate } from '@/components/viewer-time-zone';
 import { VIEWER_TIME_OPTIONS } from '@/lib/viewer-time-zone';
-import { withProjectParam } from '@/hooks/use-flat-href';
-import { createFirstInstructionConversation } from '@/lib/onboarding/first-instruction';
 import { buildConnectLine, CODEX_KEY_ENV, isPlainKey, maskKey, mcpUrlFromArtifact, type ConnectRuntime } from '@/lib/onboarding/connect-command';
 import { INSTALL, RUNTIME_LABEL } from '@/components/desktop/desktop-setup';
 import { emitOnboardingEvent } from './onboarding-telemetry';
 import { VerifyRail, useVerificationRail } from './verify-rail';
+import { MANUAL_CONNECT_RUNTIME_IDS } from '@/lib/desktop-runtimes';
 
 type Phase = 'idle' | 'working' | 'ready' | 'failed';
-type Failure = 'network' | 'project' | 'agent' | 'hosted' | 'key';
+type Failure = 'network' | 'agent' | 'hosted' | 'key';
 
 interface Made {
-  projectId: string;
   agentId: string;
   /** the key as the server gave it — only in memory, only to build the line that is copied */
   key: string;
@@ -42,15 +41,16 @@ interface Made {
 
 interface AdvancedConnectProps {
   orgId: string | null;
-  /** the landing the fold ends on (the person's own «오늘»/«대시보드» word is the caller's) */
-  onFinish: () => void;
-  todayV3Enabled?: boolean;
-  /** true while the press is making things — the screen's other way out (오늘로 가기) waits, or an agent and key could be made with nothing left to revoke them */
+  /** story 5036: the project step ① made (or the organization already had) — the agent is put on THIS project; nothing here makes a project */
+  projectId: string;
+  /** story 5036: the first call of the agent's key was seen (the connection panel turned «연결 확인 완료») — once per agent; step ③ is the page's */
+  onConnected?: (agentId: string) => void;
+  /** true while the press is making things — the screen's other way out (the page's «대화로 가기») waits, or an agent and key could be made with nothing left to revoke them */
   onWorking?: (working: boolean) => void;
 }
 
 /** what a press has made so far: a retry after a late failure resumes from here instead of making a second agent */
-interface Draft { projectId?: string; agentId?: string; key?: string }
+interface Draft { agentId?: string; key?: string }
 
 const NEW_KEY_DAYS = 90; // the same default the agent's key manager offers
 /** where Claude Code keeps the key `claude mcp add` is given (measured: ~/.claude.json, mode 0600, plain text) — passed into the sentence, not written in it */
@@ -58,7 +58,7 @@ const CLAUDE_SETTINGS_FILE = '~/.claude.json';
 /** the option Claude Code's first-run folder question is answered with — its own on-screen word, passed in rather than written into the sentence */
 const CLAUDE_TRUST_YES = 'Yes';
 
-export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWorking }: AdvancedConnectProps) {
+export function AdvancedConnect({ orgId, projectId, onConnected, onWorking }: AdvancedConnectProps) {
   const t = useTranslations('onboarding.advanced');
   const tOnb = useTranslations('onboarding');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -73,7 +73,6 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
   const [revoked, setRevoked] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [revokeFailed, setRevokeFailed] = useState(false);
-  const [startingInstruction, setStartingInstruction] = useState(false);
   const [installCopied, setInstallCopied] = useState<ConnectRuntime | null>(null);
   const draft = useRef<Draft>({});
 
@@ -98,27 +97,6 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
   }, [lineFor]);
 
   const fail = (f: Failure) => { setFailure(f); setPhase('failed'); };
-
-  /** the organization's first project: the one that is there (the oldest — the list is the signed-in organization's own), or one made with a
-   *  made name (never asked for). A list that could not be read is a failure — never «there is none», or a project is made twice. */
-  const ensureProject = async (): Promise<string | null> => {
-    const listed = await fetchWithAuth('/api/projects');
-    if (!listed.ok) return null;
-    const body = (await listed.json().catch(() => null)) as { data?: { id: string; created_at?: string }[] } | null;
-    if (!body || !Array.isArray(body.data)) return null;
-    // by the instant (offsets differ), a missing or unreadable time last
-    const at = (c?: string) => { const n = c ? Date.parse(c) : NaN; return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY; };
-    const oldest = [...body.data].sort((a, b) => at(a.created_at) - at(b.created_at))[0];
-    if (oldest?.id) return oldest.id;
-    const res = await fetchWithAuth('/api/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ org_id: orgId, name: t('defaultProject'), description: null }),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json().catch(() => null)) as { data?: { id: string } } | null;
-    return json?.data?.id ?? null;
-  };
 
   /** a key for an agent that already exists (the press made the agent but did not get the key · or the first key was revoked) */
   const issueKey = async (agentId: string): Promise<string | null> => {
@@ -153,16 +131,11 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
     const clipboard = copyPromisedText(linePromise);
     try {
       const d = draft.current;
-      d.projectId ??= (await ensureProject()) ?? undefined;
-      if (!d.projectId) { rejectLine(new Error('project')); fail('project'); return; }
-      await fetchWithAuth('/api/current-project', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: d.projectId }),
-      }).catch(() => null);
       if (!d.agentId) {
         const agentRes = await fetchWithAuth('/api/team-members', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ org_id: orgId, project_id: d.projectId, type: 'agent', name: t('defaultAgent'), role: 'developer' }),
+          body: JSON.stringify({ org_id: orgId, project_id: projectId, type: 'agent', name: t('defaultAgent'), role: 'developer' }),
         });
         if (!agentRes.ok) { rejectLine(new Error('agent')); fail('agent'); return; }
         const agentJson = (await agentRes.json().catch(() => null)) as { data?: { id: string; api_key?: string } } | null;
@@ -175,7 +148,7 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
       if (!d.key) { rejectLine(new Error('key')); fail('key'); return; }
       const mcpUrl = await hostedAddress(d.agentId);
       if (!mcpUrl) { rejectLine(new Error('hosted')); fail('hosted'); return; }
-      const next: Made = { projectId: d.projectId, agentId: d.agentId, key: d.key, mcpUrl };
+      const next: Made = { agentId: d.agentId, key: d.key, mcpUrl };
       resolveLine(lineFor(next, runtime, false));
       setMade(next);
       setRevoked(false);
@@ -249,20 +222,14 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
     configCopiedDone: copied || phase === 'ready',
   });
 
-  const firstInstruction = async () => {
-    if (!made || startingInstruction) return;
-    setStartingInstruction(true);
-    try {
-      const convId = await createFirstInstructionConversation(made.projectId, made.agentId);
-      if (!convId) { onFinish(); return; }
-      await refreshSessionAfterChange().catch(() => null); // story 4776 — one rotation at a time for the page, minted after the conversation exists
-      window.location.href = withProjectParam(`/chats/${convId}`, made.projectId);
-    } catch {
-      onFinish();
-    } finally {
-      setStartingInstruction(false);
-    }
-  };
+  // story 5036: the page is told ONCE per agent that it connected (the panel's «연결 확인 완료»); a re-keyed agent is the same agent, so it is not told twice
+  const toldConnected = useRef<string | null>(null);
+  useEffect(() => {
+    // a key that was revoked (or a panel not ready) cannot connect: a «verified» answer that was already in flight when [키 폐기] was pressed arrives late and must not advance the page (codex 5036)
+    if (!made || phase !== 'ready' || revoked || !rail.verified || toldConnected.current === made.agentId) return;
+    toldConnected.current = made.agentId;
+    onConnected?.(made.agentId);
+  }, [made, phase, revoked, rail.verified, onConnected]);
 
   const copyInstall = async (rt: ConnectRuntime) => {
     const result = await copyTextSafely(INSTALL[rt]);
@@ -271,7 +238,7 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
 
   const shownLine = made ? lineFor(made, runtime, true) : null; // drawn only inside the `made && !revoked` block below
   const failureText: Record<Failure, string> = {
-    network: t('failure.network'), project: t('failure.project'), agent: t('failure.agent'), key: t('failure.key'), hosted: t('failure.hosted'),
+    network: t('failure.network'), agent: t('failure.agent'), key: t('failure.key'), hosted: t('failure.hosted'),
   };
   const keyLine = made
     ? (runtime === 'claude' ? t('keyLineClaude', { key: maskKey(made.key), file: CLAUDE_SETTINGS_FILE }) : t('keyLineCodex', { key: maskKey(made.key), env: CODEX_KEY_ENV }))
@@ -282,16 +249,16 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
   // Its place (story 4766 · AC3): AFTER the press — the press stands on the first screen of a laptop window (≈800 px visible), the notes under it
   const pressShown = phase !== 'ready' || revoked;
   const prereqBlock = (
-    <div className="space-y-1.5 rounded-md border border-border bg-muted/40 p-3" data-testid="advanced-prereq">
-      <p className="break-keep text-xs font-medium text-foreground">{t('prereqTitle')}</p>
-      <p className="break-keep text-xs text-muted-foreground">{t('prereqBody')}</p>
+    <div className="space-y-1.5 rounded-md border border-border bg-ds-surface-sunk p-3" data-testid="advanced-prereq">
+      <p className="break-keep text-ds-small font-medium text-foreground">{t('prereqTitle')}</p>
+      <p className="break-keep text-ds-small text-muted-foreground">{t('prereqBody')}</p>
       <ul className="space-y-1">
-        {(['claude', 'codex'] as const).map((rt, i) => (
+        {MANUAL_CONNECT_RUNTIME_IDS.map((rt, i) => (
           <li key={rt} className="space-y-1.5" data-testid={`advanced-install-${rt}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-foreground">{RUNTIME_LABEL[rt]}</span>
               <Button variant="secondary" onClick={() => void copyInstall(rt)} data-testid={`advanced-install-copy-${rt}`} aria-label={t('installCopyAria', { n: i + 1, label: RUNTIME_LABEL[rt] })}>
-                {installCopied === rt ? <><Check className="h-3.5 w-3.5" />{t('copied')}</> : <><Copy className="h-3.5 w-3.5" />{t('copy')}</>}
+                {installCopied === rt ? <><Check className="size-ds-icon-md" />{t('copied')}</> : <><Copy className="size-ds-icon-md" />{t('copy')}</>}
               </Button>
             </div>
             {/* SID:4906 — the command used to share one narrow line with the label and the button and broke inside a word («http» / «s://claude.ai/ins» / «tall.sh»). It has its own full-width line now and may break only after a «/»
@@ -302,14 +269,12 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
           </li>
         ))}
       </ul>
-      <p className="break-keep text-xs text-muted-foreground" data-testid="advanced-prereq-app">{t('prereqApp')}</p>
+      <p className="break-keep text-ds-small text-muted-foreground" data-testid="advanced-prereq-app">{t('prereqApp')}</p>
     </div>
   );
 
   return (
     <div className="space-y-3" data-testid="advanced-connect">
-      <p className="break-keep text-xs text-muted-foreground">{t('lead')}</p>
-
       {phase !== 'ready' || revoked ? (
         <div className="space-y-1.5">
           <Button
@@ -320,8 +285,8 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
             data-testid="advanced-make"
           >
             {phase === 'working'
-              ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{t('making')}</>
-              : revoked ? t('remake') : <><Terminal className="h-4 w-4" aria-hidden />{t('make')}</>}
+              ? <><Loader2 className="size-ds-icon-md animate-spin" aria-hidden />{t('making')}</>
+              : revoked ? t('remake') : <><Terminal className="size-ds-icon-md" aria-hidden />{t('make')}</>}
           </Button>
           {revoked ? <p role="status" className="break-keep text-xs text-foreground" data-testid="advanced-revoked">{t('revokedNote')}</p> : null}
           {phase === 'failed' && failure ? (
@@ -335,7 +300,7 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
       {made && !revoked ? (
         <div className="space-y-2" data-testid="advanced-ready">
           <div className="flex gap-0 rounded-md border border-border bg-muted p-1" role="group" aria-label={t('runtimeLabel')}>
-            {(['claude', 'codex'] as const).map((rt, i) => (
+            {MANUAL_CONNECT_RUNTIME_IDS.map((rt, i) => (
               <Button
                 key={rt}
                 type="button"
@@ -356,16 +321,16 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
             <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
               <span className="text-xs text-foreground">{t('lineLabel')}</span>
               <Button variant="secondary" onClick={() => void copyLine(made, runtime)} data-testid="advanced-copy" className="shrink-0 whitespace-nowrap">
-                {copied ? <><Check className="h-3.5 w-3.5" />{t('copied')}</> : <><Copy className="h-3.5 w-3.5" />{t('copy')}</>}
+                {copied ? <><Check className="size-ds-icon-md" />{t('copied')}</> : <><Copy className="size-ds-icon-md" />{t('copy')}</>}
               </Button>
             </div>
-            <pre className="overflow-x-auto whitespace-pre-wrap break-all bg-muted/40 p-3 font-mono text-xs leading-relaxed" data-testid="advanced-line">{shownLine}</pre>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all bg-ds-surface-sunk p-3 font-mono text-xs leading-relaxed" data-testid="advanced-line">{shownLine}</pre>
           </div>
 
 
           {/* the key's places, by name — the same place as the revoke button (Kadir's lens (1)) */}
           <div className="flex flex-wrap items-start gap-2 rounded-md border border-warning-border bg-warning-tint px-3 py-2.5 text-xs text-foreground" data-testid="advanced-key-line">
-            <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            <KeyRound className="mt-0.5 size-ds-icon-sm shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 break-keep">{keyLine}</span>
             <Button variant="secondary" onClick={() => void revoke()} disabled={revoking} data-testid="advanced-revoke" className="shrink-0 whitespace-nowrap">
               {revoking ? t('revoking') : t('revoke')}
@@ -373,9 +338,9 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
             {revokeFailed ? <p role="alert" className="w-full break-keep text-foreground" data-testid="advanced-revoke-failed">{t('revokeFailed')}</p> : null}
           </div>
 
-          {/* the clipboard refused: the real line is not drawn until the person asks for it — here, right under the key's warning. The box is a destructive tint (bg-destructive-tint), so the textarea inside keeps an opaque face (the part is transparent · dark:bg-input/30) */}
+          {/* the clipboard refused: the real line is not drawn until the person asks for it — here, right under the key's warning. The box is a destructive tint (bg-destructive-tint), so the textarea inside keeps an opaque face (the part is transparent · dark:bg-ds-surface-sunk) */}
           {copyFailedLine ? (
-            <div className="space-y-1.5 rounded-md border border-destructive/30 bg-destructive-tint p-3">
+            <div className="space-y-1.5 rounded-md border border-destructive bg-destructive-tint p-3">
               <p role="alert" className="break-keep text-xs text-foreground">{t('copyFailed')}</p>
               {rawShownFor === copyFailedLine ? (
                 <Textarea
@@ -400,7 +365,7 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
             <VerifyRail steps={rail.displaySteps} />
             {rail.awaitingVerification && !rail.timedOut ? (
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                <Loader2 className="size-ds-icon-sm shrink-0 animate-spin" aria-hidden />
                 {tOnb('verifyWaiting')}
               </p>
             ) : null}
@@ -414,20 +379,12 @@ export function AdvancedConnect({ orgId, onFinish, todayV3Enabled = false, onWor
               </div>
             ) : null}
             {rail.verified ? (
-              <div role="status" aria-live="polite" className="rounded-md border border-success/20 bg-success/10 px-3 py-2.5 text-sm text-foreground" data-testid="advanced-verified">
+              <div role="status" aria-live="polite" className="rounded-md border border-success bg-success-tint px-3 py-2.5 text-sm text-foreground" data-testid="advanced-verified">
                 {rail.firstCallAt
                   ? tOnb.rich('verifiedBannerAt', { t: () => <time dateTime={rail.firstCallAt!}><ViewerDate value={rail.firstCallAt!} options={VIEWER_TIME_OPTIONS} /></time> })
                   : tOnb('verifiedBanner')}
               </div>
             ) : null}
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="secondary" onClick={onFinish} data-testid="advanced-finish">
-                {todayV3Enabled ? tOnb('desktopFinishToToday') : tOnb('dashboardCta')}
-              </Button>
-              <Button variant="primary" onClick={() => void firstInstruction()} disabled={startingInstruction} data-testid="advanced-first-instruction">
-                {tOnb('firstInstructionCta')}
-              </Button>
-            </div>
           </div>
         </div>
       ) : null}

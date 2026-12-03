@@ -122,14 +122,18 @@ async def test_get_recent_activity_200():
             "recent_memos": [],
             "recent_agent_runs": [],
         }
-        with patch("app.repositories.analytics.AnalyticsRepository.get_recent_activity", new_callable=AsyncMock) as mock_fn:
+        # story 5115 — the answer now carries the time basis; the repository is a mock here, so the organization's zone is stubbed too
+        with patch("app.repositories.analytics.AnalyticsRepository.get_recent_activity", new_callable=AsyncMock) as mock_fn, \
+                patch("app.services.org_time.get_org_timezone", new_callable=AsyncMock) as mock_tz:
             mock_fn.return_value = mock_data
+            mock_tz.return_value = "Asia/Seoul"
 
             async with client as c:
                 resp = await c.get(f"/api/v2/analytics/activity?project_id={PROJECT_ID}&limit=5")
 
         assert resp.status_code == 200
         assert len(resp.json()["recent_stories"]) == 1
+        assert resp.json()["time"]["org_timezone"] == "Asia/Seoul" and resp.json()["time"]["basis"] == "org_setting"
     finally:
         app.dependency_overrides.clear()
 

@@ -142,6 +142,27 @@ describe('DocsClientLayout — 레일 v2 재조립 후 6 능력 회귀가드(§1
     expect(calls.some((u) => u.includes('tags='))).toBe(true);
   });
 
+  it('⭐story 5048 ⑤ — 태그를 고른 채 목록이 실패하면 목록 열 «다시 시도»는 그 태그를 그대로 실어 다시 읽는다(옛 텍스트 재시도와 같은 인자)', async () => {
+    const calls: string[] = [];
+    stubFetch({ onCall: (url) => calls.push(url) });
+    await mount();
+    const tagToggle = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('태그'));
+    await act(async () => { tagToggle!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    // 태그를 누르는 순간부터 읽기는 모두 실패한다
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { calls.push(String(url)); return { ok: false, json: async () => null }; }));
+    const tagChip = [...container.querySelectorAll('button')].find((b) => b.textContent === '#스펙');
+    await act(async () => { tagChip!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    const retry = [...container.querySelectorAll('aside [data-slot="ds-error-state"] button')].find((b) => b.textContent?.includes('다시 시도')) as HTMLButtonElement;
+    expect(retry).toBeDefined();
+    calls.length = 0;
+    await act(async () => { retry.click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const retried = calls.map((u) => new URL(u, 'http://x').searchParams.get('tags')).filter((v) => v !== null);
+    expect(retried.length).toBeGreaterThan(0);
+    expect(retried.every((v) => v === '스펙')).toBe(true); // 고른 그 태그 그대로(다른 값이나 빈 값이 아님)
+  });
+
   // story #3784(페드루 재검토 10:11Z) — 이미 트리가 있는 상태에서 태그를 토글하면
   // fetchTree가 cursor 없이 재호출된다(:201 effect, selectedTags deps). 그 재호출이
   // pending인 동안에도 «지금 보여줄 게 없다»는 거짓이므로 로딩 화면으로 전체를 갈아끼우면
@@ -211,7 +232,7 @@ describe('DocsClientLayout — 레일 v2 재조립 후 6 능력 회귀가드(§1
     // story 4892 — 태그 칩은 ds Button: 고른 칩 = 보조(윤곽) 변형 + aria-pressed · 안 고른 칩 = 조용 변형. 옛 proof 재질 클래스는 없다.
     expect(tagChip?.getAttribute('data-slot')).toBe('ds-button');
     expect(tagChip?.getAttribute('aria-pressed')).toBe('true');
-    expect(tagChip?.className).toContain('border-ds-line-control');
+    expect(tagChip?.className).toContain('bg-ds-surface-sunk');
     expect(tagChip?.className).not.toContain('bg-proof-blue-soft');
     expect(tagChip?.className).not.toContain('proof-surface');
 
@@ -438,6 +459,16 @@ describe('DocsClientLayout — story #3784 loading/loadError 컨텍스트 실 �
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     expect(container.textContent).not.toContain('아직 쌓인 문서가 없어요');
     expect(container.textContent).toContain('불러오지 못했어요');
+    // story 5048 ⑤: 두 열 모두 ds ErrorState — 목록 열(좁은 aside)은 inline, 본문 열은 기본 · 둘 다 ds Button 다시 시도
+    const rail = container.querySelector('aside [data-slot="ds-error-state"]');
+    expect(rail?.getAttribute('data-size')).toBe('inline');
+    expect(rail?.querySelector('button')?.getAttribute('data-slot')).toBe('ds-button');
+    // 한 번 실패에 «알림»은 본문 열 하나뿐 — 목록 열은 조용히(스크린리더가 같은 말을 두 번 읽지 않는다)
+    expect([...container.querySelectorAll('[data-slot="ds-error-state"]')].filter((e) => e.getAttribute('role') === 'alert')).toHaveLength(1);
+    expect(rail?.hasAttribute('role')).toBe(false); // role=status도 정중한 알림이라 같은 말을 한 번 더 읽는다 — 아예 안 단다
+    const sizes = [...container.querySelectorAll('[data-slot="ds-error-state"]')].map((e) => e.getAttribute('data-size'));
+    expect(sizes.filter((z) => z === 'default')).toHaveLength(1); // 본문 열
+    expect(sizes.filter((z) => z === 'inline').length).toBeGreaterThanOrEqual(1); // 목록 열(좁은 열이 둘로 그려지는 자리도 있다)
   });
 
   // story #4310 AC3 — 트리 요청이 응답 없이 걸려도 fetchWithAuth 시간 제한(30s) 뒤 실패 문구 + 다시 시도(망 오류와 같은 갈래).
@@ -553,7 +584,7 @@ describe('DocsClientLayout — story #3784 loading/loadError 컨텍스트 실 �
 describe('DocsClientLayout — 닫힌 트리 서랍은 inert([SID:4288])', () => {
   it('닫힘(progress 0) → 서랍에 inert · aria-hidden, 안에 버튼은 있음(숨은 초점 후보를 inert가 덮는다)', async () => {
     await mount();
-    const drawer = [...container.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((el) => el.className.includes('w-[280px]'));
+    const drawer = [...container.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((el) => el.className.includes('w-70'));
     expect(drawer).toBeTruthy();
     expect(drawer!.hasAttribute('inert')).toBe(true);
     expect(drawer!.getAttribute('aria-hidden')).toBe('true');
@@ -567,7 +598,7 @@ describe('DocsClientLayout — 닫힌 트리 서랍은 inert([SID:4288])', () =>
     const opener = container.querySelector(`button[aria-label="${koMessages.docs.openDocTree}"]`) as HTMLButtonElement | null;
     expect(opener).not.toBeNull();
     await act(async () => { opener!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const drawer = [...container.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((el) => el.className.includes('w-[280px]'));
+    const drawer = [...container.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((el) => el.className.includes('w-70'));
     expect(drawer!.hasAttribute('inert')).toBe(false);
     expect(drawer!.getAttribute('aria-hidden')).toBe('false');
   });
@@ -707,9 +738,9 @@ describe('DocsClientLayout — 목록 열 머리 · 토글 · 틀 (4892)', () =>
     stubFetch();
     await mount();
     const cls = container.querySelector('aside')!.className.split(/\s+/);
-    expect(cls).toContain('w-[236px]');        // lg: the reading column keeps its width (544 at 1100)
-    expect(cls).toContain('xl:w-[300px]');     // xl and up: the wider list column
-    expect(cls).not.toContain('w-[300px]');    // never 300 below xl
+    expect(cls).toContain('w-59');        // lg: the reading column keeps its width (544 at 1100)
+    expect(cls).toContain('xl:w-75');     // xl and up: the wider list column
+    expect(cls).not.toContain('w-75');    // never 300 below xl
     expect(cls).toContain('border-ds-line');
     expect(cls).toContain('bg-ds-background');
   });
@@ -811,7 +842,7 @@ describe('DocsClientLayout — 열 머리 개수 · 접기 단추 · 폰 서랍 
     const opener = container.querySelector<HTMLButtonElement>(`button[aria-label="${koMessages.docs.openDocTree}"]`)!;
     expect(opener.getAttribute('data-slot')).toBe('ds-button');
     await act(async () => { opener.click(); });
-    const drawer = [...container.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((el) => el.className.includes('w-[280px]'))!;
+    const drawer = [...container.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((el) => el.className.includes('w-70'))!;
     const close = drawer.querySelector<HTMLButtonElement>(`button[aria-label="${koMessages.common.close}"]`)!;
     expect(close.getAttribute('data-slot')).toBe('ds-icon-button');
     expect(drawer.className).toContain('border-ds-line');

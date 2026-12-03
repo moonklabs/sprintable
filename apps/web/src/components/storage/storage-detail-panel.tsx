@@ -28,7 +28,7 @@ interface StorageDetailPanelProps {
 
 function MetaRow({ label, value, last = false }: { label: string; value: ReactNode; last?: boolean }) {
   return (
-    <div className={cn('flex items-center justify-between py-[7px] text-[12.5px]', last ? '' : 'border-b border-dashed border-ds-line')}>
+    <div className={cn('flex items-center justify-between py-[7px] text-xs', last ? '' : 'border-b border-dashed border-ds-line')}>
       <span className="text-ds-ink-3">{label}</span>
       <span className="flex items-center gap-1.5 font-[550] text-ds-ink">{value}</span>
     </div>
@@ -56,18 +56,18 @@ export function StorageDetailPanel({ asset, folderLabel, onDownload, onRequestDe
   return (
     <section className="flex h-full min-h-0 flex-col bg-ds-surface">
       {/* preview */}
-      <div className="relative grid h-[168px] shrink-0 place-items-center overflow-hidden border-b border-ds-line bg-ds-surface-highest">
+      <div className="relative grid h-42 shrink-0 place-items-center overflow-hidden border-b border-ds-line bg-ds-surface-highest">
         {isImage ? (
           <StorageThumbnail key={asset.id} asset={asset} />
         ) : (
           <div
-            className="grid size-[96px] w-[128px] place-items-center rounded-[0.5rem] text-ds-info shadow-lg"
+            className="grid size-24 w-32 place-items-center rounded-[0.5rem] text-ds-info shadow-lg"
             style={{
               backgroundImage:
                 'repeating-linear-gradient(45deg, var(--ds-info-soft), var(--ds-info-soft) 9px, transparent 9px, transparent 18px)',
             }}
           >
-            <StorageFileGlyph icon={getFileIcon(asset.content_type)} className="size-[30px]" />
+            <StorageFileGlyph icon={getFileIcon(asset.content_type)} className="size-ds-icon-lg" />
           </div>
         )}
         {onClose ? (
@@ -75,17 +75,17 @@ export function StorageDetailPanel({ asset, folderLabel, onDownload, onRequestDe
             type="button"
             onClick={onClose}
             aria-label={t('cancel')}
-            className="absolute right-2 top-2 z-10 grid size-7 place-items-center rounded-md bg-ds-surface/70 text-ds-ink-3 backdrop-blur-sm hover:bg-ds-surface-high"
+            className="absolute right-2 top-2 z-10 grid size-7 touch:size-ds-touch place-items-center rounded-md bg-ds-surface/70 text-ds-ink-3 backdrop-blur-sm hover:bg-ds-surface-high"
           >
-            <X className="size-4" />
+            <X className="size-ds-icon-sm" />
           </button>
         ) : null}
       </div>
 
       {/* dhead */}
       <div className="px-4 pb-[6px] pt-[14px]">
-        <div className="truncate text-[14px] font-[650] tracking-[-0.01em] text-ds-ink">{asset.name}</div>
-        <div className="mt-[3px] text-[11.5px] text-ds-ink-3">
+        <div className="truncate text-xs font-[650] tracking-[-0.01em] text-ds-ink">{asset.name}</div>
+        <div className="mt-[3px] text-xs text-ds-ink-3">
           {ext} · {formatFileSize(asset.size_bytes)}
         </div>
       </div>
@@ -101,7 +101,7 @@ export function StorageDetailPanel({ asset, folderLabel, onDownload, onRequestDe
           <TabsTrigger value="usage">
             {t('tabUsage')}
             {/* story #2590(TIER3) — tint 위 계열색 글자는 text-ds-ink(#2420 규칙). */}
-            <span className="rounded-full bg-ds-action-soft px-[5px] text-[10px] font-bold text-ds-ink">{usageCount}</span>
+            <span className="rounded-full bg-ds-action-soft px-[5px] text-xs font-bold leading-4 text-ds-ink">{usageCount}</span>
           </TabsTrigger>
         </TabsList>
       </div>
@@ -130,7 +130,7 @@ export function StorageDetailPanel({ asset, folderLabel, onDownload, onRequestDe
 
             {usageCount > 0 ? (
               <>
-                <div className="mb-[6px] mt-[14px] text-[11px] font-bold tracking-[0.03em] text-ds-ink-3">
+                <div className="mb-[6px] mt-[14px] text-xs font-bold tracking-[0.03em] text-ds-ink-3">
                   {t('usageSectionLabel')}
                 </div>
                 <StorageSourceUsageList links={asset.source_links} />
@@ -146,11 +146,11 @@ export function StorageDetailPanel({ asset, folderLabel, onDownload, onRequestDe
       {/* footer */}
       <div className="flex gap-2 border-t border-ds-line px-4 py-3">
         <Button variant="quiet" className="flex-1 justify-center" onClick={() => onDownload(asset)}>
-          <Download className="size-4" />
+          <Download className="size-ds-icon-md" />
           {t('download')}
         </Button>
         <Button variant="danger" className="flex-1 justify-center" onClick={() => onRequestDelete(asset)}>
-          <Trash2 className="size-4" />
+          <Trash2 className="size-ds-icon-md" />
           {t('delete')}
         </Button>
       </div>

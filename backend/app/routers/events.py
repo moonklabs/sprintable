@@ -14,6 +14,8 @@ story #2380: `Event.status`와 `Event.read_at`은 별개 축이다 — `status`�
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import json
 import logging
 import random
@@ -48,6 +50,9 @@ from app.services.event_room_gate import stored_event, withheld_payloads
 from app.services.agent_onboarding_config import resolve_locale_from_request
 from app.services.stream_access import RECHECK_BEFORE_SEND_SEC, AccessRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
+from app.core.error_envelope import human_error
+from app.services.event_definition_lock import event_definition_use_lock as _event_definition_use_lock
+from app.services.event_refusal_words import action_denied_sentence, payload_refusal_sentence
 from app.services.i18n_catalog import t
 from app.services.member_resolver import (
     assert_caller_is_member,
@@ -206,11 +211,34 @@ def _compute_backfill_mode(
     return exceed, (_BACKFILL_MAX_EVENTS if exceed else 100)
 
 
-def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) -> bool:
-    """연결 중인 에이전트 모든 큐에 SSE 페이로드 전송. True=1개 이상 전달, False=미연결.
+_push_batch: "contextvars.ContextVar[list | None]" = contextvars.ContextVar("push_batch", default=None)
 
-    _from_listener=True: LISTEN 수신기에서 호출 시 pg_notify 재발행 금지 (무한 루프 차단).
+
+@contextlib.contextmanager
+def push_batch():
+    """story 5120 — a BROADCAST (the same event to every member of an organisation / project, a loop of `_push_to_agent`) sends its cross-instance NOTIFYs as ONE statement of ONE
+    transaction when it ends (`event_broker.publish_many`), instead of one session per member (3 round trips each: the statement, BEGIN, COMMIT — a status change in an organisation of 24
+    paid 78 of them, and that per-member scatter is what grew the 11-09 pool exhaustion). The local queues are still filled member by member as before; a nested batch joins the outer one;
+    what was collected is sent even when the block raised.
     """
+    if _push_batch.get() is not None:
+        yield
+        return
+    batch: list = []
+    token = _push_batch.set(batch)
+    try:
+        yield
+    finally:
+        _push_batch.reset(token)
+        if batch:
+            from app.services.event_broker import event_broker
+            from app.services.pg_pubsub import fire_and_forget
+            fire_and_forget(event_broker.publish_many(batch))
+
+
+def _push_local(member_id: str, payload: dict) -> tuple[bool, dict]:
+    """story 5120 — the LOCAL half of `_push_to_agent`: put the payload on every queue this instance holds for the member. Returns (delivered to at least one queue, the payload with its transient id).
+    The cross-instance half (NOTIFY · Redis replay) is `_push_to_agent` for one member and `_push_to_agents` for a whole broadcast (ONE statement for all of them)."""
     is_db_backed = bool(payload.get("event_id"))
     # #2158 리뷰 반영(오르테가군 ①, 2026-07-24 — PR 전 지적): DB event_id가 없는 B계열은
     # 발행 시점에 안정적 id를 **한 번만** 부여한다. 이전엔 generate()의 라이브 루프가 yield
@@ -269,6 +297,16 @@ def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) 
                     # 극단적 경합 — 이번 push만 포기(무한 재시도 금지). 연결은 dict에 남아
                     # 다음 push부터 정상 도달(agent_gateway.py wake_agent과 동일 근거).
                     pass
+    return pushed, payload
+
+
+def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) -> bool:
+    """연결 중인 에이전트 모든 큐에 SSE 페이로드 전송. True=1개 이상 전달, False=미연결.
+
+    _from_listener=True: LISTEN 수신기에서 호출 시 pg_notify 재발행 금지 (무한 루프 차단).
+    """
+    pushed, payload = _push_local(member_id, payload)
+    is_db_backed = bool(payload.get("event_id"))
     if not _from_listener:
         # prod 커넥션 누수 근본fix(2026-07-08) — 참조 미보관 create_task는 GC가 pg_notify()의
         # async with async_session_factory() 도중 태스크를 조기수거할 수 있다(공식 문서 경고) —
@@ -278,7 +316,11 @@ def _push_to_agent(member_id: str, payload: dict, _from_listener: bool = False) 
         # 추가 발행(기본 off, 무회귀).
         from app.services.event_broker import event_broker
         from app.services.pg_pubsub import fire_and_forget
-        fire_and_forget(event_broker.publish("agent", member_id, payload.get("event_type", ""), payload))
+        batch = _push_batch.get()
+        if batch is not None:
+            batch.append(("agent", member_id, payload.get("event_type", ""), payload))  # story 5120: sent with the rest of its broadcast (`push_batch`)
+        else:
+            fire_and_forget(event_broker.publish("agent", member_id, payload.get("event_type", ""), payload))
         # #2158: DB event_id가 없는 B계열(transient push — conversation.read·presence·
         # conversation.working 등)만 재생 버퍼에 기록한다. A계열(event_id 有)은 DB backfill이
         # 이미 커버하므로 여기서도 기록하면 재연결 시 이중배달(구조적으로 막아야 하는 것,
@@ -339,8 +381,9 @@ async def push_to_org_members(
                 {"org_id": org_id},
             )
             ids = {str(r[0]) for r in rows.all()}
-    for mid in ids:
-        _push_to_agent(mid, {"event_type": event_type, **data})
+    with push_batch():
+        for mid in ids:
+            _push_to_agent(mid, {"event_type": event_type, **data})
 
 
 def _should_skip_live_event(eid: str | None, sent_event_ids: set[str]) -> bool:
@@ -1205,6 +1248,9 @@ async def expire_stale_events(
     """
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
         raise HTTPException(status_code=403, detail="org admin/owner required")
+    from app.core.database import lift_statement_timeout
+
+    await lift_statement_timeout(db)  # story 5120: the organisation's whole backlog of stale events is one bulk UPDATE + DELETE — longer than the request limit (the scheduled twin is an internal route)
     return await expire_stale_events_core(db, org_id)
 
 
@@ -2660,6 +2706,34 @@ async def _render_event_message_content(
     return "\n".join(lines)
 
 
+async def _gate_people_only_event(request: Request, db: AsyncSession, auth: AuthContext, org_id: uuid.UUID, agent, definition_key: str, payload: dict, resolved_locale: str | None = None):
+    """the approval card (or the block) for an agent's publish of a people-only event; None only if the user's setting let it through — which has no slot (`NO_AUTO`), and the core then refuses the agent with its own 403"""
+    from app.models.pm import Story
+    from app.services import agent_action
+
+    project_id = None
+    title = None
+    work_item_id = payload.get("work_item_id") if isinstance(payload, dict) else None
+    if payload.get("work_item_type") == "story" and work_item_id:
+        try:
+            row = (await db.execute(select(Story.project_id, Story.title).where(Story.id == uuid.UUID(str(work_item_id)), Story.org_id == org_id))).first()
+        except ValueError:
+            row = None
+        if row is not None:
+            project_id, title = row
+    refuse = HTTPException(
+        status_code=403,
+        detail=human_error(
+            "action_auth_denied", f"이 이벤트({definition_key})는 human 발행자만 허용합니다.",
+            user_message=action_denied_sentence("human_only", resolved_locale or await resolve_org_locale(db, org_id)),
+        ),
+    )
+    label = agent_action.card_text(definition_key, "—", 80) + (f" → {agent_action.card_text(title, '—', 80)}" if title else "")
+    return await agent_action.gate_agent_for_org(
+        request, db, auth=auth, agent=agent, org_id=org_id, action_key="event.publish_human_only", target_label=label, refuse=refuse, project_id=project_id,
+    )
+
+
 @router.post("/publish", status_code=201)
 async def publish_registry_event(
     body: EventPublishRequest,
@@ -2698,6 +2772,18 @@ async def publish_registry_event(
     resolved_locale = (
         resolve_locale_from_request(locale, _accept_language) if (locale or _accept_language) else None
     )
+    # story 5041 B4b — an AGENT's publish of an event only a person may publish (`action_auth.human_only`) is a card a person presses (the stored call then publishes as them), or what the user's setting says.
+    # The card stands in front of THIS road only: the publish core — which the server's own automatic publishing, the recipes and the channel publishing call directly — is not touched, and neither is any
+    # definition that is not people-only (nor the role limit: an agent whose role is not allowed still gets the 403).
+    from app.services import agent_action
+
+    _agent = await agent_action.calling_agent(db, auth, org_id, request)
+    if _agent is not None:
+        _definition = await _enabled_event_definition(db, org_id, body.definition_key)
+        if _definition is not None and (_definition.action_auth or {}).get("human_only"):
+            _decision = await _gate_people_only_event(request, db, auth, org_id, _agent, _definition.key, body.payload, resolved_locale)
+            if _decision is not None:
+                return _decision
     return await _publish_registry_event_core(
         db, org_id, auth, body.definition_key, body.payload, background_tasks,
         request=request, extra_broadcast_member_ids=body.extra_broadcast_member_ids,
@@ -2893,6 +2979,24 @@ async def _stage_publish_rejection_detail(db: AsyncSession, definition, rejectio
     }
 
 
+async def _enabled_event_definition(db: AsyncSession, org_id: uuid.UUID, definition_key: str):
+    """the enabled definition of a key for this organisation (its own over the preset one) — the publish core and the people-only card gate read it the same way"""
+    from app.models.event_definition import EventDefinition
+
+    return (await db.execute(
+        select(EventDefinition)
+        .where(
+            EventDefinition.key == definition_key,
+            EventDefinition.enabled.is_(True),
+            or_(EventDefinition.org_id == org_id, EventDefinition.org_id.is_(None)),
+        )
+        # org 커스텀이 있으면 프리셋보다 우선(같은 key 오버라이드 시나리오 대비 — 지금은
+        # #2632에 프리셋뿐이라 실질 영향 없음, #2636 커스텀 등록 대비 명시).
+        .order_by(EventDefinition.org_id.is_(None))
+        .limit(1)
+    )).scalars().first()
+
+
 async def _publish_registry_event_core(
     db: AsyncSession,
     org_id: uuid.UUID,
@@ -2919,6 +3023,9 @@ async def _publish_registry_event_core(
     # story #4255(까디르 P1) — 서버가 낸 stage 이벤트의 문맥(촉발 게이트 · 발행물 id). payload 스키마 밖이라 routing 해석과 본문
     # 렌더에만 넘기고 refs에 남긴다. 사람 · 에이전트 발행은 None.
     routing_context: dict | None = None,
+    # story 5120 — the server's own notice (`publish_preset_event` only) is NOT built and sent into a room whose flood block is open: the send path would refuse it with a 423 after the card was rendered, at every
+    # status change of an agent that works fast. Same question the send path asks (see the check before `send_message_core`); an HTTP / MCP / recipe publish keeps its answer (423 to the caller).
+    skip_if_room_blocked: bool = False,
     # story #4251 — 레시피 stage 순서 · 권한 검증(`recipe_stage_completion.validate_raw_stage_publish`)을 누가 받는가. 기본
     # `member`(HTTP 라우트 · MCP `publish_event` · «레시피 시작» · 조직 «테스트 발행» — 전부 검사). `server` · `complete_stage`는
     # 내부 호출만 넘긴다(HTTP 입력으로 세팅되는 길이 없다 · test_4251 가드).
@@ -2935,23 +3042,13 @@ async def _publish_registry_event_core(
 
     sender = await resolve_member(auth, org_id, db)
 
-    from app.models.event_definition import EventDefinition
-
-    definition = (await db.execute(
-        select(EventDefinition)
-        .where(
-            EventDefinition.key == definition_key,
-            EventDefinition.enabled.is_(True),
-            or_(EventDefinition.org_id == org_id, EventDefinition.org_id.is_(None)),
-        )
-        # org 커스텀이 있으면 프리셋보다 우선(같은 key 오버라이드 시나리오 대비 — 지금은
-        # #2632에 프리셋뿐이라 실질 영향 없음, #2636 커스텀 등록 대비 명시).
-        .order_by(EventDefinition.org_id.is_(None))
-        .limit(1)
-    )).scalars().first()
+    await _event_definition_use_lock(db, org_id, definition_key, exclusive=False)  # story 5080 — before the read, so a delete in flight is waited for (see the helper)
+    definition = await _enabled_event_definition(db, org_id, definition_key)
     if definition is None:
+        # story 5080 — a sentence a person reads (a card's button that names a deleted / turned-off event shows it as it is), with a `code`
         raise HTTPException(
-            status_code=404, detail=f"event definition not found or disabled: {definition_key!r}",
+            status_code=404,
+            detail=(lambda m: human_error("event_definition_unavailable", m, user_message=m))(t("events.definition_unavailable", resolved_locale, event=definition_key)),
         )
 
     # story #2637 §범위3(미르코 발견 후속, 2026-08-14): action_auth 실 집행 — 정의에 걸려
@@ -2963,19 +3060,19 @@ async def _publish_registry_event_core(
         if definition.action_auth.get("human_only") and sender.type == "agent":
             raise HTTPException(
                 status_code=403,
-                detail={
-                    "code": "action_auth_denied",
-                    "message": f"이 이벤트({definition.key})는 human 발행자만 허용합니다.",
-                },
+                detail=human_error(
+                    "action_auth_denied", f"이 이벤트({definition.key})는 human 발행자만 허용합니다.",
+                    user_message=action_denied_sentence("human_only", resolved_locale),
+                ),
             )
         allowed_roles = definition.action_auth.get("role")
         if allowed_roles and sender.role not in allowed_roles:
             raise HTTPException(
                 status_code=403,
-                detail={
-                    "code": "action_auth_denied",
-                    "message": f"이 이벤트({definition.key})는 {allowed_roles} role만 허용합니다.",
-                },
+                detail=human_error(
+                    "action_auth_denied", f"이 이벤트({definition.key})는 {allowed_roles} role만 허용합니다.",
+                    user_message=action_denied_sentence("role", resolved_locale, roles=allowed_roles),
+                ),
             )
 
     from app.services.event_definition_registry import InvalidEventPayloadError, validate_event_payload
@@ -2987,9 +3084,10 @@ async def _publish_registry_event_core(
         # {"detail":{"code","message"}} shape으로 맞춘다 — 신규 파싱 분기를 MCP 쪽에 안 만들고
         # 기존 추출 경로를 그대로 타게 하는 것(원칙). errors 배열은 기계가 읽을 상세라 message로
         # 뭉개지 않고 그대로 유지(extractor는 code/message 밖의 여분 키를 무해하게 무시한다).
+        # story 5081 — `message` stays the diagnostic (jsonschema's words · for machines/MCP); `user_message` = which field and why, in words a person reads (names only, never values)
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_payload", "message": str(e), "errors": e.errors},
+            detail=human_error("invalid_payload", str(e), user_message=payload_refusal_sentence(e.details, resolved_locale), errors=e.errors),
         ) from e
 
     # story #4075(FE 실사고 그라운딩, 2026-09-20, 페드루 PO 確定) — «레시피 시작» 버튼이
@@ -3085,9 +3183,15 @@ async def _publish_registry_event_core(
             definition_key=definition.key, context=routing_context,
         )
     except (MissingRoutingPayloadFieldError, InvalidWorkItemReferenceError, UnknownRoutingMemberError) as e:
+        # story 5081 — the diagnostic (`message`, may carry ids) stays for machines; a person gets a fixed sentence per kind
+        _key = (
+            "events.payload_work_item_unknown" if isinstance(e, InvalidWorkItemReferenceError)
+            else "events.payload_extra_members_unknown" if isinstance(e, UnknownRoutingMemberError)
+            else "events.payload_routing_invalid"
+        )
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_payload", "message": str(e), "errors": [str(e)]},
+            detail=human_error("invalid_payload", str(e), user_message=t(_key, resolved_locale), errors=[str(e)]),
         ) from e
 
     # story #3312(M1→M3·마케팅자동화) — routing 해석 직후, 메시지 발송 이전에 게이트 부수효과를
@@ -3169,12 +3273,13 @@ async def _publish_registry_event_core(
         if unknown_extra:
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "code": "invalid_payload",
-                    "message": f"extra_broadcast_member_ids에 이 org의 실존 회원이 아닌 id가 있습니다: "
-                               f"{sorted(str(i) for i in unknown_extra)}",
-                    "errors": [str(i) for i in unknown_extra],
-                },
+                detail=human_error(
+                    "invalid_payload",
+                    f"extra_broadcast_member_ids에 이 org의 실존 회원이 아닌 id가 있습니다: "
+                    f"{sorted(str(i) for i in unknown_extra)}",
+                    user_message=t("events.payload_extra_members_unknown", resolved_locale),
+                    errors=[str(i) for i in unknown_extra],
+                ),
             )
         broadcast_ids |= valid_extra
 
@@ -3183,7 +3288,7 @@ async def _publish_registry_event_core(
     except InvalidWorkItemReferenceError as e:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_payload", "message": str(e), "errors": [str(e)]},
+            detail=human_error("invalid_payload", str(e), user_message=t("events.payload_work_item_unknown", resolved_locale), errors=[str(e)]),
         ) from e
     if project_id is None:
         # story #2674 — «참조 필드 자체가 없음»과 «참조는 있는데 못 풂(dangling)»은 다른
@@ -3293,6 +3398,16 @@ async def _publish_registry_event_core(
             created_by=_human_dm_pair[0] if _human_dm_pair else sender.id,
         )
 
+    # story 5120 — prod 12-03: an agent changing story statuses ~8 times a minute made the server build the status-changed card (routing · refs · content) and enter `send_message_core` for a room
+    # whose circuit breaker was OPEN — 22 queries, a 423, an exception with its traceback in the log — at every change, for nothing. The send path asks «is the room blocked? (and has an `auto`
+    # organisation's block gone quiet?)» only after all that; the server's own notice asks it first and goes no further (the same two calls the send path makes — `release_if_quiet` is the place
+    # an `auto` block is closed, so a quiet room is NOT left blocked by this skip).
+    if skip_if_room_blocked and sender.type == "agent":
+        from app.services.chain_escalation import get_open_circuit_breaker_id, release_if_quiet
+
+        if await get_open_circuit_breaker_id(db, conv.id) is not None and not await release_if_quiet(db, org_id=org_id, conversation_id=conv.id):
+            return {"skipped": "room_blocked", "conversation_id": str(conv.id)}
+
     from app.routers.conversations import SendMessageRequest, send_message_core
 
     # story #3332 — block_template의 `{{ref.X}}` 머스태시가 FE에서 해소할 값. `{{payload.X}}`
@@ -3388,6 +3503,10 @@ async def _publish_registry_event_core(
             context=routing_context,
         ),
         mentioned_ids=list(escalation_ids),
+        # story 5030 — an event notice is ADDRESSED: whoever the routing chose (escalation and broadcast legs) is named so that an agent in a group room, which receives only the words
+        # that call it (channel_router), still receives the notice that is its work (`preset.gate.verdict` to a requester, `preset.work.status_changed` to the assignees). They are named
+        # in `delivery_member_ids`, not called by `mentioned_ids`: a call adds a second event (the mention) and a bell line for each, and the escalation leg alone was ever called.
+        delivery_member_ids=list(escalation_ids | broadcast_ids),
         event_context={"event_key": definition.key, "payload": payload, "refs": {**refs, **(routing_context or {})}},
     )
     send_auth = auth
@@ -3543,6 +3662,8 @@ async def publish_preset_event(
     org_id: uuid.UUID,
     definition_key: str,
     payload: dict,
+    *,
+    skip_if_room_blocked: bool = False,
 ) -> dict | None:
     """story #2791(P0, event-workflow-unification-design-2790) — 서버 도메인 전이 지점
     (상태변경·배정·게이트판정·목표측정)에서 호출하는 자동발행 진입점. HTTP 요청 컨텍스트
@@ -3560,6 +3681,10 @@ async def publish_preset_event(
     예외를 삼키지 않는다. best-effort 격리(실패가 도메인 전이 자체를 깨면 안 됨)는
     **호출자**가 개별 try/except로 감싸는 몫이다 — 이 함수 안에서 조용히 삼키면 실패
     자체를 관측할 수 없다(기존 5-effect와 동일 조직 원칙).
+
+    story 5120 — `skip_if_room_blocked=True` (the status-changed notice only: a fire-and-forget notice sent at every change): when the room it goes to has an OPEN flood block the notice is not built or
+    sent and the call returns `None` WITHOUT an exception. Default `False`: a caller that treats «no exception» as «sent» (`loop_measure_due` marks its row notified; recipe / gate / assignment callers
+    keep their own handling of the 423) keeps the exception the blocked room always raised.
 
     반환값 `None` = definition이 비활성/미등록이라 정상 no-op(아직 이 org가 프리셋을 안
     켰거나 #2636 커스텀 오버라이드로 비활성화한 경우 — 발행 실패가 아니다). zero-reach는
@@ -3601,9 +3726,14 @@ async def publish_preset_event(
             db, org_id, auth, definition_key, payload, background_tasks, after_commit=deliveries,
             # story #4251 — 레시피 밖 프리셋 자동 발행(판정 알림 · 상태 변경 등)이라 stage 검증 대상이 아니다(시스템 발행자).
             stage_origin="server",
+            skip_if_room_blocked=skip_if_room_blocked,  # story 5120 (default False — see the docstring)
         )
     deliveries.append(background_tasks)
     schedule_after_commit(db, deliveries)
+    if result.get("skipped") == "room_blocked":
+        # story 5120 — nothing was written (no message · no wake): the room is blocked, the notice is not sent. Not a failure (no exception for the caller's best-effort `except`, no traceback).
+        logger.info("preset event skipped — the room is blocked (org=%s definition=%s room=%s)", org_id, definition_key, result.get("conversation_id"))
+        return None
     if result.get("zero_reach_warning"):
         logger.warning(
             "preset event zero_reach — 도달 0명(org=%s definition=%s payload_keys=%s)",
@@ -3939,7 +4069,9 @@ async def create_event_definition(
     from app.services.member_resolver import resolve_member
 
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        # story 5081 — a person who is not an admin reads WHY (the screen shows `user_message`); the organisation's language (these handlers have no request)
+        _m = t("events.definition_edit_not_admin", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=403, detail=human_error("event_definition_admin_required", _m, user_message=_m))
 
     org_slug = await _get_org_slug(db, org_id)
     try:
@@ -4021,7 +4153,9 @@ async def update_event_definition(
     )
 
     if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
-        raise HTTPException(status_code=403, detail="org admin/owner required")
+        # story 5081 — a person who is not an admin reads WHY (the screen shows `user_message`); the organisation's language (these handlers have no request)
+        _m = t("events.definition_edit_not_admin", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=403, detail=human_error("event_definition_admin_required", _m, user_message=_m))
 
     if (
         body.name is None and body.description is None
@@ -4180,6 +4314,91 @@ class ApplyRecipeRoleBindingsResponse(BaseModel):
     # 이미 정상 upsert됐는데 커넥터 설정이 늦어졌다고 그 upsert를 막을 이유가 없다는 PO
     # 판단). additive·기존 호출부 무회귀(default 빈 배열).
     warnings: list[str] = []
+
+
+@router.delete("/definitions/{definition_id}", status_code=204)
+async def delete_event_definition(
+    definition_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+) -> Response:
+    """DELETE /api/v2/events/definitions/{id} — story 5080: an organisation admin deletes an event definition of THEIR OWN organisation that was never used.
+
+    A definition is deleted only when nothing hangs on it (PO, 12-01 — the earlier rule of #2636 «no hard delete» stands for everything that was used):
+    - a person who is an org admin/owner; an AGENT's call is refused 403 (a person's hand);
+    - a default (platform) definition — 403; another organisation's — 404 (nothing is told);
+    - applied to projects / with repeat schedules (they name the definition by its KEY, and there is no way to take an application back) — 409;
+    - a card of it already sent (a chat message tagged `event.event_key`, the same read as `publish-history` — a message deleted from a room counts too; a card is drawn from the LIVE definition's template, so a deleted one would fall back to a bare text) — 409.
+    A publish and a delete of the same key are serialised by an advisory lock (`_event_definition_use_lock`), so a publish cannot land between the count and the delete.
+    Turning it off (PATCH enabled=false) is unchanged and always works. The sentences are the request's language (the organisation's when the request has none)."""
+    from app.models.conversation import Conversation, ConversationMessage
+    from app.models.event_definition import EventDefinition
+    from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+    from app.models.recipe_role_binding import RecipeRoleBinding
+    from app.services import agent_action
+
+    _accept_language = request.headers.get("accept-language")
+    locale = resolve_locale_from_request(None, _accept_language) if _accept_language else await resolve_org_locale(db, org_id)
+    if await agent_action.calling_agent(db, auth, org_id, request) is not None:
+        _m = t("events.definition_delete_agent", locale)
+        raise HTTPException(status_code=403, detail=human_error("event_definition_delete_agent", _m, user_message=_m))
+    if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
+        _m = t("events.definition_delete_not_admin", locale)
+        raise HTTPException(status_code=403, detail=human_error("event_definition_delete_not_admin", _m, user_message=_m))
+
+    definition = (await db.execute(select(EventDefinition).where(EventDefinition.id == definition_id))).scalar_one_or_none()
+    if definition is not None and definition.org_id is None:
+        _m = t("events.definition_delete_default", locale)
+        raise HTTPException(status_code=403, detail=human_error("event_definition_is_default", _m, user_message=_m))
+    if definition is None or definition.org_id != org_id:
+        _m = t("events.definition_not_found", locale)
+        raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
+    # wait for the publishes of this key in flight, then read the row again (a delete that came first may have removed it) — see `_event_definition_use_lock`
+    await _event_definition_use_lock(db, org_id, definition.key, exclusive=True)
+    definition = (await db.execute(
+        select(EventDefinition).where(EventDefinition.id == definition_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if definition is None:
+        _m = t("events.definition_not_found", locale)
+        raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
+
+    applied_scopes = {
+        row for row in (await db.execute(
+            select(RecipeRoleBinding.project_id).where(RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key)
+        )).scalars().all()
+    }
+    repeats = (await db.execute(
+        select(func.count()).select_from(RecipeRepeatSchedule).where(RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key)
+    )).scalar_one()
+    if applied_scopes or repeats:
+        # only the part that is not zero (applied only · repeats only · both)
+        _m = t(
+            "events.definition_delete_in_use" if applied_scopes and repeats
+            else "events.definition_delete_in_use_projects" if applied_scopes
+            else "events.definition_delete_in_use_repeats",
+            locale, projects=len(applied_scopes), repeats=repeats,
+        )
+        raise HTTPException(status_code=409, detail=human_error("event_definition_in_use", _m, user_message=_m, projects=len(applied_scopes), repeats=repeats))
+    # (the same predicate as `publish-history` — text() so the 0384 expression index is used — and the same rows: a message deleted from a room is still a publish of this
+    # event in its history, so it counts as a use)
+    cards = (await db.execute(
+        select(func.count())
+        .select_from(ConversationMessage)
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+        .where(
+            Conversation.org_id == org_id,
+            text("conversation_messages.metadata->'event'->>'event_key' = :event_lookup_definition_key"),
+        )
+        .params(event_lookup_definition_key=definition.key)
+    )).scalar_one()
+    if cards:
+        _m = t("events.definition_delete_has_cards", locale, cards=cards)
+        raise HTTPException(status_code=409, detail=human_error("event_definition_has_cards", _m, user_message=_m, cards=cards))
+    await db.delete(definition)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.post(
@@ -4524,6 +4743,121 @@ async def get_recipe_role_bindings(
             bindings[stage] = str(value)
 
     return RecipeRoleBindingsResponse(bindings=bindings)
+
+
+class AppliedScopesResponse(BaseModel):
+    # story 5083 — where an event is applied: the organisation as a whole (a row with no project) · and WHICH projects (only the ones the caller can open)
+    org_wide: bool
+    project_ids: list[str]
+
+
+@router.get("/definitions/{definition_id}/applied-scopes", response_model=AppliedScopesResponse)
+async def get_recipe_applied_scopes(
+    definition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+) -> AppliedScopesResponse:
+    """GET /api/v2/events/definitions/{id}/applied-scopes — story 5083: the apply window marks the projects this event is already applied to («적용됨»), because the delete refusal says only
+    «N places» and an admin has to find WHICH project to unapply. Only the projects the caller can open are named (an organisation-wide application is one flag)."""
+    from app.models.event_definition import EventDefinition
+    from app.models.recipe_role_binding import RecipeRoleBinding
+    from app.services.project_auth import accessible_project_ids_in_org
+
+    definition = (await db.execute(
+        select(EventDefinition).where(EventDefinition.id == definition_id, or_(EventDefinition.org_id == org_id, EventDefinition.org_id.is_(None)))
+    )).scalar_one_or_none()
+    if definition is None:
+        _m = t("events.definition_not_found", await resolve_org_locale(db, org_id))
+        raise HTTPException(status_code=404, detail=human_error("event_definition_not_found", _m, user_message=_m))
+    scopes = set((await db.execute(
+        select(RecipeRoleBinding.project_id).where(RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key).distinct()
+    )).scalars().all())
+    openable = set(await accessible_project_ids_in_org(db, uuid.UUID(auth.user_id), org_id))
+    return AppliedScopesResponse(org_wide=None in scopes, project_ids=sorted(str(p) for p in scopes if p is not None and p in openable))
+
+
+@router.delete("/definitions/{definition_id}/bindings", status_code=204)
+async def unapply_recipe_role_bindings(
+    definition_id: uuid.UUID,
+    request: Request,
+    project_id: uuid.UUID | None = None,
+    scope: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+) -> Response:
+    """DELETE /api/v2/events/definitions/{id}/bindings — story 5083: an organisation admin takes back an application of an event («프로젝트에 적용»).
+
+    The scope is always named (PO): `?project_id=<id>` (that project's rows, ALL stages at once) or `?scope=org` (only the organisation-wide rows) — neither (or both) is a 400, so a bare DELETE can never
+    clear every application. A binding is a setting, not a history: it is read only when an event is published (the routing resolver · the channel post · an agent's notice) and nothing that was sent points at it —
+    cards already sent · open approvals · work items stay as they are; what changes is the NEXT stage of this event in that scope: nobody is told («모르면 안 준다», PO 09-01).
+    - a person who is an org admin/owner; an AGENT's call is refused 403 (a person's hand); another organisation's / an unknown event / a project the caller cannot open — 404;
+    - a platform (default) event's application is the ORGANISATION's own rows, so it can be taken back too (only the rows of this organisation go — deleting the default event itself stays 403, 5080);
+    - nothing applied in that scope — 404 «not applied»; a repeat schedule still running there — 409 (it would go on publishing to nobody): pause it first (a paused one does not block).
+    The sentences are the request's language (the organisation's when the request has none)."""
+    from app.models.event_definition import EventDefinition
+    from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+    from app.models.recipe_role_binding import RecipeRoleBinding
+    from app.services import agent_action
+    from app.services.project_auth import require_project_access
+
+    _accept_language = request.headers.get("accept-language")
+    locale = resolve_locale_from_request(None, _accept_language) if _accept_language else await resolve_org_locale(db, org_id)
+
+    def _refuse(status: int, code: str, key: str, **extra: object) -> HTTPException:
+        _m = t(key, locale, **extra)
+        return HTTPException(status_code=status, detail=human_error(code, _m, user_message=_m, **extra))
+
+    if await agent_action.calling_agent(db, auth, org_id, request) is not None:
+        raise _refuse(403, "event_definition_unapply_agent", "events.unapply_agent")
+    if not await _is_org_admin(db, org_id, uuid.UUID(auth.user_id)):
+        raise _refuse(403, "event_definition_unapply_not_admin", "events.unapply_not_admin")
+    if (project_id is None) == (scope != "org") or (scope is not None and scope != "org"):
+        raise _refuse(400, "unapply_scope_required", "events.unapply_scope_required")
+
+    if project_id is not None:
+        try:
+            await require_project_access(db, uuid.UUID(auth.user_id), project_id, org_id, not_found_detail="Project not found")
+        except HTTPException as e:
+            if e.status_code != 404:
+                raise
+            raise _refuse(404, "project_not_found", "events.unapply_project_not_found") from e
+    definition = (await db.execute(
+        select(EventDefinition).where(EventDefinition.id == definition_id, or_(EventDefinition.org_id == org_id, EventDefinition.org_id.is_(None)))
+    )).scalar_one_or_none()
+    if definition is None:
+        raise _refuse(404, "event_definition_not_found", "events.definition_not_found")
+
+    in_scope = [
+        RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key,
+        RecipeRoleBinding.project_id.is_(None) if project_id is None else RecipeRoleBinding.project_id == project_id,
+    ]
+    applied = (await db.execute(select(func.count()).select_from(RecipeRoleBinding).where(*in_scope))).scalar_one()
+    if not applied:
+        raise _refuse(404, "event_definition_not_applied", "events.definition_not_applied")
+
+    # the count and the delete must not be separated by a repeat that starts in between: a publish of this event (it may create the schedule) and a RESUME of one both hold the key's lock (shared) to the end
+    # of their transaction — wait for them (exclusive) before counting. No schedule row is locked here on purpose: the repeat scheduler holds a batch of due rows and publishes (taking this same lock) in
+    # that transaction, so «lock → wait for a row» in this order would meet «row → wait for lock» there and deadlock
+    await _event_definition_use_lock(db, org_id, definition.key, exclusive=True)
+    in_repeat_scope = [RecipeRepeatSchedule.org_id == org_id, RecipeRepeatSchedule.definition_key == definition.key]
+    if project_id is not None:
+        in_repeat_scope.append(RecipeRepeatSchedule.project_id == project_id)
+    else:
+        # an organisation-wide application serves every project that has no row of its own: a repeat in a project with its own application keeps its recipients
+        own = select(RecipeRoleBinding.project_id).where(
+            RecipeRoleBinding.org_id == org_id, RecipeRoleBinding.event_definition_key == definition.key, RecipeRoleBinding.project_id.is_not(None),
+        )
+        in_repeat_scope.append(RecipeRepeatSchedule.project_id.not_in(own))
+    statuses = (await db.execute(select(RecipeRepeatSchedule.status).where(*in_repeat_scope))).scalars().all()
+    repeats = sum(1 for status in statuses if status == "active")
+    if repeats:
+        raise _refuse(409, "event_definition_unapply_repeating", "events.unapply_repeating", repeats=repeats)
+
+    await db.execute(delete(RecipeRoleBinding).where(*in_scope))
+    await db.commit()
+    return Response(status_code=204)
 
 
 class RecipeStartCandidate(BaseModel):

@@ -1,0 +1,594 @@
+{
+  "_about": "story 5064 (K4 · fix): the variable shapes the card-template BUILDER (apps/web/src/lib/card-template-builder.ts · convertSlotKind) writes for each kind, and the server's own parser (backend/app/services/org_chat_presets.py · slot_from_json) must accept every one. Two sides, one file: backend/tests/test_5064_builder_slot_shapes_contract.py feeds every shape to the real parser; apps/web card-template-builder.test.ts checks the builder still produces exactly these. `refused` are shapes the server rejects (the first is what the builder wrote before this fix: a list variable with no `max_entries` — every list-like kind needs it, 1..30, no default). A server change that makes a shape here invalid fails the backend test; a builder change that drifts from a shape fails the web test. `previewCases` (K4 fix, 12-01): the definitions the builder previews and the values it sends for the two previews (every variable · required only) — the backend test expands each with the server's preview code; the web test checks the builder produces exactly these values.",
+  "slots": [
+    {
+      "name": "v",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "name": "v",
+      "kind": "enum",
+      "required": false,
+      "options": [
+        "option_1",
+        "option_2"
+      ]
+    },
+    {
+      "name": "v",
+      "kind": "list",
+      "required": false,
+      "item": [
+        {
+          "name": "label",
+          "kind": "text",
+          "required": true
+        }
+      ],
+      "max_entries": 10
+    },
+    {
+      "name": "v",
+      "kind": "ref",
+      "required": false
+    },
+    {
+      "name": "v",
+      "kind": "int",
+      "required": false,
+      "range": [
+        0,
+        100
+      ]
+    },
+    {
+      "name": "v",
+      "kind": "bool",
+      "required": false
+    },
+    {
+      "name": "v",
+      "kind": "strings",
+      "required": false,
+      "max_entries": 10
+    },
+    {
+      "name": "v",
+      "kind": "grid",
+      "required": false,
+      "max_entries": 10
+    },
+    {
+      "name": "v",
+      "kind": "numbers",
+      "required": false,
+      "max_entries": 10
+    }
+  ],
+  "itemKeys": [
+    {
+      "name": "k",
+      "kind": "text",
+      "required": false
+    },
+    {
+      "name": "k",
+      "kind": "enum",
+      "required": false,
+      "options": [
+        "option_1",
+        "option_2"
+      ]
+    },
+    {
+      "name": "k",
+      "kind": "int",
+      "required": false,
+      "range": [
+        0,
+        100
+      ]
+    },
+    {
+      "name": "k",
+      "kind": "bool",
+      "required": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "a list variable with no max_entries (what the builder wrote before this fix)",
+      "slot": {
+        "name": "v",
+        "kind": "list",
+        "required": false,
+        "item": [
+          {
+            "name": "label",
+            "kind": "text",
+            "required": true
+          }
+        ]
+      },
+      "field": "slots[0].max_entries"
+    },
+    {
+      "why": "max_entries 0",
+      "slot": {
+        "name": "v",
+        "kind": "strings",
+        "required": false,
+        "max_entries": 0
+      },
+      "field": "slots[0].max_entries"
+    },
+    {
+      "why": "max_entries 31",
+      "slot": {
+        "name": "v",
+        "kind": "numbers",
+        "required": false,
+        "max_entries": 31
+      },
+      "field": "slots[0].max_entries"
+    }
+  ],
+  "previewCases": [
+    {
+      "why": "text · enum · a progress block taking a list variable whole",
+      "definition": {
+        "slots": [
+          {
+            "name": "title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "state",
+            "kind": "enum",
+            "required": false,
+            "options": [
+              "working",
+              "done"
+            ]
+          },
+          {
+            "name": "steps",
+            "kind": "list",
+            "required": false,
+            "max_entries": 5,
+            "item": [
+              {
+                "name": "label",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "name": "status",
+                "kind": "enum",
+                "required": true,
+                "options": [
+                  "pending",
+                  "active",
+                  "done"
+                ]
+              }
+            ]
+          }
+        ],
+        "blocks": [
+          {
+            "type": "header",
+            "text": "{{title}}"
+          },
+          {
+            "type": "status",
+            "state": "{{state}}"
+          },
+          {
+            "type": "progress",
+            "items": "{{steps}}"
+          }
+        ]
+      },
+      "values": {
+        "title": "title",
+        "state": "working",
+        "steps": [
+          {
+            "label": "label",
+            "status": "pending"
+          }
+        ]
+      },
+      "requiredValues": {
+        "title": "title"
+      }
+    },
+    {
+      "why": "a table with TYPED columns taking a grid variable whole (rows as wide as the columns)",
+      "definition": {
+        "slots": [
+          {
+            "name": "body",
+            "kind": "grid",
+            "required": true,
+            "max_entries": 20
+          }
+        ],
+        "blocks": [
+          {
+            "type": "table",
+            "columns": [
+              "항목",
+              "상태",
+              "담당"
+            ],
+            "rows": "{{body}}"
+          }
+        ]
+      },
+      "values": {
+        "body": [
+          [
+            "body",
+            "body",
+            "body"
+          ]
+        ]
+      },
+      "requiredValues": {
+        "body": [
+          [
+            "body",
+            "body",
+            "body"
+          ]
+        ]
+      }
+    },
+    {
+      "why": "a table whose columns and rows both come from variables",
+      "definition": {
+        "slots": [
+          {
+            "name": "cols",
+            "kind": "strings",
+            "required": true,
+            "max_entries": 6
+          },
+          {
+            "name": "body",
+            "kind": "grid",
+            "required": true,
+            "max_entries": 20
+          }
+        ],
+        "blocks": [
+          {
+            "type": "table",
+            "columns": "{{cols}}",
+            "rows": "{{body}}"
+          }
+        ]
+      },
+      "values": {
+        "cols": [
+          "cols"
+        ],
+        "body": [
+          [
+            "body"
+          ]
+        ]
+      },
+      "requiredValues": {
+        "cols": [
+          "cols"
+        ],
+        "body": [
+          [
+            "body"
+          ]
+        ]
+      }
+    },
+    {
+      "why": "a linked item (the server takes only a UUID in the preview)",
+      "definition": {
+        "slots": [
+          {
+            "name": "target",
+            "kind": "ref",
+            "required": true
+          }
+        ],
+        "blocks": [
+          {
+            "type": "ref",
+            "kind": "{{target.kind}}",
+            "ref": "{{target.ref}}"
+          }
+        ]
+      },
+      "values": {
+        "target": {
+          "kind": "story",
+          "ref": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "requiredValues": {
+        "target": {
+          "kind": "story",
+          "ref": "00000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "why": "choices · actions with a variable in a label",
+      "definition": {
+        "slots": [
+          {
+            "name": "q",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "yes",
+            "kind": "text",
+            "required": true
+          }
+        ],
+        "blocks": [
+          {
+            "type": "choices",
+            "question": "{{q}}",
+            "options": [
+              {
+                "label": "{{yes}}",
+                "value": "a"
+              },
+              {
+                "label": "no",
+                "value": "b"
+              }
+            ]
+          },
+          {
+            "type": "actions",
+            "actions": [
+              {
+                "label": "{{yes}}",
+                "value": "go"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "q": "q",
+        "yes": "yes"
+      },
+      "requiredValues": {
+        "q": "q",
+        "yes": "yes"
+      }
+    },
+    {
+      "why": "32-character variable names in a metric's value (limit 24) and unit (limit 12): a sample is the name cut to 12",
+      "definition": {
+        "slots": [
+          {
+            "name": "variable_name_for_the_value_xxxx",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "variable_name_for_the_unit_xxxxx",
+            "kind": "text",
+            "required": true
+          }
+        ],
+        "blocks": [
+          {
+            "type": "stat",
+            "items": [
+              {
+                "label": "x",
+                "value": "{{variable_name_for_the_value_xxxx}}",
+                "unit": "{{variable_name_for_the_unit_xxxxx}}"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "variable_name_for_the_value_xxxx": "variable_nam",
+        "variable_name_for_the_unit_xxxxx": "variable_nam"
+      },
+      "requiredValues": {
+        "variable_name_for_the_value_xxxx": "variable_nam",
+        "variable_name_for_the_unit_xxxxx": "variable_nam"
+      }
+    },
+    {
+      "why": "a chart with TYPED labels whose series points are a whole numbers variable (one number per label)",
+      "definition": {
+        "slots": [
+          {
+            "name": "p",
+            "kind": "numbers",
+            "required": true,
+            "max_entries": 12
+          }
+        ],
+        "blocks": [
+          {
+            "type": "chart",
+            "kind": "bar",
+            "labels": [
+              "1월",
+              "2월",
+              "3월"
+            ],
+            "series": [
+              {
+                "name": "신규",
+                "points": "{{p}}"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "p": [
+          1,
+          2,
+          3
+        ]
+      },
+      "requiredValues": {
+        "p": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "why": "a numbers variable shared by a chart with TYPED labels and a chart whose labels are a strings variable (both fit: three labels + three numbers)",
+      "definition": {
+        "slots": [
+          {
+            "name": "title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "labels",
+            "kind": "strings",
+            "required": false,
+            "max_entries": 12
+          },
+          {
+            "name": "trend",
+            "kind": "numbers",
+            "required": false,
+            "max_entries": 12
+          }
+        ],
+        "blocks": [
+          {
+            "type": "header",
+            "text": "{{title}}"
+          },
+          {
+            "type": "chart",
+            "kind": "line",
+            "labels": [
+              "1월",
+              "2월",
+              "3월"
+            ],
+            "series": [
+              {
+                "name": "추세",
+                "points": "{{trend}}"
+              }
+            ]
+          },
+          {
+            "type": "chart",
+            "kind": "line",
+            "labels": "{{labels}}",
+            "series": [
+              {
+                "name": "전체",
+                "points": "{{trend}}"
+              }
+            ]
+          }
+        ]
+      },
+      "values": {
+        "title": "title",
+        "labels": [
+          "labels",
+          "labels",
+          "labels"
+        ],
+        "trend": [
+          1,
+          2,
+          3
+        ]
+      },
+      "requiredValues": {
+        "title": "title"
+      }
+    },
+    {
+      "why": "a grid variable shared by a table with TYPED columns and a table whose columns are a strings variable (both fit: three columns + three cells per row)",
+      "definition": {
+        "slots": [
+          {
+            "name": "title",
+            "kind": "text",
+            "required": true
+          },
+          {
+            "name": "cols",
+            "kind": "strings",
+            "required": false,
+            "max_entries": 6
+          },
+          {
+            "name": "body",
+            "kind": "grid",
+            "required": false,
+            "max_entries": 20
+          }
+        ],
+        "blocks": [
+          {
+            "type": "header",
+            "text": "{{title}}"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "항목",
+              "상태",
+              "담당"
+            ],
+            "rows": "{{body}}"
+          },
+          {
+            "type": "table",
+            "columns": "{{cols}}",
+            "rows": "{{body}}"
+          }
+        ]
+      },
+      "values": {
+        "title": "title",
+        "cols": [
+          "cols",
+          "cols",
+          "cols"
+        ],
+        "body": [
+          [
+            "body",
+            "body",
+            "body"
+          ]
+        ]
+      },
+      "requiredValues": {
+        "title": "title"
+      }
+    }
+  ]
+}

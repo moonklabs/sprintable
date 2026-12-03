@@ -17,6 +17,9 @@ const APP = path.join(WEB, 'src', 'app');
 // the REAL room-menu trigger's classes, read from the page source (a stand-in button passed the «every press ≥ 44» rule while the real trigger was a 28 px raw button — codex round 1)
 const TRIGGER_CLASS = (() => { const src = readFileSync(path.join(APP, '(authenticated)', 'chats', '[conversation_id]', 'page.tsx'), 'utf8'); const m = /data-testid="room-head-menu"\s*\n\s*className="([^"]+)"/.exec(src); if (!m) throw new Error('the room menu trigger classes were not found in page.tsx'); return m[1]!; })();
 
+// the REAL name button's classes (a group room's title, the phone's bar) — read from the page source, like the trigger above
+const TITLE_BTN_CLASS = (() => { const src = readFileSync(path.join(APP, '(authenticated)', 'chats', '[conversation_id]', 'page.tsx'), 'utf8'); const m = /ref=\{titleButtonRef\}[\s\S]*?className="([^"]+)"/.exec(src); if (!m) throw new Error('the room title button was not found in page.tsx'); return m[1]!; })();
+
 let built: { js: string; css: string } | null = null;
 async function build() {
   if (built) return built;
@@ -47,21 +50,22 @@ async function build() {
         import { Icon } from './src/components/ds/icon';
         import { StatusLabel } from './src/components/ds/status-label';
         import { Avatar } from './src/components/shared/avatar';
+        import { Pencil } from 'lucide-react';
         const intl = (child) => React.createElement(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' }, child);
         const chip = (id, name, status) => ({ id, who: <><Avatar name={name} label={name} avatarUrl={null} actorType={status ? 'agent' : 'human'} size={18} className="flex-shrink-0" runtimeType={status ? 'claude-code' : null} /><span className="min-w-0 truncate">{name}</span></>, state: status ? <StatusLabel status={status} label={{ online: '연결됨', idle: '자리 비움', offline: '오프라인' }[status]} /> : undefined });
-        window.__mount = (title, h) => {
+        window.__mount = (title, h, channel, titleBtn) => {
           const root = createRoot(document.getElementById('root'));
           root.render(intl(
             <ToastProvider><TopBarProvider><SidebarProvider><TeamPresenceToggleProvider value={{ toggle() {}, workingCount: 4, open: false }}>
               <div id="screen" style={{ display: 'flex', flexDirection: 'column', height: h + 'px', width: '100%' }} className="bg-background text-foreground">
                 <TopBar />
                 <TopBarSlot
-                  title={<RoomBarTitle backLabel="대화" onBack={() => {}} title={title} tag="프로젝트 방" subline="AC4 project · 3명" peopleLabel="참여자 보기" peopleCount={3} chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online'), chip('a2', '검수 에이전트', 'idle')]} addLabel="참여자 추가" onAdd={() => {}} />}
+                  title={<RoomBarTitle backLabel="대화" onBack={() => {}} title={titleBtn ? <button type="button" data-testid="room-title-btn" aria-label="방 이름 편집" className={${JSON.stringify(TITLE_BTN_CLASS)}}><span className="min-w-0 truncate">{title}</span><Pencil className="size-ds-icon-sm flex-shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100" aria-hidden /></button> : title} tag="프로젝트 방" subline="AC4 project · 3명" peopleLabel="참여자 보기" peopleCount={3} peopleParts={channel ? { people: 2, agents: 1, spoken: '사람 2 · 부를 수 있는 에이전트 1' } : undefined} chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online'), chip('a2', '검수 에이전트', 'idle')]} addLabel="참여자 추가" onAdd={() => {}} />}
                   actions={<button type="button" aria-label="방 더보기" data-testid="room-head-menu" className={${JSON.stringify(TRIGGER_CLASS)}}><Icon name="more_horiz" size={16} /></button>}
                 />
                 <div id="col" className="flex min-h-0 flex-1 flex-col overflow-hidden">
                   {/* the page draws this in the room column as well — below lg it must be display:none (the bar in the shell row replaces it) */}
-                  <RoomHead title={title} tag="프로젝트 방" subline="AC4 project · 3명" chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online')]} addLabel="참여자 추가" onAdd={() => {}} trailing={null} />
+                  <RoomHead tag="프로젝트 방" subline="AC4 project · 3명" chips={[chip('m1', '지우(나)'), chip('a1', '개발 에이전트', 'online')]} addLabel="참여자 추가" onAdd={() => {}} trailing={null} />
                   <div id="timeline" className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{Array.from({ length: 30 }, (_, i) => <p key={i} className="py-2 text-sm">메시지 {i} — 긴 문장이 한 줄을 넘어가도 가로로 밀리지 않아야 해요 어떤 폭에서도</p>)}</div>
                   <ChatInput threadId="c1" onSend={async () => {}} onUploadFile={async (f) => ({ url: 'u', name: f.name, content_type: f.type, size: f.size })} projectId="p1" currentTeamMemberId="me-1" participants={[{ member_id: 'a-1', name: '개발 에이전트' }]} placeholder={ko.chats.inputPlaceholderMobile} />
                 </div>
@@ -73,7 +77,7 @@ async function build() {
     },
     bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent', jsx: 'automatic',
     tsconfig: path.join(WEB, 'tsconfig.json'),
-    define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"' },
+    define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"', 'process.env.NEXT_PUBLIC_EE_ENABLED': '"false"' }, // story 5031 (5a-2): the bar now holds the project switcher (its dialogs read the EE flag)
     plugins: [
       { name: 'phone-bar-4887-stubs', setup(b) {
         b.onResolve({ filter }, (a) => ({ path: a.path, namespace: 'stub4887p' }));
@@ -93,7 +97,7 @@ async function build() {
   return built;
 }
 
-async function open(page: Page, w: number, h: number, title: string) {
+async function open(page: Page, w: number, h: number, title: string, channel = false, titleBtn = false) {
   const { js, css } = await build();
   await page.setViewportSize({ width: w, height: h });
   await page.unrouteAll();
@@ -109,7 +113,7 @@ async function open(page: Page, w: number, h: number, title: string) {
   await page.goto('about:blank');
   await page.goto('http://preview.test/');
   await page.addScriptTag({ content: js });
-  await page.evaluate(([t, hh]) => (window as unknown as { __mount: (t: string, h: number) => void }).__mount(t as string, hh as number), [title, h] as const);
+  await page.evaluate(([t, hh, ch, tb]) => (window as unknown as { __mount: (t: string, h: number, channel: boolean, tb: boolean) => void }).__mount(t as string, hh as number, ch as boolean, tb as boolean), [title, h, channel, titleBtn] as const);
   await page.waitForTimeout(1200);
   if (await page.locator('[data-testid="room-bar"]').count() === 0) throw new Error(`the room bar was not drawn — page errors: ${thrown.join(' | ') || 'none'}`);
 }
@@ -146,7 +150,7 @@ test.describe('the room head on a touch phone', () => {
       expect(m.overflowX, 'nothing runs past the screen sideways').toBe(false);
       expect(m.small, `presses under 44 px: ${m.small.join(' · ')}`).toEqual([]);
       // story 4906: what this line means is «the HINT is not wrapped» (5612 found it wrapping to two lines: the region was 122) — so it is asked of the FIELD, not of the whole region (below 640 px the buttons sit in a second row under the field, which is taller than one line of text by design)
-      expect(m.taH!, `the composer is one line of text even at ${w} (the hint is cut with an ellipsis, never wrapped): the field is ${m.taH}px`).toBeLessThanOrEqual(40);
+      expect(m.taH!, `the composer is one line of text even at ${w} (the hint is cut with an ellipsis, never wrapped): the field is ${m.taH}px`).toBeLessThanOrEqual(44); // story 5108: the one-line field is a 44 press on a phone (was ≤ 40 — it was 36); the box pays for it with its own padding, so the reading column floor below does not move
       expect(m.taScroll!, 'and nothing of the hint is hidden below the first line').toBeLessThanOrEqual(m.taH! + 1);
     });
   }
@@ -155,7 +159,41 @@ test.describe('the room head on a touch phone', () => {
     await open(page, 390, 844, '시스템 발행');
     const m = await measure(page);
     expect(m.timeline!.h, `the reading column is ${m.timeline!.h}px (floor 619 — 4906 PO 11-14, was 635 before 5612; on dev after 5612: 482). Any less is RED.`).toBeGreaterThanOrEqual(619);
-    expect(m.taH!, `the field is ${m.taH}px — one line of text, the hint not wrapped (before 5612 the whole region was 104; below 640 px the buttons are a second row now, see 4906)`).toBeLessThanOrEqual(40);
+    expect(m.taH!, `the field is ${m.taH}px — one line of text, the hint not wrapped (before 5612 the whole region was 104; below 640 px the buttons are a second row now, see 4906)`).toBeLessThanOrEqual(44); // story 5108: 44 (one line, a 44 press) — the floor of 619 above is unchanged
+  });
+
+  // story 5048 T0 AC4 (PO phone run po-ac4-ios6): the group room's name button on the phone — «방 이름 편집» was a 131 x 20 box at x 56 under the people button at x 96 (94 wide, drawn above): nine sample points, none answered, and a press at the box's middle opened the participants
+  for (const [w, h] of [[390, 844], [320, 640]] as const) {
+    test(`[SID:5048] ${w} × ${h}: the name button ends before the people button (no overlap) and its middle answers as itself, a 44-tall press on touch`, async ({ page }) => {
+      await open(page, w, h, '결제 연동 · 오늘 할 일 점검 — 아주 긴 방 이름이 이어져요', true, true);
+      const r = await page.evaluate(() => {
+        const t = document.querySelector('[data-testid="room-title-btn"]') as HTMLElement; const p = document.querySelector('[data-testid="room-bar-people"]') as HTMLElement;
+        const tb = t.getBoundingClientRect(); const pb = p.getBoundingClientRect();
+        const hits = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.2], [0.5, 0.8]].map(([fx, fy]) => { const el = document.elementFromPoint(tb.left + tb.width * fx!, tb.top + tb.height * fy!); return !!el && (el === t || t.contains(el)); });
+        return { t: { x: Math.round(tb.left), w: Math.round(tb.width), h: Math.round(tb.height), r: Math.round(tb.right) }, p: { x: Math.round(pb.left), w: Math.round(pb.width) }, hits };
+      });
+      console.log(`name button ${w}`, JSON.stringify(r));
+      expect(r.t.r, `the name button ends at ${r.t.r}, the people button starts at ${r.p.x}`).toBeLessThanOrEqual(r.p.x + 0.5); // reverted (no max-w-full) → the box runs to ~187 under the people button
+      expect(r.hits, 'five points inside the name box all answer as the name button (the middle one included)').toEqual([true, true, true, true, true]);
+      expect(r.t.h, 'a 44-tall press on touch').toBeGreaterThanOrEqual(43.5);
+    });
+  }
+
+  // story 5032 (C2 · PO 11-27, the second look at 390): a CHANNEL's people button draws the two counts apart — a person glyph + 2 and an agent glyph + 1 — instead of one number «3»; both sit on the screen, the press stays 44 px
+  test('[SID:5032] 390 × 844: a channel shows people and agents as two counts on the people button, on the screen, a 44 px press', async ({ page }) => {
+    await open(page, 390, 844, '런칭', true);
+    const people = page.locator('[data-testid="room-bar-people"]');
+    const humans = people.locator('[data-testid="room-bar-people-humans"]');
+    const agents = people.locator('[data-testid="room-bar-people-agents"]');
+    await expect(humans).toHaveText('2');
+    await expect(agents).toHaveText('1');
+    const hb = (await humans.boundingBox())!;
+    const ab = (await agents.boundingBox())!;
+    expect(ab.x, 'the agents count sits right of the people count (two separate numbers, not one)').toBeGreaterThan(hb.x + hb.width - 0.5);
+    for (const [name, b] of [['people', hb], ['agents', ab]] as const) expect(b.x >= 0 && b.x + b.width <= 390, `the ${name} count is on the screen (x ${Math.round(b.x)}..${Math.round(b.x + b.width)})`).toBe(true);
+    expect((await people.boundingBox())!.height, 'the people button is a 44 px press').toBeGreaterThanOrEqual(43.5);
+    await expect(people.locator('[data-icon="person"]')).toBeVisible();
+    await expect(people.locator('[data-icon="smart_toy"]')).toBeVisible();
   });
 
   test('[SID:4887] the people button opens the participants and the «+» on the screen; Escape closes it and the focus returns to the button', async ({ page }) => {
@@ -173,4 +211,27 @@ test.describe('the room head on a touch phone', () => {
     await expect(popup).toHaveCount(0);
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid'))).toBe('room-bar-people');
   });
+
+  // story 5031 (C1 · PO 11-28, the phone room bar): the NAME keeps the width that is left. The people button on the phone is the counts alone (its word «참여자 보기» is the aria-label; a channel's two counts keep their own glyphs and drop the «groups» glyph), the press stays 44 × 44.
+  // Before (dev, after 5048's name-button fix): the name had 76 px at 390 and 6 px at 320. At 320 the fixed controls of the shell row — back 44 · «⋯» 44 · search 44 · bell 44 · the row's padding and gaps = 224 px — leave 96 px for the name AND the people button together: a 320 floor of 100 for the name alone cannot be met without taking a control out of the row (the search entry of the shell row is the shell's to decide — PO 11-28: left as it is). 375, the common small iPhone, is MEASURED and logged, not a target (its floor of 50 is only a sanity). The floors carry the font's width: a channel's two counts are digits in the mono font, 2.8 px wider on the CI's Linux than on a Mac (the people button 63.7 → 66.5; the name at 390: 102.3 on the Mac, 99.5 on CI) — so the channel floors are 95 (390) and 25 (320), set from BOTH machines' values with a margin; reverted, the name is 76 at 390 and 6 at 320 — far below either.
+  for (const [w, h, floor, channel] of [[390, 844, 95, true], [390, 844, 100, false], [375, 667, 50, true], [375, 667, 50, false], [320, 640, 25, true], [320, 640, 45, false]] as const) {
+    test(`[SID:5031] ${w} × ${h}${channel ? ' (a channel)' : ' (a group room)'}: the room name has at least ${floor}px of its own, and back · people · «⋯» · bell are 44 px presses`, async ({ page }) => {
+      await open(page, w, h, '결제 연동 · 오늘 할 일 점검 — 아주 긴 방 이름이 이어져요', channel);
+      const r = await page.evaluate(() => {
+        const box = (e: Element | null) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.left), w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, r: Math.round(b.right) }; };
+        return {
+          name: box(document.querySelector('[data-testid="room-bar"] h1')), // the name's own box: what is left between the back button and the people button
+          back: box(document.querySelector('[data-testid="room-bar-back"]')), people: box(document.querySelector('[data-testid="room-bar-people"]')),
+          more: box(document.querySelector('[data-testid="room-head-menu"]')), bell: box(document.querySelector('[data-testid="top-bar"] button[aria-label*="알림"]')),
+        };
+      });
+      console.log(`room bar ${w} ${channel ? 'channel' : 'group'}`, JSON.stringify(r));
+      expect(r.name!.w, `the name has ${r.name!.w}px (floor ${floor}) — reverted (the word button + the groups glyph back) → about 76 at 390, 6 at 320`).toBeGreaterThanOrEqual(floor);
+      for (const [k, b] of Object.entries({ back: r.back, people: r.people, more: r.more, bell: r.bell })) {
+        expect(b, `${k} is drawn`).not.toBeNull();
+        expect(b!.w >= 43.5 && b!.h >= 43.5, `${k} is ${b!.w} × ${b!.h} — a 44 press`).toBe(true);
+        expect(b!.r <= w, `${k} ends at ${b!.r} — on the screen`).toBe(true);
+      }
+    });
+  }
 });

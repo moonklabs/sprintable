@@ -30,7 +30,7 @@ import type {
   StorageViewMode,
 } from '@/lib/storage/types';
 import { fetchWithAuth } from '@/lib/db/client';
-import { StorageTopBarTitle } from '@/components/nav/flat-tab-top-bar';
+import { StorageTopBarTitle, TitleTopBarSlot, useStorageTopBarTitleText } from '@/components/nav/flat-tab-top-bar';
 
 // story #2302 AC1 — `?asset=` 딥링크가 무엇을 해야 하는지의 판정만 순수 함수로 뽑아 둔다
 // (StorageView 전체를 렌더하지 않고도 이 결정 로직 자체를 단위테스트하기 위함 — 이 컴포넌트는
@@ -412,7 +412,7 @@ export function StorageView({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TopBarSlot title={topBarTitle} showContextChip />
+      <TitleTopBarSlot title={topBarTitle} useText={useStorageTopBarTitleText} showContextChip />
 
       <div className="px-4 pt-3 empty:hidden">
         <StorageCapacityBanner />
@@ -423,12 +423,12 @@ export function StorageView({ projectId }: { projectId: string }) {
           type="button"
           variant="secondary"
           onClick={openFolderDrawer}
-          className="h-auto min-h-[44px] min-w-0 max-w-full justify-start gap-2 px-3 text-sm font-normal text-ds-ink"
+          className="h-auto min-h-ds-control touch:min-h-ds-touch min-w-0 max-w-full justify-start gap-2 px-3 text-sm font-normal text-ds-ink"
           data-testid="storage-folder-drawer-trigger"
         >
-          <FolderIcon className="size-4 shrink-0 text-ds-ink-3" aria-hidden="true" />
+          <FolderIcon className="size-ds-icon-md shrink-0 text-ds-ink-3" aria-hidden="true" />
           <span className="min-w-0 truncate font-medium">{currentFolderLabel}</span>
-          <ChevronDown className="size-3.5 shrink-0 text-ds-ink-3" aria-hidden="true" />
+          <ChevronDown className="size-ds-icon-md shrink-0 text-ds-ink-3" aria-hidden="true" />
         </Button>
       </div>
 
@@ -490,6 +490,7 @@ export function StorageView({ projectId }: { projectId: string }) {
       </div>
 
       {/* story #4277 — lg 미만 폴더 서랍(문서 화면 docs-client-layout의 모바일 스와이프 서랍과 같은 모양 · 같은 훅). */}
+      {/* native-press-allow: the whole-screen scrim behind the folder drawer — a tap outside closes it; it is not a target to aim at */}
       <div
         className="fixed inset-0 z-40 bg-ds-scrim lg:hidden"
         style={{
@@ -506,7 +507,7 @@ export function StorageView({ projectId }: { projectId: string }) {
         role="dialog"
         aria-modal="true"
         aria-label={t('metaFolder')}
-        className="fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col overflow-hidden border-r border-ds-line bg-ds-surface shadow-ds-overlay outline-none lg:hidden"
+        className="fixed inset-y-0 left-0 z-50 flex w-70 flex-col overflow-hidden border-r border-ds-line bg-ds-surface shadow-ds-overlay outline-none lg:hidden"
         style={{
           transform: `translateX(${(folderDrawerProgress - 1) * 100}%)`,
           transition: folderDrawerDragging ? 'none' : 'transform 280ms cubic-bezier(0.4,0,0.2,1)',
@@ -542,6 +543,7 @@ export function StorageView({ projectId }: { projectId: string }) {
           aria-modal="true"
           aria-label={t('title')}
         >
+          {/* native-press-allow: the whole-screen scrim behind the detail drawer — a tap outside closes it; it is not a target to aim at */}
           <button
             type="button"
             aria-label={t('cancel')}

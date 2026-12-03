@@ -47,6 +47,7 @@ import { isEEEnabled } from '@/lib/ee';
 import { isSupportWidgetEnabled } from '@/lib/support-widget-flag';
 import { HIDDEN_SETTINGS_TABS, resolveSettingsTab as resolveTab } from './settings-tab';
 import { settingsNavGroups } from './settings-nav';
+import { allNavItems } from '@/lib/nav-config';
 import { SettingsNav } from './settings-nav-list';
 import { IconButton } from '@/components/ds/icon-button';
 import { Banner } from '@/components/ds/banner';
@@ -62,6 +63,8 @@ import dynamic from 'next/dynamic';
 import { fetchWithAuth } from '@/lib/db/client';
 import { fetchMe } from '@/lib/me-client';
 import { useFlatHref } from '@/hooks/use-flat-href';
+import { useWidthClass } from '@/hooks/use-mobile';
+import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { withProjectParam } from '@/lib/with-project-param';
 import { returnHrefAfterProjectCreate } from '@/lib/return-after-project-create';
 import { resolveChatsHref } from '@/lib/nav-v3-destinations';
@@ -142,6 +145,9 @@ function isWebhookUrlAllowed(url: string): boolean {
 // the tab from ?tab= (pure · tested in settings-tab.test.ts) with this deployment's gates
 const resolveSettingsTab = (tab: string | null, phoneApp: boolean): string => resolveTab(tab, { supportWidget: isSupportWidgetEnabled(), billing: isEEEnabled(), phoneApp });
 
+// story 5031 (C1): what the project tab is given while the list belongs to another organization (one stable value, so nothing downstream sees a new array every render)
+const NO_PROJECTS: ProjectOption[] = [];
+
 export default function SettingsPage() {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const t = useTranslations('settings');
@@ -151,6 +157,7 @@ export default function SettingsPage() {
   // (resource:"project" PLAN_LIMIT_EXCEEDED)이라 새 키를 만들지 않고 재사용한다.
   const tOnboarding = useTranslations('onboarding');
   const router = useRouter();
+  const width = useWidthClass(); // story 5031 (5a): from lg the top bar's path ends with the current tab's name (published once the width is KNOWN to be lg-up)
   const searchParamsHook = useSearchParams();
   // story 4906 (PO 11-12): a project made from the chat list's empty state («프로젝트 만들기» there) sends the person BACK where they came from — the list, where «에이전트 추가» already stands. A whitelist of one
   // word (not a free address: no open redirect); made from settings itself (no `return`) the person stays here as before.
@@ -210,7 +217,7 @@ export default function SettingsPage() {
   const [projectOrgId, setProjectOrgId] = useState<string | null>(null);
   const orgId = ctxOrgId ?? projectOrgId;
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
-  const [orgInfo, setOrgInfo] = useState<{ id: string; name: string; slug: string; plan?: string; role?: string } | null>(null);
+  const [orgInfo, setOrgInfo] = useState<{ id: string; name: string; slug: string; plan?: string; role?: string; timezone?: string | null } | null>(null);
   const [editOrgName, setEditOrgName] = useState('');
   const [savingOrgName, setSavingOrgName] = useState(false);
   const [orgNameError, setOrgNameError] = useState('');
@@ -237,16 +244,37 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [webhooks, setWebhooks] = useState<WebhookConfig[]>([]);
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [projectsRaw, setProjects] = useState<ProjectOption[]>([]);
+  // story 5031 (C1): the project list's read has three honest states — a failed read must not draw as «no projects»
+  const [projectsLoadRaw, setProjectsLoad] = useState<'loading' | 'ok' | 'error'>('loading');
+  // …and both belong to ONE organization (the one the last read was asked for). On an in-place organization switch the first render still holds the previous
+  // organization's values (the effects that clear them run after it), so what is drawn is derived HERE, in the render: another organization's rows or failure never show.
+  const [projectsOrgId, setProjectsOrgId] = useState(orgId);
+  const projectsOfThisOrg = projectsOrgId === orgId;
+  const projects = projectsOfThisOrg ? projectsRaw : NO_PROJECTS;
+  const projectsLoad = projectsOfThisOrg ? projectsLoadRaw : 'loading';
   const [createdProjectMembership, setCreatedProjectMembership] = useState<{ projectId: string; projectName: string } | null>(null);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectDescription, setNewProjectDescription] = useState('');
-  const [creatingProject, setCreatingProject] = useState(false);
-  const [projectActionMessage, setProjectActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  // story 5031 (C1, codex 4): the «in flight» flags of a press (create · save · delete) are stored WITH the organization that raised them: a completion that is ignored because the person has left that organization
+  // clears only ITS OWN flag (`stored organization === mine`), never the one an equal press in the organization now on screen has raised; and a flag raised in another organization is not drawn here.
+  const [creatingRaw, setCreatingRaw] = useState<{ orgId: typeof orgId } | null>(null);
+  const creatingProject = creatingRaw !== null && creatingRaw.orgId === orgId;
+  const setCreatingProject = (on: boolean) => setCreatingRaw((cur) => (on ? { orgId } : cur && cur.orgId === orgId ? null : cur));
+  // story 5031 (C1, codex 3): everything the project tab holds ABOUT a project — the line that says how the last press went, the row being edited, the project whose delete is being asked — belongs to the
+  // organization it was made in. It is stored WITH that organization and drawn only while it is the one on screen (derived in the render, like `projects`): after an in-place switch the first frame must not hold
+  // another organization's delete confirmation (its «확인» would send DELETE for a project of the organization just left) or its success line.
+  const [projectActionMessageRaw, setProjectActionMessageRaw] = useState<{ type: 'success' | 'error'; text: string; orgId: typeof orgId } | null>(null);
+  const projectActionMessage = projectActionMessageRaw && projectActionMessageRaw.orgId === orgId ? { type: projectActionMessageRaw.type, text: projectActionMessageRaw.text } : null;
+  const setProjectActionMessage = (m: { type: 'success' | 'error'; text: string } | null) => setProjectActionMessageRaw((cur) => (m ? { ...m, orgId } : cur && cur.orgId === orgId ? null : cur));
+  const [editingProjectRaw, setEditingProjectRaw] = useState<{ id: string; orgId: typeof orgId } | null>(null);
+  const editingProjectId = editingProjectRaw && editingProjectRaw.orgId === orgId ? editingProjectRaw.id : null;
+  const setEditingProjectId = (id: string | null) => setEditingProjectRaw((cur) => (id ? { id, orgId } : cur && cur.orgId === orgId ? null : cur));
   const [editProjectName, setEditProjectName] = useState('');
   const [editProjectDescription, setEditProjectDescription] = useState('');
-  const [savingProject, setSavingProject] = useState(false);
+  const [savingRaw, setSavingRaw] = useState<{ orgId: typeof orgId } | null>(null);
+  const savingProject = savingRaw !== null && savingRaw.orgId === orgId;
+  const setSavingProject = (on: boolean) => setSavingRaw((cur) => (on ? { orgId } : cur && cur.orgId === orgId ? null : cur));
   const [memberProjectId, setMemberProjectId] = useState('');
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
   // story #4311 — 휴먼 웹훅 줄은 이름만 보이니 같은 이름 구성원이 갈리게 memberRowLabels(member-display 한 곳의 꼬리 규칙)로.
@@ -255,8 +283,12 @@ export default function SettingsPage() {
   const [adminChecked, setAdminChecked] = useState(false);
   const [currentProjectRole, setCurrentProjectRole] = useState<string>('member'); // S-GATE-4: 현재 프로젝트 effective role
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
-  const [deleteProjectConfirmId, setDeleteProjectConfirmId] = useState<string | null>(null);
+  const [deletingRaw, setDeletingRaw] = useState<{ id: string; orgId: typeof orgId } | null>(null);
+  const deletingProjectId = deletingRaw && deletingRaw.orgId === orgId ? deletingRaw.id : null;
+  const setDeletingProjectId = (id: string | null) => setDeletingRaw((cur) => (id ? { id, orgId } : cur && cur.orgId === orgId ? null : cur));
+  const [deleteProjectConfirmRaw, setDeleteProjectConfirmRaw] = useState<{ id: string; orgId: typeof orgId } | null>(null);
+  const deleteProjectConfirmId = deleteProjectConfirmRaw && deleteProjectConfirmRaw.orgId === orgId ? deleteProjectConfirmRaw.id : null;
+  const setDeleteProjectConfirmId = (id: string | null) => setDeleteProjectConfirmRaw((cur) => (id ? { id, orgId } : cur && cur.orgId === orgId ? null : cur));
 
   const [addMemberOpen, setAddMemberOpen] = useState(false); // 7363ec8a: 통합 "+멤버 추가" 모달
   const [webhookEditing, setWebhookEditing] = useState<Record<string, string>>({});
@@ -370,18 +402,38 @@ export default function SettingsPage() {
   // codex 2라운드 — 조직을 바꾸면(router.refresh, 이 화면은 다시 안 뜬다) 옛 조직의 프로젝트 행이 남아 편집 · 삭제(프로젝트 id만 보낸다)가 옛 조직으로 갈 수 있고,
   // 옛 조직 응답이 늦게 와 새 목록을 덮을 수도 있다 → 요청마다 번호를 달아 가장 최근 것만 반영하고, 조직이 바뀌면 목록을 비운다(아래 effect).
   const projectsSeqRef = useRef(0);
+  // the ticket of the newest project read whose answer was APPLIED (a success or a failure). A read answers only for the organization it was asked for, and an older read answering after a newer one has
+  // already been applied is dropped — but an older answer that arrives while the newer read is still OUT is applied (two reads at the first load must not leave the tab on loading when the second hangs).
+  const appliedProjectsSeqRef = useRef(0);
+  // the organization the screen is on NOW (kept by an effect that runs before the ones below): a handler that started in an organization the person has since left must leave this screen alone
+  const orgIdRef = useRef(orgId);
+  useEffect(() => { orgIdRef.current = orgId; }, [orgId]);
   const refreshProjects = async () => {
+    if (orgIdRef.current !== orgId) return; // asked from a closure of an organization that is no longer shown: it must not take the ticket or turn the list back
     const seq = ++projectsSeqRef.current;
+    const answersNow = () => orgIdRef.current === orgId && seq >= appliedProjectsSeqRef.current;
+    setProjectsOrgId(orgId);
+    setProjectsLoad('loading');
     const endpoint = orgId ? `/api/projects?org_id=${encodeURIComponent(orgId)}` : '/api/projects';
-    const res = await fetch(endpoint);
-    if (!res.ok || seq !== projectsSeqRef.current) return;
+    try {
+      const res = await fetch(endpoint);
+      if (!answersNow()) return;
+      if (!res.ok) { appliedProjectsSeqRef.current = seq; setProjectsLoad('error'); return; }
 
-    const json = await res.json();
-    if (!json?.data || seq !== projectsSeqRef.current) return;
+      const json = await res.json();
+      if (!answersNow()) return;
+      if (!Array.isArray(json?.data)) { appliedProjectsSeqRef.current = seq; setProjectsLoad('error'); return; }
 
-    const nextProjects = (json.data as ProjectOption[]).slice().sort((a, b) => a.name.localeCompare(b.name));
-    setProjects(nextProjects);
-    setMemberProjectId((current) => current || currentProjectId || nextProjects[0]?.id || '');
+      appliedProjectsSeqRef.current = seq;
+      const nextProjects = (json.data as ProjectOption[]).slice().sort((a, b) => a.name.localeCompare(b.name));
+      setProjects(nextProjects);
+      setProjectsLoad('ok');
+      setMemberProjectId((current) => current || currentProjectId || nextProjects[0]?.id || '');
+    } catch (err) {
+      // a thrown fetch / unreadable body is a failed read too (a read that no longer answers stays silent)
+      if (answersNow()) { appliedProjectsSeqRef.current = seq; setProjectsLoad('error'); }
+      throw err;
+    }
   };
 
   const refreshMemberData = async (projectId: string) => {
@@ -396,9 +448,13 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    projectsSeqRef.current += 1; // anything still in flight for the previous organization is stale now
+    // (a read still in flight for the previous organization no longer answers — `refreshProjects` checks the organization; the failure of the previous organization is reset by the read the new organization starts at once — it sets `loading` — in the effect below)
     setProjects([]);
     setMemberProjectId('');
+    // what was asked or being edited in the organization just left is dropped for good (the render already hides it; this keeps it from coming back if the person returns)
+    setDeleteProjectConfirmRaw(null);
+    setEditingProjectRaw(null);
+    setProjectActionMessageRaw(null);
   }, [orgId]);
 
   // Fetch org and project context
@@ -471,7 +527,7 @@ export default function SettingsPage() {
       // org 상세 정보 로드 — list API에서 orgId로 필터 (단건 API 미구현)
       const orgListRes = await fetchWithAuth('/api/organizations').catch(() => null);
       if (cancelled || !orgListRes?.ok) return;
-      const orgListJson = await orgListRes.json() as { data?: Array<{ id: string; name: string; slug: string; plan?: string; role?: string }> };
+      const orgListJson = await orgListRes.json() as { data?: Array<{ id: string; name: string; slug: string; plan?: string; role?: string; timezone?: string | null }> };
       if (cancelled) return;
       const found = (orgListJson.data ?? []).find((o) => o.id === orgId);
       if (found) {
@@ -609,12 +665,14 @@ export default function SettingsPage() {
 
   const handleUpdateProject = async () => {
     if (!editingProjectId || !editProjectName.trim()) return;
+    if (orgIdRef.current !== orgId) return; // asked from a closure of an organization that is no longer shown: no request at all
     setSavingProject(true);
     const res = await fetch(`/api/projects/${editingProjectId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: editProjectName.trim(), description: editProjectDescription.trim() || null }),
     });
+    if (orgIdRef.current !== orgId) { setSavingProject(false); return; } // the person left this organization while it saved: nothing of it belongs on the screen now
     if (res.ok) {
       const json = await res.json();
       setProjects((prev) => prev.map((p) => p.id === editingProjectId ? { ...p, name: json.data.name, description: json.data.description } : p));
@@ -646,6 +704,7 @@ export default function SettingsPage() {
       return;
     }
 
+    if (orgIdRef.current !== orgId) return; // asked from a closure of an organization that is no longer shown: no request at all
     setCreatingProject(true);
     setProjectActionMessage(null);
 
@@ -663,6 +722,9 @@ export default function SettingsPage() {
       data?: ProjectOption;
       error?: { code?: string; message?: string; limit?: number };
     } | null;
+
+    // the person switched organization while this was in flight: the project was made in the old one — its row, its message and its redirect do not belong to the organization shown now
+    if (orgIdRef.current !== orgId) { setCreatingProject(false); return; }
 
     if (!res.ok) {
       // story #2485 — EE plan_limits.check_project_create_limit()이 실제로 이 code를
@@ -696,6 +758,8 @@ export default function SettingsPage() {
     setProjectActionMessage({ type: 'success', text: t('projectCreated', { name: project.name }) });
 
     await refreshProjects().catch((err) => { console.error('프로젝트 생성 후 목록 갱신 실패', err); });
+    // the person may have switched organization while the list was read again: no refresh and, above all, no jump to the new project of the organization just left
+    if (orgIdRef.current !== orgId) { setCreatingProject(false); return; }
     router.refresh();
     setCreatingProject(false);
     // a WHOLE-PAGE load, not router.push: a client push would supersede the pending router.refresh() above and `/chats?p=<new>` could meet the old (stale) project memberships — and the v3 chat screen reads its
@@ -708,10 +772,13 @@ export default function SettingsPage() {
   };
 
   const handleDeleteProject = async (projectId: string) => {
+    // BEFORE any request: a delete asked from a closure of an organization that is no longer shown (the project is the other organization's) is never sent
+    if (orgIdRef.current !== orgId) { setDeleteProjectConfirmId(null); return; }
     setDeletingProjectId(projectId);
     setProjectActionMessage(null);
 
     const res = await fetch(`/api/projects/${projectId}`, { method: 'DELETE' });
+    if (orgIdRef.current !== orgId) { setDeletingProjectId(null); setDeleteProjectConfirmId(null); return; } // left the organization meanwhile: nothing of it belongs on the screen now
     if (res.ok) {
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
       setProjectActionMessage({ type: 'success', text: t('projectDeleted') });
@@ -769,8 +836,11 @@ export default function SettingsPage() {
     }
   };
 
+  // story 5037: a link row that names a nav-catalog screen goes where the catalog says (the same path the side list and ⌘K use), with the flat-path rule
+  const settingsLinkHref = (navId: string): string | null => { const item = allNavItems().find((i) => i.id === navId && i.kind === 'static'); return item ? flatHref(item.path) : null; };
   const navGroups = settingsNavGroups({ adminChecked, isAdmin, inPhoneApp, deviceKind, supportWidget: isSupportWidgetEnabled(), billing: isEEEnabled() });
   const activeLabelKey = navGroups.flatMap((g) => g.items).find((i) => i.kind === 'tab' && i.id === activeTab)?.labelKey;
+  const tabTitle = activeLabelKey ? t(activeLabelKey) : t('title');
 
   // suppress unused variable warning — createdProjectMembership used in future flows
   void createdProjectMembership;
@@ -778,18 +848,20 @@ export default function SettingsPage() {
 
   return (
     <>
+      {/* story 5031 (C1 step 5a · PO 11-27): /settings has the same top bar as every screen — from lg its path reads «조직 › 설정 › 지금 칸» and the last crumb is the current tab's name (a plain span: the nav column's «설정» below stays the page's h1).
+          A phone keeps the nav list / the back row's own name (the bar's title stays empty there — one name, not two). */}
+      {width === 'lg-up' ? <TopBarSlot title={<span className="text-sm font-medium">{tabTitle}</span>} titleText={tabTitle} /> : null}
       {/* story #4130 — 셸이 더 이상 뷰포트 높이 캡을 안 주므로(min-h-0 제거, #4121 픽스) LNB+
           콘텐츠 split(각자 독립 overflow-y-auto)이 자기 높이를 잃는다 — 여기서 직접 앵커
           (h-[calc(100svh-var(--shell-chrome-h))] — story #4131, --shell-chrome-h가 TopBar
-          표시 여부+모바일 탭바를 CSS만으로 합성한 SSOT. /settings는 showTopBar=false라
-          이 값이 0으로 떨어져 TopBar 몫을 안 뺀다 — #4130의 하드코딩 3rem이 여기서
-          48px를 과다 차감하던 것도 같이 해소). */}
+          높이(lg 64 · 폰 48) + 모바일 탭바를 CSS만으로 합성한 SSOT. story 5031 (5a) 전에는 /settings가 막대를
+          안 그려 이 값에 TopBar 몫이 0이었고, 지금은 다른 화면과 같이 막대 몫을 뺀다). */}
       <Tabs value={activeTab} onValueChange={handleTabChange} orientation="vertical" className="h-[calc(100svh-var(--shell-chrome-h))] min-h-0 gap-0">
         {/* story 4891 (UI-8 AC4) — the section list drawn with the ds parts (settings-nav-list.tsx · which sections: settings-nav.ts). ≥lg (1024 — the breakpoint SSOT): always beside the pane. Below it (a phone · a tablet): the list FIRST — the whole screen
             while `lnbOpen` (no `?tab=` on arrival) — and the pane with a back row after a section is picked (it used to be a hamburger over a 208px column squeezed next to the pane) */}
-        <div className={`focus-inset shrink-0 overflow-y-auto border-ds-line lg:w-56 lg:border-r ${lnbOpen ? 'flex w-full flex-col' : 'hidden'} lg:flex lg:flex-col`} data-testid="settings-nav-column">
+        <div className={`focus-inset shrink-0 overflow-y-auto border-ds-line lg:w-64 lg:border-r ${lnbOpen ? 'flex w-full flex-col' : 'hidden'} lg:flex lg:flex-col`} data-testid="settings-nav-column">
           <h1 className="px-4 pb-2 pt-4 text-ds-title font-semibold text-ds-ink">{t('title')}</h1>
-          <SettingsNav groups={navGroups} activeTab={activeTab} integrationsHref={flatHref('/settings/integrations')} />
+          <SettingsNav groups={navGroups} activeTab={activeTab} integrationsHref={flatHref('/settings/integrations')} hrefFor={settingsLinkHref} />
         </div>
 
         {/* Right content */}
@@ -912,6 +984,7 @@ export default function SettingsPage() {
                   onSave={() => void handleSaveOrgName()}
                   saving={savingOrgName}
                   nameError={orgNameError}
+                  onTimezoneSaved={(timezone) => setOrgInfo((prev) => (prev ? { ...prev, timezone } : prev))}
                 />
                 {/* S-GATE-4: 조직 게이트 정책(기본값) surface. #1571 clean org-PUT(/organizations/{id})로
                     org-scoped 설정 — 대표 project 경유 워크어라운드·project-0 엣지 제거. canEdit=org admin/owner. */}
@@ -943,6 +1016,8 @@ export default function SettingsPage() {
             <TabsContent value="projects">
               <ProjectsSection
                 projects={projects}
+                loadState={projectsLoad}
+                onRetry={() => { void refreshProjects().catch((err) => { console.error('프로젝트 목록 다시 불러오기 실패', err); }); }}
                 currentProjectId={currentProjectId}
                 isAdmin={isAdmin}
                 editingId={editingProjectId}
@@ -977,7 +1052,7 @@ export default function SettingsPage() {
                 <h2 className="text-ds-card-title font-semibold text-ds-ink">{t('membersTabPeople')}</h2>
                 {isAdmin ? (
                   <DsButton variant="primary" className="shrink-0 gap-1.5" onClick={() => setAddMemberOpen(true)}>
-                    <Plus className="size-3.5" /> {t('addMember')}
+                    <Plus className="size-ds-icon-md" /> {t('addMember')}
                   </DsButton>
                 ) : null}
               </div>

@@ -21,13 +21,13 @@ const TYPE_ICON: Record<AssetSourceLinkType, LucideIcon> = {
   manual: Paperclip,
 };
 
-// story #2023 ⓒ(핸드오프 §5-1): conversation은 원래 --brand-soft 유틸리티 부재로 bg-brand/15
+// story #2023 ⓒ(핸드오프 §5-1): conversation은 원래 --brand-soft 유틸리티 부재로 bg-ds-action-soft
 // 근사였다 — 브랜드 블루는 인간 서명 축인데 이 자리는 첨부파일 "출처 분류"(story/doc/
 // conversation/manual) 축이라 서명과 무관하다. 브랜드 계열을 아예 안 쓰고 중립 계열(secondary)
 // 로 간다 — manual(muted)과는 다른 톤이라 4분류 시각 구분은 유지된다.
 const TYPE_TINT: Record<AssetSourceLinkType, string> = {
-  story: 'bg-info/15 text-info',
-  doc: 'bg-success/15 text-success',
+  story: 'bg-info-tint text-foreground',
+  doc: 'bg-success-tint text-foreground',
   conversation_message: 'bg-secondary text-secondary-foreground',
   manual: 'bg-muted text-muted-foreground',
 };
@@ -83,11 +83,11 @@ export function StorageSourceUsageList({ links, compact = false }: StorageSource
               <Icon className="size-3" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px] font-semibold text-foreground">{title}</span>
+              <span className="block truncate text-xs font-semibold text-foreground">{title}</span>
               {subtitle ? (
                 <span
                   className={cn(
-                    'mt-0.5 block text-[11px] text-muted-foreground',
+                    'mt-0.5 block text-xs text-muted-foreground',
                     compact ? 'truncate' : '',
                   )}
                 >
@@ -95,7 +95,7 @@ export function StorageSourceUsageList({ links, compact = false }: StorageSource
                 </span>
               ) : null}
             </span>
-            {isLinked ? <ArrowUpRight className="mt-[3px] size-4 shrink-0 text-muted-foreground" /> : null}
+            {isLinked ? <ArrowUpRight className="mt-[3px] size-ds-icon-sm shrink-0 text-muted-foreground" /> : null}
           </>
         );
 
@@ -106,7 +106,7 @@ export function StorageSourceUsageList({ links, compact = false }: StorageSource
 
         if (isLinked && href) {
           return (
-            <Link key={`${link.type}-${link.id}-${idx}`} href={href} className={cn(baseClass, 'cursor-pointer hover:bg-muted')}>
+            <Link key={`${link.type}-${link.id}-${idx}`} href={href} className={cn(baseClass, 'cursor-pointer touch:min-h-ds-touch hover:bg-muted')}>
               {inner}
             </Link>
           );

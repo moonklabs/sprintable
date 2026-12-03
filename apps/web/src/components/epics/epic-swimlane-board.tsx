@@ -161,7 +161,7 @@ function SwimlaneCell({ laneId, columnId, locked, stories, memberMap, onStoryCli
     <div
       ref={setNodeRef}
       // 4908 — 칸은 «내용 칸 층»(LAYER.panel): 카드(글 줄 층)가 바탕 위에 맨몸으로 서지 않는다(열 보드와 같은 규칙).
-      className={`flex h-full min-h-[64px] w-[220px] shrink-0 flex-col gap-1.5 rounded-lg border border-ds-line p-1.5 transition ${LAYER.panel} ${
+      className={`flex h-full min-h-16 w-55 shrink-0 flex-col gap-1.5 rounded-lg border border-ds-line p-1.5 transition ${LAYER.panel} ${
         closedDuringDrag ? 'opacity-45' : isOver && !locked ? 'ring-1 ring-ds-action' : ''
       }`}
     >
@@ -184,12 +184,12 @@ function SwimlaneCell({ laneId, columnId, locked, stories, memberMap, onStoryCli
 
 // 컬럼 라벨은 레인마다 반복하면 소음(모든 레인이 같은 축을 공유하므로) — 격자 맨 위에
 // 한 번만 그린다(KanbanColumn/KanbanTrustColumn의 헤더를 레인 수만큼 복제하는 대신, 셀
-// 너비(w-[220px])만 맞춰 아래 각 레인의 SwimlaneCell과 시각적으로 정렬).
+// 너비(w-55)만 맞춰 아래 각 레인의 SwimlaneCell과 시각적으로 정렬).
 function SwimlaneColumnHeader({ columns }: { columns: readonly { id: string; label: string; locked: boolean }[] }) {
   return (
     <div className="flex gap-2 border-b border-border px-1 pb-1.5">
       {columns.map((col) => (
-        <div key={col.id} className="flex w-[220px] shrink-0 items-center gap-1 text-xs font-semibold text-foreground">
+        <div key={col.id} className="flex w-55 shrink-0 items-center gap-1 text-xs font-semibold text-foreground">
           {col.label}
           {/* story #2954(유나 처방·H4 kanban-trust-column.tsx:99 문법 이식) — at-rest(드래그
               중이 아니어도) 파생 열임을 한 번 알린다. 레인×열 격자라 per-셀 힌트 텍스트는
@@ -228,7 +228,7 @@ function SwimlaneRow({ laneId, title, subtitle, columns, stories, axisMode, memb
   }, [stories, columns, axisMode]);
 
   return (
-    <div className="border-b border-border/60 py-2">
+    <div className="border-b border-border py-2">
       <div className="mb-1.5 flex items-baseline gap-2 px-1">
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         {subtitle ? <span className="text-xs text-muted-foreground">{subtitle}</span> : null}
@@ -587,7 +587,7 @@ export function EpicSwimlaneBoard({ projectId, embedded = false }: { projectId: 
           <>
             <div className="flex items-center justify-between px-1">
               <h2 className="text-sm font-semibold text-foreground">{t('epicSwimlaneTitle')}</h2>
-              <div className="flex items-center gap-3 border-b border-border/60">
+              <div className="flex items-center gap-3 border-b border-border">
                 <button
                   type="button"
                   role="tab"
@@ -639,13 +639,13 @@ export function EpicSwimlaneBoard({ projectId, embedded = false }: { projectId: 
                 ))}
 
                 {overflowEpics.length > 0 && (
-                  <div className="border-b border-border/60 py-1">
+                  <div className="border-b border-border py-1">
                     <button
                       type="button"
                       onClick={() => setOverflowOpen((v) => !v)} aria-expanded={overflowOpen}
                       className="flex items-center gap-1.5 px-1 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                     >
-                      {overflowOpen ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+                      {overflowOpen ? <ChevronDown className="size-ds-icon-sm" aria-hidden /> : <ChevronRight className="size-ds-icon-sm" aria-hidden />}
                       {t('epicSwimlaneOverflowToggle', { count: overflowEpics.length })}
                     </button>
                     {overflowOpen && overflowEpics.map((epic) => (

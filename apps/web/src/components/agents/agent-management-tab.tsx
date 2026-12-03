@@ -12,6 +12,7 @@ import { DataText, joinDot } from '@/components/ds/data-text';
 import { Icon } from '@/components/ds/icon';
 import { useEmbeddedServer } from '@/components/embedded-server-context';
 import { EmptyState } from '@/components/ds/empty-state';
+import { ErrorState } from '@/components/ds/error-state';
 import { PageFrame } from '@/components/ds/page-frame';
 import { PageHead } from '@/components/ds/page-head';
 import { RowList, RowListItem, type RowAction } from '@/components/ds/row-list';
@@ -99,6 +100,8 @@ interface OrgAgent {
   // false지만 연결 대상이 아니다(BE TeamMemberResponse가 이미 실어 보내던 필드, 이
   // 로컬 타입에만 없었다 — 새 BE 0). 판별 없이 verified만 보면 거짓 「연결 안 됨」.
   runtime_type?: string | null;
+  // story 5057 — null for an agent that holds no project (its setup never finished · its last project was deleted): the row says «프로젝트 없음» and it can be switched off like any other
+  project_id?: string | null;
   // story 4675 (F2) — the computer the agent is bound to now (BE `_inject_active_stories()` · null = no live desktop key)
   device_name?: string | null;
   // story 4686 (AC3): a desktop agent whose run profile names no model — the runtime's own default runs (true) · a model is named (false) · not a
@@ -117,7 +120,8 @@ interface AccessRecord {
 
 interface AgentManagementTabProps {
   /** story d82c1092(생성경로 단일화) — "에이전트 추가"는 채용 탭으로 라우팅한다(별도 모달 제거). */
-  onAddAgent?: () => void;
+  onAddAgent?: () => void;  /** story 5035 (C5): drawn inside the agents frame's list COLUMN (360–420) — the frame already gives the side gutter, so the page's own padding is dropped. Off (default) = the page it always was. */
+  compact?: boolean;
 }
 
 /**
@@ -130,12 +134,25 @@ export function requiresDeactivateConfirm(agent: Pick<OrgAgent, 'is_active'>): b
 }
 
 /**
+ * story 5122 — WHO sees the row's switch-on/off and the row's «지우기»: ONE line, called by both (never two conditions that can drift). The server's rule is the same for both (an agent's creator
+ * or an organisation admin — `assert_agent_owner_mutable`); this screen shows them to the admin.
+ */
+export function canManageAgentActivation(isAdmin: boolean): boolean {
+  return isAdmin;
+}
+
+/** story 5122 — «지우기» is offered only on an agent that is switched OFF (the person's own order: deactivate, then delete) and is not the server's own publisher */
+export function canRetireAgent(agent: Pick<OrgAgent, 'is_active' | 'runtime_type'>, isAdmin: boolean): boolean {
+  return canManageAgentActivation(isAdmin) && !agent.is_active && !isSystemPublisher(agent.runtime_type);
+}
+
+/**
  * story d63d3f73 §5② — org 에이전트 목록(관리 탭). 접근 프로젝트 수 요약은 에이전트별
  * fan-out(A×P) 대신 프로젝트별 access 를 P 콜로 한 번만 조회해 member_id 기준으로 집계한다
  * (AgentProjectAccessSection 의 단일-에이전트 fan-out과 동일 원천, org 목록에 맞게 방향만 반전 —
  * Phase 2 매트릭스가 우려하는 N×M 콜과 다름: 프로젝트 수 P에만 비례, 에이전트 수와는 무관).
  */
-export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
+export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagementTabProps) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const router = useRouter();
   const embedded = useEmbeddedServer(); // story 4832: one computer — a computer name that tells two apart says nothing there
@@ -163,6 +180,10 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
   const [retryKey, setRetryKey] = useState(0);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<OrgAgent | null>(null);
+  // story 5122 — «지우기»: the agent asked about, the count of its open stories (read from the server's plan when the dialog opens; null = not read yet / not readable), and the press in flight
+  const [retireTarget, setRetireTarget] = useState<OrgAgent | null>(null);
+  const [retireOpenStories, setRetireOpenStories] = useState<number | null>(null);
+  const [retiring, setRetiring] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   // story #4540 — agents chosen for «실행 설정 바꾸기» (desktop runtimes only · the server judges each)
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -271,6 +292,46 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
     await handleToggleActive(target);
   };
 
+  // story 5122 — «지우기»: open the dialog and read the server's PLAN (nothing is changed) for the count of the open stories this agent is still assigned to
+  const openRetire = async (agent: OrgAgent) => {
+    setRetireTarget(agent);
+    setRetireOpenStories(null);
+    setMessage(null);
+    try {
+      const res = await fetchWithAuth(`/api/agent-retire/${agent.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dry_run: true }) });
+      if (!res.ok) return;
+      const body = (await res.json()) as { data?: { open_stories?: unknown }; open_stories?: unknown };
+      const n = body?.data?.open_stories ?? body?.open_stories;
+      if (typeof n === 'number' && Number.isFinite(n)) setRetireOpenStories(n);
+    } catch {
+      /* the count is a courtesy: the dialog still asks, the delete still works */
+    }
+  };
+
+  const confirmRetire = async () => {
+    if (!retireTarget) return;
+    const target = retireTarget;
+    setRetiring(true);
+    setMessage(null);
+    try {
+      const res = await fetchWithAuth(`/api/agent-retire/${target.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dry_run: false }) });
+      if (res.ok) {
+        setRetireTarget(null);
+        setMessage({ type: 'success', text: t('agentRetired') });
+        await refreshAgents();
+      } else {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        setRetireTarget(null);
+        setMessage({ type: 'error', text: body?.error?.code === 'AGENT_RETIRE_BUSY' ? t('agentRetireBusy') : t('agentActionFailed') });
+      }
+    } catch {
+      setRetireTarget(null);
+      setMessage({ type: 'error', text: t('agentActionFailed') });
+    } finally {
+      setRetiring(false);
+    }
+  };
+
   // story 4912 (UI-R4 · PR A1) — one row = ListRow(56): a name that is the link to the detail, a SECOND LINE of text (role · projects · computer · model · runtime — chips used to say all of it),
   // only the states that must be SAID as chips on the right (inactive · not connected · restart needed + the live state), and the row's actions in ONE array that draws both the «⋯» menu and the
   // right-click menu. Enter and double click open the detail (`onOpen`, the pointer version of Enter).
@@ -279,10 +340,14 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
     if (!isSystemPublisher(agent.runtime_type) && agent.verified === false) {
       list.push({ key: 'connection', label: ta('viewConnectionSettings'), icon: 'link', onSelect: () => router.push(flatHref(`/organization/workforce/${agent.id}`)) });
     }
-    if (isAdmin) {
+    if (canManageAgentActivation(isAdmin)) {
       // story #3592(§17-20 ⑧·§22-18 동형) — the toggle's name carries the row's ordinal; story #3608 — «…» is spelled as a word. The menu item says what it does now.
       const visibleLabel = togglingId === agent.id ? t('agentToggling') : agent.is_active ? t('deactivateAgent') : t('activateAgent');
       list.push({ key: 'toggle', label: visibleLabel, icon: agent.is_active ? 'block' : 'check_circle', variant: agent.is_active ? 'danger' : 'default', disabled: togglingId === agent.id, onSelect: () => requestToggle(agent), separatorBefore: list.length > 0 });
+    }
+    // story 5122 — a switched-off agent can be DELETED from the list: the same people who see the toggle (`canManageAgentActivation`), only while it is off
+    if (canRetireAgent(agent, isAdmin)) {
+      list.push({ key: 'retire', label: t('retireAgent'), icon: 'delete', variant: 'danger', onSelect: () => void openRetire(agent) });
     }
     void index;
     return list;
@@ -302,11 +367,11 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
   };
 
   const addAgentButton = isAdmin ? (
-    <Button variant="primary" onClick={onAddAgent} iconStart={<Icon name="add" size={14} />}>{ta('manageAddAgent')}</Button>
+    <Button variant="primary" onClick={onAddAgent} iconStart={<Icon name="add" size="md" />}>{ta('manageAddAgent')}</Button>
   ) : null;
 
   return (
-    <PageFrame width="reading">
+    <PageFrame width="reading" className={compact ? 'p-0 sm:p-0' : undefined}>
       <PageHead description={t('orgAgentsDescription')} actions={addAgentButton} />
 
       {message ? <Banner tone={message.type === 'success' ? 'info' : 'failed'}>{message.text}</Banner> : null}
@@ -325,11 +390,7 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-14" />)}
         </SkeletonGroup>
       ) : loadError ? (
-        <EmptyState
-          title={tc('error')}
-          description={tc('errorDescription')}
-          action={<Button onClick={() => setRetryKey((k) => k + 1)}>{tc('retry')}</Button>}
-        />
+        <ErrorState description={tc('errorDescription')} onRetry={() => setRetryKey((k) => k + 1)} data-testid="agent-list-load-error" />
       ) : agents.length === 0 ? (
         <EmptyState title={t('noOrgAgents')} description={t('noOrgAgentsCta')} />
       ) : (
@@ -340,6 +401,11 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
             const actions = rowActions(agent, index);
             const common = {
               'data-testid': `agent-row-${agent.id}`,
+              // the checkbox (only a desktop runtime's row has one, for an admin) stands above the stretched link; the decorative placeholder of the other rows is not a press and takes no `z-10`
+              leadingClassName: isAdmin && isDesktopRuntime(agent.runtime_type) ? 'relative z-10' : undefined,
+              // a phone: the name link is stretched over the row, so its keyboard-focus ring (clipped by the title slot's `truncate`) is drawn on the ROW, with the attention queue's tokens (`a` here is the name link alone)
+              // a phone: the row's right-hand box (status chips · gaps) is not a press — it lets a tap through to the stretched name link; only the «⋯» trigger (a press of its own) takes the tap itself
+              className: 'touch:[&>[data-slot=ds-list-row-trailing]]:pointer-events-none touch:[&>[data-slot=ds-list-row-trailing]_[data-slot=ds-row-actions-trigger]]:pointer-events-auto touch:has-[a:focus-visible]:ring-2 touch:has-[a:focus-visible]:ring-inset touch:has-[a:focus-visible]:ring-ds-action',
               leading: isAdmin ? (
                 isDesktopRuntime(agent.runtime_type) ? (
                   <Checkbox
@@ -350,11 +416,14 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
                       return next;
                     })}
                     label={<span className="sr-only">{ta('runProfileChooseAria', { name: label ?? agent.name })}</span>}
+                    labelHidden
                   />
                 ) : <span className="size-4 shrink-0" aria-hidden />
               ) : undefined,
               title: (
-                <Link href={detailHref} className="block min-w-0 hover:underline">
+                // story 5031 (C1 [6] · PR-B): where a finger is, the name link presses the WHOLE row — a `::after` laid over the row (the row (ListRow) is the `relative` box; the title slot's `truncate` clips a box widened by padding / a negative margin,
+                // but not an absolutely positioned one whose containing block is outside it). The look is the same, the row is not taller; the checkbox (leading, z-10 above) and the «⋯» (the ListRow's trailing box is `relative`) stay above it.
+                <Link href={detailHref} className="block min-w-0 hover:underline touch:after:absolute touch:after:inset-0">
                   <RowName label={label} id={agent.id} />
                 </Link>
               ),
@@ -364,6 +433,7 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
                 <span className="flex max-w-56 flex-wrap items-center justify-end gap-1.5">
                   <AgentStateMark row={stateByAgent.get(agent.id) ?? null} />
                   {!agent.is_active ? <Chip>{t('agentInactiveBadge')}</Chip> : null}
+                  {agent.project_id === null ? <Chip>{ta('agentNoProject')}</Chip> : null}
                   {!isSystemPublisher(agent.runtime_type) && agent.verified === false ? <Chip tone="needs-hand">{ta('agentNotConnected')}</Chip> : null}
                   {agent.needs_restart ? <Chip tone="needs-hand">{ta('agentNeedsRestartBadge')}</Chip> : null}
                 </span>
@@ -404,6 +474,25 @@ export function AgentManagementTab({ onAddAgent }: AgentManagementTabProps) {
               disabled={togglingId === deactivateTarget?.id}
             >
               {togglingId === deactivateTarget?.id ? '...' : t('deactivateAgentDialogConfirm')}
+            </DialogButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* story 5122 — «지우기»: said once, plainly — it cannot be undone · the key is void · the past stays; and the open stories the agent holds (the person hands them over after) */}
+      <Dialog open={!!retireTarget} onOpenChange={(o) => { if (!o && !retiring) setRetireTarget(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{retireTarget ? t('retireAgentDialogTitle', { name: retireTarget.name }) : ''}</DialogTitle>
+            <DialogDescription>{t('retireAgentDialogBody')}</DialogDescription>
+          </DialogHeader>
+          {retireOpenStories !== null && retireOpenStories > 0 ? <p className="text-sm text-foreground">{t('retireAgentOpenStories', { count: retireOpenStories })}</p> : null}
+          <DialogFooter>
+            <DialogButton variant="ghost" onClick={() => setRetireTarget(null)} disabled={retiring}>
+              {tc('cancel')}
+            </DialogButton>
+            <DialogButton variant="destructive" onClick={() => void confirmRetire()} disabled={retiring}>
+              {retiring ? t('agentRetiring') : t('retireAgentDialogConfirm')}
             </DialogButton>
           </DialogFooter>
         </DialogContent>

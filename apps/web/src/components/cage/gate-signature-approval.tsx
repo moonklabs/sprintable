@@ -132,7 +132,7 @@ export function GateSignatureApproval({
 
       {error ? (
         <p
-          className="break-keep rounded-lg border border-destructive/30 bg-destructive-tint px-3 py-2 text-xs text-foreground"
+          className="break-keep rounded-lg border border-destructive bg-destructive-tint px-3 py-2 text-xs text-foreground"
           role="alert"
           aria-live="assertive"
           aria-atomic="true"
@@ -165,7 +165,7 @@ export function GateSignatureApproval({
             onClick={() => act(onReject)}
             data-testid="gate-sig-reject"
           >
-            <XCircle className="size-4" />
+            <XCircle className="size-ds-icon-md" />
             {t('sigReject')}
           </Button>
           {rejectOnly ? null : (
@@ -174,7 +174,7 @@ export function GateSignatureApproval({
               disabled={!canSign}
               onClick={() => act(onApprove)}
             >
-              <CheckCircle className="size-4" />
+              <CheckCircle className="size-ds-icon-md" />
               {resolving ? '...' : t(approveAndSignLabelKey)}
             </Button>
           )}

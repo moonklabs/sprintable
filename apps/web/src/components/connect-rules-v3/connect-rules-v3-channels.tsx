@@ -98,7 +98,7 @@ function ChannelRow({
   const needsReconnect = HUMAN_ACTION_STATUSES.has(worst);
   const label = tc(channelConnectionStatusLabelKey(worst));
   return (
-    <div className="rounded-md border border-border bg-muted/30 px-3 py-3 text-sm" data-testid="connect-rules-v3-channel-row">
+    <div className="rounded-md border border-border bg-ds-surface-sunk px-3 py-3 text-sm" data-testid="connect-rules-v3-channel-row">
       {/* story #4006 AC5 — lg 미만 좁은 열: 라벨(긴 고유명은 단어 중간 줄바꿈 대신
           break-words)과 상태(3자 이하 「미연결」류가 「미연/결」로 쪼개지지 않게
           whitespace-nowrap)가 한 줄에서 서로를 밀어내던 것 → 세로로 쌓는다. lg↑는
@@ -162,7 +162,7 @@ function MeasurementSection({
     <div className="border-t border-border pt-3">
       <div className="mb-2 flex items-baseline gap-2">
         <h3 className="text-xs font-semibold text-foreground">{tc('measurementSectionTitle')}</h3>
-        <span className="text-[11px] text-muted-foreground">{tc('measurementSectionSubtitle')}</span>
+        <span className="text-xs text-muted-foreground">{tc('measurementSectionSubtitle')}</span>
       </div>
       <div className="space-y-1.5 text-xs">
         {beacon ? (
@@ -268,7 +268,7 @@ export function ConnectRulesV3Channels({ orgId, isOwnerStrict }: { orgId: string
             ))}
             {adChannels.length > 0 ? (
               <div className="pt-1">
-                <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">{t('adAccountsSectionTitle')}</p>
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('adAccountsSectionTitle')}</p>
                 <div className="space-y-2">
                   {adChannels.map((item) => (
                     <ChannelRow key={item.channel} item={item} connections={connections} t={t} tc={tc} />
