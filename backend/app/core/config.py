@@ -558,6 +558,11 @@ class Settings(BaseSettings):
     # N=180초(3분)는 선생님 확定값(2026-08-04, PR #2839 머지 게이트 통과).
     auth_refresh_chain_resolve_window_seconds: int = 180
 
+    # story 4915 — a rotation race LOSER's fork (and an unused winner of a lost answer) is a live token nothing points at and nobody may ever use: 30 days of life, one more road in for whoever holds it. The next refresh
+    # WINNER of the same sign-in (family) ends the live, never-rotated tokens of that family that are OLDER than this age. The age is the access token's life (60 min) plus a margin: a hand that is alive refreshes
+    # at least once an hour, so a token younger than this may still be the cookie of a second hand and is left alone (PO ruling 2026-12-03: «둘 다 씀» cases exist). 0 turns the cleanup off.
+    auth_orphan_branch_min_age_seconds: int = 4200
+
     # story 4778 (AC2b) — how long after a switch (switch-org · switch-project) the refresh token it ended is still answered `TOKEN_SUPERSEDED` (this session moved on and holds a newer token)
     # instead of `TOKEN_REVOKED` (this session is over). The browser's refresh that left with the old token before it saved the switch's new cookie arrives inside this window; it must not be
     # told «dead» (the BFF clears both cookies on that). Short on purpose: the word tells whoever holds a stolen old token one thing — «this session switched within the last N seconds and lives on» —
