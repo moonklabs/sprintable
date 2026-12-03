@@ -1,8 +1,9 @@
-"""story 5120 — the server's own notice (`publish_preset_event`) does not build and send a card into a room whose flood block (circuit breaker) is OPEN.
+"""story 5120 — the status-changed notice (`publish_preset_event(..., skip_if_room_blocked=True)`, asked for by `emit_story_status_changed`) does not build and send a card into a room whose flood block (circuit breaker) is OPEN.
 
 Prod 12-03: an agent changing story statuses ~8 times a minute made every change build the status-changed card and enter `send_message_core` for a blocked room — 22 queries,
-a 423, an exception with its traceback in the log — and tried again at the next change. Now the preset entry asks the room's block FIRST (the same two calls the send path makes:
-`get_open_circuit_breaker_id` · `release_if_quiet` — so an `auto` organisation's quiet block is still closed there) and goes no further. Real PG.
+a 423, an exception with its traceback in the log — and tried again at the next change. Now, when asked to (`skip_if_room_blocked=True`), the preset entry asks the room's block FIRST (the same two
+calls the send path makes: `get_open_circuit_breaker_id` · `release_if_quiet` — so an `auto` organisation's quiet block is still closed there) and goes no further. Every OTHER caller keeps what a
+blocked room always did: the 423 (`loop_measure_due` marks a row notified when the call returns without an exception — a silent skip there would lose its notice). Real PG.
 """
 from __future__ import annotations
 
@@ -78,11 +79,11 @@ def _payload(w, to_status="in-review"):
     return {"work_item_type": "story", "work_item_id": str(w["story"]), "from_status": "in-progress", "to_status": to_status, "changed_by_member_id": str(w["agent"])}
 
 
-async def _publish(Session, w, to_status="in-review"):
+async def _publish(Session, w, to_status="in-review", *, skip=False):
     from app.routers.events import publish_preset_event
 
     async with Session() as db:
-        result = await publish_preset_event(db, w["org"], "preset.work.status_changed", _payload(w, to_status))
+        result = await publish_preset_event(db, w["org"], "preset.work.status_changed", _payload(w, to_status), skip_if_room_blocked=skip)
         await db.commit()
     return result
 
@@ -147,7 +148,7 @@ async def test_a_blocked_room_is_skipped_before_anything_is_built_or_sent(caplog
             seen.append(statement)
 
         with caplog.at_level(logging.INFO):
-            result = await _publish(Session, w, "done")
+            result = await _publish(Session, w, "done", skip=True)
         event.remove(engine.sync_engine, "before_cursor_execute", _count)
 
         assert result is None, "a skipped notice is «nothing to do», as for a definition that is off"
@@ -176,7 +177,7 @@ async def test_an_auto_release_organisation_whose_block_went_quiet_is_not_left_b
             return True
 
         monkeypatch.setattr(chain_escalation, "release_if_quiet", _quiet_now)
-        result = await _publish(Session, w, "done")
+        result = await _publish(Session, w, "done", skip=True)
         assert result is not None and not result.get("skipped")
         assert await _messages(Session, w) == before + 1, "the block was closed by the quiet check and the card was sent"
     finally:
@@ -184,11 +185,64 @@ async def test_an_auto_release_organisation_whose_block_went_quiet_is_not_left_b
 
 
 @pytest.mark.anyio
-async def test_a_human_or_mcp_publish_into_a_blocked_room_is_not_skipped_it_keeps_its_423():
-    """only the SERVER'S own notice skips: a caller who asks to publish (HTTP · MCP · recipe) still hears the refusal (the core's default `skip_if_room_blocked=False`)."""
+async def test_without_the_flag_a_blocked_room_still_answers_423_to_its_caller():
+    """the default is the old behaviour: `loop_measure_due` (and the gate / assignment / recipe callers) treat «no exception» as «sent» — a blocked room must keep raising for them"""
+    from fastapi import HTTPException
+
+    engine, Session, w = await _world()
+    try:
+        await _publish(Session, w)
+        await _block_the_rooms(Session, w)
+        before = await _messages(Session, w)
+        with pytest.raises(HTTPException) as caught:
+            await _publish(Session, w, "done")  # skip=False — the default
+        assert caught.value.status_code == 423 and caught.value.detail["code"] == "CIRCUIT_BREAKER_OPEN"
+        assert await _messages(Session, w) == before
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_the_status_change_call_site_asks_for_the_skip(monkeypatch, caplog):
+    """the REAL caller: `emit_story_status_changed` for a blocked room never reaches `send_message_core` and logs no «자동발행 실패» (the old path raised 423 into its except and logged a traceback)"""
+    from sqlalchemy import select
+
+    from app.models.pm import Story
+    from app.routers import conversations as conv_mod
+    from app.services.story_status_events import emit_story_status_changed
+
+    engine, Session, w = await _world()
+    try:
+        await _publish(Session, w)
+        await _block_the_rooms(Session, w)
+        before = await _messages(Session, w)
+        entered: list = []
+        original = conv_mod.send_message_core
+
+        async def _spy(*a, **k):
+            entered.append(1)
+            return await original(*a, **k)
+
+        monkeypatch.setattr(conv_mod, "send_message_core", _spy)
+        with caplog.at_level(logging.INFO):
+            async with Session() as db:
+                story = (await db.execute(select(Story).where(Story.id == w["story"]))).scalar_one()
+                old = story.status
+                story.status = "in-review"
+                await emit_story_status_changed(db, w["org"], story, old, actor_id=w["agent"], actor_type="agent")
+                await db.commit()
+        assert not entered, "the status-changed notice entered the send path of a blocked room"
+        assert await _messages(Session, w) == before
+        assert not [r for r in caplog.records if "자동발행 실패" in r.getMessage()], "the preset publish did not fail — it was skipped"
+        assert any("preset event skipped" in r.getMessage() for r in caplog.records)
+    finally:
+        await engine.dispose()
+
+
+def test_the_skip_is_off_by_default_for_the_entry_and_for_the_core():
     import inspect
 
-    from app.routers.events import _publish_registry_event_core
+    from app.routers.events import _publish_registry_event_core, publish_preset_event
 
-    param = inspect.signature(_publish_registry_event_core).parameters["skip_if_room_blocked"]
-    assert param.default is False
+    assert inspect.signature(publish_preset_event).parameters["skip_if_room_blocked"].default is False
+    assert inspect.signature(_publish_registry_event_core).parameters["skip_if_room_blocked"].default is False

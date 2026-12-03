@@ -3619,6 +3619,8 @@ async def publish_preset_event(
     org_id: uuid.UUID,
     definition_key: str,
     payload: dict,
+    *,
+    skip_if_room_blocked: bool = False,
 ) -> dict | None:
     """story #2791(P0, event-workflow-unification-design-2790) — 서버 도메인 전이 지점
     (상태변경·배정·게이트판정·목표측정)에서 호출하는 자동발행 진입점. HTTP 요청 컨텍스트
@@ -3636,6 +3638,10 @@ async def publish_preset_event(
     예외를 삼키지 않는다. best-effort 격리(실패가 도메인 전이 자체를 깨면 안 됨)는
     **호출자**가 개별 try/except로 감싸는 몫이다 — 이 함수 안에서 조용히 삼키면 실패
     자체를 관측할 수 없다(기존 5-effect와 동일 조직 원칙).
+
+    story 5120 — `skip_if_room_blocked=True` (the status-changed notice only: a fire-and-forget notice sent at every change): when the room it goes to has an OPEN flood block the notice is not built or
+    sent and the call returns `None` WITHOUT an exception. Default `False`: a caller that treats «no exception» as «sent» (`loop_measure_due` marks its row notified; recipe / gate / assignment callers
+    keep their own handling of the 423) keeps the exception the blocked room always raised.
 
     반환값 `None` = definition이 비활성/미등록이라 정상 no-op(아직 이 org가 프리셋을 안
     켰거나 #2636 커스텀 오버라이드로 비활성화한 경우 — 발행 실패가 아니다). zero-reach는
@@ -3677,7 +3683,7 @@ async def publish_preset_event(
             db, org_id, auth, definition_key, payload, background_tasks, after_commit=deliveries,
             # story #4251 — 레시피 밖 프리셋 자동 발행(판정 알림 · 상태 변경 등)이라 stage 검증 대상이 아니다(시스템 발행자).
             stage_origin="server",
-            skip_if_room_blocked=True,  # story 5120
+            skip_if_room_blocked=skip_if_room_blocked,  # story 5120 (default False — see the docstring)
         )
     deliveries.append(background_tasks)
     schedule_after_commit(db, deliveries)
