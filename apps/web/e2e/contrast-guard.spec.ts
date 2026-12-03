@@ -216,3 +216,20 @@ for (const target of HOVER_TARGETS) {
     });
   }
 }
+
+// PROBE 5119 (not for merge) — what is really on each page in CI: the old help link and every link / button the person can reach.
+for (const { path: pagePath, wait } of PAGES) {
+  test(`census ${pagePath}`, async ({ page }) => {
+    await page.goto(pagePath, { waitUntil: 'domcontentloaded' });
+    await setTheme(page, 'light', wait, pagePath);
+    const census = await page.evaluate(() => {
+      const vis = (e: Element) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+      const name = (e: Element) => (e.getAttribute('aria-label') || (e.textContent || '').trim()).replace(/\s+/g, ' ').slice(0, 40);
+      const where = (e: Element) => (e.closest('aside') ? 'aside' : e.closest('nav') ? 'nav' : e.closest('header') ? 'header' : e.closest('main') ? 'main' : 'other');
+      const rows = [...document.querySelectorAll('a[href],button,[role=button],[role=tab]')].filter(vis).map((e) => `${e.tagName.toLowerCase()}|${where(e)}|${name(e)}`);
+      return { total: rows.length, helpLike: rows.filter((r) => /도움말|help/i.test(r)), rows };
+    });
+    // the html reporter prints no stdout in the CI log — the failure text is what reaches it (a probe: red on purpose)
+    throw new Error('[hover-census] ' + JSON.stringify({ page: pagePath, url: page.url().replace(/^https?:\/\/[^/]+/, ''), oldLocator: await page.getByRole('link', { name: /도움말|help/i }).count(), ...census }));
+  });
+}
