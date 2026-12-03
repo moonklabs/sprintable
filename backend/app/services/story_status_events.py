@@ -345,7 +345,8 @@ async def emit_story_status_changed(
         }
         if actor_id:
             payload["changed_by_member_id"] = str(actor_id)
-        await publish_preset_event(db, org_id, "preset.work.status_changed", payload)
+        # story 5120 — fire-and-forget at every status change: a room whose flood block is open is skipped before the card is built (the send path would answer 423 each time)
+        await publish_preset_event(db, org_id, "preset.work.status_changed", payload, skip_if_room_blocked=True)
     except Exception:
         logger.warning(
             "preset.work.status_changed 자동발행 실패(story=%s org=%s)",

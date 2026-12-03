@@ -2980,6 +2980,9 @@ async def _publish_registry_event_core(
     # story #4255(까디르 P1) — 서버가 낸 stage 이벤트의 문맥(촉발 게이트 · 발행물 id). payload 스키마 밖이라 routing 해석과 본문
     # 렌더에만 넘기고 refs에 남긴다. 사람 · 에이전트 발행은 None.
     routing_context: dict | None = None,
+    # story 5120 — the server's own notice (`publish_preset_event` only) is NOT built and sent into a room whose flood block is open: the send path would refuse it with a 423 after the card was rendered, at every
+    # status change of an agent that works fast. Same question the send path asks (see the check before `send_message_core`); an HTTP / MCP / recipe publish keeps its answer (423 to the caller).
+    skip_if_room_blocked: bool = False,
     # story #4251 — 레시피 stage 순서 · 권한 검증(`recipe_stage_completion.validate_raw_stage_publish`)을 누가 받는가. 기본
     # `member`(HTTP 라우트 · MCP `publish_event` · «레시피 시작» · 조직 «테스트 발행» — 전부 검사). `server` · `complete_stage`는
     # 내부 호출만 넘긴다(HTTP 입력으로 세팅되는 길이 없다 · test_4251 가드).
@@ -3352,6 +3355,16 @@ async def _publish_registry_event_core(
             created_by=_human_dm_pair[0] if _human_dm_pair else sender.id,
         )
 
+    # story 5120 — prod 12-03: an agent changing story statuses ~8 times a minute made the server build the status-changed card (routing · refs · content) and enter `send_message_core` for a room
+    # whose circuit breaker was OPEN — 22 queries, a 423, an exception with its traceback in the log — at every change, for nothing. The send path asks «is the room blocked? (and has an `auto`
+    # organisation's block gone quiet?)» only after all that; the server's own notice asks it first and goes no further (the same two calls the send path makes — `release_if_quiet` is the place
+    # an `auto` block is closed, so a quiet room is NOT left blocked by this skip).
+    if skip_if_room_blocked and sender.type == "agent":
+        from app.services.chain_escalation import get_open_circuit_breaker_id, release_if_quiet
+
+        if await get_open_circuit_breaker_id(db, conv.id) is not None and not await release_if_quiet(db, org_id=org_id, conversation_id=conv.id):
+            return {"skipped": "room_blocked", "conversation_id": str(conv.id)}
+
     from app.routers.conversations import SendMessageRequest, send_message_core
 
     # story #3332 — block_template의 `{{ref.X}}` 머스태시가 FE에서 해소할 값. `{{payload.X}}`
@@ -3606,6 +3619,8 @@ async def publish_preset_event(
     org_id: uuid.UUID,
     definition_key: str,
     payload: dict,
+    *,
+    skip_if_room_blocked: bool = False,
 ) -> dict | None:
     """story #2791(P0, event-workflow-unification-design-2790) — 서버 도메인 전이 지점
     (상태변경·배정·게이트판정·목표측정)에서 호출하는 자동발행 진입점. HTTP 요청 컨텍스트
@@ -3623,6 +3638,10 @@ async def publish_preset_event(
     예외를 삼키지 않는다. best-effort 격리(실패가 도메인 전이 자체를 깨면 안 됨)는
     **호출자**가 개별 try/except로 감싸는 몫이다 — 이 함수 안에서 조용히 삼키면 실패
     자체를 관측할 수 없다(기존 5-effect와 동일 조직 원칙).
+
+    story 5120 — `skip_if_room_blocked=True` (the status-changed notice only: a fire-and-forget notice sent at every change): when the room it goes to has an OPEN flood block the notice is not built or
+    sent and the call returns `None` WITHOUT an exception. Default `False`: a caller that treats «no exception» as «sent» (`loop_measure_due` marks its row notified; recipe / gate / assignment callers
+    keep their own handling of the 423) keeps the exception the blocked room always raised.
 
     반환값 `None` = definition이 비활성/미등록이라 정상 no-op(아직 이 org가 프리셋을 안
     켰거나 #2636 커스텀 오버라이드로 비활성화한 경우 — 발행 실패가 아니다). zero-reach는
@@ -3664,9 +3683,14 @@ async def publish_preset_event(
             db, org_id, auth, definition_key, payload, background_tasks, after_commit=deliveries,
             # story #4251 — 레시피 밖 프리셋 자동 발행(판정 알림 · 상태 변경 등)이라 stage 검증 대상이 아니다(시스템 발행자).
             stage_origin="server",
+            skip_if_room_blocked=skip_if_room_blocked,  # story 5120 (default False — see the docstring)
         )
     deliveries.append(background_tasks)
     schedule_after_commit(db, deliveries)
+    if result.get("skipped") == "room_blocked":
+        # story 5120 — nothing was written (no message · no wake): the room is blocked, the notice is not sent. Not a failure (no exception for the caller's best-effort `except`, no traceback).
+        logger.info("preset event skipped — the room is blocked (org=%s definition=%s room=%s)", org_id, definition_key, result.get("conversation_id"))
+        return None
     if result.get("zero_reach_warning"):
         logger.warning(
             "preset event zero_reach — 도달 0명(org=%s definition=%s payload_keys=%s)",
