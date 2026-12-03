@@ -66,7 +66,11 @@ def test_the_dev_converter_is_deployed_as_the_converter_account():
     deploys = [c for c in calls if c[:3] == ["run", "deploy", "office-converter-dev"]]
     assert len(deploys) == 1, calls
     assert [a for a in deploys[0] if a.startswith("--service-account")] == ["--service-account=run-converter-dev@p.iam.gserviceaccount.com"], deploys[0]
-    assert "--image=gotenberg/gotenberg:8.36" in deploys[0] and "--no-allow-unauthenticated" in deploys[0]
+    # story 5128: the converter image is OUR copy in the Artifact Registry at the pinned digest (the copy-office-converter-image step puts it there) — never a Docker Hub short name the mirror may lose
+    subs = _CLOUDBUILD["substitutions"]
+    want_image = "--image=%s-docker.pkg.dev/p/%s/gotenberg@%s" % (subs["_AR_REGION"], subs["_AR_REPO"], subs["_OFFICE_CONVERTER_IMAGE_DIGEST"])
+    assert [a for a in deploys[0] if a.startswith("--image=")] == [want_image], deploys[0]
+    assert "--no-allow-unauthenticated" in deploys[0]
     assert "" not in deploys[0]
 
 
