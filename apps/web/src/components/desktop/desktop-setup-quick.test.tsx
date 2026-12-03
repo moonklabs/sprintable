@@ -911,7 +911,7 @@ describe('[SID:4784] the card is the moment an agent is made — «에이전트 
     await settle();
     expect(nameField().value).toBe('Helper 2');
     expect(document.activeElement).toBe(nameField()); // the line sits under the button; the cursor goes to the field it is about (Yuna)
-    expect(container.querySelector('[data-testid=quick-error]')!.textContent).toBe('이미 있는 이름이에요 · 쓸 수 있는 이름을 칸에 넣어 뒀어요: Helper 2 — 괜찮으면 «만들기»를 다시 눌러 주세요');
+    expect(container.querySelector('[data-testid=quick-error]')!.textContent).toBe('이미 있는 이름이에요 · 그 에이전트를 쓰려면 아래 «이미 있는 에이전트 옮기기» · 새로 만들려면 «만들기»를 다시 눌러 주세요');
     expect(buttonOf('만들기')!.disabled).toBe(false); // the card is still the card: nothing started, nothing redirected
     confirmNow = () => new Response(JSON.stringify({ project_id: PROJ, conversation_id: 'c-1', members: [] }), { status: 200 });
     await act(async () => { buttonOf('만들기')!.click(); });

@@ -249,7 +249,7 @@ describe('[SID:4576] the two ways · the move list', () => {
     await chooseMove();
     expect(container.querySelector('[data-testid=setup-moved-note]')).toBeNull(); // nothing said before a tick
     await tick('댄 어윈');
-    expect(container.querySelector('[data-testid=setup-moved-note]')?.textContent).toContain('이 컴퓨터의 앱이 받아 가면 이 에이전트의 지금 연결이 끊겨요');
+    expect(container.querySelector('[data-testid=setup-moved-note]')?.textContent).toContain('옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요');
     await tick('까디르 QA'); // no live key → no note for it
     expect(container.querySelectorAll('[data-testid=setup-moved-note]')).toHaveLength(1);
     expect(startRowLine()).toBe('에이전트 2개를 이 컴퓨터로 옮겨요');
@@ -989,3 +989,133 @@ describe('[SID:4832] the page can open with «이미 있는 에이전트 옮기�
   });
 });
 
+
+// ── story 5123 (선생님 12-03): an agent made the MCP / API way has NO runtime — the move list used to leave it out without a word ──
+describe('[SID:5123] the move list · an agent without a runtime · an agent on a runtime no app runs', () => {
+  const CHOICES = [{ id: 'claude', needs_capability: null }, { id: 'codex', needs_capability: null }, { id: 'opencode', needs_capability: 'rt-opencode' }];
+  const MCP = { id: 'a-mcp', name: 'MCP 에이전트', live_keys: 1, last_used_at: null, in_project: true, runtime_choices: CHOICES };
+  const MCP_OUT = { id: 'a-mcp-out', name: '팀 밖 MCP', live_keys: 0, last_used_at: null, in_project: false, runtime_choices: CHOICES };
+  const HERMES = { id: 'a-herm', name: '헤르메스', runtime_type: 'hermes' };
+  const answer = (agents: AttachableAgent[], blank: unknown[] = [], unsupported: unknown[] = []) => () => new Response(JSON.stringify({ agents, blank_runtime_agents: blank, unsupported_agents: unsupported }), { status: 200 });
+  const rowOf = (name: string) => rows().find((r) => r.textContent?.includes(name))!;
+  const pick = async (name: string, runtime: string) => {
+    const sel = rowOf(name).querySelector('select') as HTMLSelectElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(sel, runtime);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  const checkbox = (name: string) => rowOf(name).querySelector('[role=checkbox]');
+
+  it('a blank agent is a row (not a missing one) · the checkbox waits for a runtime · an agent on a runtime no app runs is turned off with the reason · the «nothing to move» box does not show', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = answer([DAN], [MCP], [HERMES]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove />);
+    await chooseMove();
+    const row = rowOf('MCP 에이전트');
+    expect(row.dataset.state).toBe('needs-runtime');
+    expect(row.textContent).toContain('무엇으로 일하는 에이전트인지 고르면 옮길 수 있어요');
+    expect(isOff(checkbox('MCP 에이전트'))).toBe(true);
+    expect([...row.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['작업 도구 고르기', 'Claude Code', 'Codex', 'OpenCode']);
+    const other = container.querySelector('[data-testid=setup-move-row-unsupported]') as HTMLElement;
+    expect(other.textContent).toContain('헤르메스');
+    expect(other.textContent).toContain('이 앱에서는 돌릴 수 없는 종류예요');
+    expect(isOff(other.querySelector('[role=checkbox]'))).toBe(true);
+    expect(container.querySelector('[data-testid=setup-move-empty]')).toBeNull();
+  });
+
+  it('picking a runtime makes it tickable · the key warning shows for a key that was NEVER used · the body carries the pick in THAT row only', async () => {
+    stub(() => new Response(JSON.stringify({ setup_id: 's-1', work_item_id: null, members: [] }), { status: 200 }));
+    agentsNow = answer([DAN], [MCP]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove setupId="s-1" />);
+    await chooseMove();
+    await pick('MCP 에이전트', 'claude');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('ok');
+    expect(rowOf('MCP 에이전트').textContent).toContain('Claude Code 에이전트 · 이 컴퓨터로 옮길 수 있어요');
+    expect(isOff(checkbox('MCP 에이전트'))).toBe(false);
+    await tick('MCP 에이전트');
+    const note = rowOf('MCP 에이전트').querySelector('[data-testid=setup-moved-note]');
+    expect(note?.textContent).toContain('옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요'); // last_used_at is null — a key nobody used is cut too
+    await tick('댄 어윈');
+    expect(startRowLine()).toBe('에이전트 2개를 이 컴퓨터로 옮겨요');
+    calls = [];
+    await act(async () => { button('옮기기')!.click(); });
+    await settle();
+    const post = calls.filter((c) => c.method === 'POST')[0];
+    expect(post.body).toEqual({ code: CODE, project_id: 'p-1', roles: [{ role: 'move', agent_id: 'a-dan' }, { role: 'move', agent_id: 'a-mcp', runtime: 'claude' }] });
+  });
+
+  it('a pick this computer lacks reads like any row (the program is not here) · a pick that needs an app word the app did not say is «update the app» · clearing the pick unticks', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = answer([], [MCP]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
+    await chooseMove();
+    await pick('MCP 에이전트', 'codex');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('runtime-missing');
+    expect(rowOf('MCP 에이전트').textContent).toContain('Codex가 이 컴퓨터에 없어요');
+    expect(isOff(checkbox('MCP 에이전트'))).toBe(true);
+    await pick('MCP 에이전트', 'opencode');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('app-outdated');
+    await pick('MCP 에이전트', 'claude');
+    await tick('MCP 에이전트');
+    expect(isOn(checkbox('MCP 에이전트'))).toBe(true);
+    await pick('MCP 에이전트', '');
+    expect(rowOf('MCP 에이전트').dataset.state).toBe('needs-runtime');
+    expect(isOn(checkbox('MCP 에이전트'))).toBe(false);
+    expect(startRowLine()).not.toContain('옮겨요 ·');
+  });
+
+  it('a blank agent off the project\'s team is tickable once a runtime is picked — and the body asks the server to put it on the team (add_to_team) beside the pick', async () => {
+    stub(() => new Response(JSON.stringify({ setup_id: 's-1', work_item_id: null, members: [] }), { status: 200 }));
+    agentsNow = answer([], [MCP_OUT]);
+    await mount(<DesktopSetup code={CODE} runtimes={['codex']} canMove setupId="s-1" />);
+    await chooseMove();
+    await pick('팀 밖 MCP', 'codex');
+    expect(rowOf('팀 밖 MCP').dataset.state).toBe('needs-team');
+    await tick('팀 밖 MCP');
+    calls = [];
+    await act(async () => { button('옮기기')!.click(); });
+    await settle();
+    expect(calls.filter((c) => c.method === 'POST')[0].body).toEqual({ code: CODE, project_id: 'p-1', roles: [{ role: 'move', agent_id: 'a-mcp-out', add_to_team: true, runtime: 'codex' }] });
+  });
+
+  it('the empty box says «no agent switched on» (the 4969 test reaches it) · an older server (no new lists) draws the list as it was', async () => {
+    expect(koMessages.desktop.setup.move.listEmpty).toContain('이 조직에 켜 둔 에이전트가 아직 없어요');
+    stub(() => new Response('{}'));
+    agentsNow = () => new Response(JSON.stringify({ agents: [DAN] }), { status: 200 }); // the old shape: {agents} only
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
+    await chooseMove();
+    expect(rows().map((r) => r.dataset.state)).toEqual(['ok']);
+    expect(container.querySelector('[data-testid=setup-move-row-unsupported]')).toBeNull();
+  });
+
+  it('a «put on the team» refresh whose answer carries no such lists leaves the blank rows where they were (codex 5123)', async () => {
+    stub(() => new Response('{}'));
+    const base = globalThis.fetch as unknown as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    const OUTSIDER: AttachableAgent = { id: 'a-out', name: '바깥', runtime: 'claude', live_keys: 0, last_used_at: null, in_project: false };
+    let reads = 0;
+    agentsNow = () => new Response(JSON.stringify(reads++ === 0 ? { agents: [OUTSIDER], blank_runtime_agents: [MCP] } : { agents: [{ ...OUTSIDER, in_project: true }] }), { status: 200 }); // the second answer: an older shape
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/projects/') && url.endsWith('/access')) return new Response('{}', { status: 201 });
+      return base(input, init);
+    }));
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove preselect="a-out" />);
+    const put = container.querySelector('[data-preselect-put]') as HTMLButtonElement | null;
+    expect(put).not.toBeNull();
+    await act(async () => { put!.click(); });
+    await settle();
+    expect(reads).toBeGreaterThanOrEqual(2);
+    await chooseMove();
+    expect(rowOf('MCP 에이전트')).toBeTruthy(); // the refresh did not clear it
+  });
+
+  it('only an unsupported agent: the list shows its row with the reason — «nothing to move» is not the answer', async () => {
+    stub(() => new Response('{}'));
+    agentsNow = answer([], [], [HERMES]);
+    await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
+    await chooseMove();
+    expect(container.querySelector('[data-testid=setup-move-empty]')).toBeNull();
+    expect(container.querySelector('[data-testid=setup-move-row-unsupported]')?.textContent).toContain('이 앱에서는 돌릴 수 없는 종류예요');
+  });
+});
