@@ -333,6 +333,8 @@ _DECLARED_SUBSTITUTIONS = {
     "_NEXT_PUBLIC_APP_URL", "_ADMIN_OPERATOR_AUDIENCE", "_ADMIN_OPERATOR_ALLOWLIST",
     # story #2771 — office-converter(Gotenberg) URL, deploy-office-converter 스텝과 짝.
     "_GOTENBERG_SERVICE_URL", "_OFFICE_CONVERTER_MAX_INSTANCES",
+    # story 5128 — the pinned digest of the office-converter image the copy-office-converter-image step puts in our Artifact Registry (and the deploy reads from there).
+    "_OFFICE_CONVERTER_IMAGE_DIGEST",
     # story #2887 — avatar 전용 GCS 버킷, deploy-backend dev 분기(ADMIN_OPERATOR_*와 동일 패턴).
     "_GCS_AVATARS_BUCKET",
     # story 620beefc(Threads 이미지 발행) — 채널 미디어 전용 GCS 버킷, deploy-backend dev
