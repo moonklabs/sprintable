@@ -612,7 +612,7 @@ async def _retire_orphan_branches(session: AsyncSession, user_id: uuid.UUID, fam
     """story 4915 — end the orphan branches of a sign-in: the LIVE tokens of this family that were never rotated (`replaced_by` NULL) and were made more than `auth_orphan_branch_min_age_seconds` ago, `keep_id`
     (the token this very rotation just made) excepted. They are what a rotation race LOSER's fork (§2449) and a lost answer leave behind: no cookie holds them any more, yet each lives 30 days (dev: 1,565
     such branches · one family with 879 live tokens). Called only by a refresh WINNER, in the same transaction as the rotation, so a family cleans itself on its own next refresh.
-    What it does NOT touch: a token younger than the age (a second hand that is alive refreshes at least hourly — two hands that both go on using the cookie they were given exist in the data) · another
+    What it does NOT touch: a token younger than the age (a second hand may rest for hours — two hands that both go on using the cookie they were given exist in the data, one rested 125 minutes — so the age is 24 h) · another
     family · another person (`user_id` is part of the key) · rows already ended · `keep_id`. The end is the EXPLICIT one (`_explicit_revoke_values`): a rotation-style end would leave the §2449 grace window
     open and the orphan could fork one more branch. Rows another transaction holds are skipped (`SKIP LOCKED`), never waited for: two rotations of one family that meet each other's rows would deadlock.
     Returns how many it ended."""

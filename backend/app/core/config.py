@@ -559,9 +559,11 @@ class Settings(BaseSettings):
     auth_refresh_chain_resolve_window_seconds: int = 180
 
     # story 4915 — a rotation race LOSER's fork (and an unused winner of a lost answer) is a live token nothing points at and nobody may ever use: 30 days of life, one more road in for whoever holds it. The next refresh
-    # WINNER of the same sign-in (family) ends the live, never-rotated tokens of that family that are OLDER than this age. The age is the access token's life (60 min) plus a margin: a hand that is alive refreshes
-    # at least once an hour, so a token younger than this may still be the cookie of a second hand and is left alone (PO ruling 2026-12-03: «둘 다 씀» cases exist). 0 turns the cleanup off.
-    auth_orphan_branch_min_age_seconds: int = 4200
+    # WINNER of the same sign-in (family) ends the live, never-rotated tokens of that family that are OLDER than this age. A younger one may still be the cookie of a SECOND hand, so it is left alone. The age is
+    # 24 h because the data says a second hand rests long: of the 4 «both hands went on using their token» pairs in 30 days on dev (PO read, 2026-12-03) the longest rest was 125 minutes (the owner's account,
+    # family e8d93b91), the other three came back within 1 minute — «a live hand refreshes at least hourly» is wrong, a hand that sleeps overnight is the next case. 24 h ends an orphan 30× sooner than the 30 days
+    # it lived and leaves a night's rest alone. A lower number needs a measured reason; 0 turns the cleanup off.
+    auth_orphan_branch_min_age_seconds: int = 86400
 
     # story 4778 (AC2b) — how long after a switch (switch-org · switch-project) the refresh token it ended is still answered `TOKEN_SUPERSEDED` (this session moved on and holds a newer token)
     # instead of `TOKEN_REVOKED` (this session is over). The browser's refresh that left with the old token before it saved the switch's new cookie arrives inside this window; it must not be

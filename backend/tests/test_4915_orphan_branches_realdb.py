@@ -2,8 +2,8 @@
 
 The hole: two refreshes with one cookie inside the grace window (§2449) make a winner and a race LOSER's fork; nothing points at the fork and nobody may ever use it, yet it lives 30 days. Dev measured
 1,565 such branches (one family: 879 live tokens). Now the next refresh WINNER of the family ends the live, never-rotated tokens of that family that are older than
-`auth_orphan_branch_min_age_seconds` (60 min of access-token life + a margin), in the same transaction. A token younger than that may be the cookie of a second hand (PO 2026-12-03: two hands that both
-go on using their cookie exist in the data) and is left alone.
+`auth_orphan_branch_min_age_seconds` (24 h), in the same transaction. A token younger than that may be the cookie of a second hand (PO 2026-12-03: two hands that both
+go on using their cookie exist in the data — one of them rested 125 minutes) and is left alone.
 
 Red on develop: the first test (an old branch survives a winner's refresh). The rest pins what the cleanup must NOT do: a younger branch · another family · another person · rows a rotation already ended
 (their grace window) · the new token · the fork path (a loser) · a locked row (skip, never wait).
@@ -61,7 +61,7 @@ async def test_an_old_branch_of_the_family_ends_when_the_winner_refreshes_again(
     engine, w = await _world()
     try:
         r0, winner, fork = await _two_refreshes_with_one_cookie(w)
-        await _age(w, fork, 120)
+        await _age(w, fork, 1500)
         assert await _is_live(w, fork)
         step = await w.refresh(winner["refresh_token"])
         assert step.status_code == 200, step.text
@@ -73,23 +73,23 @@ async def test_an_old_branch_of_the_family_ends_when_the_winner_refreshes_again(
 
 
 async def test_a_branch_younger_than_the_age_is_a_second_hand_that_may_be_alive_and_is_left_alone():
-    """the age edge on both sides: 60 min old (younger than 70) lives, 80 min old ends — a `<` turned into `>` or an age of 0 fails one of the two"""
+    """the age edge on both sides (default 24 h): 23 h old lives, 25 h old ends — a `<` turned into `>` or an age of 0 fails one of the two"""
     engine, w = await _world()
     try:
         r0, winner, young = await _two_refreshes_with_one_cookie(w)
-        await _age(w, young, 60)
+        await _age(w, young, 1380)
         step = await w.refresh(winner["refresh_token"])
         assert step.status_code == 200, step.text
-        assert await _is_live(w, young), "a branch that is 60 minutes old was ended — a second hand that refreshes hourly would be logged out"
+        assert await _is_live(w, young), "a branch that is 23 hours old was ended — a second hand that rests overnight would be logged out"
         assert (await w.refresh(young["refresh_token"])).status_code == 200, "the second hand's own refresh must still work"
     finally:
         await _close(engine, w)
     engine, w = await _world()
     try:
         r0, winner, old = await _two_refreshes_with_one_cookie(w)
-        await _age(w, old, 80)
+        await _age(w, old, 1500)
         assert (await w.refresh(winner["refresh_token"])).status_code == 200
-        assert not await _is_live(w, old), "a branch 80 minutes old (past the age) survived"
+        assert not await _is_live(w, old), "a branch 25 hours old (past the age) survived"
     finally:
         await _close(engine, w)
 
@@ -103,9 +103,9 @@ async def test_another_sign_in_of_the_same_person_and_another_person_are_not_tou
         r0, winner, fork = await _two_refreshes_with_one_cookie(w)
         other_device = await w.login()
         admin = await w.login(w.admin_email)
-        await _age(w, fork, 120)
-        await _age(w, other_device, 600)
-        await _age(w, admin, 600)
+        await _age(w, fork, 1500)
+        await _age(w, other_device, 3000)
+        await _age(w, admin, 3000)
         family = (await _fetch(w, "SELECT family_id FROM refresh_tokens WHERE token_hash = :h", h=hash_token(r0["refresh_token"])))[0][0]
         await _exec(w, "UPDATE refresh_tokens SET family_id = :f WHERE token_hash = :h", f=family, h=hash_token(admin["refresh_token"]))
         assert (await w.refresh(winner["refresh_token"])).status_code == 200
@@ -121,7 +121,7 @@ async def test_the_new_token_and_the_grace_window_of_rotated_rows_are_not_touche
     engine, w = await _world()
     try:
         r0, winner, fork = await _two_refreshes_with_one_cookie(w)
-        await _age(w, fork, 120)
+        await _age(w, fork, 1500)
         before = await _fetch(w, "SELECT token_hash, expires_at, revoked_at FROM refresh_tokens WHERE user_id = :u AND revoked_at IS NOT NULL ORDER BY token_hash", u=w.user_id)
         assert before, "the first rotation's old token is a rotated row"
         step = await w.refresh(winner["refresh_token"])
@@ -141,7 +141,7 @@ async def test_a_refresh_that_lost_the_race_the_fork_path_cleans_nothing():
     engine, w = await _world()
     try:
         r0, winner, old_fork = await _two_refreshes_with_one_cookie(w)
-        await _age(w, old_fork, 120)
+        await _age(w, old_fork, 1500)
         straggler = await w.refresh(r0["refresh_token"])  # r0 was rotated a moment ago: inside the window it forks
         assert straggler.status_code == 200, straggler.text
         assert await _is_live(w, old_fork), "a fork-path refresh ended an orphan: it is not a winner"
@@ -160,10 +160,10 @@ async def test_a_family_with_hundreds_of_orphans_ends_in_one_refresh():
         await _exec(
             w,
             "INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, family_id, created_at) "
-            "SELECT gen_random_uuid(), :u, 'orphan4915-' || :tag || '-' || g, now() + interval '30 days', :f, now() - interval '5 hours' FROM generate_series(1, 300) g",
+            "SELECT gen_random_uuid(), :u, 'orphan4915-' || :tag || '-' || g, now() + interval '30 days', :f, now() - interval '30 hours' FROM generate_series(1, 300) g",
             u=w.user_id, f=family, tag=str(w.user_id),
         )
-        await _age(w, fork, 120)
+        await _age(w, fork, 1500)
         assert await _live_except(w, None) == 302
         assert (await w.refresh(winner["refresh_token"])).status_code == 200
         assert await _live_except(w, None) == 1, "orphans survived a winner's refresh"
@@ -180,7 +180,7 @@ async def test_a_row_another_transaction_holds_is_skipped_not_waited_for():
     engine, w = await _world()
     try:
         r0, winner, fork = await _two_refreshes_with_one_cookie(w)
-        await _age(w, fork, 120)
+        await _age(w, fork, 1500)
         async with w.Session() as holder:
             await holder.execute(text("SELECT id FROM refresh_tokens WHERE token_hash = :h FOR UPDATE"), {"h": hash_token(fork["refresh_token"])})
             step = await asyncio.wait_for(w.refresh(winner["refresh_token"]), timeout=20)
@@ -223,7 +223,7 @@ async def test_rows_that_are_not_live_never_rotated_tokens_are_left_exactly_as_t
         family = (await _fetch(w, "SELECT family_id FROM refresh_tokens WHERE token_hash = :h", h=hash_token(r0["refresh_token"])))[0][0]
         winner_id = (await _fetch(w, "SELECT id FROM refresh_tokens WHERE token_hash = :h", h=hash_token(winner["refresh_token"])))[0][0]
         for pair in (ended, linked, expired):
-            await _exec(w, "UPDATE refresh_tokens SET family_id = :f, created_at = now() - interval '5 hours' WHERE token_hash = :h", f=family, h=hash_token(pair["refresh_token"]))
+            await _exec(w, "UPDATE refresh_tokens SET family_id = :f, created_at = now() - interval '30 hours' WHERE token_hash = :h", f=family, h=hash_token(pair["refresh_token"]))
         await _exec(w, "UPDATE refresh_tokens SET revoked_at = now() - interval '10 seconds' WHERE token_hash = :h", h=hash_token(ended["refresh_token"]))
         await _exec(w, "UPDATE refresh_tokens SET replaced_by = :s WHERE token_hash = :h", s=winner_id, h=hash_token(linked["refresh_token"]))
         await _exec(w, "UPDATE refresh_tokens SET expires_at = now() - interval '1 minute' WHERE token_hash = :h", h=hash_token(expired["refresh_token"]))
@@ -248,8 +248,8 @@ async def test_the_token_the_rotation_just_made_is_excepted_by_id_even_when_its_
         a, b = await w.login(), await w.login()
         family = (await _fetch(w, "SELECT family_id FROM refresh_tokens WHERE token_hash = :h", h=hash_token(a["refresh_token"])))[0][0]
         await _exec(w, "UPDATE refresh_tokens SET family_id = :f WHERE token_hash = :h", f=family, h=hash_token(b["refresh_token"]))
-        await _age(w, a, 300)
-        await _age(w, b, 300)
+        await _age(w, a, 1500)
+        await _age(w, b, 1500)
         a_id = (await _fetch(w, "SELECT id FROM refresh_tokens WHERE token_hash = :h", h=hash_token(a["refresh_token"])))[0][0]
         async with w.Session() as s:
             ended = await _retire_orphan_branches(s, w.user_id, family, a_id, datetime.now(timezone.utc))
@@ -272,7 +272,7 @@ async def test_a_failing_cleanup_does_not_take_the_refresh_down_with_it(monkeypa
     engine, w = await _world()
     try:
         r0, winner, fork = await _two_refreshes_with_one_cookie(w)
-        await _age(w, fork, 120)
+        await _age(w, fork, 1500)
         real = auth_module._retire_orphan_branches
 
         async def broken(session, *args, **kwargs):
@@ -302,7 +302,7 @@ async def test_a_row_without_a_family_belongs_to_no_family_and_asking_for_none_e
     engine, w = await _world()
     try:
         legacy = await w.login()
-        await _exec(w, "UPDATE refresh_tokens SET family_id = NULL, created_at = now() - interval '5 hours' WHERE token_hash = :h", h=hash_token(legacy["refresh_token"]))
+        await _exec(w, "UPDATE refresh_tokens SET family_id = NULL, created_at = now() - interval '30 hours' WHERE token_hash = :h", h=hash_token(legacy["refresh_token"]))
         async with w.Session() as s:
             ended = await _retire_orphan_branches(s, w.user_id, None, uuid.uuid4(), datetime.now(timezone.utc))
             await s.commit()
@@ -310,3 +310,10 @@ async def test_a_row_without_a_family_belongs_to_no_family_and_asking_for_none_e
         assert await _is_live(w, legacy), "a family-less row was ended by a None family"
     finally:
         await _close(engine, w)
+
+
+def test_the_default_age_is_a_day_not_the_hour_the_first_draft_assumed():
+    """PO read 2026-12-03: a second hand of the owner's family rested 125 minutes and came back. An age near an hour would have logged them out; the default is 24 h (86400 s) and a lower value needs a measured reason"""
+    from app.core.config import Settings
+
+    assert Settings.model_fields["auth_orphan_branch_min_age_seconds"].default == 86400
