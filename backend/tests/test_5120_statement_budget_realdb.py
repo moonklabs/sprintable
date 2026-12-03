@@ -5,8 +5,8 @@ dev 12-03: every statement is a round trip to the database (≈ 1 ms on dev, 0.1
   1. ONE status change by an agent through the real route (`update_story_status`) — the handler AND the background tasks that run after it
   2. ONE status-changed card (`publish_preset_event`, no room blocked) — the server's own notice
   3. ONE chat message a person sends into a room with an agent in it (`POST /api/v2/conversations/{id}/messages`) — every send passes the same `send_message_core`
-The numbers are the measured counts of the CURRENT code plus a margin of a few (the count moves with a lock retry or a cache): a path that gets dearer by a handful fails; each reduction of story 5120
-lowers its ceiling in the same change (a ceiling that is not lowered after a reduction is a number nobody holds).
+The numbers are the EXACT measured counts of the CURRENT code (a statement count is deterministic for the same code): a path that gets dearer by ONE statement fails, and each reduction of story 5120 is held by its ceiling — putting it back is RED
+(a ceiling that is not lowered after a reduction is a number nobody holds).
 """
 from __future__ import annotations
 
@@ -26,10 +26,11 @@ from tests.test_5041_agent_action_realdb import (
 
 pytestmark = [pytest.mark.skipif(not _REAL_DB_URL, reason="needs a real PG (PARITY/ALEMBIC_DATABASE_URL)")]
 
-# ── the budgets (statements) — measured (steady calls), then a margin of 4. Before story 5120's first reductions: status change 134–142 · card 99 · person's send 102. After them: 126–134 · 95 · 99 ──
-STATUS_CHANGE_STATEMENTS_MAX = 138
-STATUS_CARD_STATEMENTS_MAX = 99
-HUMAN_SEND_STATEMENTS_MAX = 103
+# ── the budgets (statements): the EXACT measured count of the steady call — a count is deterministic for the same code (three runs gave [131, 126, 134] · [95] · [99]), so there is no margin: one statement more FAILS, and putting a reduction back is RED.
+#    Before story 5120's first reductions: status change 134–142 · card 99 · person's send 102. After them: 134 (the third change of a sequence; the first two are 131 and 126) · 95 · 99 ──
+STATUS_CHANGE_STATEMENTS_MAX = 134
+STATUS_CARD_STATEMENTS_MAX = 95
+HUMAN_SEND_STATEMENTS_MAX = 99
 
 
 class _Counter:
