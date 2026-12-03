@@ -15,6 +15,7 @@ from app.dependencies.database import get_db, get_read_db
 from app.models.conversation import Conversation, ConversationMessage, ConversationParticipant
 from app.models.event import Event
 from app.services.event_room_gate import room_of, room_words_lines_readable_clause, stored_event, withheld_payloads
+from app.services.live_names import refresh_activity_names
 from app.models.team import TeamMember
 
 router = APIRouter(prefix="/api/v2/event-notifications", tags=["event-notifications", "Organization"])
@@ -300,6 +301,7 @@ async def list_notifications(
             i.target_project_id = tgt.project_id
             i.target_doc_slug = tgt.doc_slug
     await _attach_conversation_titles(db, org_id, events, items, withheld)
+    await refresh_activity_names(db, org_id, items)  # story 5121 — the sender's name NOW in the kept payload (sender.name · summary head · a delivery row's title); the words are as the gate left them
     return items
 
 
@@ -362,6 +364,7 @@ async def mark_read(
     withheld = await withheld_payloads(db, org_id, auth, [stored_event(event)])
     if str(event.id) in withheld:
         response.payload = withheld[str(event.id)]
+    await refresh_activity_names(db, org_id, [response])  # story 5121 — same as the list
     return response
 
 

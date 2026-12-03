@@ -22,6 +22,7 @@ from app.schemas.team_member import (
 )
 from app.services.agent_onboarding_config import build_agent_mcp_config_bundle
 from app.services.avatar_upload import AvatarUploadError, confirm_upload, create_upload_url, delete_avatar
+from app.services.live_names import agent_joined_title
 from app.services.member_resolver import UNNAMED_MEMBER_LABEL, assert_caller_is_member, is_caller_member
 from app.services.project_auth import has_project_access
 
@@ -509,7 +510,7 @@ async def create_team_member(
                 # name이 이제 nullable(members.name 완화)이라 그대로 f-string에 꽂으면
                 # "None(에이전트)이..."로 샌다. member(신규 에이전트)는 생성 필수 필드라
                 # None 걱정 없음.
-                title=f"새 에이전트 합류: {member.name}",
+                title=agent_joined_title(member.name),
                 body=f"{actor.name or UNNAMED_MEMBER_LABEL}(에이전트)이 {member.name}을 생성했어요.",
                 reference_type="team_member",
                 reference_id=member.id,

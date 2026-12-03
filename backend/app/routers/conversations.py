@@ -46,6 +46,7 @@ from app.services.agent_runtime import supports_deterministic_command
 from app.services.conversation_auth import channel_project_valid  # story #5032 (C2)
 from app.services.text_preview import NOTIFICATION_BODY_PREVIEW_MAX, plain_text_preview
 from app.services import mcp_attachment_upload
+from app.services.live_names import mention_title, new_message_title
 from app.services.asset_registry import DEFAULT_CONTAINER, sync_attachment_assets
 from app.services.command_classifier import classify_command
 from app.services.event_seq import assign_recipient_seq
@@ -4868,11 +4869,11 @@ async def send_message_core(
                         await _dispatch_bare(
                             db, org_id=org_id, event_type="conversation.mention",
                             target_member_ids=bare_mention_targets,
-                            title=f"{sender.name or UNNAMED_MEMBER_LABEL}님이 나를 멘션했어요",
+                            title=mention_title(sender.name),
                             body=None,
                             reference_type="conversation", reference_id=conversation_id,
                             source_project_id=conv.project_id,
-                            event={"sender_name": sender.name or UNNAMED_MEMBER_LABEL},
+                            event={"sender_name": sender.name or UNNAMED_MEMBER_LABEL, "sender_id": str(sender.id)},  # story 5121 — the id lets the bell give the sender's NAME NOW (this row names no message)
                             via_outbox=True,
                             human_event_recorded_for=mention_evented,
                         )
@@ -4889,7 +4890,7 @@ async def send_message_core(
                             # 렌더 시점에 이 title 대신 event.sender_name으로 직접 조합).
                             # story #3903 PO PASS 후속 — 「회원님을」→「나를」(inbox.mentionTitle과
                             # 동일 문구·PO 2인칭 통일 지시 그대로 적용, f0083e15dc).
-                            title=f"{sender.name or UNNAMED_MEMBER_LABEL}님이 나를 멘션했어요",
+                            title=mention_title(sender.name),
                             body=plain_text_preview(_preview_content(msg), NOTIFICATION_BODY_PREVIEW_MAX),
                             reference_type="conversation", reference_id=conversation_id,
                             source_project_id=conv.project_id,
@@ -4947,7 +4948,7 @@ async def send_message_core(
                         # story #3758 — 위 mention 블록과 동형(sender.name None-safe).
                         # 「새 메시지」는 명사구라 합니다체/해요체 어미 자체가 없음(AC1 대상
                         # 아님, 3903 실측 확認) — 그대로.
-                        title=f"{sender.name or UNNAMED_MEMBER_LABEL}님의 새 메시지",
+                        title=new_message_title(sender.name),
                         body=plain_text_preview(_preview_content(msg), NOTIFICATION_BODY_PREVIEW_MAX),
                         reference_type="conversation", reference_id=conversation_id,
                         source_project_id=conv.project_id,
