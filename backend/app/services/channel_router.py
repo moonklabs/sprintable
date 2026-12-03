@@ -190,7 +190,7 @@ async def route_message(
         conv_has_human = True  # chain_expired=False면 안 쓰임(아래 게이트가 and로 단락) — 기본은 안전측.
         if sender_type == "agent":
             depth = await compute_agent_chain_depth(
-                db, msg.conversation_id, max_scan=_AGENT_CHAIN_DEPTH_CAP,
+                db, msg.conversation_id, max_scan=_AGENT_CHAIN_DEPTH_CAP, memo_scope=(msg.id, 0),  # story 5120: asked again by the send itself — kept for the length of the send
             )
             chain_expired = depth > _AGENT_CHAIN_DEPTH_CAP
             if chain_expired:

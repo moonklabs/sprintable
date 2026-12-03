@@ -55,8 +55,9 @@ async def remember(session: AsyncSession, key: tuple, compute: Callable[[], Awai
     return value
 
 
-async def member_types(session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """`{member id: type}` for the ids that exist (the `team_members` projection, one type per id) — inside a scope only the ids not yet asked about are read"""
+async def member_kinds(session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, tuple[str, str | None]]:
+    """`{member id: (type, runtime_type)}` for the ids that exist (the `team_members` projection, one row's worth per id) — inside a scope only the ids not yet asked about are read; one statement serves both questions
+    («is it an agent?» · «is it the server's publisher?»)"""
     from app.models.team import TeamMember
 
     ids = set(ids)
@@ -65,13 +66,18 @@ async def member_types(session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.
     info = _info(session)
     memo = info.get(_KEY) if info is not None else None
     if memo is None:
-        rows = (await session.execute(select(TeamMember.id, TeamMember.type).where(TeamMember.id.in_(ids)))).all()
-        return {r[0]: r[1] for r in rows}
-    known: dict[uuid.UUID, str | None] = memo.setdefault(("member_types",), {})
+        rows = (await session.execute(select(TeamMember.id, TeamMember.type, TeamMember.runtime_type).where(TeamMember.id.in_(ids)))).all()
+        return {r[0]: (r[1], r[2]) for r in rows}
+    known: dict[uuid.UUID, tuple[str, str | None] | None] = memo.setdefault(("member_kinds",), {})
     missing = ids - known.keys()
     if missing:
-        rows = (await session.execute(select(TeamMember.id, TeamMember.type).where(TeamMember.id.in_(missing)))).all()
-        found = {r[0]: r[1] for r in rows}
+        rows = (await session.execute(select(TeamMember.id, TeamMember.type, TeamMember.runtime_type).where(TeamMember.id.in_(missing)))).all()
+        found = {r[0]: (r[1], r[2]) for r in rows}
         for mid in missing:
             known[mid] = found.get(mid)  # an id that is no member is remembered as «none» — asked once
-    return {mid: t for mid in ids if (t := known.get(mid)) is not None}
+    return {mid: k for mid in ids if (k := known.get(mid)) is not None}
+
+
+async def member_types(session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """`{member id: type}` — the types of `member_kinds`"""
+    return {mid: kind[0] for mid, kind in (await member_kinds(session, ids)).items()}

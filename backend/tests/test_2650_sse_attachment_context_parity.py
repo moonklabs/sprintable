@@ -113,7 +113,7 @@ def _one_recipient_db():
     recipient = uuid.uuid4()
     return recipient, _DB([
         _result_all([(recipient,)]),           # participants
-        _result_all([(recipient, "human")]),    # types
+        _result_all([(recipient, "human", None)]),    # types
     ])
 
 

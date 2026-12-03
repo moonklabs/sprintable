@@ -123,7 +123,7 @@ async def test_covered_agent_skipped_others_kept():
 
     db = _DB([
         _result_all([(agent_cov,), (agent_unc,), (human,), (sender.id,)]),  # participants
-        _result_all([(agent_cov, "agent"), (agent_unc, "agent"), (human, "human")]),  # types
+        _result_all([(agent_cov, "agent", None), (agent_unc, "agent", None), (human, "human", None)]),  # types
     ])
 
     with contextlib.ExitStack() as stack:
@@ -152,7 +152,7 @@ async def test_human_never_skipped_even_if_in_covered():
 
     db = _DB([
         _result_all([(human,)]),
-        _result_all([(human, "human")]),
+        _result_all([(human, "human", None)]),
     ])
 
     with contextlib.ExitStack() as stack:
@@ -180,7 +180,7 @@ async def test_no_covered_keeps_all_agents():
 
     db = _DB([
         _result_all([(agent_a,)]),
-        _result_all([(agent_a, "agent")]),
+        _result_all([(agent_a, "agent", None)]),
     ])
 
     with contextlib.ExitStack() as stack:
@@ -208,7 +208,7 @@ async def test_mention_path_gates_covered_agent():
     targets = {agent_cov, agent_unc}
 
     db = _DB([
-        _result_all([(agent_cov, "agent"), (agent_unc, "agent")]),  # member_type
+        _result_all([(agent_cov, "agent", None), (agent_unc, "agent", None)]),  # member_type
     ])
 
     with contextlib.ExitStack() as stack:
