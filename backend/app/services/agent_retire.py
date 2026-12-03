@@ -143,6 +143,30 @@ async def inactive_breakdown(session: AsyncSession, params: dict) -> dict:
     }
 
 
+async def _apply(session: AsyncSession, ids: list, dry_run: bool) -> dict[str, int]:
+    """the retirement itself for the agents `ids` (already chosen and, for a real run, locked): every delete of `steps()` in its order — keys last — and the name shell. A dry run only counts the rows.
+    The ONE place both roads (the batch by age `retire_inactive`, a person's single agent `retire_one`) take what goes and what stays from."""
+    rows: dict[str, int] = {}
+    if not ids:
+        return rows
+    arg = {"ids": [str(i) for i in ids]}
+    for st in steps():
+        if dry_run:
+            n = int((await session.execute(text(f'SELECT count(*) FROM "{st.table}" WHERE {st.where}'), arg)).scalar_one())  # noqa: S608
+        else:
+            res = await session.execute(text(f'DELETE FROM "{st.table}" WHERE {st.where}'), arg)  # noqa: S608
+            rc = getattr(res, "rowcount", 0)
+            n = rc if isinstance(rc, int) else 0
+        if n:
+            rows[st.table] = n
+    if not dry_run:
+        # the name shell: `deleted_at` is the retired mark; what only a live agent shows (avatar · handle · runtime · working project) is emptied; name · type · organisation · owner
+        await session.execute(
+            text("UPDATE members SET deleted_at = now(), avatar_url = NULL, handle = NULL, runtime_type = NULL, default_project_id = NULL WHERE id = ANY(CAST(:ids AS uuid[]))"), arg
+        )
+    return rows
+
+
 async def retire_inactive(
     session: AsyncSession, org_id: uuid.UUID, *, older_than_days: int = DEFAULT_OLDER_THAN_DAYS, limit: int = DEFAULT_LIMIT, dry_run: bool = True,
 ) -> dict:
@@ -162,21 +186,41 @@ async def retire_inactive(
         busy = {r[0] for r in (await session.execute(text(
             f"SELECT m.id FROM members m WHERE m.id = ANY(CAST(:ids AS uuid[])) AND {_RECENT_KEY}"), {"ids": [str(i) for i in ids], "d": older_than_days})).all()}
         ids = [i for i in ids if i not in busy]
-    rows: dict[str, int] = {}
-    if ids:
-        arg = {"ids": [str(i) for i in ids]}
-        for s in steps():
-            if dry_run:
-                n = int((await session.execute(text(f'SELECT count(*) FROM "{s.table}" WHERE {s.where}'), arg)).scalar_one())  # noqa: S608
-            else:
-                res = await session.execute(text(f'DELETE FROM "{s.table}" WHERE {s.where}'), arg)  # noqa: S608
-                rc = getattr(res, "rowcount", 0)
-                n = rc if isinstance(rc, int) else 0
-            if n:
-                rows[s.table] = n
-        if not dry_run:
-            # the name shell: `deleted_at` is the retired mark; what only a live agent shows (avatar · handle · runtime · working project) is emptied; name · type · organisation · owner stay
-            await session.execute(
-                text("UPDATE members SET deleted_at = now(), avatar_url = NULL, handle = NULL, runtime_type = NULL, default_project_id = NULL WHERE id = ANY(CAST(:ids AS uuid[]))"), arg,
-            )
+    rows = await _apply(session, ids, dry_run)
     return {"dry_run": dry_run, "agents": len(ids), "rows": rows, "remaining": max(total - len(ids), 0), "inactive": await inactive_breakdown(session, params)}
+
+
+# story 5122 — a person retires ONE agent they switched off, now (no N-day window: the person decided). Same rows, same name shell, same lock order as the batch (`_apply`).
+# The open stories the agent is still assigned to are COUNTED (the confirm dialog says «N open stories — hand them to someone else after»): they are records, never changed.
+_OPEN_STORIES = """
+    SELECT count(DISTINCT s.id) FROM stories s
+    WHERE s.org_id = :o AND s.deleted_at IS NULL AND s.status <> 'done'
+      AND (s.assignee_id = :a OR EXISTS (SELECT 1 FROM story_assignees sa WHERE sa.story_id = s.id AND sa.member_id = :a))
+"""
+REFUSED_NOT_FOUND = "not_found"            # no such agent in this organisation
+REFUSED_STILL_ACTIVE = "still_active"      # it is switched ON: switch it off first (the person's own order: «deactivate, then delete»)
+REFUSED_ALREADY_RETIRED = "already_retired"
+
+
+async def retire_one(session: AsyncSession, org_id: uuid.UUID, agent_id: uuid.UUID, *, dry_run: bool = False) -> dict:
+    """the plan or the retirement of ONE agent of the organisation; the caller commits (a dry run changes nothing). `refused` says why nothing was done (`not_found` · `still_active` ·
+    `already_retired`), else None. Returns `{dry_run, refused, agents, rows, open_stories}`."""
+    if not dry_run:
+        # a lock held by someone else for long is not waited for: five seconds, then the whole transaction is refused (the road answers «busy — press again»); it is atomic and safe to repeat
+        await session.execute(text("SET LOCAL lock_timeout = '5s'"))
+    lock = "" if dry_run else " FOR UPDATE OF m"
+    row = (await session.execute(
+        text(f"SELECT m.is_active, m.deleted_at IS NOT NULL FROM members m WHERE m.id = :a AND m.org_id = :o AND m.type = 'agent'{lock}"), {"a": agent_id, "o": org_id}  # noqa: S608 — constants only
+    )).one_or_none()
+    refused = None
+    if row is None:
+        refused = REFUSED_NOT_FOUND
+    elif row[1]:
+        refused = REFUSED_ALREADY_RETIRED
+    elif row[0]:
+        refused = REFUSED_STILL_ACTIVE
+    if refused:
+        return {"dry_run": dry_run, "refused": refused, "agents": 0, "rows": {}, "open_stories": 0}
+    open_stories = int((await session.execute(text(_OPEN_STORIES), {"o": org_id, "a": agent_id})).scalar_one())
+    rows = await _apply(session, [agent_id], dry_run)
+    return {"dry_run": dry_run, "refused": None, "agents": 1, "rows": rows, "open_stories": open_stories}

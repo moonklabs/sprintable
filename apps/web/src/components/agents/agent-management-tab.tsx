@@ -134,6 +134,19 @@ export function requiresDeactivateConfirm(agent: Pick<OrgAgent, 'is_active'>): b
 }
 
 /**
+ * story 5122 — WHO sees the row's switch-on/off and the row's «지우기»: ONE line, called by both (never two conditions that can drift). The server's rule is the same for both (an agent's creator
+ * or an organisation admin — `assert_agent_owner_mutable`); this screen shows them to the admin.
+ */
+export function canManageAgentActivation(isAdmin: boolean): boolean {
+  return isAdmin;
+}
+
+/** story 5122 — «지우기» is offered only on an agent that is switched OFF (the person's own order: deactivate, then delete) and is not the server's own publisher */
+export function canRetireAgent(agent: Pick<OrgAgent, 'is_active' | 'runtime_type'>, isAdmin: boolean): boolean {
+  return canManageAgentActivation(isAdmin) && !agent.is_active && !isSystemPublisher(agent.runtime_type);
+}
+
+/**
  * story d63d3f73 §5② — org 에이전트 목록(관리 탭). 접근 프로젝트 수 요약은 에이전트별
  * fan-out(A×P) 대신 프로젝트별 access 를 P 콜로 한 번만 조회해 member_id 기준으로 집계한다
  * (AgentProjectAccessSection 의 단일-에이전트 fan-out과 동일 원천, org 목록에 맞게 방향만 반전 —
@@ -167,6 +180,10 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
   const [retryKey, setRetryKey] = useState(0);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<OrgAgent | null>(null);
+  // story 5122 — «지우기»: the agent asked about, the count of its open stories (read from the server's plan when the dialog opens; null = not read yet / not readable), and the press in flight
+  const [retireTarget, setRetireTarget] = useState<OrgAgent | null>(null);
+  const [retireOpenStories, setRetireOpenStories] = useState<number | null>(null);
+  const [retiring, setRetiring] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   // story #4540 — agents chosen for «실행 설정 바꾸기» (desktop runtimes only · the server judges each)
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -275,6 +292,46 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
     await handleToggleActive(target);
   };
 
+  // story 5122 — «지우기»: open the dialog and read the server's PLAN (nothing is changed) for the count of the open stories this agent is still assigned to
+  const openRetire = async (agent: OrgAgent) => {
+    setRetireTarget(agent);
+    setRetireOpenStories(null);
+    setMessage(null);
+    try {
+      const res = await fetchWithAuth(`/api/agent-retire/${agent.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dry_run: true }) });
+      if (!res.ok) return;
+      const body = (await res.json()) as { data?: { open_stories?: unknown }; open_stories?: unknown };
+      const n = body?.data?.open_stories ?? body?.open_stories;
+      if (typeof n === 'number' && Number.isFinite(n)) setRetireOpenStories(n);
+    } catch {
+      /* the count is a courtesy: the dialog still asks, the delete still works */
+    }
+  };
+
+  const confirmRetire = async () => {
+    if (!retireTarget) return;
+    const target = retireTarget;
+    setRetiring(true);
+    setMessage(null);
+    try {
+      const res = await fetchWithAuth(`/api/agent-retire/${target.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dry_run: false }) });
+      if (res.ok) {
+        setRetireTarget(null);
+        setMessage({ type: 'success', text: t('agentRetired') });
+        await refreshAgents();
+      } else {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        setRetireTarget(null);
+        setMessage({ type: 'error', text: body?.error?.code === 'AGENT_RETIRE_BUSY' ? t('agentRetireBusy') : t('agentActionFailed') });
+      }
+    } catch {
+      setRetireTarget(null);
+      setMessage({ type: 'error', text: t('agentActionFailed') });
+    } finally {
+      setRetiring(false);
+    }
+  };
+
   // story 4912 (UI-R4 · PR A1) — one row = ListRow(56): a name that is the link to the detail, a SECOND LINE of text (role · projects · computer · model · runtime — chips used to say all of it),
   // only the states that must be SAID as chips on the right (inactive · not connected · restart needed + the live state), and the row's actions in ONE array that draws both the «⋯» menu and the
   // right-click menu. Enter and double click open the detail (`onOpen`, the pointer version of Enter).
@@ -283,10 +340,14 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
     if (!isSystemPublisher(agent.runtime_type) && agent.verified === false) {
       list.push({ key: 'connection', label: ta('viewConnectionSettings'), icon: 'link', onSelect: () => router.push(flatHref(`/organization/workforce/${agent.id}`)) });
     }
-    if (isAdmin) {
+    if (canManageAgentActivation(isAdmin)) {
       // story #3592(§17-20 ⑧·§22-18 동형) — the toggle's name carries the row's ordinal; story #3608 — «…» is spelled as a word. The menu item says what it does now.
       const visibleLabel = togglingId === agent.id ? t('agentToggling') : agent.is_active ? t('deactivateAgent') : t('activateAgent');
       list.push({ key: 'toggle', label: visibleLabel, icon: agent.is_active ? 'block' : 'check_circle', variant: agent.is_active ? 'danger' : 'default', disabled: togglingId === agent.id, onSelect: () => requestToggle(agent), separatorBefore: list.length > 0 });
+    }
+    // story 5122 — a switched-off agent can be DELETED from the list: the same people who see the toggle (`canManageAgentActivation`), only while it is off
+    if (canRetireAgent(agent, isAdmin)) {
+      list.push({ key: 'retire', label: t('retireAgent'), icon: 'delete', variant: 'danger', onSelect: () => void openRetire(agent) });
     }
     void index;
     return list;
@@ -413,6 +474,25 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
               disabled={togglingId === deactivateTarget?.id}
             >
               {togglingId === deactivateTarget?.id ? '...' : t('deactivateAgentDialogConfirm')}
+            </DialogButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* story 5122 — «지우기»: said once, plainly — it cannot be undone · the key is void · the past stays; and the open stories the agent holds (the person hands them over after) */}
+      <Dialog open={!!retireTarget} onOpenChange={(o) => { if (!o && !retiring) setRetireTarget(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{retireTarget ? t('retireAgentDialogTitle', { name: retireTarget.name }) : ''}</DialogTitle>
+            <DialogDescription>{t('retireAgentDialogBody')}</DialogDescription>
+          </DialogHeader>
+          {retireOpenStories !== null && retireOpenStories > 0 ? <p className="text-sm text-foreground">{t('retireAgentOpenStories', { count: retireOpenStories })}</p> : null}
+          <DialogFooter>
+            <DialogButton variant="ghost" onClick={() => setRetireTarget(null)} disabled={retiring}>
+              {tc('cancel')}
+            </DialogButton>
+            <DialogButton variant="destructive" onClick={() => void confirmRetire()} disabled={retiring}>
+              {retiring ? t('agentRetiring') : t('retireAgentDialogConfirm')}
             </DialogButton>
           </DialogFooter>
         </DialogContent>
