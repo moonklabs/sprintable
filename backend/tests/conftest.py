@@ -333,6 +333,22 @@ def _no_real_network_requests():
         pytest.fail(f"a real request left the test — mock it (tests/_no_real_network.py): {caught}", pytrace=False)
 
 
+try:
+    from tests import _no_real_credentials  # noqa: E402
+except ImportError:
+    _no_real_credentials = None  # a copied conftest outside the tests package (see the network guard's import above)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_google_credentials(monkeypatch):
+    """story 5118: a test never reads the REAL Google credentials of the machine (the user's application-default-credentials file · the
+    environment file) — `google.auth.default` says «no credentials», as on CI, and GOOGLE_APPLICATION_CREDENTIALS is taken away. A test of
+    credentials patches them itself inside the test (tests/_no_real_credentials.py says why and how far this reaches)."""
+    if _no_real_credentials is not None:
+        _no_real_credentials.apply(monkeypatch)
+    yield
+
+
 _APP_MODULES_WITH_OVERRIDES = ("app.main", "app.realtime_main")
 
 
