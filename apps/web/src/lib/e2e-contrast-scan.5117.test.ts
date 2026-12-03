@@ -48,11 +48,11 @@ describe('the guard spec uses it (source pins)', () => {
     expect(spec).not.toMatch(/function scanContrast/);
     expect(spec).not.toMatch(/results\.violations/);
     expect(spec).toContain('const { violations, invisible } = await scanContrast(page, `${pagePath}[${theme}]`);'); // rest
-    expect(spec).toContain('const { violations, invisible } = await scanContrast(page, `${target.page}[${theme}] hover`);'); // hover
+    expect(spec).toContain('const { violations, invisible } = await scanContrast(page, `${pagePath}[${theme}] hover:${target.id}`);'); // hover
     expect(spec).toContain('violationKeys(pagePath, theme, violations).filter((k) => !BASELINE.has(k))');
     expect(spec).toContain('const invisibleKeys = violationKeys(pagePath, theme, invisible);'); // NOT filtered by the baseline
     expect(spec).toContain('expect([...fresh, ...invisibleKeys]');
-    expect(spec).toContain('hoverViolationKeys(target.page, theme, invisible)'); // hover: also unfiltered
+    expect(spec).toContain('hoverViolationKeys(pagePath, theme, invisible).filter((k) => !restInvisiblePairs.some('); // hover: the invisible ones are never put through the baseline (only through «what was already there before the hover»)
     expect(spec).not.toMatch(/violationKeys\([^)]*invisible\)\.filter/); // an invisible list is never put through `.filter(...BASELINE...)`
   });
   it('the key reader of the guard and the layout spec read the pair the same way (first two #hex of failureSummary)', () => {

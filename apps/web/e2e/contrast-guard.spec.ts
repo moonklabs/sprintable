@@ -13,7 +13,7 @@
  * ⛔hover 상태는 v1서 뺐다(첫 CI 런 실측 — story #2590 iteration). 40개 인터랙티브를 훑어
  * hover마다 스캔하는 방식은 검출이 «비결정적»이었다(같은 표면이 run 2엔 위반·run 3엔 통과).
  * 게이트는 결정적이어야 하므로(flaky 게이트=무시당해 가드보다 못함) — story #2607(v2)가
- * «등록제 결정적 스캔»으로 재도입했다(아래 HOVER_TARGETS). rest 스캔은 결정적이라 v1의 뼈대다.
+ * «등록제 결정적 스캔»으로 재도입했다(e2e/support/hover-targets.ts). rest 스캔은 결정적이라 v1의 뼈대다.
  *
  * story #2607(v2) — hover 재도입 근거·설계:
  *   비결정성의 실제 메커니즘을 격리 repro(정적 HTML + `transition-colors` 저대비 버튼)로 재현—
@@ -27,9 +27,10 @@
  *   ⛔단 이건 «정지 상태 hover»만 잰다 — 도착점이 없는 영구 반복 애니메이션(예: hover 중 계속
  *   맥동하는 색)은 이 방식으로 못 잰다(v1의 «못 잡는 것» 목록과 같은 규율로 아래 갱신).
  *
- *   40개 스윕(v1이 뺀 원인) 대신 **등록제** — 페이지별 hover 대상을 role/aria-label 기반 안정
- *   셀렉터로 명시 등록한다(class 기반 셀렉터는 v1이 겪은 클래스-순서 비결정성과 같은 계열의
- *   취약점이라 피한다). 등록 목록에 없는 요소는 미커버 — 이것도 AC4 선언에 반영.
+ *   40개 스윕(v1이 뺀 원인) 대신 **등록제** — hover 대상을 e2e/support/hover-targets.ts에 명시 등록한다
+ *   (표지는 data-testid · data-rail-item · role 이름 — class 셀렉터는 v1이 겪은 클래스-순서 비결정성과 같은
+ *   계열의 취약점이라 피한다). 등록 목록에 없는 요소는 미커버 — 이것도 AC4 선언에 반영.
+ *   story 5119: 대상은 «hover 모양»마다 하나 · 못 찾으면 건너뜀이 아니라 이름 있는 실패 · hover 스캔은 hover 前 스캔과 뺀 것(hover가 가져온 것)만 본다.
  *
  *   ⚠️seed 데이터 의존 — CI e2e owner는 빈 org만 갖는다(스토리/게이트/에픽 없음, ci.yml
  *   「Onboard e2e owner」 참조). 그래서 데이터가 있어야만 렌더되는 hover 표면(예: 승인대기
@@ -49,6 +50,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { scanContrast } from './support/contrast-scan';
+import { hoverTargetsFor, missingHoverTargetMessage } from './support/hover-targets';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installMarkerWatch, waitForPageMarker, type PageWaitMarker } from './support/marker-wait';
@@ -156,32 +158,8 @@ for (const { path: pagePath, label, wait } of PAGES) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// story #2607(v2) — hover 상태 축, 등록제 결정적 스캔.
+// story #2607(v2) — hover 상태 축, 등록제 결정적 스캔. story 5119 — 대상은 «hover 모양»마다 하나(e2e/support/hover-targets.ts) · 못 찾으면 건너뜀이 아니라 이름 있는 실패.
 // ─────────────────────────────────────────────────────────────────────────
-
-interface HoverTarget {
-  page: string;
-  label: string;
-  wait: PageWaitMarker;
-  /** role/aria-label 기반 — class 셀렉터는 v1이 겪은 클래스-순서 비결정성과 같은 취약점이라 피함. */
-  locate: (page: Page) => ReturnType<Page['getByRole']>;
-}
-
-// 앱 셸(사이드바) 요소 — 4페이지 전부에서 항상 렌더된다(seed org에 데이터가 없어도 뜨는 유일한
-// 축이라 최우선 등록). 페이지별 고유 표면(승인대기 카드·활성 에픽 링크 등)은 seed가 빈 org라
-// 이 CI 환경에서 렌더 안 됨 — 등록해도 스킵될 걸 알면서 넣는 대신, 데이터가 실제로 쌓이는 순간
-// 자연히 커버되도록 다음 사람이 채워 넣을 자리로 AC4에 남긴다(추측으로 채우지 않음).
-function sidebarHelpTarget(page: string, wait: PageWaitMarker): HoverTarget {
-  return {
-    page,
-    label: 'sidebar help link (앱 셸 · 항상 렌더)',
-    wait,
-    // app-sidebar.tsx: <Link aria-label={t('help')} ...> — <a>라 role은 button이 아니라 link.
-    locate: (p) => p.getByRole('link', { name: /도움말|help/i }),
-  };
-}
-
-const HOVER_TARGETS: HoverTarget[] = PAGES.map(({ path: pagePath, wait }) => sidebarHelpTarget(pagePath, wait));
 
 /** 트랜지션을 죽여 hover 최종 계산 스타일을 즉시 적용시킨다(story #2607 결정 — 헤더 docblock
  * 참조). 실 hover(page.locator(...).hover())는 그대로 쓴다 — 강제 클래스로 흉내내지 않는 이유는
@@ -192,27 +170,33 @@ async function disableTransitions(page: Page): Promise<void> {
   });
 }
 
-for (const target of HOVER_TARGETS) {
+for (const { path: pagePath, wait } of PAGES) {
   for (const theme of THEMES) {
-    test(`대비(hover) ${target.label} [${target.page}::${theme}]`, async ({ page }) => {
-      await page.goto(target.page, { waitUntil: 'domcontentloaded' });
-      await setTheme(page, theme, target.wait, target.page);
+    test(`대비(hover) 등록 대상 전부 [${pagePath}::${theme}]`, async ({ page }) => {
+      await page.goto(pagePath, { waitUntil: 'domcontentloaded' });
+      await setTheme(page, theme, wait, pagePath);
 
-      const locator = target.locate(page);
-      const count = await locator.count();
-      if (count === 0) {
-        // seed 데이터 부재 등으로 이 페이지에 없는 요소 — 실패 아님(위 docblock 참조).
-        test.info().annotations.push({ type: 'skip-reason', description: `${target.label} not found on ${target.page} — likely data-dependent or not rendered in this env` });
-        test.skip();
-        return;
-      }
+      // story 5119: every registered target must be DRAWN — a missing one is a named failure, never a skip (the old skip hid a deleted link for 3.5 months).
+      const targets = hoverTargetsFor(pagePath);
+      const missing: string[] = [];
+      for (const target of targets) if ((await target.locate(page).count()) === 0) missing.push(target.id);
+      expect(missing, missingHoverTargetMessage(pagePath, theme, missing)).toEqual([]);
 
       await disableTransitions(page);
-      await locator.first().hover();
+      // the page BEFORE any hover (the mouse has not moved): what is already wrong there is the rest scan's — only what a hover brings is this test's
+      const rest = await scanContrast(page, `${pagePath}[${theme}] before hover`);
+      const restPairs = extractColorPairs(rest.violations);
+      const restInvisiblePairs = extractColorPairs(rest.invisible);
 
-      const { violations, invisible } = await scanContrast(page, `${target.page}[${theme}] hover`);
-      const fresh = [...hoverViolationKeys(target.page, theme, violations).filter((k) => !BASELINE.has(k)), ...hoverViolationKeys(target.page, theme, invisible)]; // (story 5117 — the invisible ones are never baselined)
-      expect(fresh, `새 hover 대비 위반 ${target.page}[${theme}] hover:${target.label} — tint 위 계열색 글자는 text-foreground(#2420). 오탐이면 (A)에 tint-guard-ok, 여기선 baseline 시드.`).toEqual([]);
+      const fresh: string[] = [];
+      for (const target of targets) {
+        if (target.prepare) await target.prepare(page);
+        await target.locate(page).first().hover();
+        const { violations, invisible } = await scanContrast(page, `${pagePath}[${theme}] hover:${target.id}`);
+        const hoverFresh = [...hoverViolationKeys(pagePath, theme, violations).filter((k) => !BASELINE.has(k) && !restPairs.some((pair) => k.endsWith(`::hover::${pair}`))), ...hoverViolationKeys(pagePath, theme, invisible).filter((k) => !restInvisiblePairs.some((pair) => k.endsWith(`::hover::${pair}`)))]; // (story 5117 — the invisible ones are never baselined)
+        fresh.push(...hoverFresh.map((k) => `${k} ← ${target.id}`));
+      }
+      expect(fresh, `새 hover 대비 위반 ${pagePath}[${theme}] — hover가 가져온 것만(hover 前에도 있던 것은 rest 스캔 몫). tint 위 계열색 글자는 text-foreground(#2420). 오탐이면 (A)에 tint-guard-ok, 여기선 baseline 시드. 글자색 = 바탕색(안 보이는 글자)은 baseline에 못 심는다 — 색을 고치거나 장식이면 aria-hidden.`).toEqual([]);
     });
   }
 }
