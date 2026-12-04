@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from collections.abc import AsyncGenerator
 
 from fastapi import BackgroundTasks, Request
@@ -22,8 +23,13 @@ def db_application_name(suffix: str = "") -> str:
     LISTEN이 구분 불가해진다(AC2의 목적 자체가 무효화) — suffix를 먼저 확보하고 `K_SERVICE:
     K_REVISION` 쪽만 줄인다.
     """
-    service = os.environ.get("K_SERVICE", "local")
-    revision = os.environ.get("K_REVISION", "dev")
+    # story 5137: the VM runs neither Cloud Run's K_SERVICE nor K_REVISION (K_SERVICE is even forbidden there — deploy/vm/bin/render_env.py), so every connection of the
+    # VM backend was named «local:dev» and pg_stat_activity could not tell a build from another. The image carries its commit (Dockerfile ENV APP_COMMIT_SHA, story 4513):
+    # without Cloud Run's names the commit's first 12 characters name the build. No variable at all (a laptop · tests) keeps «local:dev».
+    commit = os.environ.get("APP_COMMIT_SHA", "").strip()
+    commit = commit[:12] if re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
+    service = os.environ.get("K_SERVICE") or ("backend" if commit else "local")
+    revision = os.environ.get("K_REVISION") or commit or "dev"
     base = f"{service}:{revision}"
     if not suffix:
         return base[:63]
