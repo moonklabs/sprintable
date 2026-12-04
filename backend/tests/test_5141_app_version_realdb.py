@@ -20,6 +20,7 @@ from tests.test_4424_desktop_setup_realdb import (  # noqa: F401 — fixtures (a
     OUTSIDER,
     OWNER,
     PLAIN,
+    _addresses,
     _client,
     _dispose_global_engine_after_test,
     _person,
