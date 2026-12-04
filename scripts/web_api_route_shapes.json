@@ -975,6 +975,11 @@
 "kind": "object"
 },
 {
+"method": "GET",
+"path": "/api/v2/desktop/computers/versions",
+"kind": "object"
+},
+{
 "method": "DELETE",
 "path": "/api/v2/desktop/computers/{}",
 "kind": "object"
