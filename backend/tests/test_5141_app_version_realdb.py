@@ -28,6 +28,7 @@ from tests.test_4424_desktop_setup_realdb import (  # noqa: F401 — fixtures (a
     world,
 )
 from tests.test_4529_desktop_relay_realdb import _device, _tok
+from tests.test_4534_desktop_commands_realdb import _remote_control_on  # noqa: F401 — an autouse fixture: the organization has remote control on (a presence is refused 409 without it)
 
 PRESENCE = "/api/v2/desktop/relay/presence"
 VERSIONS = "/api/v2/desktop/computers/versions"
@@ -57,7 +58,7 @@ async def test_01_a_presence_with_the_header_keeps_the_version_and_the_time_on_t
         b = await _device(c, name="d5141 mac B")
         assert await _row(a["setup_id"]) == (None, None)
         r = await c.post(PRESENCE, headers=_v(a["device_token"], "0.2.504 (4bac093)"))
-        assert r.status_code == 200 and r.json() == {"ok": True}
+        assert r.status_code == 200 and r.json() == {"ok": True}, r.text
         version, seen = await _row(a["setup_id"])
         assert version == "0.2.504 (4bac093)" and seen is not None
         assert await _row(b["setup_id"]) == (None, None)                                   # another device's row is not touched by this token
