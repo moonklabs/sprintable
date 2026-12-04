@@ -15,7 +15,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,27 @@ AUTH_FAILURE_WINDOW_MINUTES = 5
 AUTH_FAILURE_THRESHOLD = 5
 
 _KEY_PREFIX_LEN = 16  # "sk_live_" (8) + raw[:8] (8) — app/repositories/api_key.py::_generate_key와 동일 규약.
+
+
+async def purge_old_failures(session, *, days: int, batch: int, now: datetime | None = None) -> int:
+    """story 5139 — delete ledger rows older than `days`, at most `batch` of them, oldest first. Returns how many went.
+
+    `days` below 1 = off (returns 0, touches nothing): the readers look at the last `AUTH_FAILURE_WINDOW_MINUTES` only, so no value of this setting may ever reach them.
+    The statement reads the ORDERED index on `occurred_at` and stops after `batch` rows (or at once when nothing is old) — what one sweep reads does not grow with the table; a plain
+    «rows older than the cut» without that index read the table every minute. `FOR UPDATE SKIP LOCKED` locks only the batch and never waits for a writer."""
+    if days < 1 or batch < 1:
+        return 0
+    cut = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    # `id = ANY(ARRAY(subquery))`, NOT `id IN (subquery)`: ARRAY(subquery) is an InitPlan — run ONCE, so the batch is exactly what the subquery picked. As `IN (subquery)` the planner may run the
+    # inner side again for each outer row (a nested loop; CI's plan did), and `LIMIT` + `FOR UPDATE SKIP LOCKED` is not repeatable — it deleted 11 rows for a batch of 8.
+    result = await session.execute(
+        text(
+            "DELETE FROM agent_auth_failure WHERE id = ANY(ARRAY("
+            "SELECT id FROM agent_auth_failure WHERE occurred_at < CAST(:cut AS timestamptz) ORDER BY occurred_at LIMIT CAST(:batch AS integer) FOR UPDATE SKIP LOCKED))"
+        ),
+        {"cut": cut, "batch": batch},
+    )
+    return result.rowcount or 0
 
 
 def _derive_prefix(raw_key: str) -> str | None:
