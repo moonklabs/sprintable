@@ -39,6 +39,7 @@ from tests.test_4424_desktop_setup_realdb import (  # noqa: F401 — fixtures (a
 from tests.test_4533_agent_permissions_realdb import _plain_member  # noqa: F401 — helper only (importing it does not collect that module's tests)
 from tests.test_4565_attach_existing_agent_realdb import attachable  # noqa: F401 — fixture (movable builds on it)
 from tests.test_4576_move_setup_realdb import EXISTING_B, _move, _move_code, movable  # noqa: F401
+from tests.pairing_evidence import paired_again_by_qr
 
 pytestmark = pytest.mark.anyio
 
@@ -742,6 +743,7 @@ async def test_the_relay_names_the_phones_that_are_removed_and_not_paired_again_
         # setup A's daemon drops P (it heard the removal: the removal is acked), then P is paired again through a QR on this Mac and A reports it; B's daemon never does
         # (an old setup this Mac does not run)
         await _report(c, a["device_token"], q_der)
+        await paired_again_by_qr(a["setup_id"], p)  # a new QR pairing (what a real one leaves behind — the phone's half, a person's session; story 4966)
         await _report(c, a["device_token"], p_der, q_der)
         for dev in (a, b):
             f = await facts(dev)
@@ -808,3 +810,26 @@ async def test_past_the_grouping_cap_removed_phones_now_is_null_like_removed_pho
         monkeypatch.setattr(desktop_computers, "GROUP_ROWS_MAX", 1)
         f = (await c.get("/api/v2/desktop/relay/setup", headers=_tok(a["device_token"]))).json()
         assert f["removed_phones"] is None and f["removed_phones_now"] is None, f  # «not now» for both — never a short list the device acts on
+
+
+async def test_a_phone_a_person_removed_comes_back_through_a_pairing_made_on_a_sibling_setup_of_the_same_computer_and_not_through_a_put_back_list(world, secret):
+    """story 4966 — a phone paired through one setup of a computer is given to the computer's other setups (4618), so the proof of a NEW pairing is looked for on every connected setup of the computer"""
+    async with _client() as c:
+        a, b, _computer = await _two_setups_one_mac(c)
+        p, p_der = await _register(c)
+        for dev in (a, b):
+            await _report(c, dev["device_token"], p_der)
+
+        async def a_pair():
+            r = (await _sql(fetch=f"SELECT removed_at IS NOT NULL, removal_acked_at IS NOT NULL FROM remote_device_pairings WHERE setup_id = '{a['setup_id']}' AND remote_device_id = '{p}'"))[0]
+            return {"removed": r[0], "acked": r[1]}
+
+        assert (await c.delete(f"{PHONES}/{p}/pairs/{a['setup_id']}", headers=_person(OWNER))).json() == {"removed": True}  # a person removes P from setup A
+        await _report(c, a["device_token"])  # A's daemon drops it: acked
+        assert await a_pair() == {"removed": True, "acked": True}
+        await _report(c, a["device_token"], p_der)  # an older pin file put back: no pairing happened
+        assert await a_pair() == {"removed": True, "acked": False}, "stays removed"
+        await _report(c, a["device_token"])
+        await paired_again_by_qr(b["setup_id"], p)  # P is paired again through the OTHER setup of this Mac (the fan-out gives it to A as well)
+        await _report(c, a["device_token"], p_der)
+        assert await a_pair() == {"removed": False, "acked": False}, "the proof is on a sibling setup of the same computer"
