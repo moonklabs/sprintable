@@ -17,7 +17,7 @@ const render = (locale: 'ko' | 'en' = 'ko') => act(async () => { root.render(<Ne
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`);
 const setBridge = (b: unknown) => { (window as unknown as { sprintableDesktop?: unknown }).sprintableDesktop = b; };
 const bridge = (over: Record<string, unknown> = {}) => Object.freeze({
-  inApp: true as const, device: Object.freeze({ name: '윤재의 MacBook' }), runtimes: Object.freeze([]),
+  inApp: true as const, device: Object.freeze({ name: '테스트 MacBook' }), runtimes: Object.freeze([]),
   pickFolder: async () => null, startHere: async () => ({ ok: true as const }), setProjectFolder: async () => ({ ok: true as const }),
   startUpdate: vi.fn(async (..._a: unknown[]) => ({ ok: true as const })), subscribeUpdate: (l: (o: unknown) => void) => { l(over.update ?? null); return () => undefined; },
   ...over,
