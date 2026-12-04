@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 
 from fastapi import BackgroundTasks, Request
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -80,7 +81,28 @@ def _build_engine_kwargs() -> dict:
     }
 
 
+def abort_connection_on_invalidate(target_engine) -> None:
+    """story 5138 (prod 12-04: sessions «idle in transaction» for 15 minutes, last statement «;» — the pool's own ping) — close an invalidated asyncpg connection AT ONCE, with no `await`.
+
+    A request that is cancelled while the pool pings the connection it just took (the events SSE stream rechecks a person's seat with a session of its own at every tick, and the stream ends by
+    cancellation when the client leaves) makes SQLAlchemy invalidate that connection. Its termination is an `await` — SQLAlchemy first asks asyncpg for a graceful close and only
+    after the awaiting is cancelled does it call the synchronous `terminate()`; under an anyio cancel scope (Starlette's StreamingResponse / BaseHTTPMiddleware) EVERY await is cancelled again, and the
+    graceful close that was started leaves asyncpg's protocol «closing», so that later `terminate()` returns at once — the socket stays open on the database side, inside the transaction the ping began,
+    until the server's 15-minute idle-in-transaction limit ends it. `terminate()` of asyncpg is synchronous: called first, from the pool's `invalidate` event, nothing can cancel it, and the
+    graceful attempt that follows finds a closed connection. A connection that is already dead is closed again without harm. Hard invalidation only (a soft one lets the current use finish)."""
+
+    @event.listens_for(target_engine.sync_engine, "invalidate")
+    def _abort_now(dbapi_connection, connection_record, exception) -> None:  # noqa: ARG001
+        try:
+            raw = getattr(dbapi_connection, "_connection", None)  # the asyncpg connection under SQLAlchemy's adapter
+            if raw is not None:
+                raw.terminate()
+        except Exception:  # never let the clean-up of a broken connection break the request that found it broken
+            logging.getLogger(__name__).debug("abort_connection_on_invalidate: terminate failed", exc_info=True)
+
+
 engine = create_async_engine(settings.database_url, **_build_engine_kwargs())
+abort_connection_on_invalidate(engine)  # story 5138
 # story #4332 — 요청마다 SQL 수 · 합계 ms(app/core/request_db_timing.py) · 플래그가 켜진 경우에만(까디르 4697 ①).
 instrument_if_enabled(engine.sync_engine)
 pool_holders.install(engine, "request")  # story #4864 — who holds the pool's connections, and since when (app/core/pool_holders.py)
@@ -102,6 +124,7 @@ read_engine = (
 instrument_if_enabled(read_engine.sync_engine)
 if read_engine is not engine:
     pool_holders.install(read_engine, "read")
+    abort_connection_on_invalidate(read_engine)  # story 5138
 read_session_factory = async_sessionmaker(
     read_engine,
     expire_on_commit=False,
@@ -130,6 +153,7 @@ worker_engine = create_async_engine(
     },
 )
 pool_holders.install(worker_engine, "worker")
+abort_connection_on_invalidate(worker_engine)  # story 5138
 worker_session_factory = async_sessionmaker(
     worker_engine,
     expire_on_commit=False,
