@@ -1155,7 +1155,18 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     assert up0507.count("DROP INDEX IF EXISTS") == 2 and "uq_hitl_gate_org_default" in up0507 and "uq_hitl_gate_project_override" in up0507, "only the two unique indexes are replaced"
     assert "NOT VALID" in up0507 and "VALIDATE CONSTRAINT ck_hitl_gate_work_type" in up0507
     assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME)\b|drop_column|alter_column|rename_|CONCURRENTLY|SET NOT NULL|DEFAULT", up0507), "0507's upgrade() adds one nullable column, one wider CHECK and indexes — nothing is rewritten or deleted"
-    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_"))]
+    # story 5139: 0512 is THREE lines of upgrade() the reading lists — `SET LOCAL lock_timeout = '10s'` (the migration waits at most ten seconds for a lock and then FAILS the deploy, instead of queueing the ledger's writers behind
+    # a waiting SHARE lock), the plain `create_index` of `ix_agent_auth_failure_occurred_at` on `agent_auth_failure` (a SHARE lock for the build: the ledger's one-row-per-401 insert waits seconds on 1.1 million rows, and a swallowed
+    # best-effort insert is all that waits; the by-hand `CONCURRENTLY` line is in the file's header) and `ALTER TABLE … SET (autovacuum_vacuum_scale_factor … autovacuum_vacuum_threshold …)` (storage parameters: metadata only, no rewrite,
+    # a lock that blocks neither reads nor writes). Why a running old revision lives with it: it never names the index or the parameters; nothing is dropped, renamed, retyped, backfilled or deleted. The downgrade() is not read.
+    ledger = [h for h in hits if h.startswith("0512_")]
+    assert len(ledger) == 3, ledger
+    assert any("SET LOCAL lock_timeout = '10s'" in h for h in ledger) and any("create_index" in h and "ix_agent_auth_failure_occurred_at" in h and '"agent_auth_failure"' in h for h in ledger), ledger
+    assert any("ALTER TABLE agent_auth_failure SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_vacuum_threshold = 1000)" in h for h in ledger), ledger
+    up0512 = (_ROOT / "backend/alembic/versions/0512_agent_auth_failure_occurred_at_idx.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME|DROP)\b|drop_column|alter_column|rename_|add_column|CONCURRENTLY", up0512), "0512's upgrade() builds one index and sets two storage parameters — nothing written, dropped or retyped"
+    assert up0512.count("op.create_index(") == 1 and up0512.count("op.execute(") == 2, "one index, two statements"
+    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_"))]
     assert len(hits) >= 2 and all("create_index" in line for line in hits), hits
     assert not any("0466_" in h for h in hits), "the version prod is at is not one of the revisions to run"
     assert any(h.startswith("0467_desktop_session_limit_cleared_at.py:") and "create_index" in h for h in hits) and any(h.startswith("0468_refresh_tokens_family_id.py:") and "create_index" in h for h in hits)
