@@ -28,6 +28,8 @@ _CORE_NO_PREFIX = {
     # story #2597: list_agent_cards — mcp_toolset.py _ALWAYS_ALLOWED와 동기화(core 취급 사유는
     # 거기 주석 참조 — 어떤 role이든 필요한 cross-cutting 발견 유틸, 단일 축 아님).
     "sprintable_list_agent_cards",
+    # story 5141: list_computer_versions — read-only org-scope, always allowed like list_team_members (mcp_toolset.py _ALWAYS_ALLOWED)
+    "sprintable_list_computer_versions",
 }
 
 
