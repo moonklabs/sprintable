@@ -10,7 +10,7 @@ from typing import Literal
 
 from mcp.types import TextContent
 
-from ..api_client import client
+from ..api_client import SprintableApiError, client
 from ..response import err, ok, ok_paginated
 from ..schemas import SprintableInput
 
@@ -229,6 +229,27 @@ def _sniff_content_type(path: str, data: bytes) -> str | None:
     return None
 
 
+# story 5001 — the refusal for an image_path this server cannot see. A hosted server looks on ITS disk, so an agent's own file is never there; the Sprintable desktop app (a build that converts it, story 4893)
+# reads the file on the agent's computer and sends the bytes. The hosted server cannot tell an old app from no app at all (the app's bridge names itself nowhere), so the text says what to DO for each case in plain
+# words — and does not send anybody to retype a picture as base64 or to a raw endpoint (a picture of this size breaks that way).
+IMAGE_PATH_NOT_FOUND = (
+    "이 서버가 이 경로의 그림 파일을 열 수 없어요(없거나 일반 파일이 아니에요): {path}\n"
+    "· 이 서버가 이미 이 컴퓨터에서 돌고 있는 경우(직접 설치해 쓰는 경우)라면 경로가 맞는지 확인하세요.\n"
+    "· 호스팅 서버라면 이 컴퓨터의 파일은 서버에게 보이지 않아요 — Sprintable 데스크톱 앱을 최신 판으로 올린 뒤 에이전트를 새로 시작하세요(앱이 그림 파일을 대신 읽어 올려 줘요).\n"
+    "· 앱 없이 직접 연결했다면 Sprintable 데스크톱 앱으로 이 에이전트를 설정해야 해요."
+)
+
+
+IMAGE_PATH_NOT_VISIBLE = "IMAGE_PATH_NOT_VISIBLE"  # the code a client can branch on (the first line of the answer is `Error: <code>: <text>`)
+_SHOWN_PATH_MAX = 200
+
+
+def _shown_path(p: str) -> str:
+    """the agent's own path as it is echoed back: control characters (a line break · an escape) become «?» and a very long one is cut — the answer stays one readable block"""
+    cleaned = "".join("?" if (ord(c) < 32 or ord(c) == 127) else c for c in p)
+    return cleaned if len(cleaned) <= _SHOWN_PATH_MAX else cleaned[:_SHOWN_PATH_MAX] + "…"
+
+
 async def import_image_artifact(args: ImportImageArtifactInput) -> list[TextContent]:
     """base64 이미지(또는 로컬 파일 경로) 한 번으로 업로드+artifact 생성을 원콜로 묶는다
     (story b6b9c52d·#3753) — BE `/import-image`가 GCS 업로드부터 create_artifact 위임까지
@@ -247,14 +268,7 @@ async def import_image_artifact(args: ImportImageArtifactInput) -> list[TextCont
 
             path = Path(args.image_path)
             if not path.is_file():
-                return err(
-                    f"image_path가 존재하는 일반 파일이 아닙니다: {args.image_path} — 이 MCP 서버가 돌고 있는 컴퓨터의 "
-                    "디스크에서 찾은 결과입니다. 경로가 틀렸을 수 있고, 이 서버가 호스팅(원격) 서버라면 에이전트 컴퓨터의 "
-                    "파일은 애초에 보이지 않습니다. 이 변환을 하는 버전의 맥 앱(Sprintable 데스크톱)은 앱이 image_path를 "
-                    "대신 읽어 보냅니다. 호스팅 서버에서 이 글이 보인다면 가능한 까닭 중 하나는 앱이 아직 변환을 하지 않는 낡은 버전이거나 앱을 거치지 않고 직접 연결된 것입니다 — "
-                    "그때는 image_base64(작은 그림)나 원시 엔드포인트 "
-                    "`POST $SPRINTABLE_API_URL/api/v2/visual-artifacts/import-image`를 쓰세요."
-                )
+                return err(SprintableApiError(400, IMAGE_PATH_NOT_FOUND.format(path=_shown_path(args.image_path)), code=IMAGE_PATH_NOT_VISIBLE))
             data = path.read_bytes()
             if len(data) > _MAX_IMPORT_IMAGE_BYTES:
                 return err(
