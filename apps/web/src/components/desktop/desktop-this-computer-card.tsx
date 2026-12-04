@@ -38,6 +38,9 @@ export function DesktopThisComputerCard({ bridge, hideTitle = false }: { bridge:
               : offer.phase === 'installing' ? t('updateInstalling', { version: offer.version })
               : t('updateFailed', { version: offer.version })}
           </p>
+          {offer.why && offer.todo && (offer.phase === 'available' || offer.phase === 'failed') ? (
+            <p className="basis-full text-ds-small text-ds-ink-3" data-testid="desktop-update-why" role="status">{offer.why} {offer.todo}</p>
+          ) : null}
           {offer.phase === 'available' || offer.phase === 'failed' ? (
             <Button type="button" size="md" variant="primary" disabled={!canPress} onClick={() => { void press(); }} data-testid="desktop-update-button">
               {offer.phase === 'failed' ? t('updateRetry') : t('updateNow')}

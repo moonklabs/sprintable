@@ -13,13 +13,16 @@ export interface DesktopRuntimeFound { runtime: DesktopRuntimeInApp; version: st
 
 /** story 4971 ③: the build the app offers as an update, and how far it is — the app's own closed shape (a canonical N.N.N and one of four phases) */
 export const APP_UPDATE_PHASES = ['available', 'downloading', 'installing', 'failed'] as const;
-export interface AppUpdateOffer { readonly version: string; readonly phase: (typeof APP_UPDATE_PHASES)[number] }
+/** story 5145: `why` · `todo` = the two plain sentences the APP made (in its language) for an update that cannot go or failed — both or neither; the page draws them as they are */
+export interface AppUpdateOffer { readonly version: string; readonly phase: (typeof APP_UPDATE_PHASES)[number]; readonly why?: string; readonly todo?: string }
 const OFFER_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 /** the offer when it fits the closed shape — anything else (extra keys are dropped, a bad version or phase is no offer) is null */
 export function appUpdateOfferOf(raw: unknown): AppUpdateOffer | null {
   const o = raw as Partial<AppUpdateOffer> | null | undefined;
   if (!o || typeof o !== 'object' || typeof o.version !== 'string' || !OFFER_VERSION.test(o.version) || !(APP_UPDATE_PHASES as readonly string[]).includes(o.phase as string)) return null;
-  return Object.freeze({ version: o.version, phase: o.phase as AppUpdateOffer['phase'] });
+  const line = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : null);
+  const why = line(o.why); const todo = line(o.todo);
+  return Object.freeze({ version: o.version, phase: o.phase as AppUpdateOffer['phase'], ...(why && todo ? { why, todo } : {}) });
 }
 
 /** story 5038 (C8 · B 설정 칸): the app's own settings as the page sees them — the app's closed shape (the three notices outside the window, «this computer only», the Dock badge, the menu-bar icon, «keep the app when the window closes»). Booleans only. */
@@ -274,7 +277,7 @@ let pushedOffer: AppUpdateOffer | null | undefined; // undefined = nothing pushe
 let offerNow: AppUpdateOffer | null = null;
 const offerListeners = new Set<() => void>();
 let stopOffer: (() => void) | null = null;
-const sameOffer = (a: AppUpdateOffer | null, b: AppUpdateOffer | null) => (a === null || b === null ? a === b : a.version === b.version && a.phase === b.phase);
+const sameOffer = (a: AppUpdateOffer | null, b: AppUpdateOffer | null) => (a === null || b === null ? a === b : a.version === b.version && a.phase === b.phase && a.why === b.why && a.todo === b.todo);
 
 /** the build the app offers as an update right now, or null (a browser · an older app · nothing on offer) */
 export function appUpdate(): AppUpdateOffer | null {
