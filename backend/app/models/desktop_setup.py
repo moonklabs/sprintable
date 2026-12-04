@@ -45,6 +45,10 @@ class DesktopSetup(Base):
     # spoke of it (NULL = never: an older app — the phone hides [퇴근]/[출근]). No content here; the view itself is in desktop_clock_views.
     clock_view_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     clock_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # alembic 0513 (story 5141) — the app version the COMPUTER last said (`x-desktop-app-version` on its presence) and when the server saw it. NULL = it never said: an app from before this line
+    # (shown as «모름 (오래된 앱)» — never 0 and never blank). An OBSERVATION by the computer itself, not a fact the server checked: it decides nothing and opens nothing.
+    app_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    app_version_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # the folder chosen on the web — handed back as is in the exchange; the desktop app is the judge of the path
     workdir_hint: Mapped[str | None] = mapped_column(Text, nullable=True)
     # alembic 0423 — the story the confirmation created (its first work item); the status read and the first-result mark

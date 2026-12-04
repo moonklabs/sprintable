@@ -28,6 +28,8 @@ _CORE_NO_PREFIX = {
     # story #2597: list_agent_cards — mcp_toolset.py _ALWAYS_ALLOWED와 동기화(core 취급 사유는
     # 거기 주석 참조 — 어떤 role이든 필요한 cross-cutting 발견 유틸, 단일 축 아님).
     "sprintable_list_agent_cards",
+    # story 5141: list_computer_versions — read-only org-scope, always allowed like list_team_members (mcp_toolset.py _ALWAYS_ALLOWED)
+    "sprintable_list_computer_versions",
 }
 
 
@@ -92,5 +94,5 @@ def test_tool_names_and_param_models_untouched():
     감시) — 129→132. story #4581: 채널 · 사이트 글 11종 — 132→143. story 4615: sprintable_get_story 1종 신설([일감] 축 —
     스토리를 id로 전문 읽기) — 143→144. story 5040: sprintable_cancel_planning_sprint 1종 신설([일감] 축 — 시작 안 한
     스프린트 접기, 비파괴) — 145→146."""
-    assert len(_TOOL_DEFS) == 155  # story 5100 (다): sprintable_send_progress_report 154→155 · story 5066 (K5c): sprintable_update_chat_message 153→154 · sprintable_list_chat_presets 152→153 · story 5041: delete_story · task · goal · doc · sprint back as asks 147→152 · story 5034: sprintable_show_in_chat 146→147 · story 5040: sprintable_cancel_planning_sprint 145→146 · story 4646: sprintable_get_chat_attachment 144→145
+    assert len(_TOOL_DEFS) == 156  # story 5141: sprintable_list_computer_versions 155→156 · story 5100 (다): sprintable_send_progress_report 154→155 · story 5066 (K5c): sprintable_update_chat_message 153→154 · sprintable_list_chat_presets 152→153 · story 5041: delete_story · task · goal · doc · sprint back as asks 147→152 · story 5034: sprintable_show_in_chat 146→147 · story 5040: sprintable_cancel_planning_sprint 145→146 · story 4646: sprintable_get_chat_attachment 144→145
     assert all(name.startswith("sprintable_") for name in _TOOLS)

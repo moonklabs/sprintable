@@ -189,6 +189,33 @@ async def touch_presence(db: AsyncSession, setup_id: uuid.UUID, token: str | Non
     return bool(res.rowcount)
 
 
+APP_VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z .+()_-]{0,63}$")  # «0.2.504 (4bac093)» · «0.2.510» · «0.3.0-beta.1»: a closed alphabet, 64 at most — never a path, a line or markup
+APP_VERSION_REFRESH = timedelta(minutes=5)  # an unchanged value is written again (its «seen at») no more often than this
+
+
+def clean_app_version(raw: str | None) -> str | None:
+    """story 5141: the app version a computer says, or None for anything that is not one (absent · too long · not the closed alphabet) — an unusable value is dropped silently, never an error (a presence must stay ok)."""
+    if raw is None:
+        return None
+    v = raw.strip()
+    return v if APP_VERSION_RE.fullmatch(v) else None
+
+
+async def record_app_version(db: AsyncSession, setup_id: uuid.UUID, raw: str | None) -> bool:
+    """story 5141: keep what the computer said about its own app version, with the time the server saw it. One UPDATE with the guard in its WHERE (a presence every minute writes nothing while the value is the
+    same and was seen in the last 5 minutes). The setup is the TOKEN's own (`_device`) — a presence cannot say it for another device. Returns whether anything was written."""
+    v = clean_app_version(raw)
+    if v is None:
+        return False
+    now = _now()
+    res = await db.execute(
+        update(DesktopSetup)
+        .where(DesktopSetup.id == setup_id, or_(DesktopSetup.app_version.is_distinct_from(v), DesktopSetup.app_version_seen_at.is_(None), DesktopSetup.app_version_seen_at < now - APP_VERSION_REFRESH))
+        .values(app_version=v, app_version_seen_at=now)
+    )
+    return bool(res.rowcount)
+
+
 async def touch_heard(db: AsyncSession, setup_id: uuid.UUID, token: str | None = None) -> bool:
     """story 4981 (Kadir 5854 ①): the device's own word that is NOT a stream tick or a report — it stamps `last_heard_at` of the token the request came with (`token`; None = every live token of the device) and NOTHING else:
     not `last_used_at`. `last_used_at` is what the 5853 rule «no tick and no report for 400 s → refused» judges a presence host by, so a usage report must not renew it (a computer whose stream died would otherwise stay

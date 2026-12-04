@@ -704,6 +704,20 @@ class ComputerListResponse(BaseModel):
     truncated: bool = False  # more computers than the list holds (the newest are here)
 
 
+class ComputerVersionItem(BaseModel):
+    """story 5141 — one computer and the app version it said. No secret and nothing that opens a door: a name, a version text, two times."""
+    computer_id: uuid.UUID
+    device_name: str
+    app_version: str | None = None  # None = it never said (an app from before this line): the reader says «모름 (오래된 앱)»
+    app_version_seen_at: datetime | None = None
+    last_heard_at: datetime | None = None
+
+
+class ComputerVersionsResponse(BaseModel):
+    computers: list[ComputerVersionItem]
+    truncated: bool = False
+
+
 class SetupRecipeRole(BaseModel):
     role: str
     kind: Literal["human", "agent", "either"]  # human → the person confirming · agent → a runtime · either → a runtime or owner «me»
@@ -987,6 +1001,18 @@ class RevokeResponse(BaseModel):
     already_disconnected: bool
     revoked_at: datetime
     revoked_by_name: str | None
+
+
+@router.get("/computers/versions", response_model=ComputerVersionsResponse)
+async def get_computer_versions(
+    db: AsyncSession = Depends(get_db),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+):
+    """story 5141 — which app version each computer of the organization runs (name · version · when seen · last heard). Read by a MEMBER of the organization — a person or an agent alike (PO 12-04: the product sets no separate right for agents;
+    `get_verified_org_id_no_project_gate` is the membership check). Nothing here is a secret, and nothing here changes anything."""
+    from app.services.desktop_computers import list_computer_versions
+
+    return ComputerVersionsResponse(**await list_computer_versions(db, org_id=org_id))
 
 
 @router.get("/computers", response_model=ComputerListResponse)

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Sequence
 
 from sqlalchemy import select
@@ -177,6 +177,49 @@ async def list_computers(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.U
             "live_setups": sum(1 for it in its if it["state"] == "handed_over"), "active_keys": sum(it["active_keys"] for it in its),
             "setups": its,
         })
+    return {"computers": computers, "truncated": capped or len(groups) > LIST_COMPUTERS_MAX}
+
+
+async def list_computer_versions(db: AsyncSession, *, org_id: uuid.UUID) -> dict:
+    """story 5141: which app version each COMPUTER of the org runs — for anyone who is a MEMBER of the org (a person or an agent: the caller's membership is checked by the route; the product sets no separate
+    right for agents). Only what the computer itself said and is not a secret: its name, the version it said (+ when the server saw it), and when the server last heard from it. A computer that never said a
+    version (an app from before this line) has `app_version: None` — the reader says «모름 (오래된 앱)»; never 0, never blank. Only computers with at least one setup that is still connected; newest first.
+    A computer's version is the one of its setup that said it most recently."""
+    from sqlalchemy import func
+
+    from app.models.desktop_relay import DesktopDeviceToken
+
+    facts, capped = await org_setup_facts(db, org_id)
+    index = assign_computers(org_id, facts)
+    groups: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for f in facts:  # newest confirmed first
+        groups.setdefault(index[f.id], []).append(f.id)
+    ids = [sid for sids in groups.values() for sid in sids]
+    if not ids:
+        return {"computers": [], "truncated": capped}
+    rows = {r.id: r for r in (await db.execute(
+        select(DesktopSetup.id, DesktopSetup.device_name, DesktopSetup.revoked_at, DesktopSetup.exchanged_at, DesktopSetup.app_version, DesktopSetup.app_version_seen_at)
+        .where(DesktopSetup.id.in_(ids), DesktopSetup.org_id == org_id)
+    )).all()}
+    heard = dict((await db.execute(
+        select(DesktopDeviceToken.setup_id, func.max(DesktopDeviceToken.last_heard_at))
+        .where(DesktopDeviceToken.setup_id.in_(ids), DesktopDeviceToken.revoked_at.is_(None)).group_by(DesktopDeviceToken.setup_id)
+    )).all())
+    computers: list[dict] = []
+    for cid, sids in groups.items():
+        live = [rows[s] for s in sids if s in rows and rows[s].revoked_at is None and rows[s].exchanged_at is not None]
+        if not live:
+            continue
+        said = [r for r in live if r.app_version is not None]
+        newest = max(said, key=lambda r: r.app_version_seen_at or datetime.min.replace(tzinfo=timezone.utc)) if said else None
+        times = [heard[r.id] for r in live if heard.get(r.id) is not None]
+        computers.append({
+            "computer_id": cid, "device_name": rows[sids[0]].device_name if sids[0] in rows else live[0].device_name,
+            "app_version": newest.app_version if newest else None, "app_version_seen_at": newest.app_version_seen_at if newest else None,
+            "last_heard_at": max(times) if times else None,
+        })
+        if len(computers) >= LIST_COMPUTERS_MAX:
+            break
     return {"computers": computers, "truncated": capped or len(groups) > LIST_COMPUTERS_MAX}
 
 
