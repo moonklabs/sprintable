@@ -77,6 +77,7 @@ services:
       OPS_RESTART_TS: "a Cloud Run restart trigger, not a setting"
     added:  # new on the VM
       TRUST_FORWARDED_FOR: "true"
+      AUTH_FAILURE_PURGE_DAYS: "7"  # story 5139: dev ONLY — the minute sweep deletes agent_auth_failure rows older than 7 days (batch: the code default, 5000). A name the live Cloud Run service does not have (the setting is off by default), so it is `added`, not an override. prod.yaml is not touched: prod turns it on after the teacher's OK
     live_plain:  # names whose value is taken from the private plain file (PO exports it from the live service)
       - ADMIN_OPERATOR_ALLOWLIST
       - APPLE_KEY_ID
