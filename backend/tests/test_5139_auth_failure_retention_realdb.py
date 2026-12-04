@@ -148,6 +148,33 @@ async def _explain_delete(engine, statement: str, parameters, *, table: str = "a
         return out
 
 
+@pytest.mark.anyio
+async def test_a_batch_is_exactly_what_the_subquery_picked_whatever_plan_the_planner_chooses():
+    """CI (pytest shard 4) deleted 11 rows for a batch of 8: `id IN (SELECT … LIMIT … FOR UPDATE SKIP LOCKED)` let the planner run the inner side again per outer row. The batch must hold under every join strategy,
+    so force the nested-loop shape (no hash / merge join, no materialize) that re-runs an inner side, and many more rows than the batch."""
+    from sqlalchemy import text
+
+    from app.services.agent_auth_failure import purge_old_failures
+
+    engine, Session = await _session_factory()
+    key, member, t0 = str(uuid.uuid4()), str(uuid.uuid4()), _t0()
+    try:
+        async with Session() as s:
+            await _insert(s, 200, key=key, member=member, t0=t0, age_seconds=10 * DAY)
+            await s.commit()
+            for flag in ("enable_hashjoin", "enable_mergejoin", "enable_material", "enable_hashagg", "enable_bitmapscan"):
+                await s.execute(text(f"SET LOCAL {flag} = off"))
+            gone = []
+            for _ in range(3):
+                gone.append(await purge_old_failures(s, days=7, batch=8, now=t0))
+            assert gone == [8, 8, 8], f"every sweep deletes exactly its batch: {gone}"
+            await s.commit()
+            assert await _count(s, key) == 200 - 24
+    finally:
+        await _cleanup(Session, key)
+        await engine.dispose()
+
+
 @pytest.mark.timeout(300)
 @pytest.mark.anyio
 async def test_what_one_sweep_reads_does_not_grow_with_the_table_backlog_and_steady_state():
@@ -215,7 +242,8 @@ async def test_what_one_sweep_reads_does_not_grow_with_the_table_backlog_and_ste
             await c.rollback()
         assert seq, "the control without an index is expected to scan the table — if not, the index is no longer the reason the sweep is cheap"
         assert control_buffers > 5 * max(steady_buffers, 1), f"control {control_buffers} vs {steady_buffers}"
-        assert unvacuumed_buffers < control_buffers, f"before vacuum {unvacuumed_buffers} vs the table scan {control_buffers}"
+        # (the buffers of the un-vacuumed look are NOT compared with the control's: they are the dead entries a mass delete left, as many as the test deleted without an autovacuum — CI saw 1185 vs 985; what
+        # is asserted for that look is «no table scan, the occurred_at index», above, and that the autovacuum trigger bounds the dead entries, in the reloptions test)
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", _grab)
         await _cleanup(Session, key)

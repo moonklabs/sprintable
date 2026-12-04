@@ -15,7 +15,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select, text
 
 logger = logging.getLogger(__name__)
 
@@ -33,17 +33,16 @@ async def purge_old_failures(session, *, days: int, batch: int, now: datetime | 
     «rows older than the cut» without that index read the table every minute. `FOR UPDATE SKIP LOCKED` locks only the batch and never waits for a writer."""
     if days < 1 or batch < 1:
         return 0
-    from app.models.agent_auth_failure import AgentAuthFailure
-
     cut = (now or datetime.now(timezone.utc)) - timedelta(days=days)
-    old = (
-        select(AgentAuthFailure.id)
-        .where(AgentAuthFailure.occurred_at < cut)
-        .order_by(AgentAuthFailure.occurred_at)
-        .limit(batch)
-        .with_for_update(skip_locked=True)
+    # `id = ANY(ARRAY(subquery))`, NOT `id IN (subquery)`: ARRAY(subquery) is an InitPlan — run ONCE, so the batch is exactly what the subquery picked. As `IN (subquery)` the planner may run the
+    # inner side again for each outer row (a nested loop; CI's plan did), and `LIMIT` + `FOR UPDATE SKIP LOCKED` is not repeatable — it deleted 11 rows for a batch of 8.
+    result = await session.execute(
+        text(
+            "DELETE FROM agent_auth_failure WHERE id = ANY(ARRAY("
+            "SELECT id FROM agent_auth_failure WHERE occurred_at < CAST(:cut AS timestamptz) ORDER BY occurred_at LIMIT CAST(:batch AS integer) FOR UPDATE SKIP LOCKED))"
+        ),
+        {"cut": cut, "batch": batch},
     )
-    result = await session.execute(delete(AgentAuthFailure).where(AgentAuthFailure.id.in_(old)))
     return result.rowcount or 0
 
 
