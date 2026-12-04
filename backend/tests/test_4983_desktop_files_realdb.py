@@ -631,14 +631,24 @@ async def test_31_an_answer_must_be_fresh_a_stale_future_or_long_lived_envelope_
         assert (await _put(c, device, cid, _answer_env(sid, key, project, expires_at=now_ms() + 600_000))).status_code == 200, "the ten minutes the host gives an answer pass"
 
 
-async def test_32_two_looks_that_arrive_together_cannot_both_pass_the_poll_gap(world):
+async def test_32_two_looks_that_arrive_together_cannot_both_pass_the_poll_gap(world, monkeypatch):
+    """The four looks «arrive together»: the service's clock stands still while they run (story 5075's way — the gap is `now - the row's polled_at < 0.5 s`, and on a slow runner the second look to get the row's lock really
+    came more than half a second after the first, so it passed the gap legitimately: CI run 47280011962 saw [429, 200, 200, 429]). With the clock fixed the gap reads 0 for every look after the first, however long the requests take:
+    exactly one look passes and the other three are the «too fast» refusal. Taking the judgement after the lock away lets all four pass — that is what this test is for."""
     import asyncio
+
+    from app.services import desktop_files as df
 
     async with _client() as c:
         device, _a, phone, sid, project = await _setup(c, "d4983 mac ad")
         cid, _key = await _asked(c, device, sid, phone, project)
-        rs = await asyncio.gather(*(_get(c, sid, cid) for _ in range(4)))
-        assert sorted(r.status_code for r in rs).count(200) == 1, [r.status_code for r in rs]
+        fixed = df._now()  # the row ends in the future of this moment, and nothing has looked at it yet (`polled_at` is empty)
+        with monkeypatch.context() as m:
+            m.setattr(df, "_now", lambda: fixed)
+            rs = await asyncio.gather(*(_get(c, sid, cid) for _ in range(4)))
+        codes = sorted(r.status_code for r in rs)
+        assert codes == [200, 429, 429, 429], codes
+        assert all(r.json()["error"]["code"] == "files_polled_too_fast" for r in rs if r.status_code == 429)
 
 
 async def test_33_a_full_size_legal_answer_is_taken_and_one_past_the_envelope_cap_is_not(world):
