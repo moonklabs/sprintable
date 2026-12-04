@@ -27,6 +27,7 @@ def test_application_name_appends_suffix_for_raw_listen(monkeypatch):
 def test_application_name_falls_back_locally_without_cloud_run_env(monkeypatch):
     monkeypatch.delenv("K_SERVICE", raising=False)
     monkeypatch.delenv("K_REVISION", raising=False)
+    monkeypatch.delenv("APP_COMMIT_SHA", raising=False)  # story 5137: the backend image carries its commit and names the build by it
     assert db_application_name() == "local:dev"
 
 
