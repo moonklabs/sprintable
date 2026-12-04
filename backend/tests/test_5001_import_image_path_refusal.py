@@ -27,8 +27,14 @@ async def test_a_path_this_server_cannot_see_is_refused_with_what_to_do_in_plain
     missing = str(tmp_path / "shot-1440.png")
     text = _text(await import_image_artifact(ImportImageArtifactInput(title="t", image_path=missing)))
     assert missing in text, "the path the agent gave is named"
-    for must in ("최신 판", "새로 시작", "데스크톱 앱", "이미 이 컴퓨터에서 돌고 있는 경우"):
+    for must in ("최신 버전", "새로 시작", "데스크톱 앱", "이미 이 컴퓨터에서 돌고 있는 경우"):
         assert must in text, must  # the app update + restart · the direct-connection case · the «this server already runs on this computer, check the path» case (never read as «run it yourself»)
+
+
+@pytest.mark.anyio
+async def test_the_refusal_says_version_not_the_teams_word_for_a_build(tmp_path):
+    text = _text(await import_image_artifact(ImportImageArtifactInput(title="t", image_path="/Users/someone/shot.png")))
+    assert "최신 판" not in text and "최신 버전" in text  # a person who sees it for the first time says «버전»
 
 
 @pytest.mark.anyio
