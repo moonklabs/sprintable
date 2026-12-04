@@ -7798,6 +7798,8 @@
     "title": "데스크톱 앱",
     "targetLabel": "대상 macOS (Apple Silicon)",
     "versionLabel": "버전 {version}",
+    "oldAppNoVersion": "버전을 알려 주지 않는 앱이에요 — 오래된 앱일 수 있어요. 새로 받아 바꿔 주세요.",
+    "oldAppGet": "새로 받기",
     "deviceChipAria": "{name}에 연결됨",
     "updateAvailable": "새 버전이 나왔어요 · {version}",
     "updateNow": "지금 업데이트",
