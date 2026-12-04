@@ -211,6 +211,17 @@ interface ChatInputProps {
   workingAgents?: { id: string; name: string; runtimeType: string | null; /** the server's word (`host_run` of GET /working): a HOST runs this agent. Only those read `delivery_mode` — the choice is drawn for them alone. Absent = not known = not drawn. */ hostRun?: boolean }[];
 }
 
+/**
+ * story 5143 — the words a send took off the box. The box stays open while a send is out, so by the time it ends the person may have typed more:
+ * the same words → empty · the same words with more only ADDED after them → the «more» (without the space that joined them) · anything else (the sent words were edited or written over) → left exactly as it is, nothing is guessed away.
+ */
+export function takeOffSent(current: string, sent: string, appendOnly = true): string {
+  if (current === sent) return '';
+  // `appendOnly` = the box was only ever ADDED to since the send began: a person who selected the words and typed over them (a new text that merely starts with the sent one) keeps everything they wrote
+  if (appendOnly && sent !== '' && current.startsWith(sent)) return current.slice(sent.length).replace(/^\s+/, '');
+  return current;
+}
+
 export function ChatInput({ onSend, onUploadFile, disabled, placeholder, projectId, onMentionIdsChange, commandTargets, threadId, onEscape, currentTeamMemberId, participants, prefillCommand, incomingFiles, onDraftChange, workingAgents }: ChatInputProps) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const t = useTranslations('chats');
@@ -262,6 +273,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mentionedIdsRef = useRef<string[]>([]);
+  // story 5143: the ids chosen in the breath a send is out (null = no send out) — they belong to the NEXT message, so the send takes off only the ids it carried (a member named again counts as chosen again)
+  const pickedDuringSendRef = useRef<string[] | null>(null);
+  // story 5143: the words a send carries and whether the box was only added to since (see takeOffSent) — null = no send out
+  const sendWindowRef = useRef<{ sent: string; appendOnly: boolean } | null>(null);
   // story 5046 (C13): the same ids as a state (the ref does not redraw) — and the sender's pick of WHEN a working agent gets this message (a pick is for ONE message: «지금» again after each send)
   const [mentionedNow, setMentionedNow] = useState<string[]>([]);
   const [delivery, setDelivery] = useState<DeliveryChoiceValue>('now');
@@ -356,6 +371,12 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     return () => { cancelled = true; };
   }, [mentionQuery, projectId, tc]);
 
+  // story 5143: the three lists the text can open (@ · # · /) — closed when a send starts and when the words that opened them are gone
+  const closePickers = () => { setMentionQuery(null); setMentionMembers([]); entityPicker.close(); setCommandQuery(null); };
+
+  // story 5143: the box keeps the keyboard through a send (and takes it back if a press moved it to the button)
+  const keepFocusInBox = () => { textareaRef.current?.focus(); };
+
   const adjustHeight = () => {
     const el = textareaRef.current;
     if (!el) return;
@@ -394,6 +415,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   }, [threadId, text]);
 
   const handleTextChange = (nextValue: string, cursorPos: number) => {
+    if (sendWindowRef.current && !nextValue.startsWith(sendWindowRef.current.sent)) sendWindowRef.current.appendOnly = false; // story 5143: the sent words were edited / written over during the send
     setText(nextValue);
     adjustHeight();
     const mq = getMentionQuery(nextValue, cursorPos);
@@ -431,6 +453,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     setText(nextText);
     setMentionQuery(null);
     setMentionMembers([]);
+    if (pickedDuringSendRef.current && !pickedDuringSendRef.current.includes(member.id)) pickedDuringSendRef.current = [...pickedDuringSendRef.current, member.id];
     if (!mentionedIdsRef.current.includes(member.id)) {
       mentionedIdsRef.current = [...mentionedIdsRef.current, member.id];
       setMentionedNow(mentionedIdsRef.current);
@@ -457,7 +480,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // story 5059 (B1) — «카드로 보이기»: the picked object is sent AS a message of its reference token alone (the room draws a paragraph that is one reference as a card); the draft stays, minus the «#query» the picker was opened by.
   // The send is the one every message takes — a failure is the ordinary «전송 실패».
   const showEntityAsCard = async (entity: EntityResult) => {
-    if (sending || sendingRef.current || disabled || !canShowAsCard(entity)) return;
+    if (sending || sendingRef.current || steerSending || steerSendingRef.current || disabled || !canShowAsCard(entity)) return; // (not while an instruction is out either)
     const textarea = textareaRef.current;
     const cursorPos = textarea?.selectionStart ?? text.length;
     sendingRef.current = true;
@@ -473,7 +496,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       sendingRef.current = false;
       setSending(false);
     }
-    const { text: nextText, caretPos } = dropEntityTrigger(text, cursorPos);
+    // story 5143: the box stays open while the card goes out — what was typed meanwhile is kept; the «#query» comes off only where it was (the text before the cursor is the same), else the box is left as the person has it
+    const live = textareaRef.current?.value ?? text;
+    if (live.slice(0, cursorPos) !== text.slice(0, cursorPos)) return;
+    const { text: nextText, caretPos } = dropEntityTrigger(live, cursorPos);
     setText(nextText);
     requestAnimationFrame(() => {
       textarea?.focus();
@@ -519,10 +545,17 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
 
   const handleSend = async () => {
     const trimmed = text.trim();
-    if ((!trimmed && pendingFiles.length === 0) || sending || sendingRef.current || disabled) return;
+    if ((!trimmed && pendingFiles.length === 0) || sending || sendingRef.current || steerSendingRef.current || disabled) return; // (not while an instruction is out either: one draft goes to one place)
 
     sendingRef.current = true;
     setSending(true);
+    keepFocusInBox(); // story 5143: at once, inside the press (a phone gives the keyboard back only to a focus() made while the gesture is still running — not after an await)
+    pickedDuringSendRef.current = [];
+    const sentRaw = text;
+    sendWindowRef.current = { sent: sentRaw, appendOnly: true };
+    closePickers(); // story 5143: a list opened by the words that are going out must not be completed INTO them while the send is out (that would rewrite the sent words and the take-off would cut the wrong part)
+    const sentFiles = pendingFiles;
+    const sentMentionIds = mentionedIdsRef.current; // story 5143: the ids as the send STARTED (an @name chosen while a file uploads is the next message's)
     setUploadFailed(false); setAttachNeedsProject(false);
     setSendFailed(false);
     try {
@@ -541,7 +574,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       try {
         await onSend(
           trimmed,
-          mentionedIdsRef.current.length > 0 ? mentionedIdsRef.current : undefined,
+          sentMentionIds.length > 0 ? sentMentionIds : undefined,
           attachments && attachments.length > 0 ? attachments : undefined,
           // story 5046: the 4th word only when «끝나고 이어서» is chosen AND the choice is drawn — «지금» (the default) sends the call exactly as it was before this story
           ...(choiceNowRef.current.shown && choiceNowRef.current.delivery === 'after_turn' ? (['after_turn'] as const) : []),
@@ -551,16 +584,23 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(true);
         return;
       }
-      setText('');
-      setPendingFiles([]);
+      // story 5143: not setText('') — the keys typed while the send was out are the next message (read from the box itself: this runs a render later than the press)
+      const rest = takeOffSent(textareaRef.current?.value ?? sentRaw, sentRaw, sendWindowRef.current?.appendOnly ?? true);
+      setText(rest);
+      if (rest === '') closePickers(); // (a list opened by the words that went out is closed with them — the press no longer blurs the box, which is what used to close it)
+      setPendingFiles((cur) => cur.filter((f) => !sentFiles.includes(f)));
       setDroppedFiles(0);
       setCommandQuery(null);
-      mentionedIdsRef.current = [];
-      setMentionedNow([]);
+      const pickedLater = pickedDuringSendRef.current ?? []; // story 5143: the ids chosen after the send started stay for the next message
+      mentionedIdsRef.current = pickedLater;
+      setMentionedNow(pickedLater);
       setDelivery('now');
-      onMentionIdsChange?.([]);
+      onMentionIdsChange?.(pickedLater);
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      requestAnimationFrame(adjustHeight); // (a rest that is left needs its height; an empty box gets it from the effect on `text === ''`)
     } finally {
+      pickedDuringSendRef.current = null;
+      sendWindowRef.current = null;
       sendingRef.current = false;
       setSending(false);
     }
@@ -574,11 +614,15 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // 그대로 보여준다(임의 문구 창작 금지 — extractBackendErrorMessage 기존 관례).
   const handleSendSteer = async () => {
     const instruction = text.trim();
-    if (!instruction || steerSending || steerSendingRef.current || disabled) return;
+    if (!instruction || steerSending || steerSendingRef.current || sendingRef.current || disabled) return; // (not while a message is out either: one draft goes to one place)
     // story 4920 — the work item is OPTIONAL context (an instruction is «to whom · what»: the target and the text). A missing target is said out loud: Enter used to do nothing at all.
     if (!steerTargetId) { setSteerError(t('steerNeedTarget')); return; }
     steerSendingRef.current = true;  // story 5043: a flag read at once, like the plain send (two presses in one breath published the instruction twice)
     setSteerSending(true);
+    keepFocusInBox(); // story 5143 (see handleSend)
+    const sentRaw = text;
+    sendWindowRef.current = { sent: sentRaw, appendOnly: true };
+    closePickers(); // (see handleSend)
     setSteerError(null);
     try {
       const res = await fetchWithAuth('/api/events/publish', {
@@ -610,15 +654,21 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         );
         return;
       }
-      setText('');
-      setSteerTargetId('');
-      setSteerWorkItem(null);
-      setSteerWorkItemQuery('');
-      setSteerMode(false);
-      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      const rest = takeOffSent(textareaRef.current?.value ?? sentRaw, sentRaw, sendWindowRef.current?.appendOnly ?? true); // story 5143 (see handleSend)
+      setText(rest);
+      if (rest === '') {
+        setSteerTargetId('');
+        setSteerWorkItem(null);
+        setSteerWorkItemQuery('');
+        setSteerMode(false);
+        closePickers(); workItemPicker.close();
+        if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      } // …else the person went on writing: they are still giving an instruction — the panel, the target and the work item stay (the rest is not turned into an ordinary message behind their back)
+      requestAnimationFrame(adjustHeight);
     } catch {
       setSteerError(t('sendFailed'));
     } finally {
+      sendWindowRef.current = null;
       steerSendingRef.current = false;
       setSteerSending(false);
     }
@@ -727,8 +777,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   };
 
   const atMaxAttachments = pendingFiles.length >= MAX_ATTACHMENTS;
-  const canSend = (text.trim().length > 0 || pendingFiles.length > 0) && !sending && !disabled;
-  const canSteerSend = text.trim().length > 0 && !!steerTargetId && !steerSending && !disabled; // story 4920 — the work item is not required
+  const canSend = (text.trim().length > 0 || pendingFiles.length > 0) && !sending && !steerSending && !disabled;
+  const canSteerSend = text.trim().length > 0 && !!steerTargetId && !steerSending && !sending && !disabled; // story 4920 — the work item is not required
 
   return (
     <div
@@ -1143,7 +1193,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               setCommandQuery(null);
             }, 150);
           }}
-          disabled={disabled || sending || steerSending}
+          // story 5143: the box is NOT locked while a send is out — a focused element that turns `disabled` loses the keyboard focus (measured in Chromium: blur + activeElement = body, and it is not given back when the box is enabled again; on a phone the soft keyboard goes down with it). Only the parent's `disabled` still switches it off. What is typed in that breath is the next message: the send takes off only the words it sent (takeOffSent)
+          disabled={disabled}
+          aria-busy={sending || steerSending || undefined}
           placeholder={steerMode ? t('steerPanelInstructionPlaceholder') : (placeholder ?? t('inputPlaceholderMobile'))}
           // story 5031 (C1 2b): the same two-row layout applies in a NARROW CONTAINER (`@max-2xs` = under 288 px — the kit's 256 thread slot, whose slot wrapper is the `@container`): a 256 px slot left the field 87 px wide beside the buttons.
           // story 4906 (Yuna lap 3): on a phone the text is written FROM THE LEFT AT THE TOP of the box — the field takes the whole first row (`max-sm:order-first` + `flex-[1_1_100%]`) and the clip · ▾ · compass row sits under it with the send button at the right end; from `sm` up the one row is as before
@@ -1155,6 +1207,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           type="button"
           variant={(steerMode ? canSteerSend : canSend) ? 'primary' : 'quiet'}
           className="flex-shrink-0 px-3 disabled:border-transparent max-sm:ms-auto @max-2xs:ms-auto"
+          // story 5143: pressing the button must not move the focus off the box. Measured in Chromium (mouse and touch emulation): without a guard the focus goes to the button and the box gets a blur — on a finger that is the compat `mousedown` that follows `touchend`.
+          // A guard on `pointerdown` keeps the focus before any of that (and cancels the compat mouse events — the click still comes); the `mousedown` one is the same for an engine that sends the mouse event without a pointer event first. `touchstart` cannot carry it: a cancelled touchstart drops the click.
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => void (steerMode ? handleSendSteer() : handleSend())}
           disabled={steerMode ? !canSteerSend : !canSend}
           aria-label={t('sendAction')}
