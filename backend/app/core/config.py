@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     # (`SET LOCAL statement_timeout`, set at the beginning of every transaction of the session, so it survives a mid-request commit). Not the worker pool, not the internal cron / auth routes (`/api/v2/internal/…`: a cleanup that
     # deletes 200 000 rows is meant to run long), not migrations / backfills (their own connections). 0 = off. PgBouncer-safe (`SET LOCAL`, not a startup parameter).
     db_request_statement_timeout_ms: int = 30_000
+    # story 5139 — the agent API-key failure ledger (`agent_auth_failure`: one row per 401, 30 000 a day on prod, nothing deleted it) keeps its rows this many days; older rows are deleted in batches by the minute
+    # sweep (`/internal/cron/changes-purge`). 0 = OFF (the default: a deletion cannot be taken back, so a deploy alone deletes nothing on prod — the person who runs it sets `AUTH_FAILURE_PURGE_DAYS`). A value
+    # below 1 day is off too: the two readers of the ledger look at the last 5 MINUTES (agent_auth_failure.py · command_center.py), and a typo must never reach them.
+    auth_failure_purge_days: int = 0
+    auth_failure_purge_batch: int = 5_000  # rows one sweep deletes at most (one short statement; a backlog is taken down a batch a minute)
     db_idle_in_txn_timeout_ms: int = 900_000  # PO 11-09: 15 min — the zombies of 11-09 were hours old, and a few legitimate request paths (SSE backfill · direct webhook fan-out · request-pool cron) can sit past 5 min
     # story #4867 — background work that takes a REQUEST-pool place per piece is let through `limit` at a time (app/core/bounded_gate.py; 0 = no gate). Nothing is dropped: the rest wait their turn.
     pg_notify_max_concurrent: int = 4  # one org-wide event = one pg_notify per member (a 40-member org took 30 of 30 places at once)

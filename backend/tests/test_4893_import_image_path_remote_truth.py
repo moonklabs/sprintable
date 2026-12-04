@@ -29,9 +29,10 @@ async def test_a_path_the_server_cannot_see_is_refused_with_the_reason_and_the_o
     text = out[0].text
     assert text.startswith("Error:")
     assert "일반 파일" in text, "the old wording stays (existing callers · tests)"
-    assert "돌고 있는 컴퓨터의 디스크" in text and "호스팅" in text, "it says WHICH disk it looked on, and that a hosted server cannot see the agent's computer"
+    assert "호스팅" in text and "서버에게 보이지 않아요" in text, "it says that a hosted server cannot see this computer's files (story 5001: in plain words, not «which disk»)"
     assert "이 MCP 서버는 원격이라" not in text, "never an unconditional «remote»: a server run on the agent's own computer is not remote (stdio · uvx · local HTTP)"
-    assert "맥 앱" in text and "image_base64" in text and "/api/v2/visual-artifacts/import-image" in text, "and what to do instead"
+    assert "데스크톱 앱" in text and "최신 버전" in text and "새로 시작" in text, "and what to do: update the app and start the agent again"
+    assert "image_base64" not in text and "import-image" not in text, "story 5001 (PO 12-04): the refusal no longer pushes anyone to retype a picture as base64 or to a raw endpoint"
     client.post.assert_not_called()
 
 
@@ -110,8 +111,8 @@ async def test_the_refusal_does_not_diagnose_it_only_names_a_possible_cause(tmp_
         out = await va.import_image_artifact(va.ImportImageArtifactInput(title="Shot", image_path=str(tmp_path / "typo.png")))
     text = out[0].text
     assert "이 글이 보이면 앱이 낡았" not in text, "stated as a diagnosis"
-    assert "가능한 까닭 중 하나" in text
-    assert "경로가 틀렸을 수 있고" in text, "a typo stays the first cause named"
+    assert "호스팅 서버라면" in text and "직접 연결했다면" in text, "each way is a condition («if hosted» · «if connected without the app»), none is a diagnosis"
+    assert "경로가 맞는지 확인하세요" in text, "a typo stays the first cause named (story 5001: the first bullet, for a server already running on this computer)"
 
 
 def test_no_sentence_names_the_mac_app_as_the_unconditional_reader():
@@ -132,7 +133,7 @@ async def test_the_refusal_puts_the_app_condition_in_the_sentence_that_promises_
     with patch.object(va, "client", client):
         out = await va.import_image_artifact(va.ImportImageArtifactInput(title="Shot", image_path=str(tmp_path / "typo.png")))
     text = out[0].text
-    assert "이 변환을 하는 버전의 맥 앱" in text
+    assert "호스팅 서버라면" in text and "앱이 그림 파일을 대신 읽어 올려 줘요" in text, "the promise that the app reads the file sits inside the «if hosted» sentence (story 5001 wording)"
     assert "맥 앱(Sprintable 데스크톱)으로 붙은 에이전트는 앱이 image_path를" not in text
 
 

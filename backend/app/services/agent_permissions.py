@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.services.agent_runtime import DesktopRuntimeId
-from app.models.agent_permission import AgentPermissionRequest, RemoteDevice, RemoteDevicePairing, RemoteDevicePairingOffer
+from app.models.agent_permission import AgentPermissionRequest, RemoteDevice, RemoteDevicePairing, RemoteDevicePairingOffer, RemoteDevicePairingSession
 from app.models.desktop_relay import DesktopDeviceToken, DesktopSession
 from app.models.desktop_setup import DesktopSetup
 from app.services.envelope_shape import check_envelope
@@ -590,6 +590,43 @@ class PairingSnapshot(BaseModel):
     pairings: list[PairingReport] = Field(max_length=16)
     # story 5025 (B1): what the computer says it does — `seal_to_v1`: it asks `seal-targets` before it seals a card. Words this server does not know are ignored (a newer host says more); a list of ordinary words, not a place for text
     capabilities: list[Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]] = Field(default_factory=list, max_length=8)
+    # story 4966: the phones a PERSON took off this computer (their key fingerprints) since its last report — said by name, because a snapshot that merely LACKS a phone cannot tell a person's removal from a list that was
+    # empty for a moment (the daemon reports at every connection, and its list is empty while its identity is not here yet or a file could not be read). Absent = as before: a missing phone is «the device dropped it
+    # on its own». Removal direction only: it names pairs of THIS computer that already exist, and adds nothing.
+    removed: list[Annotated[str, Field(pattern=_HASH_PATTERN)]] = Field(default_factory=list, max_length=16)
+
+
+async def _group_setup_ids(db: AsyncSession, setup: DesktopSetup) -> list[uuid.UUID]:
+    """this setup and the other connected setups of the same computer (a phone paired through one of them is given to the others — story 4618); on its own when the grouping cannot be read whole"""
+    from app.services.desktop_computers import ComputerGroupingIncomplete, computer_index, setup_ids_of_computer
+
+    try:
+        index = await computer_index(db, setup.org_id, complete=True)
+        mine = index.get(setup.id)
+        siblings = await setup_ids_of_computer(db, setup.org_id, mine, live_only=True, index=index) if mine is not None else []
+    except ComputerGroupingIncomplete:
+        siblings = []
+    return sorted({setup.id, *siblings}, key=str)
+
+
+async def _paired_again_since(db: AsyncSession, group: list[uuid.UUID], phone_id: uuid.UUID, since: datetime) -> bool:
+    """story 4966: has this phone key gone through a NEW pairing — after `since` (the server's own clock: the removal) — with this computer or another setup of it? The proof is a row only a person's session can make
+    (the phone's half of a pairing — `pairing-sessions/*` · `pairing-offers` — is a person's login session only, story 5135): a new-procedure session whose reveal came after the removal and was not burned, or an
+    old-procedure offer made after it. A list that comes back WITHOUT one is not a pairing — it is a file put back (an older copy of the computer's pin list)."""
+    session = (await db.execute(
+        select(RemoteDevicePairingSession.id).where(
+            RemoteDevicePairingSession.setup_id.in_(group), RemoteDevicePairingSession.phone_key_id == phone_id,
+            RemoteDevicePairingSession.revealed_at.is_not(None), RemoteDevicePairingSession.revealed_at > since, RemoteDevicePairingSession.burned_at.is_(None),
+        ).limit(1)
+    )).first()
+    if session is not None:
+        return True
+    offer = (await db.execute(
+        select(RemoteDevicePairingOffer.id).where(
+            RemoteDevicePairingOffer.setup_id.in_(group), RemoteDevicePairingOffer.remote_device_id == phone_id, RemoteDevicePairingOffer.created_at > since,
+        ).limit(1)
+    )).first()
+    return offer is not None
 
 
 async def replace_pairings(db: AsyncSession, setup: DesktopSetup, snapshot: PairingSnapshot) -> dict:
@@ -612,7 +649,17 @@ async def replace_pairings(db: AsyncSession, setup: DesktopSetup, snapshot: Pair
         select(RemoteDevicePairing).where(RemoteDevicePairing.setup_id == setup.id).with_for_update()
     )).scalars().all()}
     now = _now()
+    # story 4966: the phones the computer says a PERSON took off it (not listed now — a phone listed again is a pairing again, whatever an earlier word said). Their pair rows are marked as a person's removal
+    # (`removed_by` = the person who confirmed this computer): that mark is what makes the removal STICK — see below. Without the field a missing phone is «the device dropped it on its own», as before.
+    removed_by_person: set[uuid.UUID] = set()
+    if snapshot.removed and setup.confirmed_by is not None:
+        named = set(snapshot.removed)  # (a phone that is listed too is skipped below — the list is the truth: it is paired again)
+        if named:
+            removed_by_person = {r.id for r in (await db.execute(
+                select(RemoteDevice).where(RemoteDevice.fingerprint.in_(named), RemoteDevice.org_id == setup.org_id)
+            )).scalars().all()}
     listed: set[uuid.UUID] = set()
+    group: list[uuid.UUID] | None = None  # read once, only when a pair comes back that a person had removed
     for p in snapshot.pairings:
         phone = phones.get(p.phone_key_fingerprint)
         if phone is None:
@@ -621,11 +668,22 @@ async def replace_pairings(db: AsyncSession, setup: DesktopSetup, snapshot: Pair
         row = rows.get(phone.id)
         if row is None:
             db.add(RemoteDevicePairing(id=uuid.uuid4(), remote_device_id=phone.id, setup_id=setup.id, paired_at=p.paired_at, reported_at=now))
-        elif row.removed_at is not None and row.removal_acked_at is None:
-            row.reported_at = now  # still on the device: the removal is not done — the stream sends it again
+        elif row.removed_at is not None:
+            # story 4966: a pair a PERSON removed (`removed_by`) comes back — acked or not — only through a new pairing. A list that comes back without one (an older copy of the computer's pin file put back, or a
+            # computer that has not heard the removal yet) leaves the pair removed: the server refuses the phone's commands (409 phone_not_paired) and sends the removal again until the device drops it.
+            if row.removed_by is not None:
+                group = group if group is not None else await _group_setup_ids(db, setup)
+                if not await _paired_again_since(db, group, phone.id, row.removed_at):
+                    row.reported_at, row.removal_acked_at = now, None
+                    continue
+            elif row.removal_acked_at is None:
+                row.reported_at = now  # still on the device: the removal is not done — the stream sends it again
+                continue
+            # a pair the DEVICE dropped on its own (an empty list while its identity or a file was not there — the daemon reports at every connection) is not a person's removal and comes back as it always did;
+            # a person's, with the proof of a new pairing: a new QR pairing
+            row.removed_at = row.removed_by = row.removal_acked_at = None
+            row.paired_at, row.reported_at = p.paired_at, now
         else:
-            if row.removed_at is not None:  # dropped by the device once, now listed again: a new QR pairing
-                row.removed_at = row.removed_by = row.removal_acked_at = None
             row.paired_at, row.reported_at = p.paired_at, now
     dropped = False
     dropped_phones: list[uuid.UUID] = []
@@ -633,9 +691,13 @@ async def replace_pairings(db: AsyncSession, setup: DesktopSetup, snapshot: Pair
         if phone_id in listed:
             continue
         if row.removed_at is None:
-            row.removed_at = now  # the device dropped it on its own
+            row.removed_at = now  # the device dropped it on its own — or a person took it off here (named in `removed`)
+            if phone_id in removed_by_person:
+                row.removed_by = setup.confirmed_by
             dropped = True
             dropped_phones.append(phone_id)
+        elif row.removed_by is None and phone_id in removed_by_person:
+            row.removed_by = setup.confirmed_by  # dropped on its own earlier, now said to be a person's removal
         if row.removal_acked_at is None:
             row.removal_acked_at = now
     await db.flush()

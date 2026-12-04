@@ -80,7 +80,7 @@ describe('story 4970 — inside the desktop app the download slot says which com
     expect(container.textContent).not.toContain(koMessages.desktop.gatekeeperTitle);
   });
 
-  it('an older app (no build string) still gets the card: the computer\'s name only — the version line is not drawn · a build string that is not a short string is not drawn either', async () => {
+  it('an older app (no build string) still gets the card: the computer\'s name, NO version line — and (story 5141) the old-app line instead, never a guessed number · a build string that is not a short string is treated the same', async () => {
     for (const bad of [undefined, '', 12, 'x'.repeat(65)]) {
       __resetDesktopAppForTest();
       setBridge(appBridge(bad === undefined ? {} : { appVersion: bad }));
@@ -89,6 +89,7 @@ describe('story 4970 — inside the desktop app the download slot says which com
       expect(q('desktop-this-computer-card'), String(bad)).not.toBeNull();
       expect(q('desktop-this-computer-name'), String(bad)).not.toBeNull();
       expect(q('desktop-this-computer-version'), String(bad)).toBeNull();
+      expect(q('desktop-this-computer-old-app'), String(bad)).not.toBeNull(); // story 5141: said, not silently missing
       expect(q('desktop-download-card'), String(bad)).toBeNull();
     }
   });

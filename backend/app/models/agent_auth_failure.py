@@ -27,6 +27,8 @@ class AgentAuthFailure(Base):
             "reason IN ('expired', 'revoked', 'invalid')", name="ck_agent_auth_failure_reason",
         ),
         Index("ix_agent_auth_failure_org_member_occurred", "org_id", "member_id", "occurred_at"),
+        # story 5139 — the retention sweep asks «the oldest rows past the cut», which no index above answers (all lead with org_id): without this it read the table every minute
+        Index("ix_agent_auth_failure_occurred_at", "occurred_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
