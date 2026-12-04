@@ -918,7 +918,17 @@ async def changes_purge(
                 tombstones = await purge_tombstones(session)
         except Exception as exc:
             logger.exception("cron error (changes-purge · record tombstones): %s", type(exc).__name__)
-        return _ok({"purged": purged, "files_purged": files_purged, "direct_purged": direct_purged, "direct_counts_purged": direct_counts_purged, "handoffs_purged": handoffs_purged, "audit_purged": audit, "cards_ended": cards, "orphan_cards_ended": orphans, "stale_prompts_ended": prompts, "record_tombstones_purged": tombstones})
+        # story 5139: the agent API-key failure ledger keeps AUTH_FAILURE_PURGE_DAYS days (0 = off — the default; a deploy alone deletes nothing). Its own savepoint and try, like the sweeps above: one failure here must not take the others
+        auth_failures: int | None = None
+        try:
+            async with session.begin_nested():
+                from app.core.config import settings as _settings
+                from app.services.agent_auth_failure import purge_old_failures
+
+                auth_failures = await purge_old_failures(session, days=_settings.auth_failure_purge_days, batch=_settings.auth_failure_purge_batch)
+        except Exception as exc:
+            logger.exception("cron error (changes-purge · auth failure ledger): %s", type(exc).__name__)
+        return _ok({"auth_failures_purged": auth_failures, "purged": purged, "files_purged": files_purged, "direct_purged": direct_purged, "direct_counts_purged": direct_counts_purged, "handoffs_purged": handoffs_purged, "audit_purged": audit, "cards_ended": cards, "orphan_cards_ended": orphans, "stale_prompts_ended": prompts, "record_tombstones_purged": tombstones})
     except Exception as exc:
         logger.exception("cron error (changes-purge): %s", type(exc).__name__)
         return _err("INTERNAL_ERROR", "Internal server error", 500)

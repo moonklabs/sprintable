@@ -191,13 +191,30 @@ async def test_the_count_a_failed_call_sends_reads_the_index_not_the_table():
 @pytest.mark.timeout(120)
 @pytest.mark.anyio
 async def test_the_old_count_without_the_organization_reads_the_whole_table_so_the_test_above_discriminates():
+    """the control: the OLD statement on a copy of the ledger that has only the indexes the table had when 6221 shipped (all of them lead with org_id, or are the key). Story 5139 later added an index on
+    `occurred_at` alone — on the real table the old statement would now find the last five minutes through it — so the control copies the table WITHOUT that index (a temporary table: nothing shared is touched)."""
+    from datetime import datetime, timedelta, timezone
+
     engine, Session = await _session_factory()
     d = None
     try:
         d, prefix = await _world(Session, NOISE_ROWS)
-        from datetime import datetime, timedelta, timezone
-
-        seq, indexes, buffers = await _explain(engine, OLD_COUNT, (d["agent_id"], datetime.now(timezone.utc) - timedelta(minutes=5)))
+        async with engine.connect() as c:
+            await c.exec_driver_sql("CREATE TEMP TABLE ctrl_5137 (LIKE agent_auth_failure INCLUDING INDEXES)")
+            names = [r[0] for r in (await c.exec_driver_sql("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ctrl_5137'")).all()
+                     if r[1].rstrip().endswith("(occurred_at)")]
+            for n in names:
+                await c.exec_driver_sql(f'DROP INDEX "{n}"')
+            await c.exec_driver_sql("INSERT INTO ctrl_5137 SELECT * FROM agent_auth_failure WHERE api_key_id = CAST($1 AS uuid) OR member_id = CAST($2 AS uuid)", (d["noise_key"], str(d["agent_id"])))  # (this test's own rows only)
+            await c.exec_driver_sql("ANALYZE ctrl_5137")
+            stmt = OLD_COUNT.replace("agent_auth_failure", "ctrl_5137")
+            raw = (await c.exec_driver_sql(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {stmt}", (d["agent_id"], datetime.now(timezone.utc) - timedelta(minutes=5)))).scalar_one()
+            plan = (json.loads(raw) if isinstance(raw, str) else raw)[0]["Plan"]
+            nodes: list = []
+            _walk(plan, nodes)
+            seq = [n for n in nodes if n["Node Type"] == "Seq Scan" and n.get("Relation Name") == "ctrl_5137"]
+            buffers = sum(plan.get(k, 0) for k in ("Shared Hit Blocks", "Shared Read Blocks", "Local Hit Blocks", "Local Read Blocks"))  # (a temporary table's blocks are «local»)
+            await c.rollback()
         assert seq, "the old statement is expected to scan the table — if the planner now uses an index for it, the fix this story shipped is no longer the reason the new count is cheap"
         assert buffers > 500, f"only {buffers} buffers: the table is too small for this control to mean anything"
     finally:
