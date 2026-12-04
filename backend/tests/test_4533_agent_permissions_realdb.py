@@ -30,6 +30,7 @@ from tests.test_4424_desktop_setup_realdb import (  # noqa: F401 — fixtures (a
     world,
 )
 from tests.test_4529_desktop_relay_realdb import _device, _tok
+from tests.pairing_evidence import paired_again_by_qr
 from app.services.tool_names import agent_on_device
 
 pytestmark = pytest.mark.anyio
@@ -252,7 +253,8 @@ async def test_a_removal_works_at_once_and_goes_down_until_the_device_drops_it(w
 
         await _pair(c, token)  # the device dropped it: done, no more frames
         assert "pairing_removed" not in (await c.get("/api/v2/desktop/relay/stream", headers=_tok(token))).text
-        await _pair(c, token, der)  # a new QR pairing after the removal: paired again
+        await paired_again_by_qr(sid, phone_id)  # a new QR pairing after the removal (what a real one leaves behind: the phone's half of it — a person's session; story 4966)
+        await _pair(c, token, der)  # …and the computer reports it: paired again
         assert len((await c.get(PHONES, headers=_person(OWNER))).json()["devices"][0]["pairs"]) == 1
 
 

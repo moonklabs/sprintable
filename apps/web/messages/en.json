@@ -7754,6 +7754,8 @@
     "title": "Desktop app",
     "targetLabel": "For macOS (Apple Silicon)",
     "versionLabel": "Version {version}",
+    "oldAppNoVersion": "This app does not tell its version — it may be an older one. Download the new one to replace it.",
+    "oldAppGet": "Download",
     "deviceChipAria": "Connected to {name}",
     "updateAvailable": "New version {version} available",
     "updateNow": "Update now",

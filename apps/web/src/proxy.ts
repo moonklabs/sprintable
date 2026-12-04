@@ -555,6 +555,8 @@ const ACTIVE_ACCOUNT_COOKIE = 'sp_active_account';
 // account-vault.ts와 동일 값 — 그 모듈은 next/headers(cookies())를 임포트해 middleware/proxy
 // 런타임에서 못 씀(ACTIVE_ACCOUNT_COOKIE와 동일 이유로 이미 로컬 재정의된 관례를 따름).
 const VAULT_PREFIX = 'sp_acct_rt_';
+/** story 5131 — the pointer cookie is client-controlled and becomes part of a cookie NAME the proxy writes: only the characters an account id really has (a uuid · a slug) are accepted, anything else is not named (the dead vault cookie then stays — as before this story) */
+const VAULT_ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * RC2(stale Set-Cookie suppression): refresh 결과를 sp_at/sp_rt 에 적용해도 되는지 판정.
@@ -588,7 +590,7 @@ async function refreshMatchesActive(request: NextRequest, accessToken: string): 
 // 통일돼 있음, backend/app/routers/auth.py 실측)로 좁히고 나머지는 전부 "transient"로 분리한다.
 type RefreshOutcome =
   | { kind: 'ok'; accessToken: string; refreshToken: string }
-  | { kind: 'invalid' } // 백엔드가 401로 명시 거부 — 이 토큰은 진짜 죽음, 지워도 안전
+  | { kind: 'invalid'; deadVault?: string } // 백엔드가 401로 명시 거부 — 이 토큰은 진짜 죽음, 지워도 안전. story 5131: `deadVault` = the name of the account-vault cookie (sp_acct_rt_<active>) whose token was among the refused ones — it is cleared too
   | { kind: 'superseded' } // story 4778: 401 TOKEN_SUPERSEDED — 전환이 방금 이 토큰을 끝내고 새 토큰을 냈음(세션은 옮겨 갔을 뿐) — 지우면 안 됨(전환의 새 쿠키가 곧 덮음)
   | { kind: 'transient' }; // 5xx·429·네트워크에러·타임아웃·응답 파싱 실패 — 죽었는지 모름, 지우면 안 됨
 
@@ -694,7 +696,10 @@ async function tryRefreshViaFastapi(request: NextRequest): Promise<RefreshOutcom
   // story 4778: a superseded answer is also «not dead» — it wins over transient (it is the more specific: the session moved on), and neither is cleared
   if (primaryOutcome.kind === 'superseded' || vaultOutcome.kind === 'superseded') return { kind: 'superseded' };
   if (primaryOutcome.kind === 'transient' || vaultOutcome.kind === 'transient') return { kind: 'transient' };
-  return { kind: 'invalid' };
+  // story 5131 — BOTH tries were refused (401, not superseded): the vault token is dead too, so its cookie goes with sp_at/sp_rt. clearAuthCookies used to leave it, and the NEXT request (no sp_rt now) took this very
+  // fallback again with the same dead token — one backend call per request, for as long as the page kept asking (dev 11-27: 79 refusals of one key in 5 minutes, ua=node = this server). A vault token that is
+  // ALIVE is never reached here (it returns `ok` above), and another account's vault cookie is not named.
+  return vaultOutcome.kind === 'invalid' && VAULT_ACCOUNT_ID.test(activeAccountId) ? { kind: 'invalid', deadVault: `${VAULT_PREFIX}${activeAccountId}` } : { kind: 'invalid' };
 }
 
 // story cd10e123(P0) 근본 수정 — AC1(551bbbee)이 만든 single-flight in-memory dedupe(아래 옛
@@ -730,10 +735,13 @@ function applyTokenCookies(
 // 없이 나가 브라우저가 다른 쿠키로 취급 — 삭제가 조용히 no-op되고 죽은 sp_rt가 남아 401이
 // 무한 재생산됐다(1·2차 fix가 못 잡은 진짜 근본). SET과 완전히 동일한 속성(...cookieBase())
 // 으로 값 빈 문자열+maxAge=0 — 반드시 동일 쿠키로 매칭되게 한다.
-function clearAuthCookies(response: NextResponse): void {
+function clearAuthCookies(response: NextResponse, deadVault?: string, keepAccessToken = false): void {
   const base = cookieBase();
-  response.cookies.set(SP_AT_COOKIE, '', { ...base, maxAge: 0 });
+  if (!keepAccessToken) response.cookies.set(SP_AT_COOKIE, '', { ...base, maxAge: 0 });
   response.cookies.set(SP_RT_COOKIE, '', { ...base, maxAge: 0 });
+  // story 5131 — the account-vault cookie whose token the backend refused too (same attributes as when it was set: a clear with other attributes is another cookie to the browser, see above). Only that one:
+  // a pointer (sp_active_account) and the vault entries of other accounts are not touched — switching accounts works as before.
+  if (deadVault && deadVault.startsWith(VAULT_PREFIX)) response.cookies.set(deadVault, '', { ...base, maxAge: 0 });
   markSessionChanged(response); // story 4762 — same as applyTokenCookies
 }
 
@@ -785,7 +793,7 @@ function loginRedirect(request: NextRequest, sessionExpired: boolean): NextRespo
 // 이 세 실패 사유를 여기서 한 번만 구분해 양쪽 호출부의 분기를 통일한다.
 // sessionExpired(story #2745): 호출부가 hadAnySessionSignal() 등으로 판정해 넘긴다 — 세션 신호가
 // 애초에 없었던 익명 첫 진입은 false로 넘어와 loginRedirect가 reason을 안 붙인다.
-function handleUnauthenticated(request: NextRequest, isApiPath: boolean, clearCookies: boolean, sessionExpired: boolean, unconfirmed = false): NextResponse {
+function handleUnauthenticated(request: NextRequest, isApiPath: boolean, clearCookies: boolean, sessionExpired: boolean, unconfirmed = false, deadVault?: string): NextResponse {
   // story 4915 (PR 2): «the refresh call could not be confirmed» (rejected · timed out · 5xx — RefreshOutcome 'transient') is NOT «signed out». A page load used to be sent to /login anyway (cookies kept, but the
   // person saw the sign-in while the session was alive — the same defect as the authenticated layout's `!meRes`). Now a document read or a client navigation (a Next RSC fetch, not a prefetch) is REWRITTEN to the
   // public «다시 시도» page (the address stays; cookies are never touched). It is a rewrite, NOT «let the request continue»: handlers behind the proxy that do no session check of their own (the card's
@@ -803,7 +811,7 @@ function handleUnauthenticated(request: NextRequest, isApiPath: boolean, clearCo
     return rewritten;
   }
   const response = isApiPath ? NextResponse.next({ request }) : loginRedirect(request, sessionExpired);
-  if (clearCookies) clearAuthCookies(response);
+  if (clearCookies) clearAuthCookies(response, deadVault);
   return response;
 }
 
@@ -889,6 +897,12 @@ async function resolveAndRespond(
     // 문제 없음 — 실패해도 clearAuthCookies 대상 아님, 다음 요청이 다시 시도).
     if (outcome.kind === 'ok' && (await refreshMatchesActive(request, outcome.accessToken))) {
       applyTokenCookies(response, outcome.accessToken, outcome.refreshToken);
+    } else if (outcome.kind === 'invalid' && (request.cookies.get(SP_RT_COOKIE)?.value || outcome.deadVault)) {
+      // (only when a refresh cookie was really presented: with none in the browser there is nothing to clear, and a Set-Cookie + session-changed header on every request of the window would be noise)
+      // story 5131 — the backend REFUSED the refresh token (and the vault one): they are dead for good, so they go — the still-valid ACCESS cookie stays (this request, and the ones until it runs out, are fine without
+      // them: the session ends at its expiry exactly as before). Left in the browser they were presented on EVERY request of the access cookie's last five minutes: dev 11-27 08:41:47–08:46:46Z, 79 refusals of
+      // one key two seconds apart — the loop ended by itself at the access cookie's expiry, when the missing-access branch above cleared them. «Not confirmed» (transient) and «superseded» answers keep everything.
+      clearAuthCookies(response, outcome.deadVault, true);
     }
   }
 
@@ -1030,7 +1044,7 @@ async function proxyImpl(incoming: NextRequest) {
     // 섞여 있다 — sp_rt/활성계정 금고 신호로 실제 판정(둘 다 없으면 애초에 세션이 없었던 것).
     const sessionExpired = hadAnySessionSignal(request);
     const outcome = await tryRefreshViaFastapi(request);
-    if (outcome.kind !== 'ok') return handleUnauthenticated(request, isApiPath, outcome.kind === 'invalid', sessionExpired, outcome.kind === 'transient');
+    if (outcome.kind !== 'ok') return handleUnauthenticated(request, isApiPath, outcome.kind === 'invalid', sessionExpired, outcome.kind === 'transient', outcome.kind === 'invalid' ? outcome.deadVault : undefined);
     // RC2: stale refresh(다른 계정)면 적용 안 함 — 잘못된 계정으로 복귀 방지(쿠키는 유지).
     if (!(await refreshMatchesActive(request, outcome.accessToken))) {
       return handleUnauthenticated(request, isApiPath, false, sessionExpired);
@@ -1044,7 +1058,7 @@ async function proxyImpl(incoming: NextRequest) {
     // access token invalid/expired — try refresh. accessToken 쿠키가 실재했으므로(이 분기 진입
     // 조건) 이건 항상 진짜 "만료"다 — sessionExpired=true 고정.
     const outcome = await tryRefreshViaFastapi(request);
-    if (outcome.kind !== 'ok') return handleUnauthenticated(request, isApiPath, outcome.kind === 'invalid', true, outcome.kind === 'transient');
+    if (outcome.kind !== 'ok') return handleUnauthenticated(request, isApiPath, outcome.kind === 'invalid', true, outcome.kind === 'transient', outcome.kind === 'invalid' ? outcome.deadVault : undefined);
     // RC2: stale refresh(다른 계정)면 적용 안 함 — 잘못된 계정으로 복귀 방지(쿠키는 유지).
     if (!(await refreshMatchesActive(request, outcome.accessToken))) {
       return handleUnauthenticated(request, isApiPath, false, true);
@@ -1077,7 +1091,7 @@ async function renewSessionForRoot(request: NextRequest): Promise<NextResponse |
   }
   if (outcome.kind === 'invalid') {
     const response = NextResponse.next({ request });
-    clearAuthCookies(response);
+    clearAuthCookies(response, outcome.deadVault);
     response.headers.set('Cache-Control', 'private, no-store'); // the same: a response that clears the session cookies is not shared either
     captureSignupAttribution(request, response); // a dead session is an effectively anonymous visit: the first touch is still recorded
     return response;

@@ -15,7 +15,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,27 @@ AUTH_FAILURE_WINDOW_MINUTES = 5
 AUTH_FAILURE_THRESHOLD = 5
 
 _KEY_PREFIX_LEN = 16  # "sk_live_" (8) + raw[:8] (8) — app/repositories/api_key.py::_generate_key와 동일 규약.
+
+
+async def purge_old_failures(session, *, days: int, batch: int, now: datetime | None = None) -> int:
+    """story 5139 — delete ledger rows older than `days`, at most `batch` of them, oldest first. Returns how many went.
+
+    `days` below 1 = off (returns 0, touches nothing): the readers look at the last `AUTH_FAILURE_WINDOW_MINUTES` only, so no value of this setting may ever reach them.
+    The statement reads the ORDERED index on `occurred_at` and stops after `batch` rows (or at once when nothing is old) — what one sweep reads does not grow with the table; a plain
+    «rows older than the cut» without that index read the table every minute. `FOR UPDATE SKIP LOCKED` locks only the batch and never waits for a writer."""
+    if days < 1 or batch < 1:
+        return 0
+    cut = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    # `id = ANY(ARRAY(subquery))`, NOT `id IN (subquery)`: ARRAY(subquery) is an InitPlan — run ONCE, so the batch is exactly what the subquery picked. As `IN (subquery)` the planner may run the
+    # inner side again for each outer row (a nested loop; CI's plan did), and `LIMIT` + `FOR UPDATE SKIP LOCKED` is not repeatable — it deleted 11 rows for a batch of 8.
+    result = await session.execute(
+        text(
+            "DELETE FROM agent_auth_failure WHERE id = ANY(ARRAY("
+            "SELECT id FROM agent_auth_failure WHERE occurred_at < CAST(:cut AS timestamptz) ORDER BY occurred_at LIMIT CAST(:batch AS integer) FOR UPDATE SKIP LOCKED))"
+        ),
+        {"cut": cut, "batch": batch},
+    )
+    return result.rowcount or 0
 
 
 def _derive_prefix(raw_key: str) -> str | None:
@@ -98,14 +119,16 @@ async def record_auth_failure(raw_key: str) -> None:
 
             if member_id is not None:
                 since = now - timedelta(minutes=AUTH_FAILURE_WINDOW_MINUTES)
-                cnt = (
-                    await s.execute(
-                        select(func.count()).select_from(AgentAuthFailure).where(
-                            AgentAuthFailure.member_id == member_id,
-                            AgentAuthFailure.occurred_at >= since,
-                        )
-                    )
-                ).scalar_one()
+                # story 5137 — the ledger's only index is (org_id, member_id, occurred_at): a count without `org_id` cannot use it and reads the WHOLE table
+                # (1.1 million rows on prod: a sequential scan per failed call, 26–48 ms alone and 0.9 s when 30 come at once — the pool filled for seconds).
+                # The organization is already known here (`_classify`); a key whose organization could not be told (org_id None) keeps the member-only count.
+                # A row with a member always carries that member's organization (`_classify` reads it from the member), and a member has one organization — so the answer is the
+                # member's whole window as before. (`org_id = X OR org_id IS NULL` was tried: the planner then reads the org-only index and the whole organization's rows — a
+                # big organization's 30 000 a day — instead of this three-column index.)
+                count_where = [AgentAuthFailure.member_id == member_id, AgentAuthFailure.occurred_at >= since]
+                if org_id is not None:
+                    count_where.insert(0, AgentAuthFailure.org_id == org_id)
+                cnt = (await s.execute(select(func.count()).select_from(AgentAuthFailure).where(*count_where))).scalar_one()
                 # AsyncSession 기본 autoflush=True — 위 add()가 이 execute() 前에 이미 flush돼
                 # cnt에 방금 이번 행까지 포함돼 있다(별도 +1 불요 — 처음엔 그렇게 짰다가 realdb
                 # 테스트가 임계 1회 조기발화를 잡아냈다).
