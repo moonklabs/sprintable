@@ -906,6 +906,7 @@ export function ChatBubble({
               {t('blockedSenderMessagePlaceholder')}{' '}
               <button
                 type="button"
+                data-copy-ui=""
                 onClick={() => setBlockedMessageRevealed(true)}
                 className="not-italic underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
               >
@@ -1059,6 +1060,7 @@ export function ChatBubble({
           {!isDeleted && isBlockedSender && blockedMessageRevealed && (
             <button
               type="button"
+              data-copy-ui=""
               onClick={() => setBlockedMessageRevealed(false)}
               className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
             >

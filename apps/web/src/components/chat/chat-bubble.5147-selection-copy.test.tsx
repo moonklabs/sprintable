@@ -182,6 +182,15 @@ describe('story 5147 — the writer on its own DOM', () => {
     expect(selectionCopyText(all(el), el)).toBe('가나');
     el.remove();
   });
+  it('a hidden or screen-reader-only prefix inside an item does not make a selection of its visible words lose the marker', () => {
+    const el = dom('<ul><li><span class="sr-only">상태:</span><span hidden>숨김</span><span id="w">본문</span></li></ul>');
+    const t = el.querySelector('#w')!.firstChild as Text;
+    const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 2);
+    expect(selectionCopyText(r, el)).toBe('- 본문');
+    const sr = document.createRange(); sr.selectNodeContents(el);
+    expect(selectionCopyText(sr, el)).toBe('- 본문');
+    el.remove();
+  });
   it('the newline a renderer leaves after a break is not a second line; buttons and the meta line are not words', () => {
     const el = dom('<p>가<br>\n나<button data-copy-ui="">복사됨</button></p><div data-chat-meta="">미르코 오후 3:04</div>');
     expect(selectionCopyText(all(el), el)).toBe('가\n나');

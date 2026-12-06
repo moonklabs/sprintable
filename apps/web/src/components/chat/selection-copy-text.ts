@@ -10,7 +10,7 @@
 // reply-count line `data-chat-meta`, buttons, icons). Pure DOM — no React, no layout.
 // what is not the message's words: the name · time · «⋯» line, the card's labels and buttons (data-copy-ui — a message's own controls say so), icons, and anything the page does not draw. NOT `button` / `role="button"` as such: an inline
 // code span and an entity chip are pressable AND are words of the message.
-const SKIP = 'svg,script,style,[hidden],[aria-hidden="true"],[data-chat-meta],[data-copy-ui]';
+const SKIP = 'svg,script,style,[hidden],.sr-only,[aria-hidden="true"],[data-chat-meta],[data-copy-ui]';
 const PRE = 'pre,.whitespace-pre-wrap,.whitespace-pre-line,.whitespace-pre';
 const HEADING = /^H[1-6]$/;
 
@@ -50,7 +50,7 @@ function inlineText(el: Element, range: Range): string {
     if (n.nodeType === 3) { out += collapse(sliceOf(n as Text, range), el); continue; }
     if (n.nodeType !== 1) continue;
     const c = n as Element;
-    if (skipped(c) || !range.intersectsNode(c)) continue;
+    if (!range.intersectsNode(c) || skipped(c)) continue;
     out += c.tagName === 'BR' ? '\n' : inlineText(c, range);
   }
   return out;
@@ -70,7 +70,7 @@ function startsAtBeginning(li: Element, range: Range): boolean {
     const before = document.createRange();
     before.setStart(li, 0);
     before.setEnd(range.startContainer, range.startOffset);
-    return before.toString().trim() === '';
+    return joinSegs(childSegs(li, before)) === ''; // (words only: a hidden prefix or a label is not something the marker waits behind)
   } catch { return false; }
 }
 
@@ -81,7 +81,7 @@ function listSegs(list: Element, range: Range): Seg[] {
   const items = Array.from(list.children).filter((c) => c.tagName === 'LI');
   const lines: string[] = [];
   items.forEach((li, i) => {
-    if (skipped(li) || !range.intersectsNode(li)) return;
+    if (!range.intersectsNode(li) || skipped(li)) return;
     const body = joinSegs(childSegs(li, range));
     if (body === '') return;
     const marker = ordered ? `${start + i}. ` : '- ';
@@ -95,7 +95,7 @@ function preText(el: Element, range: Range): string {
   let out = '';
   for (const n of Array.from(el.childNodes)) {
     if (n.nodeType === 3) out += sliceOf(n as Text, range);
-    else if (n.nodeType === 1 && !skipped(n as Element) && range.intersectsNode(n)) out += preText(n as Element, range);
+    else if (n.nodeType === 1 && range.intersectsNode(n) && !skipped(n as Element)) out += preText(n as Element, range);
   }
   return out;
 }
@@ -107,7 +107,7 @@ function blockSegs(el: Element, range: Range): Seg[] {
   if (t === 'PRE') { const s = preText(el, range); return s ? [{ kind: 'pre', text: s.replace(/\n$/, '') }] : []; }
   if (t === 'BLOCKQUOTE') { const s = joinSegs(childSegs(el, range)); return s ? [{ kind: 'block', text: s.split('\n').map((l) => `> ${l}`).join('\n') }] : []; }
   if (t === 'TR') {
-    const cells = Array.from(el.children).filter((c) => (c.tagName === 'TD' || c.tagName === 'TH') && !skipped(c) && range.intersectsNode(c)).map((c) => joinSegs(childSegs(c, range)));
+    const cells = Array.from(el.children).filter((c) => (c.tagName === 'TD' || c.tagName === 'TH') && range.intersectsNode(c) && !skipped(c)).map((c) => joinSegs(childSegs(c, range)));
     return cells.length ? [{ kind: 'list', text: cells.join('\t') }] : [];
   }
   const inner = childSegs(el, range);
@@ -133,7 +133,7 @@ function childSegs(el: Element, range: Range): Seg[] {
       run += collapse(s, el);
     } else if (n.nodeType === 1) {
       const c = n as Element;
-      if (skipped(c) || !range.intersectsNode(c)) continue;
+      if (!range.intersectsNode(c) || skipped(c)) continue;
       if (c.tagName === 'BR') run += '\n';
       else if (isBlock(c)) { flush(); segs.push(...blockSegs(c, range)); }
       else run += inlineText(c, range);
