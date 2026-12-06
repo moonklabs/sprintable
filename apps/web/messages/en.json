@@ -8294,6 +8294,8 @@
       "trayIcon": "Keep an icon in the menu bar",
       "keepRunning": "Keep the app running when the window closes",
       "keepRunningNote": "Notifications, the Dock badge and the menu-bar icon keep working. Agents keep working whatever this is set to. To quit the app, press ⌘Q.",
+      "autoUpdateWhenIdle": "Update automatically when agents are resting",
+      "autoUpdateWhenIdleNote": "When a new version is out and every agent has been resting for more than 10 minutes, the app updates itself and restarts. Turn it off and you only get the notice, as now.",
       "failed": "Couldn't change it — please try again",
       "stateOn": "On",
       "stateOff": "Off",
