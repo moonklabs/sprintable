@@ -20,6 +20,8 @@ import { TabOwnerGate } from '@/components/auth/tab-owner-gate';
 import { fastapiBaseUrl } from '@/lib/fastapi-url';
 import { SP_RENEW_TRIED_COOKIE, SP_RENEW_UNCONFIRMED_COOKIE } from '@/lib/auth/cookies';
 
+const ACTIVATION_SSR_WAIT_MS = 1_000;
+
 interface MemberContext {
   id: string;
   org_id: string;
@@ -188,7 +190,9 @@ async function AuthenticatedLayoutBody({
       : Promise.resolve(null),
     activationHint
       ? Promise.resolve(undefined)
-      : fetch(`${fastapiUrl}/api/v2/activation/checklist`, { headers: projectAuthHeader, cache: 'no-store' })
+      // the document never waits longer than this for a display-only value. A hint is written only after a checklist answers, so a slow checklist leaves no hint and every page load comes here again
+      // (measured 2026-12-07: 31-54 s per document). Giving up = «unknown»: the banner asks from the browser, as with any failure.
+      : fetch(`${fastapiUrl}/api/v2/activation/checklist`, { headers: projectAuthHeader, cache: 'no-store', signal: AbortSignal.timeout(ACTIVATION_SSR_WAIT_MS) })
           .then((r) => (r.ok ? r.json() : null))
           .then((json: { all_complete?: boolean } | null) => json?.all_complete)
           .catch(() => undefined),
