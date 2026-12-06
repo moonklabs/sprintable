@@ -31,7 +31,11 @@ _APP_DIR = Path(__file__).parent.parent / "app"
 # test_4826_embedded_timers.py runs the real lifespan: 15 loops up on start, all cancelled on stop.
 # core/pool_holders.py: story #4864 — start_watch() returns the Task and main.py's lifespan keeps it in `pool_holders_task` and cancel()s it in the finally (the same tracked pattern as main.py's other
 # loops); the file itself holds no unreferenced task.
+# services/presence_events.py · services/stream_access.py: perf 20 agents + 100 people — the scent-frame timer and the batched access-check flush are each held on the
+# instance (`self._timers[key]` · `self._flushing`) until the task itself clears the slot at its end: a strong reference for the task's whole life, not fire-and-forget.
 _ALLOWED_FILES = {
+    _APP_DIR / "services" / "presence_events.py",
+    _APP_DIR / "services" / "stream_access.py",
     _APP_DIR / "core" / "pool_holders.py",
     _APP_DIR / "services" / "embedded_timers.py",
     _APP_DIR / "main.py",
