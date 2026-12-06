@@ -933,7 +933,7 @@ export function ChatBubble({
             {ownWordsBesideCard && (
               <div data-testid="chat-bubble-blocks-words" className={`min-w-0 max-w-full text-sm leading-normal ${isMine ? 'text-ds-on-mine' : 'text-foreground'} [overflow-wrap:anywhere]`}>
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
+                  messageId={message.id} content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
@@ -1027,7 +1027,7 @@ export function ChatBubble({
                   이면 곧바로 ChatMarkdown으로 폴백하므로 인간 메시지 경로는 항상 원본 그대로. */}
               {isAgent ? (
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
+                  messageId={message.id} content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
