@@ -298,6 +298,17 @@ describe('story 5150 — the selection also puts clean text/html on the clipboar
     expect(selectionCopyHtml(r2, el, BASE)).toBe('');
     el.remove();
   });
+  it('⭐the html is cut at the range\'s edges like the words: a part of one text · from the middle of one text into the middle of a bold one (not the whole of either)', () => {
+    const el = dom('<p>가나다라 <strong>마바사아</strong> 자차</p>');
+    const p = el.querySelector('p')!;
+    const one = p.firstChild as Text;
+    const r1 = document.createRange(); r1.setStart(one, 1); r1.setEnd(one, 3);
+    expect(selectionCopyHtml(r1, el, BASE)).toBe('나다');
+    const bold = el.querySelector('strong')!.firstChild as Text;
+    const r2 = document.createRange(); r2.setStart(one, 1); r2.setEnd(bold, 2);
+    expect(selectionCopyHtml(r2, el, BASE)).toBe('나다라 <strong>마바</strong>');
+    el.remove();
+  });
   it('a part of an item or a code block: the html is that part, and a code block stays a code block', () => {
     const el = dom('<pre><code>a\n  b</code></pre><p>일반 <strong>굵게</strong> 끝</p>');
     const html = selectionCopyHtml(all(el), el, BASE);

@@ -191,8 +191,7 @@ export function safeHref(href: string | null, base: string): string | null {
 /** the clean copy of one node of the ORIGINAL DOM inside the range (codex 5150: judged on the page's own nodes — `skipped()` reads the computed style, so text a stylesheet hides is left out exactly as in the plain words; a clone has no styles to read) */
 function cleanOf(node: Node, range: Range, doc: Document, base: string): Node | null {
   if (node.nodeType === 3) {
-    if (!range.intersectsNode(node)) return null;
-    const s = sliceOf(node as Text, range);
+    const s = sliceOf(node as Text, range); // ('' for a text outside the range — sliceOf is the one place that decides it)
     return s === '' ? null : doc.createTextNode(s);
   }
   if (node.nodeType !== 1) return null;
