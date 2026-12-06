@@ -31,6 +31,8 @@ export interface DesktopSettings {
   readonly dockBadge: boolean;
   readonly trayIcon: boolean;
   readonly keepRunning: boolean;
+  /** story 5140: «에이전트가 쉴 때 자동으로 업데이트» — present only when the app gives it (an older app has no such setting: no switch is drawn) */
+  readonly autoUpdateWhenIdle?: boolean;
 }
 /** a write: only the keys it names change (`kinds` may name one kind) */
 export interface DesktopSettingsPatch {
@@ -39,6 +41,7 @@ export interface DesktopSettingsPatch {
   dockBadge?: boolean;
   trayIcon?: boolean;
   keepRunning?: boolean;
+  autoUpdateWhenIdle?: boolean;
 }
 const SETTINGS_FLAGS = ['thisComputerOff', 'dockBadge', 'trayIcon', 'keepRunning'] as const;
 
@@ -53,6 +56,7 @@ export function desktopSettingsOf(raw: unknown): DesktopSettings | null {
   return Object.freeze({
     kinds: Object.freeze({ needs_hand: k.needs_hand as boolean, finished: k.finished as boolean, failed: k.failed as boolean }),
     thisComputerOff: o.thisComputerOff as boolean, dockBadge: o.dockBadge as boolean, trayIcon: o.trayIcon as boolean, keepRunning: o.keepRunning as boolean,
+    ...(typeof o.autoUpdateWhenIdle === 'boolean' ? { autoUpdateWhenIdle: o.autoUpdateWhenIdle } : {}), // (story 5140: optional — only an app that has the setting gives it)
   });
 }
 
