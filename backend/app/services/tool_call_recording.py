@@ -124,6 +124,13 @@ class ToolCallRecordingMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp) -> None:
         super().__init__(app)
 
+    async def __call__(self, scope, receive, send):
+        # a stream is never recorded (see `dispatch`): it goes straight through — through `BaseHTTPMiddleware` every frame of it would cross a memory stream and a task hop
+        if scope["type"] == "http" and scope["path"] in STREAMING_PATHS:
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
     async def dispatch(self, request: Request, call_next):
         started_perf = time.monotonic()
         started_at = datetime.now(UTC)

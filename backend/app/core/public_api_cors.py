@@ -31,6 +31,13 @@ _ROUTES: list[tuple[Callable[[str], bool], str]] = [
 
 
 class PublicApiCorsMiddleware(BaseHTTPMiddleware):
+    async def __call__(self, scope, receive, send):
+        # every other route goes straight through: a `BaseHTTPMiddleware` layer costs a task group and a memory stream per request (and per chunk of a stream) even when it changes nothing
+        if scope["type"] != "http" or not any(matcher(scope["path"]) for matcher, _ in _ROUTES):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         allowed_methods = next((methods for matcher, methods in _ROUTES if matcher(path)), None)
