@@ -18,6 +18,7 @@ import { AgentIdentity } from '@/components/ui/agent-identity';
 import { Button } from '@/components/ui/button';
 import { commandArgs, commandName, dequoteLiteral, isCommand } from '@/lib/command-classifier';
 import { copyTextSafely } from '@/lib/clipboard';
+import { selectionCopyText } from './selection-copy-text';
 import { EmbedCard, EntityChip, getEntityHref } from '@/components/chat/embed-card';
 import { parseEntityRef } from '@/components/chat/entity-ref';
 import { resolveEmbedDecision } from '@/components/chat/embed-renderer';
@@ -649,7 +650,16 @@ export function ChatBubble({
     if (!sel || sel.isCollapsed) return '';
     const box = rowRef.current;
     // BOTH ends inside this message: a drag from one message into another is not «this message's selection»
-    return box && sel.anchorNode && sel.focusNode && box.contains(sel.anchorNode) && box.contains(sel.focusNode) ? sel.toString() : '';
+    if (!(box && sel.anchorNode && sel.focusNode && box.contains(sel.anchorNode) && box.contains(sel.focusNode)) || sel.rangeCount < 1) return '';
+    // story 5147 — the words as the message says them (a bullet's «- » · a number's «2. » written back · the name · time line left out), not what the browser makes of the rendered markdown
+    return selectionCopyText(sel.getRangeAt(0), box);
+  };
+  /** story 5147 — the copy key / the platform's «Copy» on a selection that is inside this one message puts those words on the clipboard; any other selection is the browser's own */
+  const handleCopyEvent = (e: React.ClipboardEvent) => {
+    const text = selectionInThisMessage();
+    if (!text) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
   };
 
   // AC1: 우클릭 컨텍스트 메뉴 (데스크톱)
@@ -775,6 +785,7 @@ export function ChatBubble({
         }}
         className={`group/bubble flex scroll-mt-4 gap-2 transition-shadow ${isMine && !plainRow ? 'flex-row-reverse' : 'flex-row'} ${isGrouped ? 'mt-1' : 'mt-4'} ${highlight ? 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background' : ''} ${(isCiteAnchor || isCiteInRange) ? 'border-l-[3px] border-l-primary pl-1' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ds-action`}
         onContextMenu={handleContextMenu}
+        onCopy={handleCopyEvent}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
