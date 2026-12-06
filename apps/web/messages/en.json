@@ -6148,6 +6148,7 @@
     "attachMenuUpload": "Upload file",
     "attachMenuStorage": "Choose from storage",
     "steerToggleLabel": "STEER (direction change)",
+    "inputToolsToggle": "Input tools",
     "steerPanelTitle": "Direction change instruction",
     "steerPanelTargetLabel": "Target",
     "steerPanelTargetPlaceholder": "Select target",

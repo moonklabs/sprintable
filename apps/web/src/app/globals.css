@@ -4,6 +4,14 @@
 @import "../styles/design-system.css";
 
 @custom-variant dark (&:is(.dark *));
+/* story 5148: while the soft keyboard is up (`<html data-keyboard-open>` — lib/keyboard-open.ts) */
+@custom-variant kbd {
+  @media (max-width: 1023px) {
+    &:is(html[data-keyboard-open] *) {
+      @slot;
+    }
+  }
+}
 
 /* story #2026: Pretendard variable 서브셋 3벌(유나 규격 v2, doc 6b3cc81f). 순서를 바꾸면
    깨진다 — 확장(넓게 U+AC00-D7A3)을 먼저, 코어(좁게 1,617구간)를 나중에 선언해 겹치는
@@ -1076,6 +1084,11 @@
     .dashboard-shell-root,
     .v3-shell-root {
       --bottom-dock-inset: calc(var(--mobile-tab-bar-h) + env(safe-area-inset-bottom));
+    }
+    /* story 5148: the tab bar is not drawn while the soft keyboard is up (`kbd:hidden` on it) — the height the screens count for it goes with it */
+    html[data-keyboard-open] .dashboard-shell-root,
+    html[data-keyboard-open] .v3-shell-root {
+      --mobile-tab-bar-h: 0px;
     }
   }
 }
