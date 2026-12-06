@@ -656,10 +656,16 @@ export function ChatBubble({
   };
   /** story 5147 — the copy key / the platform's «Copy» on a selection that is inside this one message puts those words on the clipboard; any other selection is the browser's own */
   const handleCopyEvent = (e: React.ClipboardEvent) => {
+    // a text field (a card's input · a textarea) keeps the browser's own selection copy
+    const target = e.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
     const text = selectionInThisMessage();
     if (!text) return;
-    e.preventDefault();
-    e.clipboardData.setData('text/plain', text);
+    // the browser's own copy is cancelled only AFTER ours is on the clipboard: a clipboard that cannot be written leaves the person's copy as it was
+    try {
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
+    } catch { /* the browser copies the selection as it always did */ }
   };
 
   // AC1: 우클릭 컨텍스트 메뉴 (데스크톱)
@@ -797,6 +803,7 @@ export function ChatBubble({
         ) : (
           <div
             role={isMine ? undefined : 'button'}
+            data-copy-ui=""
             tabIndex={isMine ? undefined : 0}
             onClick={isMine ? undefined : handleOpenProfilePopover}
             onKeyDown={isMine ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpenProfilePopover(e); } }}

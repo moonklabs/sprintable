@@ -8,12 +8,21 @@
 // This walks the ORIGINAL DOM inside the selection (not a clone: a clone loses where a list item stood in its list) and writes back the markers a person reads: «- » for a bullet,
 // «N. » for a numbered item (counted from the list's own `start`), «> » for a quote, a tab between table cells. It leaves out what is not the message's words (the name · time ·
 // reply-count line `data-chat-meta`, buttons, icons). Pure DOM — no React, no layout.
-const SKIP = 'button,[role="button"],svg,script,style,[aria-hidden="true"],[data-chat-meta],[data-copy-ui]';
+// what is not the message's words: the name · time · «⋯» line, the card's labels and buttons (data-copy-ui — a message's own controls say so), icons, and anything the page does not draw. NOT `button` / `role="button"` as such: an inline
+// code span and an entity chip are pressable AND are words of the message.
+const SKIP = 'svg,script,style,[hidden],[aria-hidden="true"],[data-chat-meta],[data-copy-ui]';
 const PRE = 'pre,.whitespace-pre-wrap,.whitespace-pre-line,.whitespace-pre';
 const HEADING = /^H[1-6]$/;
 
 type Kind = 'inline' | 'block' | 'list' | 'pre';
 interface Seg { kind: Kind; text: string }
+
+/** not drawn: `hidden`, or display:none by an inline style / the sheet */
+const notDrawn = (el: Element): boolean => {
+  if ((el as HTMLElement).style?.display === 'none') return true;
+  try { return getComputedStyle(el).display === 'none'; } catch { return false; }
+};
+const skipped = (el: Element): boolean => el.matches(SKIP) || notDrawn(el);
 
 const isPre = (el: Element | null): boolean => {
   if (!el) return false;
@@ -41,7 +50,7 @@ function inlineText(el: Element, range: Range): string {
     if (n.nodeType === 3) { out += collapse(sliceOf(n as Text, range), el); continue; }
     if (n.nodeType !== 1) continue;
     const c = n as Element;
-    if (c.matches(SKIP) || !range.intersectsNode(c)) continue;
+    if (skipped(c) || !range.intersectsNode(c)) continue;
     out += c.tagName === 'BR' ? '\n' : inlineText(c, range);
   }
   return out;
@@ -67,11 +76,12 @@ function startsAtBeginning(li: Element, range: Range): boolean {
 
 function listSegs(list: Element, range: Range): Seg[] {
   const ordered = list.tagName === 'OL';
-  const start = ordered ? Number.parseInt(list.getAttribute('start') ?? '1', 10) || 1 : 0;
+  const startAttr = Number.parseInt(list.getAttribute('start') ?? '1', 10);
+  const start = ordered ? (Number.isNaN(startAttr) ? 1 : startAttr) : 0;
   const items = Array.from(list.children).filter((c) => c.tagName === 'LI');
   const lines: string[] = [];
   items.forEach((li, i) => {
-    if (li.matches(SKIP) || !range.intersectsNode(li)) return;
+    if (skipped(li) || !range.intersectsNode(li)) return;
     const body = joinSegs(childSegs(li, range));
     if (body === '') return;
     const marker = ordered ? `${start + i}. ` : '- ';
@@ -80,14 +90,24 @@ function listSegs(list: Element, range: Range): Seg[] {
   return lines.length ? [{ kind: 'list', text: lines.join('\n') }] : [];
 }
 
+/** the selected part of a code block, line breaks and spaces as they are */
+function preText(el: Element, range: Range): string {
+  let out = '';
+  for (const n of Array.from(el.childNodes)) {
+    if (n.nodeType === 3) out += sliceOf(n as Text, range);
+    else if (n.nodeType === 1 && !skipped(n as Element) && range.intersectsNode(n)) out += preText(n as Element, range);
+  }
+  return out;
+}
+
 function blockSegs(el: Element, range: Range): Seg[] {
   const t = el.tagName;
   if (t === 'UL' || t === 'OL') return listSegs(el, range);
   if (t === 'HR') return [];
-  if (t === 'PRE') { const s = Array.from(el.childNodes).map((n) => (n.nodeType === 3 ? sliceOf(n as Text, range) : n.nodeType === 1 && !(n as Element).matches(SKIP) && range.intersectsNode(n) ? (n as Element).textContent ?? '' : '')).join(''); return s ? [{ kind: 'pre', text: s.replace(/\n$/, '') }] : []; }
+  if (t === 'PRE') { const s = preText(el, range); return s ? [{ kind: 'pre', text: s.replace(/\n$/, '') }] : []; }
   if (t === 'BLOCKQUOTE') { const s = joinSegs(childSegs(el, range)); return s ? [{ kind: 'block', text: s.split('\n').map((l) => `> ${l}`).join('\n') }] : []; }
   if (t === 'TR') {
-    const cells = Array.from(el.children).filter((c) => (c.tagName === 'TD' || c.tagName === 'TH') && !c.matches(SKIP) && range.intersectsNode(c)).map((c) => joinSegs(childSegs(c, range)));
+    const cells = Array.from(el.children).filter((c) => (c.tagName === 'TD' || c.tagName === 'TH') && !skipped(c) && range.intersectsNode(c)).map((c) => joinSegs(childSegs(c, range)));
     return cells.length ? [{ kind: 'list', text: cells.join('\t') }] : [];
   }
   const inner = childSegs(el, range);
@@ -113,7 +133,7 @@ function childSegs(el: Element, range: Range): Seg[] {
       run += collapse(s, el);
     } else if (n.nodeType === 1) {
       const c = n as Element;
-      if (c.matches(SKIP) || !range.intersectsNode(c)) continue;
+      if (skipped(c) || !range.intersectsNode(c)) continue;
       if (c.tagName === 'BR') run += '\n';
       else if (isBlock(c)) { flush(); segs.push(...blockSegs(c, range)); }
       else run += inlineText(c, range);
@@ -139,6 +159,9 @@ export function selectionCopyText(range: Range, root: Element): string {
   const common = range.commonAncestorContainer;
   const from = common.nodeType === 1 ? (common as Element) : common.parentElement;
   const top = from && root.contains(from) ? from : root;
+  // a selection wholly inside the name · time line, a card label or a message's own control holds no words of the message
+  const inside = top.closest(SKIP);
+  if (inside && inside !== root && root.contains(inside)) return '';
   // a range inside ONE text (or one inline run) has no block around it: walk from the nearest block
   let box: Element = top;
   while (box !== root && !isBlock(box)) box = box.parentElement ?? root;

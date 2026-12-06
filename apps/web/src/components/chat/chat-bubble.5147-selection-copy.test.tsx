@@ -104,21 +104,44 @@ describe('story 5147 — a selection inside one message copies the words the mes
     await act(async () => { const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); });
     expect(copy().plain).toBe('- 대상: «웹 · 앱» 전체');
   });
+  it('a clipboard that cannot be written leaves the browser\'s own copy alone (the event is not cancelled)', async () => {
+    await show(MD);
+    await act(async () => { select('일시', '끊김'); });
+    const ev = new Event('copy', { bubbles: true, cancelable: true });
+    (ev as unknown as { clipboardData: object }).clipboardData = { setData: () => { throw new Error('clipboard refused'); } };
+    find('일시').node.parentElement!.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+  it('a copy inside a text field of the row is the browser\'s own', async () => {
+    await show(MD);
+    await act(async () => { select('일시', '끊김'); });
+    const input = document.createElement('input'); container.querySelector('[data-chat-content]')!.appendChild(input);
+    const ev = new Event('copy', { bubbles: true, cancelable: true });
+    let wrote = false;
+    (ev as unknown as { clipboardData: object }).clipboardData = { setData: () => { wrote = true; } };
+    input.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(wrote, 'nothing was put on the clipboard by the message').toBe(false);
+  });
   it('a selection that is not in this message, or is only a caret, is the browser\'s own (the event is not taken)', async () => {
     await show(MD);
     const out = document.createElement('p'); out.textContent = '메시지 밖의 글'; document.body.appendChild(out);
     const r = document.createRange(); r.selectNodeContents(out);
     await act(async () => { const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); });
     const ev = new Event('copy', { bubbles: true, cancelable: true });
-    (ev as unknown as { clipboardData: object }).clipboardData = { setData: () => { throw new Error('must not be written'); } };
+    let wroteOut = false;
+    (ev as unknown as { clipboardData: object }).clipboardData = { setData: () => { wroteOut = true; } };
     out.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(false);
+    expect(wroteOut).toBe(false);
     out.remove();
     await act(async () => { const s = window.getSelection()!; s.removeAllRanges(); const a = find('일시'); const c = document.createRange(); c.setStart(a.node, 1); c.collapse(true); s.addRange(c); });
     const caret = new Event('copy', { bubbles: true, cancelable: true });
-    (caret as unknown as { clipboardData: object }).clipboardData = { setData: () => { throw new Error('must not be written'); } };
+    let wroteCaret = false;
+    (caret as unknown as { clipboardData: object }).clipboardData = { setData: () => { wroteCaret = true; } };
     find('일시').node.parentElement!.dispatchEvent(caret);
     expect(caret.defaultPrevented).toBe(false);
+    expect(wroteCaret).toBe(false);
   });
 });
 
@@ -140,8 +163,27 @@ describe('story 5147 — the writer on its own DOM', () => {
     expect(selectionCopyText(all(el), el)).toBe('x\ty\n1\t2');
     el.remove();
   });
+  it('a selection inside a code block takes only the selected part of it', () => {
+    const el = dom('<pre><code>a\nbb\nc</code></pre>');
+    const t = el.querySelector('code')!.firstChild as Text;
+    const r = document.createRange(); r.setStart(t, 2); r.setEnd(t, 4); // «bb»
+    expect(selectionCopyText(r, el)).toBe('bb');
+    el.remove();
+  });
+  it('an inline code span and a pressable chip are words of the message; a start="0" list counts from 0', () => {
+    const el = dom('<p>가 <code role="button">npm i</code> <button type="button">장 5147</button> 나</p><ol start="0"><li>영</li><li>일</li></ol>');
+    expect(selectionCopyText(all(el), el)).toBe('가 npm i 장 5147 나\n0. 영\n1. 일');
+    el.remove();
+  });
+  it('a selection wholly inside the name · time line or a card label holds no words; hidden text between visible words is left out', () => {
+    const el = dom('<div data-chat-meta="">미르코 오후 3:04</div><p>가<span hidden>숨김</span><span style="display:none">감춤</span>나</p>');
+    const meta = el.querySelector('[data-chat-meta]')!;
+    expect(selectionCopyText((() => { const r = document.createRange(); r.selectNodeContents(meta); return r; })(), el)).toBe('');
+    expect(selectionCopyText(all(el), el)).toBe('가나');
+    el.remove();
+  });
   it('the newline a renderer leaves after a break is not a second line; buttons and the meta line are not words', () => {
-    const el = dom('<p>가<br>\n나<button>복사됨</button></p><div data-chat-meta="">미르코 오후 3:04</div>');
+    const el = dom('<p>가<br>\n나<button data-copy-ui="">복사됨</button></p><div data-chat-meta="">미르코 오후 3:04</div>');
     expect(selectionCopyText(all(el), el)).toBe('가\n나');
     el.remove();
   });
