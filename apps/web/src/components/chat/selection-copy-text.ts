@@ -188,16 +188,22 @@ export function safeHref(href: string | null, base: string): string | null {
   } catch { return null; }
 }
 
-function cleanClone(node: Node, doc: Document, base: string): Node | null {
-  if (node.nodeType === 3) return doc.createTextNode((node as Text).data);
+/** the clean copy of one node of the ORIGINAL DOM inside the range (codex 5150: judged on the page's own nodes — `skipped()` reads the computed style, so text a stylesheet hides is left out exactly as in the plain words; a clone has no styles to read) */
+function cleanOf(node: Node, range: Range, doc: Document, base: string): Node | null {
+  if (node.nodeType === 3) {
+    if (!range.intersectsNode(node)) return null;
+    const s = sliceOf(node as Text, range);
+    return s === '' ? null : doc.createTextNode(s);
+  }
   if (node.nodeType !== 1) return null;
   const el = node as Element;
-  if (el.matches(SKIP) || (el as HTMLElement).style?.display === 'none') return null;
-  const kids = (parent: Node) => { for (const c of Array.from(el.childNodes)) { const k = cleanClone(c, doc, base); if (k) parent.appendChild(k); } };
-  if (!KEEP_TAGS.has(el.tagName)) { const frag = doc.createDocumentFragment(); kids(frag); return frag; }
+  if (!range.intersectsNode(el) || skipped(el)) return null;
+  const kids = (parent: Node) => { for (const c of Array.from(el.childNodes)) { const k = cleanOf(c, range, doc, base); if (k) parent.appendChild(k); } };
+  const words = () => { const frag = doc.createDocumentFragment(); kids(frag); return frag; };
+  if (!KEEP_TAGS.has(el.tagName)) return words(); // an unknown tag keeps its words and loses the tag
   if (el.tagName === 'A') {
     const href = safeHref(el.getAttribute('href'), base);
-    if (href === null) { const frag = doc.createDocumentFragment(); kids(frag); return frag; } // a link that is not http(s) / mailto is its words only
+    if (href === null) return words(); // a link that is not http(s) / mailto is its words only
     const a = doc.createElement('a'); a.setAttribute('href', href); kids(a); return a;
   }
   const out = doc.createElement(el.tagName.toLowerCase());
@@ -206,12 +212,15 @@ function cleanClone(node: Node, doc: Document, base: string): Node | null {
   return out;
 }
 
-/** the selected range as clean HTML (structure only) — «» when it holds no words; `root` is the message's own element (a range wholly in a control holds none, as for the plain text) */
+/** the selected range as clean HTML (structure only) — «» when it holds no words; `root` is the message's own element (a range wholly in a control or in a node the page does not draw holds none, as for the plain text) */
 export function selectionCopyHtml(range: Range, root: Element, base: string): string {
   if (selectionCopyText(range, root) === '') return '';
+  const common = range.commonAncestorContainer;
+  const start = common.nodeType === 1 ? (common as Element) : common.parentElement;
+  for (let e: Element | null = start; e && e !== root.parentElement; e = e.parentElement) if (skipped(e)) return ''; // (a range inside a hidden ancestor)
   const doc = root.ownerDocument;
   const holder = doc.createElement('div');
-  const frag = range.cloneContents();
-  for (const c of Array.from(frag.childNodes)) { const k = cleanClone(c, doc, base); if (k) holder.appendChild(k); }
+  const top: Node[] = common.nodeType === 3 ? [common] : Array.from(common.childNodes);
+  for (const c of top) { const k = cleanOf(c, range, doc, base); if (k) holder.appendChild(k); }
   return holder.innerHTML;
 }

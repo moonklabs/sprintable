@@ -276,6 +276,28 @@ describe('story 5150 — the selection also puts clean text/html on the clipboar
     expect(selectionCopyHtml(all(el), el, BASE)).toBe('');
     el.remove();
   });
+  it('⭐codex 5150: text a STYLESHEET hides (a class · a hidden ancestor) is left out of the html as it is of the plain words — the html is made from the page\'s own nodes, whose computed style is known', () => {
+    const style = document.createElement('style'); style.textContent = '.gone{display:none}'; document.head.appendChild(style);
+    try {
+      const el = dom('<p>보임 <span class="gone">비밀</span> 끝</p><div class="gone"><p>비밀2</p></div><p><strong>굵게</strong></p>');
+      const html = selectionCopyHtml(all(el), el, BASE);
+      expect(selectionCopyText(all(el), el)).not.toContain('비밀');
+      expect(html).not.toContain('비밀');
+      expect(html).toContain('<strong>굵게</strong>');
+      el.remove();
+    } finally { style.remove(); }
+  });
+  it('a range wholly INSIDE the name · time line (text only — no element of it in the range) gives no html, as it gives no plain text; so does one inside a hidden ancestor', () => {
+    const el = dom('<div data-chat-meta="">미르코 오후 3:04</div><div hidden><p>숨김 글</p></div><p>본문</p>');
+    const meta = el.querySelector('[data-chat-meta]')!.firstChild as Text;
+    const r = document.createRange(); r.setStart(meta, 0); r.setEnd(meta, 3);
+    expect(selectionCopyText(r, el)).toBe('');
+    expect(selectionCopyHtml(r, el, BASE)).toBe('');
+    const hid = el.querySelector('[hidden] p')!.firstChild as Text;
+    const r2 = document.createRange(); r2.setStart(hid, 0); r2.setEnd(hid, 2);
+    expect(selectionCopyHtml(r2, el, BASE)).toBe('');
+    el.remove();
+  });
   it('a part of an item or a code block: the html is that part, and a code block stays a code block', () => {
     const el = dom('<pre><code>a\n  b</code></pre><p>일반 <strong>굵게</strong> 끝</p>');
     const html = selectionCopyHtml(all(el), el, BASE);

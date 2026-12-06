@@ -55,6 +55,8 @@ export function ReportMessageSummary({
   messageId, content, messageKind, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, coveredByCard,
 }: ReportMessageSummaryProps) {
   const t = useTranslations('chats');
+  // (codex 5150: read at first render, not in an effect — a card that came up folded and unfolded a moment later would send the person back to the tap. A server render cannot disagree with this: the chat's rows are
+  // made only after the client fetched or was pushed its messages — nothing of the message list is rendered on the server — so there is no markup to hydrate against.)
   const [expanded, setExpandedRaw] = useState(() => wasOpened(messageId));
   const setExpanded = (open: boolean) => { rememberOpened(messageId, open); setExpandedRaw(open); };
   const density = computeReportDensity(content, messageKind);
