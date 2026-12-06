@@ -285,8 +285,10 @@ describe('story 5150 — 접힌 카드에서도 본문을 얻는 길', () => {
     root = createRoot(container);
     await act(async () => { root.render(wrap(<ReportMessageSummary content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
     expect(container.querySelector('[data-copy-source]')).not.toBeNull();
-    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
-    const spy2 = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+    // (only THIS card's key is refused: the markdown under it reads other keys of the same storage without a guard, and that is not what is being tried here)
+    const realGet = Storage.prototype.getItem; const realSet = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, k: string) { if (k === 'sprintable:report-opened') throw new Error('denied'); return realGet.call(this, k); });
+    const spy2 = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) { if (k === 'sprintable:report-opened') throw new Error('denied'); return realSet.call(this, k, v); });
     try {
       await act(async () => { root.render(wrap(<ReportMessageSummary messageId="x1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
       await act(async () => { buttonWith(container, '전문 보기')!.click(); });
