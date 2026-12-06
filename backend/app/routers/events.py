@@ -92,6 +92,48 @@ _MAX_SSE_CONNECTIONS: int = int(_os.getenv("MAX_SSE_CONNECTIONS", "100"))
 _sse_connection_count: int = 0
 _SSE_HEARTBEAT_TIMEOUT: float = float(_os.getenv("SSE_HEARTBEAT_TIMEOUT", "30"))
 
+# a live frame's «delivered» stamp is written with the others of the same moment: ONE UPDATE for the whole process every half second, not one session + commit per frame (at 5 messages a second
+# into a busy room that was ~150 transactions a second, all on the event loop). The stamp is late by at most this long — nothing reads the difference: the backfill sends «pending» and «delivered in the last
+# N seconds» alike, and a stamp lost to a crash leaves the event «pending», which only re-sends it (the client drops what it already has).
+_DELIVERED_STAMP_EVERY_SEC: float = 0.5
+
+
+class _DeliveredStamps:
+    def __init__(self) -> None:
+        self._ids: set[uuid.UUID] = set()
+        self._task: asyncio.Task | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def add(self, event_id: uuid.UUID) -> None:
+        loop = asyncio.get_running_loop()
+        if loop is not self._loop:   # a new event loop (tests run one per test): what belonged to the old one is gone with it
+            self._loop, self._task, self._ids = loop, None, set()
+        self._ids.add(event_id)
+        if self._task is None:
+            self._task = loop.create_task(self._write_soon())
+
+    async def _write_soon(self) -> None:
+        try:
+            await asyncio.sleep(_DELIVERED_STAMP_EVERY_SEC)
+        finally:
+            self._task = None
+            ids, self._ids = self._ids, set()
+        if not ids:
+            return
+        from app.core.database import async_session_factory
+
+        try:
+            async with async_session_factory() as db:
+                await db.execute(
+                    update(Event).where(Event.id.in_(ids), Event.status == "pending").values(status="delivered", delivered_at=datetime.now(timezone.utc))
+                )
+                await db.commit()
+        except Exception:  # noqa: BLE001 — the events stay «pending»: the next backfill sends them again, nothing is lost
+            logger.debug("live delivered stamps not written (%d events)", len(ids), exc_info=True)
+
+
+_delivered_stamps = _DeliveredStamps()
+
 # story #2128(2026-07-24, critical) — wall-clock 수명 상한(v2 설계 ①본체). realtime-dev가
 # 이 병으로 죽어 있었다: GCLB 뒤에서 클라 disconnect가 백엔드로 전파 안 되고(코드는 정상 —
 # request.is_disconnected() 체크·finally discard 둘 다 있음), 연결이 Cloud Run 타임아웃
@@ -950,18 +992,10 @@ async def agent_event_stream(
                         # 원칙 — "성공 후에만" 기록).
                         if eid:
                             _sent_event_ids.add(eid)
-                        # yield 성공 후 delivered 마킹 (1c22da3e: 손실 방지, dup은 클라 dedup)
+                        # yield 성공 후 delivered 마킹 (1c22da3e: 손실 방지, dup은 클라 dedup) — written with the other stamps of the same half second (`_DeliveredStamps`)
                         if eid:
-                            try:
-                                async with async_session_factory() as db:
-                                    await db.execute(
-                                        update(Event)
-                                        .where(Event.id == uuid.UUID(eid), Event.status == "pending")
-                                        .values(status="delivered", delivered_at=datetime.now(timezone.utc))
-                                    )
-                                    await db.commit()
-                            except Exception:
-                                pass
+                            with contextlib.suppress(ValueError):
+                                _delivered_stamps.add(uuid.UUID(eid))
                     finally:
                         if not get_task.done():
                             get_task.cancel()

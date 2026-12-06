@@ -209,8 +209,9 @@ def test_backfill_only_sends_pending_events():
     import inspect
     from app.routers import events as ev_mod
     source = inspect.getsource(ev_mod.agent_event_stream)
-    # 백필 쿼리에 status == "pending" 조건이 있어야 함
-    assert 'status == "pending"' in source or "status==\"pending\"" in source, (
+    # 백필 쿼리에 status == "pending" 조건이 있어야 함 — the stream's backfill asks through `_pending_or_recently_delivered_filter` (story #2101), where the condition is written
+    assert "_pending_or_recently_delivered_filter(" in source, "the stream's backfill uses the shared status filter"
+    assert 'Event.status == "pending"' in inspect.getsource(ev_mod._pending_or_recently_delivered_filter), (
         "Backfill query must filter by status=pending (AC4)"
     )
 
