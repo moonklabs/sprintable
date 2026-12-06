@@ -6148,6 +6148,7 @@
     "attachMenuUpload": "파일 업로드",
     "attachMenuStorage": "스토리지에서 선택",
     "steerToggleLabel": "방향 전환",
+    "inputToolsToggle": "입력 도구",
     "steerPanelTitle": "방향 전환 지시",
     "steerPanelTargetLabel": "지시 대상",
     "steerPanelTargetPlaceholder": "대상 선택",
