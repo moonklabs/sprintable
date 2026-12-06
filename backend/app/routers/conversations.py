@@ -5054,11 +5054,14 @@ async def send_message_core(
 
     # commit 완료 후 SSE push — Event가 DB에 커밋된 상태에서 push해야 race condition 없음
     def _push_pending_sse() -> None:
-        for pid_str, sse_payload in pending_sse_pushes:
-            try:  # story 5095 (B ⑤): one push that fails does not stop the others, and none of them turns a stored message into «failed»
-                _push_to_agent(pid_str, sse_payload)
-            except Exception:  # noqa: BLE001
-                logger.warning("send_message: a live push failed after the commit message_id=%s", msg.id, exc_info=True)
+        from app.routers.events import push_batch
+
+        with push_batch():  # the message's pushes to every recipient leave for the other instances as ONE NOTIFY statement, not one session per recipient
+            for pid_str, sse_payload in pending_sse_pushes:
+                try:  # story 5095 (B ⑤): one push that fails does not stop the others, and none of them turns a stored message into «failed»
+                    _push_to_agent(pid_str, sse_payload)
+                except Exception:  # noqa: BLE001
+                    logger.warning("send_message: a live push failed after the commit message_id=%s", msg.id, exc_info=True)
 
     if after_commit is None:
         _push_pending_sse()
