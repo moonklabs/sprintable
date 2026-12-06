@@ -123,6 +123,16 @@ describe('story 5147 — a selection inside one message copies the words the mes
     expect(ev.defaultPrevented).toBe(false);
     expect(wrote, 'nothing was put on the clipboard by the message').toBe(false);
   });
+  it('a blocked sender\'s message: the placeholder\'s «보기» button is a control, not a word of what is copied', async () => {
+    await show(MD, { is_blocked_sender: true } as Partial<ChatMessage>);
+    const bubble = container.querySelector('[data-testid="chat-bubble-text"]') ?? container.querySelector('[data-chat-content]')!;
+    expect(bubble.textContent).toContain('보기');
+    const r = document.createRange(); r.selectNodeContents(bubble);
+    await act(async () => { const sel = window.getSelection()!; sel.removeAllRanges(); sel.addRange(r); });
+    const c = copy();
+    expect(c.plain).toContain('차단한 사용자의 메시지예요');
+    expect(c.plain).not.toContain('보기');
+  });
   it('a selection that is not in this message, or is only a caret, is the browser\'s own (the event is not taken)', async () => {
     await show(MD);
     const out = document.createElement('p'); out.textContent = '메시지 밖의 글'; document.body.appendChild(out);
