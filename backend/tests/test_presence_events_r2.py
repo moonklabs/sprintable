@@ -104,6 +104,22 @@ async def test_emit_presence_publishes_trigger():
 
 
 @pytest.mark.anyio
+async def test_emit_presence_carries_what_changed_to_the_whole_org():
+    """the frame names what changed, so a tab patches its snapshot instead of asking /team-presence again (one ask per frame per tab was most of the
+    people's load: docs/agent-activity-ui-slowdown-2026-12.md) — still the whole organization, and only org-wide facts (no `active_story`, #4350)"""
+    from app.services import presence_events
+
+    org, agent = uuid.uuid4(), str(uuid.uuid4())
+    with patch("app.routers.events.push_to_org_members", new=AsyncMock()) as pub:
+        await presence_events.emit_presence(org, [{"member_id": agent, "working": True}])
+
+    args, kwargs = pub.await_args
+    assert args[1] == "presence"
+    assert args[2] == {"changes": [{"member_id": agent, "working": True}]}
+    assert kwargs.get("member_ids") is None
+
+
+@pytest.mark.anyio
 async def test_emit_best_effort_swallows_publish_failure():
     """발행 실패가 caller 흐름을 깨면 안 됨(메시지 dispatch/reply 보호) — 예외 swallow."""
     from app.services import presence_events
@@ -145,3 +161,94 @@ async def test_clear_member_returns_affected_conversations():
     assert set(affected) == {conv_a, conv_b}  # mid 가 working 이던 대화만(conv_c 제외)
     # conv_b 는 other 가 남아 비지 않음·conv_a 는 비워짐 — 둘 다 affected(working 변경됨)
     await chat_presence.clear_member(other)  # cleanup
+
+
+# ── at most one frame per organization / room per window, the last state always out (docs/agent-activity-ui-slowdown-2026-12.md) ──
+
+WINDOW = 0.1
+
+
+@pytest.fixture
+def short_window(monkeypatch):
+    from app.services import presence_events
+    monkeypatch.setattr(presence_events, "SCENT_WINDOW_SEC", WINDOW)
+    return WINDOW
+
+
+@pytest.mark.anyio
+async def test_a_burst_of_presence_changes_reaches_the_org_as_two_frames_with_the_last_state(short_window):
+    import asyncio
+    import time
+
+    from app.services import presence_events
+
+    org, a, b = uuid.uuid4(), str(uuid.uuid4()), str(uuid.uuid4())
+    sent: list[tuple[float, dict]] = []
+
+    async def record(org_id, event_type, data, **kw):
+        sent.append((time.monotonic(), data))
+
+    with patch("app.routers.events.push_to_org_members", new=record):
+        t0 = time.monotonic()
+        await presence_events.emit_presence(org, [{"member_id": a, "working": True}])
+        for i in range(20):   # 20 more changes inside the window: a toggles, b goes online then working
+            await presence_events.emit_presence(org, [{"member_id": a, "working": i % 2 == 0}])
+        await presence_events.emit_presence(org, [{"member_id": b, "presence_status": "online"}])
+        await presence_events.emit_presence(org, [{"member_id": b, "working": True}])
+        await asyncio.sleep(WINDOW * 3)
+
+    assert len(sent) == 2, sent                                   # the first at once, the rest as ONE frame
+    assert sent[0][0] - t0 < WINDOW / 2
+    assert sent[1][0] - t0 <= WINDOW * 1.5                         # no change waited longer than the window (+ scheduling slack)
+    assert sent[1][0] - sent[0][0] >= WINDOW * 0.95               # frames at least a window apart
+    last = {c["member_id"]: c for c in sent[1][1]["changes"]}
+    assert last[a] == {"member_id": a, "working": False}          # i=19 → the last value wins
+    assert last[b] == {"member_id": b, "presence_status": "online", "working": True}   # both of b's facts, merged
+
+
+@pytest.mark.anyio
+async def test_a_bare_trigger_inside_the_window_makes_the_merged_frame_a_bare_trigger(short_window):
+    import asyncio
+
+    from app.services import presence_events
+
+    org = uuid.uuid4()
+    pub = AsyncMock()
+    with patch("app.routers.events.push_to_org_members", new=pub):
+        await presence_events.emit_presence(org, [{"member_id": "m", "working": True}])
+        await presence_events.emit_presence(org, [{"member_id": "m", "working": False}])
+        await presence_events.emit_presence(org)                  # a caller that cannot say what changed: tabs must refetch
+        await asyncio.sleep(WINDOW * 3)
+    assert [c.args[2] for c in pub.await_args_list] == [{"changes": [{"member_id": "m", "working": True}]}, {}]
+
+
+@pytest.mark.anyio
+async def test_organizations_do_not_wait_on_each_other(short_window):
+    from app.services import presence_events
+
+    pub = AsyncMock()
+    with patch("app.routers.events.push_to_org_members", new=pub):
+        for _ in range(3):
+            await presence_events.emit_presence(uuid.uuid4(), [{"member_id": "m", "working": True}])
+    assert pub.await_count == 3                                   # each org's first change goes out at once
+
+
+@pytest.mark.anyio
+async def test_a_rooms_working_frames_merge_and_the_last_one_reads_the_list_when_it_goes_out(short_window):
+    import asyncio
+
+    from app.services import presence_events
+
+    org, conv, participant = uuid.uuid4(), uuid.uuid4(), str(uuid.uuid4())
+    factory, _db = _patch_session_factory([participant])
+    working = [[{"member_id": "agent-1"}]]
+    with patch("app.core.database.async_session_factory", factory), \
+         patch("app.services.chat_presence.list_working", new=AsyncMock(side_effect=lambda _c: working[0])), \
+         patch("app.routers.events.push_to_org_members", new=AsyncMock()) as pub:
+        await presence_events.emit_conversation_working(org, conv)   # agent-1 starts: out at once
+        for _ in range(10):
+            await presence_events.emit_conversation_working(org, conv)
+        working[0] = []                                              # ...and has finished by the time the window ends
+        await asyncio.sleep(WINDOW * 3)
+    lists = [[w["member_id"] for w in c.args[2]["working"]] for c in pub.await_args_list]
+    assert lists == [["agent-1"], []]                               # two frames; the last state («nobody») arrives

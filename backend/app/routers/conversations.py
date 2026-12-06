@@ -1200,6 +1200,7 @@ async def _dispatch_conversation_event(
 
     events_to_push: list[tuple[str, Event]] = []
     _set_working_any = False
+    _set_working_ids: list[str] = []  # the agents this message set to working — the presence frame names them (tabs patch, not refetch)
     # story #4761 (D3): «입력 중» only for an agent the message really reaches (webhook · live gateway stream). The bare hosted
     # MCP reads Sprintable only while calling a tool — nothing starts it, so «typing» for it was false for the whole TTL.
     _agent_pids = {pid for pid in participant_ids if member_type_map.get(pid, "human") == "agent"}
@@ -1226,6 +1227,7 @@ async def _dispatch_conversation_event(
         if is_agent and pid in _reached:
             await chat_presence.set_working(str(conversation.id), str(pid))
             _set_working_any = True
+            _set_working_ids.append(str(pid))
         # webhook-covered agent → SSE Event/seq/push 스킵(이중수신 박멸). human Event 는 무변경
         # (웹 UI SSE = events.py status 별경로·FORK2).
         if is_agent and pid in webhook_covered:
@@ -1249,9 +1251,12 @@ async def _dispatch_conversation_event(
     await db.flush()
     # R2(da9d1781): working 변경 → conversation.working + presence SSE 발행(폴링 대체·best-effort).
     if _set_working_any:
+        from app.services.pg_pubsub import fire_and_forget
         from app.services.presence_events import emit_conversation_working, emit_presence
-        await emit_conversation_working(org_id, conversation.id)
-        await emit_presence(org_id)
+        # off the send's transaction: it does not wait on them (they read their own state · open their own session) — the frames carry
+        # in-memory «working» state that changed above whether or not this transaction commits, so they are not tied to the commit either
+        fire_and_forget(emit_conversation_working(org_id, conversation.id))
+        fire_and_forget(emit_presence(org_id, [{"member_id": m, "working": True} for m in _set_working_ids]))
     # per-recipient dense seq 발급 (agent recipient만)
     for pid_str, event in events_to_push:
         if member_type_map.get(event.recipient_id, "human") == "agent":
@@ -4211,9 +4216,12 @@ async def send_message_core(
     if getattr(sender, "runtime_type", None) != "system-publisher":
         await chat_presence.clear_working(str(conversation_id), str(sender.id))
         # R2(da9d1781): working clear → conversation.working + presence SSE 발행(폴링 대체·best-effort).
+        from app.services.pg_pubsub import fire_and_forget
         from app.services.presence_events import emit_conversation_working, emit_presence
-        await emit_conversation_working(org_id, conversation_id)
-        await emit_presence(org_id)
+        # off the send's transaction (as where «working» is set): the send does not wait on the frames
+        fire_and_forget(emit_conversation_working(org_id, conversation_id))
+        # «working» on /team-presence is working in ANY room: the sender may still be at work in another one
+        fire_and_forget(emit_presence(org_id, [{"member_id": str(sender.id), "working": str(sender.id) in await chat_presence.working_member_ids()}]))
 
     # cross-org 차단: mentioned_ids를 현재 org 소속 member로 일괄 필터링 (QA B1).
     # E-MEMBER-SSOT Phase 0: 저장·DM포크·group 멘션 발송 모든 경로에 org 필터를 한 번 적용.

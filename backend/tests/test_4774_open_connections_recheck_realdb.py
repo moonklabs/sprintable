@@ -146,7 +146,8 @@ async def test_02_an_sse_stream_of_a_removed_person_gets_nothing_more_and_ends_a
 
 
 async def test_03_the_recheck_passes_for_a_person_who_lives_on_and_costs_one_indexed_read():
-    """A person with a live seat: `SeatRecheck.due` answers None every time (nothing closes), and one call is exactly one SQL statement (the cost table of the story)."""
+    """A person with a live seat: `SeatRecheck.due` answers None every time (nothing closes); a read is exactly one SQL statement (the cost table of the story), and a «seated»
+    answer is kept a second (SEAT_REUSE_SEC) — the asks inside it read nothing, the first ask after it reads again and sees the removal."""
     from sqlalchemy import event
 
     from app.core.database import engine as global_engine
@@ -161,13 +162,18 @@ async def test_03_the_recheck_passes_for_a_person_who_lives_on_and_costs_one_ind
 
         event.listen(global_engine.sync_engine, "before_cursor_execute", _count)
         try:
-            seat = SeatRecheck(m, org_x)
+            now = {"t": 1000.0}
+            seat = SeatRecheck(m, org_x, clock=lambda: now["t"])
             assert await seat.due(0) is None
             assert count["n"] == 1, f"one seat read per check, got {count['n']}"
             for _ in range(5):
                 assert await seat.due(0) is None
-            assert count["n"] == 6
+            assert count["n"] == 1, "the asks inside the second share the kept answer"
+            now["t"] += 1.01
+            assert await seat.due(0) is None
+            assert count["n"] == 2
             assert (await _remove(w, owner_email, org_x, m)).status_code == 200
+            now["t"] += 1.01
             assert await seat.due(0) == "seat_ended"
         finally:
             event.remove(global_engine.sync_engine, "before_cursor_execute", _count)
@@ -180,8 +186,8 @@ async def test_05_an_organization_delete_and_an_account_deletion_end_the_person_
 
     engine, w, owner_email, owner, owner_uid, org_x, org_y, m, tok_x, tok_y, agent_id, project = await _world_with_agent()
     try:
-        owner_seat = SeatRecheck(owner_uid, org_x)
-        m_seat = SeatRecheck(m, org_x)
+        owner_seat = SeatRecheck(owner_uid, org_x, reuse_sec=0)   # the judgement of each removal, not the second a seated answer is kept (test_03)
+        m_seat = SeatRecheck(m, org_x, reuse_sec=0)
         assert await owner_seat.due(0) is None and await m_seat.due(0) is None
         # M deletes the account: the seat ends with it
         assert (await w.delete(tok_x)).status_code == 200

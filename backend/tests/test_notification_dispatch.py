@@ -455,8 +455,8 @@ async def test_dispatch_passes_source_project_id_to_expo_push(mock_session, org_
         "ee.services.expo_push.deliver_expo_push", new=AsyncMock()
     ) as mock_push, patch("app.services.activity_stream.extract_activities_best_effort", new=AsyncMock()), patch(
         # Qadir 4919: a project not on the person's roster row is used for the bell Event only if they can access it —
-        # this person stands for one who can (the check is a query this ordered mock does not answer)
-        "app.services.project_auth.has_project_access", new=AsyncMock(return_value=True),
+        # this person stands for one who can (the check — one statement for every person of the dispatch — is a query this ordered mock does not answer)
+        "app.services.project_auth.project_access_holders", new=AsyncMock(return_value={user_id}),
     ):
         await dispatch_notification(
             mock_session, org_id=org_id, event_type="story_assigned",
@@ -576,3 +576,69 @@ async def test_dispatch_passes_story_id_and_sprint_id_through_to_expo_push(mock_
     assert mock_push.await_args.kwargs["sprint_id"] == sprint_id
 
 
+
+
+class _SavepointDb:
+    """a session whose savepoint fails on close when it holds a row marked bad — as a flush that hits one bad row fails the whole statement"""
+
+    def __init__(self) -> None:
+        self.savepoints = 0
+        self.kept: list = []
+        self._open: list = []
+
+    def begin_nested(self):
+        db = self
+
+        class _Sp:
+            async def __aenter__(self):
+                db.savepoints += 1
+                db._open = []
+
+            async def __aexit__(self, et, e, tb):
+                if et is None and any(getattr(r, "bad", False) for r in db._open):
+                    raise RuntimeError("one bad row fails the insert")
+                if et is None:
+                    db.kept += db._open
+                return False
+
+        return _Sp()
+
+    def add(self, row) -> None:
+        self._open.append(row)
+
+
+@pytest.mark.anyio
+async def test_the_rows_of_every_person_go_in_one_savepoint():
+    from types import SimpleNamespace
+
+    from app.services.notification_dispatch import _write_isolated
+
+    db = _SavepointDb()
+    people = [SimpleNamespace(id=i) for i in range(11)]
+    written = await _write_isolated(db, [(p, lambda p=p: SimpleNamespace(of=p.id)) for p in people], "Notification", "x")
+    assert db.savepoints == 1 and [r.of for r in db.kept] == list(range(11))
+    assert [m.id for m, _ in written] == list(range(11))
+
+
+@pytest.mark.anyio
+async def test_a_bad_row_is_left_out_alone_and_the_others_are_written_again_fresh():
+    from types import SimpleNamespace
+
+    from app.services.notification_dispatch import _write_isolated
+
+    db = _SavepointDb()
+    made: list = []
+
+    def maker(i):
+        def make():
+            r = SimpleNamespace(of=i, bad=(i == 1))
+            made.append(r)
+            return r
+        return make
+
+    people = [SimpleNamespace(id=i) for i in range(3)]
+    written = await _write_isolated(db, [(p, maker(p.id)) for p in people], "Notification", "x")
+    assert [m.id for m, _ in written] == [0, 2], "only the bad row's person is left out"
+    assert [r.of for r in db.kept] == [0, 2]
+    assert all(r is not made[r.of] for _, r in written), "the retry writes fresh rows, not the ones the failed savepoint rolled back"
+    assert db.savepoints == 1 + 3

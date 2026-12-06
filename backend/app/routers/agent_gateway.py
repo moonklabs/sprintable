@@ -275,7 +275,8 @@ async def _mark_agent_disconnected(
             # SSE 발행(FE 폴링 대체·best-effort). working 비운 대화에 push 안 하면 "...typing" 영구 stale(QA HIGH).
             if remaining is None and org_id:
                 from app.services.presence_events import emit_conversation_working, emit_presence
-                await emit_presence(org_id)
+                # the last connection ended: offline, and `clear_member` above cleared its working in every room
+                await emit_presence(org_id, [{"member_id": str(agent_id), "presence_status": "offline", "working": False}])
                 for _conv in _cleared_convs:
                     await emit_conversation_working(org_id, _conv)
     except Exception:
@@ -940,7 +941,7 @@ async def agent_stream(
             await presence_online.mark_online(agent_id)
             # R2(da9d1781): 연결 online 진입 → presence SSE 발행(FE 3s 폴링 대체·best-effort).
             from app.services.presence_events import emit_presence
-            await emit_presence(org_id_str)
+            await emit_presence(org_id_str, [{"member_id": str(agent_id), "presence_status": "online"}])
 
             # story #4434 — the connect check above is the first access check; the stream rechecks from here on
             _last_access_check = time.monotonic()

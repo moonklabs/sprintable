@@ -398,7 +398,9 @@ async def ws_chat_hub(
     key_id = await _api_key_id(api_key)
     # story #4774: a PERSON's socket (a JWT) has no key to revoke but it has a seat — asked on the timer below, before each message it sends is kept, and before each line
     # that is delivered to it (`_broadcast`): the same judgement the request authentication makes, so a removal / organization delete / account deletion ends the socket.
-    access = AccessRecheck(key_id, caller.id, agent_only=False) if key_id else (None if via_agent_key else SeatRecheck(access_user_id, caller.org_id))
+    # `reuse_sec=0`: the check before a message is KEPT is a write's authorization — a removed person's message is never kept, so this socket asks every time (it asks on a 5 s timer and per
+    # message sent, not per frame of a burst: the one-second reuse of the event streams is not needed here)
+    access = AccessRecheck(key_id, caller.id, agent_only=False) if key_id else (None if via_agent_key else SeatRecheck(access_user_id, caller.org_id, reuse_sec=0))
     # held by pg_pubsub's own set (never collected early) and kept here to cancel when the socket ends
     watcher = fire_and_forget(_close_when_revoked(websocket, access)) if access else None
     try:

@@ -38,9 +38,28 @@ export function runtimeTimeZone(): string | null {
   }
 }
 
+// Building an Intl.DateTimeFormat costs far more than formatting with one (a chat room of 1 000 lines redrawn on every stream
+// frame spent 23% of its main thread building them — docs/agent-activity-ui-slowdown-2026-12.md). A formatter is immutable, so
+// one per (locale, zone, options) is kept and reused; the key set is small (a handful of call shapes × the viewer's zone).
+const formatters = new Map<string, Intl.DateTimeFormat>();
+const MAX_FORMATTERS = 256;
+
+function formatterFor(locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}\u0000${timeZone}\u0000${JSON.stringify(options)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+    if (formatters.size >= MAX_FORMATTERS) formatters.clear();
+    formatters.set(key, f);
+  }
+  return f;
+}
+
+const DAY_KEY_OPTIONS: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
+
 /** The calendar day (YYYY-MM-DD) of an instant in a zone — a day separator groups by the viewer's day, not by the UTC one. */
 export function dayKeyIn(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  return formatterFor('en-CA', timeZone, DAY_KEY_OPTIONS).format(new Date(iso));
 }
 
 /** Yuna 22:45Z — a clock time follows the viewer's locale: ko «오전 7:18» · en «7:18 AM» (12-hour, no leading zero on the hour). */
@@ -53,9 +72,9 @@ export function formatViewerDate(value: string | number | Date, locale: string, 
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(date);
+    return formatterFor(locale, timeZone, options).format(date);
   } catch {
-    return new Intl.DateTimeFormat('en', { ...options, timeZone }).format(date);
+    return formatterFor('en', timeZone, options).format(date);
   }
 }
 

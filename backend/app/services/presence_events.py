@@ -14,12 +14,81 @@ best-effort: 발행 실패가 caller(메시지 dispatch·reply·SSE 연결 lifec
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# at most one frame per key (an organization's presence · a room's working list) per this many seconds; a change waits at most this long
+SCENT_WINDOW_SEC: float = 1.0
+
+
+class _Coalesced:
+    """One key's frames, at most one per `SCENT_WINDOW_SEC`: the first change after a quiet window goes out at once (inline — the caller
+    waits on it, as before); later changes inside the window are merged and go out when the window ends — never later than the window,
+    and the last state always goes out (nothing is dropped, only merged).
+    Why: one agent message set and cleared «working», and each of those sent a presence frame to EVERY member of the organization and a
+    working frame to every member of the room. With 20 agents + 100 people that was 76 % of all frames the tabs got, and the stream
+    generators plus the event loop's own work on them were a third of the server's CPU (docs/agent-activity-ui-slowdown-2026-12.md)."""
+
+    def __init__(self, publish: Callable[[str, Any], Awaitable[None]], merge: Callable[[Any, Any], Any], clock: Callable[[], float] = time.monotonic) -> None:
+        self._publish, self._merge, self._clock = publish, merge, clock
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._last: dict[str, float] = {}
+        self._pending: dict[str, Any] = {}
+        self._timers: dict[str, asyncio.Task] = {}
+
+    async def offer(self, key: str, item: Any) -> None:
+        loop = asyncio.get_running_loop()
+        if loop is not self._loop:   # a new event loop (a test's): nothing of the old one carries over
+            self._loop, self._last, self._pending, self._timers = loop, {}, {}, {}
+        now = self._clock()
+        if key not in self._timers and now - self._last.get(key, -1e9) >= SCENT_WINDOW_SEC:
+            self._last[key] = now
+            await self._publish(key, self._merge(None, item))
+            return
+        self._pending[key] = self._merge(self._pending.get(key), item)
+        if key not in self._timers:
+            self._timers[key] = loop.create_task(self._flush_later(key, self._last.get(key, now) + SCENT_WINDOW_SEC - now))
+
+    async def _flush_later(self, key: str, delay: float) -> None:
+        try:
+            await asyncio.sleep(max(0.0, delay))
+        finally:
+            self._timers.pop(key, None)
+            item = self._pending.pop(key, None)
+        self._last[key] = self._clock()
+        await self._publish(key, item)
+
+
+def _merge_working(_old: Any, item: Any) -> Any:
+    return item   # the working list is read when the frame goes out — only «which room» needs keeping
+
+
+def _merge_presence(old: dict | None, changes: list[dict] | None) -> dict:
+    """member_id → that member's merged change (later fields win); `None` key = a bare trigger came (tabs refetch the whole list)."""
+    out = dict(old or {})
+    if not changes:
+        out[None] = True
+    for c in changes or []:
+        mid = str(c.get("member_id"))
+        out[mid] = {**out.get(mid, {}), **c}
+    return out
+
 
 async def emit_conversation_working(org_id, conversation_id) -> None:
+    """해당 conversation의 working member 목록 push — 방마다 `SCENT_WINDOW_SEC`에 한 번(`_Coalesced`). 보낼 때의 목록을 읽어 보낸다."""
+    await _WORKING.offer(f"{org_id}|{conversation_id}", (org_id, conversation_id))
+
+
+async def _publish_conversation_working(_key: str, item: tuple) -> None:
+    await _send_conversation_working(*item)
+
+
+async def _send_conversation_working(org_id, conversation_id) -> None:
     """해당 conversation의 현재 working member 목록을 push(채팅 typing). FE가 폴링 없이 이벤트로 갱신.
 
     수신자 스코프(#2139 §3, 오르테가 확定): **참가자만** — payload가 conversation 단위라
@@ -62,19 +131,37 @@ async def emit_conversation_working(org_id, conversation_id) -> None:
         logger.warning("emit conversation.working failed conv=%s", conversation_id, exc_info=True)
 
 
-async def emit_presence(org_id) -> None:
-    """팀 presence(online/idle/working) 변경 트리거. FE가 /team-presence를 1회 refetch(폴링 대체).
+async def emit_presence(org_id, changes: list[dict] | None = None) -> None:
+    """조직마다 `SCENT_WINDOW_SEC`에 한 번(`_Coalesced`) — 그 사이의 변경은 멤버별로 합쳐 한 프레임에 실린다."""
+    await _PRESENCE.offer(str(org_id), changes)
+
+
+async def _publish_presence(org_id: str, merged: dict) -> None:
+    bare = merged.pop(None, False)
+    await _send_presence(org_id, None if bare else list(merged.values()))
+
+
+async def _send_presence(org_id, changes: list[dict] | None = None) -> None:
+    """팀 presence(online/idle/working) 변경 트리거 — 무엇이 바뀌었는지(`changes`)를 싣는다.
 
     수신자 스코프(#2139 §3, 오르테가 확定): **org 전체** — 호출부(agent_gateway.py 커넥트/
     디스커넥트, conversations.py working 변경) 전부 project_id를 애초에 안 들고 있다(에이전트는
     multi-project를 걸치고 DM 대화는 project 자체가 없음 — 데이터가 원래 org 단위). 좁히려면
     호출부의 project_id 조달이 선행돼야 하므로 이 스토리(버그수정) 스코프 밖 — 별도 스토리.
 
-    경량 트리거(스냅샷 미포함) — presence 집계는 DB 조회라 sync 발행점에서 산출하지 않고 FE refetch에 위임.
+    `changes` — `[{"member_id", "presence_status"?, "working"?}]`: the org-wide facts the caller just changed, so a tab patches its snapshot in place
+    instead of asking `/team-presence` for the whole list again. The frame was a bare trigger once; every tab of the organization answered it with a
+    full refetch, so the cost was frames × tabs × the list (20 agents + 100 people on one server: 51 of the people's 63 requests/s, the backend's CPU
+    gone to it — docs/agent-activity-ui-slowdown-2026-12.md). Only org-wide facts ride here: `active_story` is filtered by the caller's projects
+    (#4350) and stays on `/team-presence`. Without `changes` (a caller that cannot say what changed) the frame is the old trigger and tabs refetch.
     """
     try:
         from app.routers.events import push_to_org_members
 
-        await push_to_org_members(str(org_id), "presence", {})
+        await push_to_org_members(str(org_id), "presence", {"changes": changes} if changes else {})
     except Exception:
         logger.warning("emit presence failed org=%s", org_id, exc_info=True)
+
+
+_WORKING = _Coalesced(_publish_conversation_working, _merge_working)
+_PRESENCE = _Coalesced(_publish_presence, _merge_presence)
