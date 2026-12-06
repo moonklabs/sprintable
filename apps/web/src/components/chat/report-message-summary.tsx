@@ -81,7 +81,7 @@ export function ReportMessageSummary({
         // story #3052(2984-S4) — MaterialChip(S1, 헤어라인+fill 0) 채택, bg-proof-blue-soft
         // 채움 폐지(§2 doc ⓒ kicker 판정 — 순수 SHIFT, 신호 아님).
         // story #5c29454b — 판정 dot(그래픽 신호, 텍스트는 계속 중립)을 chip 앞에 붙인다.
-        <div className="mb-1.5 flex items-center gap-1.5">
+        <div data-copy-ui="" className="mb-1.5 flex items-center gap-1.5">
           {verdictDotClass ? <span className={`size-1.5 shrink-0 rounded-full ${verdictDotClass}`} aria-hidden /> : null}
           <MaterialChip className={isMine ? 'border-ds-on-mine-2 text-ds-on-mine-2' : undefined}>{density.kicker}</MaterialChip>
         </div>
@@ -91,7 +91,7 @@ export function ReportMessageSummary({
       </p>
       {density.topLevelItems.length > 0 ? (
         <>
-          <p className={`mb-1 mt-2.5 text-micro font-bold uppercase tracking-wide ${evidenceLabelClass}`}>
+          <p data-copy-ui="" className={`mb-1 mt-2.5 text-micro font-bold uppercase tracking-wide ${evidenceLabelClass}`}>
             {t('reportEvidenceLabel')}
           </p>
           <ul className="mb-1.5 flex flex-col gap-0.5">
@@ -107,7 +107,7 @@ export function ReportMessageSummary({
         <div className={`mt-2.5 flex gap-2 rounded-lg border px-2.5 py-2 ${nextBoxClass}`}>
           <span className={`font-bold ${nextArrowClass}`} aria-hidden>→</span>
           <p className="[overflow-wrap:anywhere]">
-            <span className={`font-semibold ${nextLabelClass}`}>{t('reportNextActionLabel')}</span>
+            <span data-copy-ui="" className={`font-semibold ${nextLabelClass}`}>{t('reportNextActionLabel')}</span>
             <span className={`text-xs ${nextTextClass}`}> {density.nextAction}</span>
           </p>
         </div>
