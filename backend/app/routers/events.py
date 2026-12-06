@@ -983,9 +983,9 @@ async def agent_event_stream(
                         _live_id = eid or _transient_id or str(uuid.uuid4())
                         _sse_data = json.dumps({**_with_stream_org(event_data, org_id), 'event_id': _live_id, 'is_backfill': False})
                         # S-COMM-12: canonical 이벤트 시 legacy alias도 병행 yield (HTTP SSE 하위호환)
-                        if event_type == "conversation.message_created":
-                            yield f"event: conversation:message\nid: {_live_id}\ndata: {_sse_data}\n\n"
-                        yield f"event: {sse_event_name(event_type)}\nid: {_live_id}\ndata: {_sse_data}\n\n"
+                        # (the alias and the frame go out in ONE write: each yield is a send through the ASGI stack)
+                        _alias = f"event: conversation:message\nid: {_live_id}\ndata: {_sse_data}\n\n" if event_type == "conversation.message_created" else ""
+                        yield f"{_alias}event: {sse_event_name(event_type)}\nid: {_live_id}\ndata: {_sse_data}\n\n"
                         # story #3026 — 이 연결이 방금 보낸 id를 기록(연결-로컬, 위 pre-yield
                         # 체크가 읽는 그 집합). yield가 여기까지 왔다는 건 이미 성공했다는
                         # 뜻이라 실패 시 기록 안 남는 걱정은 없다(아래 DB 마킹과 동일 순서

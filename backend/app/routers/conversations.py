@@ -5166,12 +5166,13 @@ async def send_message_core(
         targets=webhook_targets,
     )
 
-    # Discord 아웃바운드 (AC9~11)
-    background_tasks.add_task(
-        _dispatch_discord_outbound,
-        message_id=msg.id,
-        org_id=org_id,
-    )
+    # Discord 아웃바운드 (AC9~11) — only when the router (above, in this transaction) sent someone to Discord, or could not decide: a send with no Discord recipient no longer routes the message a second time
+    if discord_exclude_ids or not router_decided:
+        background_tasks.add_task(
+            _dispatch_discord_outbound,
+            message_id=msg.id,
+            org_id=org_id,
+        )
 
     # story #3279(지원v1·후속) — 운영자 회신 배달 훅. 이 메시지가 support 에스컬레이션 카드에
     # 대한 **스레드 답장**이면, 그 내용을 support-gateway의 해당 대화로 배달한다(background
