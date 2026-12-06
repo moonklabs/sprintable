@@ -7803,6 +7803,7 @@
     "deviceChipAria": "{name}에 연결됨",
     "updateAvailable": "새 버전이 나왔어요 · {version}",
     "updateNow": "지금 업데이트",
+    "updateGet": "새 버전 받기",
     "updateDownloading": "새 버전을 받는 중이에요 · {version}",
     "updateInstalling": "새 버전으로 바꾸는 중이에요 · {version} · 앱이 곧 다시 시작돼요",
     "updateFailed": "새 버전을 받지 못했어요 · {version}",

@@ -7803,6 +7803,7 @@
     "deviceChipAria": "Connected to {name}",
     "updateAvailable": "New version {version} available",
     "updateNow": "Update now",
+    "updateGet": "Get the new version",
     "updateDownloading": "New version {version} · downloading…",
     "updateInstalling": "New version {version} · installing. The app will restart shortly",
     "updateFailed": "New version {version} · couldn't download",

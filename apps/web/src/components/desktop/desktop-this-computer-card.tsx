@@ -43,7 +43,7 @@ export function DesktopThisComputerCard({ bridge, hideTitle = false }: { bridge:
           ) : null}
           {offer.phase === 'available' || offer.phase === 'failed' ? (
             <Button type="button" size="md" variant="primary" disabled={!canPress} onClick={() => { void press(); }} data-testid="desktop-update-button">
-              {offer.phase === 'failed' ? t('updateRetry') : t('updateNow')}
+              {offer.phase === 'failed' ? t('updateRetry') : offer.mode === 'download' ? t('updateGet') : t('updateNow')}
             </Button>
           ) : null}
         </div>
