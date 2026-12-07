@@ -191,19 +191,29 @@ describe('홈 모델 — 정직 규칙 (story #4888)', () => {
     return ok(null);
   });
 
-  it('⭐안 읽은 알림은 첫 50건에서 끊지 않고 쪽을 넘겨 읽는다 — 둘째 쪽에 있는 멘션도 수에 든다', async () => {
+  it('⭐안 읽은 알림은 첫 쪽에서 끊지 않고 쪽을 넘겨 읽는다 — 둘째 쪽에 있는 멘션도 수에 든다', async () => {
     vi.stubGlobal('fetch', notifPages([[chatMessage('m1'), chatMessage('m2')], [mention('n1')]]));
     await mount(undefined);
     expect(text('badge')).toBe('1');
     expect(text('flags')).toBe('full|ok');
   });
 
-  it('⭐쪽 상한(5쪽)까지 읽고도 더 있으면 «부분»이라고 말한다 — 조용히 자르지 않는다', async () => {
+  it('⭐쪽 상한(2번 · 200 + 50)까지 읽고도 더 있으면 «부분»이라고 말한다 — 조용히 자르지 않는다', async () => {
     vi.stubGlobal('fetch', notifPages(Array.from({ length: 8 }, (_, i) => [chatMessage(`m${i}`)])));
     await mount(undefined);
     const calls = (fetch as unknown as { mock: { calls: Array<[string]> } }).mock.calls.filter((c) => c[0].startsWith('/api/notifications'));
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(2);
     expect(text('flags')).toBe('partial|ok');
+  });
+
+  // story 5157 — a home opening read the unread notifications in FIVE calls of 50, each waiting for the one before (and each asking the web server's auth once more):
+  // 5 waterfall steps · about 0.4 s on a quiet machine. The newest 250 are the same set in two calls (200, then 50). Mutant: ask for 50 five times again → RED.
+  it('⭐안 읽은 알림은 두 번에 읽는다 — 첫 호출 limit=200, 이어서 limit=50 (같은 최신 250건)', async () => {
+    vi.stubGlobal('fetch', notifPages(Array.from({ length: 8 }, (_, i) => [chatMessage(`m${i}`)])));
+    await mount(undefined);
+    const urls = (fetch as unknown as { mock: { calls: Array<[string]> } }).mock.calls.map((c) => c[0]).filter((u) => u.startsWith('/api/notifications'));
+    expect(urls.map((u) => new URL(u, 'http://x').searchParams.get('limit'))).toEqual(['200', '50']);
+    expect(urls.length).toBeLessThanOrEqual(2);
   });
 
   it('둘째 쪽 읽기가 실패해도 첫 쪽에서 읽은 것은 남고 «부분»이다', async () => {
@@ -251,9 +261,9 @@ describe('홈 모델 — 정직 규칙 (story #4888)', () => {
     expect(text('badge')).toBe('0');
   });
 
-  it('⭐페이지 정보가 없는 답: 50건 꽉 찬 쪽은 «끝»이라 말할 수 없다(부분), 짧은 쪽은 끝이다', async () => {
+  it('⭐페이지 정보가 없는 답: 첫 쪽 크기(200)로 꽉 찬 쪽은 «끝»이라 말할 수 없다(부분), 짧은 쪽은 끝이다', async () => {
     const page = (n: number) => Array.from({ length: n }, (_, i) => chatMessage(`m${i}`));
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/today' ? ok(todayOf([])) : url.startsWith('/api/notifications') ? ok(page(50)) : ok(null))));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/today' ? ok(todayOf([])) : url.startsWith('/api/notifications') ? ok(page(200)) : ok(null))));
     await mount(undefined);
     expect(text('flags')).toBe('partial|ok');
     await act(async () => { root.unmount(); });

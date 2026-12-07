@@ -1,6 +1,6 @@
 import { handleApiError } from '@/lib/api-error';
 import { apiSuccess, ApiErrors } from '@/lib/api-response';
-import { getAuthContext } from '@/lib/auth-helpers';
+import { getOrgProjectAuthContext } from '@/lib/auth-helpers';
 import { createNotificationRepository } from '@/lib/storage/factory';
 
 /** GET — 안읽음 뱃지용 COUNT만 반환 (full list 조회 없음)
@@ -13,12 +13,13 @@ import { createNotificationRepository } from '@/lib/storage/factory';
  */
 export async function GET(request: Request) {
   try {
-    const me = await getAuthContext(request);
+    // story 5157 — the backend takes the person from the token (the id passed below is not read): no `/me` round trip for a person's session
+    const me = await getOrgProjectAuthContext(request);
     if (!me) return ApiErrors.unauthorized();
     if (me.rateLimitExceeded) return ApiErrors.tooManyRequests(me.rateLimitRemaining, me.rateLimitResetAt);
 
     const repo = await createNotificationRepository();
-    const inboxUnreadCount = await repo.countUnread(me.id);
+    const inboxUnreadCount = await repo.countUnread(me.id ?? '');
     return apiSuccess({ inboxUnreadCount });
   } catch (err: unknown) {
     return handleApiError(err);
