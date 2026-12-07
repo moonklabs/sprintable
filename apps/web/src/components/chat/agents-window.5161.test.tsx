@@ -18,12 +18,13 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsBelowLg: () => h.phone, useIsMobile:
 vi.mock('@/hooks/use-flat-href', () => ({ useFlatHref: () => (p: string) => p }));
 vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => ({ projectId: 'proj-1', orgId: 'org-1', projectMemberships: [], orgMemberships: [] }) }));
 vi.mock('@/app/(authenticated)/organization/workforce/recruiter/recruiter-client', () => ({
-  RecruiterClient: (props: Record<string, unknown> & { onFinish?: () => boolean | void; onExit?: () => void; onKeyState?: (s: { keyShown: boolean; keyCopied: boolean }) => void }) => {
+  RecruiterClient: (props: Record<string, unknown> & { onLeaveAttempt?: (href: string) => void; onFinish?: () => boolean | void; onExit?: () => void; onKeyState?: (s: { keyShown: boolean; keyCopied: boolean }) => void }) => {
     h.recruiterProps = props;
     return (
       <div data-testid="recruiter-stub">
         <button type="button" data-testid="stub-show-key" onClick={() => props.onKeyState?.({ keyShown: true, keyCopied: false })}>show key</button>
         <button type="button" data-testid="stub-copy-key" onClick={() => props.onKeyState?.({ keyShown: true, keyCopied: true })}>copy key</button>
+        <button type="button" data-testid="stub-leave" onClick={() => props.onLeaveAttempt?.('http://localhost/flow?view=list')}>leave</button>
         <button type="button" data-testid="stub-finish" onClick={() => { h.finishAnswer = props.onFinish?.(); }}>finish</button>
       </div>
     );
@@ -56,17 +57,17 @@ const agents: OrgAgentRow[] = [
 ];
 
 async function mount(opts: { resume?: boolean; state?: 'loading' | 'ready' | 'error' } = {}) {
-  const onClose = vi.fn(); const onRefresh = vi.fn(async () => {});
+  const onClose = vi.fn(); const onRefresh = vi.fn(async () => {}); const onNavigate = vi.fn();
   const { AgentsWindow } = await import('./agents-window');
   await act(async () => {
     root.render(
       <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
-        <AgentsWindow open onClose={onClose} agents={agents} state={opts.state ?? 'ready'} onRefresh={onRefresh} resume={opts.resume} />
+        <AgentsWindow open onClose={onClose} agents={agents} state={opts.state ?? 'ready'} onRefresh={onRefresh} resume={opts.resume} onNavigate={onNavigate} />
       </NextIntlClientProvider>,
     );
   });
   await settle();
-  return { onClose, onRefresh };
+  return { onClose, onRefresh, onNavigate };
 }
 async function settle() { await act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); }); }
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -201,6 +202,22 @@ describe('키는 한 번만 보인다(AC3)', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(h.finishAnswer, 'the wizard is told the window stayed open (it must not mark the hire as left)').toBe(false);
     expect(document.body.textContent).toContain('키를 아직 복사하지 않았어요');
+  });
+
+  it('⭐키가 안 복사된 채 페이지를 떠나는 링크는 막히고, «그래도 닫기»를 골라야만 그리로 간다', async () => {
+    const { onClose, onNavigate } = await mount();
+    await press(q('agents-window-tab-hire'));
+    await press(q('stub-show-key'));
+    await press(q('stub-leave'));
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('키를 아직 복사하지 않았어요');
+    await press(dialogButton('계속 보기'));
+    expect(onNavigate).not.toHaveBeenCalled();
+    await press(q('stub-leave'));
+    await press(dialogButton('그래도 닫기'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenCalledWith('http://localhost/flow?view=list');
   });
 
   it('복사한 뒤에는 묻지 않고 바로 닫힌다', async () => {

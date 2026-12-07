@@ -38,6 +38,8 @@ interface AgentsWindowProps {
   onRefresh: () => Promise<void>;
   /** the person came back from the app (`?hire=1`): the window opens on «새로 들이기» and the choices they had made come back */
   resume?: boolean;
+  /** where a held-back link takes the person once they have chosen to leave (the router's push) */
+  onNavigate?: (href: string) => void;
 }
 
 /**
@@ -45,7 +47,7 @@ interface AgentsWindowProps {
  * detail — taking an agent out in two steps (switch off → delete). Wide: a window. Below lg (a phone): a full-screen sheet, «뒤로» = close. The list is for every member; adding · switching off · deleting
  * are the organisation admin's (the same rule the agents screen uses: lib/agent-activation-rules.ts).
  */
-export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume = false }: AgentsWindowProps) {
+export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume = false, onNavigate }: AgentsWindowProps) {
   const t = useTranslations('chats.agentsWindow');
   const ts = useTranslations('settings');
   const tc = useTranslations('common');
@@ -67,6 +69,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   const planSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [keyConfirm, setKeyConfirm] = useState(false);
+  const leaveHref = useRef<string | null>(null); // a link the person pressed while the key was uncopied: kept until they choose
   const keyStateRef = useRef({ keyShown: false, keyCopied: false });
   const onKeyState = useCallback((s: { keyShown: boolean; keyCopied: boolean }) => { keyStateRef.current = s; }, []);
 
@@ -78,10 +81,11 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
 
   // the key a hire makes is shown once: closing before it is copied asks first (AC3)
   const requestClose = (): boolean => {
-    if (shouldConfirmWindowClose(keyStateRef.current)) { setKeyConfirm(true); return false; }
+    if (shouldConfirmWindowClose(keyStateRef.current)) { leaveHref.current = null; setKeyConfirm(true); return false; }
     onClose();
     return true;
   };
+  const askLeave = (href: string) => { leaveHref.current = href; setKeyConfirm(true); };
 
   const pickTab = (next: WindowTab) => {
     setTab(next);
@@ -269,6 +273,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
                     inWindow
                     resume={resume}
                     onKeyState={onKeyState}
+                    onLeaveAttempt={askLeave}
                     onExit={() => { setTab('list'); void onRefresh(); }}
                     onFinish={() => { void onRefresh(); return requestClose(); }}
                   />
@@ -310,13 +315,13 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
       />
       <ConfirmDialog
         open={keyConfirm}
-        onOpenChange={setKeyConfirm}
+        onOpenChange={(o) => { setKeyConfirm(o); if (!o) leaveHref.current = null; }}
         title={t('closeKeyTitle')}
         description={t('closeKeyBody')}
         confirmLabel={t('closeKeyLeave')}
         cancelLabel={t('closeKeyStay')}
         tone="danger"
-        onConfirm={() => { setKeyConfirm(false); onClose(); }}
+        onConfirm={() => { const to = leaveHref.current; leaveHref.current = null; setKeyConfirm(false); onClose(); if (to) onNavigate?.(to); }}
       />
     </>
   );

@@ -36,7 +36,7 @@ export function AgentsEntry() {
       <Button variant="secondary" onClick={() => setOpen(true)} iconStart={<Icon name="smart_toy" size="md" />} data-testid="chat-list-agents">
         {label}
       </Button>
-      {open ? <AgentsWindow open onClose={close} agents={agents} state={state} onRefresh={refresh} resume={resume} /> : null}
+      {open ? <AgentsWindow open onClose={close} agents={agents} state={state} onRefresh={refresh} resume={resume} onNavigate={(href) => { const u = new URL(href, window.location.href); router.push(`${u.pathname}${u.search}${u.hash}`); }} /> : null}
     </>
   );
 }

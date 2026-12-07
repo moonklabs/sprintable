@@ -382,6 +382,8 @@ interface RecruiterClientProps {
   onFinish?: () => boolean | void;
   /** story 5161 (AC3) — tells the window whether a key is on the screen and whether it was copied, so a close before the copy asks once */
   onKeyState?: (state: { keyShown: boolean; keyCopied: boolean }) => void;
+  /** in a window: a press on a link that would leave the page while the key is shown and not yet kept — the window asks first, and takes the person there only if they leave (the link's own navigation is held back) */
+  onLeaveAttempt?: (href: string) => void;
   /** story 5161 (AC4) — the person came back from the app (`?hire=1`): the choices they had made are put back */
   resume?: boolean;
 }
@@ -389,7 +391,7 @@ interface RecruiterClientProps {
 /** story 4906 (customer lap ②) — the step's progress row (the right 56px stay free below `lg`: the round support button is fixed at the bottom right of a phone, as in the Today instruction row, story 4762) («다음» · «채용하기») sticks to the bottom of the viewport so it is on the first screen and stays in view while the step scrolls (one scroll: the page) */
 const STEP_ACTIONS_STICKY = 'sticky bottom-0 z-10 border-t border-border bg-card py-3 pe-14 lg:pe-0'; // bg-card = the step card's own surface (no band when it sticks)
 
-export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, inWindow = false, onFinish, onKeyState, resume = false }: RecruiterClientProps) {
+export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, inWindow = false, onFinish, onKeyState, onLeaveAttempt, resume = false }: RecruiterClientProps) {
   // story 5161 (AC4) — read ONCE at mount (a lazy state initialiser): the snapshot a hire left before it handed over to the app
   const [resumed] = useState(() => (resume ? loadRecruitResume(projectId) : null));
   const flatHref = useFlatHref(); // story #4231 4차 B — 옛 자원 경로(flat 목적지)에 프로젝트
@@ -1256,7 +1258,15 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
   ];
 
   return (
-    <div className={cn('mx-auto flex w-full flex-1 flex-col gap-4', inWindow ? 'p-0' : 'p-4', oneScreen ? 'max-w-2xl' : 'max-w-5xl')} data-testid={inWindow ? 'recruiter-in-window' : undefined}>
+    <div className={cn('mx-auto flex w-full flex-1 flex-col gap-4', inWindow ? 'p-0' : 'p-4', oneScreen ? 'max-w-2xl' : 'max-w-5xl')} data-testid={inWindow ? 'recruiter-in-window' : undefined}
+      onClickCapture={inWindow && onLeaveAttempt ? (e) => {
+        if (!(keyShown && !keyKept)) return;
+        const a = (e.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null;
+        if (!a || a.target === '_blank' || a.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        onLeaveAttempt(a.href);
+      } : undefined}
+    >
       {showTopBar ? (
         <TopBarSlot title={<h1 className="flex items-center gap-2 text-sm font-medium"><IdCard className="size-ds-icon-sm" aria-hidden />{t('title')}</h1>} showContextChip />
       ) : null}
