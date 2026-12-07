@@ -34,6 +34,7 @@ from app.services.org_transfer.registry import (
     TABLES,
     USER_REDACTIONS,
     USERS,
+    exportable_columns,
 )
 
 FORMAT = "sprintable-org-bundle"
@@ -91,16 +92,16 @@ def carried_tables() -> list[str]:
     return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
 
 
-def _row_values(table_name: str, tbl: Table, row: Any) -> dict[str, Any]:
+def _row_values(table_name: str, cols: list[str], row: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
-    for c in tbl.c:
-        v = row._mapping[c.name]
-        if table_name == "users" and c.name in USER_REDACTIONS:
-            v = USER_REDACTIONS[c.name]
-        elif c.name in nulled:
+    for name in cols:
+        v = row._mapping[name]
+        if table_name == "users" and name in USER_REDACTIONS:
+            v = USER_REDACTIONS[name]
+        elif name in nulled:
             v = None
-        out[c.name] = encode_value(v)
+        out[name] = encode_value(v)
     return out
 
 
@@ -141,13 +142,14 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                     for name in carried_tables():
                         spec, tbl = TABLES[name], Base.metadata.tables[name]
                         order = [tbl.c[c.name] for c in tbl.primary_key]
-                        q = select(tbl).where(table_where(name, org_id)).order_by(*order)
+                        cols = exportable_columns(name)
+                        q = select(*[tbl.c[c] for c in cols]).where(table_where(name, org_id)).order_by(*order)
                         h = hashlib.sha256()
-                        res = TableResult(kind=spec.kind, columns=[c.name for c in tbl.c])
+                        res = TableResult(kind=spec.kind, columns=cols)
                         with zf.open(f"data/{name}.jsonl", "w") as out:
                             stream = await conn.stream(q.execution_options(yield_per=_FETCH))
                             async for row in stream:
-                                values = _row_values(name, tbl, row)
+                                values = _row_values(name, cols, row)
                                 line = (json.dumps(values, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                                 out.write(line)
                                 h.update(line)

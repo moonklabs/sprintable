@@ -27,6 +27,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import app.models  # noqa: F401  (puts every table on Base.metadata — a command-line run has not imported them yet)
+from app.core.database import Base
+
 ROOT = "root"
 ORG = "org"
 CHILD = "child"
@@ -143,6 +146,12 @@ TABLES: dict[str, TableSpec] = {
           "deploy_servings", "legal_document_versions", "offering_versions", "plan_features", "plan_tier_limits", "platform_settings",
           "pricing_versions", "release_notes", "role_templates", "workflow_templates"),
 }
+
+def exportable_columns(table_name: str) -> list[str]:
+    """the columns a bundle carries for a table: every column the database does not compute itself (a generated column — the document's search vector — is rebuilt by the database
+    on the new server, and cannot be written into)"""
+    return [c.name for c in Base.metadata.tables[table_name].c if c.computed is None]
+
 
 #: users columns that never leave: the password hash and the 2-step secret (the person sets a new password on the new server), and the sign-in lock state
 USER_REDACTIONS: dict[str, object] = {

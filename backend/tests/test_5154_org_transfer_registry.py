@@ -11,6 +11,7 @@ import pytest
 import app.models  # noqa: F401  (registers every table on Base.metadata)
 from app.core.database import Base
 from app.services.org_transfer import registry as R
+from app.services.org_transfer.registry import exportable_columns
 from app.services.org_transfer.encode import UnencodableValueError, encode_value
 
 T = Base.metadata.tables
@@ -96,6 +97,18 @@ def test_the_secret_bearing_tables_are_excluded():
         "ga4_connections", "org_generation_connectors", "webhook_configs", "push_devices", "refresh_tokens", "auth_identities", "org_billing_keys",
     ):
         assert R.TABLES[n].kind == R.EXCLUDE, n
+
+
+def test_a_generated_column_is_never_carried():
+    # the database computes it (docs.search_vector) and refuses a written value, so a bundle that held it could not be taken in
+    assert "search_vector" not in exportable_columns("docs")
+    for n in CARRIED:
+        computed = {c.name for c in T[n].c if c.computed is not None}
+        assert not computed & set(exportable_columns(n)), n
+
+
+def test_the_key_usage_ledger_is_named_here_only_as_not_carried():
+    assert R.TABLES["agent_api_key_usage_logs"].kind == R.EXCLUDE
 
 
 def test_encode_value_shapes_and_refuses_unknown_types():
