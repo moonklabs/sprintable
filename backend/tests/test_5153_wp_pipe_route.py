@@ -377,7 +377,7 @@ async def test_a_token_lookup_that_fails_or_takes_too_long_is_the_same_404_and_n
         with pytest.raises(websockets.exceptions.InvalidStatus) as e:
             await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"})
         seen.add((e.value.response.status_code, bytes(e.value.response.body)))
-    assert seen == {(404, b"")} and rig.reg.refused["lookup_failed"] == 2 and rig.reg.snapshot()["preauth"] == 0
+    assert seen == {(404, b"")} and rig.reg.refused == {"lookup_failed": 2} and rig.reg.snapshot()["preauth"] == 0
 
 
 async def test_when_both_directions_are_full_and_one_drains_the_stall_limit_still_runs_for_the_other(rig):
@@ -500,3 +500,37 @@ async def test_the_process_going_down_forgets_the_sockets_still_waiting_for_thei
     assert rig.reg.preauth_enter("203.0.113.9") and rig.reg.snapshot()["preauth"] == 1
     await rig.reg.aclose()
     assert rig.reg.snapshot()["preauth"] == 0
+
+
+async def test_the_65th_half_open_pipe_refuses_the_connect_at_once_and_keeps_its_role_free(rig):
+    offered = [rig.offer(a=f"a{i}") for i in range(L["half"] + 1)]
+    firsts = [await rig.connect(pid, f"org1:a{i}", caps["a"]) for i, (pid, caps) in enumerate(offered[: L["half"]])]
+    await rig.settle(10)
+    assert rig.reg.counters.half == L["half"]
+    pid, caps = offered[L["half"]]
+    over = await rig.connect(pid, f"org1:a{L['half']}", caps["a"])  # the half budget is full: this connect is refused, not parked for 15 s
+    with pytest.raises(websockets.exceptions.ConnectionClosed) as e:
+        await asyncio.wait_for(over.recv(), 3)
+    assert e.value.rcvd is not None and e.value.rcvd.code == 1000
+    assert rig.reg.counters.half == L["half"]
+    assert all(s.conn is None for s in rig.reg._pipes[pid].sides.values())  # nothing took the role
+    assert rig.reg.drop_device("a0") == 1  # one half-open pipe ends (its device was revoked): a slot is free
+    assert rig.reg.counters.half == L["half"] - 1
+    again = await rig.connect(pid, f"org1:a{L['half']}", caps["a"])  # the same capability works now
+    await rig.settle(10)
+    assert rig.reg.counters.half == L["half"] and rig.reg._pipes[pid].sides["a"].conn is not None
+    for c in firsts[1:] + [again]:
+        c.transport.abort()
+
+
+async def test_a_capability_that_arrives_after_the_offer_window_finds_the_pipe_closed_and_the_registry_lets_it_go(rig):
+    pid, caps = rig.offer()
+    c = await rig.connect(pid, "org1:devA")  # upgraded: the pipe is found, the capability is not sent yet
+    await rig.settle()
+    rig.reg._sweeper.cancel()  # nobody looks at the clock but the connect itself
+    rig.clock.move(L["offeredHalfTimeoutMs"] + 1)
+    await c.send(caps["a"])
+    with pytest.raises(websockets.exceptions.ConnectionClosed):
+        await asyncio.wait_for(c.recv(), 3)
+    await rig.settle(10)
+    assert rig.reg.open_pipes == 0 and rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"timeout": 1}

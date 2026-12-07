@@ -76,15 +76,16 @@ async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
     try:
         pid = _pipe_id(pipe_id_hex)
         who = None
+        why = "no_pipe"
         if pid is not None:
             try:
                 who = await asyncio.wait_for(_device(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
             except Exception:  # a database error or a lookup that took too long is a refusal like any other (the same 404), never a 500
                 who = None
-                reg.refused["lookup_failed"] = reg.refused.get("lookup_failed", 0) + 1
+                why = "lookup_failed"
         found = reg.find(pid, *who) if (pid is not None and who is not None) else None
         if found is None:
-            await _deny(ws, started, "no_pipe")
+            await _deny(ws, started, why)
             return
         pipe, role = found
         await ws.accept()

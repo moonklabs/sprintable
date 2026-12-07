@@ -189,3 +189,15 @@ def test_a_random_walk_keeps_the_counters_equal_to_what_the_open_pipes_hold():
         assert c.pipes == len(open_) and c.timers == len(open_)
         assert c.half == sum(1 for q in open_ if q.holds["half"]) and c.buffers == sum(1 for q in open_ if q.holds["buffers"])
         assert all(q.release_count <= 1 for q in pipes)
+
+
+def test_the_result_names_the_event_the_machine_applied_a_limit_that_came_first_included():
+    p = _paired(Counters())
+    assert p.step("bytes", 5).event == "bytes"
+    assert p.step("bytes", 5 + L["pairedSilenceMs"] + 1).event == "timeout"  # the limit came first: the byte was not read
+    q = PipeMachine(Counters())
+    assert q.step("connect_a", 1).event == "connect_a"
+    s_ = _paired(Counters())
+    s_.step("bytes", 10)
+    s_.step("buffer_over", 10)
+    assert s_.tick(10 + L["stalledMs"]).event == "buffer_stalled"

@@ -172,15 +172,15 @@ class PipeRegistry:
         """the capability is right and the role is free → the connect is taken (the machine moves to HALF or PAIRED), in one step; anything
         else is a rejected connect (the machine is told, the pipe is not touched). Returns whether the connect was taken."""
         side = pipe.sides[role]
-        right = len(cap) == CAP_LEN and hmac.compare_digest(hashlib.sha256(cap).digest(), side.cap_hash)
-        event = ("connect_a" if role == "a" else "connect_h") if (right and side.conn is None and not pipe.machine.closed) else "connect_rejected"
         if pipe.machine.closed:
             return False
+        right = len(cap) == CAP_LEN and hmac.compare_digest(hashlib.sha256(cap).digest(), side.cap_hash)
+        event = ("connect_a" if role == "a" else "connect_h") if (right and side.conn is None) else "connect_rejected"
         try:
-            res = pipe.machine.step(event, self._now())
+            res = self._step(pipe, event, "timeout")  # the machine decides (a full half budget · a limit that came first), and an end it causes is carried out here
         except PipeModelError:
             return False
-        if event == "connect_rejected":
+        if res.event != event or event == "connect_rejected" or "close_zero_bytes" in res.out or res.state == "CLOSED":
             return False
         side.conn = conn
         if res.state == "PAIRED":
