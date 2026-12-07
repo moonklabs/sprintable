@@ -266,7 +266,7 @@ async def test_a_slow_reader_makes_the_server_stop_reading_and_a_buffer_full_for
     h = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devH"}, max_size=None)
     await h.send(caps["h"])
     await rig.settle()
-    h.transport.pause_reading()  # the host reads nothing: what goes to it piles up, first in the transport, then in the server's buffer
+    h.transport.pause_reading()  # the host reads nothing: what goes to it piles up, first in the kernel and the transport, then in the server's own queue
     chunk = os.urandom(60000)
 
     async def push() -> None:
@@ -274,27 +274,44 @@ async def test_a_slow_reader_makes_the_server_stop_reading_and_a_buffer_full_for
             await a.send(chunk)
 
     sender = asyncio.create_task(push())
-    def full_now() -> bool:  # the registry's own mark: a direction that reached the limit (`counters.buffers` only says the pair holds its buffers)
-        return any(p.full for p in rig.reg._pipes.values())
+    try:
 
-    for _ in range(600):  # until the server's queue to the host is full AND stays full (the transport and kernel buffers took what they could; a slow runner takes longer)
-        await asyncio.sleep(0.05)
-        if full_now():
-            await asyncio.sleep(0.3)
-            if full_now():
+        def state() -> tuple[bool, int]:
+            return (any(p.full for p in rig.reg._pipes.values()), sum(d.size for p in rig.reg._pipes.values() for d in p.to.values()))
+
+        # How much the server holds is not a fixed number while the kernel still takes data: a direction is «full» from the moment its queue reaches the limit until it is EMPTY
+        # (reading resumes only then), and while it is full the writer keeps moving whole messages into the transport, so the queue shrinks by one message at a time. The state this test
+        # is about is the SETTLED one: full, and the queue not changing (the writer is stuck holding the message the transport will not take). A slow runner takes longer to get there.
+        peak = 0
+        seen_full = False  # a direction is marked full only when its queue reached the limit: seeing the mark proves the limit was reached (a sample may miss the exact peak)
+        still = 0
+        last = None
+        for _ in range(1200):  # 0.05 s each: up to a minute
+            await asyncio.sleep(0.05)
+            cur = state()
+            peak = max(peak, cur[1])
+            seen_full = seen_full or cur[0]
+            still = still + 1 if (cur[0] and cur == last) else 0
+            last = cur
+            if still >= 30:  # full and unchanged for 1.5 s
                 break
-    assert full_now() and rig.reg.counters.buffers == 1  # buffer_over was seen and the pipe stayed full: reading from the app stopped
-    queued = sum(d.size for p in rig.reg._pipes.values() for d in p.to.values())
-    assert L["directionBufferBytes"] <= queued < L["directionBufferBytes"] + 65541  # the server's own queue stops at the limit plus the one message that crossed it
-    rig.clock.move(L["stalledMs"] - 1)
-    await rig.settle()
-    assert rig.reg.counters.pipes == 1
-    rig.clock.move(1)
-    await rig.settle(10)
-    sender.cancel()
-    for c in (a, h):  # the paused host never answers a close handshake: drop the sockets so the server can stop
-        c.transport.abort()
-    assert rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"stalled": 1}
+        full, queued = state()
+        assert full and still >= 30, "the pipe never settled into «full, and the queue not changing»"
+        assert rig.reg.counters.buffers == 1
+        # the limit was reached (the full mark), the queue never held more than the limit plus the one message that crossed it, and what is held now is at least the message the writer
+        # is stuck on — reading from the app stopped, so nothing is added while it is stuck
+        assert seen_full and peak < L["directionBufferBytes"] + 65541
+        assert len(chunk) <= queued <= peak
+        rig.clock.move(L["stalledMs"] - 1)
+        await rig.settle()
+        assert rig.reg.counters.pipes == 1
+        rig.clock.move(1)
+        await rig.settle(10)
+        assert rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"stalled": 1}
+    finally:
+        sender.cancel()
+        for c in (a, h):  # the paused host never answers a close handshake: drop the sockets so the server can stop (also when an assertion above failed)
+            c.transport.abort()
 
 
 async def test_drop_device_closes_every_pipe_of_that_device_at_once_and_only_those(rig):
