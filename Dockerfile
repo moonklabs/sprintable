@@ -35,6 +35,12 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_FASTAPI_URL=$NEXT_PUBLIC_FASTAPI_URL
 ENV LICENSE_CONSENT=$LICENSE_CONSENT
 
+# story 5156 — on a Mac with Docker's 8 GB, `pnpm build` died after about 45 seconds with «FATAL ERROR: Reached heap limit … JavaScript heap
+# out of memory» (turbo reports exit 137): with no heap limit set, Node sizes the heap from the machine and webpack ran out of it. The same
+# line is in apps/web/Dockerfile (the image the deploy pipeline builds, on an 8 GB worker — story 4225); this root Dockerfile is the one
+# docker-compose.yml builds, and had no such line. It is the builder stage's ENV, so the runner image does not carry it.
+ENV NODE_OPTIONS=--max-old-space-size=6144
+
 RUN pnpm build
 
 # ─── Stage 3: Runtime ───
