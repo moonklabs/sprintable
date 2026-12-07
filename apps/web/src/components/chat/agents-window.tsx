@@ -224,7 +224,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
           <section className="flex items-start gap-3 border-t border-ds-line pt-3" data-testid="agents-window-step-two">
             <div className="min-w-0 flex-1">
               <p className="text-ds-body font-semibold text-ds-ink">{t('stepTwoTitle')} <Chip tone="needs-hand">{t('irreversibleChip')}</Chip></p>
-              <p className="text-ds-small text-ds-ink-3">{detail.is_active ? t('stepTwoLocked') : canRetireAgent(detail, isAdmin) ? t('stepTwoBody') : t('stepTwoSystem')}</p>
+              <p className="text-ds-small text-ds-ink-3">{detail.is_active ? t('stepTwoLocked') : t('stepTwoBody')}</p>
             </div>
             {canRetireAgent(detail, isAdmin)
               ? <Button variant="danger" disabled={busy} onClick={() => void askRetire(detail.id)} data-testid="agents-window-retire">{ts('retireAgent')}</Button>

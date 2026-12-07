@@ -52,7 +52,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 const agents: OrgAgentRow[] = [
   { id: 'on1', name: '켜진 하나', role: 'member', is_active: true, runtime_type: 'claude-code' },
   { id: 'off1', name: '꺼진 하나', role: 'member', is_active: false, runtime_type: 'codex' },
-  { id: 'pub', name: '시스템 발행', role: 'member', is_active: false, runtime_type: 'system-publisher' },
+  { id: 'pub', name: '시스템 발행', role: 'member', is_active: true, runtime_type: 'system-publisher' },
   { id: 'on2', name: '켜진 둘', role: 'member', is_active: true, runtime_type: 'claude-code' },
 ];
 
@@ -83,7 +83,7 @@ describe('목록 칸', () => {
     expect(active.textContent).toContain('켜진 둘');
     expect(active.textContent).not.toContain('꺼진 하나');
     expect(q('agents-window-inactive')).toBeNull();
-    expect(q('agents-window-fold')!.textContent).toContain('비활성 2');
+    expect(q('agents-window-fold')!.textContent).toContain('비활성 1');
     await press(q('agents-window-fold'));
     expect(q('agents-window-inactive')!.textContent).toContain('꺼진 하나');
   });
@@ -170,11 +170,12 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(q('agents-window-open-stories')!.textContent).toContain('열린 장은 없어요');
   });
 
-  it('⭐서버 자신의 발행자는 꺼져 있어도 지우기 단추가 없다', async () => {
+  it('⭐서버 자신의 발행자(켜져 있음)는 켜진 목록에도 접힘에도 없고, «끄기»를 받을 길이 없다', async () => {
     await mount();
+    expect(q('agents-window-row-pub')).toBeNull();
+    expect(q('agents-window-active')!.textContent).not.toContain('시스템 발행');
     await press(q('agents-window-fold'));
-    await press(q('agents-window-row-pub'));
-    expect(q('agents-window-retire')).toBeNull();
+    expect(q('agents-window-row-pub')).toBeNull();
   });
 });
 

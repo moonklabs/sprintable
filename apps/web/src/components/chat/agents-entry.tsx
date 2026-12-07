@@ -31,7 +31,8 @@ export function AgentsEntry() {
     }
   };
 
-  const label = state === 'ready' ? t('button', { count: activeAgentCount(agents) }) : t('title');
+  // the head is a container: below ~19rem of room (the 248 / 270 list) the word steps aside and the button reads «icon + number» (the word stays for a screen reader)
+  const label = state === 'ready' ? <><span className="@max-[19rem]:sr-only">{t('buttonWord')} </span>{activeAgentCount(agents)}</> : t('title');
   return (
     <>
       <Button variant="secondary" onClick={() => setOpen(true)} iconStart={<Icon name="smart_toy" size="md" />} data-testid="chat-list-agents">

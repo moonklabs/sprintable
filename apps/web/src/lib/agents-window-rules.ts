@@ -1,3 +1,5 @@
+import { isSystemPublisher } from '@/lib/runtime-capabilities';
+
 /**
  * story 5161 — the rules of the chat list's «에이전트» window, kept as plain functions so the window, its head button and the tests all read ONE definition.
  */
@@ -6,16 +8,21 @@
 export interface WindowAgent {
   id: string;
   is_active: boolean;
+  runtime_type?: string | null;
 }
 
 /**
  * The list rule (5159 AC2 §3 · the same rule 5160 #2 puts on the Home list): switched-on agents first and in sight; the switched-off ones folded
  * behind one «비활성 N» line. Order inside each group is the order the server gave (never re-sorted here).
+ * The server's own publisher («시스템 발행») is no hire of anyone's: it is in neither group, so it is not counted, not listed and has no «끄기» (the number reads this same function).
  */
 export function splitAgentsForWindow<T extends WindowAgent>(agents: readonly T[]): { active: T[]; inactive: T[] } {
   const active: T[] = [];
   const inactive: T[] = [];
-  for (const a of agents) (a.is_active ? active : inactive).push(a);
+  for (const a of agents) {
+    if (isSystemPublisher(a.runtime_type)) continue;
+    (a.is_active ? active : inactive).push(a);
+  }
   return { active, inactive };
 }
 

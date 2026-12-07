@@ -48,6 +48,14 @@ describe('story 5161 — agents window rules', () => {
     expect(inactive.map((a) => a.id)).toEqual(['b', 'd', 'e']);
   });
 
+  it('⭐the server\'s own publisher (switched on) is in neither group and is not counted', () => {
+    const withPublisher = [...agents, { id: 'sys', is_active: true, runtime_type: 'system-publisher' }, { id: 'sys-off', is_active: false, runtime_type: 'system-publisher' }];
+    const { active, inactive } = splitAgentsForWindow(withPublisher);
+    expect(active.map((a) => a.id)).toEqual(['a', 'c']);
+    expect(inactive.map((a) => a.id)).toEqual(['b', 'd', 'e']);
+    expect(activeAgentCount(withPublisher)).toBe(2);
+  });
+
   it('counts only the switched-on agents (the head button and the list can never disagree)', () => {
     expect(activeAgentCount(agents)).toBe(2);
     expect(activeAgentCount(agents)).toBe(splitAgentsForWindow(agents).active.length);

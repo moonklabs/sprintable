@@ -27,6 +27,7 @@ const team = [
   { id: 'a', name: 'A', role: 'member', is_active: true },
   { id: 'b', name: 'B', role: 'member', is_active: false },
   { id: 'c', name: 'C', role: 'member', is_active: true },
+  { id: 's', name: '시스템 발행', role: 'member', is_active: true, runtime_type: 'system-publisher' },
 ];
 beforeEach(() => {
   h.search = ''; h.replace.mockClear(); h.windowProps = null;
