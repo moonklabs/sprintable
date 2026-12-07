@@ -786,10 +786,11 @@ describe('ChatBubble — story #2604 P2 결재 요청(approval_target) 카드', 
     await act(async () => {
       root.render(wrap(<ChatBubble message={approvalMessage} isMine={false} />));
     });
-    // story 4887 (UI-4 P4-c) — the card is the ds ApprovalCard: its label is «결재 요청», and a card that needs MY hand carries the amber bar + the off-screen name
-    // «내 결재가 필요해요» (the ProofCapsule's visible «결재 대기» state word is not part of the new part).
+    // story 4887 (UI-4 P4-c) — the card is the ds ApprovalCard: its label is «결재 요청», and a card that needs MY hand carries the «내 결재가 필요해요» chip in its head
+    // (5158: a chip of colour + word, no amber bar down the card's side; the ProofCapsule's visible «결재 대기» state word is not part of the new part).
     expect(container.textContent).toContain('결재 요청');
-    expect(container.querySelector('[data-slot="ds-approval-card"][data-tone="needs-hand"]')?.textContent).toContain('내 결재가 필요해요');
+    expect(container.querySelector('[data-slot="ds-approval-card"] [data-needs-hand="true"]')?.textContent).toContain('내 결재가 필요해요');
+    expect(container.querySelector('[data-slot="ds-approval-card"]')?.className).not.toMatch(/border-l-/);
     expect(container.textContent).toContain('제안서.md');
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('승인'))).toBe(true);
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('반려'))).toBe(true);

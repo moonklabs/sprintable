@@ -82,10 +82,13 @@ describe('ds ApprovalCard — 정보', () => {
 });
 
 describe('ds ApprovalCard — 대기', () => {
-  it('⭐내 손이 필요한 대기(act)만 호박 막대 + 안 보이는 이름 — 그 밖의 상태에는 막대가 없다', async () => {
+  it('⭐내 손이 필요한 대기(act)만 머리에 «손 필요» 칩(색 + 글) — 옆줄 막대는 어느 상태에도 없다(5158)', async () => {
     await render(<C state={{ kind: 'pending', view: 'act', needsHandLabel: '내 손이 필요', actions: <button type="button">허용</button> }} />);
-    expect(card().className).toContain('border-l-ds-needs-hand-bar');
-    expect(card().querySelector('.sr-only')!.textContent).toBe('내 손이 필요');
+    const chip = card().querySelector('[data-needs-hand="true"]')!;
+    expect(chip.getAttribute('data-slot')).toBe('ds-chip');
+    expect(chip.getAttribute('data-tone')).toBe('needs-hand');
+    expect(chip.textContent).toBe('내 손이 필요');
+    expect(card().className).not.toMatch(/border-l-/);
     expect(card().textContent).toContain('허용');
     for (const state of [
       { kind: 'pending', view: 'waiting', waitingOn: '미르코 님의 결재를 기다려요' },
@@ -94,8 +97,8 @@ describe('ds ApprovalCard — 대기', () => {
       { kind: 'loading', loadingLabel: '불러오는 중' },
     ] as ApprovalState[]) {
       await render(<C state={state} />);
-      expect(card().className, state.kind).not.toContain('border-l-ds-needs-hand-bar');
-      expect(card().querySelector('.sr-only'), state.kind).toBeNull();
+      expect(card().className, state.kind).not.toMatch(/border-l-/);
+      expect(card().querySelector('[data-needs-hand="true"]'), state.kind).toBeNull();
     }
   });
 

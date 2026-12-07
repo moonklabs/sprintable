@@ -213,9 +213,10 @@ for (const scheme of ['light', 'dark'] as const) {
       const bubbles = await page.evaluate(() => [...document.querySelectorAll('[data-testid="thread-replies"] [data-testid="chat-bubble-text"]')].map((e) => e.getAttribute('data-bubble')));
       expect(bubbles).toEqual(['plain', 'plain', 'plain']);
 
-      // the cards: the approval card is the ds ApprovalCard with the amber bar and ONE primary action
-      const card = await page.evaluate(() => { const c = document.querySelector('#timeline [data-slot="ds-approval-card"]') as HTMLElement | null; return c ? { tone: c.dataset.tone } : null; });
-      expect(card?.tone).toBe('needs-hand');
+      // the cards: the approval card is the ds ApprovalCard with the needs-hand chip (5158: no amber side bar) and ONE primary action
+      const card = await page.evaluate(() => { const c = document.querySelector('#timeline [data-slot="ds-approval-card"]') as HTMLElement | null; return c ? { chip: c.querySelector('[data-needs-hand="true"]')?.textContent ?? null, sides: [getComputedStyle(c).borderLeftWidth, getComputedStyle(c).borderRightWidth] } : null; });
+      expect(card?.chip).toBeTruthy();
+      expect(card?.sides[0]).toBe(card?.sides[1]);
 
       // nothing runs past the screen
       const over = await page.evaluate(() => ({ s: document.getElementById('screen')!.scrollWidth, c: document.getElementById('screen')!.clientWidth }));
