@@ -69,6 +69,25 @@ class TeamMemberUpdate(RejectsExplicitNull):
     runtime_type: str | None = None  # E-CHAT-CMD S1b: 에이전트 런타임 PATCH(anchor=members)
 
 
+def presence_status_of(member_type: str | None, last_seen_at: datetime | None, active_story_id: uuid.UUID | None) -> str | None:
+    """S2-3 — an agent's online / idle / offline from when it was last seen (a person: None). `TeamMemberResponse.presence_status` and
+    `/team-presence` (which reads the few columns it needs, not whole members) both answer with this."""
+    if member_type == "human":
+        return None
+    if last_seen_at is None:
+        return "offline"
+    last = last_seen_at if last_seen_at.tzinfo is not None else last_seen_at.replace(tzinfo=timezone.utc)
+    delta = datetime.now(timezone.utc) - last
+    if delta <= _ONLINE_THRESHOLD:
+        return "online"
+    if delta <= _IDLE_THRESHOLD:
+        return "idle"
+    # AC7: claim 중이면 offline 강등 방지 → idle 유지
+    if active_story_id is not None:
+        return "idle"
+    return "offline"
+
+
 class TeamMemberResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -135,22 +154,7 @@ class TeamMemberResponse(BaseModel):
     @computed_field
     @property
     def presence_status(self) -> str | None:
-        if self.type == "human":
-            return None
-        if self.last_seen_at is None:
-            return "offline"
-        last = self.last_seen_at
-        if last.tzinfo is None:
-            last = last.replace(tzinfo=timezone.utc)
-        delta = datetime.now(timezone.utc) - last
-        if delta <= _ONLINE_THRESHOLD:
-            return "online"
-        if delta <= _IDLE_THRESHOLD:
-            return "idle"
-        # AC7: claim 중이면 offline 강등 방지 → idle 유지
-        if self.active_story_id is not None:
-            return "idle"
-        return "offline"
+        return presence_status_of(self.type, self.last_seen_at, self.active_story_id)
 
     # story #4129 — agent_config.runtime_identity(app/services/agent_anchor_sync.py
     # sync_agent_profile_presence가 씀)에서 뽑는 순수 파생값. 새 컬럼 없음(마이그레이션 0).

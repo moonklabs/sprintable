@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -25,9 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id
 from app.dependencies.database import get_db
-from app.repositories.team_member import TeamMemberRepository
-from app.routers.team_members import _inject_active_stories
-from app.schemas.team_member import ActiveStorySummary
+from app.schemas.team_member import ActiveStorySummary, presence_status_of
 from app.services import chat_presence
 
 router = APIRouter(prefix="/api/v2/team-presence", tags=["team-presence", "Organization"])
@@ -53,40 +52,62 @@ async def get_team_presence(
     org_id: uuid.UUID = Depends(get_verified_org_id),
     auth: AuthContext = Depends(get_current_user),
 ) -> list[TeamPresenceItem]:
-    """org 전 에이전트의 presence_status(연결) + global working(작업) 집계."""
-    repo = TeamMemberRepository(session, org_id)
-    agents = await repo.list(type="agent", is_active=True)
+    """org 전 에이전트의 presence_status(연결) + global working(작업) 집계.
 
-    # team_members 뷰는 멤버당 프로젝트별 행을 반환 → 멤버당 1로 dedup(presence/working 은 멤버 단위).
-    seen: set[uuid.UUID] = set()
-    unique = []
-    for a in agents:
-        if a.id in seen:
-            continue
-        seen.add(a.id)
-        unique.append(a)
+    Reads only the columns the answer carries (100 people x 20 agents in one org: every tab asks this on mount and on each stream
+    reconnect, and building whole members — their JSONB config, the «verified» / plugin-version / run-profile checks of the org list —
+    cost ~50 ms of backend CPU for 1,000 agents, most of it for fields this answer never had). The same rules as `/team-members`:
+    presence from `presence_status_of` with the Redis online override, «지금 하는 스토리» only from the caller's projects (#4350),
+    the bound computer from `bound_devices` (4675)."""
+    from sqlalchemy import select
 
-    # presence_status(computed) + active_story 주입은 team_members 경로 재사용(로직 중복 방지).
-    # story #4350(4351 전수에서 발견) — 에이전트의 «지금 하는 스토리»는 caller가 접근 가능한 프로젝트의 것만(SEC-S8).
+    from app.models.pm import Story
+    from app.models.team import TeamMember
+    from app.services import presence_online
+    from app.services.desktop_commands import bound_devices
     from app.services.project_auth import accessible_project_ids_in_org
 
-    accessible = await accessible_project_ids_in_org(session, uuid.UUID(auth.user_id), org_id)
-    responses = await _inject_active_stories(unique, session, accessible_project_ids=accessible, org_id=org_id)
+    # the view has one line per (agent, project): one per agent, the same 1,000 cap and order as TeamMemberRepository.list
+    agents = (await session.execute(
+        select(TeamMember.id, TeamMember.type, TeamMember.name, TeamMember.avatar_url, TeamMember.agent_role, TeamMember.runtime_type,
+               TeamMember.last_seen_at, TeamMember.active_story_id)
+        .where(TeamMember.org_id == org_id, TeamMember.type == "agent", TeamMember.is_active.is_(True))
+        .distinct(TeamMember.id).order_by(TeamMember.id).limit(1000)
+    )).all()
+    ids = [a.id for a in agents]
+
+    stories: dict[uuid.UUID, Story] = {}
+    story_ids = {a.active_story_id for a in agents if a.active_story_id}
+    if story_ids:
+        accessible = await accessible_project_ids_in_org(session, uuid.UUID(auth.user_id), org_id)
+        rows = await session.execute(
+            select(Story.id, Story.title, Story.status).where(Story.id.in_(story_ids), Story.project_id.in_(list(accessible)))
+        )
+        stories = {r.id: r for r in rows.all()}
+    online_map = await presence_online.get_online_map(ids)
+    devices = await bound_devices(session, org_id=org_id, member_ids=ids)
     working_ids = await chat_presence.working_member_ids()
 
-    return [
-        TeamPresenceItem(
-            member_id=r.id,
-            name=r.name,
-            avatar_url=r.avatar_url,
-            agent_role=r.agent_role,
-            runtime_type=r.runtime_type,
-            presence_status=r.presence_status,
-            working=str(r.id) in working_ids,
-            active_story=r.active_story,
-            # story 4675 — read softly: a test double for `_inject_active_stories` (SimpleNamespace) may not carry the two (Kadir 5068)
-            device_name=getattr(r, "device_name", None),
-            desktop_setup_id=getattr(r, "desktop_setup_id", None),
-        )
-        for r in responses
-    ]
+    out = []
+    for a in agents:
+        last_seen = a.last_seen_at
+        if (ts := online_map.get(str(a.id))):
+            try:
+                last_seen = datetime.fromisoformat(ts)
+            except (ValueError, TypeError):
+                pass
+        s = stories.get(a.active_story_id) if a.active_story_id else None
+        bound = devices.get(a.id)
+        out.append(TeamPresenceItem(
+            member_id=a.id,
+            name=a.name,
+            avatar_url=a.avatar_url,
+            agent_role=a.agent_role,
+            runtime_type=a.runtime_type,
+            presence_status=presence_status_of(a.type, last_seen, a.active_story_id),
+            working=str(a.id) in working_ids,
+            active_story=ActiveStorySummary(id=s.id, title=s.title, status=s.status) if s else None,
+            device_name=bound["device_name"] if bound else None,
+            desktop_setup_id=bound["setup_id"] if bound else None,
+        ))
+    return out
