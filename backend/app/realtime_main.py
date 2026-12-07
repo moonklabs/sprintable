@@ -109,6 +109,9 @@ async def realtime_lifespan(app: FastAPI):
     from app.services.realtime_readiness import run_active_probe_loop
     readiness_probe_task = asyncio.create_task(run_active_probe_loop())
 
+    from app.core.gc_freeze import freeze_startup_heap
+
+    freeze_startup_heap()  # last: everything startup made stays out of every full collection
     try:
         yield
     finally:
