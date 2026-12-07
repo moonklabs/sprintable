@@ -29,7 +29,7 @@ import { toTerminalWaits, type HomeTerminalWait } from './terminal-waits';
  *  - what is project-scoped (the stories) belongs to the project it was read for — after a project switch the OLD project's stories are not shown for the new one (the approvals · notifications
  *    · today's results are the person's, not the project's, so they stay while the new project's stories are on their way);
  *  - what was read belongs to the person AND organization it was read for: after an organization (or member) switch nothing of the old one is shown while the new answer is on its way;
- *  - what is read is read to its end or said to be cut: unread notifications are read page by page (50 each, up to `NOTIFICATION_PAGES`), the stories in one page of 100 — when the server says there is
+ *  - what is read is read to its end or said to be cut: unread notifications are read page by page (200, then 50 — `NOTIFICATION_PAGE_LIMITS`), the stories in one page of 100 — when the server says there is
  *    more than was read, the model is `partial` (its number is «at least»), never a silent cut;
  *  - a load error belongs to the organization / member it happened for (a new identity starts clean);
  *  - the snapshot decides success; when notifications · stories · members fail, the model is still built from what was read but is `partial` (the screen never calls an empty partial list «all caught up»).
@@ -42,8 +42,13 @@ export const HOME_EVENT_COALESCE_MS = 300;
 export const HOME_NOTICE_MIN_INTERVAL_MS = 10_000;
 /** a return to the tab fires `visibilitychange` and `focus` together: a second one within this is the same return */
 export const HOME_BACK_DEDUPE_MS = 1_000;
-/** unread notifications are read in pages of 50: the newest ones first, up to this many pages (250) — most unread ones are approvals and chat messages, so an actionable one can be far down */
-export const NOTIFICATION_PAGES = 5;
+/**
+ * unread notifications are read newest first, 250 at most — most unread ones are approvals and chat messages, so an actionable one can be far down.
+ * story 5157: in TWO calls (the newest 200, then the next 50 — the same 250 as the five pages of 50 before; the backend's page cap is 200), not five that each waited for the one before.
+ * Every call is also a request the web server authorises, so five calls were five waterfall steps and five extra backend `/me`.
+ */
+export const NOTIFICATION_PAGE_LIMITS: readonly number[] = [200, 50];
+export const NOTIFICATION_PAGES = NOTIFICATION_PAGE_LIMITS.length;
 
 export interface HomeSources {
   /** what the rows were built from — the screen builds each row's link and action from these (it owns the project rules for links) */
@@ -88,8 +93,7 @@ async function readJson<T>(path: string): Promise<T | null> {
   }
 }
 
-/** the page sizes the two routes use (the notification list route reads 50 · the stories read asks for 100): a page shorter than its size cannot have a next one */
-const NOTIFICATION_PAGE_SIZE = 50;
+/** the page size the stories read asks for (100): a page shorter than its size cannot have a next one. The notification pages carry their own sizes (`NOTIFICATION_PAGE_LIMITS`). */
 const STORIES_PAGE_SIZE = 100;
 
 /**
@@ -112,13 +116,14 @@ async function readUnreadNotifications(): Promise<{ items: RawNotification[]; co
   const items: RawNotification[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < NOTIFICATION_PAGES; page += 1) {
-    const params = new URLSearchParams({ unread: 'true' });
+    const pageSize = NOTIFICATION_PAGE_LIMITS[page];
+    const params = new URLSearchParams({ unread: 'true', limit: String(pageSize) });
     if (cursor) params.set('cursor', cursor);
     const json: Page<RawNotification> | null = await readJson<Page<RawNotification>>(`/api/notifications?${params}`);
     if (json === null) return page === 0 ? null : { items, complete: false, failed: true };
     const got = json.data ?? [];
     items.push(...got);
-    const next = pageIsLast(json.meta, got.length, NOTIFICATION_PAGE_SIZE, 'home/notifications');
+    const next = pageIsLast(json.meta, got.length, pageSize, 'home/notifications');
     if (next.last) return { items, complete: true, failed: false };
     if (!next.cursor) return { items, complete: false, failed: false }; // «more», but nothing to ask for it with
     cursor = next.cursor;

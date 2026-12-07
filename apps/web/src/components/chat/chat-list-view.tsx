@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSseMultiplexerContext } from '@/components/realtime-provider';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, Users } from 'lucide-react';
+import { createListRefreshGate } from './list-refresh-gate';
 import { useLocale, useTranslations } from 'next-intl';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
@@ -903,24 +904,22 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   // 근접 시점에 겹쳐 부르면(예: 짧은 네트워크 끊김 직후 탭 포커스 복귀) 같은 재fetch가
   // 중복 실행된다. 결과 자체는 idempotent라 데이터 오염은 없지만 불필요한 API 처칭을
   // 억제한다.
-  const lastReconnectFetchAtRef = useRef(0);
-  const RECONNECT_COALESCE_MS = 1_000;
-  const handleReconnect = useCallback(() => {
-    const now = Date.now();
-    if (now - lastReconnectFetchAtRef.current < RECONNECT_COALESCE_MS) return;
-    lastReconnectFetchAtRef.current = now;
-    void fetchConversations(0, false);
-    if (agentLoadedRef.current) void fetchAllConversations(0, false);
-  }, [fetchConversations, fetchAllConversations]);
-
-  // story #3621 AC1 — connected가 끊긴 채 threshold 이상 머물면 목록을 폴링으로
-  // 갱신한다(handleReconnect와 같은 재조회 대상, coalesce 가드 공유). agent 탭도
-  // handleReconnect와 동형 lazy 가드.
-  const handlePoll = useCallback(async () => {
+  // story 5157 — the three triggers (reconnect · poll · window back) share ONE gate: the list is read at most once per LIST_REFRESH_MIN_INTERVAL_MS, extra asks are folded into a single read at
+  // the end of that window (see list-refresh-gate.ts). It replaces the 1 s drop that only folded asks of the same moment — a stream cut and reopened every few seconds read the list on every reopening.
+  const readListAgain = useCallback(async () => {
     const ok = await fetchConversations(0, false);
     if (agentLoadedRef.current) void fetchAllConversations(0, false);
     return ok;
   }, [fetchConversations, fetchAllConversations]);
+  const readListAgainRef = useRef(readListAgain);
+  useEffect(() => { readListAgainRef.current = readListAgain; }, [readListAgain]);
+  const listRefreshGate = useMemo(() => createListRefreshGate(() => readListAgainRef.current()), []);
+  useEffect(() => () => listRefreshGate.cancel(), [listRefreshGate]);
+  const handleReconnect = useCallback(() => { void listRefreshGate.request(); }, [listRefreshGate]);
+
+  // story #3621 AC1 — connected가 끊긴 채 threshold 이상 머물면 목록을 폴링으로
+  // 갱신한다(handleReconnect와 같은 재조회 대상 · 같은 gate). 접힌 요청은 «답함»(true)이라 폴링 간격이 늘지 않는다.
+  const handlePoll = useCallback(() => listRefreshGate.request(), [listRefreshGate]);
 
   const { connected, polling } = useChatSse({
     onConversationMessage: handleConversationMessage,
@@ -937,6 +936,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     const timer = setTimeout(() => setShowDisconnectedBanner(true), 2000);
     return () => clearTimeout(timer);
   }, [connected]);
+
 
   // story #1978(트랙C) — onReconnect(SSE 커넥션 자체의 재연결)와는 다른 축: 탭이 백그라운드에
   // 있는 동안엔 SSE가 안 끊겨도(브라우저가 살려둘 수 있음) 목록이 갱신 안 됐을 수 있다.
