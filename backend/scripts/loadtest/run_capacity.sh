@@ -2,7 +2,8 @@
 # The capacity scenario: one organization on one server with AGENTS agents and HUMANS people, all at once.
 #   run_capacity.sh <label>
 # - agents (agent_swarm.py): every agent holds its stream and makes its REST calls; together they post MSG_RATE messages/s into one room;
-# - people (human_tabs.py): HUMANS-2 tabs through the web app — each holds its stream, asks presence again on presence frames, changes screens every NAV s;
+# - people (human_tabs.py): HUMANS-2 tabs through the web app — each holds its stream, asks presence again on presence frames, reads after a reconnect what the app reads
+#   (ROOM_HUMANS-1 of them as tabs sitting in the room), changes screens every NAV s;
 # - two real browsers (browser_probe.py) are the last two people: one changes screens (menu navigation time · main thread), one sits in the agents' room
 #   (main-thread busy % every 15 s while the room grows). ROOM_HUMANS people (the room browser among them) are in the agents' room.
 # Writes <OUT>/<label>.{swarm,tabs,menu,room}.json and <label>.samples (container CPU · pg connections, with SAMPLER).
@@ -25,7 +26,7 @@ sp=""
 swarm_args=(--creds "$CREDS" --agents "$AGENTS" --duration $((WINDOW + 60)) --ramp 10 --rest-interval 10 --msg-rate "$MSG_RATE" --room-size "$AGENTS" --human-member-id "$room_ids" --room-file "$OUT/$label.room-id")
 [[ -n "${CONV_ID:-}" ]] && swarm_args+=(--conv-id "$CONV_ID")
 uv run -q "$here/agent_swarm.py" "${swarm_args[@]}" > "$OUT/$label.swarm.json" & swp=$!
-uv run -q "$here/human_tabs.py" --creds "$CREDS" --skip 2 --humans $((HUMANS - 2)) --duration $((WINDOW + 45)) --ramp 20 --nav-interval "$NAV" ${TABS_ARGS:-} > "$OUT/$label.tabs.json" & tp=$!
+uv run -q "$here/human_tabs.py" --creds "$CREDS" --skip 2 --humans $((HUMANS - 2)) --duration $((WINDOW + 45)) --ramp 20 --nav-interval "$NAV" --room-file "$OUT/$label.room-id" --in-room $((ROOM_HUMANS - 1)) ${TABS_ARGS:-} > "$OUT/$label.tabs.json" & tp=$!
 sleep 30  # agents and tabs connected, the room busy, before the browsers' window opens
 conv=$(cat "$OUT/$label.room-id")
 uv run -q "$here/browser_probe.py" --token "$menu_token" --seconds "$WINDOW" --mode menu > "$OUT/$label.menu.json" & mp=$!

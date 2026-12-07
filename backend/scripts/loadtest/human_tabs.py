@@ -10,6 +10,8 @@ Each simulated tab (one person, the `sp_at` session cookie from seed_loadtest_or
 - on a `presence` frame that does not name what changed (`{"changes": [...]}`), asks `GET /api/team-presence` again — 300 ms debounce, one ask in
   flight, one follow-up if frames arrived during it (components/presence/use-team-presence.ts) — and once after every reconnect. A frame that names
   what changed is applied in the tab, no ask (--old-presence-client: every frame asks, as the web app did before);
+- after every reconnect also asks what the app's other reconnect subscribers ask: the chat unread total (the menu badge, every screen); and the --in-room
+  tabs, which sit in the agents' room (--room-file), the conversation list, the room's last 50 messages and who is working in it;
 - every --nav-interval seconds (±50% jitter) moves to another screen: the screen's document plus the API reads it makes on arrival.
 
 Latency is measured on the client, per endpoint, so it is what the person waits on (web server + backend + database). Prints one JSON summary.
@@ -68,8 +70,9 @@ def _names_changes(data: str) -> bool:
 
 
 class Tab:
-    def __init__(self, base: str, human: dict, st: Stats, stop: asyncio.Event, timeout: float, refetch_presence: bool = True, old_client: bool = False) -> None:
+    def __init__(self, base: str, human: dict, st: Stats, stop: asyncio.Event, timeout: float, refetch_presence: bool = True, old_client: bool = False, room_file: str | None = None) -> None:
         self.st, self.stop, self.refetch_presence, self.old_client = st, stop, refetch_presence, old_client
+        self.room_file = room_file  # set for a tab that sits in the agents' room
         self.tasks: set[asyncio.Task] = set()  # presence asks in flight: drained before the client closes (an ask cut by the teardown is not a server error)
         self.client = httpx.AsyncClient(
             base_url=base, cookies={"sp_at": human["access_token"]}, timeout=httpx.Timeout(timeout, read=None),
@@ -111,6 +114,20 @@ class Tab:
                 self.pending = False
                 self.spawn(self.fetch_presence())
 
+    def on_reconnect(self) -> None:
+        """what the app's reconnect subscribers read: presence · the menu's chat unread total · for a tab sitting in the room, the list, the room and its working rows"""
+        self.spawn(self.fetch_presence())
+        self.spawn(self.get("api /api/conversations/unread-count", "/api/conversations/unread-count"))
+        if self.room_file is None:
+            return
+        try:
+            room = open(self.room_file).read().strip()
+        except OSError:
+            return  # the agents have not opened the room yet
+        for name, path in (("api /api/conversations", "/api/conversations?limit=30&offset=0"), ("api room messages", f"/api/conversations/{room}/messages?limit=50"),
+                           ("api room working", f"/api/conversations/{room}/working")):
+            self.spawn(self.get(name, path))
+
     def on_presence(self, data: str) -> None:
         if not self.refetch_presence or self.stop.is_set():
             return
@@ -135,7 +152,7 @@ class Tab:
                     self.st.open_peak = max(self.st.open_peak, self.st.open)
                     backoff = 1.0
                     if not first:
-                        self.spawn(self.fetch_presence())  # the multiplexer's reconnect subscribers: presence is asked again whole
+                        self.on_reconnect()  # the multiplexer's reconnect subscribers
                     first = False
                     try:
                         event = "message"
@@ -179,7 +196,7 @@ async def run(a: argparse.Namespace) -> dict:
     if len(humans) < a.humans:
         raise SystemExit(f"need {a.humans} people in creds (after --skip {a.skip}), have {len(humans)}")
     st, stop = Stats(), asyncio.Event()
-    tabs = [Tab(a.base, h, st, stop, a.timeout, refetch_presence=not a.no_presence_refetch, old_client=a.old_presence_client) for h in humans]
+    tabs = [Tab(a.base, h, st, stop, a.timeout, refetch_presence=not a.no_presence_refetch, old_client=a.old_presence_client, room_file=a.room_file if i < a.in_room else None) for i, h in enumerate(humans)]
     tasks: list[asyncio.Task] = []
     t_start = time.perf_counter()
     for tab in tabs:
@@ -232,6 +249,8 @@ def main() -> None:
     p.add_argument("--ramp", type=float, default=20, help="seconds to open all tabs")
     p.add_argument("--nav-interval", type=float, default=30, help="mean seconds between screen changes per person; 0 = tabs only sit")
     p.add_argument("--timeout", type=float, default=30)
+    p.add_argument("--room-file", help="file the agents write their room id to (agent_swarm.py --room-file)")
+    p.add_argument("--in-room", type=int, default=0, help="how many of the tabs (the first ones, who must be participants) sit in that room")
     p.add_argument("--no-presence-refetch", action="store_true", help="what-if: tabs do not ask /team-presence again on presence frames (mount and reconnect still do)")
     p.add_argument("--old-presence-client", action="store_true", help="tabs ask /team-presence again on EVERY presence frame (the web app before presence frames named what changed)")
     print(json.dumps(asyncio.run(run(p.parse_args())), ensure_ascii=False))
