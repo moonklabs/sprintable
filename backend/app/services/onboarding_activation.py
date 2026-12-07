@@ -101,7 +101,7 @@ async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID) -> bool:
     return await is_org_first_roundtrip_done(db, org_id)
 
 
-def _org_first_person_lines(org_id: uuid.UUID):
+def _org_first_person_lines(org_id: uuid.UUID, *only_rooms):
     """the organization's rooms that hold a person's line, each with its FIRST person line's time: `(conversation_id, at)`, from a CTE computed ONCE per statement.
 
     «an agent line with an EARLIER person line in the room» is the same fact as «an agent line AFTER the room's FIRST person line» — so each room is asked once for its first person line, and
@@ -110,7 +110,9 @@ def _org_first_person_lines(org_id: uuid.UUID):
 
     MATERIALIZED is the point: written as a scalar subquery (or a LATERAL aggregate, which Postgres turns back into one) the planner was free to make the EXISTS a hash semi join and run the
     subquery as its join filter, once per agent line — on a server where one organization is most of `conversation_messages` (one team, one server) a room of 11 200 agent-only lines took
-    17-23 s and 24-126 million buffer reads on every checklist read (docs/agent-activity-ui-slowdown-2026-12.md, cause 3). A materialized CTE is computed once whatever plan surrounds it."""
+    17-23 s and 24-126 million buffer reads on every checklist read (docs/agent-activity-ui-slowdown-2026-12.md, cause 3). A materialized CTE is computed once whatever plan surrounds it.
+
+    `only_rooms` (conditions on `Conversation`) narrow the rooms BEFORE any is asked for its first person line — a room left out is never read."""
     HumanMsg = aliased(ConversationMessage)
     # per room, «the earliest person line» is the room-and-time index read in time order up to the first person line (Postgres turns this `min` into ORDER BY … LIMIT 1) — not a read of the room
     first_at = (
@@ -121,7 +123,7 @@ def _org_first_person_lines(org_id: uuid.UUID):
     )
     rooms = (
         select(Conversation.id.label("conversation_id"), first_at.label("at"))
-        .where(Conversation.org_id == org_id)
+        .where(Conversation.org_id == org_id, *only_rooms)
         .cte("org_room_first_person_line")
         .prefix_with("MATERIALIZED")
     )
@@ -185,20 +187,13 @@ async def get_first_instruction_conversation_id(
         .exists()
     )
 
-    # story 5120 — from the organization's rooms that hold a person's line (`_org_first_person_lines`); the room that holds the EARLIEST such agent line comes first, as before
-    first_person_line = _org_first_person_lines(org_id)
+    # story 5120 — from the organization's rooms that hold a person's line (`_org_first_person_lines`); the room that holds the EARLIEST such agent line comes first, as before.
+    # perf: only the requester's rooms are asked at all (an organization's agent-only rooms are most of its lines)
+    first_person_line = _org_first_person_lines(org_id, requester_is_participant)
     agent_msg, agent_lines = _roundtrip_agent_lines(first_person_line)
-    requester_in_room = (
-        select(RequesterParticipant.id)
-        .where(
-            RequesterParticipant.conversation_id == first_person_line.c.conversation_id,
-            _is_human_member(RequesterParticipant.member_id, user_id=requester_user_id),
-        )
-        .exists()
-    )
     roundtrip_conv_id = (await db.execute(
         select(first_person_line.c.conversation_id)
-        .where(requester_in_room, agent_lines.exists())
+        .where(agent_lines.exists())
         .order_by(agent_lines.with_only_columns(func.min(agent_msg.created_at)).scalar_subquery().asc())
         .limit(1)
     )).scalar_one_or_none()
