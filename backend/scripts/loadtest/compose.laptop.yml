@@ -1,0 +1,20 @@
+# Overlay on top of compose.prodlike.yml for the "one low-spec laptop" test (docs/scale-test-100-people-2000-agents-design.md):
+#   docker compose -f docker-compose.yml -f backend/scripts/loadtest/compose.prodlike.yml -f backend/scripts/loadtest/compose.laptop.yml up -d
+# - The machine is the cage: run the Docker VM at the laptop's size (colima start --cpu 4 --memory 8) and let the containers share it,
+#   as a self-hosted install on one laptop would. The per-container caps of the prod VM are lifted.
+# - Postgres keeps the prod VM's settings (max_connections=60, shared_buffers=256MB): an untuned install, not a tuned one.
+# - The stream caps are raised to what the test needs: the agent streams' default (100) refuses agent number 101 outright, and the people's
+#   tabs (100 by default) would fill it with one tab each. Both are settings of the install, written down in the design doc.
+services:
+  db:
+    mem_limit: 8g
+    memswap_limit: 8g
+  backend:
+    mem_limit: 8g
+    memswap_limit: 8g
+    environment:
+      MAX_AGENT_SSE_CONNECTIONS: "${MAX_AGENT_SSE_CONNECTIONS:-3000}"
+      MAX_SSE_CONNECTIONS: "${MAX_SSE_CONNECTIONS:-300}"
+  frontend:
+    mem_limit: 8g
+    memswap_limit: 8g

@@ -70,9 +70,10 @@ def _names_changes(data: str) -> bool:
 
 
 class Tab:
-    def __init__(self, base: str, human: dict, st: Stats, stop: asyncio.Event, timeout: float, refetch_presence: bool = True, old_client: bool = False, room_file: str | None = None) -> None:
+    def __init__(self, base: str, human: dict, st: Stats, stop: asyncio.Event, timeout: float, refetch_presence: bool = True, old_client: bool = False, room_file: str | None = None, room: str | None = None) -> None:
         self.st, self.stop, self.refetch_presence, self.old_client = st, stop, refetch_presence, old_client
         self.room_file = room_file  # set for a tab that sits in the agents' room
+        self.room = room  # or: the room it sits in is known up front (--rooms: every person in their own agents' room)
         self.tasks: set[asyncio.Task] = set()  # presence asks in flight: drained before the client closes (an ask cut by the teardown is not a server error)
         self.client = httpx.AsyncClient(
             base_url=base, cookies={"sp_at": human["access_token"]}, timeout=httpx.Timeout(timeout, read=None),
@@ -118,12 +119,14 @@ class Tab:
         """what the app's reconnect subscribers read: presence · the menu's chat unread total · for a tab sitting in the room, the list, the room and its working rows"""
         self.spawn(self.fetch_presence())
         self.spawn(self.get("api /api/conversations/unread-count", "/api/conversations/unread-count"))
-        if self.room_file is None:
-            return
-        try:
-            room = open(self.room_file).read().strip()
-        except OSError:
-            return  # the agents have not opened the room yet
+        room = self.room
+        if room is None:
+            if self.room_file is None:
+                return
+            try:
+                room = open(self.room_file).read().strip()
+            except OSError:
+                return  # the agents have not opened the room yet
         for name, path in (("api /api/conversations", "/api/conversations?limit=30&offset=0"), ("api room messages", f"/api/conversations/{room}/messages?limit=50"),
                            ("api room working", f"/api/conversations/{room}/working")):
             self.spawn(self.get(name, path))
@@ -196,7 +199,9 @@ async def run(a: argparse.Namespace) -> dict:
     if len(humans) < a.humans:
         raise SystemExit(f"need {a.humans} people in creds (after --skip {a.skip}), have {len(humans)}")
     st, stop = Stats(), asyncio.Event()
-    tabs = [Tab(a.base, h, st, stop, a.timeout, refetch_presence=not a.no_presence_refetch, old_client=a.old_presence_client, room_file=a.room_file if i < a.in_room else None) for i, h in enumerate(humans)]
+    rooms = json.load(open(a.rooms)) if a.rooms else {}
+    tabs = [Tab(a.base, h, st, stop, a.timeout, refetch_presence=not a.no_presence_refetch, old_client=a.old_presence_client, room_file=a.room_file if i < a.in_room else None,
+                room=rooms.get(h["member_id"])) for i, h in enumerate(humans)]
     tasks: list[asyncio.Task] = []
     t_start = time.perf_counter()
     for tab in tabs:
@@ -250,6 +255,7 @@ def main() -> None:
     p.add_argument("--nav-interval", type=float, default=30, help="mean seconds between screen changes per person; 0 = tabs only sit")
     p.add_argument("--timeout", type=float, default=30)
     p.add_argument("--room-file", help="file the agents write their room id to (agent_swarm.py --room-file)")
+    p.add_argument("--rooms", help="{member_id: room} from agent_fleet.py --make-rooms: each person's tab sits in their own agents' room")
     p.add_argument("--in-room", type=int, default=0, help="how many of the tabs (the first ones, who must be participants) sit in that room")
     p.add_argument("--no-presence-refetch", action="store_true", help="what-if: tabs do not ask /team-presence again on presence frames (mount and reconnect still do)")
     p.add_argument("--old-presence-client", action="store_true", help="tabs ask /team-presence again on EVERY presence frame (the web app before presence frames named what changed)")

@@ -70,7 +70,8 @@ def main(prefix: str) -> int:
         else:
             got, shown = d["received"], d["painted"]
             if swarm and swarm.get("msg_rate"):
-                enough("agent messages seen in the room tab", got["n"], 0.5 * swarm["msg_rate"] * room["seconds"])
+                # a fleet run (fleet_report.py) spreads its messages over every person's room: the tab sees its own room's share
+                enough("agent messages seen in the room tab", got["n"], 0.5 * swarm.get("room_msg_rate", swarm["msg_rate"]) * room["seconds"])
             enough("agent messages painted / received", shown["n"], 0.9 * (got["n"] or 0))
             checks.append(("agent message on screen p95 ≤ 1000 ms", (shown["p95"] or 1e9) <= 1000,
                            f"due→painted n={shown['n']} p50={shown['p50']} p95={shown['p95']} max={shown['max']} · due→stream n={got['n']} p50={got['p50']} p95={got['p95']}"))
