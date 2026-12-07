@@ -274,13 +274,16 @@ async def test_a_slow_reader_makes_the_server_stop_reading_and_a_buffer_full_for
             await a.send(chunk)
 
     sender = asyncio.create_task(push())
-    for _ in range(300):  # until the server's queue to the host is full AND stays full (the transport and kernel buffers took what they could)
+    def full_now() -> bool:  # the registry's own mark: a direction that reached the limit (`counters.buffers` only says the pair holds its buffers)
+        return any(p.full for p in rig.reg._pipes.values())
+
+    for _ in range(600):  # until the server's queue to the host is full AND stays full (the transport and kernel buffers took what they could; a slow runner takes longer)
         await asyncio.sleep(0.05)
-        if rig.reg.counters.buffers == 1:
+        if full_now():
             await asyncio.sleep(0.3)
-            if rig.reg.counters.buffers == 1:
+            if full_now():
                 break
-    assert rig.reg.counters.buffers == 1  # buffer_over was seen and the pipe stayed full: reading from the app stopped
+    assert full_now() and rig.reg.counters.buffers == 1  # buffer_over was seen and the pipe stayed full: reading from the app stopped
     queued = sum(d.size for p in rig.reg._pipes.values() for d in p.to.values())
     assert L["directionBufferBytes"] <= queued < L["directionBufferBytes"] + 65541  # the server's own queue stops at the limit plus the one message that crossed it
     rig.clock.move(L["stalledMs"] - 1)
