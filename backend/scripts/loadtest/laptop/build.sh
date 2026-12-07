@@ -23,7 +23,7 @@ case "$what" in
   use)
     tag=${2:?usage: build.sh use <tag>}
     docker tag "sprintable-load-backend:$tag" sprintable-load-backend:latest
-    echo "next run uses sprintable-load-backend:$tag ($(docker inspect -f '{{index .Config.Labels "sprintable.rev"}}' sprintable-load-backend:latest))" ;;
+    echo "next run uses sprintable-load-backend:$tag ($(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' sprintable-load-backend:latest))" ;;
   fleet)
     docker build -q -t sprintable-fleet -f "$PERF_LT/fleet.Dockerfile" "$PERF_LT" >/dev/null && echo "sprintable-fleet built" ;;
   frontend)

@@ -24,13 +24,16 @@ export SPLIT=${SPLIT-1} WORKERS2=${WORKERS2-1}
 PER_PERSON=${PER_PERSON:-20} LAYOUT=${LAYOUT:-one-org}
 R=$PERF_RUNS/$label
 [[ -e "$R.report" ]] && { echo "$R.report exists — pick a new label" >&2; exit 2; }
+perf_lock "$label"
 others=$(colima list 2>/dev/null | awk -v vm="$PERF_VM" 'NR>1 && $1!=vm && $2=="Running"{print $1}' | tr '\n' ' ')
 load0=$(sysctl -n vm.loadavg 2>/dev/null || uptime)
 
 [[ "${RESET_DB:-1}" == 1 ]] && "$PERF_HERE/reset_db.sh" | tail -1
 perf_wait_healthy "$PERF_PROJECT-backend-1"
 "$PERF_HERE/seed.sh" "$PEOPLE" "$PER_PERSON" "$LAYOUT" "$label"
-rev=$(docker inspect -f '{{index .Config.Labels "sprintable.rev"}}' "$PERF_PROJECT-backend-1")
+rev=$(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' "$PERF_PROJECT-backend-1")
+# an image not built by build.sh has no rev: record its id so the run still says what ran
+[[ -n "$rev" ]] || rev="unlabelled-image-$(docker inspect -f '{{.Image}}' "$PERF_PROJECT-backend-1" | cut -c8-19)"
 rc0=$(docker inspect -f '{{.RestartCount}}' "$PERF_PROJECT-backend-1")
 SB=(); [[ -n "$SPLIT" ]] && SB=(--stream-base http://realtime:8000)
 $PERF_FLEET "$PERF_LT/agent_fleet.py" --base http://backend:8000 --creds "$R.creds.json" --people "$PEOPLE" --make-rooms "$R.rooms.json" > /dev/null

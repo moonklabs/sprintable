@@ -5,7 +5,8 @@
 #   --vm    also stop the test VM ($PERF_VM)
 # Never touches another compose project, another colima VM, or anything outside $PERF_RUNS.
 source "$(dirname "$0")/lib.sh"
-if [[ "$(docker ps --filter ancestor=sprintable-fleet -q 2>/dev/null | wc -l | tr -d ' ')" != 0 ]]; then
+if [[ "$(docker ps --filter ancestor=sprintable-fleet -q 2>/dev/null | wc -l | tr -d ' ')" != 0 ]] || \
+   { [[ -d "$PERF_RUNS/.run.lock" ]] && kill -0 "$(cat "$PERF_RUNS/.run.lock/pid" 2>/dev/null || echo 0)" 2>/dev/null; }; then
   echo "a run is in progress (load generator container up) — not cleaning up under it" >&2; exit 1
 fi
 n=$(find "$PERF_RUNS" -maxdepth 1 -name '*.creds.json' | wc -l | tr -d ' ')

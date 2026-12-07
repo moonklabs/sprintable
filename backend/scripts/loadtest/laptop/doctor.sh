@@ -33,8 +33,8 @@ workers=$(docker exec "$PERF_PROJECT-backend-1" sh -c 'ls /proc/[0-9]*/comm | xa
 ok "backend python processes: $workers (WORKERS2=1 gives a master + 2 workers)"
 
 head=$(git -C "$PERF_REPO" rev-parse HEAD)
-rev=$(docker inspect -f '{{index .Config.Labels "sprintable.rev"}}' "$PERF_PROJECT-backend-1" 2>/dev/null || true)
-latest=$(docker inspect -f '{{index .Config.Labels "sprintable.rev"}}' sprintable-load-backend:latest 2>/dev/null || true)
+rev=$(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' "$PERF_PROJECT-backend-1" 2>/dev/null || true)
+latest=$(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' sprintable-load-backend:latest 2>/dev/null || true)
 if [[ -z "$rev" ]]; then warn "the running backend has no sprintable.rev label — built outside build.sh; what it runs is unknown"
 elif [[ "$rev" == "$head" ]]; then ok "backend runs this checkout's HEAD ${head:0:9}"
 else warn "backend runs ${rev:0:9} ($(git -C "$PERF_REPO" log -1 --format=%s "$rev" 2>/dev/null | cut -c1-60 || echo 'not in this checkout')), HEAD is ${head:0:9} — build.sh backend && build.sh use <tag> to measure HEAD"; fi
@@ -42,6 +42,9 @@ else warn "backend runs ${rev:0:9} ($(git -C "$PERF_REPO" log -1 --format=%s "$r
 docker image inspect sprintable-fleet >/dev/null 2>&1 && ok "load generator image sprintable-fleet present" || bad "no sprintable-fleet image — build.sh fleet"
 
 fleet=$(docker ps --filter ancestor=sprintable-fleet -q | wc -l | tr -d ' ')
+if [[ -d "$PERF_RUNS/.run.lock" ]] && kill -0 "$(cat "$PERF_RUNS/.run.lock/pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+  fleet=$((fleet + 1)); warn "run.sh holds the run lock: $(cat "$PERF_RUNS/.run.lock/label" 2>/dev/null) (reset/seed/warm or measuring)"
+fi
 [[ "$fleet" != 0 ]] && warn "$fleet load generator container(s) running — a run is in progress; do not start another or reset the stack" || ok "no run in progress"
 creds=$(ls "$PERF_RUNS"/*.creds.json 2>/dev/null | wc -l | tr -d ' ')
 [[ "$creds" != 0 ]] && warn "$creds creds files in $PERF_RUNS (API keys, tokens) — cleanup.sh deletes them" || ok "no creds files left"

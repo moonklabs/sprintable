@@ -37,11 +37,28 @@ perf_dc() {  # docker compose for the test stack; overlays from env: SPLIT=1 (st
   docker compose -p "$PERF_PROJECT" --project-directory "$PERF_REPO" --env-file "$PERF_ENV" "${f[@]}" "$@"
 }
 
-perf_wait_healthy() {  # <container>... — until docker says healthy
-  local c
+perf_wait_healthy() {  # <container>... — until docker says healthy; gives up after PERF_HEALTH_TIMEOUT s (default 300) with the logs
+  local c t
   for c in "$@"; do
-    until [[ "$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)" == healthy ]]; do sleep 2; done
+    t=0
+    until [[ "$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)" == healthy ]]; do
+      sleep 2; t=$((t + 2))
+      if (( t >= ${PERF_HEALTH_TIMEOUT:-300} )); then
+        echo "$c not healthy after ${t}s — last log lines:" >&2; docker logs --tail 30 "$c" >&2 2>&1 || true; return 1
+      fi
+    done
   done
+}
+
+perf_lock() {  # one run at a time on the test stack: a lock in $PERF_RUNS held for this process's life (reset, seed and warm included)
+  local lock=$PERF_RUNS/.run.lock
+  if ! mkdir "$lock" 2>/dev/null; then
+    local pid; pid=$(cat "$lock/pid" 2>/dev/null || echo "?")
+    if [[ "$pid" != "?" ]] && kill -0 "$pid" 2>/dev/null; then echo "a run is in progress (pid $pid, $(cat "$lock/label" 2>/dev/null)) — not starting another" >&2; exit 2; fi
+    echo "stale run lock (pid $pid gone) — taking it" >&2
+  fi
+  echo $$ > "$lock/pid"; echo "${1:-}" > "$lock/label"
+  trap 'rm -rf "$PERF_RUNS/.run.lock"' EXIT
 }
 
 perf_require_env() {

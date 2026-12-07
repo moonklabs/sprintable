@@ -7,8 +7,12 @@
 source "$(dirname "$0")/lib.sh"
 perf_require_env
 [[ "$DOCKER_HOST" == *"/$PERF_VM/"* ]] || { echo "not the test VM" >&2; exit 1; }
-PGSS=1 perf_dc rm -sf backend realtime frontend db >/dev/null 2>&1 || true
+# by container name: `compose rm realtime` fails as a whole when the realtime service is not in the overlay set (SPLIT=)
+for c in backend realtime frontend db; do docker rm -f "$PERF_PROJECT-$c-1" >/dev/null 2>&1 || true; done
 docker volume rm "${PERF_PROJECT}_pgdata_prodlike" >/dev/null 2>&1 || true
+if docker volume inspect "${PERF_PROJECT}_pgdata_prodlike" >/dev/null 2>&1; then
+  echo "the test db volume is still there (in use?) — not a fresh database; stopping" >&2; exit 1
+fi
 PGSS=1 perf_dc up -d --no-build --no-deps db 2>&1 | tail -1
 perf_wait_healthy "$PERF_PROJECT-db-1"
 docker exec "$PERF_PROJECT-db-1" psql -U sprintable -d sprintable -Atc "create extension if not exists pg_stat_statements" >/dev/null
@@ -16,6 +20,8 @@ PGSS=1 perf_dc up -d --no-build --no-deps backend 2>&1 | tail -1
 perf_wait_healthy "$PERF_PROJECT-backend-1"
 PGSS=1 perf_dc up -d --no-build --no-deps frontend ${SPLIT:+realtime} 2>&1 | tail -1
 [[ -n "${SPLIT:-}" ]] && perf_wait_healthy "$PERF_PROJECT-realtime-1"
+n=$(docker exec "$PERF_PROJECT-db-1" psql -U sprintable -d sprintable -Atc 'select count(*) from members')
+[[ "$n" == 0 ]] || { echo "the db is not empty after the reset ($n members) — stopping" >&2; exit 1; }
 echo "fresh db: $(docker exec "$PERF_PROJECT-db-1" psql -U sprintable -d sprintable -Atc 'select count(*) from members') members," \
   "$(docker exec "$PERF_PROJECT-db-1" psql -U sprintable -d sprintable -Atc "select pg_size_pretty(pg_database_size('sprintable'))")," \
-  "backend image $(docker inspect -f '{{index .Config.Labels "sprintable.rev"}}' "$PERF_PROJECT-backend-1" 2>/dev/null | cut -c1-9)"
+  "backend image $(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' "$PERF_PROJECT-backend-1" 2>/dev/null | cut -c1-9)"
