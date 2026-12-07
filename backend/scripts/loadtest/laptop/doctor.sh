@@ -46,7 +46,7 @@ if [[ -d "$PERF_RUNS/.run.lock" ]] && kill -0 "$(cat "$PERF_RUNS/.run.lock/pid" 
   fleet=$((fleet + 1)); warn "run.sh holds the run lock: $(cat "$PERF_RUNS/.run.lock/label" 2>/dev/null) (reset/seed/warm or measuring)"
 fi
 [[ "$fleet" != 0 ]] && warn "$fleet load generator container(s) running — a run is in progress; do not start another or reset the stack" || ok "no run in progress"
-creds=$(ls "$PERF_RUNS"/*.creds.json 2>/dev/null | wc -l | tr -d ' ')
+creds=$(find "$PERF_RUNS" -maxdepth 1 -name "*.creds.json" | wc -l | tr -d ' ')
 [[ "$creds" != 0 ]] && warn "$creds creds files in $PERF_RUNS (API keys, tokens) — cleanup.sh deletes them" || ok "no creds files left"
 [[ -f "$PERF_ENV" ]] && ok "env file $PERF_ENV (secrets — never into evidence)" || warn "no $PERF_ENV yet — the first run.sh makes it from the repo .env"
 

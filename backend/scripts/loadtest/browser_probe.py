@@ -24,7 +24,9 @@ import os
 import re
 import time
 from collections import Counter
+from urllib.parse import urlsplit
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
 INIT = """
@@ -73,8 +75,18 @@ async def navigate(page, href: str) -> dict | None:
     loc = page.locator(f'nav a[href="{href}"], aside a[href="{href}"]').first
     if await loc.count() == 0:
         return {"href": target, "missing": True}
-    await loc.click(timeout=20000)
-    return await page.evaluate(WAIT_JS, target)
+    try:
+        await loc.click(timeout=20000)
+        return await page.evaluate(WAIT_JS, target)
+    except PlaywrightError:
+        # the server went away under the click (a restart, stage 5): for the person that is a navigation that never finished — count it
+        # as the timeout it is (the slowest value, not a skipped sample), open the app again, and go on measuring
+        try:
+            u = urlsplit(page.url)
+            await page.goto(f"{u.scheme}://{u.netloc}/", timeout=30000)
+        except PlaywrightError:
+            pass
+        return {"href": target, "ms": 20000, "timeout": True, "click_failed": True}
 
 
 def pct(xs: list[float], p: float) -> float | None:

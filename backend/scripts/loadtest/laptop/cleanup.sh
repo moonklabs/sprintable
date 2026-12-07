@@ -20,4 +20,4 @@ for a in "$@"; do
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
-echo "evidence kept in $PERF_RUNS: $(ls "$PERF_RUNS"/*.report 2>/dev/null | wc -l | tr -d ' ') reports, ledger $( [[ -f "$PERF_RUNS/stages.log" ]] && echo stages.log || echo 'none yet')"
+echo "evidence kept in $PERF_RUNS: $(find "$PERF_RUNS" -maxdepth 1 -name "*.report" | wc -l | tr -d ' ') reports, ledger $( [[ -f "$PERF_RUNS/stages.log" ]] && echo stages.log || echo 'none yet')"
