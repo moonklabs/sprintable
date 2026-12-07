@@ -64,12 +64,36 @@ def _clean_url(s: str) -> tuple[str, int]:
     return m.group(1) + (("?" + "&".join(kept)) if kept else "") + (m.group(3) or ""), 1
 
 
-def scrub_json(value: Any, *, names: bool = True, allowed: frozenset[str] | None = None, blanked: dict[str, int] | None = None, _key: str | None = None) -> tuple[Any, int]:
+_URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+
+
+def _clean_text(s: str) -> tuple[str, int]:
+    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does"""
+    total = 0
+
+    def one(m: re.Match[str]) -> str:
+        nonlocal total
+        url = m.group(0)
+        tail = ""
+        while url and url[-1] in ".,;:!?)]}":
+            url, tail = url[:-1], url[-1] + tail
+        cleaned, c = _clean_url(url)
+        total += c
+        return cleaned + tail
+
+    return _URL_IN_TEXT.sub(one, s), total
+
+
+def scrub_json(
+    value: Any, *, names: bool = True, allowed: frozenset[str] | None = None, blanked: dict[str, int] | None = None, valid_ids: frozenset[str] | None = None, _key: str | None = None,
+) -> tuple[Any, int]:
     """(the value with secrets blanked, how many were blanked).
 
     `names=True` is a configuration column: secret-named keys and credential-shaped strings are blanked, and with `allowed` a string stays only under one of those key names (the
     nearest key above it; a list takes the key it sits under) — every other string is blanked and its key NAME counted in `blanked` (the name, never the value). Numbers, true/false
-    and null stay. `names=False` is a content column (what the organization wrote): its words are carried as written; the only thing taken out is the signature of a signed link."""
+    and null stay. `valid_ids` (with `allowed`): a string under an allowed key that is a UUID stays only if it is one of these ids (this organization's people, projects and the
+    organization itself) — an allowed key can name a row, and it must not name another organization's. `names=False` is a content column (what the organization wrote): its words are carried as written; the only thing taken out is the signature of a signed link."""
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         n = 0
@@ -80,14 +104,14 @@ def scrub_json(value: Any, *, names: bool = True, allowed: frozenset[str] | None
                 out[k] = None
                 n += 1
                 continue
-            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, _key=str(k))
+            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, valid_ids=valid_ids, _key=str(k))
             out[k] = nv
             n += m
         return out, n
     if isinstance(value, list):
         items, n = [], 0
         for v in value:
-            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, _key=_key)
+            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, valid_ids=valid_ids, _key=_key)
             items.append(nv)
             n += m
         return items, n
@@ -96,9 +120,13 @@ def scrub_json(value: Any, *, names: bool = True, allowed: frozenset[str] | None
             if blanked is not None:
                 blanked[_key or "<top level>"] = blanked.get(_key or "<top level>", 0) + 1
             return None, 1
-        cleaned, c = _clean_url(value)
+        if names and allowed is not None and valid_ids is not None and _UUID.match(value) and value.lower() not in valid_ids:
+            if blanked is not None:
+                blanked[f"{_key} (an id outside this organization)"] = blanked.get(f"{_key} (an id outside this organization)", 0) + 1
+            return None, 1
+        cleaned, c = _clean_text(value)
+        if names and SECRET_SHAPES.search(cleaned):
+            return None, 1
         if c:
             return cleaned, c
-        if names and SECRET_SHAPES.search(value):
-            return None, 1
     return value, 0

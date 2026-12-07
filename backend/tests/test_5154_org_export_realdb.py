@@ -464,3 +464,41 @@ async def test_more_ways_a_secret_or_a_foreign_id_could_ride_along(tmp_path):
         assert data["agent_deployments"][0]["config"]["mode"] is None
     finally:
         await engine.dispose()
+
+
+
+async def test_an_allowed_key_cannot_carry_another_organizations_id_and_a_link_in_a_sentence_is_stripped(tmp_path):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    tag = uuid.uuid4().hex[:10]
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "rho")
+            b = await _seed_org(conn, "sigma")
+            gate_own, gate_cross = uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["gate"].insert().values(id=gate_own, org_id=a["org"], work_item_id=a["story"], work_item_type="story", gate_type="x", neutral_facts={"project_id": str(a["project"]), "reason": "ok"}))
+            await conn.execute(T["gate"].insert().values(id=gate_cross, org_id=a["org"], work_item_id=a["story"], work_item_type="story", gate_type="y", neutral_facts={"project_id": str(b["project"]), "reason": "ok"}))
+            await conn.execute(T["agent_routing_rules"].insert().values(
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="r", action={"auto_reply_mode": "x", "forward_to_agent_id": str(b["agent"])}))
+            await conn.execute(T["conversation_messages"].insert().values(
+                conversation_id=a["conv"], content="m", sender_id=a["owner_member"], metadata={"caption": f"download https://s.example/f.png?X-Goog-Signature=SIG{tag}&expires=1 now."}))
+        dest = tmp_path / "rho.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+        for k in ("project", "agent"):
+            assert str(b[k]).encode() not in everything, k
+        facts = {r["id"]: r["neutral_facts"] for r in data["gate"]}
+        assert facts[str(gate_own)] == {"project_id": str(a["project"]), "reason": "ok"}
+        assert facts[str(gate_cross)] == {"project_id": None, "reason": "ok"}
+        assert data["agent_routing_rules"][0]["action"] == {"auto_reply_mode": "x", "forward_to_agent_id": None}
+        assert manifest["json_blanked_keys"]["gate.neutral_facts"] == {"project_id (an id outside this organization)": 1}
+        assert f"SIG{tag}".encode() not in everything
+        msg = [r for r in data["conversation_messages"] if r["content"] == "m"][0]["metadata"]
+        assert msg == {"caption": "download https://s.example/f.png?expires=1 now."}
+    finally:
+        await engine.dispose()

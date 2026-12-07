@@ -184,6 +184,13 @@ def test_the_scrubber_blanks_secret_keys_and_credential_shapes_and_keeps_setting
     # a value that stays under an allowed key is still checked: an alphabetic Bearer value, and a link signed with an hmac
     assert scrub_json({"status": "Bearer abcdefghijklmnopq"}, allowed=frozenset({"status"})) == ({"status": None}, 1)
     assert scrub_json("https://s.example/f?expires=1&hmac=abcdef123456", names=False) == ("https://s.example/f?expires=1", 1)
+    # an id under an allowed key must be one of this organization's: another organization's stays home
+    mine, theirs = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+    b2: dict[str, int] = {}
+    v, n = scrub_json({"project_id": mine, "forward": theirs, "note": "x"}, allowed=frozenset({"project_id", "forward"}), valid_ids=frozenset({mine}), blanked=b2)
+    assert v == {"project_id": mine, "forward": None, "note": None} and b2 == {"forward (an id outside this organization)": 1, "note": 1}
+    # a signed link inside a sentence loses its signature too
+    assert scrub_json({"c": "get https://s.example/f?X-Goog-Signature=SECRET&v=1."}, names=False) == ({"c": "get https://s.example/f?v=1."}, 1)
     # a content column carries its words as written — even one that looks like a key; only the signature of a signed link is taken out
     assert scrub_json({"text": "sk-" + "a" * 30}, names=False) == ({"text": "sk-" + "a" * 30}, 0)
     # a configuration column is an allow list: a string stays only under a key the code reads (a list takes its key); numbers / true / false / null stay; names are counted, never values

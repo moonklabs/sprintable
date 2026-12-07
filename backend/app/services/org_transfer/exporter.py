@@ -93,7 +93,7 @@ def carried_tables() -> list[str]:
     return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
 
 
-def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]]) -> dict[str, Any]:
+def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
     for name in cols:
@@ -105,7 +105,7 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
         policy = JSON_POLICY.get((table_name, name))
         if policy in (SCRUB, CONTENT) and v is not None:
             blank_names: dict[str, int] = {}
-            v, n = scrub_json(v, names=policy == SCRUB, allowed=JSON_ALLOWED_KEYS.get((table_name, name)) if policy == SCRUB else None, blanked=blank_names)
+            v, n = scrub_json(v, names=policy == SCRUB, allowed=JSON_ALLOWED_KEYS.get((table_name, name)) if policy == SCRUB else None, blanked=blank_names, valid_ids=valid_ids)
             if n:
                 scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n
             for k, c in blank_names.items():
@@ -200,6 +200,13 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                     raise OrgNotFoundError(str(org_id))
                 org_info = {"id": str(org_row.id), "name": org_row.name, "slug": org_row.slug}
                 head = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one_or_none()
+                # the ids a configuration value may name: this organization's people, projects, and the organization itself (a UUID under an allowed key that is none of them is
+                # another organization's — or nothing's — and is blanked)
+                ids: set[str] = {str(org_id)}
+                for t in ("members", "projects", "users"):
+                    tt = Base.metadata.tables[t]
+                    ids.update(str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, org_id)))).scalars())
+                valid_ids = frozenset(ids)
                 with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                     for name in carried_tables():
                         spec, tbl = TABLES[name], Base.metadata.tables[name]
@@ -239,7 +246,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                         with zf.open(f"data/{name}.jsonl", "w") as out:
                             stream = await conn.stream(q.execution_options(yield_per=_FETCH))
                             async for row in stream:
-                                values = _row_values(name, cols, row, scrubbed, blanked_keys)
+                                values = _row_values(name, cols, row, scrubbed, blanked_keys, valid_ids)
                                 for c in cut_flags:
                                     if row._mapping[f"__cut_{c}"]:
                                         cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
