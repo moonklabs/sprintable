@@ -107,7 +107,7 @@ export function ShowcasePartsA() {
         <div className="mb-2 grid gap-2 sm:grid-cols-3">
           <Card className="p-3 text-ds-body">기본 카드</Card>
           <Card selected className="p-3 text-ds-body">고른 카드</Card>
-          <Card tone="needs-hand" toneLabel="내 손이 필요" className="p-3 text-ds-body">내 손이 필요한 카드</Card>
+          <Card className="flex flex-col items-start gap-2 p-3 text-ds-body"><Chip tone="needs-hand" dot>내 손이 필요</Chip>내 손이 필요한 카드</Card>
         </div>
         <CardInset className="mb-2">abc123 · 카드 안 데이터 칸</CardInset>
         <SectionHeader title="일하는 중" count={<CountBadge count={4} />} />

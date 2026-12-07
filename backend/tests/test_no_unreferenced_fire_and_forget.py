@@ -33,9 +33,13 @@ _APP_DIR = Path(__file__).parent.parent / "app"
 # loops); the file itself holds no unreferenced task.
 # services/presence_events.py · services/stream_access.py: perf 20 agents + 100 people — the scent-frame timer and the batched access-check flush are each held on the
 # instance (`self._timers[key]` · `self._flushing`) until the task itself clears the slot at its end: a strong reference for the task's whole life, not fire-and-forget.
+# services/wp_pipe_registry.py: story 5153 — every task the registry makes is kept and cancelled: the sweeper in `self._sweeper` (stopped in aclose()), a side's reader/writer in `pipe.tasks`
+# (cancelled by the pipe's one close step), the socket-closing helpers in `self._bg` (a strong-reference set that drops each on completion — the same shape as fire_and_forget). fire_and_forget()
+# is not used here because it hands back no Task, and the pipe's close step has to cancel its own reader and writer.
 _ALLOWED_FILES = {
     _APP_DIR / "services" / "presence_events.py",
     _APP_DIR / "services" / "stream_access.py",
+    _APP_DIR / "services" / "wp_pipe_registry.py",
     _APP_DIR / "core" / "pool_holders.py",
     _APP_DIR / "services" / "embedded_timers.py",
     _APP_DIR / "main.py",

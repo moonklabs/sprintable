@@ -84,7 +84,7 @@ describe('에이전트 지우기(story 5122)', () => {
     expect(row('off')!.querySelector('[data-slot="ds-row-actions-trigger"]')).toBeNull();
   });
 
-  it('⭐누르면 먼저 계획을 묻고(dry_run: true) 대화상자가 «되돌릴 수 없음 · 키 무효 · 지난 기록은 남음»과 담당 열린 장 수를 말한다 — 아직 지우지 않았다', async () => {
+  it('⭐누르면 먼저 계획을 묻고(dry_run: true) 대화상자가 «되돌릴 수 없음 · 키 무효 · 지난 기록은 남음»과 담당 열린 스토리 수를 말한다 — 아직 지우지 않았다', async () => {
     await mount();
     await openMenu('off');
     await act(async () => { menuItem('지우기')!.click(); });
@@ -94,18 +94,18 @@ describe('에이전트 지우기(story 5122)', () => {
     expect(text).toContain('꺼진 에이전트 지우기');
     expect(text).toContain('되돌릴 수 없어요');
     expect(text).toContain('키는 쓸 수 없게');
-    expect(text).toContain('지난 메시지와 장 기록은 남아요');
-    expect(text).toContain('열린 장이 2개');
+    expect(text).toContain('지난 메시지와 스토리 기록은 남아요');
+    expect(text).toContain('열린 스토리가 2개');
     expect(row('off')).not.toBeNull();
   });
 
-  it('⭐담당 열린 장이 0이면 그 줄은 안 뜬다', async () => {
+  it('⭐담당 열린 스토리가 0이면 그 줄은 안 뜬다', async () => {
     openStories = 0;
     await mount();
     await openMenu('off');
     await act(async () => { menuItem('지우기')!.click(); });
     await settle();
-    expect(document.body.textContent ?? '').not.toContain('열린 장이');
+    expect(document.body.textContent ?? '').not.toContain('열린 스토리가');
   });
 
   it('⭐지우기를 누르면 dry_run: false로 그 id에 나가고 줄이 목록에서 빠지고 «에이전트를 지웠어요.»가 뜬다', async () => {

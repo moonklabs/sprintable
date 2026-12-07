@@ -1,0 +1,110 @@
+"""[SID:5153 AC0 · server line 1] The work-space pipe's connect route — `GET /wp/v1/pipe/{pipe_id_hex}` + `Authorization: Bearer <device token>` +
+a WebSocket upgrade (AC0 design v2.4 W3). Registered only when `WP_PIPE_ENABLED` is on (default off); pipes come to be only by
+`PipeRegistry.offer`, which no route calls yet.
+
+EVERY failure looks the same: before the upgrade (a bad id · no or a wrong token · a revoked device · a pipe that is not here, is another
+process's, another organization's or closed · too many unauthenticated sockets from one address) the answer is one 404 with an empty body and
+the same headers, after a fixed floor of time; after the upgrade (a capability that is not 32 bytes, wrong, already spent · a role already
+taken · a text frame · too slow) the socket is closed 1000 with no reason after the same floor. The reason goes to a counter word, never to
+the caller. The server reads no record: after the capability it copies bytes (see `wp_pipe_registry`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from fastapi import APIRouter, WebSocket
+from starlette.responses import Response
+from starlette.websockets import WebSocketDisconnect
+
+from app.core.client_ip import audit_client_ip
+from app.core.database import async_session_factory
+from app.services import desktop_relay as relay
+from app.services.wp_pipe_registry import CAP_LEN, PREAUTH_WAIT_S, REFUSAL_DELAY_S, registry
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["wp-pipe"])
+
+_NO_BODY_HEADERS = {"cache-control": "no-store"}
+LOOKUP_BUDGET_S = 0.25  # the device-token lookup (a database read) may take this long and no longer: a slow database must not make a refusal take longer than the floor, which would tell it apart
+_BEARER = "bearer "
+
+
+async def _floor(started: float) -> None:
+    left = REFUSAL_DELAY_S - (time.monotonic() - started)
+    if left > 0:
+        await asyncio.sleep(left)
+
+
+async def _deny(ws: WebSocket, started: float, word: str) -> None:
+    """before the upgrade: the one 404 (empty body) after the floor; the word is counted, never sent"""
+    registry().refused[word] = registry().refused.get(word, 0) + 1
+    await _floor(started)
+    await ws.send_denial_response(Response(status_code=404, content=b"", headers=_NO_BODY_HEADERS))
+
+
+async def _device(token_header: str | None) -> tuple[str, str] | None:
+    """(organization, device) of a live device token — None for anything else"""
+    if not token_header or token_header[: len(_BEARER)].lower() != _BEARER:
+        return None
+    async with async_session_factory() as db:
+        setup = await relay.device_for_token(db, token_header[len(_BEARER):].strip())
+    if setup is None or setup.org_id is None:
+        return None
+    return str(setup.org_id), str(setup.id)
+
+
+def _pipe_id(hex_id: str) -> bytes | None:
+    if len(hex_id) != 32:
+        return None
+    try:
+        return bytes.fromhex(hex_id)
+    except ValueError:
+        return None
+
+
+@router.websocket("/wp/v1/pipe/{pipe_id_hex}")
+async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
+    started = time.monotonic()
+    reg = registry()
+    ip = audit_client_ip(ws) or "unknown"  # type: ignore[arg-type]  # the same rule as every other address the server counts
+    if not reg.preauth_enter(ip):
+        await _deny(ws, started, "preauth_cap")
+        return
+    try:
+        pid = _pipe_id(pipe_id_hex)
+        who = None
+        why = "no_pipe"
+        if pid is not None:
+            try:
+                who = await asyncio.wait_for(_device(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
+            except Exception:  # a database error or a lookup that took too long is a refusal like any other (the same 404), never a 500
+                who = None
+                why = "lookup_failed"
+        found = reg.find(pid, *who) if (pid is not None and who is not None) else None
+        if found is None:
+            await _deny(ws, started, why)
+            return
+        pipe, role = found
+        await ws.accept()
+        taken = False
+        try:
+            msg = await asyncio.wait_for(ws.receive(), PREAUTH_WAIT_S)
+            cap = msg.get("bytes")
+            if msg.get("type") == "websocket.receive" and cap is not None and len(cap) == CAP_LEN:
+                taken = reg.claim(pipe, role, cap, ws)  # type: ignore[arg-type]
+        except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError):
+            taken = False
+        if not taken:
+            reg.refused["bad_cap"] = reg.refused.get("bad_cap", 0) + 1
+            await _floor(started)
+            try:
+                await ws.close(code=1000)
+            except Exception:
+                pass
+            return
+    finally:
+        reg.preauth_leave(ip)
+    await reg.serve(pipe, role)

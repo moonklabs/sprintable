@@ -440,9 +440,10 @@ async def post_presence(
     retry = hit_person_limits("desktop-presence", str(setup.id), relay.PRESENCE_LIMIT)
     if retry is not None:
         raise HTTPException(status_code=429, detail={"code": "RATE_LIMITED", "message": "Too many requests"}, headers={"Retry-After": str(retry)})
-    await relay.touch_presence(db, setup.id, x_desktop_device_token)
     # story 5141: the app version the computer says it runs (an optional header: an app from before this line sends none — nothing is written, and the read says «모름 (오래된 앱)»). Bounded text, dropped silently when it is not one.
     await relay.record_app_version(db, setup.id, x_desktop_app_version)
+    # story 5157 (H): the stamp first (skip-locked, takes no waiting), then the token touch — which takes the setup row's lock first (relay.lock_device_row): one lock order for every route
+    await relay.touch_presence(db, setup.id, x_desktop_device_token)
     await db.commit()
     return {"ok": True}
 

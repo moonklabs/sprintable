@@ -340,7 +340,10 @@ export default function InboxPage() {
   useEffect(() => {
     if (!currentTeamMemberId) return;
 
+    // story 5157 J3 — a window nobody can see is not polled (one visible tab at rest asked 39 times a minute). No read on return: the tick is back within its 15 seconds, the same freshness the list always had
+    // (a return read would race the first page and the tick — `refreshNotifications` has no sequence of its own — for a gain of seconds)
     const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       void refreshNotifications();
     }, 15000);
     return () => clearInterval(interval);
