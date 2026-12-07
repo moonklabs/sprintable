@@ -25,8 +25,8 @@ L = limits()
 
 
 def test_the_shared_files_are_the_ones_pinned_in_both_repos():
-    assert hashlib.sha256(TABLE_FILE.read_bytes()).hexdigest() == "6ba58585aa6fb3d3d0250ec275778b89a6a48e2da596d7a0cf29126e68d367fa"
-    assert hashlib.sha256(SCENARIOS_FILE.read_bytes()).hexdigest() == "0cac6d95337b3b14970081c85b3fdb1548756eed011d48b00dfebd2bf6e67d2e"
+    assert hashlib.sha256(TABLE_FILE.read_bytes()).hexdigest() == "2109323ed83f4dba1caf005366c2124bf602d31d20c42d0917b2a2746a657f7b"
+    assert hashlib.sha256(SCENARIOS_FILE.read_bytes()).hexdigest() == "68bf3ecb41036a9ecc689a7df0a4583a04ae3b9dd850870917d1eff57cbdadc5"
 
 
 @pytest.mark.parametrize("sc", SCENARIOS, ids=[s["name"][:70] for s in SCENARIOS])
@@ -39,8 +39,8 @@ def test_every_scenario_step_by_step(sc):
     assert c.as_dict() == sc["end"]
 
 
-def test_the_scenarios_are_the_28_of_the_shared_file():
-    assert len(SCENARIOS) == 28
+def test_the_scenarios_are_the_30_of_the_shared_file():
+    assert len(SCENARIOS) == 30
 
 
 def test_a_cell_exists_exactly_where_the_event_can_happen_and_a_closing_cell_gives_everything_back():

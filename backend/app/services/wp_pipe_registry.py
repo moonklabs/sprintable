@@ -6,9 +6,10 @@ ONE PROCESS (PO: the shared server is one process): the pipe state lives in this
 process is closed, never left hanging. At start the process makes a random `proc_epoch` (8 bytes); a `pipe_id` is `proc_epoch ‖ random(8)`,
 so a connect that names another process's pipe (or one from before a restart) is refused like every other refusal.
 
-The server reads NO record: it copies bytes. It does not even read a socket before the pipe is PAIRED (the table has no `bytes` cell for
-OFFERED and HALF): a first record the app sends early waits in the transport's own queue and flows when the second side arrives. A side
-that vanishes while OFFERED or HALF is noticed when the 15 s window closes the pipe — that window is the bound the table promises.
+The server reads NO record: it copies bytes. Before the pipe is PAIRED it reads a connected socket only to see a data frame (`early_data`: the
+pipe closes, nothing is kept — a client sends nothing before PAIRED, PO 12-07) or a disconnect (`peer_drop`, at once). The registry reads ONE
+frame there; a frame the transport has already queued before the registry reads it (up to `ws_max_queue` messages of `ws_max_size`) is the
+server's own setting, to be bounded in the start command before the flag is turned on, and goes when the pipe closes.
 
 Everything that changes a pipe runs between awaits (one event loop, no lock): the machine's step, the counters and the registry map move
 together, so «the one step that first sets `closed` gives everything back» is one uninterrupted piece of code.
@@ -134,11 +135,14 @@ class PipeRegistry:
     async def _sweep(self) -> None:
         while True:
             await asyncio.sleep(self._sweep_s)
-            now = self._now()
-            for pipe in list(self._pipes.values()):
-                if pipe.machine.closed:
-                    continue
-                self._after(pipe, pipe.machine.tick(now), "timeout")
+            self._sweep_once()  # the loop's variables live in that call only: the coroutine's frame outlives every sleep and would keep the last pipe it saw
+
+    def _sweep_once(self) -> None:
+        now = self._now()
+        for pipe in list(self._pipes.values()):
+            if pipe.machine.closed:
+                continue
+            self._after(pipe, pipe.machine.tick(now), "timeout")
 
     # ── a connect (the route calls these in order) ──
     def preauth_enter(self, ip: str) -> bool:
@@ -205,27 +209,44 @@ class PipeRegistry:
 
     async def _run_side(self, pipe: _Pipe, role: str, other: str) -> None:
         try:
-            await pipe.paired.wait()  # nothing is read before PAIRED
-            if pipe.machine.closed:
-                return
+            conn = pipe.sides[role].conn
+            assert conn is not None
+            first: dict | None = None
+            if not pipe.paired.is_set():
+                # before PAIRED the server reads only to see a side leave or a data frame — nothing is kept or copied. A client sends
+                # nothing before PAIRED (PO 12-07), so the registry holds at most ONE frame before the pair (the transport's own queue is `ws_max_queue`).
+                first = await conn.receive()
+                if pipe.machine.closed:
+                    return
+                if first.get("type") == "websocket.disconnect":
+                    self._drop(pipe, "peer_drop", "peer_drop")
+                    return
+                if not pipe.paired.is_set():  # still before the pair: the frame is early data, the pipe ends
+                    self._drop(pipe, "early_data", "early_data")
+                    return
+                # the pair came while this read was waiting: the frame is the side's first record (a client that waited for its peer)
             writer = asyncio.get_running_loop().create_task(self._writer(pipe, other))
             pipe.tasks.append(writer)
-            await self._reader(pipe, role, other)
+            await self._reader(pipe, role, other, first)
         except asyncio.CancelledError:
             raise
         except Exception:  # a transport that failed is the end of the pipe, not of the server
             self._drop(pipe, "peer_drop", "transport")
 
-    async def _reader(self, pipe: _Pipe, role: str, other: str) -> None:
+    async def _reader(self, pipe: _Pipe, role: str, other: str, first: dict | None = None) -> None:
         conn = pipe.sides[role].conn
         assert conn is not None
         d = pipe.to[other]
         limit = limits()["directionBufferBytes"]
+        pending = first
         while not pipe.machine.closed:
-            if d.full:  # the other side is slow: read nothing until it has room again (the transport's own queue holds the rest back)
+            if pending is not None:
+                msg, pending = pending, None
+            elif d.full:  # the other side is slow: read nothing until it has room again (the transport's own queue holds the rest back)
                 await d.resume.wait()
                 continue
-            msg = await conn.receive()
+            else:
+                msg = await conn.receive()
             kind = msg.get("type")
             if kind == "websocket.disconnect":
                 self._drop(pipe, "peer_drop", "peer_drop")
@@ -340,6 +361,9 @@ class PipeRegistry:
             self._drop(pipe, "process_restart", "restart")
         if self._sweeper is not None:
             self._sweeper.cancel()
+            # done, not merely asked to stop: nothing of this registry outlives the call. The reference stays set while we wait, so an `offer` that
+            # comes in meanwhile does not start a second sweeper that nobody would stop.
+            await asyncio.gather(self._sweeper, return_exceptions=True)
             self._sweeper = None
         self._preauth.clear()  # the process is going down: the sockets still waiting for their capability go with it
         if self._bg:
