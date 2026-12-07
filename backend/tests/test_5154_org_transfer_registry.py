@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
+import json
+import pathlib
+import subprocess
+import sys
 import decimal
 import re
 import uuid
@@ -14,13 +19,37 @@ from app.services.org_transfer import registry as R
 from app.services.org_transfer.registry import exportable_columns
 from app.services.org_transfer.encode import UnencodableValueError, encode_value
 
-T = Base.metadata.tables
+
+
+@functools.lru_cache(maxsize=1)
+def tables_the_server_loads() -> frozenset[str]:
+    """the tables `import app.models` puts on the metadata, read in a clean child process. Other tests in the same pytest process add throw-away tables of their own to the shared `Base.metadata` (test_2255 declares `test_2662_ac2_positive_control`), so reading the live metadata made this guard red or green by which tests ran before it."""
+    out = subprocess.run(
+        [sys.executable, "-c", "import json, app.models; from app.core.database import Base; print(json.dumps(sorted(Base.metadata.tables)))"],
+        cwd=pathlib.Path(__file__).resolve().parents[1], capture_output=True, text=True, check=True,
+    ).stdout
+    return frozenset(json.loads(out.strip().splitlines()[-1]))
+
+
+class _ServerTables(dict):
+    """`T[name]` / `T.items()` over the server's tables only"""
+
+    def __init__(self) -> None:
+        live = Base.metadata.tables
+        super().__init__({n: live[n] for n in tables_the_server_loads()})
+
+
+T = _ServerTables()
+
+
+def table_list_gaps() -> tuple[list[str], list[str]]:
+    server = tables_the_server_loads()
+    return sorted(server - set(R.TABLES)), sorted(set(R.TABLES) - server)
 CARRIED = {n for n, s in R.TABLES.items() if s.kind != R.EXCLUDE}
 
 
 def test_every_table_the_models_declare_has_exactly_one_line():
-    missing = sorted(set(T) - set(R.TABLES))
-    unknown = sorted(set(R.TABLES) - set(T))
+    missing, unknown = table_list_gaps()
     assert not missing, f"tables with no line in org_transfer/registry.py (carry them or exclude them with a reason): {missing}"
     assert not unknown, f"registry lines for tables that no model declares: {unknown}"
 
@@ -213,3 +242,15 @@ def test_encode_value_shapes_and_refuses_unknown_types():
         encode_value(object())
     with pytest.raises(UnencodableValueError):
         encode_value(float("nan"))
+
+
+def test_a_table_another_test_puts_on_the_shared_metadata_does_not_move_the_table_list_guard():
+    import sqlalchemy as sa
+
+    t = sa.Table("test_5154_throwaway_polluter", Base.metadata, sa.Column("id", sa.Integer, primary_key=True))
+    try:
+        assert t.name in Base.metadata.tables
+        assert table_list_gaps() == ([], []), "a throw-away table on the shared metadata must not count as a table the models declare"
+        assert t.name not in _ServerTables()
+    finally:
+        Base.metadata.remove(t)
