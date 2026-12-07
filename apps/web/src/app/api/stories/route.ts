@@ -87,6 +87,8 @@ export const GET = withRouteTiming('stories', async (request: Request) => {
         project_id: searchParams.get('project_id') ?? undefined,
         ids,
         limit: ids.length,
+        // story 5157 (K2) — the same promise as the list branch below: slim=true means the long text columns come back null, whatever else the URL asks
+        slim: searchParams.get('slim') === 'true' ? true : undefined,
       });
       markRoute('service');
       return markRouteReturn('serialize', apiSuccess(stories));

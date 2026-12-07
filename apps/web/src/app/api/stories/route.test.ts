@@ -268,4 +268,12 @@ describe('/api/stories GET — slim 전달(story 5157 K2)', () => {
     await GET(new Request('http://localhost/api/stories?project_id=p&slim=false'));
     expect((h.list.mock.calls[0]![0] as { slim?: boolean }).slim).toBeUndefined();
   });
+
+  it('ids 배치 갈래도 같은 약속 — ids + slim=true는 slim을 넘기고, slim 없는 ids는 예전 그대로(codex 6251 지적)', async () => {
+    await GET(new Request('http://localhost/api/stories?project_id=p&ids=a1,a2&slim=true'));
+    expect((h.list.mock.calls[0]![0] as { ids?: string[]; slim?: boolean })).toMatchObject({ ids: ['a1', 'a2'], slim: true });
+    h.list.mockClear();
+    await GET(new Request('http://localhost/api/stories?project_id=p&ids=a1,a2'));
+    expect((h.list.mock.calls[0]![0] as { slim?: boolean }).slim).toBeUndefined();
+  });
 });
