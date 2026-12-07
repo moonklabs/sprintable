@@ -512,6 +512,7 @@ async def test_ids_the_code_reads_in_a_persona_stay_and_a_signed_avatar_link_los
 
     tag = uuid.uuid4().hex[:10]
     engine = create_async_engine(_async_url())
+    rt_id = None
     try:
         async with engine.begin() as conn:
             T = Base.metadata.tables
@@ -530,4 +531,9 @@ async def test_ids_the_code_reads_in_a_persona_stay_and_a_signed_avatar_link_los
         assert [r["avatar_url"] for r in data["members"] if r["id"] == str(a["agent"])] == ["https://storage.example/avatar.png?v=2"]
         assert manifest["signed_links_stripped"]["members.avatar_url"] == 1
     finally:
+        # role_templates is a GLOBAL table (no org_id): a row left here is read by every later test on the same DB — test_migration_0166's «every template has an EN
+        # role_behaviors» went red in CI shard 7 on `rt-<hex>` (PR 6251 run, 12-07). Organisation rows may stay behind; this one must not.
+        if rt_id is not None:
+            async with engine.begin() as conn:
+                await conn.execute(Base.metadata.tables["role_templates"].delete().where(Base.metadata.tables["role_templates"].c.id == rt_id))
         await engine.dispose()
