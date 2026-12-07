@@ -181,7 +181,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
         aria-label={t('detailOpenAria', { name: rowLabels.get(a.id) ?? a.name })}
         data-agents-row=""
         data-testid={`agents-window-row-${a.id}`}
-        className="cursor-pointer"
+        className="cursor-pointer touch:min-h-ds-touch"
         onClick={() => openRow(a.id)}
         onKeyDown={(e) => onRowKey(e, a.id)}
       />
