@@ -130,12 +130,22 @@ async def test_requests_cancelled_inside_a_statement_give_every_pool_place_back(
                         pass
             finally:
                 gc.collect()  # a place lost by a failing run has no database connection behind it; let the collector drop what the pool no longer owns
-                await eng.dispose()
+                try:
+                    await eng.dispose()
+                except Exception:  # noqa: BLE001 — the cleanup below must still run, and must never hide the assertion that failed above
+                    pass
                 # a statement cut by the cancellation can leave its server connection open «idle in transaction», owned by no pool: `dispose()` closes only what the pool still holds, and such a
                 # connection then lives until the garbage collector finds it — in some LATER test of the same pytest run (its «non-checked-in connection» warning, and a backend that stays in
                 # `pg_stat_activity` for the rest of the run). End every backend that carries THIS test's name — and no other.
-                probe = await asyncpg.connect(_async_url().replace("postgresql+asyncpg://", "postgresql://"))
+                # (a few seconds at most, and whatever goes wrong here is swallowed: this is housekeeping, and an exception out of a `finally` would replace the failure of the test itself)
                 try:
-                    await probe.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND pid <> pg_backend_pid()", owner)
-                finally:
-                    await probe.close()
+                    with anyio.fail_after(5):
+                        probe = await asyncpg.connect(_async_url().replace("postgresql+asyncpg://", "postgresql://"))
+                        try:
+                            await probe.execute(
+                                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                                "WHERE datname = current_database() AND application_name = $1 AND pid <> pg_backend_pid()", owner)
+                        finally:
+                            await probe.close()
+                except Exception:  # noqa: BLE001 — see above
+                    pass
