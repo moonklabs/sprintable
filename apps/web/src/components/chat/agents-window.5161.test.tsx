@@ -196,7 +196,7 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(document.body.textContent).toContain(koMessages.settings.agentRetireBusy);
   });
 
-  it('⭐계획이 오기 前에는 지우기 확인이 눌리지 않는다(열린 장 수를 보기 前에 지우지 못함)', async () => {
+  it('⭐계획이 오기 前에는 지우기 확인이 눌리지 않는다(열린 스토리 수를 보기 前에 지우지 못함)', async () => {
     let release!: () => void; holdPlan = new Promise<void>((r) => { release = r; });
     await mount();
     await press(q('agents-window-fold'));
@@ -210,13 +210,13 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(q('agents-window-open-stories')!.textContent).toContain('2');
   });
 
-  it('열린 장이 0이면 «없어요»라고 말한다(빈 칸으로 두지 않는다)', async () => {
+  it('열린 스토리가 0이면 «없어요»라고 말한다(빈 칸으로 두지 않는다)', async () => {
     openStories = 0;
     await mount();
     await press(q('agents-window-fold'));
     await press(q('agents-window-row-off1'));
     await press(q('agents-window-retire'));
-    expect(q('agents-window-open-stories')!.textContent).toContain('열린 장은 없어요');
+    expect(q('agents-window-open-stories')!.textContent).toContain('열린 스토리는 없어요');
   });
 
   it('⭐조직에 서버 자신의 발행자뿐이면 빈 목록 상자가 아니라 «아직 없어요» 빈 화면이 나온다', async () => {

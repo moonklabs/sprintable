@@ -1,0 +1,49 @@
+// story 5161 — the words the agents window shows around «지우기» are the product's words: the product says «스토리», never the team's «장»; and the «could not read» line
+// must say what the server really does (it does NOT look at open stories again when it deletes — the person is asked to look first).
+import { describe, expect, it } from 'vitest';
+import ko from '../../../messages/ko.json';
+import en from '../../../messages/en.json';
+
+type Bag = Record<string, unknown>;
+const KO_WINDOW = (ko as Bag & { chats: { agentsWindow: Record<string, string> } }).chats.agentsWindow;
+const KO_SETTINGS = (ko as Bag & { settings: Record<string, string> }).settings;
+const EN_WINDOW = (en as Bag & { chats: { agentsWindow: Record<string, string> } }).chats.agentsWindow;
+
+// the team's word «장» as a word of its own, with or without a particle (not inside 확장 · 장기 · 장의사 …): «열린 장» · «장 기록» · «장이» · «장과» · «장으로» …
+const TEAM_WORD = /(?:^|[^가-힣])장(?:으로|이|은|을|를|가|도|의|과|와|에|만|로)?(?![가-힣])/;
+
+// every line the window draws on the delete path: the window's own keys + the shared agent-action keys it reuses
+const SETTINGS_KEYS = ['retireAgentDialogTitle', 'retireAgentDialogBody', 'retireAgentOpenStories', 'retireAgentDialogConfirm', 'retireAgent', 'agentRetired', 'agentRetireBusy', 'agentActionFailed', 'deactivateAgentDialogBody'] as const;
+
+describe('5161 · the delete path of the agents window speaks the product\'s words', () => {
+  it('⭐no line the window shows says «장» (the product word is «스토리»)', () => {
+    for (const k of SETTINGS_KEYS) expect(typeof KO_SETTINGS[k], `settings.${k} must exist`).toBe('string');
+    const lines: Array<[string, string]> = [
+      ...Object.entries(KO_WINDOW).map(([k, v]): [string, string] => [`chats.agentsWindow.${k}`, v]),
+      ...SETTINGS_KEYS.map((k): [string, string] => [`settings.${k}`, KO_SETTINGS[k]!]),
+    ];
+    const bad = lines.filter(([, v]) => typeof v === 'string' && TEAM_WORD.test(v)).map(([k]) => k);
+    expect(bad).toEqual([]);
+  });
+
+  it('the four lines that name the work say «스토리»', () => {
+    expect(KO_SETTINGS.retireAgentDialogBody).toContain('스토리 기록은 남아요');
+    expect(KO_SETTINGS.retireAgentOpenStories).toContain('열린 스토리가 {count}개');
+    expect(KO_WINDOW.retirePlanNone).toContain('열린 스토리는 없어요');
+    expect(KO_WINDOW.retirePlanUnknown).toContain('열린 스토리가 있는지');
+  });
+
+  it('⭐«could not read» tells the truth: open stories never stop a delete, so the person looks at the stories first (the server is not the one who checks)', () => {
+    expect(KO_WINDOW.retirePlanUnknown).not.toContain('다시 확인해요');
+    expect(KO_WINDOW.retirePlanUnknown).not.toContain('서버');
+    expect(KO_WINDOW.retirePlanUnknown).toContain('막히지 않으니');
+    expect(KO_WINDOW.retirePlanUnknown).toContain('스토리 목록');
+    expect(EN_WINDOW.retirePlanUnknown).not.toMatch(/checks again/i);
+    expect(EN_WINDOW.retirePlanUnknown).toMatch(/do not stop the delete/i);
+  });
+
+  it('the team-word pattern itself: catches «장» alone and with particles, leaves ordinary words alone', () => {
+    for (const bad of ['열린 장이 있어요', '지난 장 기록', '맡은 장과 함께', '장으로 옮겨요', '장은 남아요']) expect(TEAM_WORD.test(bad), bad).toBe(true);
+    for (const ok of ['확장 기능', '장기 보관', '장의사', '장도리', '스토리 기록은 남아요']) expect(TEAM_WORD.test(ok), ok).toBe(false);
+  });
+});
