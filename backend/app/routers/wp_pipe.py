@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["wp-pipe"])
 
 _NO_BODY_HEADERS = {"cache-control": "no-store"}
+LOOKUP_BUDGET_S = 0.25  # the device-token lookup (a database read) may take this long and no longer: a slow database must not make a refusal take longer than the floor, which would tell it apart
 _BEARER = "bearer "
 
 
@@ -74,7 +75,13 @@ async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
         return
     try:
         pid = _pipe_id(pipe_id_hex)
-        who = await _device(ws.headers.get("authorization")) if pid is not None else None
+        who = None
+        if pid is not None:
+            try:
+                who = await asyncio.wait_for(_device(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
+            except Exception:  # a database error or a lookup that took too long is a refusal like any other (the same 404), never a 500
+                who = None
+                reg.refused["lookup_failed"] = reg.refused.get("lookup_failed", 0) + 1
         found = reg.find(pid, *who) if (pid is not None and who is not None) else None
         if found is None:
             await _deny(ws, started, "no_pipe")

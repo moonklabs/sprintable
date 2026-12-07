@@ -58,6 +58,7 @@ class Counters:
 class StepResult:
     state: str
     out: tuple[str, ...]
+    event: str = ""  # the event the table was asked about: the caller's own, or the limit that came first (`timeout` · `buffer_stalled`)
 
 
 def _max_clock() -> int:
@@ -187,7 +188,7 @@ class PipeMachine:
         self.state = cell["next"]
         if "release_all" in out:
             self._release_all()
-        return StepResult(self.state, tuple(out))
+        return StepResult(self.state, tuple(out), event)
 
     def _closed_output(self, ev: str) -> tuple[str, ...]:
         closed = table()["table"]["CLOSED"]

@@ -26,7 +26,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Protocol
 
-from app.services.wp_pipe import Counters, PipeLimit, PipeMachine, PipeModelError, limits
+from app.services.wp_pipe import Counters, PipeLimit, PipeMachine, PipeModelError, StepResult, limits
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +74,21 @@ class _Pipe:
     to: dict[str, _Direction]  # to["h"] = what is on its way to the host
     paired: asyncio.Event = field(default_factory=asyncio.Event)
     done: asyncio.Event = field(default_factory=asyncio.Event)  # set once, by the step that closes the pipe
+    full: set = field(default_factory=set)  # the sides whose incoming direction is full: the machine hears «over» when the first one fills and «drained» when the last one empties
     tasks: list = field(default_factory=list)  # the reader and writer tasks of this pipe (cancelled when it closes)
     word: str = ""
 
 
 def now_ms_from(clock: Callable[[], float]) -> Callable[[], int]:
     start = clock()
-    return lambda: round((clock() - start) * 1000)  # whole ms, forward only (the clock is monotonic; rounding keeps that)
+    last = 0
+
+    def now() -> int:
+        nonlocal last
+        last = max(last, round((clock() - start) * 1000))  # whole ms, forward only — a clock that steps back is held at the latest reading
+        return last
+
+    return now
 
 
 class PipeRegistry:
@@ -130,8 +138,7 @@ class PipeRegistry:
             for pipe in list(self._pipes.values()):
                 if pipe.machine.closed:
                     continue
-                res = pipe.machine.tick(now)
-                self._after(pipe, res.out, "stalled" if "log:stalled" in res.out else "timeout")
+                self._after(pipe, pipe.machine.tick(now), "timeout")
 
     # ── a connect (the route calls these in order) ──
     def preauth_enter(self, ip: str) -> bool:
@@ -229,9 +236,7 @@ class PipeRegistry:
                 return
             if pipe.machine.closed:
                 return
-            res = pipe.machine.step("bytes", self._now())
-            if res.state == "CLOSED":  # the silence limit was over before this byte: the limit came first
-                self._after(pipe, res.out, "timeout")
+            if self._step(pipe, "bytes", "timeout").state == "CLOSED":  # a limit was over before this byte: the limit came first
                 return
             d.queue.append(data)
             d.size += len(data)
@@ -239,7 +244,9 @@ class PipeRegistry:
             if d.size >= limit and not d.full:
                 d.full = True
                 d.resume.clear()
-                pipe.machine.step("buffer_over", self._now())
+                pipe.full.add(other)
+                if len(pipe.full) == 1 and self._step(pipe, "buffer_over", "timeout").state == "CLOSED":
+                    return
 
     async def _writer(self, pipe: _Pipe, role: str) -> None:
         d = pipe.to[role]
@@ -260,8 +267,10 @@ class PipeRegistry:
                 d.size -= len(data)
                 if d.full and d.size == 0:
                     d.full = False
-                    pipe.machine.step("buffer_drained", self._now())
+                    pipe.full.discard(role)
                     d.resume.set()
+                    if not pipe.full and self._step(pipe, "buffer_drained", "timeout").state == "CLOSED":
+                        return
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -278,14 +287,20 @@ class PipeRegistry:
         return n
 
     def _drop(self, pipe: _Pipe, event: str, word: str) -> None:
-        if pipe.machine.closed:
-            return
-        res = pipe.machine.step(event, self._now())
-        self._after(pipe, res.out, word)
+        if not pipe.machine.closed:
+            self._step(pipe, event, word)
 
-    def _after(self, pipe: _Pipe, out: tuple[str, ...], word: str) -> None:
-        if "release_all" not in out or pipe.word:
+    def _step(self, pipe: _Pipe, event: str, word: str) -> StepResult:
+        """one event to the machine, and the end of the pipe if that step closed it (whatever the event: a limit that came first closes it too)"""
+        res = pipe.machine.step(event, self._now())
+        self._after(pipe, res, word)
+        return res
+
+    def _after(self, pipe: _Pipe, res: StepResult, word: str) -> None:
+        if "release_all" not in res.out or pipe.word:
             return
+        # the reason is what the machine did, not what the caller guessed: a limit that came first closes the pipe whatever event arrived
+        word = {"timeout": "timeout", "buffer_stalled": "stalled"}.get(res.event, word)
         pipe.word = word  # the step that saw `release_all` does the rest, once
         self._pipes.pop(pipe.pipe_id, None)
         self.closed_words[word] = self.closed_words.get(word, 0) + 1
@@ -297,9 +312,11 @@ class PipeRegistry:
         pipe.paired.set()
         pipe.done.set()
         me = asyncio.current_task()
-        for t in pipe.tasks:
+        tasks, pipe.tasks = pipe.tasks, []  # the pipe lets go of its tasks (a cancelled task keeps its traceback, which keeps the pipe)
+        for t in tasks:
             if t is not me and not t.done():
                 t.cancel()
+        pipe.full.clear()
         for side in pipe.sides.values():
             conn, side.conn = side.conn, None
             if conn is not None:
@@ -324,6 +341,7 @@ class PipeRegistry:
         if self._sweeper is not None:
             self._sweeper.cancel()
             self._sweeper = None
+        self._preauth.clear()  # the process is going down: the sockets still waiting for their capability go with it
         if self._bg:
             await asyncio.gather(*list(self._bg), return_exceptions=True)
 

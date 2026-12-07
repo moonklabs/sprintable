@@ -121,8 +121,8 @@ async def test_a_paired_pipe_copies_bytes_both_ways_exactly_and_a_byte_sent_befo
 async def test_every_refusal_before_the_upgrade_is_the_same_404_with_an_empty_body(rig):
     pid, caps = rig.offer(org="org1")
     other_process = bytes(8) + pid[8:]
-    closed_pid, closed_caps = rig.offer()
-    rig.reg.drop_device("devA")  # closes both offered pipes (devA holds the role a in each)
+    closed_pid, closed_caps = rig.offer(a="devC", h="devD")
+    rig.reg.drop_device("devC")  # closes that one pipe: the one named below is a closed pipe, the first is open
     cases = {
         "not hex": ("zz" * 16, "org1:devA"),
         "short": ("ab" * 8, "org1:devA"),
@@ -132,6 +132,7 @@ async def test_every_refusal_before_the_upgrade_is_the_same_404_with_an_empty_bo
         "no token": (pid.hex(), None),
         "a revoked device": (pid.hex(), "org1:revoked1"),
         "another organization": (pid.hex(), "org2:devA"),
+        "the right device of the open pipe, but the pipe is gone": (closed_pid.hex(), "org1:devC"),
         "a device with no role": (pid.hex(), "org1:stranger"),
     }
     seen = set()
@@ -143,6 +144,7 @@ async def test_every_refusal_before_the_upgrade_is_the_same_404_with_an_empty_bo
         seen.add((r.status_code, bytes(r.body), tuple(sorted((k.lower(), v) for k, v in r.headers.raw_items() if k.lower() in ("cache-control", "content-length")))))
         assert name
     assert len(seen) == 1 and next(iter(seen))[:2] == (404, b"")
+    assert rig.reg.open_pipes == 1  # the open pipe was never touched by any of the refusals
 
 
 async def test_a_refusal_takes_at_least_the_floor_of_time(rig, monkeypatch):
@@ -356,3 +358,145 @@ def test_the_route_is_not_there_while_the_flag_is_off():
     from app.main import app
 
     assert not any("/wp/v1/pipe" in getattr(r, "path", "") for r in app.routes)
+
+
+async def test_a_token_lookup_that_fails_or_takes_too_long_is_the_same_404_and_never_a_500(rig, monkeypatch):
+    pid, caps = rig.offer()
+
+    async def boom(header):
+        raise RuntimeError("the database is gone")
+
+    async def slow(header):
+        await asyncio.sleep(5)
+        return ("org1", "devA")
+
+    monkeypatch.setattr(route, "LOOKUP_BUDGET_S", 0.1)
+    seen = set()
+    for lookup in (boom, slow):
+        monkeypatch.setattr(route, "_device", lookup)
+        with pytest.raises(websockets.exceptions.InvalidStatus) as e:
+            await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"})
+        seen.add((e.value.response.status_code, bytes(e.value.response.body)))
+    assert seen == {(404, b"")} and rig.reg.refused["lookup_failed"] == 2 and rig.reg.snapshot()["preauth"] == 0
+
+
+async def test_when_both_directions_are_full_and_one_drains_the_stall_limit_still_runs_for_the_other(rig):
+    pid, caps = rig.offer()
+    a = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"}, max_size=None)
+    h = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devH"}, max_size=None)
+    await a.send(caps["a"])
+    await h.send(caps["h"])
+    await rig.settle()
+    a.transport.pause_reading()
+    h.transport.pause_reading()
+    chunk = os.urandom(60000)
+
+    async def push(c):
+        while True:
+            await c.send(chunk)
+
+    senders = [asyncio.create_task(push(a)), asyncio.create_task(push(h))]
+    for _ in range(300):
+        await asyncio.sleep(0.05)
+        pipe = next(iter(rig.reg._pipes.values()))
+        if len(pipe.full) == 2:
+            break
+    assert len(pipe.full) == 2  # both directions are full: the machine heard «over» once
+    for t in senders:
+        t.cancel()
+    h.transport.resume_reading()  # the host reads again: its direction drains, the app's stays full
+
+    async def consume():
+        while True:
+            await h.recv()
+
+    eater = asyncio.create_task(consume())
+    for _ in range(300):
+        await asyncio.sleep(0.05)
+        if len(pipe.full) == 1:
+            break
+    assert len(pipe.full) == 1 and rig.reg.counters.buffers == 1
+    rig.clock.move(L["stalledMs"] - 1)
+    await rig.settle()
+    assert rig.reg.counters.pipes == 1
+    rig.clock.move(1)
+    await rig.settle(10)
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"stalled": 1}
+    eater.cancel()
+    for c in (a, h):
+        c.transport.abort()
+
+
+async def test_a_drain_that_happens_after_the_stall_limit_closes_the_pipe_in_the_registry_too(rig):
+    pid, caps = rig.offer()
+    a = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"}, max_size=None)
+    h = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devH"}, max_size=None)
+    await a.send(caps["a"])
+    await h.send(caps["h"])
+    await rig.settle()
+    h.transport.pause_reading()
+    chunk = os.urandom(60000)
+
+    async def push():
+        while True:
+            await a.send(chunk)
+
+    sender = asyncio.create_task(push())
+    for _ in range(300):
+        await asyncio.sleep(0.05)
+        if rig.reg.counters.buffers == 1 and next(iter(rig.reg._pipes.values())).full:
+            break
+    sender.cancel()
+    pipe = next(iter(rig.reg._pipes.values()))
+    rig.reg._sweeper.cancel()  # nobody looks at the clock: only the writer's own «drained» step can find the limit over
+    rig.clock.move(L["stalledMs"] + 1)
+    h.transport.resume_reading()
+
+    async def consume():
+        while True:
+            await h.recv()
+
+    eater = asyncio.create_task(consume())
+    for _ in range(300):
+        await asyncio.sleep(0.05)
+        if rig.reg.open_pipes == 0:
+            break
+    eater.cancel()
+    assert rig.reg.open_pipes == 0 and pipe.machine.closed and pipe.done.is_set()  # not «closed in the machine, still in the map»
+    assert rig.reg.counters.as_dict() == ZERO
+    for c in (a, h):
+        c.transport.abort()
+
+
+async def test_a_clock_that_steps_back_is_held_at_its_latest_reading_and_the_sweeper_lives(rig):
+    pid, a, h = await pair(rig)
+    rig.clock.move(5000)
+    await rig.settle()  # the sweeper reads 5000
+    rig.clock.t -= 3.0  # the injected clock goes back 3 s
+    await rig.settle(10)
+    assert rig.reg._sweeper is not None and not rig.reg._sweeper.done() and rig.reg.counters.pipes == 1
+    assert rig.reg._now() >= 5000
+
+
+def test_the_route_is_registered_exactly_when_the_flag_is_on_in_the_real_app():
+    import subprocess
+    import sys
+
+    code = "from app.main import app; print(any('/wp/v1/pipe' in getattr(r, 'path', '') for r in app.routes))"
+    for flag, expect in (("false", "False"), ("true", "True")):
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), env={**os.environ, "WP_PIPE_ENABLED": flag, "PYTHONPATH": "."})
+        assert out.stdout.strip().splitlines()[-1] == expect, out.stderr[-500:]
+
+
+async def test_offer_refuses_a_malformed_registration(rig):
+    ok = {r: hashlib.sha256(b"x").digest() for r in "ah"}
+    for principals, hashes in (({"a": "x"}, ok), ({"a": "x", "h": "y"}, {"a": ok["a"]}), ({"a": "x", "h": "y"}, {"a": b"short", "h": ok["h"]}), ({"a": "x", "h": "y", "z": "q"}, ok)):
+        with pytest.raises(ValueError):
+            rig.reg.offer(org_id="o", principals=principals, cap_hashes=hashes)
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+
+
+async def test_the_process_going_down_forgets_the_sockets_still_waiting_for_their_capability(rig):
+    assert rig.reg.preauth_enter("203.0.113.9") and rig.reg.snapshot()["preauth"] == 1
+    await rig.reg.aclose()
+    assert rig.reg.snapshot()["preauth"] == 0
