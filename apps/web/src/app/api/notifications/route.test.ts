@@ -47,6 +47,21 @@ describe('/api/notifications (직접 repo)', () => {
     expect(body.meta.unreadCount).toBe(1);
   });
 
+  // story 5157 J2 — the home reads the items only: `count=false` keeps the backend count read (`/notifications/count`) out of the request
+  it('⭐GET ?count=false: 안 읽은 수를 백엔드에 묻지 않고(countUnread 0번) meta에 unreadCount가 없다 — 옛 길(count 있음)은 그대로', async () => {
+    h.list.mockResolvedValue({ items: [{ id: 'n1', is_read: false, type: 'x' }], hasMore: true, nextCursor: 'c1' });
+    const res = await GET(new Request('http://localhost/api/notifications?unread=true&limit=200&count=false'));
+    expect(res.status).toBe(200);
+    expect(h.countUnread).not.toHaveBeenCalled();
+    const body = await res.json();
+    expect(body.meta).toEqual({ hasMore: true, nextCursor: 'c1' });
+    expect(body.meta.unreadCount).toBeUndefined();
+    h.countUnread.mockClear();
+    const plain = await GET(new Request('http://localhost/api/notifications?unread=true'));
+    expect(h.countUnread).toHaveBeenCalledTimes(1);
+    expect((await plain.json()).meta.unreadCount).toBe(1);
+  });
+
   // story 5157 — GET asks the claim-based gate (no backend `/me` per read); a person's session has no member id there, the backend takes the person from the token
   it('⭐GET: 알림 목록 읽기는 /me 왕복 없는 인증(getOrgProjectAuthContext)을 쓴다 — getAuthContext를 부르면 RED', async () => {
     h.list.mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
