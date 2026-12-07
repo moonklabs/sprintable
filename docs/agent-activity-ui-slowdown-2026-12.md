@@ -353,7 +353,7 @@ SELECT now() - query_start AS running, left(query, 120) FROM pg_stat_activity WH
 | 부하 판정 | 위 표. 0.7건/초 2회와 5건/초 2회 모두 전 항목 PASS |
 | 화면 확인 `drive_chat.py` | PASS. 열어 둔 탭에 에이전트 글이 91ms에 나타남 |
 | backend 전체 (`-m "not destructive_schema"`) | 17,547 통과, 13 실패, 34 건너뜀 |
-| backend `destructive_schema` (파일마다 새 DB) | 이 변경과 관련된 151개 파일(migration을 돌리거나 바뀐 모듈을 import) 1,259 통과, 14 건너뜀 |
+| backend `destructive_schema` (파일마다 새 DB) | 483개 파일 전부 3,985 통과, 0 실패, 14 건너뜀(`test_member_ssot_parity_realdb.py` 한 파일, 저장소에 무조건 skip) |
 | web vitest, 타입 검사 | vitest 24,118 통과, 1 실패. 타입 검사 통과 |
 
 web의 실패 1건은 `agent-session-limit.test.ts`다. 이 맥의 Node 로케일 데이터가 `오후 3:20`을 `PM 3:20`으로 낸다. 이 브랜치는 그 파일을 바꾸지 않았고, 옮긴 변경 없이도 실패한다.
