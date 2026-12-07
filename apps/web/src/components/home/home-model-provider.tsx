@@ -117,7 +117,8 @@ async function readUnreadNotifications(): Promise<{ items: RawNotification[]; co
   let cursor: string | null = null;
   for (let page = 0; page < NOTIFICATION_PAGES; page += 1) {
     const pageSize = NOTIFICATION_PAGE_LIMITS[page];
-    const params = new URLSearchParams({ unread: 'true', limit: String(pageSize) });
+    // story 5157 J2 — the home reads the items only; `count=false` keeps the web server from asking the backend for the unread COUNT as well (the badge counts the rows read, never `meta.unreadCount`)
+    const params = new URLSearchParams({ unread: 'true', limit: String(pageSize), count: 'false' });
     if (cursor) params.set('cursor', cursor);
     const json: Page<RawNotification> | null = await readJson<Page<RawNotification>>(`/api/notifications?${params}`);
     if (json === null) return page === 0 ? null : { items, complete: false, failed: true };
@@ -170,6 +171,8 @@ interface Read {
   forOrg: string | undefined;
   forViewer: string | null;
   partial: boolean;
+  /** story 5157 J1: `partial` without the agent-state read's part — a read of the agent states alone (`loadSessionsOnly`) puts its own part back */
+  partialBase: boolean;
 }
 
 export function HomeModelProvider({ viewerMemberId, projectId, orgId, children }: { viewerMemberId: string | null; projectId: string | undefined; orgId?: string; children: ReactNode }) {
@@ -230,15 +233,34 @@ export function HomeModelProvider({ viewerMemberId, projectId, orgId, children }
         forOrg: orgId,
         forViewer: viewerMemberId,
         // the other reads only add rows: a failed one leaves the model honest but incomplete
-        partial: notifRead === null || !notifRead.complete || sessionsJson === null
+        partialBase: notifRead === null || !notifRead.complete
           || (projectId !== undefined && (storiesJson === null || membersJson === null || !pageIsLast(storiesJson.meta, (storiesJson.data ?? []).length, STORIES_PAGE_SIZE, 'home/stories').last)),
+        partial: false,
       };
+      next.partial = next.partialBase || sessionsJson === null;
       lastRead.current = next;
       lastReadAt.current = Date.now();
       setRead(next);
     };
+    // story 5157 J1 — an agent came to stand at (or left) a terminal question: only the agent-state read changes, so only it is read (before: all five reads of the home — one of them the 45-query snapshot).
+    // With nothing read yet · a full read on its way · or the last read of another identity there is nothing to patch: the full read decides.
+    const loadSessionsOnly = async () => {
+      const prev = lastRead.current;
+      if (!prev || inFlight.current || prev.forOrg !== orgId || prev.forViewer !== viewerMemberId || prev.storiesFor !== projectId) { void load(); return; }
+      // it does NOT take `inFlight`: that flag stops the 60-second tick from starting a second FULL read, and this lone read does not refresh the rest of the model — a tick that falls on it must still start its full read
+      // (a full read that starts meanwhile takes the next `seq`, so this answer is dropped: the full read has its own agent-state read)
+      const mySeq = ++seq.current;
+      const sessionsJson = await readJson<{ data?: unknown }>('/api/agents/desktop-sessions');
+      if (!alive || mySeq !== seq.current) return; // a full read started meanwhile owns the state
+      if (sessionsJson === null) { setErrorFor(`${orgId ?? ''}|${viewerMemberId ?? ''}`); return; } // like a full read that broke off: the last model stays, and the screen says it is the last one
+      const cur = lastRead.current ?? prev;
+      const next: Read = { ...cur, terminalWaits: toTerminalWaits(parseAgentStates(sessionsJson.data)), partial: cur.partialBase };
+      lastRead.current = next; // (`lastReadAt` stays: the rest of the model is as old as it was)
+      setRead(next);
+    };
     void load();
-    const timer = setInterval(() => { void load(true); }, HOME_POLL_MS);
+    // story 5157 J3 — the 60-second tick is the safety net of what no event carries (the snapshot's progress, the stories); a window nobody can see needs no net — coming back to it reads once (`onBack` below)
+    const timer = setInterval(() => { if (document.visibilityState !== 'visible') return; void load(true); }, HOME_POLL_MS);
     // coming back to the tab (visibility) or the window (focus): with the live stream up and a read younger than the poll interval there is nothing to catch up on; otherwise read.
     // Both events fire on a return, so a return that already started a read (< HOME_BACK_DEDUPE_MS ago) is not counted twice.
     const onBack = () => {
@@ -253,14 +275,17 @@ export function HomeModelProvider({ viewerMemberId, projectId, orgId, children }
     // story #4885 — live: an approval event (gate created · resolved · delegated · tossed · a permission request or its change) or any notice sent to me moves what the home model counts, so it re-reads
     // at once (one read for a burst of events) instead of waiting for the next poll. This is where the phone tab bar's own live count went when its badge became the home model's number (4263 AC2).
     let coalesce: ReturnType<typeof setTimeout> | null = null;
+    let coalesceKind: 'full' | 'sessions' = 'full';
     // an approval event preempts a notice's longer wait (a person waiting on an approval must not wait out the notice throttle)
-    const schedule = (wait: number, preempt: boolean) => {
-      if (coalesce !== null) { if (!preempt) return; clearTimeout(coalesce); }
-      coalesce = setTimeout(() => { coalesce = null; void load(); }, wait);
+    // story 5157 J1: a pending agent-state-only read gives way to any full read (a notice that arrives within its 300 ms must still get its read)
+    const schedule = (wait: number, preempt: boolean, kind: 'full' | 'sessions' = 'full') => {
+      if (coalesce !== null) { if (!preempt && !(coalesceKind === 'sessions' && kind === 'full')) return; clearTimeout(coalesce); }
+      coalesceKind = kind;
+      coalesce = setTimeout(() => { coalesce = null; if (kind === 'sessions') void loadSessionsOnly(); else void load(); }, wait);
     };
     const onApprovalEvent = () => schedule(HOME_EVENT_COALESCE_MS, true);
     // story #4931: an agent's session changed (it came to stand at a question, or the question was answered) — the wait row appears / goes at once, not at the next poll
-    const onSessionChanged = () => schedule(HOME_EVENT_COALESCE_MS, false);
+    const onSessionChanged = () => schedule(HOME_EVENT_COALESCE_MS, false, 'sessions');
     const onNotice = () => schedule(Math.max(HOME_EVENT_COALESCE_MS, lastLoadStartedAt.current + HOME_NOTICE_MIN_INTERVAL_MS - Date.now()), false);
     const unsubs: Array<() => void> = [];
     if (mux) {

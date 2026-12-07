@@ -27,6 +27,9 @@ export async function GET(request: Request) {
     const limitParam = Number(searchParams.get('limit'));
     const limit = Number.isInteger(limitParam) && limitParam >= 1 && limitParam <= NOTIFICATION_PAGE_LIMIT_MAX ? limitParam : 50;
 
+    // story 5157 J2 — `count=false`: the caller reads the items only (the home counts the rows it read), so the backend is not asked for the unread COUNT beside the list
+    // (every list request was two backend reads; `/notifications/count` showed the same number of requests as the list). Without the param nothing changes.
+    const withCount = searchParams.get('count') !== 'false';
     const repo = await createNotificationRepository();
     // story #4281 — `unreadCount`는 이 페이지(최대 50)가 아니라 진짜 안 읽은 수(BE SQL COUNT · `/api/notifications/count`와 같은
     // 원천). 예전엔 받은 한 페이지의 안 읽음만 세 51번째부터 «50»에 멈췄다(결재 화면 머리 숫자).
@@ -37,7 +40,7 @@ export async function GET(request: Request) {
         limit,
         cursor,
       }),
-      repo.countUnread(me.id ?? ''),
+      withCount ? repo.countUnread(me.id ?? '') : Promise.resolve(undefined),
     ]);
     // ⛔type 필터는 서버 커서 페이지 이후 클라이언트 측 후처리다 — 이 필터를 쓰는 유일한
     // 호출자(now-face.tsx)는 페이지네이션 없이 단발 조회만 하므로 hasMore/nextCursor와
@@ -45,7 +48,7 @@ export async function GET(request: Request) {
     // 안 쓴다.
     const filtered = typeFilter ? items.filter((n) => n.type === typeFilter) : items;
     const withHrefs = attachNotificationHrefs(filtered);
-    return apiSuccess(withHrefs, { unreadCount, hasMore, nextCursor });
+    return apiSuccess(withHrefs, withCount ? { unreadCount, hasMore, nextCursor } : { hasMore, nextCursor });
   } catch (err: unknown) {
     return handleApiError(err);
   }

@@ -551,7 +551,7 @@ export function NotificationBell() {
       if (!cancelled && count !== null) setUnreadCount(count);
     };
     void poll();
-    intervalRef.current = setInterval(() => { void poll(); }, 30_000);
+    intervalRef.current = setInterval(() => { if (document.hidden) return; void poll(); }, 30_000); // story 5157 J3: a window nobody can see is not asked (coming back asks once: `onVisibility` below)
     const onVisibility = () => { if (!document.hidden) void poll(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
