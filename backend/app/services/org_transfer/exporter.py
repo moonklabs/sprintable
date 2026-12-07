@@ -26,7 +26,7 @@ from app.core.database import Base
 from app.services.org_transfer.access import ensure_org_owner
 from app.services.org_transfer.encode import encode_value
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules
-from app.services.org_transfer.scrub import SECRET_SHAPES, scrub_json
+from app.services.org_transfer.scrub import SECRET_SHAPES, clean_text_links, scrub_json
 from app.services.org_transfer.registry import (
     CHILD,
     CONTENT,
@@ -93,7 +93,7 @@ def carried_tables() -> list[str]:
     return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
 
 
-def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str]) -> dict[str, Any]:
+def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str], links: dict[str, int]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
     for name in cols:
@@ -113,6 +113,11 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
                 slot[k] = slot.get(k, 0) + c
         elif policy == DROP:
             v = None
+        elif isinstance(v, str) and "://" in v and "?" in v:
+            # a plain text column (an avatar address, a link someone saved): a signed link loses its signature, the same as inside JSON
+            v, n = clean_text_links(v)
+            if n:
+                links[f"{table_name}.{name}"] = links.get(f"{table_name}.{name}", 0) + n
         out[name] = encode_value(v)
     return out
 
@@ -182,6 +187,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
     findings: dict[str, int] = {}
     scrubbed: dict[str, int] = {}
     blanked_keys: dict[str, dict[str, int]] = {}
+    links: dict[str, int] = {}
     cut: dict[str, int] = {}
     unmapped: dict[str, int] = {}
     org_info: dict[str, Any] = {}
@@ -203,9 +209,12 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                 # the ids a configuration value may name: this organization's people, projects, and the organization itself (a UUID under an allowed key that is none of them is
                 # another organization's — or nothing's — and is blanked)
                 ids: set[str] = {str(org_id)}
-                for t in ("members", "projects", "users"):
+                for t in ("members", "projects", "users", "agent_personas"):
                     tt = Base.metadata.tables[t]
                     ids.update(str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, org_id)))).scalars())
+                # the global role-template catalog is no organization's: a persona may name one of its rows
+                rt = Base.metadata.tables["role_templates"]
+                ids.update(str(i) for i in (await conn.execute(select(rt.c.id))).scalars())
                 valid_ids = frozenset(ids)
                 with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                     for name in carried_tables():
@@ -246,7 +255,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                         with zf.open(f"data/{name}.jsonl", "w") as out:
                             stream = await conn.stream(q.execution_options(yield_per=_FETCH))
                             async for row in stream:
-                                values = _row_values(name, cols, row, scrubbed, blanked_keys, valid_ids)
+                                values = _row_values(name, cols, row, scrubbed, blanked_keys, valid_ids, links)
                                 for c in cut_flags:
                                     if row._mapping[f"__cut_{c}"]:
                                         cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
@@ -262,7 +271,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -277,7 +286,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
 
 
 def _manifest(
-    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]],
+    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]], links: dict[str, int],
 ) -> dict[str, Any]:
     return {
         "format": FORMAT,
@@ -299,6 +308,8 @@ def _manifest(
             "of_unknown_type": dict(sorted(unmapped.items())),
         },
         "json_scrubbed": dict(sorted(scrubbed.items())),
+        # signed links (a signature / token / key in the query string) whose signature was taken out of a plain text column, by column
+        "signed_links_stripped": dict(sorted(links.items())),
         # configuration columns carry a string only under a key the code reads: the key NAMES whose strings were left out (never the values), per column and how many —
         # what the person taking the bundle in has to put back by hand
         "json_blanked_keys": {c: dict(sorted(k.items())) for c, k in sorted(blanked_keys.items())},

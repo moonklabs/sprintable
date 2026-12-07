@@ -68,7 +68,7 @@ _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
-def _clean_text(s: str) -> tuple[str, int]:
+def clean_text_links(s: str) -> tuple[str, int]:
     """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does"""
     total = 0
 
@@ -124,7 +124,7 @@ def scrub_json(
             if blanked is not None:
                 blanked[f"{_key} (an id outside this organization)"] = blanked.get(f"{_key} (an id outside this organization)", 0) + 1
             return None, 1
-        cleaned, c = _clean_text(value)
+        cleaned, c = clean_text_links(value)
         if names and SECRET_SHAPES.search(cleaned):
             return None, 1
         if c:

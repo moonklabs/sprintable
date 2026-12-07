@@ -502,3 +502,32 @@ async def test_an_allowed_key_cannot_carry_another_organizations_id_and_a_link_i
         assert msg == {"caption": "download https://s.example/f.png?expires=1 now."}
     finally:
         await engine.dispose()
+
+
+async def test_ids_the_code_reads_in_a_persona_stay_and_a_signed_avatar_link_loses_its_signature(tmp_path):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    tag = uuid.uuid4().hex[:10]
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "tau")
+            base_p, child_p, rt_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["role_templates"].insert().values(id=rt_id, slug=f"rt-{tag}", name="rt", category="c", role_behaviors="x"))
+            for pid, cfg in ((base_p, {}), (child_p, {"base_persona_id": str(base_p), "role_template_id": str(rt_id)})):
+                await conn.execute(T["agent_personas"].insert().values(id=pid, org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name=f"p{pid}", slug=f"p-{pid}", config=cfg))
+            await conn.execute(T["members"].update().where(T["members"].c.id == a["agent"]).values(avatar_url=f"https://storage.example/avatar.png?X-Amz-Signature=SIG{tag}&X-Amz-Credential=CRED{tag}&v=2"))
+        dest = tmp_path / "tau.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+        cfgs = {r["id"]: r["config"] for r in data["agent_personas"]}
+        assert cfgs[str(child_p)] == {"base_persona_id": str(base_p), "role_template_id": str(rt_id)}
+        assert f"SIG{tag}".encode() not in everything and f"CRED{tag}".encode() not in everything
+        assert [r["avatar_url"] for r in data["members"] if r["id"] == str(a["agent"])] == ["https://storage.example/avatar.png?v=2"]
+        assert manifest["signed_links_stripped"]["members.avatar_url"] == 1
+    finally:
+        await engine.dispose()
