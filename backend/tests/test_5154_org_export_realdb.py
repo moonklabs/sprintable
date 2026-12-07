@@ -287,3 +287,101 @@ async def test_a_key_inside_a_configuration_column_does_not_leave(tmp_path):
         assert "agent_deployments.config" in manifest["json_policy"]["scrub"]
     finally:
         await engine.dispose()
+
+
+async def test_typed_and_member_references_into_another_organization_do_not_leave(tmp_path):
+    """the columns whose meaning depends on a sibling: `entity_id` + `entity_type` (a story of B on A's step run), `notifications.reference_id` + `reference_type`, and
+    `agent_message_allowlist.allowed_id` (a member of B allowed to talk to A's agent)"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "iota")
+            b = await _seed_org(conn, "kappa")
+            run = lambda entity: dict(  # noqa: E731
+                org_id=a["org"], project_id=a["project"], entity_type="story", entity_id=entity, to_status="done", mode="shadow", correlation_id=uuid.uuid4(), transition_id=str(uuid.uuid4()))
+            own_run, cross_run = uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["workflow_line_step_runs"].insert().values(id=own_run, **run(a["story"])))
+            await conn.execute(T["workflow_line_step_runs"].insert().values(id=cross_run, **run(b["story"])))
+            own_note, cross_note = uuid.uuid4(), uuid.uuid4()
+            for nid, ref in ((own_note, a["story"]), (cross_note, b["story"])):
+                await conn.execute(T["notifications"].insert().values(id=nid, org_id=a["org"], user_id=a["user"], type="x", title="t", reference_id=ref, reference_type="story"))
+            await conn.execute(T["agent_message_allowlist"].insert().values(org_id=a["org"], agent_member_id=a["agent"], allowed_id=a["owner_member"]))
+            await conn.execute(T["agent_message_allowlist"].insert().values(org_id=a["org"], agent_member_id=a["agent"], allowed_id=b["owner_member"]))
+            await conn.execute(T["users"].update().where(T["users"].c.id == a["user"]).values(signup_utm_campaign=str(b["org"])))
+        dest = tmp_path / "iota.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+
+        for k in ("org", "owner_member", "story", "project", "user"):
+            assert str(b[k]).encode() not in everything, f"the other organization's {k} is in the bundle"
+        runs = {r["id"] for r in data["workflow_line_step_runs"]}
+        assert str(own_run) in runs and str(cross_run) not in runs
+        notes = {r["id"]: r["reference_id"] for r in data["notifications"]}
+        assert notes[str(own_note)] == str(a["story"]) and notes[str(cross_note)] is None
+        assert [r["allowed_id"] for r in data["agent_message_allowlist"]] == [str(a["owner_member"])]
+        assert data["users"][0]["signup_utm_campaign"] is None
+        cut = manifest["references_cut"]
+        assert cut["optional_references_written_as_null"]["notifications.reference_id"] == 1
+        assert cut["rows_left_out_for_a_required_reference_outside_the_organization"]["workflow_line_step_runs"] == 1
+        assert cut["rows_left_out_for_a_required_reference_outside_the_organization"]["agent_message_allowlist"] == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_a_key_in_camel_case_or_in_a_name_value_pair_does_not_leave(tmp_path):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    tag = uuid.uuid4().hex[:10]
+    one, two, three = (f"opaque-{tag}-1", f"opaque-{tag}-2", f"opaque-{tag}-3")
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "lambda")
+            await conn.execute(T["agent_deployments"].insert().values(
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="dep",
+                config={"apiKey": one, "env": [{"key": "api_key", "value": two}, {"name": "REGION", "value": "kr"}], "nested": {"clientSecret": three}, "model": "m"}))
+        dest = tmp_path / "lambda.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+        for leaked in (one, two, three):
+            assert leaked.encode() not in everything
+        cfg = data["agent_deployments"][0]["config"]
+        assert cfg["model"] == "m" and cfg["env"][1] == {"name": "REGION", "value": "kr"}
+    finally:
+        await engine.dispose()
+
+
+async def test_a_deactivated_or_erased_account_is_not_an_owner():
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.access import NotOrgOwnerError, ensure_org_owner
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            a = await _seed_org(conn, "mu")
+        U = Base.metadata.tables["users"]
+        async with AsyncSession(engine) as db:
+            assert await ensure_org_owner(db, a["org"], a["user"]) == a["owner_member"]
+        for change in ({"is_active": False}, {"deleted_at": NOW}):
+            async with engine.begin() as conn:
+                await conn.execute(update(U).where(U.c.id == a["user"]).values(**change))
+            async with AsyncSession(engine) as db:
+                with pytest.raises(NotOrgOwnerError):
+                    await ensure_org_owner(db, a["org"], a["user"])
+            async with engine.begin() as conn:
+                await conn.execute(update(U).where(U.c.id == a["user"]).values(is_active=True, deleted_at=None))
+    finally:
+        await engine.dispose()

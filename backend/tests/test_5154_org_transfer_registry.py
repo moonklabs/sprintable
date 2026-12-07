@@ -137,6 +137,25 @@ def test_every_reference_column_has_a_rule_or_is_acknowledged_with_a_reason():
     assert all(UNCHECKED_ACKNOWLEDGED.values())
 
 
+def test_every_reference_class_is_pinned_by_what_it_points_at():
+    from app.services.org_transfer import ref_rules as RR
+
+    # a typed column names its type column in the same table, and every type word lands on a carried table
+    for (t, c), tcol in RR.TYPED_REFS.items():
+        assert t in CARRIED and c in T[t].c and tcol in T[t].c, (t, c, tcol)
+    assert set(RR.ENTITY_TABLE.values()) <= CARRIED
+    # a column that points into a table the bundle does not carry: that table is excluded on purpose and has an organization column to check the id by
+    for (t, c), target in RR.EXCLUDED_TARGETS.items():
+        assert c in T[t].c and R.TABLES[target].kind == R.EXCLUDE and "org_id" in T[target].c, (t, c, target)
+    # the acknowledged list holds only what cannot name another organization's row: ids the application mints, and ids inside tables with no organization column — never a
+    # column with a declared foreign key, and never a column of a person or a project
+    for key, reason in RR.UNCHECKED_ACKNOWLEDGED.items():
+        t, c = key.split(".")
+        assert not T[t].c[c].foreign_keys, key
+        assert reason == RR.MINTED or reason.startswith("an id inside a table the bundle does not carry"), key
+        assert not c.endswith(("member_id", "user_id", "project_id")) and c not in RR.PERSON_COLUMNS and c not in ("created_by", "allowed_id", "entity_id", "target_id", "source_id"), key
+
+
 def test_the_scrubber_blanks_secret_keys_and_credential_shapes_and_keeps_settings():
     from app.services.org_transfer.scrub import scrub_json
 
@@ -144,6 +163,10 @@ def test_the_scrubber_blanks_secret_keys_and_credential_shapes_and_keeps_setting
     assert v == {"api_key": None, "model": "m", "max_tokens": 4096, "nested": {"Authorization": None, "ok": [1, {"client_secret": None}]}, "note": None, "token_limit": 5}
     assert n == 4
     assert scrub_json({"a": [1, "plain"]}) == ({"a": [1, "plain"]}, 0)
+    # the same key in another spelling, and the name/value pair form
+    assert scrub_json({"apiKey": "x", "API-KEY": "y", "Client Secret": "z"}) == ({"apiKey": None, "API-KEY": None, "Client Secret": None}, 3)
+    v, n = scrub_json([{"key": "api_key", "value": "opaque"}, {"name": "REGION", "value": "kr"}])
+    assert v == [{"key": "api_key", "value": None}, {"name": "REGION", "value": "kr"}] and n == 1
 
 
 def test_encode_value_shapes_and_refuses_unknown_types():

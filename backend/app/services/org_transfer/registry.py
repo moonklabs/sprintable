@@ -204,7 +204,8 @@ USER_REDACTIONS: dict[str, object] = {
 
 #: column of a CARRIED table → NULL on the way out, because what it points at is not in the bundle (or may be another organization's)
 NULLED_COLUMNS: dict[str, tuple[str, ...]] = {
-    "users": ("last_project_id", "last_org_id"),
+    # signup_utm_campaign holds the id of the organization whose invite the person accepted (routers/auth.py) — another organization's id inside this one's bundle
+    "users": ("last_project_id", "last_org_id", "signup_utm_campaign"),
 }
 
 #: secret-looking column names that ARE in carried tables and are not secrets — each with the reason (the guard test fails on an unlisted one)

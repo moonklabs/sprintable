@@ -58,37 +58,68 @@ SOFT_TARGETS: dict[tuple[str, str], tuple[str, ...]] = {
     ("workflow_step_approvals", "step_run_id"): ("workflow_line_step_runs",),
     ("workflow_step_run_events", "step_run_id"): ("workflow_line_step_runs",),
     ("workflow_execution_logs", "target_agent_id"): ("members",),
+    ("agent_message_allowlist", "allowed_id"): ("members",),
+    ("judgments", "target_id"): ("judgments",),
+    ("channel_post_drafts", "source_content_item_id"): ("site_post_drafts",),
+    ("channel_post_drafts", "source_site_post_version_id"): ("site_post_versions",),
     **{k: ("members", "users") for k in (
         ("agent_allowed_hosts", "added_by"), ("rejected_relations", "rejected_by"), ("retro_votes", "voter_id"), ("reward_ledger", "granted_by"),
         ("session_records", "owner_id"), ("standup_feedback", "feedback_by_id"),
     )},
 }
 
-#: the uuid columns NO rule covers, each with why — a column can point at several kinds of thing (an entity id) · at a table this bundle does not carry (a connection, a desktop
-#: setup) · or is not a row id. A new uncovered column fails `tests/test_5154_org_transfer_registry.py` until someone reads it and puts it in a rule or here.
-_POLY = "polymorphic: the id of any kind of entity"
-_OUT = "points into a table the bundle does not carry (an outside connection · a desktop setup · a session · a run)"
+#: what a type word (`entity_type`, `source_type`, `reference_type` …) names → the table that holds that kind of row. A column that says «the id of a <type>» is checked against the
+#: table of ITS type. A type word not in this map is kept as it is (it names something this list does not know) and is COUNTED in the manifest, so it is never silent.
+ENTITY_TABLE: dict[str, str] = {
+    "story": "stories", "task": "tasks", "epic": "goals", "goal": "goals", "doc": "docs", "sprint": "sprints", "hypothesis": "hypotheses", "artifact": "visual_artifacts",
+    "visual_artifact": "visual_artifacts", "meeting": "meetings", "evidence": "evidence", "project": "projects", "member": "members", "team_member": "members", "agent": "members",
+    "user": "users", "conversation": "conversations", "conversation_message": "conversation_messages", "chat_message": "conversation_messages", "message": "conversation_messages",
+    "thread": "conversation_messages", "channel_publication": "channel_publications", "publication_command": "publication_commands", "site_post": "site_posts",
+    "channel_post_draft": "channel_post_drafts", "loop_artifact": "loop_artifacts", "gate": "gate", "retro_session": "retro_sessions", "organization": "organizations",
+    "judgment": "judgments",
+}
+
+#: (table, id column) → the column that says what kind of row the id is. Both ends of a link (`source_id`/`target_id`) each have their own type column.
+TYPED_REFS: dict[tuple[str, str], str] = {
+    ("activity_events", "object_id"): "object_type", ("activity_logs", "entity_id"): "entity_type", ("asset_links", "source_id"): "source_type",
+    ("chat_command_audit_logs", "target_id"): "target_type", ("deletion_audit_logs", "entity_id"): "entity_type", ("entity_references", "source_id"): "source_type",
+    ("entity_references", "target_id"): "target_type", ("entity_slug_history", "entity_id"): "entity_type", ("hypotheses", "source_id"): "source_type",
+    ("item_dependency", "from_id"): "item_type", ("item_dependency", "to_id"): "item_type", ("item_label", "item_id"): "item_type",
+    ("material_lineage", "derived_id"): "derived_kind", ("mentions", "source_id"): "source_type", ("mentions", "target_id"): "target_type",
+    ("notification_preferences", "scope_id"): "scope_type", ("notifications", "reference_id"): "reference_type",
+    ("reference_semantic_candidates", "source_id"): "source_type", ("reference_semantic_candidates", "target_id"): "target_type",
+    ("rejected_relations", "source_id"): "source_type", ("rejected_relations", "target_id"): "target_type", ("reward_ledger", "reference_id"): "reference_type",
+    ("workflow_line_step_runs", "entity_id"): "entity_type",
+}
+
+#: ids of rows in a table the bundle does NOT carry (a connection, a desktop setup …): checked against THAT table — the id must be a row of this organization — and kept
+#: (the new server makes the row again; piece 2's import says how many such references it met). column → the not-carried table
+EXCLUDED_TARGETS: dict[tuple[str, str], str] = {
+    **{k: "channel_connections" for k in (
+        ("ads_boost_run_cycles", "created_connection_id"), ("ads_boost_runs", "created_connection_id"), ("gate", "sealed_ads_connection_id"),
+        ("gate", "sealed_destination_connection_id"), ("channel_post_drafts", "connection_id"), ("channel_publications", "connection_id"), ("site_post_drafts", "connection_id"),
+        ("recipe_role_bindings", "channel_connection_id"), ("publication_commands", "destination"),
+    )},
+    ("recipe_role_bindings", "generation_connector_id"): "org_generation_connectors",
+    ("session_records", "setup_id"): "desktop_setups",
+    ("activity_events", "representative_event_id"): "events",
+}
+
+#: the uuid columns NO rule checks, each with WHY it cannot point at a row of another organization. Not a guess: `tests/test_5154_org_transfer_registry.py` pins that none of
+#: them has a foreign key, and that each reason is one of the three kinds below.
+MINTED = "a value the application mints for itself (a re-seal / re-approval / correlation / group key) — it names no row of any table"
 UNCHECKED_ACKNOWLEDGED: dict[str, str] = {
     **dict.fromkeys((
-        "activity_events.object_id", "activity_events.representative_event_id", "activity_logs.entity_id", "asset_links.source_id", "chat_command_audit_logs.target_id",
-        "deletion_audit_logs.entity_id", "entity_references.source_id", "entity_references.target_id", "entity_slug_history.entity_id", "hypotheses.source_id", "item_dependency.from_id",
-        "item_dependency.to_id", "item_label.item_id", "judgments.target_id", "material_lineage.derived_id", "mentions.source_id", "mentions.target_id", "notification_preferences.scope_id",
-        "notifications.reference_id", "reference_semantic_candidates.source_id", "reference_semantic_candidates.target_id", "rejected_relations.source_id", "rejected_relations.target_id",
-        "reward_ledger.reference_id", "workflow_line_step_runs.entity_id", "agent_message_allowlist.allowed_id",
-    ), _POLY),
-    **dict.fromkeys((
-        "ads_boost_run_cycles.created_connection_id", "ads_boost_runs.created_connection_id", "channel_post_drafts.connection_id", "channel_publications.connection_id",
-        "gate.sealed_destination_connection_id", "gate.sealed_ads_connection_id", "recipe_role_bindings.channel_connection_id", "recipe_role_bindings.generation_connector_id",
-        "site_post_drafts.connection_id", "session_records.setup_id", "agent_hitl_requests.session_id", "agent_hitl_requests.run_id", "agent_allowed_hosts.request_id",
-        "reward_ledger.agent_action_request_id", "workflow_execution_logs.rule_id",
-    ), _OUT),
-    **dict.fromkeys((
         "ads_boost_run_cycles.created_for_version_id", "ads_boost_runs.created_for_version_id", "gate.sealed_ads_boost_version_id", "gate.sealed_newsletter_version_id",
-        "channel_post_drafts.source_content_item_id", "channel_post_drafts.source_site_post_version_id", "publication_commands.destination", "publication_commands.approved_version",
-        "chat_command_audit_logs.target_id", "workflow_line_step_runs.line_step_id", "workflow_line_step_runs.event_id", "workflow_line_step_runs.approval_group_id",
-        "workflow_line_step_runs.correlation_id", "workflow_step_approvals.approval_group_id", "workflow_step_run_events.correlation_id",
-    ), "a version / group / correlation id of a record this organization's tables hold in their own columns (a version of another kind, a grouping key): not a row id of a carried table"),
+        "publication_commands.approved_version", "workflow_line_step_runs.line_step_id", "workflow_line_step_runs.event_id", "workflow_line_step_runs.approval_group_id",
+        "workflow_line_step_runs.correlation_id", "workflow_step_approvals.approval_group_id", "workflow_step_run_events.correlation_id", "reward_ledger.agent_action_request_id",
+        "ads_boost_run_cycles.run_id_unused",
+    ), MINTED),
+    **dict.fromkeys((
+        "agent_allowed_hosts.request_id", "agent_hitl_requests.session_id", "agent_hitl_requests.run_id", "workflow_execution_logs.rule_id",
+    ), "an id inside a table the bundle does not carry (a desktop permission request, an agent session / run, a rule list) with no organization column of its own to check it by"),
 }
+UNCHECKED_ACKNOWLEDGED.pop("ads_boost_run_cycles.run_id_unused")
 
 
 @dataclass(frozen=True)
@@ -99,6 +130,12 @@ class RefRule:
     nullable: bool
     declared: bool
     target_column: str = "id"
+    type_column: str | None = None  # the column that says what kind of row the id is (then `targets` is empty and `ENTITY_TABLE` decides)
+
+    @property
+    def carried(self) -> bool:
+        """every target is a table the bundle carries (so the importer can find the row in the bundle)"""
+        return all(t in TABLES and TABLES[t].kind != EXCLUDE for t in self.targets)
 
 
 def ref_rules() -> list[RefRule]:
@@ -121,6 +158,10 @@ def ref_rules() -> list[RefRule]:
                 rules.append(RefRule(n, c.name, ("projects",), bool(c.nullable), False))
             elif _MEMBER_RE.search(c.name) or c.name in PERSON_COLUMNS:
                 rules.append(RefRule(n, c.name, ("members", "users"), bool(c.nullable), False))
+            elif (n, c.name) in TYPED_REFS:
+                rules.append(RefRule(n, c.name, (), bool(c.nullable), False, type_column=TYPED_REFS[(n, c.name)]))
+            elif (n, c.name) in EXCLUDED_TARGETS:
+                rules.append(RefRule(n, c.name, (EXCLUDED_TARGETS[(n, c.name)],), bool(c.nullable), False))
             elif (n, c.name) in SOFT_TARGETS:
                 rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False))
             elif (target := _named_table(c.name, carried)) is not None and target != n:

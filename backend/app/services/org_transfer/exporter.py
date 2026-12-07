@@ -24,7 +24,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.database import Base
 from app.services.org_transfer.encode import encode_value
-from app.services.org_transfer.ref_rules import RefRule, ref_rules
+from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules
 from app.services.org_transfer.scrub import SECRET_SHAPES, scrub_json
 from app.services.org_transfer.registry import (
     CHILD,
@@ -111,14 +111,35 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
     return out
 
 
+def _in_org(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """a row of `table` is this organization's: by the registry for a carried table, by its own `org_id` for a table that is not carried (a connection, a desktop setup)"""
+    if TABLES[table].kind != EXCLUDE:
+        return table_where(table, org_id)
+    return Base.metadata.tables[table].c.org_id == org_id
+
+
 def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
-    """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing)"""
+    """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing). A typed column (`entity_id` + `entity_type`) is checked against the table
+    of ITS type; a type this list does not know is let through — and counted (`_unmapped_count`)."""
     tbl = Base.metadata.tables[rule.table]
+    col = tbl.c[rule.column]
+    if rule.type_column is not None:
+        tcol = tbl.c[rule.type_column]
+        parts = []
+        for kind, target in ENTITY_TABLE.items():
+            tt = Base.metadata.tables[target]
+            parts.append(and_(tcol == kind, col.in_(select(tt.c.id).where(_in_org(target, org_id)))))
+        return or_(tcol.is_(None), tcol.not_in(list(ENTITY_TABLE)), *parts)
     conds = []
     for t in rule.targets:
         target = Base.metadata.tables[t]
-        conds.append(tbl.c[rule.column].in_(select(target.c[rule.target_column]).where(table_where(t, org_id))))
+        conds.append(col.in_(select(target.c[rule.target_column]).where(_in_org(t, org_id))))
     return or_(*conds)
+
+
+def _unmapped_filter(rule: RefRule) -> ColumnElement[bool]:
+    tbl = Base.metadata.tables[rule.table]
+    return and_(tbl.c[rule.column].is_not(None), tbl.c[rule.type_column].is_not(None), tbl.c[rule.type_column].not_in(list(ENTITY_TABLE)))
 
 
 _RULES_BY_TABLE: dict[str, list[RefRule]] | None = None
@@ -154,6 +175,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
     findings: dict[str, int] = {}
     scrubbed: dict[str, int] = {}
     cut: dict[str, int] = {}
+    unmapped: dict[str, int] = {}
     org_info: dict[str, Any] = {}
     head: str | None = None
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -191,6 +213,11 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                 select_cols.append(tbl.c[c])
                                 if r is not None:
                                     required_ok.append(_reference_ok(r, org_id))
+                        for r in rules.values():
+                            if r.type_column is not None and r.column in cols:
+                                n_un = (await conn.execute(select(func.count()).select_from(tbl).where(table_where(name, org_id), _unmapped_filter(r)))).scalar_one()
+                                if n_un:
+                                    unmapped[f"{name}.{r.column}"] = n_un
                         base = table_where(name, org_id)
                         q = select(*select_cols).where(base, *required_ok).order_by(*order)
                         if required_ok:
@@ -218,7 +245,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -233,7 +260,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
 
 
 def _manifest(
-    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int],
+    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int],
 ) -> dict[str, Any]:
     return {
         "format": FORMAT,
@@ -251,6 +278,8 @@ def _manifest(
             "optional_references_written_as_null": dict(sorted(cut.items())),
             "rows_left_out_for_a_required_reference_outside_the_organization": {n: r.dropped for n, r in sorted(results.items()) if r.dropped},
         },
+        # typed references whose type word the reference list does not know are kept as they are — how many, by column
+        "typed_references_of_unknown_type_kept": dict(sorted(unmapped.items())),
         "json_scrubbed": dict(sorted(scrubbed.items())),
         "json_policy": {
             "scrub": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SCRUB),
