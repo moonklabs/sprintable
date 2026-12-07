@@ -116,8 +116,14 @@ def test_every_json_column_of_a_carried_table_has_a_policy():
     json_cols = {(n, c.name) for n in CARRIED for c in T[n].c if type(c.type).__name__ in ("JSON", "JSONB")}
     assert json_cols == set(R.JSON_POLICY), (sorted(json_cols - set(R.JSON_POLICY)), sorted(set(R.JSON_POLICY) - json_cols))
     assert set(R.JSON_POLICY.values()) <= {R.SCRUB, R.CONTENT, R.DROP}
-    for k in (("agent_deployments", "config"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"), ("org_connector_registry", "org_config"), ("workflow_versions", "snapshot")):
+    for k in (("agent_deployments", "config"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"), ("workflow_versions", "snapshot")):
         assert R.JSON_POLICY[k] == R.SCRUB, k
+    # the connector registry holds settings the server already refuses to name like a secret: content
+    assert R.JSON_POLICY[("org_connector_registry", "org_config")] == R.CONTENT
+    # every SCRUB column has an allow list (possibly empty = no string carried), and the agent-settings columns have one the code fills
+    assert set(R.JSON_ALLOWED_KEYS) == {k for k, p in R.JSON_POLICY.items() if p == R.SCRUB}
+    for k in (("agent_deployments", "config"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"), ("agent_routing_rules", "action")):
+        assert R.JSON_ALLOWED_KEYS[k], k
 
 
 def test_every_reference_column_has_a_rule_or_is_acknowledged_with_a_reason():
@@ -175,6 +181,17 @@ def test_the_scrubber_blanks_secret_keys_and_credential_shapes_and_keeps_setting
     assert scrub_json("https://example.test/a?X-Amz-Signature=z", names=False) == ("https://example.test/a", 1)
     # content columns keep their key names (names=False); ordinary words are not credentials
     assert scrub_json({"token": "kept", "text": "Basic knowledge of tokens"}, names=False) == ({"token": "kept", "text": "Basic knowledge of tokens"}, 0)
+    # a value that stays under an allowed key is still checked: an alphabetic Bearer value, and a link signed with an hmac
+    assert scrub_json({"status": "Bearer abcdefghijklmnopq"}, allowed=frozenset({"status"})) == ({"status": None}, 1)
+    assert scrub_json("https://s.example/f?expires=1&hmac=abcdef123456", names=False) == ("https://s.example/f?expires=1", 1)
+    # a content column carries its words as written — even one that looks like a key; only the signature of a signed link is taken out
+    assert scrub_json({"text": "sk-" + "a" * 30}, names=False) == ({"text": "sk-" + "a" * 30}, 0)
+    # a configuration column is an allow list: a string stays only under a key the code reads (a list takes its key); numbers / true / false / null stay; names are counted, never values
+    b: dict[str, int] = {}
+    v, n = scrub_json({"status": "ok", "model": "gpt", "n": 3, "on": True, "deep": {"status": ["a", "b"], "x": "y"}}, allowed=frozenset({"status"}), blanked=b)
+    assert v == {"status": "ok", "model": None, "n": 3, "on": True, "deep": {"status": ["a", "b"], "x": None}} and n == 2 and b == {"model": 1, "x": 1}
+    assert scrub_json({"status": "sk-" + "a" * 30}, allowed=frozenset({"status"})) == ({"status": None}, 1)  # the shape rules still run on what stays
+    assert scrub_json("top level text", allowed=frozenset({"status"}))[0] is None
 
 
 def test_encode_value_shapes_and_refuses_unknown_types():

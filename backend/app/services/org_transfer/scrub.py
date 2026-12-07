@@ -18,13 +18,13 @@ SECRET_SHAPES = re.compile(
     r"(-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\bsk-[A-Za-z0-9_\-]{20,}|\bghp_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bxox[abprs]-[A-Za-z0-9\-]{10,}|\bAKIA[0-9A-Z]{16}\b"
     r"|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
-    r"|\b(?:Bearer|Basic)\s+(?=[A-Za-z0-9._~+/=\-]*\d)[A-Za-z0-9._~+/=\-]{12,}"
+    r"|\b(?:Bearer|Basic)\s+(?:(?=[A-Za-z0-9._~+/=\-]*\d)[A-Za-z0-9._~+/=\-]{12,}|[A-Za-z0-9._~+/=\-]{16,})"
     r"|(?:^|\s)--?(?:[A-Za-z][A-Za-z0-9\-_]*)?(?:token|secret|password|passwd|pwd|key|auth)[A-Za-z0-9\-_]*[= ]\S+"
     r"|://[^/\s:@]+:[^/\s@]+@)",
     re.IGNORECASE,
 )
 _SIGNED_PARAM = re.compile(
-    r"^(?:x-goog-[a-z\-]*|x-amz-[a-z\-]*|signature|sig|token|access[_\-]?token|id[_\-]?token|key|api[_\-]?key|apikey|password|passwd|pwd|secret|sas|se|sp|sv|skoid|sktid|auth|code)$",
+    r"^(?:x-goog-[a-z\-]*|x-amz-[a-z\-]*|signature|sig|token|access[_\-]?token|id[_\-]?token|key|api[_\-]?key|apikey|password|passwd|pwd|secret|sas|se|sp|sv|skoid|sktid|auth|code|hmac|hash|mac|signed|policy|credential)$",
     re.IGNORECASE,
 )
 _URL = re.compile(r"^(https?://[^\s?#]+)\?([^\s#]*)(#\S*)?$", re.IGNORECASE)
@@ -64,8 +64,12 @@ def _clean_url(s: str) -> tuple[str, int]:
     return m.group(1) + (("?" + "&".join(kept)) if kept else "") + (m.group(3) or ""), 1
 
 
-def scrub_json(value: Any, *, names: bool = True) -> tuple[Any, int]:
-    """(the value with secrets blanked, how many were blanked)"""
+def scrub_json(value: Any, *, names: bool = True, allowed: frozenset[str] | None = None, blanked: dict[str, int] | None = None, _key: str | None = None) -> tuple[Any, int]:
+    """(the value with secrets blanked, how many were blanked).
+
+    `names=True` is a configuration column: secret-named keys and credential-shaped strings are blanked, and with `allowed` a string stays only under one of those key names (the
+    nearest key above it; a list takes the key it sits under) — every other string is blanked and its key NAME counted in `blanked` (the name, never the value). Numbers, true/false
+    and null stay. `names=False` is a content column (what the organization wrote): its words are carried as written; the only thing taken out is the signature of a signed link."""
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         n = 0
@@ -76,21 +80,25 @@ def scrub_json(value: Any, *, names: bool = True) -> tuple[Any, int]:
                 out[k] = None
                 n += 1
                 continue
-            nv, m = scrub_json(v, names=names)
+            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, _key=str(k))
             out[k] = nv
             n += m
         return out, n
     if isinstance(value, list):
         items, n = [], 0
         for v in value:
-            nv, m = scrub_json(v, names=names)
+            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, _key=_key)
             items.append(nv)
             n += m
         return items, n
     if isinstance(value, str):
+        if names and allowed is not None and value != "" and (_key is None or _key not in allowed):
+            if blanked is not None:
+                blanked[_key or "<top level>"] = blanked.get(_key or "<top level>", 0) + 1
+            return None, 1
         cleaned, c = _clean_url(value)
         if c:
             return cleaned, c
-        if SECRET_SHAPES.search(value):
+        if names and SECRET_SHAPES.search(value):
             return None, 1
     return value, 0

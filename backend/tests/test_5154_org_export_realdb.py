@@ -271,7 +271,7 @@ async def test_a_key_inside_a_configuration_column_does_not_leave(tmp_path):
                 org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="dep",
                 config={"api_key": live, "model": "m-1", "max_tokens": 4096, "headers": {"Authorization": f"Bearer {nested}"}, "note": f"use {shaped} here"}))
             await conn.execute(T["agent_personas"].insert().values(
-                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="per", slug=f"per-{tag}", config={"password": nested, "tone": "calm"}))
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="per", slug=f"per-{tag}", config={"password": nested, "tone": "calm", "role_template_id": "rt-1", "tool_allowlist": ["a", "b"]}))
             await conn.execute(T["agent_project_profiles"].insert().values(member_id=a["agent"], project_id=a["project"], agent_config={"client_secret": profile_key, "temperature": 0.2}))
         dest = tmp_path / "eta.zip"
         await export_org(engine, a["org"], dest, exported_at=NOW)
@@ -280,10 +280,12 @@ async def test_a_key_inside_a_configuration_column_does_not_leave(tmp_path):
         for leaked in (live, nested, shaped, profile_key):
             assert leaked.encode() not in everything, f"a key left in a configuration column: {leaked[:10]}…"
         dep = data["agent_deployments"][0]["config"]
-        assert dep["model"] == "m-1" and dep["max_tokens"] == 4096 and dep["api_key"] is None and dep["note"] is None
-        assert data["agent_personas"][0]["config"] == {"password": None, "tone": "calm"}
+        # a configuration column is an allow list: only a string under a key the code reads stays, a number stays
+        assert dep["model"] is None and dep["max_tokens"] == 4096 and dep["api_key"] is None and dep["note"] is None
+        assert data["agent_personas"][0]["config"] == {"password": None, "tone": None, "role_template_id": "rt-1", "tool_allowlist": ["a", "b"]}
         assert data["agent_project_profiles"][0]["agent_config"] == {"client_secret": None, "temperature": 0.2}
-        assert manifest["json_scrubbed"] == {"agent_deployments.config": 3, "agent_personas.config": 1, "agent_project_profiles.agent_config": 1}
+        assert manifest["json_scrubbed"] == {"agent_deployments.config": 4, "agent_personas.config": 2, "agent_project_profiles.agent_config": 1}
+        assert manifest["json_blanked_keys"] == {"agent_deployments.config": {"model": 1, "note": 1}, "agent_personas.config": {"tone": 1}}  # key NAMES, never values
         assert "agent_deployments.config" in manifest["json_policy"]["scrub"]
     finally:
         await engine.dispose()
@@ -313,7 +315,7 @@ async def test_typed_and_member_references_into_another_organization_do_not_leav
                 await conn.execute(T["notifications"].insert().values(id=nid, org_id=a["org"], user_id=a["user"], type="x", title="t", reference_id=ref, reference_type="story"))
             await conn.execute(T["agent_message_allowlist"].insert().values(org_id=a["org"], agent_member_id=a["agent"], allowed_id=a["owner_member"]))
             await conn.execute(T["agent_message_allowlist"].insert().values(org_id=a["org"], agent_member_id=a["agent"], allowed_id=b["owner_member"]))
-            await conn.execute(T["users"].update().where(T["users"].c.id == a["user"]).values(signup_utm_campaign=str(b["org"])))
+            await conn.execute(T["users"].update().where(T["users"].c.id == a["user"]).values(signup_utm_campaign=str(b["org"]), signup_referrer=f"https://attacker:pw{b['org']}@example.test/landing", signup_utm_source="src"))
         dest = tmp_path / "iota.zip"
         await export_org(engine, a["org"], dest, exported_at=NOW)
         manifest, data, everything = _read_bundle(dest)
@@ -325,7 +327,8 @@ async def test_typed_and_member_references_into_another_organization_do_not_leav
         notes = {r["id"]: r["reference_id"] for r in data["notifications"]}
         assert notes[str(own_note)] == str(a["story"]) and notes[str(cross_note)] is None
         assert [r["allowed_id"] for r in data["agent_message_allowlist"]] == [str(a["owner_member"])]
-        assert data["users"][0]["signup_utm_campaign"] is None
+        assert data["users"][0]["signup_utm_campaign"] is None and data["users"][0]["signup_referrer"] is None and data["users"][0]["signup_utm_source"] is None
+        assert b"attacker" not in everything
         cut = manifest["references_cut"]
         assert cut["optional_references_written_as_null"]["notifications.reference_id"] == 1
         assert cut["rows_left_out_for_a_required_reference_outside_the_organization"]["workflow_line_step_runs"] == 1
@@ -356,7 +359,7 @@ async def test_a_key_in_camel_case_or_in_a_name_value_pair_does_not_leave(tmp_pa
         for leaked in (one, two, three):
             assert leaked.encode() not in everything
         cfg = data["agent_deployments"][0]["config"]
-        assert cfg["model"] == "m" and cfg["env"][1] == {"name": "REGION", "value": "kr"}
+        assert cfg["model"] is None and cfg["env"][1] == {"name": None, "value": None}  # no allowed key: no string stays
     finally:
         await engine.dispose()
 
@@ -458,6 +461,6 @@ async def test_more_ways_a_secret_or_a_foreign_id_could_ride_along(tmp_path):
             assert leaked.encode() not in everything, leaked
         att = [r for r in data["conversation_messages"] if r["content"] == "with file"][0]["attachments"]
         assert att == [{"url": "https://storage.googleapis.com/bucket/file.png?keep=1", "name": "file.png"}]
-        assert data["agent_deployments"][0]["config"]["mode"] == "fast"
+        assert data["agent_deployments"][0]["config"]["mode"] is None
     finally:
         await engine.dispose()

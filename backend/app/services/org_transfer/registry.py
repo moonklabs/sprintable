@@ -167,7 +167,6 @@ JSON_POLICY: dict[tuple[str, str], str] = {
     ("event_definitions", "payload_schema"), ("event_definitions", "routing"), ("event_definitions", "block_template"), ("event_definitions", "action_auth"),
     ("event_definitions", "stage_metadata"), ("event_definitions", "role_actor_kinds"), ("evidence", "payload"), ("gate", "neutral_facts"),
     ("insight_snapshots", "raw_payload"), ("insight_snapshots", "normalized"), ("loop_artifacts", "generation_metadata"), ("notifications", "event"),
-    ("org_connector_registry", "kinds"), ("org_connector_registry", "fields"), ("org_connector_registry", "requires_env"), ("org_connector_registry", "org_config"),
     ("permission_audit_logs", "metadata"), ("publication_commands", "failure_detail"), ("recipe_repeat_schedules", "last_payload_snapshot"), ("session_records", "envelope"),
     ("workflow_execution_logs", "event_context"), ("workflow_execution_logs", "action"), ("workflow_line_definition_versions", "config"),
     ("workflow_line_definition_versions", "lint_errors"), ("workflow_line_step_runs", "routing_context"), ("workflow_line_step_runs", "trust_snapshot"),
@@ -178,6 +177,7 @@ JSON_POLICY: dict[tuple[str, str], str] = {
     ("artifact_nodes", "props"), ("artifact_versions", "canvas_bounds"), ("channel_post_drafts", "lint_result"), ("conversation_messages", "metadata"),
     ("conversation_messages", "attachments"), ("goals", "metric_definition"), ("goals", "outcome_result"), ("hypotheses", "metric_definition"), ("hypotheses", "outcome_result"),
     ("hypotheses", "source_snapshot"), ("hypotheses", "draft_metadata"), ("hypotheses", "human_accounting"), ("hypotheses", "gate_contract"), ("loop_runs", "outcome_snapshot"),
+    ("org_connector_registry", "kinds"), ("org_connector_registry", "fields"), ("org_connector_registry", "requires_env"), ("org_connector_registry", "org_config"),
     ("meetings", "participants"), ("meetings", "decisions"), ("meetings", "action_items"), ("org_chat_presets", "slots"), ("org_chat_presets", "blocks"),
     ("org_content_rules", "rules"), ("org_member_trust_snapshots", "metrics"), ("retro_sessions", "synthesis"), ("retro_sessions", "next_hypotheses"),
     ("site_post_drafts", "lint_result"), ("site_post_versions", "tags"), ("site_posts", "tags"), ("sprints", "metric_definition"), ("sprints", "outcome_result"),
@@ -185,6 +185,27 @@ JSON_POLICY: dict[tuple[str, str], str] = {
 ], CONTENT),
     ("users", "reclaim_notice"): DROP,
 }
+
+#: SCRUB columns are an ALLOW list: a string value stays only under a key named here (at any depth; a string inside a list takes the key the list sits under); every other string
+#: is blanked and its key NAME goes into the manifest (never the value) so the person who takes the bundle in knows what to put back. Numbers, true/false and null always stay. The
+#: right keys are the ones the CODE reads or writes: a key only the data has is of no use on the new server. An EMPTY set means «no string of this column is carried» — the safe
+#: default for a column whose keys nobody has read yet; the manifest says so per column. The org connector registry is CONTENT, not here: the server refuses a secret-shaped field
+#: name at registration (services/connector_registry.py) and its values are settings.
+JSON_ALLOWED_KEYS: dict[tuple[str, str], frozenset[str]] = {k: frozenset() for k, p in JSON_POLICY.items() if p == SCRUB}
+JSON_ALLOWED_KEYS.update({
+    # caller-set columns: the keys the code reads / writes (agent_persona.py · deployment_lifecycle.py · team_member.py / agent_anchor_sync.py)
+    ("agent_personas", "config"): frozenset({"base_persona_id", "role_template_id", "tool_allowlist"}),
+    ("agent_deployments", "config"): frozenset({"status", "required_checkpoints", "completed_at", "completed_by"}),
+    ("agent_project_profiles", "agent_config"): frozenset({"client_name", "client_version", "plugin_version"}),
+    # system-written columns whose keys the code fixes: the routing rule's normalised action (repositories/agent_routing_rule.py) and what the rule matches on (rule_evaluator.py)
+    ("agent_routing_rules", "action"): frozenset({"auto_reply_mode", "forward_to_agent_id", "side_effects"}),
+    ("agent_routing_rules", "conditions"): frozenset({"trigger_type_slugs", "memo_type"}),
+    # a gate's neutral facts: the keys the gate writers set (routers/gates.py · events.py · stories.py · merge_gate.py)
+    ("gate", "neutral_facts"): frozenset({
+        "requested_by_member_id", "version_id", "kind", "reason", "draft_id", "chosen_option", "project_id", "destination", "version", "override_decision", "override_reason",
+        "overridden_by_member_id", "doc_title", "story_title", "version_number", "artifact_title",
+    }),
+})
 
 #: users columns that never leave: the password hash and the 2-step secret (the person sets a new password on the new server), and the sign-in lock state
 USER_REDACTIONS: dict[str, object] = {
@@ -204,8 +225,9 @@ USER_REDACTIONS: dict[str, object] = {
 
 #: column of a CARRIED table → NULL on the way out, because what it points at is not in the bundle (or may be another organization's)
 NULLED_COLUMNS: dict[str, tuple[str, ...]] = {
-    # signup_utm_campaign holds the id of the organization whose invite the person accepted (routers/auth.py) — another organization's id inside this one's bundle
-    "users": ("last_project_id", "last_org_id", "signup_utm_campaign"),
+    # first-touch attribution: signup_utm_campaign holds the id of the organization whose invite the person accepted (routers/auth.py) — another organization's id inside this one's
+    # bundle — and signup_referrer / utm_* are free text a visitor controls (a link with a password in it): none of it is needed on the new server
+    "users": ("last_project_id", "last_org_id", "signup_utm_campaign", "signup_utm_source", "signup_utm_medium", "signup_referrer"),
 }
 
 #: secret-looking column names that ARE in carried tables and are not secrets — each with the reason (the guard test fails on an unlisted one)

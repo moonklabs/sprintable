@@ -32,6 +32,7 @@ from app.services.org_transfer.registry import (
     CONTENT,
     DROP,
     EXCLUDE,
+    JSON_ALLOWED_KEYS,
     JSON_POLICY,
     NULLED_COLUMNS,
     ORG,
@@ -92,7 +93,7 @@ def carried_tables() -> list[str]:
     return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
 
 
-def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int]) -> dict[str, Any]:
+def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
     for name in cols:
@@ -103,9 +104,13 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
             v = None
         policy = JSON_POLICY.get((table_name, name))
         if policy in (SCRUB, CONTENT) and v is not None:
-            v, n = scrub_json(v, names=policy == SCRUB)
+            blank_names: dict[str, int] = {}
+            v, n = scrub_json(v, names=policy == SCRUB, allowed=JSON_ALLOWED_KEYS.get((table_name, name)) if policy == SCRUB else None, blanked=blank_names)
             if n:
                 scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n
+            for k, c in blank_names.items():
+                slot = blanked_keys.setdefault(f"{table_name}.{name}", {})
+                slot[k] = slot.get(k, 0) + c
         elif policy == DROP:
             v = None
         out[name] = encode_value(v)
@@ -176,6 +181,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
     results: dict[str, TableResult] = {}
     findings: dict[str, int] = {}
     scrubbed: dict[str, int] = {}
+    blanked_keys: dict[str, dict[str, int]] = {}
     cut: dict[str, int] = {}
     unmapped: dict[str, int] = {}
     org_info: dict[str, Any] = {}
@@ -233,7 +239,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                         with zf.open(f"data/{name}.jsonl", "w") as out:
                             stream = await conn.stream(q.execution_options(yield_per=_FETCH))
                             async for row in stream:
-                                values = _row_values(name, cols, row, scrubbed)
+                                values = _row_values(name, cols, row, scrubbed, blanked_keys)
                                 for c in cut_flags:
                                     if row._mapping[f"__cut_{c}"]:
                                         cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
@@ -249,7 +255,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -264,7 +270,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
 
 
 def _manifest(
-    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int],
+    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]],
 ) -> dict[str, Any]:
     return {
         "format": FORMAT,
@@ -286,8 +292,12 @@ def _manifest(
             "of_unknown_type": dict(sorted(unmapped.items())),
         },
         "json_scrubbed": dict(sorted(scrubbed.items())),
+        # configuration columns carry a string only under a key the code reads: the key NAMES whose strings were left out (never the values), per column and how many —
+        # what the person taking the bundle in has to put back by hand
+        "json_blanked_keys": {c: dict(sorted(k.items())) for c, k in sorted(blanked_keys.items())},
         "json_policy": {
             "scrub": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SCRUB),
+            "scrub_columns_with_no_allowed_key": sorted(f"{t}.{c}" for (t, c), k in JSON_ALLOWED_KEYS.items() if not k),
             "drop": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == DROP),
             "content": len([1 for p in JSON_POLICY.values() if p == CONTENT]),
         },
