@@ -69,7 +69,15 @@ load1=$(sysctl -n vm.loadavg 2>/dev/null || uptime)
 
 set +e
 (cd "$PERF_LT" && python3 fleet_report.py "$R" --cores 4) > "$R.report" 2>&1; verdict=$?
-[[ -n "$restart_t" ]] && { python3 "$PERF_HERE/recovery.py" "$R" "$restart_t" >> "$R.report"; [[ $? == 0 ]] || verdict=1; }
+if [[ -n "$restart_t" ]]; then
+  # a restart run: the asked-for restart drops every stream, so «every agent connected» (open the whole window) cannot hold by design —
+  # the design's criterion for this stage is «back within 60 s», which recovery.py judges. Only that one line is replaced; every other
+  # line (the people's included) still decides the verdict.
+  python3 "$PERF_HERE/recovery.py" "$R" "$restart_t" >> "$R.report"; rec=$?
+  others=$(grep '^FAIL' "$R.report" | grep -v -c -e '^FAIL  every agent connected' -e '^FAIL  every agent back within' || true)
+  echo "INFO  restart run: «every agent connected» is replaced by the recovery line above (the verdict ignores that one line only)" >> "$R.report"
+  verdict=$(( rec != 0 || others != 0 ))
+fi
 set -e
 # RestartCount counts docker's own restarts (a crash, an OOM kill), not the asked-for `compose restart` of RESTART_AFTER
 echo "INFO  backend crashes/OOM restarts during the measured run: $(( $(docker inspect -f '{{.RestartCount}}' "$PERF_PROJECT-backend-1") - rc1 ))" >> "$R.report"
