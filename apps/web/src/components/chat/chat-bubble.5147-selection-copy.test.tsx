@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { ChatBubble } from './chat-bubble';
-import { selectionCopyText } from './selection-copy-text';
+import { safeHref, selectionCopyHtml, selectionCopyText } from './selection-copy-text';
 import type { ChatMessage } from '@/hooks/use-chat-sse';
 import koMessages from '../../../messages/ko.json';
 
@@ -47,13 +47,13 @@ function select(from: string, to: string) {
   const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r);
 }
 /** the copy key: the page's `copy` event with a clipboard to read */
-function copy(): { prevented: boolean; plain: string | null } {
+function copy(): { prevented: boolean; plain: string | null; html: string | null } {
   const data: Record<string, string> = {};
   const ev = new Event('copy', { bubbles: true, cancelable: true });
   (ev as unknown as { clipboardData: { setData: (t: string, v: string) => void } }).clipboardData = { setData: (t, v) => { data[t] = v; } };
   const start = window.getSelection()!.anchorNode!;
   (start.nodeType === 3 ? start.parentElement! : (start as Element)).dispatchEvent(ev);
-  return { prevented: ev.defaultPrevented, plain: data['text/plain'] ?? null };
+  return { prevented: ev.defaultPrevented, plain: data['text/plain'] ?? null, html: data['text/html'] ?? null };
 }
 const copied = async (from: string, to: string) => { await act(async () => { select(from, to); }); return copy(); };
 
@@ -229,5 +229,100 @@ describe('story 5147 — an AGENT\'s long message is a folded summary card: its 
     expect(open, 'the «전문 보기» button').toBeDefined();
     await act(async () => { open!.click(); });
     expect((await copied('일시', '끊김')).plain).toBe('- 일시: 12/05 02:00~04:00\n- 대상: «웹 · 앱» 전체\n- 영향: 로그인이 잠깐 끊김');
+  });
+});
+
+// story 5150 (PO 12-07) — the `text/html` that rides with the plain words: structure a rich-text paste target keeps (bold · links · lists), nothing else, and a link only when it is http(s) / mailto
+describe('story 5150 — the selection also puts clean text/html on the clipboard', () => {
+  const dom = (html: string) => { const el = document.createElement('div'); el.innerHTML = html; document.body.appendChild(el); return el; };
+  const all = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return r; };
+  const BASE = 'https://app.example.test/chat/c1';
+  it('⭐the copy event carries BOTH: the plain words exactly as 5147 wrote them, and an html with the list · the bold header — and none of the page\'s classes · styles · data attributes', async () => {
+    await show(MD);
+    const c = await copied('공지 · 12월', '끊김');
+    expect(c.plain).toBe('공지 · 12월 정기 점검\n- 일시: 12/05 02:00~04:00\n- 대상: «웹 · 앱» 전체\n- 영향: 로그인이 잠깐 끊김');
+    expect(c.html).not.toBeNull();
+    expect(c.html).toMatch(/<strong>공지 · 12월 정기 점검<\/strong>/);
+    expect(c.html).toMatch(/<ul>\s*<li>일시: 12\/05 02:00~04:00<\/li>/);
+    expect(c.html).not.toMatch(/\b(class|style|data-[a-z-]+|id|on[a-z]+)=/);
+  });
+  it('a link keeps its address (http · https · mailto) · a relative link of the app is made absolute · any other scheme (javascript · data · vbscript · file) is its words only', () => {
+    const el = dom('<p><a href="https://e.test/a?x=1&y=2" class="c" target="_blank" onclick="x()">웹</a> <a href="mailto:a@b.test">메일</a> <a href="/projects/7">상대</a> <a href="javascript:alert(1)">js</a> <a href=" JaVaScRiPt:alert(1)">js2</a> <a href="data:text/html,<b>x</b>">data</a> <a href="vbscript:x">vb</a> <a href="file:///etc/passwd">file</a> <a>없음</a></p>');
+    const html = selectionCopyHtml(all(el), el, BASE);
+    expect(html).toContain('<a href="https://e.test/a?x=1&amp;y=2">웹</a>');
+    expect(html).toContain('<a href="mailto:a@b.test">메일</a>');
+    expect(html).toContain('<a href="https://app.example.test/projects/7">상대</a>');
+    for (const dead of ['javascript', 'JaVaScRiPt', 'data:', 'vbscript', 'file:']) expect(html, dead).not.toContain(dead);
+    for (const words of ['js', 'js2', 'data', 'vb', 'file', '없음']) expect(html).toContain(words);
+    expect(html.match(/<a /g)?.length).toBe(3);
+    expect(html).not.toMatch(/\b(class|target|onclick)=/);
+    el.remove();
+  });
+  it('safeHref: only http · https · mailto, trimmed, resolved against the page; a garbled address is null', () => {
+    expect(safeHref('https://x.test/a', BASE)).toBe('https://x.test/a');
+    expect(safeHref('  http://x.test/a ', BASE)).toBe('http://x.test/a');
+    expect(safeHref('mailto:a@b.test', BASE)).toBe('mailto:a@b.test');
+    expect(safeHref('/p', BASE)).toBe('https://app.example.test/p');
+    for (const bad of ['javascript:alert(1)', 'data:text/plain,x', 'ftp://x.test', 'tel:123', 'blob:https://x.test/1', 'http://', null]) expect(safeHref(bad as string | null, BASE), String(bad)).toBeNull();
+  });
+  it('what is not the message\'s words is not carried: the name · time line · a control · an icon · a hidden node; an unknown tag keeps its words and loses the tag; a numbered list keeps its start', () => {
+    const el = dom('<div data-chat-meta="">미르코 12:00</div><section><ol start="3"><li>가</li><li>나 <span class="x" style="color:red">강조</span></li></ol></section><button data-copy-ui="">전문 보기</button><svg><title>t</title></svg><p hidden>숨김</p><p style="display:none">없음</p><p>끝 <script>alert(1)</script><img src="x" onerror="y()"></p>');
+    const html = selectionCopyHtml(all(el), el, BASE);
+    expect(html).toBe('<ol start="3"><li>가</li><li>나 강조</li></ol><p>끝 </p>');
+    el.remove();
+  });
+  it('a range that holds no words of the message (only a control or the meta line) gives no html — as it gives no plain text', () => {
+    const el = dom('<div data-chat-meta="">미르코 12:00</div>');
+    expect(selectionCopyHtml(all(el), el, BASE)).toBe('');
+    el.remove();
+  });
+  it('⭐codex 5150: text a STYLESHEET hides (a class · a hidden ancestor) is left out of the html as it is of the plain words — the html is made from the page\'s own nodes, whose computed style is known', () => {
+    const style = document.createElement('style'); style.textContent = '.gone{display:none}'; document.head.appendChild(style);
+    try {
+      const el = dom('<p>보임 <span class="gone">비밀</span> 끝</p><div class="gone"><p>비밀2</p></div><p><strong>굵게</strong></p>');
+      const html = selectionCopyHtml(all(el), el, BASE);
+      expect(selectionCopyText(all(el), el)).not.toContain('비밀');
+      expect(html).not.toContain('비밀');
+      expect(html).toContain('<strong>굵게</strong>');
+      el.remove();
+    } finally { style.remove(); }
+  });
+  it('a range wholly INSIDE the name · time line (text only — no element of it in the range) gives no html, as it gives no plain text; so does one inside a hidden ancestor', () => {
+    const el = dom('<div data-chat-meta="">미르코 오후 3:04</div><div hidden><p>숨김 글</p></div><p>본문</p>');
+    const meta = el.querySelector('[data-chat-meta]')!.firstChild as Text;
+    const r = document.createRange(); r.setStart(meta, 0); r.setEnd(meta, 3);
+    expect(selectionCopyText(r, el)).toBe('');
+    expect(selectionCopyHtml(r, el, BASE)).toBe('');
+    const hid = el.querySelector('[hidden] p')!.firstChild as Text;
+    const r2 = document.createRange(); r2.setStart(hid, 0); r2.setEnd(hid, 2);
+    expect(selectionCopyHtml(r2, el, BASE)).toBe('');
+    el.remove();
+  });
+  it('⭐the html is cut at the range\'s edges like the words: a part of one text · from the middle of one text into the middle of a bold one (not the whole of either)', () => {
+    const el = dom('<p>가나다라 <strong>마바사아</strong> 자차</p>');
+    const p = el.querySelector('p')!;
+    const one = p.firstChild as Text;
+    const r1 = document.createRange(); r1.setStart(one, 1); r1.setEnd(one, 3);
+    expect(selectionCopyHtml(r1, el, BASE)).toBe('나다');
+    const bold = el.querySelector('strong')!.firstChild as Text;
+    const r2 = document.createRange(); r2.setStart(one, 1); r2.setEnd(bold, 2);
+    expect(selectionCopyHtml(r2, el, BASE)).toBe('나다라 <strong>마바</strong>');
+    el.remove();
+  });
+  it('a part of an item or a code block: the html is that part, and a code block stays a code block', () => {
+    const el = dom('<pre><code>a\n  b</code></pre><p>일반 <strong>굵게</strong> 끝</p>');
+    const html = selectionCopyHtml(all(el), el, BASE);
+    expect(html).toBe('<pre><code>a\n  b</code></pre><p>일반 <strong>굵게</strong> 끝</p>');
+    el.remove();
+  });
+  it('a clipboard that refuses the HTML but takes the plain words still gets the plain words (the copy is taken, nothing thrown)', async () => {
+    await show(MD);
+    await act(async () => { select('일시', '끊김'); });
+    const got: Record<string, string> = {};
+    const ev = new Event('copy', { bubbles: true, cancelable: true });
+    (ev as unknown as { clipboardData: { setData: (t: string, v: string) => void } }).clipboardData = { setData: (t, v) => { if (t === 'text/html') throw new Error('refused'); got[t] = v; } };
+    find('일시').node.parentElement!.dispatchEvent(ev);
+    expect(got['text/plain']).toContain('- 일시: 12/05 02:00~04:00');
+    expect(ev.defaultPrevented).toBe(true);
   });
 });

@@ -18,7 +18,7 @@ import { AgentIdentity } from '@/components/ui/agent-identity';
 import { Button } from '@/components/ui/button';
 import { commandArgs, commandName, dequoteLiteral, isCommand } from '@/lib/command-classifier';
 import { copyTextSafely } from '@/lib/clipboard';
-import { selectionCopyText } from './selection-copy-text';
+import { selectionCopyHtml, selectionCopyText } from './selection-copy-text';
 import { EmbedCard, EntityChip, getEntityHref } from '@/components/chat/embed-card';
 import { parseEntityRef } from '@/components/chat/entity-ref';
 import { resolveEmbedDecision } from '@/components/chat/embed-renderer';
@@ -664,6 +664,13 @@ export function ChatBubble({
     // the browser's own copy is cancelled only AFTER ours is on the clipboard: a clipboard that cannot be written leaves the person's copy as it was
     try {
       e.clipboardData.setData('text/plain', text);
+      // story 5150: the structure too (bold · links · lists) for a rich-text paste target — the plain words above are what 5147 measured and stay as they are; a failure to make the HTML never costs the plain copy
+      try {
+        const sel = window.getSelection();
+        const box = rowRef.current;
+        const html = sel && box && sel.rangeCount > 0 ? selectionCopyHtml(sel.getRangeAt(0), box, window.location.href) : '';
+        if (html) e.clipboardData.setData('text/html', html);
+      } catch { /* plain only */ }
       e.preventDefault();
     } catch { /* the browser copies the selection as it always did */ }
   };
@@ -933,7 +940,7 @@ export function ChatBubble({
             {ownWordsBesideCard && (
               <div data-testid="chat-bubble-blocks-words" className={`min-w-0 max-w-full text-sm leading-normal ${isMine ? 'text-ds-on-mine' : 'text-foreground'} [overflow-wrap:anywhere]`}>
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
+                  messageId={message.id} content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
@@ -1027,7 +1034,7 @@ export function ChatBubble({
                   이면 곧바로 ChatMarkdown으로 폴백하므로 인간 메시지 경로는 항상 원본 그대로. */}
               {isAgent ? (
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
+                  messageId={message.id} content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
