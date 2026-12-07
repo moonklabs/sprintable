@@ -1,0 +1,171 @@
+"""story 5154 — which tables an organization bundle carries, and how each one is cut out of the database.
+
+A bundle is one organization's workspace (conversations · stories · docs · artifacts · people · agent settings · decision records · …) written out so that
+another server can take it in. Every table the models declare has exactly ONE line here — a table the models gain later and this file does not name turns
+`tests/test_5154_org_transfer_registry.py` red, so a new table can never be left out of (or leaked into) a bundle silently.
+
+Kinds (what the exporter does with the table):
+  ROOT     the `organizations` row itself
+  ORG      rows whose own `org_id` is the organization
+  CHILD    no `org_id` of its own: the rows whose `via` column points at a row of the `parent` table that is itself in the bundle (a foreign key or a plain
+           uuid column — `notification_preferences.member_id` has no foreign key but is the same shape). Parents are cut first, so a chain (retro_votes →
+           retro_items → retro_sessions) is resolved by nesting.
+  USERS    the people: only the `users` rows that are a member of the organization (`org_members`), with their secrets taken out (`USER_REDACTIONS`)
+  EXCLUDE  not carried — with a category and the reason in one line:
+             secret      a key, a token, a credential or an invite/share link: the new server issues or connects its own (the bundle never holds one)
+             billing     payment and plan state stays on the server that bills
+             ephemeral   live state — queues · leases · sessions · locks · pairing · nonces · delivery attempts: the new server builds its own
+             telemetry   usage / audit-of-the-machine / analytics numbers that are not the workspace's content
+             derived     rebuilt from carried rows (search vectors · a database view)
+             external    a link to someone else's service (GitHub · a messaging bridge · an ad/publish account): reconnect it on the new server
+             global      not the organization's: platform-wide catalogs and settings
+
+`NULLED_COLUMNS` are columns of CARRIED tables that point into an excluded table (or into another organization): they leave as NULL so the bundle has no
+dangling reference. `tests/test_5154_org_transfer_registry.py` also pins that every foreign key of a carried table lands on a carried table or is nulled.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+ROOT = "root"
+ORG = "org"
+CHILD = "child"
+USERS = "users"
+EXCLUDE = "exclude"
+
+SECRET = "secret"
+BILLING = "billing"
+EPHEMERAL = "ephemeral"
+TELEMETRY = "telemetry"
+DERIVED = "derived"
+EXTERNAL = "external"
+GLOBAL = "global"
+
+
+@dataclass(frozen=True)
+class TableSpec:
+    kind: str
+    # CHILD only: the column of this table, and the table it points into
+    via: tuple[str, str] | None = None
+    # EXCLUDE only
+    category: str | None = None
+    reason: str | None = None
+
+
+def _org(*names: str) -> dict[str, TableSpec]:
+    return {n: TableSpec(ORG) for n in names}
+
+
+def _child(*items: tuple[str, str, str]) -> dict[str, TableSpec]:
+    return {n: TableSpec(CHILD, via=(col, parent)) for n, col, parent in items}
+
+
+def _ex(category: str, reason: str, *names: str) -> dict[str, TableSpec]:
+    return {n: TableSpec(EXCLUDE, category=category, reason=reason) for n in names}
+
+
+TABLES: dict[str, TableSpec] = {
+    "organizations": TableSpec(ROOT),
+    "users": TableSpec(USERS),
+    # ---- carried: rows whose own org_id is the organization ----
+    **_org(
+        "activity_events", "activity_logs", "ads_boost_run_cycles", "ads_boost_runs", "agent_audit_logs", "agent_deployments", "agent_hitl_policies",
+        "agent_hitl_requests", "agent_message_allowlist", "agent_personas", "agent_routing_rules", "agent_watches", "artifact_comments", "asset_folders",
+        "asset_links", "assets", "campaigns", "chain_escalation_org_config", "channel_post_comment_replies", "channel_post_comments", "channel_post_drafts",
+        "channel_post_images", "channel_post_videos", "channel_publications", "chat_command_audit_logs", "conversations", "deletion_audit_logs",
+        "doc_comments", "doc_revisions", "doc_slug_aliases", "docs", "entity_references", "entity_slug_history", "event_definitions", "evidence",
+        "external_publish_pause_audit_logs", "gate", "goals", "hitl_gate_audit", "hitl_gate_config", "hypotheses", "insight_snapshots", "item_dependency",
+        "item_label", "judgments", "label", "loop_artifacts", "loop_runs", "material_lineage", "member_gate_override", "member_identity_aliases", "members",
+        "mentions", "notification_settings", "notifications", "org_chat_presets", "org_connector_registry", "org_content_rules", "org_domain_label",
+        "org_gate_override", "org_gate_policy", "org_member_trust_snapshots", "org_members", "org_remote_control_audit_logs", "participation",
+        "participation_role", "permission_audit_logs", "policy_documents", "projects", "publication_commands", "recipe_repeat_schedules",
+        "recipe_role_bindings", "reference_semantic_candidates", "rejected_relations", "retro_sessions", "reward_ledger", "session_records",
+        "site_post_drafts", "site_posts", "sprints", "standup_entries", "standup_entry_projects", "standup_feedback", "stories", "story_activities",
+        "story_assignees", "story_comments", "tasks", "unattached_story_snapshots", "verdict", "visual_artifacts", "workflow_execution_logs",
+        "workflow_line_definition_versions", "workflow_line_definitions", "workflow_line_step_runs", "workflow_role_assignments",
+        "workflow_step_approvals", "workflow_step_run_events", "workflow_trigger_types", "workflow_versions",
+    ),
+    # ---- carried: no org_id of their own, cut out through a parent that is carried ----
+    **_child(
+        ("agent_allowed_hosts", "member_id", "members"),
+        ("agent_project_profiles", "member_id", "members"),
+        ("agent_run_profiles", "member_id", "members"),
+        ("artifact_exports", "artifact_id", "visual_artifacts"),
+        ("artifact_nodes", "artifact_id", "visual_artifacts"),
+        ("artifact_spec_pins", "artifact_id", "visual_artifacts"),
+        ("artifact_versions", "artifact_id", "visual_artifacts"),
+        ("channel_post_versions", "draft_id", "channel_post_drafts"),
+        ("conversation_messages", "conversation_id", "conversations"),
+        ("conversation_participants", "conversation_id", "conversations"),
+        ("hypothesis_epic_links", "hypothesis_id", "hypotheses"),
+        ("hypothesis_sprint_links", "hypothesis_id", "hypotheses"),
+        ("hypothesis_story_links", "hypothesis_id", "hypotheses"),
+        ("meetings", "project_id", "projects"),
+        ("notification_preferences", "member_id", "members"),
+        ("project_access", "project_id", "projects"),
+        ("project_settings", "project_id", "projects"),
+        ("retro_actions", "session_id", "retro_sessions"),
+        ("retro_items", "session_id", "retro_sessions"),
+        ("retro_votes", "item_id", "retro_items"),
+        ("site_post_versions", "draft_id", "site_post_drafts"),
+        ("user_blocks", "blocker_member_id", "members"),
+    ),
+    # ---- not carried ----
+    **_ex(SECRET, "key hash — the new server issues its own keys; an old server's key must not work on it",
+          "agent_api_keys", "human_api_keys", "project_api_keys"),
+    **_ex(SECRET, "invite / share token (a bearer secret) — issue a new one on the new server",
+          "org_invites", "doc_share_tokens"),
+    **_ex(SECRET, "credential or encrypted external token — reconnect on the new server",
+          "channel_app_credentials", "channel_connections", "channel_oauth_pending_selections", "ga4_connections", "org_generation_connectors",
+          "webhook_configs", "push_devices", "refresh_tokens", "auth_identities", "auth_migration_events", "auth_migrations",
+          "auth_native_bootstrap_codes", "oauth_handoff_codes", "device_installations", "device_proof_challenges"),
+    **_ex(BILLING, "payment and plan state stays on the server that bills",
+          "billing_ledger_entries", "billing_orders", "billing_payment_attempts", "org_billing_keys", "org_metering_keys", "org_subscriptions",
+          "usage_meters", "grandfather_policies"),
+    **_ex(EPHEMERAL, "live state of this server (queue · lease · session · lock · pairing · nonce · delivery) — the new server builds its own",
+          "agent_event_cursors", "agent_event_seqs", "agent_gateway_sessions", "agent_sessions", "agent_permission_requests", "background_jobs",
+          "chain_circuit_breaker", "channel_post_comment_collection_schedule", "channel_publication_reconciliations", "conversation_message_nonces",
+          "conversation_webhook_deliveries", "delivery_jobs", "desktop_capability_rejections", "desktop_changes_audit", "desktop_changes_reads",
+          "desktop_clock_views", "desktop_commands", "desktop_device_token_codes", "desktop_device_tokens", "desktop_direct_asks",
+          "desktop_direct_counts", "desktop_file_chunks", "desktop_file_reads", "desktop_record_handoffs", "desktop_sessions",
+          "desktop_setup_closures", "desktop_setups", "desktop_usage", "doc_chat_nudge_dispatches", "embedded_timer_runs", "event_outbox", "events",
+          "file_locks", "github_install_nonce", "publication_attempts", "remote_device_pairing_offers", "remote_device_pairing_sessions",
+          "remote_device_pairings", "remote_devices", "sse_lease_taken", "sse_leases", "webhook_delivery_nonces"),
+    **_ex(TELEMETRY, "usage · run telemetry · analytics numbers — not the workspace's content",
+          "agent_api_key_usage_logs", "agent_auth_failure", "agent_run_tool_calls", "agent_runs", "login_audit_logs", "onboarding_events",
+          "org_pageview_daily", "org_pageview_utm_daily", "operator_alerts", "unhandled_error_events", "a2a_tasks"),
+    **_ex(DERIVED, "rebuilt on the new server from carried rows",
+          "embeddings", "team_members"),
+    **_ex(EXTERNAL, "tied to someone else's service — reconnect it on the new server",
+          "github_installation", "github_pull_requests", "github_webhook_delivery", "gate_github_check_event", "pull_request_story_link",
+          "messaging_bridge_channels", "messaging_bridge_users"),
+    **_ex(GLOBAL, "platform-wide, not this organization's",
+          "deploy_servings", "legal_document_versions", "offering_versions", "plan_features", "plan_tier_limits", "platform_settings",
+          "pricing_versions", "release_notes", "role_templates", "workflow_templates"),
+}
+
+#: users columns that never leave: the password hash and the 2-step secret (the person sets a new password on the new server), and the sign-in lock state
+USER_REDACTIONS: dict[str, object] = {
+    "hashed_password": "",  # NOT NULL — «» is the app's own «no usable password» (security.verify_password answers False)
+    "password_set_at": None,
+    "totp_secret": None,
+    "totp_enabled": False,
+    "totp_last_timestep": None,
+    "totp_fail_count": 0,
+    "totp_locked_until": None,
+    "login_fail_count": 0,
+    "login_locked_until": None,
+    "google_id": None,
+    "github_id": None,
+    "apple_id": None,
+}
+
+#: column of a CARRIED table → NULL on the way out, because what it points at is not in the bundle (or may be another organization's)
+NULLED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "users": ("last_project_id", "last_org_id"),
+}
+
+#: secret-looking column names that ARE in carried tables and are not secrets — each with the reason (the guard test fails on an unlisted one)
+SECRET_NAMED_BUT_FINE: dict[tuple[str, str], str] = {
+    ("agent_sessions", "context_window_tokens"): "excluded table — listed only to keep the guard exhaustive",
+}
