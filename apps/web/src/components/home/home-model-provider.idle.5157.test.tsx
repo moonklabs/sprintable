@@ -125,6 +125,27 @@ describe('홈 모델 — 가만히 있을 때 서버에 묻는 양(story 5157 J)
     release(); await flush();
   });
 
+  it('⭐J1 세션만 읽기가 돌고 있어도 60초 틱은 전체 읽기를 시작한다(세션만 읽기가 «읽는 중» 표시를 쥐면 RED) — 스냅샷 · 알림 · 스토리가 다음 틱까지 묵지 않게', async () => {
+    const { HOME_EVENT_COALESCE_MS, HOME_POLL_MS } = await import('./home-model-provider');
+    await mount();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url === '/api/agents/desktop-sessions') { await gate; return ok(sessions); }
+      if (url === '/api/today') return ok(todayOf());
+      return ok([]);
+    }));
+    await advance(HOME_POLL_MS - HOME_EVENT_COALESCE_MS - 1_000); // the next tick is ~1 s away
+    calls = [];
+    await emit('desktop.session_changed');
+    await advance(HOME_EVENT_COALESCE_MS); // the lone read starts and is held
+    expect(calls).toEqual(['/api/agents/desktop-sessions']);
+    await advance(2_000); // the tick falls on the held read
+    expect(count((u) => u === '/api/today')).toBe(1);
+    release(); await flush();
+  });
+
   it('⭐J3 보이지 않는 창: 60초 틱이 돌아도 요청 0 — 틱의 «보이나» 검사를 지우면 RED', async () => {
     const { HOME_POLL_MS } = await import('./home-model-provider');
     await mount();

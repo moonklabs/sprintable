@@ -345,7 +345,8 @@ export default function InboxPage() {
       if (document.visibilityState !== 'visible') return;
       void refreshNotifications();
     }, 15000);
-    const onBack = () => { if (document.visibilityState === 'visible') void refreshNotifications(); };
+    // (the first page still on its way will bring the newest list itself: a return read that finished before it must not be overwritten by its older answer)
+    const onBack = () => { if (document.visibilityState === 'visible' && !firstPageInFlightRef.current) void refreshNotifications(); };
     document.addEventListener('visibilitychange', onBack);
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onBack); };
   }, [currentTeamMemberId, refreshNotifications]);

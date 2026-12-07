@@ -20,13 +20,15 @@ let container: HTMLDivElement;
 let root: Root;
 let calls: string[] = [];
 let visibility: 'visible' | 'hidden' = 'visible';
+let firstGate: Promise<void> | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  calls = []; visibility = 'visible';
+  calls = []; visibility = 'visible'; firstGate = null;
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     calls.push(url);
+    if (url.includes('/api/notifications') && firstGate) { const g = firstGate; firstGate = null; await g; }
     if (url.includes('/api/notifications')) return { ok: true, status: 200, json: async () => ({ data: [], meta: { unreadCount: 0, hasMore: false, nextCursor: null } }) };
     return { ok: true, status: 200, json: async () => ({ items: [] }) };
   }));
@@ -76,5 +78,16 @@ describe('결재함 알림 틱 — 가만히 있을 때(story 5157 J3)', () => {
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await flush();
     expect(notifCalls()).toBe(before + 1);
+  });
+  it('⭐첫 쪽 읽기가 아직 오는 중이면 돌아옴 읽기는 안 한다(늦게 온 첫 쪽 응답이 새 목록을 덮지 않게) — 검사를 지우면 RED', async () => {
+    let release: () => void = () => {};
+    firstGate = new Promise<void>((r) => { release = r; });
+    await mount(); // the first page is held
+    const before = notifCalls();
+    visibility = 'visible';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await flush();
+    expect(notifCalls()).toBe(before);
+    release(); await flush();
   });
 });

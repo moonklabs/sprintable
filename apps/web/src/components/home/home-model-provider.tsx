@@ -247,10 +247,10 @@ export function HomeModelProvider({ viewerMemberId, projectId, orgId, children }
     const loadSessionsOnly = async () => {
       const prev = lastRead.current;
       if (!prev || inFlight.current || prev.forOrg !== orgId || prev.forViewer !== viewerMemberId || prev.storiesFor !== projectId) { void load(); return; }
+      // it does NOT take `inFlight`: that flag stops the 60-second tick from starting a second FULL read, and this lone read does not refresh the rest of the model — a tick that falls on it must still start its full read
+      // (a full read that starts meanwhile takes the next `seq`, so this answer is dropped: the full read has its own agent-state read)
       const mySeq = ++seq.current;
-      inFlight.current = true;
       const sessionsJson = await readJson<{ data?: unknown }>('/api/agents/desktop-sessions');
-      if (mySeq === seq.current) inFlight.current = false;
       if (!alive || mySeq !== seq.current) return; // a full read started meanwhile owns the state
       if (sessionsJson === null) { setErrorFor(`${orgId ?? ''}|${viewerMemberId ?? ''}`); return; } // like a full read that broke off: the last model stays, and the screen says it is the last one
       const cur = lastRead.current ?? prev;
