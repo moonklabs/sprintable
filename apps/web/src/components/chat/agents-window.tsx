@@ -298,7 +298,8 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
             </Tabs>
           ) : null}
           {notice ? <Banner tone={notice.tone}>{notice.text}</Banner> : null}
-          <div className="min-h-0 flex-1 overflow-y-auto p-1" data-testid="agents-window-body">
+          {/* the hire tab has no bottom padding: its sticky «다음» row sticks to the scroll box's bottom edge, and a padding there would show a strip of cards under it */}
+          <div className={cn('min-h-0 flex-1 overflow-y-auto', hireTab === 'hire' ? 'px-1 pt-1 pb-0' : 'p-1')} data-testid="agents-window-body">
             <div hidden={hireTab !== 'list'}>
               {detailPane ?? listPane}
               {hireTab === 'list' && !detail && isAdmin && state === 'ready' ? (
