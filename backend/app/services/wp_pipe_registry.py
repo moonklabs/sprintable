@@ -360,9 +360,11 @@ class PipeRegistry:
         for pipe in list(self._pipes.values()):
             self._drop(pipe, "process_restart", "restart")
         if self._sweeper is not None:
-            sweeper, self._sweeper = self._sweeper, None
-            sweeper.cancel()
-            await asyncio.gather(sweeper, return_exceptions=True)  # done, not merely asked to stop: nothing of this registry outlives the call
+            self._sweeper.cancel()
+            # done, not merely asked to stop: nothing of this registry outlives the call. The reference stays set while we wait, so an `offer` that
+            # comes in meanwhile does not start a second sweeper that nobody would stop.
+            await asyncio.gather(self._sweeper, return_exceptions=True)
+            self._sweeper = None
         self._preauth.clear()  # the process is going down: the sockets still waiting for their capability go with it
         if self._bg:
             await asyncio.gather(*list(self._bg), return_exceptions=True)

@@ -654,3 +654,15 @@ async def test_aclose_returns_only_after_the_cancelled_sweeper_is_done(rig):
     assert sweeper is not None and not sweeper.done()
     await rig.reg.aclose()
     assert sweeper.done() and rig.reg._sweeper is None
+
+
+async def test_an_offer_while_the_registry_is_closing_does_not_start_a_second_sweeper(rig):
+    rig.offer()  # starts the sweeper
+    first = rig.reg._sweeper
+    closing = asyncio.get_running_loop().create_task(rig.reg.aclose())
+    await asyncio.sleep(0)  # aclose runs up to the wait for the cancelled sweeper
+    rig.offer()
+    await closing
+    assert first.done() and (rig.reg._sweeper is None or rig.reg._sweeper is first)
+    await rig.reg.aclose()  # the pipe the late offer made goes too, and the sweeper it may have started
+    assert rig.reg._sweeper is None or rig.reg._sweeper.done()
