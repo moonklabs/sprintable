@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -237,6 +238,32 @@ async def _send_personal_webhook_targets(
 
 
 
+async def _write_isolated(db: AsyncSession, rows: list[tuple[object, Callable[[], object]]], what: str, event_type: str) -> list[tuple[object, object]]:
+    """write the rows of every person in ONE savepoint (one INSERT for all); when that fails, each row again in a savepoint of its own — a row that fails is left out
+    alone, logged, the others stay (the rule each person's own savepoint kept before: per person it was 3 statements, for a room of 11 people 33 instead of 3).
+    `rows`: (member, a function that makes the row — a row rolled back with a savepoint is not added twice, a fresh one is made). Returns (member, row) of the rows written."""
+    if not rows:
+        return []
+    made = [(m, make()) for m, make in rows]
+    try:
+        async with db.begin_nested():
+            for _, r in made:
+                db.add(r)   # flushed together when the savepoint closes: one INSERT for the rows of one table
+        return made
+    except Exception:
+        logger.warning("%s INSERT of %d rows failed together — retried one by one event_type=%s", what, len(rows), event_type, exc_info=True)
+    written: list[tuple[object, object]] = []
+    for m, make in rows:
+        try:
+            async with db.begin_nested():
+                row = make()
+                db.add(row)
+            written.append((m, row))
+        except Exception:
+            logger.warning("%s INSERT failed member_id=%s event_type=%s", what, getattr(m, "id", None), event_type)
+    return written
+
+
 def _bell_extras(event: dict | None) -> dict:
     """What the bell line reads from a person's dispatched Event besides title/body/event_type: the gate's name (story #4520),
     the waiting agent's name (story #4533 «권한 대기 · {에이전트}»)."""
@@ -442,6 +469,19 @@ async def dispatch_notification(
             inserted = False
             created_events: list[Event] = []  # L1 BE-3: fan-out 수렴용 event 수집
             created_for: set[uuid.UUID] = set()  # story #4417 — recipients a notice was actually created for
+            human_notifications: list[tuple[object, Callable[[], object]]] = []
+            human_events: list[tuple[object, Callable[[], object]]] = []
+            _holders: dict[uuid.UUID, set[uuid.UUID]] = {}
+
+            async def _project_holders(project_id: uuid.UUID) -> set[uuid.UUID]:
+                """the people of this dispatch who hold `project_id` — ONE statement for all of them (story 5049's set form of `has_project_access`), asked once per project"""
+                if project_id not in _holders:
+                    from app.services.project_auth import project_access_holders
+
+                    _uids = {m.user_id for m in members if m.type != "agent" and getattr(m, "user_id", None)}
+                    _holders[project_id] = await project_access_holders(db, project_id, org_id, _uids) if _uids else set()
+                return _holders[project_id]
+
             for member_row in members:
                 if member_row.type == "agent":
                     # 활성 웹훅 있는 에이전트 → 외부 채널로 전달되므로 내장 Event 스킵(단, muted면
@@ -487,27 +527,19 @@ async def dispatch_notification(
                         inserted = True
                         created_for.add(member_row.id)
                 elif member_row.user_id:
-                    # human: Notification + Event 각각 독립 savepoint — 하나 실패해도 다른 쪽 롤백 방지
-                    try:
-                        async with db.begin_nested():
-                            notification = Notification(
-                                org_id=org_id,
-                                user_id=member_row.user_id,
-                                type=event_type,
-                                title=title,
-                                body=body,
-                                is_read=False,
-                                reference_type=reference_type,
-                                reference_id=reference_id,
-                                event=event,
-                            )
-                            db.add(notification)
-                        if created_rows is not None:
-                            created_rows.append(notification)
-                        inserted = True
-                        created_for.add(member_row.id)
-                    except Exception:
-                        logger.warning("Notification INSERT failed member_id=%s event_type=%s", member_row.id, event_type)
+                    # human: a Notification and a bell Event, each written below in ONE insert for every person (`_write_isolated`) — a row that fails is
+                    # still left out alone (its own savepoint on the retry), the others are not rolled back with it
+                    human_notifications.append((member_row, lambda m=member_row: Notification(
+                        org_id=org_id,
+                        user_id=m.user_id,
+                        type=event_type,
+                        title=title,
+                        body=body,
+                        is_read=False,
+                        reference_type=reference_type,
+                        reference_id=reference_id,
+                        event=event,
+                    )))
                     # story #4507 (PO 14:27Z · dev 7 days: 474 of 1,937 notifications, 26 people): the bell reads Event rows
                     # only. An org_members-only person (an org owner with no project team row — 33 of 34 desktop-setup owners)
                     # resolves with project_id None above, so no Event was written and their bell stayed empty. The rule: the
@@ -525,10 +557,8 @@ async def dispatch_notification(
                         _human_proj is not None and _human_proj != member_row.project_id
                         and member_row.id not in human_event_recorded_for
                     ):
-                        from app.services.project_auth import has_project_access
-
                         _uid = getattr(member_row, "user_id", None)
-                        if _uid is None or not await has_project_access(db, _uid, _human_proj, org_id):
+                        if _uid is None or _uid not in await _project_holders(_human_proj):
                             logger.info(
                                 "dispatch_notification: no access to project %s for the bell Event member_id=%s — Notification only",
                                 _human_proj, member_row.id,
@@ -540,46 +570,42 @@ async def dispatch_notification(
                             member_row.id, event_type,
                         )
                     if _human_proj and member_row.id not in human_event_recorded_for:
-                        try:
-                            async with db.begin_nested():
-                                # story #2380: 이 분기는 human Event를 생성 즉시 status="delivered"로
-                                # 박는다(human은 agent SSE ack 사이클을 안 타므로 pending을 안 거치는
-                                # 것 자체는 맞다) — 그런데 delivered_at을 한 번도 안 채워 왔다. dev
-                                # 실측(2026-08-01): 이 경로로 난 human Event의 74%가 status=delivered
-                                # 인데 delivered_at=NULL — "배달됐다"만 있고 "언제"가 없어, 이 값을
-                                # coalesce(delivered_at, now())로 지연을 재려던 첫 시도가 「p50 9.4일」
-                                # 이라는 거짓 수치를 냈다(실제로는 그 행들 나이가 now()로 치환된 것).
-                                # story #3903 — `dispatch_event`로 명명(위 agent 분기와 동일
-                                # 이유: 함수 파라미터 `event`를 가리면 안 됨).
-                                dispatch_event = Event(
-                                    project_id=_human_proj,
-                                    org_id=org_id,
-                                    event_type="dispatched",
-                                    source_entity_type=reference_type,
-                                    source_entity_id=reference_id,
-                                    sender_id=None,
-                                    recipient_id=member_row.id,
-                                    recipient_type="human",
-                                    # story #4520 — the bell names an approval request («결재 요청 · {name}»).
-                                    payload={"title": title, "body": body, "event_type": event_type, **_bell_extras(event)},
-                                    status="delivered",
-                                    # ⛔이 순간이 "배달 시도 순간"과 같다고 볼 수 있는 건 이 분기가
-                                    # 지금 동기라서다 — 바로 다음 줄들이 실제 배달 행위(Notification
-                                    # INSERT·개인 webhook 시도)를 같은 호출 안에서 한다. 이 경로가
-                                    # 나중에 진짜 비동기(예: webhook 배달확認 콜백)가 되면 이 값도
-                                    # 그 확認 시점으로 옮겨야 한다 — 여기 그대로 둔 채 비동기화하면
-                                    # #2380이 고친 문제(delivered_at이 실제 배달 시점을 안 가리킴)가
-                                    # 값이 없는 대신 "틀린 값"으로 재발한다.
-                                    delivered_at=datetime.now(timezone.utc),
-                                )
-                                db.add(dispatch_event)
-                            created_events.append(dispatch_event)
-                            if created_rows is not None:
-                                created_rows.append(dispatch_event)
-                            inserted = True
-                            created_for.add(member_row.id)
-                        except Exception:
-                            logger.warning("Event INSERT failed member_id=%s event_type=%s", member_row.id, event_type)
+                        def _bell_event(m=member_row, proj=_human_proj) -> Event:
+                            return Event(
+                                project_id=proj,
+                                org_id=org_id,
+                                event_type="dispatched",
+                                source_entity_type=reference_type,
+                                source_entity_id=reference_id,
+                                sender_id=None,
+                                recipient_id=m.id,
+                                recipient_type="human",
+                                # story #4520 — the bell names an approval request («결재 요청 · {name}»).
+                                payload={"title": title, "body": body, "event_type": event_type, **_bell_extras(event)},
+                                status="delivered",
+                                # ⛔이 순간이 "배달 시도 순간"과 같다고 볼 수 있는 건 이 분기가
+                                # 지금 동기라서다 — 바로 다음 줄들이 실제 배달 행위(Notification
+                                # INSERT·개인 webhook 시도)를 같은 호출 안에서 한다. 이 경로가
+                                # 나중에 진짜 비동기(예: webhook 배달확認 콜백)가 되면 이 값도
+                                # 그 확認 시점으로 옮겨야 한다 — 여기 그대로 둔 채 비동기화하면
+                                # #2380이 고친 문제(delivered_at이 실제 배달 시점을 안 가리킴)가
+                                # 값이 없는 대신 "틀린 값"으로 재발한다.
+                                delivered_at=datetime.now(timezone.utc),
+                            )
+
+                        human_events.append((member_row, _bell_event))
+
+            for written in await _write_isolated(db, human_notifications, "Notification", event_type):
+                if created_rows is not None:
+                    created_rows.append(written[1])
+                inserted = True
+                created_for.add(written[0].id)
+            for written in await _write_isolated(db, human_events, "Event", event_type):
+                created_events.append(written[1])
+                if created_rows is not None:
+                    created_rows.append(written[1])
+                inserted = True
+                created_for.add(written[0].id)
 
             if inserted:
                 await db.flush()

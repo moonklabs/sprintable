@@ -177,8 +177,15 @@ async def pg_notify_many(events: list[tuple[str, str, str, dict]]) -> None:
 
 # ── LISTEN 수신기 ──────────────────────────────────────────────────────────────
 
+# what every payload this process sent begins with (`_envelope_str` writes `instance_id` first): its own notifications come back through LISTEN and are dropped here, before a task is made or
+# the JSON is read — one process gets back every push it made (hundreds a second with a busy room), and paid a task and a parse for each only to throw it away
+_OWN_PAYLOAD_PREFIX = json.dumps({"instance_id": INSTANCE_ID})[:-1] + ","
+
+
 def _on_notification(conn: object, pid: int, channel: str, payload_str: str) -> None:
     """asyncpg 알림 콜백 (sync). 수신 즉시 dispatch task 스케줄(fire_and_forget — 참조 보관)."""
+    if payload_str.startswith(_OWN_PAYLOAD_PREFIX):
+        return
     try:
         fire_and_forget(_dispatch_received(payload_str))
     except Exception as exc:

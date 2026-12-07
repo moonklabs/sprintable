@@ -130,7 +130,8 @@ def test_live_marks_delivered_after_yield():
     src = inspect.getsource(events.agent_event_stream)
     # 라이브 yield(_live_id 사용) 가 update(Event)...delivered 마킹보다 먼저
     yield_idx = src.find('id: {_live_id}')
-    # 라이브 후마킹 블록 (update + values status delivered)
-    mark_idx = src.find('.values(status="delivered"')
+    # 라이브 후마킹 — the stamp is handed to `_DeliveredStamps` (written with the others of the same half second) only after the frame went out
+    mark_idx = src.find('_delivered_stamps.add(')
     assert yield_idx != -1 and mark_idx != -1
+    assert '.values(status="delivered"' in inspect.getsource(events._DeliveredStamps), "the stamps it is handed are written as delivered"
     assert yield_idx < mark_idx, "라이브 delivered 마킹은 yield 이후여야 함 (1c22da3e)"

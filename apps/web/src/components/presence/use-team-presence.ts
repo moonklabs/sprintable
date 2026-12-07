@@ -56,8 +56,37 @@ export interface TeamPresenceItem {
  */
 const PRESENCE_EVENT_DEBOUNCE_MS = 300;
 
+/** what a `presence` frame says changed: org-wide facts of one member (the server's `emit_presence(changes=…)`) */
+type PresenceChange = { member_id: string; presence_status?: PresenceStatus | null; working?: boolean };
+
+/** the frame's `changes`, or null when it carries none (an old server · a caller that cannot say what changed): then the tab asks for the whole list */
+export function presenceChangesOf(data: string): PresenceChange[] | null {
+  try {
+    const changes = (JSON.parse(data) as { changes?: unknown })?.changes;
+    if (!Array.isArray(changes) || changes.length === 0) return null;
+    return changes.every((c) => c && typeof c === 'object' && typeof (c as PresenceChange).member_id === 'string') ? (changes as PresenceChange[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** the snapshot with the changes applied — null when a change names someone the snapshot does not hold (an agent added since): only the whole list can say who that is */
+export function withPresenceChanges(items: TeamPresenceItem[], changes: PresenceChange[]): TeamPresenceItem[] | null {
+  let out = items;
+  for (const c of changes) {
+    const i = out.findIndex((it) => it.member_id === c.member_id);
+    if (i < 0) return null;
+    const next = { ...out[i]!, ...('presence_status' in c ? { presence_status: c.presence_status } : {}), ...(typeof c.working === 'boolean' ? { working: c.working } : {}) };
+    if (out === items) out = items.slice();
+    out[i] = next;
+  }
+  return out;
+}
+
 export function useTeamPresence(active: boolean, orgId?: string): TeamPresenceItem[] {
   const [items, setItems] = useState<TeamPresenceItem[]>([]);
+  // the list this hook last handed out (snapshot or patched): a frame's changes are applied to it at once, so whether it holds the members they name is known now, not at the next render
+  const shownRef = useRef<TeamPresenceItem[]>([]);
   const mux = useSseMultiplexerContext();
 
   // story 5031 — the snapshot belongs to ONE organization (the ask `/api/team-presence` carries no organization in its URL: it rides on the session / the fetch interceptor's X-Org-Id), and the shell that holds this hook is NOT remounted by an
@@ -92,7 +121,8 @@ export function useTeamPresence(active: boolean, orgId?: string): TeamPresenceIt
       const json = (await res.json()) as TeamPresenceItem[] | { data?: TeamPresenceItem[] };
       // 이 응답을 보낸 뒤에 더 최신 요청이 나갔다면(seqRef가 더 커졌다면) stale이므로 버린다.
       if (seqRef.current === mySeq && genRef.current === gen) {
-        setItems(Array.isArray(json) ? json : (json.data ?? []));
+        shownRef.current = Array.isArray(json) ? json : (json.data ?? []);
+        setItems(shownRef.current);
       }
     } catch {
       /* non-critical */
@@ -123,6 +153,7 @@ export function useTeamPresence(active: boolean, orgId?: string): TeamPresenceIt
   useLayoutEffect(() => {
     if (orgId && lastOrgIdRef.current && orgId !== lastOrgIdRef.current) {
       genRef.current += 1;
+      shownRef.current = []; // the old organization's list is not patched
       pendingRef.current = false;
     }
     if (orgId) lastOrgIdRef.current = orgId;
@@ -138,7 +169,19 @@ export function useTeamPresence(active: boolean, orgId?: string): TeamPresenceIt
       // Provider 밖 — 스트림 없음(story #4698). 초기 스냅샷과 탭 복귀 refetch만.
       return () => document.removeEventListener('visibilitychange', onVisible);
     }
-    const unsubPresence = mux.subscribe('presence', () => { scheduleFetchPresence(); });
+    // A frame that names what changed is applied to the snapshot here — no ask. Asking the whole list again on every frame was one request per frame per open tab
+    // (20 agents + 100 people on one server: 51 of the people's 63 requests/s — docs/agent-activity-ui-slowdown-2026-12.md). The whole list is still asked on mount,
+    // on reconnect, on a return to the tab, for a frame without changes, and for a member the snapshot does not hold.
+    const unsubPresence = mux.subscribe('presence', (data) => {
+      const changes = presenceChangesOf(data);
+      if (!changes) { scheduleFetchPresence(); return; }
+      // an ask in flight may answer with a list read before this change: ask once more after it (the in-flight guard's follow-up)
+      if (inFlightGenRef.current === genRef.current) pendingRef.current = true;
+      const next = withPresenceChanges(shownRef.current, changes);
+      if (!next) { scheduleFetchPresence(); return; }
+      shownRef.current = next;
+      setItems(next);
+    });
     // story #2139 — 공유 커넥션이 끊겼다 재연결되면 그 구간에 놓쳤을 변경을 강제 refetch로 흡수.
     const unsubReconnect = mux.subscribeReconnect(() => { void fetchPresence(); });
     return () => {

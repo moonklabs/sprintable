@@ -1,7 +1,7 @@
 'use client';
 
 import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
 import { LAYER } from '@/components/ds/layers';
 import { ComposeMovedNotice } from './compose-moved-notice';
@@ -198,6 +198,64 @@ export function agentNotConnectedBannerText(
 function blockFailureIsRetryable(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
+
+/** what a message row may do — read through a ref at the moment of the click, so the row's props stay the same object while the room changes around it */
+interface MessageRowActions {
+  openThread: (message: ChatMessage) => void;
+  goToMessage: (id: string) => void;
+  openReadingPanel: (target: ReadingPanelTarget, fromMessageId: string) => void;
+  deleteMessage: (messageId: string) => void;
+  requestBlockUser: (memberId: string, memberName: string) => void;
+  fillComposer: (text: string) => void;
+  respondHitl: (content: string) => Promise<void>;
+  startCite: (messageId: string) => void;
+  confirmCiteEnd: (messageId: string) => void;
+}
+
+type ChatBubbleProps = ComponentProps<typeof ChatBubble>;
+
+/** One message of the room. Memoized: a stream frame (a new line · «working» · presence) redraws the rows whose own values changed, not every line of the room — each row built its
+ *  bubble and formatted its time on every frame, so a room's cost grew with its length (docs/agent-activity-ui-slowdown-2026-12.md, cause 1). */
+const ChatMessageRow = memo(function ChatMessageRow({
+  message, isMine, isBlockedSender, actionsRef, citeMode, ...bubble
+}: Pick<ChatBubbleProps, 'isGrouped' | 'senderLabel' | 'deliveryNameOf' | 'presenceStatus' | 'isWorking' | 'highlight' | 'projectId' | 'entityStatusByKey' | 'eventDefinitionsByKey' | 'gateByKey' | 'hitlAnswer' | 'isCiteAnchor' | 'isCiteInRange'> & {
+  message: ChatMessage;
+  isMine: boolean;
+  isBlockedSender: boolean;
+  actionsRef: { readonly current: MessageRowActions };
+  citeMode: 'idle' | 'anchored' | 'confirming';
+}) {
+  const shown = useMemo(() => (isBlockedSender && message.is_blocked_sender !== true ? { ...message, is_blocked_sender: true } : message), [message, isBlockedSender]);
+  const onBlockUser = useMemo(
+    () => (isMine ? undefined : () => actionsRef.current.requestBlockUser(message.created_by, message.sender_name)),
+    [isMine, actionsRef, message.created_by, message.sender_name],
+  );
+  const citeAction = useMemo(
+    () => (citeMode === 'confirming'
+      ? undefined // 범위 확定 후엔 저장/취소를 먼저 끝내게(재선택은 취소부터).
+      : citeMode === 'anchored'
+        ? { kind: 'end' as const, onSelect: () => actionsRef.current.confirmCiteEnd(message.id) }
+        : { kind: 'start' as const, onSelect: () => actionsRef.current.startCite(message.id) }),
+    [citeMode, actionsRef, message.id],
+  );
+  return (
+    <ReadingPanelOrigin messageId={message.id}>
+      <ChatBubble
+        {...bubble}
+        message={shown}
+        isMine={isMine}
+        onOpenThread={(m) => actionsRef.current.openThread(m)}
+        onGoToMessage={(id) => actionsRef.current.goToMessage(id)}
+        onOpenReadingPanel={(target) => actionsRef.current.openReadingPanel(target, message.id)}
+        onDelete={(id) => actionsRef.current.deleteMessage(id)}
+        onBlockUser={onBlockUser}
+        onFillComposer={(text) => actionsRef.current.fillComposer(text)}
+        onRespondHitl={(content) => actionsRef.current.respondHitl(content)}
+        citeAction={citeAction}
+      />
+    </ReadingPanelOrigin>
+  );
+});
 
 export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix = CHAT_API_PREFIX, backHref: backHrefProp, commandTargets, presenceById, scrollToMessageId, initialLastReadAt, participants, initialComposeText, composeNotice, composeNoticeId, searchSignal }: ChatViewProps) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
@@ -1271,11 +1329,27 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     return map;
   }, [messages]);
 
-  const groups = groupByDate(messages, locale, displayTimezone);
+  const groups = useMemo(() => groupByDate(messages, locale, displayTimezone), [messages, locale, displayTimezone]);
   // [SID:4311 PR 3] 발신자 라벨 — 같은 이름 서로 다른 발신자 둘이면 «· ID 앞 8자»(발신자 id마다 한 번 · 불러온 메시지 안에서만).
   // 내 메시지는 «나»로 서서 셈에서 뺀다(내 이름이 남의 줄에 꼬리를 만들지 않게).
   // story 5032 (C2) — the sender's «→ @○○에게만 전달» line names agents by the room's participants
-  const deliveryNameOf = (memberId: string): string | undefined => participants?.find((p) => p.member_id === memberId)?.name?.trim() || undefined;
+  const deliveryNameOf = useCallback((memberId: string): string | undefined => participants?.find((p) => p.member_id === memberId)?.name?.trim() || undefined, [participants]);
+  const workingIds = useMemo(() => new Set(typingAgents.map((a) => a.id)), [typingAgents]);
+  // the rows' clicks reach the CURRENT handlers through this ref (set after every commit): the row's own props stay the same while the room changes
+  const rowActionsRef = useRef<MessageRowActions>(null as unknown as MessageRowActions);
+  useLayoutEffect(() => {
+    rowActionsRef.current = {
+      openThread,
+      goToMessage: (id) => { void goToMessage(id); },
+      openReadingPanel: (target, fromMessageId) => openReadingPanel(target.kind === 'entity' ? { ...target, fromMessageId } : target),
+      deleteMessage: (id) => { void handleDeleteMessage(id); },
+      requestBlockUser: handleRequestBlockUser,
+      fillComposer: handleFillComposer,
+      respondHitl: (content) => handleSend(content),
+      startCite: citeSelection.startSelection,
+      confirmCiteEnd: (id) => citeSelection.confirmEnd(id, orderedMessageIds),
+    };
+  });
   const senderLabels = actorRowLabels(messages.filter((m) => m.created_by !== currentTeamMemberId).map((m) => ({ id: m.created_by, label: m.sender_name || t('team') })));
 
   // story #1977: "여기부터 안읽음" 마커 위치 — markerBoundary(동결된 진입 시점 last_read_at)
@@ -1450,47 +1524,26 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
                               <div className="h-px flex-1 bg-info/50" />
                             </div>
                           )}
-                          <ReadingPanelOrigin messageId={msg.id}>
-                          <ChatBubble
-                            message={
-                              blockedMemberIds.has(msg.created_by) && msg.is_blocked_sender !== true
-                                ? { ...msg, is_blocked_sender: true }
-                                : msg
-                            }
+                          <ChatMessageRow
+                            message={msg}
                             isMine={msg.created_by === currentTeamMemberId}
+                            isBlockedSender={blockedMemberIds.has(msg.created_by)}
                             isGrouped={isGrouped}
                             senderLabel={senderLabels.get(msg.created_by)}
                             deliveryNameOf={deliveryNameOf}
-                            onOpenThread={openThread}
-                            onGoToMessage={(id) => { void goToMessage(id); }}
-                            onOpenReadingPanel={(target) => openReadingPanel(target.kind === 'entity' ? { ...target, fromMessageId: msg.id } : target)}
-                            onDelete={handleDeleteMessage}
-                            onBlockUser={
-                              msg.created_by !== currentTeamMemberId
-                                ? () => handleRequestBlockUser(msg.created_by, msg.sender_name)
-                                : undefined
-                            }
+                            actionsRef={rowActionsRef}
                             presenceStatus={presenceById?.[msg.created_by]}
-                            isWorking={typingAgents.some((a) => a.id === msg.created_by)}
+                            isWorking={workingIds.has(msg.created_by)}
                             highlight={msg.id === highlightId}
                             projectId={projectId}
                             entityStatusByKey={entityStatusByKey}
-              eventDefinitionsByKey={eventDefinitionsByKey}
+                            eventDefinitionsByKey={eventDefinitionsByKey}
                             gateByKey={gateByKey}
-                            onFillComposer={handleFillComposer}
                             hitlAnswer={hitlAnswers.get(msg.id) ?? null}
-                            onRespondHitl={(content) => handleSend(content)}
                             isCiteAnchor={citeSelection.isAnchor(msg.id)}
                             isCiteInRange={citeSelection.isInRange(msg.id, orderedMessageIds)}
-                            citeAction={
-                              citeSelection.mode === 'confirming'
-                                ? undefined // 범위 확定 후엔 저장/취소를 먼저 끝내게(재선택은 취소부터).
-                                : citeSelection.mode === 'anchored'
-                                  ? { kind: 'end', onSelect: () => citeSelection.confirmEnd(msg.id, orderedMessageIds) }
-                                  : { kind: 'start', onSelect: () => citeSelection.startSelection(msg.id) }
-                            }
+                            citeMode={citeSelection.mode}
                           />
-                          </ReadingPanelOrigin>
                           {/* story #4761 (D3): 내가 방금 보낸 메시지가 스스로는 못 닿는 에이전트(맨 호스팅 MCP)로 갈 때 — «입력 중» 대신
                               사실과 할 일. 그 에이전트가 이 뒤로 한 마디라도 하면 줄이 사라진다. */}
                           {msg.created_by === currentTeamMemberId && (msg.agent_wake ?? recalledAgentWake(msg.id)) && (

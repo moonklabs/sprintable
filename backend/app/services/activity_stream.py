@@ -96,10 +96,15 @@ async def upsert_activity_from_events(db: AsyncSession, event_ids: list[uuid.UUI
         )
     ).scalars().all()
 
-    activity_ids: list[uuid.UUID] = []
+    # one statement per activity, not per event: a message's fan-out (one event per recipient, ~30 in a busy room) is ONE activity — its rows used to be
+    # upserted one by one, each taking the same row's lock and re-merging its arrays (~130 statements/s at 5 messages/s). The group's arrays are written
+    # sorted and distinct, which is exactly what the per-event merge (`array_agg(DISTINCT …)`) left behind.
+    groups: dict[tuple, list[Event]] = {}
     for ev in rows:
-        recipient_ids = [ev.recipient_id] if ev.recipient_id is not None else []
-        recipient_types = [ev.recipient_type] if ev.recipient_type else []
+        groups.setdefault((ev.org_id, build_dedup_key(ev)), []).append(ev)
+    activity_of: dict[uuid.UUID, uuid.UUID] = {}
+    for (_org, dedup_key), evs in groups.items():
+        ev = evs[0]   # the first event of the activity carries its facts, as the first upsert did
         stmt = (
             pg_insert(ActivityEvent.__table__)
             .values(
@@ -112,11 +117,11 @@ async def upsert_activity_from_events(db: AsyncSession, event_ids: list[uuid.UUI
                 object_id=ev.source_entity_id,
                 occurred_at=ev.created_at,
                 representative_event_id=ev.id,
-                source_event_ids=[ev.id],
-                recipient_ids=recipient_ids,
-                recipient_types=recipient_types,
+                source_event_ids=sorted({e.id for e in evs}),
+                recipient_ids=sorted({e.recipient_id for e in evs if e.recipient_id is not None}),
+                recipient_types=sorted({e.recipient_type for e in evs if e.recipient_type}),
                 payload=_canonical_payload(ev.payload),
-                dedup_key=build_dedup_key(ev),
+                dedup_key=dedup_key,
                 # activity_seq 생략(Identity·DB 생성)·created_at 생략(default now()).
             )
             .on_conflict_do_update(
@@ -129,8 +134,10 @@ async def upsert_activity_from_events(db: AsyncSession, event_ids: list[uuid.UUI
             )
             .returning(ActivityEvent.__table__.c.activity_id)
         )
-        result = await db.execute(stmt)
-        activity_ids.append(result.scalar_one())
+        activity_id = (await db.execute(stmt)).scalar_one()
+        for e in evs:
+            activity_of[e.id] = activity_id
+    activity_ids = [activity_of[ev.id] for ev in rows]
 
     return activity_ids
 

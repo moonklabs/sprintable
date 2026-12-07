@@ -78,6 +78,19 @@ describe('(authenticated) 레이아웃 — 첫 문서 임계 경로(story #4219 
     expect(props['activationSeedFromHint']).toBe(false);
   });
 
+  it('⭐A checklist that does not answer does not hold the document: the layout gives up after a short wait and the banner learns it on its own', async () => {
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (new URL(url).pathname !== '/api/v2/activation/checklist') return answered(url, init);
+      return new Promise((_, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)); });
+    }));
+    const started = Date.now();
+    const props = await shellProps();
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(props['initialActivationComplete']).toBeUndefined();
+    expect(props['activationSeedFromHint']).toBe(false);
+  }, 8_000);
+
   it('⭐D1 — proxy가 slug를, 멤버십이 이름을 줬으면 /projects/{id} 조회 0 · slug는 헤더 값', async () => {
     const props = await shellProps();
     expect(calls.filter((c) => c.startsWith('/api/v2/projects'))).toEqual([]);

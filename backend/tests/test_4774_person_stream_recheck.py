@@ -30,6 +30,7 @@ def anyio_backend():
 
 USER = uuid.UUID("d4774000-0000-0000-0000-0000000000a1")
 ORG = uuid.UUID("d4774000-0000-0000-0000-0000000000b1")
+OTHER_USER = uuid.UUID("d4774000-0000-0000-0000-0000000000a2")
 
 
 def _verdict(kind: str, asked: list | None = None):
@@ -67,13 +68,50 @@ async def test_any_other_error_propagates():
         await sa.person_seat_revoked(USER, ORG, db_check=AsyncMock(side_effect=ValueError("a bug in the check")))
 
 
+class _Clock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
 @pytest.mark.anyio
-async def test_a_persons_recheck_is_asked_every_time_whatever_the_age():
+async def test_a_persons_recheck_keeps_a_seated_answer_one_second_whatever_the_age():
+    """the frames of one message reach a tab within milliseconds: they share one seat read, not one each — and the next read comes once the kept answer is a second old"""
     step = AsyncMock(return_value=None)
-    r = sa.SeatRecheck(USER, ORG, db_check=step)
+    clock = _Clock()
+    r = sa.SeatRecheck(USER, ORG, db_check=step, clock=clock)
     for age in (0, 60, 10_000):
         assert await r.due(age) is None
-    assert step.await_count == 3
+    assert step.await_count == 1
+    clock.t += sa.SEAT_REUSE_SEC - 0.01
+    assert await r.due(0) is None and step.await_count == 1
+    clock.t += 0.02
+    assert await r.due(0) is None and step.await_count == 2
+
+
+@pytest.mark.anyio
+async def test_a_removal_reaches_the_connection_once_the_kept_answer_is_a_second_old():
+    verdicts = iter([None, "seat_ended"])
+    step = AsyncMock(side_effect=lambda *a, **k: next(verdicts))
+    clock = _Clock()
+    r = sa.SeatRecheck(USER, ORG, db_check=step, clock=clock)
+    assert await r.due(0) is None
+    clock.t += 0.5
+    assert await r.due(0) is None, "inside the second the kept answer stands"
+    clock.t += 0.6
+    assert await r.due(0) == "seat_ended"
+    assert step.await_count == 2
+
+
+@pytest.mark.anyio
+async def test_an_ended_seat_is_not_kept():
+    step = AsyncMock(return_value="seat_ended")
+    r = sa.SeatRecheck(USER, ORG, db_check=step, clock=_Clock())
+    assert await r.due(0) == "seat_ended"
+    assert await r.due(0) == "seat_ended"
+    assert step.await_count == 2
 
 
 @pytest.mark.anyio
@@ -206,3 +244,52 @@ async def test_a_keys_stream_never_asks_the_persons_check():
         with pytest.raises(_PastTheCheck):
             await agen.__anext__()
     person.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_the_asks_of_the_same_moment_share_one_read(monkeypatch):
+    """a message reaches every tab at once: their seat asks are answered by ONE read (each by a read made after it asked), not one session each"""
+    import asyncio
+
+    reads: list[set] = []
+
+    async def read(pairs):
+        reads.append(set(pairs))
+        return {p: ("seat_ended" if p[0] == OTHER_USER else None) for p in pairs}
+
+    monkeypatch.setattr(sa, "_read_seats_db", read)
+    monkeypatch.setattr(sa, "_SEAT_READS", sa._SeatReads())
+    answers = await asyncio.gather(*(sa.person_seat_revoked_db(u, ORG) for u in (USER, OTHER_USER, USER)))
+    assert answers == [None, "seat_ended", None]
+    assert reads == [{(USER, ORG), (OTHER_USER, ORG)}]
+    assert await sa.person_seat_revoked_db(USER, ORG) is None
+    assert len(reads) == 2, "an ask after the read was answered gets a read of its own"
+
+
+@pytest.mark.anyio
+async def test_a_connection_that_ends_while_waiting_does_not_cancel_the_read_of_the_others(monkeypatch):
+    import asyncio
+
+    async def read(pairs):
+        await asyncio.sleep(0.05)
+        return {p: None for p in pairs}
+
+    monkeypatch.setattr(sa, "_read_seats_db", read)
+    monkeypatch.setattr(sa, "_SEAT_READS", sa._SeatReads())
+    leaving = asyncio.ensure_future(sa.person_seat_revoked_db(OTHER_USER, ORG))
+    staying = asyncio.ensure_future(sa.person_seat_revoked_db(USER, ORG))
+    await asyncio.sleep(0.02)
+    leaving.cancel()
+    assert await staying is None
+
+
+@pytest.mark.anyio
+async def test_a_failed_read_reaches_every_ask_and_is_skipped_as_one_check(monkeypatch):
+    import asyncio
+
+    async def read(pairs):
+        raise SQLAlchemyError("db down")
+
+    monkeypatch.setattr(sa, "_read_seats_db", read)
+    monkeypatch.setattr(sa, "_SEAT_READS", sa._SeatReads())
+    assert await asyncio.gather(sa.person_seat_revoked(USER, ORG), sa.person_seat_revoked(OTHER_USER, ORG)) == [None, None]

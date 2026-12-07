@@ -1,0 +1,32 @@
+# Overlay for docker-compose.yml that runs the local stack the way deploy/vm/compose.yml + deploy/vm/env/prod.yaml run prod,
+# so a swarm load test measures the code and not local defaults:
+#   docker compose -f docker-compose.yml -f backend/scripts/loadtest/compose.prodlike.yml up -d db backend
+# - DEBUG off: DEBUG=True turns on SQLAlchemy echo (app/core/database.py), which logs every statement.
+# - Pool 20+10 and PG LISTEN on, as prod.yaml. The memory cages and Postgres settings of the VM compose: db 1312m with
+#   shared_buffers=256MB and max_connections=60, backend 800m, frontend 576m. The VM itself is an e2-medium (2 vCPU, 4 GiB):
+#   run the Docker VM at that size too (colima start --cpu 2 --memory 4) so the containers share 2 CPUs as they do there.
+# - Postgres data on a named volume: the ./data/postgres bind mount crosses the macOS↔VM file share, whose fsync cost would
+#   inflate every write.
+services:
+  db:
+    command: ["postgres", "-c", "max_connections=60", "-c", "shared_buffers=256MB"]
+    mem_limit: 1312m
+    memswap_limit: 1312m
+    volumes: !override
+      - pgdata_prodlike:/var/lib/postgresql/data
+  backend:
+    mem_limit: 800m
+    memswap_limit: 800m
+    environment:
+      DEBUG: "False"
+      DB_POOL_SIZE: "20"
+      DB_MAX_OVERFLOW: "10"
+      DB_PGBOUNCER: "false"
+      PG_LISTEN_ENABLED: "true"
+      DB_TIMING_LOG_ENABLED: "${DB_TIMING_LOG_ENABLED:-false}"
+      MAX_SSE_CONNECTIONS: "${MAX_SSE_CONNECTIONS:-100}"  # the web tabs' stream cap per process (prod: the code default, 100)
+  frontend:
+    mem_limit: 576m
+    memswap_limit: 576m
+volumes:
+  pgdata_prodlike:

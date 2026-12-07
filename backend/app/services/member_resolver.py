@@ -1047,7 +1047,7 @@ async def _agents_lacking_the_rooms_project(
     """the AGENTS among `member_ids` that do not have the room's project (none when the room has no project) — the cut `without_agents_lacking_the_rooms_project` takes"""
     from app.models.conversation import Conversation
     from app.models.member import Member
-    from app.services.conversation_auth import agent_project_valid_for_room
+    from app.services.project_auth import project_access_holders
 
     project_id = (await session.execute(
         select(Conversation.project_id).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
@@ -1057,10 +1057,8 @@ async def _agents_lacking_the_rooms_project(
     agents = set((await session.execute(
         select(Member.id).where(Member.id.in_(member_ids), Member.org_id == org_id, Member.type == "agent")
     )).scalars().all())
-    return {
-        a for a in agents
-        if not await agent_project_valid_for_room(session, caller_is_agent=True, caller_id=a, conv_project_id=project_id, org_id=org_id)
-    }
+    # one statement for all of them (story 5049's set form of `has_project_access`, which `agent_project_valid_for_room` asks for one agent) — not one per agent of the room
+    return agents - await project_access_holders(session, project_id, org_id, agents) if agents else set()
 
 
 async def filter_org_member_ids(
