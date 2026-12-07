@@ -212,6 +212,16 @@ for (const vp of ['d1440', 'm390'] as const) {
       });
       expect(gap, 'the «다음» row is there').not.toBeNull();
       expect(Math.abs(gap!.bodyBottom - gap!.barBottom), `the «다음» row ends ${gap!.bodyBottom - gap!.barBottom}px above the scroll box's bottom`).toBeLessThanOrEqual(1);
+      // scrolled to the end, the last role card ends above the «다음» row (nothing is hidden under it)
+      const end = await page.evaluate(() => {
+        const body = document.querySelector('[data-testid="agents-window-body"]') as HTMLElement;
+        body.scrollTop = body.scrollHeight;
+        const bar = body.querySelector('.sticky') as HTMLElement;
+        const list = document.querySelector('[data-testid="recruiter-role-list"]') as HTMLElement;
+        const last = list.lastElementChild as HTMLElement;
+        return { lastBottom: last.getBoundingClientRect().bottom, barTop: bar.getBoundingClientRect().top };
+      });
+      expect(end.lastBottom, 'at the end of the scroll the last role card is not under the «다음» row').toBeLessThanOrEqual(end.barTop + 1);
       const hire = await measureWindow(page);
       expect(hire.r).toBeLessThanOrEqual(hire.vw + 0.5);
       expect(hire.scrollX, 'no sideways scroll on the hire tab').toBe(false);
@@ -224,9 +234,9 @@ for (const vp of ['d1440', 'm390'] as const) {
 // the standalone hire page is not touched by the window's fix: its «다음» row keeps its own sticky class (the page itself is the scroll box there), and the body padding rule lives only in the window
 test('[SID:5161] the standalone hire page keeps its own sticky row; only the window body drops its bottom padding', () => {
   const wizard = readFileSync(path.join(WEB, 'src/app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx'), 'utf8');
-  expect(wizard).toContain("const STEP_ACTIONS_STICKY = 'sticky bottom-0 z-10 border-t border-border bg-card py-3 pe-14 lg:pe-0';");
+  expect(wizard).toMatch(/const STEP_ACTIONS_STICKY = '[^']*\bsticky\b[^']*\bbottom-0\b[^']*'/);
   const win = readFileSync(path.join(WEB, 'src/components/chat/agents-window.tsx'), 'utf8');
-  expect(win).toContain("hireTab === 'hire' ? 'px-1 pt-1 pb-0' : 'p-1'");
+  expect(win).toMatch(/hireTab === 'hire' \? '[^']*\bpb-0\b[^']*' : 'p-1'/);
 });
 
 // the narrow list slots (lg 248 · the old 270): the word steps aside, the button reads «icon + number» and the three head buttons still fit on one line
