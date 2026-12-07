@@ -134,11 +134,14 @@ class PipeRegistry:
     async def _sweep(self) -> None:
         while True:
             await asyncio.sleep(self._sweep_s)
-            now = self._now()
-            for pipe in list(self._pipes.values()):
-                if pipe.machine.closed:
-                    continue
-                self._after(pipe, pipe.machine.tick(now), "timeout")
+            self._sweep_once()  # the loop's variables live in that call only: the coroutine's frame outlives every sleep and would keep the last pipe it saw
+
+    def _sweep_once(self) -> None:
+        now = self._now()
+        for pipe in list(self._pipes.values()):
+            if pipe.machine.closed:
+                continue
+            self._after(pipe, pipe.machine.tick(now), "timeout")
 
     # ── a connect (the route calls these in order) ──
     def preauth_enter(self, ip: str) -> bool:

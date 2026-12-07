@@ -610,3 +610,22 @@ async def test_a_capability_that_arrives_after_the_offer_window_finds_the_pipe_c
         await asyncio.wait_for(c.recv(), 3)
     await rig.settle(10)
     assert rig.reg.open_pipes == 0 and rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"timeout": 1}
+
+
+async def test_closed_pipes_are_not_kept_alive_by_the_sweeper(rig):
+    """found by a 10,000-cycle count (one closed pipe left per 1,000): the sweeper's loop variable kept the last pipe it had seen, for as long as it slept"""
+    import gc
+
+    for _ in range(8):
+        pid, caps = rig.offer()
+        a = await rig.connect(pid, "org1:devA", caps["a"])
+        h = await rig.connect(pid, "org1:devH", caps["h"])
+        await a.send(b"x")
+        await asyncio.wait_for(h.recv(), 3)
+        await a.close()
+        await h.close()
+        await rig.settle(4)  # the sweeper (every 0.02 s here) runs while the pipe is still in the map, then the pipe closes
+    await rig.settle(10)
+    gc.collect()
+    alive = [o for o in gc.get_objects() if type(o).__name__ == "_Pipe"]
+    assert rig.reg.open_pipes == 0 and alive == []
