@@ -159,6 +159,18 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   const subLine = (a: OrgAgentRow) => [runtimeLabel(a.runtime_type), a.role === 'member' ? null : agentRoleLabel(a.role, to)].filter(Boolean).join(' · ');
   const listRef = useRef<HTMLDivElement | null>(null);
   const openRow = (id: string) => { setDetailId(id); setNotice(null); };
+  // keyboard focus follows the view: the row that was pressed is replaced by the detail (focus goes to its first press); Back puts the focus on that row again
+  // (or on the first row when the agent is gone — deleted)
+  const shownDetail = useRef<string | null>(null);
+  useEffect(() => {
+    const was = shownDetail.current;
+    shownDetail.current = detailId;
+    if (detailId && !was) {
+      document.querySelector<HTMLElement>('[data-testid="agents-window-detail"] button')?.focus();
+    } else if (!detailId && was) {
+      (document.querySelector<HTMLElement>(`[data-testid="agents-window-row-${was}"]`) ?? listRef.current?.querySelector<HTMLElement>('[data-agents-row]'))?.focus();
+    }
+  }, [detailId]);
   // the whole row is the press: Enter / Space opens it, the arrow keys walk the rows
   const onRowKey = (e: React.KeyboardEvent<HTMLElement>, id: string) => {
     if (e.target !== e.currentTarget) return;
@@ -178,7 +190,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
         trailing={<Icon name="chevron_right" size="md" className="text-ds-ink-3" aria-hidden />}
         role="button"
         tabIndex={0}
-        aria-label={t('detailOpenAria', { name: rowLabels.get(a.id) ?? a.name })}
+        aria-label={t('detailOpenAria', { name: [rowLabels.get(a.id) ?? a.name, subLine(a)].filter(Boolean).join(' · ') })}
         data-agents-row=""
         data-testid={`agents-window-row-${a.id}`}
         className="cursor-pointer touch:min-h-ds-touch"

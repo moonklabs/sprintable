@@ -116,6 +116,16 @@ describe('목록 칸', () => {
     expect(document.activeElement).toBe(rows[0]);
     await act(async () => { rows[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     expect(q('agents-window-detail')!.textContent).toContain('켜진 하나');
+    // focus follows the view: into the detail, and back onto the same row
+    expect(q('agents-window-detail')!.contains(document.activeElement)).toBe(true);
+    await press(Array.from(q('agents-window-detail')!.querySelectorAll('button')).find((b) => b.textContent?.includes('목록으로')));
+    expect(document.activeElement).toBe(q('agents-window-row-on1'));
+  });
+
+  it('줄의 화면 읽기 이름에 둘째 줄(런타임)도 들어간다 — 이름이 같은 에이전트도 가려 읽힌다', async () => {
+    await mount();
+    expect(q('agents-window-row-on1')!.getAttribute('aria-label')).toContain('Claude Code');
+    expect(q('agents-window-row-on1')!.getAttribute('aria-label')).toContain('켜진 하나');
   });
 
   it('꺼진 에이전트만 있으면 빈 «켜짐» 상자 없이 접힘 줄만 나온다', async () => {
