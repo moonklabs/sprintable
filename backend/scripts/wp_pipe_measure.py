@@ -468,8 +468,6 @@ async def m6(out: dict) -> None:
         ("defaults · 1 MiB messages", None, None, 1 << 20),
         ("defaults · 16 MiB messages", None, None, (1 << 24) - 1024),
         ("ws_max_size=65,540 · 65,540 B records", 65540, None, 65540),
-        ("ws_max_queue=2 · 65,540 B records", None, 2, 65540),
-        ("ws_max_queue=2 · 1 MiB messages", None, 2, 1 << 20),
     ):
         srv = Server(ws_max_size, ws_max_queue)
         try:
@@ -496,20 +494,20 @@ async def m6(out: dict) -> None:
             peak = base["rss_mib"]
             samples = []
             sent_by_second: list = []
-            for _ in range(10):  # about 10 s: the offer window (15 s) is not over yet
+            for _ in range(6):  # about 6 s: the offer window (15 s) is not over yet — a pipe that ends does so at its first frame
                 await asyncio.sleep(1.0)
                 r = srv.rss_mib()
                 peak = max(peak, r)
                 samples.append(r)
                 sent_by_second.append(round(sent / (1 << 20), 1))
             t.cancel()
-            row6 = {"case": label, "message_bytes": msg, "client_bytes_accepted_by_its_own_send_MiB": round(sent / (1 << 20), 1), "memory_baseline_MiB": base["rss_mib"], "memory_peak_MiB": peak, "memory_delta_MiB": round(peak - base["rss_mib"], 1), "memory_by_second_MiB": samples, "client_sent_by_second_MiB": sent_by_second, "connection_closed_during_push": closed}
+            row6 = {"case": label, "message_bytes": msg, "client_bytes_accepted_by_its_own_send_MiB": round(sent / (1 << 20), 1), "memory_baseline_MiB": base["rss_mib"], "memory_peak_MiB": peak, "memory_delta_MiB": round(peak - base["rss_mib"], 1), "memory_by_second_MiB": samples, "client_sent_by_second_MiB": sent_by_second, "connection_closed_during_push": closed, "server_after": await snap(srv, "after")}
             results.append(row6)
             print(row6, flush=True)
             a.transport.abort()
         finally:
             srv.stop()
-    out["6_bytes_before_pairing"] = {"note": "the server reads none of these (the table has no `bytes` cell before PAIRED): the transport (uvicorn + websockets) queues them; the bound is the transport's own settings (ws_max_size per message · ws_max_queue messages · the socket buffers)", "cases": results}
+    out["6_bytes_before_pairing"] = {"note": "PO 12-07 rule: a client sends nothing before PAIRED. The server reads ONE frame of a connected side before the pair (the table's `early_data` cell): the pipe closes at it and nothing is kept, so what a client can make the server hold before the pair is one frame — bounded by the server-wide ws_max_size", "cases": results}
 
 
 async def run(only: set[str], out_file: str | None) -> None:

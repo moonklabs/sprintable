@@ -100,14 +100,14 @@ async def pair(rig: Rig):
     return pid, a, h
 
 
-async def test_a_paired_pipe_copies_bytes_both_ways_exactly_and_a_byte_sent_before_pairing_waits_in_line(rig):
+async def test_a_paired_pipe_copies_bytes_both_ways_exactly(rig):
     pid, caps = rig.offer()
     a = await rig.connect(pid, "org1:devA", caps["a"])
-    await a.send(b"early-from-app")  # the host is not here yet: the server reads nothing
     await rig.settle()
     assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
     h = await rig.connect(pid, "org1:devH", caps["h"])
-    assert await asyncio.wait_for(h.recv(), 3) == b"early-from-app"
+    await a.send(b"first-from-app")  # the pair is made: now a client may speak
+    assert await asyncio.wait_for(h.recv(), 3) == b"first-from-app"
     await h.send(b"\x00\x01reply")
     assert await asyncio.wait_for(a.recv(), 3) == b"\x00\x01reply"
     big = os.urandom(65540)
@@ -116,6 +116,61 @@ async def test_a_paired_pipe_copies_bytes_both_ways_exactly_and_a_byte_sent_befo
     await a.close()
     await rig.settle()
     assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+
+
+@pytest.mark.parametrize("frame", [b"early-from-app", "a text frame", b"", os.urandom(65540)])
+async def test_a_data_frame_before_the_pair_closes_the_pipe_and_the_registry_lets_it_go(rig, frame):
+    """PO 12-07: a client sends nothing before PAIRED. The server reads ONE frame to notice it: nothing is kept, the pipe ends, the word is early_data"""
+    pid, caps = rig.offer()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
+    await a.send(frame)
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+    assert rig.reg.closed_words == {"early_data": 1}
+    with pytest.raises(websockets.ConnectionClosed):
+        await asyncio.wait_for(a.recv(), 3)
+    with pytest.raises(websockets.exceptions.InvalidStatus):  # the pipe is gone: the same 404 as any unknown pipe
+        await rig.connect(pid, "org1:devH", caps["h"])
+
+
+async def test_a_side_that_leaves_before_the_pair_gives_its_slot_back_at_once_not_at_the_offer_window(rig):
+    pid, caps = rig.offer()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
+    await a.close()
+    await rig.settle()  # the fake clock did not move: no window ended — the server saw the side leave
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+    assert rig.reg.closed_words == {"peer_drop": 1}
+
+
+async def test_the_side_that_waited_for_the_pair_sends_its_first_record_after_it_and_it_is_copied(rig):
+    """the host connects first and waits; the app connects second and speaks; the host answers — the host's first frame was read by the
+    pre-pair read and must reach the app, in order"""
+    pid, caps = rig.offer()
+    h = await rig.connect(pid, "org1:devH", caps["h"])
+    await rig.settle()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await a.send(b"M1")
+    assert await asyncio.wait_for(h.recv(), 3) == b"M1"
+    await h.send(b"M2")
+    await h.send(b"M2b")
+    assert await asyncio.wait_for(a.recv(), 3) == b"M2"
+    assert await asyncio.wait_for(a.recv(), 3) == b"M2b"
+    await h.close()
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO
+
+
+async def test_a_frame_before_the_pair_from_the_second_role_closes_it_the_same_way(rig):
+    pid, caps = rig.offer()
+    h = await rig.connect(pid, "org1:devH", caps["h"])
+    await rig.settle()
+    await h.send(b"x")
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"early_data": 1}
 
 
 async def test_every_refusal_before_the_upgrade_is_the_same_404_with_an_empty_body(rig):
@@ -195,8 +250,9 @@ async def test_a_spent_capability_and_a_second_connect_of_the_same_role_are_refu
     assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
     await a.close()
     await rig.settle()
-    late = await rig.connect(pid, "org1:devH", caps["h"])  # the pipe is closed now: the same 404 as any other, found before the upgrade
-    assert late is not None
+    assert rig.reg.counters.as_dict() == ZERO  # the side that left was seen at once: nothing waits for the offer window
+    with pytest.raises(websockets.exceptions.InvalidStatus):  # the pipe is closed now: the same 404 as any other, found before the upgrade
+        await rig.connect(pid, "org1:devH", caps["h"])
 
 
 async def test_a_peer_that_leaves_closes_the_other_side_and_everything_goes_back_once(rig):

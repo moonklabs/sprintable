@@ -205,27 +205,44 @@ class PipeRegistry:
 
     async def _run_side(self, pipe: _Pipe, role: str, other: str) -> None:
         try:
-            await pipe.paired.wait()  # nothing is read before PAIRED
-            if pipe.machine.closed:
-                return
+            conn = pipe.sides[role].conn
+            assert conn is not None
+            first: dict | None = None
+            if not pipe.paired.is_set():
+                # before PAIRED the server reads only to see a side leave or a data frame — nothing is kept or copied. A client sends
+                # nothing before PAIRED (PO 12-07), so what a client can make the server hold before the pair is ONE frame.
+                first = await conn.receive()
+                if pipe.machine.closed:
+                    return
+                if first.get("type") == "websocket.disconnect":
+                    self._drop(pipe, "peer_drop", "peer_drop")
+                    return
+                if not pipe.paired.is_set():  # still before the pair: the frame is early data, the pipe ends
+                    self._drop(pipe, "early_data", "early_data")
+                    return
+                # the pair came while this read was waiting: the frame is the side's first record (a client that waited for its peer)
             writer = asyncio.get_running_loop().create_task(self._writer(pipe, other))
             pipe.tasks.append(writer)
-            await self._reader(pipe, role, other)
+            await self._reader(pipe, role, other, first)
         except asyncio.CancelledError:
             raise
         except Exception:  # a transport that failed is the end of the pipe, not of the server
             self._drop(pipe, "peer_drop", "transport")
 
-    async def _reader(self, pipe: _Pipe, role: str, other: str) -> None:
+    async def _reader(self, pipe: _Pipe, role: str, other: str, first: dict | None = None) -> None:
         conn = pipe.sides[role].conn
         assert conn is not None
         d = pipe.to[other]
         limit = limits()["directionBufferBytes"]
+        pending = first
         while not pipe.machine.closed:
-            if d.full:  # the other side is slow: read nothing until it has room again (the transport's own queue holds the rest back)
+            if pending is not None:
+                msg, pending = pending, None
+            elif d.full:  # the other side is slow: read nothing until it has room again (the transport's own queue holds the rest back)
                 await d.resume.wait()
                 continue
-            msg = await conn.receive()
+            else:
+                msg = await conn.receive()
             kind = msg.get("type")
             if kind == "websocket.disconnect":
                 self._drop(pipe, "peer_drop", "peer_drop")
