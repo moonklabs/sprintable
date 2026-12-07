@@ -1,0 +1,323 @@
+"""story 5154 — write one organization out as a bundle (a zip: `manifest.json` + `data/<table>.jsonl`).
+
+One read-only REPEATABLE READ transaction cuts the whole bundle, so it is one moment of the database (a story and its comments never come from two different seconds).
+The table list and the cut of each table come from `registry.TABLES` — this file decides nothing about WHAT is carried.
+
+The bundle file is written next to its final name with owner-only permission (0600; the folder 0700 when this call makes it), flushed to disk, then renamed: a bundle that
+exists is a complete one, and no other user of the machine can read the organization's conversations from it.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import uuid
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Table, and_, case, false, func, not_, null, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.core.database import Base
+from app.services.org_transfer.access import ensure_org_owner
+from app.services.org_transfer.encode import encode_value
+from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules
+from app.services.org_transfer.scrub import SECRET_SHAPES, clean_text_links, scrub_json
+from app.services.org_transfer.registry import (
+    CHILD,
+    CONTENT,
+    DROP,
+    EXCLUDE,
+    JSON_ALLOWED_KEYS,
+    JSON_POLICY,
+    NULLED_COLUMNS,
+    ORG,
+    ROOT,
+    SCRUB,
+    TABLES,
+    USER_REDACTIONS,
+    USERS,
+    exportable_columns,
+)
+
+FORMAT = "sprintable-org-bundle"
+FORMAT_VERSION = 1
+_FETCH = 2000
+
+@dataclass
+class TableResult:
+    kind: str
+    rows: int = 0
+    sha256: str = ""
+    columns: list[str] = field(default_factory=list)
+    dropped: int = 0
+
+
+@dataclass
+class ExportResult:
+    path: Path
+    manifest: dict[str, Any]
+
+
+class OrgNotFoundError(LookupError):
+    pass
+
+
+def table_where(table_name: str, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """The rows of `table_name` that belong to the organization — as one SQL condition. CHILD tables nest their parent's condition."""
+    spec = TABLES[table_name]
+    tbl: Table = Base.metadata.tables[table_name]
+    if spec.kind == ROOT:
+        return tbl.c.id == org_id
+    if spec.kind == ORG:
+        return tbl.c.org_id == org_id
+    if spec.kind == CHILD:
+        assert spec.via is not None
+        col, parent = spec.via
+        ptbl: Table = Base.metadata.tables[parent]
+        return tbl.c[col].in_(select(ptbl.c.id).where(table_where(parent, org_id)))
+    if spec.kind == USERS:
+        om, mem = Base.metadata.tables["org_members"], Base.metadata.tables["members"]
+        return or_(
+            tbl.c.id.in_(select(om.c.user_id).where(om.c.org_id == org_id)),
+            tbl.c.id.in_(select(mem.c.user_id).where(and_(mem.c.org_id == org_id, mem.c.user_id.is_not(None)))),
+        )
+    raise ValueError(f"{table_name} is not carried")
+
+
+def carried_tables() -> list[str]:
+    return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
+
+
+def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str], links: dict[str, int]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    nulled = NULLED_COLUMNS.get(table_name, ())
+    for name in cols:
+        v = row._mapping[name]
+        if table_name == "users" and name in USER_REDACTIONS:
+            v = USER_REDACTIONS[name]
+        elif name in nulled:
+            v = None
+        policy = JSON_POLICY.get((table_name, name))
+        if policy in (SCRUB, CONTENT) and v is not None:
+            blank_names: dict[str, int] = {}
+            v, n = scrub_json(v, names=policy == SCRUB, allowed=JSON_ALLOWED_KEYS.get((table_name, name)) if policy == SCRUB else None, blanked=blank_names, valid_ids=valid_ids)
+            if n:
+                scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n
+            for k, c in blank_names.items():
+                slot = blanked_keys.setdefault(f"{table_name}.{name}", {})
+                slot[k] = slot.get(k, 0) + c
+        elif policy == DROP:
+            v = None
+        elif isinstance(v, str) and "://" in v and "?" in v:
+            # a plain text column (an avatar address, a link someone saved): a signed link loses its signature, the same as inside JSON
+            v, n = clean_text_links(v)
+            if n:
+                links[f"{table_name}.{name}"] = links.get(f"{table_name}.{name}", 0) + n
+        out[name] = encode_value(v)
+    return out
+
+
+def _in_org(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """a row of `table` is this organization's: by the registry for a carried table, by its own `org_id` for a table that is not carried (a connection, a desktop setup)"""
+    if TABLES[table].kind != EXCLUDE:
+        return table_where(table, org_id)
+    return Base.metadata.tables[table].c.org_id == org_id
+
+
+def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing). A typed column (`entity_id` + `entity_type`) is checked against the table
+    of ITS type; a type this list does not know cannot be told to be this organization's, so it is treated as outside (cut, and counted as «unknown type»)."""
+    tbl = Base.metadata.tables[rule.table]
+    col = tbl.c[rule.column]
+    if rule.type_column is not None:
+        tcol = tbl.c[rule.type_column]
+        parts = []
+        for kind, target in ENTITY_TABLE.items():
+            tt = Base.metadata.tables[target]
+            parts.append(and_(tcol == kind, col.in_(select(tt.c.id).where(_in_org(target, org_id)))))
+        return func.coalesce(or_(*parts), false())
+    conds = []
+    for t in rule.targets:
+        target = Base.metadata.tables[t]
+        conds.append(col.in_(select(target.c[rule.target_column]).where(_in_org(t, org_id))))
+    return func.coalesce(or_(*conds), false())
+
+
+def _unmapped_filter(rule: RefRule) -> ColumnElement[bool]:
+    tbl = Base.metadata.tables[rule.table]
+    return and_(tbl.c[rule.column].is_not(None), or_(tbl.c[rule.type_column].is_(None), tbl.c[rule.type_column].not_in(list(ENTITY_TABLE))))
+
+
+_RULES_BY_TABLE: dict[str, list[RefRule]] | None = None
+
+
+def _rules_of(table: str) -> list[RefRule]:
+    global _RULES_BY_TABLE
+    if _RULES_BY_TABLE is None:
+        _RULES_BY_TABLE = {}
+        for r in ref_rules():
+            _RULES_BY_TABLE.setdefault(r.table, []).append(r)
+    return _RULES_BY_TABLE.get(table, [])
+
+
+def _count_secret_shapes(value: Any) -> int:
+    if isinstance(value, str):
+        return len(SECRET_SHAPES.findall(value))
+    if isinstance(value, list):
+        return sum(_count_secret_shapes(v) for v in value)
+    if isinstance(value, dict):
+        return sum(_count_secret_shapes(v) for v in value.values())
+    return 0
+
+
+async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None) -> ExportResult:
+    """Write the bundle of `org_id` to `dest` (a file path). `exported_at` is passed in (the manifest says when). The caller has already checked who may do this
+    (`access.ensure_org_owner`). `requested_by` makes the owner check part of the export's own snapshot: the same read-only transaction that cuts the data first confirms the
+    person is a live owner — an owner switched off a moment after a separate check cannot still take the organization out."""
+    dest = Path(dest)
+    if not dest.parent.exists():
+        dest.parent.mkdir(parents=True, mode=0o700)
+    tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.part")
+    results: dict[str, TableResult] = {}
+    findings: dict[str, int] = {}
+    scrubbed: dict[str, int] = {}
+    blanked_keys: dict[str, dict[str, int]] = {}
+    links: dict[str, int] = {}
+    cut: dict[str, int] = {}
+    unmapped: dict[str, int] = {}
+    org_info: dict[str, Any] = {}
+    head: str | None = None
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as raw:
+            async with engine.connect() as conn:
+                conn = await conn.execution_options(isolation_level="REPEATABLE READ")
+                await conn.execute(text("SET TRANSACTION READ ONLY"))
+                if requested_by is not None:
+                    await ensure_org_owner(conn, org_id, requested_by)  # type: ignore[arg-type]  # only `.execute` is used
+                org_tbl = Base.metadata.tables["organizations"]
+                org_row = (await conn.execute(select(org_tbl.c.id, org_tbl.c.name, org_tbl.c.slug).where(org_tbl.c.id == org_id))).first()
+                if org_row is None:
+                    raise OrgNotFoundError(str(org_id))
+                org_info = {"id": str(org_row.id), "name": org_row.name, "slug": org_row.slug}
+                head = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one_or_none()
+                # the ids a configuration value may name: this organization's people, projects, and the organization itself (a UUID under an allowed key that is none of them is
+                # another organization's — or nothing's — and is blanked)
+                ids: set[str] = {str(org_id)}
+                for t in ("members", "projects", "users", "agent_personas"):
+                    tt = Base.metadata.tables[t]
+                    ids.update(str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, org_id)))).scalars())
+                # the global role-template catalog is no organization's: a persona may name one of its rows
+                rt = Base.metadata.tables["role_templates"]
+                ids.update(str(i) for i in (await conn.execute(select(rt.c.id))).scalars())
+                valid_ids = frozenset(ids)
+                with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                    for name in carried_tables():
+                        spec, tbl = TABLES[name], Base.metadata.tables[name]
+                        order = [tbl.c[c.name] for c in tbl.primary_key]
+                        cols = exportable_columns(name)
+                        # A row is the organization's by its own `org_id` / its parent — but a row of ours can still NAME a row of another organization (a project access of our
+                        # project for their member). A reference leaves only when it lands on a row of THIS organization: an optional one is written as NULL (counted), a required
+                        # one takes the row out (counted).
+                        rules = {r.column: r for r in _rules_of(name)} if name != "users" else {}
+                        select_cols: list[Any] = []
+                        cut_flags: list[str] = []
+                        required_ok: list[ColumnElement[bool]] = []
+                        for c in cols:
+                            r = rules.get(c)
+                            if r is not None and r.nullable:
+                                ok = _reference_ok(r, org_id)
+                                select_cols.append(case((ok, tbl.c[c]), else_=null()).label(c))
+                                select_cols.append(and_(tbl.c[c].is_not(None), not_(ok)).label(f"__cut_{c}"))
+                                cut_flags.append(c)
+                            else:
+                                select_cols.append(tbl.c[c])
+                                if r is not None:
+                                    required_ok.append(_reference_ok(r, org_id))
+                        for r in rules.values():
+                            if r.type_column is not None and r.column in cols:
+                                n_un = (await conn.execute(select(func.count()).select_from(tbl).where(table_where(name, org_id), _unmapped_filter(r)))).scalar_one()
+                                if n_un:
+                                    unmapped[f"{name}.{r.column}"] = n_un
+                        base = table_where(name, org_id)
+                        q = select(*select_cols).where(base, *required_ok).order_by(*order)
+                        if required_ok:
+                            res_dropped = (await conn.execute(select(func.count()).select_from(tbl).where(base, not_(and_(*required_ok))))).scalar_one()
+                        else:
+                            res_dropped = 0
+                        h = hashlib.sha256()
+                        res = TableResult(kind=spec.kind, columns=cols, dropped=res_dropped)
+                        with zf.open(f"data/{name}.jsonl", "w") as out:
+                            stream = await conn.stream(q.execution_options(yield_per=_FETCH))
+                            async for row in stream:
+                                values = _row_values(name, cols, row, scrubbed, blanked_keys, valid_ids, links)
+                                for c in cut_flags:
+                                    if row._mapping[f"__cut_{c}"]:
+                                        cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
+                                line = (json.dumps(values, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                                out.write(line)
+                                h.update(line)
+                                res.rows += 1
+                                n = sum(_count_secret_shapes(v) for v in values.values())
+                                if n:
+                                    for k, v in values.items():
+                                        m = _count_secret_shapes(v)
+                                        if m:
+                                            findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
+                        res.sha256 = h.hexdigest()
+                        results[name] = res
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links)
+                    zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
+            raw.flush()
+            os.fsync(raw.fileno())
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+    return ExportResult(path=dest, manifest=manifest)
+
+
+def _manifest(
+    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]], links: dict[str, int],
+) -> dict[str, Any]:
+    return {
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "exported_at": exported_at.isoformat(),
+        "organization": org,
+        "schema_head": head,
+        "tables": {n: {"kind": r.kind, "rows": r.rows, "sha256": r.sha256, "columns": r.columns} for n, r in sorted(results.items())},
+        "excluded": {n: {"category": s.category, "reason": s.reason} for n, s in sorted(TABLES.items()) if s.kind == EXCLUDE},
+        "redactions": {"users": sorted(USER_REDACTIONS), "nulled_columns": {t: list(c) for t, c in NULLED_COLUMNS.items()}},
+        # how many secret-SHAPED strings are inside the people's own words (counted per column, never shown) — a bundle of a team that pasted a key into a chat carries that chat
+        "secret_shaped_strings": dict(sorted(findings.items())),
+        # what was NOT carried because it did not belong to this organization or could hold a secret — by table · column · count (never the value)
+        "references_cut": {
+            "optional_references_written_as_null": dict(sorted(cut.items())),
+            "rows_left_out_for_a_required_reference_outside_the_organization": {n: r.dropped for n, r in sorted(results.items()) if r.dropped},
+            # a typed reference (`entity_id` + `entity_type`) whose type word the reference list does not know cannot be told to be this organization's: it counts as outside
+            # (among the two counts above too) — how many rows, by column
+            "of_unknown_type": dict(sorted(unmapped.items())),
+        },
+        "json_scrubbed": dict(sorted(scrubbed.items())),
+        # signed links (a signature / token / key in the query string) whose signature was taken out of a plain text column, by column
+        "signed_links_stripped": dict(sorted(links.items())),
+        # configuration columns carry a string only under a key the code reads: the key NAMES whose strings were left out (never the values), per column and how many —
+        # what the person taking the bundle in has to put back by hand
+        "json_blanked_keys": {c: dict(sorted(k.items())) for c, k in sorted(blanked_keys.items())},
+        "json_policy": {
+            "scrub": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SCRUB),
+            "scrub_columns_with_no_allowed_key": sorted(f"{t}.{c}" for (t, c), k in JSON_ALLOWED_KEYS.items() if not k),
+            "drop": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == DROP),
+            "content": len([1 for p in JSON_POLICY.values() if p == CONTENT]),
+        },
+        "blobs": {"carried": False, "note": "files are carried by a later piece of story 5154"},
+    }
