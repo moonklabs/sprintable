@@ -50,3 +50,29 @@ export function withHireParam(search: string, on: boolean): string {
   const q = params.toString();
   return q ? `?${q}` : '';
 }
+
+export interface LinkPress {
+  href: string;
+  target?: string | null;
+  download?: boolean;
+  button: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+}
+
+/**
+ * Whether a link press takes this tab to another page of the app — the only press the key guard holds back.
+ * A new-tab or download link, a modified or non-primary click, another origin, a custom scheme (it opens the desktop app and the page stays)
+ * and a jump inside the current page all leave the window where it is.
+ */
+export function pressLeavesPage(press: LinkPress, currentHref: string): boolean {
+  if (press.target === '_blank' || press.download || press.button !== 0) return false;
+  if (press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return false;
+  let to: URL; let here: URL;
+  try { to = new URL(press.href, currentHref); here = new URL(currentHref); } catch { return false; }
+  if (to.protocol !== 'http:' && to.protocol !== 'https:') return false;
+  if (to.origin !== here.origin) return false;
+  return !(to.pathname === here.pathname && to.search === here.search);
+}

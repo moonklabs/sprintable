@@ -44,6 +44,7 @@ import { buildCodexConfigToml } from '@/lib/codex-mcp-config';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { AgentLimitBanner } from '@/components/agents/agent-limit-banner';
 import { agentLimitOf, type AgentLimit } from '@/lib/agent-limit';
+import { pressLeavesPage } from '@/lib/agents-window-rules';
 import { useOrgRemoteControl, connectedSetupsOf } from '@/lib/org-remote-control';
 
 // ─── 상수/헬퍼 ──────────────────────────────────────────────────────────────
@@ -1262,7 +1263,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
       onClickCapture={inWindow && onLeaveAttempt ? (e) => {
         if (!(keyShown && !keyKept)) return;
         const a = (e.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null;
-        if (!a || a.target === '_blank' || a.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        if (!a || !pressLeavesPage({ href: a.href, target: a.target, download: a.hasAttribute('download'), button: e.button, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey }, window.location.href)) return;
         e.preventDefault(); e.stopPropagation();
         onLeaveAttempt(a.href);
       } : undefined}
