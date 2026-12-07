@@ -260,3 +260,28 @@ async def test_when_the_planner_hashes_instead_of_using_the_index_the_room_is_st
             assert read <= 3 * table, f"the statement read {read} lines of conversation_messages (the table holds ~{table}; asking the first person line once per agent line reads ~{BIG_ROOM_LINES} × that)\n{_tree(plan)}"
     finally:
         await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_the_deeplink_room_is_chosen_without_reading_rooms_the_requester_is_not_in():
+    """perf: the deeplink's room is one of the REQUESTER'S rooms, so a room they are not in is never asked for its first person line (an organization's agent-only rooms are most of its lines: 950 rooms of
+    500 000 lines took 106 ms of a checklist read, which every signed-in document waits for)."""
+    from app.services.onboarding_activation import get_first_instruction_conversation_id
+
+    engine, Session = await _session_factory()
+    try:
+        focus = await _big_world(Session, big_room_lines=BIG_ROOM_LINES)  # the big agent-only room: the requester is not in it
+        async with Session() as s:
+            mine = await _room(s, focus, "mine")
+            await _participant(s, mine, focus["admin_om"])
+            await _line(s, mine, focus["admin_om"], 15)
+            await _line(s, mine, focus["agent_id"], 5)
+            await s.commit()
+            assert await get_first_instruction_conversation_id(s, focus["org_id"], focus["admin_user"]) == mine
+        _read, _seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, lambda s: get_first_instruction_conversation_id(s, focus["org_id"], focus["admin_user"]))
+        nodes: list = []
+        _walk(plan, nodes)
+        examined = sum((n.get("Actual Rows", 0) + n.get("Rows Removed by Filter", 0)) * n.get("Actual Loops", 1) for n in nodes if n.get("Relation Name") == "conversation_messages")
+        assert examined <= 50, f"{examined} lines of conversation_messages examined to choose among the requester's one room of 2 lines\n{_tree(plan)}"
+    finally:
+        await engine.dispose()
