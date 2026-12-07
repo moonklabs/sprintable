@@ -80,7 +80,7 @@ def samples(path: str) -> list[dict]:
         except (ValueError, IndexError):
             continue
         cpu, mem = {}, {}
-        for name, c, m in re.findall(r"(\S+-(?:backend|db|frontend)-1) ([\d.]+)% (\S+) /", line):
+        for name, c, m in re.findall(r"(\S+-(?:backend|realtime|db|frontend)-1) ([\d.]+)% (\S+) /", line):
             role = name.rsplit("-", 2)[-2]
             cpu[role], mem[role] = float(c), mem_mb(m)
         rows.append({"ts": ts, "cpu": cpu, "mem": mem})
@@ -127,9 +127,11 @@ def main() -> int:
         total = [sum(r["cpu"].values()) for r in steady]
         be = [r["cpu"].get("backend", 0) for r in steady]
         db = [r["cpu"].get("db", 0) for r in steady]
+        rt = [r["cpu"]["realtime"] for r in steady if "realtime" in r["cpu"]]  # the streams' own process (compose.laptop-split.yml)
+        rt_part = f" · realtime {statistics.fmean(rt):.0f}% of one core (max {max(rt):.0f})" if rt else ""
         mach = statistics.fmean(total) / cores
         check("server CPU ≤ 70 % of the machine", mach <= 70,
-              f"all containers {mach:.0f}% of {cores:g} cores · backend {statistics.fmean(be):.0f}% of one core (max {max(be):.0f}) · db {statistics.fmean(db):.0f}% · n={len(steady)}")
+              f"all containers {mach:.0f}% of {cores:g} cores · backend {statistics.fmean(be):.0f}% of one core (max {max(be):.0f}){rt_part} · db {statistics.fmean(db):.0f}% · n={len(steady)}")
         bmem = [r["mem"].get("backend", 0) for r in steady]
         q = max(1, len(bmem) // 4)
         grow = statistics.fmean(bmem[-q:]) / max(1.0, statistics.fmean(bmem[q : 2 * q] or bmem[:q]))

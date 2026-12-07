@@ -21,6 +21,9 @@ One process cannot drive 2,000 streams and hundreds of fresh connections a secon
 `--warm` connects every agent once and acks its connection test, so a measured run starts with agents that were already set up (a fresh
 seed's first connect makes the server start a test and tell every person in the org: that is day one, not a working day).
 
+`--stream-base` sends the streams (and their acks) to another origin than the rest — the install that runs the streams in their own
+process (app.realtime_main, compose.laptop-split.yml). Default: `--base`.
+
 Each shard reports its own CPU share and event-loop lag; a shard that was itself
 saturated makes the run unusable (fleet_report.py says so). Prints one JSON with raw latencies (fleet_report.py merges the shards).
 
@@ -193,7 +196,7 @@ async def run(a: argparse.Namespace) -> dict:
     creds = json.load(open(a.creds))
     groups = creds["groups"][: a.people or None]
     if a.warm:
-        return await warm(a.base, groups, a.timeout)
+        return await warm(a.stream_base or a.base, groups, a.timeout)
     if a.make_rooms:
         rooms = await make_rooms(a.base, groups, a.timeout)
         json.dump(rooms, open(a.make_rooms, "w"))
@@ -218,7 +221,7 @@ async def run(a: argparse.Namespace) -> dict:
     for g, room, agent, working in plan:
         if a.ramp > 0:
             await asyncio.sleep(a.ramp / len(plan))
-        tasks.append(asyncio.create_task(stream_loop(a.base, agent, st, stop, a.timeout, kinds)))
+        tasks.append(asyncio.create_task(stream_loop(a.stream_base or a.base, agent, st, stop, a.timeout, kinds)))
         if working:
             tasks.append(asyncio.create_task(tool_loop(a.base, g, room, agent, st, stop, a.tool_interval, a.timeout)))
             if a.msg_interval > 0:
@@ -248,6 +251,7 @@ async def run(a: argparse.Namespace) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--base", default="http://localhost:8000")
+    p.add_argument("--stream-base", default=None, help="origin of the agent streams and their acks (default: --base)")
     p.add_argument("--creds", required=True, help="JSON from seed_loadtest_people_agents.py")
     p.add_argument("--make-rooms", help="create every person's room and write {member_id: room id} here, then exit")
     p.add_argument("--warm", action="store_true", help="connect every agent once, ack its connection test, exit")
