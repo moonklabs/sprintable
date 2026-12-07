@@ -110,7 +110,8 @@ const boxes = (page: Page) => page.evaluate(() => {
   return { head: { r: head.getBoundingClientRect().right, h: head.getBoundingClientRect().height }, agents: r('chat-list-agents'), add: r('chat-list-new'), more: r('chat-list-options'), count: r('chat-list-count') };
 });
 
-const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+// only the animations that END (the window's open) — a skeleton's pulse never finishes
+const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime as number)).map((a) => a.finished.catch(() => null))));
 const measureWindow = async (page: Page) => { await settled(page); return page.evaluate(() => {
   const win = document.querySelector('[data-testid="agents-window"]') as HTMLElement;
   const wr = win.getBoundingClientRect();
@@ -178,6 +179,7 @@ for (const vp of ['d1440', 'm390'] as const) {
 // the narrow list slots (lg 248 · the old 270): the word steps aside, the button reads «icon + number» and the three head buttons still fit on one line
 for (const rail of [248, 270]) {
   test(`[SID:5161] the ${rail}px list: the head button is icon + number and the three buttons fit the head without overlap`, async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
     await open(page, 'd1440', 'light');
     await page.evaluate((w) => { (document.getElementById('rail') as HTMLElement).style.width = `${w}px`; }, rail);
     const b = await boxes(page);

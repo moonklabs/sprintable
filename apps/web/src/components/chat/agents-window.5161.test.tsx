@@ -170,6 +170,15 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(q('agents-window-open-stories')!.textContent).toContain('열린 장은 없어요');
   });
 
+  it('⭐조직에 서버 자신의 발행자뿐이면 빈 목록 상자가 아니라 «아직 없어요» 빈 화면이 나온다', async () => {
+    const keep = agents.splice(0, agents.length, agents.find((a) => a.id === 'pub')!);
+    try {
+      await mount();
+      expect(q('agents-window-active')).toBeNull();
+      expect(document.body.textContent).toContain('아직 에이전트가 없어요');
+    } finally { agents.splice(0, agents.length, ...keep); }
+  });
+
   it('⭐서버 자신의 발행자(켜져 있음)는 켜진 목록에도 접힘에도 없고, «끄기»를 받을 길이 없다', async () => {
     await mount();
     expect(q('agents-window-row-pub')).toBeNull();

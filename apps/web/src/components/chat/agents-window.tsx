@@ -86,8 +86,9 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   }, [open]);
 
   const { active, inactive } = useMemo(() => splitAgentsForWindow(agents), [agents]);
-  const rowLabels = useMemo(() => memberRowLabels(agents, tc, (a) => agentRoleLabel(a.role, to) ?? ''), [agents, tc, to]);
-  const detail = detailId ? agents.find((a) => a.id === detailId) ?? null : null;
+  const listed = useMemo(() => [...active, ...inactive], [active, inactive]); // what the window shows: the server's own publisher is in neither group
+  const rowLabels = useMemo(() => memberRowLabels(listed, tc, (a) => agentRoleLabel(a.role, to) ?? ''), [listed, tc, to]);
+  const detail = detailId ? listed.find((a) => a.id === detailId) ?? null : null;
   const canManage = canManageAgentActivation(isAdmin);
   const hireTab: WindowTab = tab === 'hire' && isAdmin ? 'hire' : 'list';
 
@@ -173,7 +174,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
     <p className="p-3 text-ds-body text-ds-ink-2" role="status" data-testid="agents-window-loading">{t('listLoading')}</p>
   ) : state === 'error' ? (
     <ErrorState description={t('listLoadFailed')} onRetry={() => void onRefresh()} data-testid="agents-window-error" />
-  ) : agents.length === 0 ? (
+  ) : listed.length === 0 ? (
     <EmptyState title={t('empty')} />
   ) : (
     <div className="flex flex-col gap-2">
