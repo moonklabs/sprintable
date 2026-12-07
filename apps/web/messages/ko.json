@@ -2594,8 +2594,8 @@
     "deactivateAgentDialogConfirm": "비활성화",
     "retireAgent": "지우기",
     "retireAgentDialogTitle": "{name} 지우기",
-    "retireAgentDialogBody": "지우면 되돌릴 수 없어요. 이 에이전트의 키는 쓸 수 없게 되고, 설정 · 접근 · 세션 · 기억이 지워져요. 지난 메시지와 장 기록은 남아요.",
-    "retireAgentOpenStories": "이 에이전트가 맡은 열린 장이 {count}개 있어요. 지운 뒤 다른 사람에게 다시 맡겨 주세요.",
+    "retireAgentDialogBody": "지우면 되돌릴 수 없어요. 이 에이전트의 키는 쓸 수 없게 되고, 설정 · 접근 · 세션 · 기억이 지워져요. 지난 메시지와 스토리 기록은 남아요.",
+    "retireAgentOpenStories": "이 에이전트가 맡은 열린 스토리가 {count}개 있어요. 지운 뒤 다른 사람에게 다시 맡겨 주세요.",
     "retireAgentDialogConfirm": "지우기",
     "agentRetired": "에이전트를 지웠어요.",
     "agentRetireBusy": "에이전트가 지금 바뀌는 중이에요. 잠시 뒤 다시 눌러 주세요.",
@@ -5661,8 +5661,8 @@
   "chats": {
     "agentsWindow": {
       "retirePlanLoading": "계획을 읽는 중이에요…",
-      "retirePlanUnknown": "열린 장이 있는지 읽지 못했어요. 지우면 서버가 열린 장이 있는지 다시 확인해요.",
-      "retirePlanNone": "이 에이전트가 맡은 열린 장은 없어요.",
+      "retirePlanUnknown": "열린 스토리가 있는지 읽지 못했어요. 열린 스토리가 있어도 지우기는 막히지 않으니, 지우기 전에 스토리 목록에서 이 에이전트가 맡은 스토리를 확인해 주세요.",
+      "retirePlanNone": "이 에이전트가 맡은 열린 스토리는 없어요.",
       "back": "뒤로",
       "buttonWord": "에이전트",
       "title": "에이전트 관리",

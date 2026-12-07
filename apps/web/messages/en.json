@@ -5661,7 +5661,7 @@
   "chats": {
     "agentsWindow": {
       "retirePlanLoading": "Reading the plan…",
-      "retirePlanUnknown": "Could not read whether it holds open stories. The server checks again when you delete.",
+      "retirePlanUnknown": "Could not read whether it holds open stories. Open stories do not stop the delete, so look at its stories before you delete it.",
       "retirePlanNone": "This agent holds no open stories.",
       "back": "Back",
       "buttonWord": "Agents",
