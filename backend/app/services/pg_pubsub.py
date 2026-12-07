@@ -222,9 +222,14 @@ async def _dispatch_received(payload_str: str) -> None:
 
     try:
         from app.routers.events import _push_to_agent
-        if target == "org":
-            # story #2139/#2132 근본수정: publish_event()/_subscribers 삭제 — target="org"
-            # 발행 자체가 이제 코드 어디에도 없다(발행 측이 전부 push_to_org_members()로
+        if target == "org" and event_type == "presence":
+            # an organization's presence change, told once for the whole organization (presence_events._announce_presence): this
+            # process's own window merges it and hands it to the people whose stream is open here
+            from app.services.presence_events import receive_presence
+            await receive_presence(target_id, data.get("changes"))
+        elif target == "org":
+            # story #2139/#2132 근본수정: publish_event()/_subscribers 삭제 — presence 말고는 target="org"
+            # 발행이 코드 어디에도 없다(발행 측이 전부 push_to_org_members()로
             # 개별 "agent" target push로 바뀜). 이 분기가 실제로 도달하면 어딘가 옛 발행
             # 경로가 남아있다는 신호라 조용히 넘기지 않고 경고로 남긴다.
             logger.warning(

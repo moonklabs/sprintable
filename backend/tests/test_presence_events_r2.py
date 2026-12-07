@@ -84,23 +84,35 @@ async def test_emit_conversation_working_publishes_shape():
     assert kwargs["member_ids"] == {participant_id}
 
 
+def _presence_here():
+    """what this process hands its own people (`events.push_to_org_people_here`, local queues) and the notices it tells the other processes (`event_broker.publish`)"""
+    sent: list[tuple[str, str, dict]] = []
+    told = AsyncMock()
+    return sent, told, (
+        patch("app.routers.events.push_to_org_people_here", new=lambda org_id, event_type, data: sent.append((org_id, event_type, data))),
+        patch("app.services.event_broker.event_broker.publish", new=told),
+    )
+
+
+async def _settle():
+    import asyncio
+    for _ in range(3):   # the notice is a fire-and-forget task
+        await asyncio.sleep(0)
+
+
 @pytest.mark.anyio
 async def test_emit_presence_publishes_trigger():
-    """presence는 **org 전체**에게 간다 — member_ids를 명시하지 않아 push_to_org_members가
-    org_members 전체를 자체 해소하게 한다(#2139 §3 확定)."""
+    """presence는 **org 전체**(그 조직의 사람)에게 간다 — 이 프로세스의 사람에게는 바로, 다른 프로세스에는 조직 단위 알림 한 건으로(#2139 §3 확定)."""
     from app.services import presence_events
 
     org = uuid.uuid4()
-    with patch("app.routers.events.push_to_org_members", new=AsyncMock()) as pub:
+    sent, told, (p_here, p_told) = _presence_here()
+    with p_here, p_told:
         await presence_events.emit_presence(org)
+        await _settle()
 
-    pub.assert_awaited_once()
-    args, kwargs = pub.await_args
-    assert args[0] == str(org)
-    assert args[1] == "presence"
-    assert args[2] == {}
-    # ⭐핵심 회귀가드 — member_ids를 넘기지 않아야 org 전체로 해소된다(참가자만으로 좁히면 안 됨).
-    assert kwargs.get("member_ids") is None
+    assert sent == [(str(org), "presence", {})]
+    told.assert_awaited_once_with("org", str(org), "presence", {})   # ONE notice for the organization — not one per person
 
 
 @pytest.mark.anyio
@@ -110,13 +122,13 @@ async def test_emit_presence_carries_what_changed_to_the_whole_org():
     from app.services import presence_events
 
     org, agent = uuid.uuid4(), str(uuid.uuid4())
-    with patch("app.routers.events.push_to_org_members", new=AsyncMock()) as pub:
+    sent, told, (p_here, p_told) = _presence_here()
+    with p_here, p_told:
         await presence_events.emit_presence(org, [{"member_id": agent, "working": True}])
+        await _settle()
 
-    args, kwargs = pub.await_args
-    assert args[1] == "presence"
-    assert args[2] == {"changes": [{"member_id": agent, "working": True}]}
-    assert kwargs.get("member_ids") is None
+    assert sent == [(str(org), "presence", {"changes": [{"member_id": agent, "working": True}]})]
+    told.assert_awaited_once_with("org", str(org), "presence", {"changes": [{"member_id": agent, "working": True}]})
 
 
 @pytest.mark.anyio
@@ -124,8 +136,10 @@ async def test_emit_best_effort_swallows_publish_failure():
     """발행 실패가 caller 흐름을 깨면 안 됨(메시지 dispatch/reply 보호) — 예외 swallow."""
     from app.services import presence_events
 
-    with patch("app.routers.events.push_to_org_members", new=AsyncMock(side_effect=RuntimeError("bus down"))):
+    with patch("app.routers.events.push_to_org_people_here", side_effect=RuntimeError("queues broken")), \
+         patch("app.services.event_broker.event_broker.publish", new=AsyncMock(side_effect=RuntimeError("bus down"))):
         await presence_events.emit_presence(uuid.uuid4())  # no raise
+        await _settle()
 
     factory, _db = _patch_session_factory([])
     with patch("app.core.database.async_session_factory", factory), \
@@ -184,11 +198,10 @@ async def test_a_burst_of_presence_changes_reaches_the_org_as_two_frames_with_th
 
     org, a, b = uuid.uuid4(), str(uuid.uuid4()), str(uuid.uuid4())
     sent: list[tuple[float, dict]] = []
+    told = AsyncMock()
 
-    async def record(org_id, event_type, data, **kw):
-        sent.append((time.monotonic(), data))
-
-    with patch("app.routers.events.push_to_org_members", new=record):
+    with patch("app.routers.events.push_to_org_people_here", new=lambda org_id, event_type, data: sent.append((time.monotonic(), data))), \
+         patch("app.services.event_broker.event_broker.publish", new=told):
         t0 = time.monotonic()
         await presence_events.emit_presence(org, [{"member_id": a, "working": True}])
         for i in range(20):   # 20 more changes inside the window: a toggles, b goes online then working
@@ -204,6 +217,7 @@ async def test_a_burst_of_presence_changes_reaches_the_org_as_two_frames_with_th
     last = {c["member_id"]: c for c in sent[1][1]["changes"]}
     assert last[a] == {"member_id": a, "working": False}          # i=19 → the last value wins
     assert last[b] == {"member_id": b, "presence_status": "online", "working": True}   # both of b's facts, merged
+    assert told.await_count == 23                                 # each change told once to the other processes — one notice each, not one per person
 
 
 @pytest.mark.anyio
@@ -213,24 +227,144 @@ async def test_a_bare_trigger_inside_the_window_makes_the_merged_frame_a_bare_tr
     from app.services import presence_events
 
     org = uuid.uuid4()
-    pub = AsyncMock()
-    with patch("app.routers.events.push_to_org_members", new=pub):
+    sent, _told, (p_here, p_told) = _presence_here()
+    with p_here, p_told:
         await presence_events.emit_presence(org, [{"member_id": "m", "working": True}])
         await presence_events.emit_presence(org, [{"member_id": "m", "working": False}])
         await presence_events.emit_presence(org)                  # a caller that cannot say what changed: tabs must refetch
         await asyncio.sleep(WINDOW * 3)
-    assert [c.args[2] for c in pub.await_args_list] == [{"changes": [{"member_id": "m", "working": True}]}, {}]
+    assert [data for _o, _e, data in sent] == [{"changes": [{"member_id": "m", "working": True}]}, {}]
 
 
 @pytest.mark.anyio
 async def test_organizations_do_not_wait_on_each_other(short_window):
     from app.services import presence_events
 
-    pub = AsyncMock()
-    with patch("app.routers.events.push_to_org_members", new=pub):
+    sent, _told, (p_here, p_told) = _presence_here()
+    with p_here, p_told:
         for _ in range(3):
             await presence_events.emit_presence(uuid.uuid4(), [{"member_id": "m", "working": True}])
-    assert pub.await_count == 3                                   # each org's first change goes out at once
+    assert len(sent) == 3                                         # each org's first change goes out at once
+
+
+# ── several processes (API workers + the stream process): ONE window per process where the frames go out, fed by its own changes and the others' notices ──
+
+def _notice(org: str, changes: list[dict] | None, instance: str | None = None) -> str:
+    import json
+
+    data = {"_broker_event_id": str(uuid.uuid4()), **({"changes": changes} if changes else {})}
+    return json.dumps({"instance_id": instance or str(uuid.uuid4()), "target": "org", "target_id": org, "event_type": "presence", "data": data})
+
+
+@pytest.mark.anyio
+async def test_changes_from_other_processes_and_this_one_reach_a_person_as_one_frame_per_window_with_the_last_state(short_window):
+    """the approved bound, across processes: at most one presence frame per organization per window on a person's stream, none later than
+    the window, and the last state arrives — whichever process the change came from (two other workers' notices + one change made here)"""
+    import asyncio
+    import time
+
+    from app.routers import events as ev
+    from app.services import presence_events
+    from app.services.pg_pubsub import _dispatch_received
+
+    org, person, agent = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    q_person, q_agent = asyncio.Queue(), asyncio.Queue()
+    ev._agent_connections[person].add(q_person)
+    ev._agent_connections[agent].add(q_agent)          # an agent's stream: not one of the organization's people
+    ev._org_people_here[org].add(person)
+    arrived: list[tuple[float, dict]] = []
+    try:
+        with patch("app.services.event_broker.event_broker.publish", new=AsyncMock()):
+            t0 = time.monotonic()
+            await _dispatch_received(_notice(org, [{"member_id": "a1", "working": True}]))            # worker 1
+            await _dispatch_received(_notice(org, [{"member_id": "a2", "working": True}]))            # worker 2, same window
+            await presence_events.emit_presence(org, [{"member_id": "a1", "working": False}])        # this process, same window
+            await _dispatch_received(_notice(org, [{"member_id": "a2", "presence_status": "online"}]))
+            deadline = time.monotonic() + WINDOW * 4
+            while (left := deadline - time.monotonic()) > 0:
+                try:
+                    arrived.append((time.monotonic(), await asyncio.wait_for(q_person.get(), left)))
+                except TimeoutError:
+                    break
+    finally:
+        ev._agent_connections.pop(person, None)
+        ev._agent_connections.pop(agent, None)
+        ev._org_people_here.pop(org, None)
+
+    assert len(arrived) == 2, arrived                                       # the first at once, everything after it in the window as ONE frame
+    assert arrived[0][0] - t0 < WINDOW / 2
+    assert arrived[1][0] - t0 <= WINDOW * 1.5                                # the bound holds end to end, not once per process
+    assert all(f["event_type"] == "presence" for _t, f in arrived)
+    last = {c["member_id"]: c for c in arrived[1][1]["changes"]}
+    assert last == {"a1": {"member_id": "a1", "working": False},              # the last state of each member arrives
+                    "a2": {"member_id": "a2", "working": True, "presence_status": "online"}}
+    assert q_agent.empty()                                                   # presence is a screen signal: people only
+
+
+@pytest.mark.anyio
+async def test_a_process_skips_its_own_notice_it_already_took_the_change_in(short_window):
+    from app.services.pg_pubsub import INSTANCE_ID, _dispatch_received
+
+    org = str(uuid.uuid4())
+    sent, _told, (p_here, p_told) = _presence_here()
+    with p_here, p_told:
+        await _dispatch_received(_notice(org, [{"member_id": "m", "working": True}], instance=INSTANCE_ID))
+    assert sent == []
+
+
+@pytest.mark.anyio
+async def test_a_bare_notice_from_another_process_stays_a_bare_trigger(short_window):
+    from app.services.pg_pubsub import _dispatch_received
+
+    org = str(uuid.uuid4())
+    sent, _told, (p_here, p_told) = _presence_here()
+    with p_here, p_told:
+        await _dispatch_received(_notice(org, None))
+    assert sent == [(org, "presence", {})]
+
+
+@pytest.mark.anyio
+async def test_the_redis_notice_keeps_what_changed(monkeypatch):
+    """with the Redis backplane the notice must still say what changed — the org channel's slimming (entity/version only) would turn every frame into a full refetch on every tab"""
+    import json
+
+    from app.core.config import settings
+    from app.services import event_broker as eb
+
+    published: list[str] = []
+
+    class _Client:
+        async def publish(self, channel, payload):
+            published.append(payload)
+
+    monkeypatch.setattr(settings, "redis_url", "redis://x")
+    monkeypatch.setattr(eb, "_get_redis_client", lambda: _Client())
+    await eb._redis_publish("org", "o1", "presence", {"changes": [{"member_id": "m", "working": True}]}, "e1")
+    assert json.loads(published[0])["data"] == {"changes": [{"member_id": "m", "working": True}]}
+
+
+@pytest.mark.anyio
+async def test_people_here_reaches_only_this_orgs_people_with_an_open_stream():
+    import asyncio
+
+    from app.routers import events as ev
+
+    org, other_org, person, other_person = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    q1, q2 = asyncio.Queue(), asyncio.Queue()
+    ev._agent_connections[person].add(q1)
+    ev._agent_connections[other_person].add(q2)
+    ev._org_people_here[org].add(person)
+    ev._org_people_here[other_org].add(other_person)
+    try:
+        ev.push_to_org_people_here(org, "presence", {})
+        ev.push_to_org_people_here(str(uuid.uuid4()), "presence", {})      # an organization with nobody here: nothing
+    finally:
+        for m in (person, other_person):
+            ev._agent_connections.pop(m, None)
+        ev._org_people_here.pop(org, None)
+        ev._org_people_here.pop(other_org, None)
+    assert q1.qsize() == 1 and q1.get_nowait()["event_type"] == "presence"
+    assert q2.empty()
 
 
 @pytest.mark.anyio

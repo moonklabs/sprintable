@@ -136,20 +136,25 @@ async def test_events_stream_of_a_person_acts_on_the_verdict(kind, caplog):
     asked: list = []
     try:
         with patch("app.core.database.async_session_factory", factory), patch.object(sa, "person_seat_revoked_db", _verdict(kind, asked)), \
-             patch.object(ev, "resolve_member_identity", AsyncMock(return_value=SimpleNamespace(id=member, user_id=USER))), \
+             patch.object(ev, "resolve_member_identity", AsyncMock(return_value=SimpleNamespace(id=member, user_id=USER, type="human"))), \
              patch.object(ev, "_SSE_HEARTBEAT_TIMEOUT", 0.02), patch("app.services.sse_lease.refresh", AsyncMock()):
             resp = await ev.agent_event_stream(request=_Request(), member_id=member, auth=auth, org_id=org, since_timestamp=None, last_event_id=None)
             agen = resp.body_iterator
             ended = False
+            held_here: list[bool] = []   # while open, the person counts among the organization's people with a stream in this process (presence reaches them here)
             for _ in range(6):
                 try:
                     frames.append(await asyncio.wait_for(agen.__anext__(), 2))
                 except StopAsyncIteration:
                     ended = True
                     break
+                held_here.append(str(member) in ev._org_people_here.get(str(org), ()))
             await agen.aclose()
+        assert held_here and held_here[0], held_here
+        assert str(org) not in ev._org_people_here, "a closed stream leaves the organization's people here"
     finally:
         ev._agent_connections.pop(str(member), None)
+        ev._org_people_here.pop(str(org), None)
         from app.core import shutdown
         shutdown.reset_shutdown_event()
     assert asked and set(asked) == {(USER, org)}, asked

@@ -111,7 +111,8 @@ async def _redis_publish(
         logger.warning("event_broker redis publish skipped: redis_url not configured")
         return
 
-    inner = _slim_org_payload(data) if target == "org" else dict(data)
+    # presence keeps its `changes` (member id · online/idle · working — what every person of the organization is sent anyway, and what a tab applies without asking again)
+    inner = _slim_org_payload(data) if target == "org" and event_type != "presence" else dict(data)
     payload = {
         "instance_id": INSTANCE_ID,
         "target": target,
@@ -490,7 +491,11 @@ async def redis_consume_loop() -> None:
                 data = payload.get("data") or {}
                 try:
                     from app.routers.events import _push_to_agent
-                    if target == "org":
+                    if target == "org" and event_type == "presence":
+                        # the organization's presence notice (presence_events._announce_presence) — the same as pg_pubsub._dispatch_received
+                        from app.services.presence_events import receive_presence
+                        await receive_presence(target_id, data.get("changes"))
+                    elif target == "org":
                         # story #2139/#2132 근본수정: publish_event()/_subscribers 삭제 —
                         # target="org" 발행 자체가 이제 코드 어디에도 없다(발행 측이 전부
                         # push_to_org_members()로 개별 "agent" target push로 바뀜). 이 분기가
