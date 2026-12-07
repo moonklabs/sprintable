@@ -1087,7 +1087,8 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
   // story 5161 (AC3) — the key is on the screen only on the key-bearing screens (the full road's connect step · the no-role road's result) and only until the person has copied or downloaded it.
   // The window reads this to ask once before it closes with the key still uncopied (the key is shown once and cannot be read again).
   // (a hire's key stays on the person's way back — «이전» — so it counts from the moment it is made until the hire is over)
-  const keyShown = Boolean(recruitResult?.api_key) || (equipSkip && Boolean(equipResult?.api_key));
+  // (a connector runtime's hire gets no config to show, so its key is on no screen and nothing is guarded; a request still in flight counts — a window closed meanwhile would lose the key the answer brings)
+  const keyShown = (Boolean(recruitResult?.api_key) && recruitResult?.mcp_config != null) || (equipSkip && Boolean(equipResult?.api_key)) || recruiting || equipCreating || rotating;
   const keyCopied = keyKept;
   useEffect(() => {
     onKeyState?.({ keyShown, keyCopied });

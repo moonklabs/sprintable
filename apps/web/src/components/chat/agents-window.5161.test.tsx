@@ -220,6 +220,17 @@ describe('키는 한 번만 보인다(AC3)', () => {
     expect(onNavigate).toHaveBeenCalledWith('http://localhost/flow?view=list');
   });
 
+  it('⭐키가 안 복사된 채 탭을 닫거나 새로고침하면 브라우저가 한 번 묻고, 복사한 뒤에는 묻지 않는다', async () => {
+    await mount();
+    await press(q('agents-window-tab-hire'));
+    const fire = () => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; };
+    expect(fire()).toBe(false); // no key yet
+    await press(q('stub-show-key'));
+    expect(fire()).toBe(true);
+    await press(q('stub-copy-key'));
+    expect(fire()).toBe(false);
+  });
+
   it('복사한 뒤에는 묻지 않고 바로 닫힌다', async () => {
     h.phone = true;
     const { onClose } = await mount();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { RecruiterClient } from '@/app/(authenticated)/organization/workforce/recruiter/recruiter-client';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
@@ -72,6 +72,18 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   const leaveHref = useRef<string | null>(null); // a link the person pressed while the key was uncopied: kept until they choose
   const keyStateRef = useRef({ keyShown: false, keyCopied: false });
   const onKeyState = useCallback((s: { keyShown: boolean; keyCopied: boolean }) => { keyStateRef.current = s; }, []);
+
+  // a tab closed or reloaded with the key uncopied: the browser's own question (a back step inside the app is not caught)
+  useEffect(() => {
+    if (!open) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!shouldConfirmWindowClose(keyStateRef.current)) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [open]);
 
   const { active, inactive } = useMemo(() => splitAgentsForWindow(agents), [agents]);
   const rowLabels = useMemo(() => memberRowLabels(agents, tc, (a) => agentRoleLabel(a.role, to) ?? ''), [agents, tc, to]);

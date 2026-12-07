@@ -23,8 +23,8 @@ export type OrgAgentsState = 'loading' | 'ready' | 'error';
  */
 export function useOrgAgents(): { agents: OrgAgentRow[]; state: OrgAgentsState; refresh: () => Promise<void> } {
   const { orgId } = useDashboardContext();
-  const [agents, setAgents] = useState<OrgAgentRow[]>([]);
-  const [state, setState] = useState<OrgAgentsState>('loading');
+  // the answer is kept with the organisation it was read for: after a switch the old organisation's agents are never shown as the new one's
+  const [data, setData] = useState<{ org: string | undefined; agents: OrgAgentRow[]; state: OrgAgentsState }>({ org: orgId, agents: [], state: 'loading' });
   const seq = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -33,23 +33,23 @@ export function useOrgAgents(): { agents: OrgAgentRow[]; state: OrgAgentsState; 
       const res = await fetchWithAuth('/api/team-members?type=agent&include_inactive=true');
       if (mine !== seq.current) return;
       if (!res.ok) {
-        setState((s) => (s === 'ready' ? s : 'error')); // a re-read that fails keeps the list already on screen
+        setData((d) => (d.org === orgId && d.state === 'ready' ? d : { org: orgId, agents: [], state: 'error' })); // a re-read that fails keeps the list already on screen
         return;
       }
       const json = (await res.json()) as { data?: OrgAgentRow[] };
       if (mine !== seq.current) return;
-      setAgents(json.data ?? []);
-      setState('ready');
+      setData({ org: orgId, agents: json.data ?? [], state: 'ready' });
     } catch {
       if (mine !== seq.current) return;
-      setState((s) => (s === 'ready' ? s : 'error'));
+      setData((d) => (d.org === orgId && d.state === 'ready' ? d : { org: orgId, agents: [], state: 'error' }));
     }
-  }, []);
+  }, [orgId]);
 
   useEffect(() => {
     queueMicrotask(() => { void refresh(); });
     return () => { seq.current += 1; };
   }, [refresh, orgId]);
 
-  return { agents, state, refresh };
+  const current = data.org === orgId;
+  return { agents: current ? data.agents : [], state: current ? data.state : 'loading', refresh };
 }

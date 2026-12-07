@@ -20,10 +20,11 @@ export function AgentsEntry() {
   const hireWanted = wantsHireWindow(useSearchParams());
   const { agents, state, refresh } = useOrgAgents();
   const [open, setOpen] = useState(hireWanted);
-  const [resume] = useState(hireWanted); // read once: the window was opened by the way back, not by a press
+  const [resume, setResume] = useState(hireWanted); // the window was opened by the way back, not by a press; once closed, the next press opens the list
 
   const close = () => {
     setOpen(false);
+    setResume(false);
     clearRecruitResume(); // a closed window ends the hire it held: nothing is left to come back to
     if (typeof window !== 'undefined' && wantsHireWindow(window.location.search)) {
       router.replace(`${window.location.pathname}${withHireParam(window.location.search, false)}`);

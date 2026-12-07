@@ -49,6 +49,16 @@ describe('채팅 목록 머리의 «에이전트 N» 단추', () => {
     expect(q('chat-list-agents')!.textContent).toContain('에이전트 2');
   });
 
+  it('⭐?hire=1로 열린 창을 닫은 뒤 단추를 다시 누르면 «새로 들이기»가 아니라 목록으로 열린다', async () => {
+    h.search = 'hire=1';
+    await mount();
+    expect(h.windowProps).toMatchObject({ resume: true });
+    await act(async () => { q('window-close')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(q('window-stub')).toBeNull();
+    await act(async () => { q('chat-list-agents')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(h.windowProps).toMatchObject({ resume: false });
+  });
+
   it('누르기 前엔 창이 없고, 누르면 열린다', async () => {
     await mount();
     expect(q('window-stub')).toBeNull();
