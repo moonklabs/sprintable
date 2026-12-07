@@ -88,6 +88,35 @@ describe('목록 칸', () => {
     expect(q('agents-window-inactive')!.textContent).toContain('꺼진 하나');
   });
 
+  it('⭐줄의 둘째 줄은 에이전트를 가르는 런타임이다 — «구성원»은 쓰지 않고, 구성원이 아닌 역할만 덧붙인다', async () => {
+    const keep = agents[0]!.role;
+    agents[0]!.role = 'qa';
+    try {
+      await mount();
+      const first = q('agents-window-row-on1')!.textContent ?? '';
+      expect(first).toContain('Claude Code');
+      expect(first).toContain('QA');
+      const second = q('agents-window-row-on2')!.textContent ?? '';
+      expect(second).toContain('Claude Code');
+      expect(second).not.toContain('구성원');
+      expect(q('agents-window-active')!.textContent).not.toContain('구성원');
+    } finally { agents[0]!.role = keep; }
+  });
+
+  it('⭐줄 전체가 누름이다(오른쪽 › 하나) — 별도 «상세» 단추는 없고 Enter · 스페이스로 열리며 위아래 화살표가 줄을 옮긴다', async () => {
+    await mount();
+    expect(q('agents-window-active')!.textContent).not.toContain('상세');
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-agents-row]'));
+    expect(rows.map((r) => r.getAttribute('role'))).toEqual(['button', 'button']);
+    rows[0]!.focus();
+    await act(async () => { rows[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(rows[1]);
+    await act(async () => { rows[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(rows[0]);
+    await act(async () => { rows[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    expect(q('agents-window-detail')!.textContent).toContain('켜진 하나');
+  });
+
   it('관리자가 아니면 «새로 들이기» 칸도 단추도 없고 목록만 본다', async () => {
     h.isAdmin = false;
     await mount();

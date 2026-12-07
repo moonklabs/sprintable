@@ -5673,7 +5673,6 @@
       "retry": "다시 시도",
       "empty": "아직 에이전트가 없어요",
       "inactiveFold": "비활성 {count}",
-      "openDetail": "상세",
       "detailOpenAria": "{name} 상세 열기",
       "backToList": "목록으로",
       "stepOneTitle": "1단계 · 비활성화",

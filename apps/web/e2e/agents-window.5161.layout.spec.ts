@@ -27,6 +27,16 @@ const AGENTS = [
   { id: 'sys', name: '시스템 발행', role: 'member', is_active: true, runtime_type: 'system-publisher', verified: true },
 ];
 
+// a made-up catalogue (layout only): three divisions, long names and descriptions so the cards wrap the way real ones do
+const ROLES = [
+  ['po', 'Product Owner', 'Product', '백로그를 정리하고 우선순위를 정해 팀이 다음에 만들 것을 고르게 돕는 직무예요.'],
+  ['designer', 'UX Designer', 'Design', '화면 흐름과 문구를 점검하고 디자인 규칙을 지키도록 돕는 직무예요.'],
+  ['writer', 'UX Writer', 'Design', '제품 안의 글을 쓰고 다듬어 같은 낱말을 같은 뜻으로 쓰게 하는 직무예요.'],
+  ['fe', 'Frontend Engineer', 'Engineering', '화면을 구현하고 테스트를 함께 써서 되돌려도 깨지지 않게 하는 직무예요.'],
+  ['be', 'Backend Engineer', 'Engineering', 'API와 데이터 변경을 구현하고 권한을 점검하는 직무예요.'],
+  ['qa', 'QA Engineer', 'Engineering', '변경이 약속대로 동작하는지 직접 써 보고 근거를 남기는 직무예요.'],
+].map(([slug, name, division, description]) => ({ id: `r-${slug}`, slug, name, category: division, division, description, default_tool_groups: ['stories', 'docs'] }));
+
 let built: { js: string; css: string } | null = null;
 async function build() {
   if (built) return built;
@@ -35,6 +45,8 @@ async function build() {
     '@/components/realtime-provider': 'export function useSseMultiplexerContext() { return { isAlive: () => false, subscribe: () => () => {}, subscribeMessage: () => () => {}, subscribeReconnect: () => () => {}, connected: true }; }',
     '@/hooks/use-chat-sse': 'export function useChatSse() { return { connected: true, polling: false }; } export const isOwnMessage = () => false;',
     '@/hooks/use-auto-refresh': 'export function useAutoRefresh() {}',
+    // the hire wizard is the REAL one here; its verification rail (polls the server for the agent's first call) is the one part that is not drawn
+    '@/app/onboarding/verify-rail': 'export function VerifyRail() { return null; } export function useVerificationRail() { return { displaySteps: [], verified: false, verifying: false, awaitingVerification: false, timedOut: false, handleCopyVerifyPrompt() {}, handleVerify: async () => {}, showVerifyExamplePrompt: false, copiedVerifyPrompt: false, copyVerifyPromptFailed: false, dismissCopyVerifyPromptFailed() {}, railStageLabel: "" }; }',
     '@/app/dashboard/dashboard-shell': "export function useDashboardContext() { return { orgId: 'org-1', currentTeamMemberId: 'me-1', projectId: 'p1', role: 'member', projectMemberships: [{ projectId: 'p1', projectName: 'P' }, { projectId: 'p2', projectName: 'Q' }], orgMemberships: [] }; } export function useChatsHref() { return '/chats'; }",
     'next/navigation': "export function useRouter() { return { push() {}, replace() {}, back() {}, refresh() {}, prefetch() {} }; } export function useSearchParams() { return new URLSearchParams(window.__search || ''); } export function usePathname() { return '/chats'; } export function useParams() { return {}; } export function useSelectedLayoutSegment() { return null; } export function useSelectedLayoutSegments() { return []; } export function redirect() {} export function notFound() {}",
   };
@@ -64,6 +76,10 @@ async function build() {
         b.onResolve({ filter: /^\.\/(now-strip|pulse-card)$/ }, (a) => ({ path: a.path, namespace: 'strip4887' }));
         b.onLoad({ filter: /.*/, namespace: 'strip4887' }, (a) => ({ contents: a.path.includes('now-strip') ? 'export function NowStrip() { return null; }' : 'export function PulseCard() { return null; }', loader: 'js', resolveDir: WEB }));
       } },
+      // the window imports the wizard through `@/app/…` (which the layout stubs would empty): resolve that one file for real
+      { name: 'real-recruiter-5161', setup(b) {
+        b.onResolve({ filter: /recruiter\/recruiter-client$/ }, () => ({ path: path.join(WEB, 'src/app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx') }));
+      } },
       layoutStubPlugin(),
     ],
   });
@@ -92,6 +108,7 @@ async function open(page: Page, vp: 'd1440' | 'm390', theme: 'light' | 'dark') {
     if (url.pathname.startsWith('/api/conversations/recent-outside-project')) return json({ data: [] });
     if (url.pathname === '/api/team-members') return json({ data: AGENTS });
     if (url.pathname === '/api/me') return json({ data: { role: 'admin' } });
+    if (url.pathname === '/api/role-templates') return json({ data: ROLES });
     if (url.pathname.startsWith('/api/agent-retire/')) return json({ data: { open_stories: 2 } });
     return route.fulfill({ status: 404, body: '{}' });
   });
@@ -107,7 +124,8 @@ async function open(page: Page, vp: 'd1440' | 'm390', theme: 'light' | 'dark') {
 const boxes = (page: Page) => page.evaluate(() => {
   const r = (id: string) => { const e = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null; if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
   const head = document.querySelector('[data-testid="chat-list-head"]') as HTMLElement;
-  return { head: { r: head.getBoundingClientRect().right, h: head.getBoundingClientRect().height }, agents: r('chat-list-agents'), add: r('chat-list-new'), more: r('chat-list-options'), count: r('chat-list-count') };
+  const tt = document.getElementById('chat-rail-heading') as HTMLElement; const tr = tt.getBoundingClientRect();
+  return { head: { r: head.getBoundingClientRect().right, h: head.getBoundingClientRect().height }, title: { h: tr.height, w: tr.width, line: parseFloat(getComputedStyle(tt).lineHeight) }, agents: r('chat-list-agents'), add: r('chat-list-new'), more: r('chat-list-options'), count: r('chat-list-count') };
 });
 
 // only the animations that END (the window's open) — a skeleton's pulse never finishes
@@ -116,7 +134,7 @@ const measureWindow = async (page: Page) => { await settled(page); return page.e
   const win = document.querySelector('[data-testid="agents-window"]') as HTMLElement;
   const wr = win.getBoundingClientRect();
   const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-  const presses = [...win.querySelectorAll('button, [role=tab], a[href], input, select')].filter(vis);
+  const presses = [...win.querySelectorAll('button, [role=tab], [role=button], a[href], input, select')].filter(vis);
   const small = presses.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 43.5 || r.height < 43.5; }).map((e) => `${(e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 18)} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`);
   const leaves = [...win.querySelectorAll('*')].filter((e) => e.children.length === 0 && (e.textContent || '').trim() && vis(e));
   const tiny = leaves.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 12).map((e) => `${(e.textContent || '').trim().slice(0, 14)} ${getComputedStyle(e).fontSize}`);
@@ -138,6 +156,7 @@ for (const vp of ['d1440', 'm390'] as const) {
       expect(Math.max(...row.map((x) => x.r)), 'a head button runs past the head').toBeLessThanOrEqual(b.head.r + 0.5);
       expect(Math.max(...row.map((x) => x.t)) - Math.min(...row.map((x) => x.t)), 'the three buttons share one line').toBeLessThanOrEqual(4);
       expect(b.head.h, 'the head stays one line high').toBeLessThan(60);
+      expect(b.title.h, `the «대화» title is ONE line (height ${b.title.h} · line ${b.title.line})`).toBeLessThanOrEqual(b.title.line * 1.2);
       await page.screenshot({ path: path.join(SHOTS, `${vp}-${theme}-1-head.png`) });
 
       await page.getByTestId('chat-list-agents').click();
@@ -153,10 +172,24 @@ for (const vp of ['d1440', 'm390'] as const) {
       const active = await page.getByTestId('agents-window-active').textContent();
       expect(active).not.toContain('시스템 발행');
       await expect(page.getByTestId('agents-window-fold')).toContainText('비활성 2');
+      // each row's second line tells the agents apart (the runtime) — not the same word three times
+      await expect(page.getByTestId('agents-window-row-a1')).toContainText('Claude Code');
+      await expect(page.getByTestId('agents-window-row-a3')).toContainText('Codex');
+      expect(active).not.toContain('구성원');
+      if (vp === 'd1440') expect(list.h, 'the window is as tall as the list, not a fixed tall box').toBeLessThan(560);
       await page.screenshot({ path: path.join(SHOTS, `${vp}-${theme}-2-list.png`) });
 
-      await page.getByTestId('agents-window-row-a3').click();
+      if (vp === 'd1440') {
+        await page.getByTestId('agents-window-row-a1').focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(page.getByTestId('agents-window-row-a2')).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+      } else {
+        await page.getByTestId('agents-window-row-a3').click();
+      }
       await page.getByTestId('agents-window-detail').waitFor();
+      await expect(page.getByTestId('agents-window-detail')).toContainText('배포 도우미');
       const detail = await measureWindow(page);
       expect(detail.r).toBeLessThanOrEqual(detail.vw + 0.5);
       expect(detail.scrollX).toBe(false);
@@ -165,8 +198,9 @@ for (const vp of ['d1440', 'm390'] as const) {
       await page.screenshot({ path: path.join(SHOTS, `${vp}-${theme}-3-detail.png`) });
 
       await page.getByTestId('agents-window-tab-hire').click();
-      // the wizard itself is NOT drawn here: the layout bundle stubs every `@/app/…` import (the wizard's rail hook is one), so this step checks the window around it — tab selected, window inside the screen. The wizard's own layout is covered by its unit tests and by the local round.
       await expect(page.getByTestId('agents-window-tab-hire')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('agents-window-hire-pane')).toBeVisible();
+      await page.waitForTimeout(1500); // the wizard's own first reads answer (the stubbed server 404s what is not made up here)
       const hire = await measureWindow(page);
       expect(hire.r).toBeLessThanOrEqual(hire.vw + 0.5);
       expect(hire.scrollX, 'no sideways scroll on the hire tab').toBe(false);
@@ -187,6 +221,7 @@ for (const rail of [248, 270]) {
     for (let i = 1; i < row.length; i += 1) expect(row[i - 1]!.r, `boxes ${i - 1} and ${i} overlap`).toBeLessThanOrEqual(row[i]!.l + 0.5);
     expect(Math.max(...row.map((x) => x.r)), `a head button runs past the head at ${rail}px`).toBeLessThanOrEqual(b.head.r + 0.5);
     expect(b.agents!.w, 'compact: the word is not drawn').toBeLessThan(80);
+    expect(b.title.h, `the «대화» title is ONE line at ${rail}px (height ${b.title.h} · line ${b.title.line})`).toBeLessThanOrEqual(b.title.line * 1.2);
     await expect(page.getByTestId('chat-list-agents')).toContainText('에이전트 3'); // the word stays for a screen reader
     await page.screenshot({ path: path.join(SHOTS, `d${rail}-light-1-head.png`) });
   });

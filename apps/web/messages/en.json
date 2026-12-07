@@ -5673,7 +5673,6 @@
       "retry": "Try again",
       "empty": "No agents yet",
       "inactiveFold": "Inactive {count}",
-      "openDetail": "Details",
       "detailOpenAria": "Open details for {name}",
       "backToList": "Back to list",
       "stepOneTitle": "Step 1 · Switch off",

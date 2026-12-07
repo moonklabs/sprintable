@@ -23,6 +23,7 @@ import { readRetirePlan, retireAgent, setAgentActive } from '@/lib/agent-actions
 import { canManageAgentActivation, canRetireAgent } from '@/lib/agent-activation-rules';
 import { shouldConfirmWindowClose, splitAgentsForWindow } from '@/lib/agents-window-rules';
 import { agentRoleLabel } from '@/lib/org-role-label';
+import { runtimeLabel } from '@/lib/runtime-capabilities';
 import { memberRowLabels } from '@/lib/member-display';
 import { cn } from '@/lib/utils';
 import type { OrgAgentRow, OrgAgentsState } from './use-org-agents';
@@ -154,18 +155,35 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
 
   const confirmTarget = confirm ? agents.find((a) => a.id === confirm.id) ?? null : null;
 
-  const subLine = (a: OrgAgentRow) => agentRoleLabel(a.role, to) ?? '';
+  // the second line says what tells the agents apart: WHICH runtime it is (Claude Code · Codex …); the role only when it is not the plain «member» every agent has
+  const subLine = (a: OrgAgentRow) => [runtimeLabel(a.runtime_type), a.role === 'member' ? null : agentRoleLabel(a.role, to)].filter(Boolean).join(' · ');
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const openRow = (id: string) => { setDetailId(id); setNotice(null); };
+  // the whole row is the press: Enter / Space opens it, the arrow keys walk the rows
+  const onRowKey = (e: React.KeyboardEvent<HTMLElement>, id: string) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(id); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-agents-row]') ?? []);
+    const at = rows.indexOf(e.currentTarget);
+    const next = rows[at + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (next) { e.preventDefault(); next.focus(); }
+  };
 
   const row = (a: OrgAgentRow) => (
     <li key={a.id} className="border-b border-ds-line last:border-b-0">
       <ListRow
         title={<RowName label={rowLabels.get(a.id)} id={a.id} />}
         subtitle={subLine(a)}
-        trailing={(
-          <Button variant="secondary" onClick={() => { setDetailId(a.id); setNotice(null); }} aria-label={t('detailOpenAria', { name: a.name })} data-testid={`agents-window-row-${a.id}`}>
-            {t('openDetail')}
-          </Button>
-        )}
+        trailing={<Icon name="chevron_right" size="md" className="text-ds-ink-3" aria-hidden />}
+        role="button"
+        tabIndex={0}
+        aria-label={t('detailOpenAria', { name: a.name })}
+        data-agents-row=""
+        data-testid={`agents-window-row-${a.id}`}
+        className="cursor-pointer"
+        onClick={() => openRow(a.id)}
+        onKeyDown={(e) => onRowKey(e, a.id)}
       />
     </li>
   );
@@ -177,7 +195,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   ) : listed.length === 0 ? (
     <EmptyState title={t('empty')} />
   ) : (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" ref={listRef}>
       <ul className="m-0 list-none rounded-ds-control border border-ds-line p-0" data-testid="agents-window-active">
         {active.map(row)}
       </ul>
@@ -247,7 +265,9 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
           data-testid="agents-window"
           data-phone={phone ? 'true' : 'false'}
           className={cn(
-            'flex h-[min(46rem,calc(100dvh-2rem))] flex-col gap-3 overflow-hidden sm:max-w-3xl',
+            // the list and one agent's detail are as tall as their content (up to the screen); the hire tab keeps the full height so the steps do not jump
+            'flex max-h-[min(46rem,calc(100dvh-2rem))] flex-col gap-3 overflow-hidden sm:max-w-3xl',
+            hireTab === 'hire' && 'h-[min(46rem,calc(100dvh-2rem))]',
             phone && 'top-0 left-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0 sm:max-w-none',
           )}
         >
