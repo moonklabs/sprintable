@@ -6,9 +6,10 @@ ONE PROCESS (PO: the shared server is one process): the pipe state lives in this
 process is closed, never left hanging. At start the process makes a random `proc_epoch` (8 bytes); a `pipe_id` is `proc_epoch ‖ random(8)`,
 so a connect that names another process's pipe (or one from before a restart) is refused like every other refusal.
 
-The server reads NO record: it copies bytes. It does not even read a socket before the pipe is PAIRED (the table has no `bytes` cell for
-OFFERED and HALF): a first record the app sends early waits in the transport's own queue and flows when the second side arrives. A side
-that vanishes while OFFERED or HALF is noticed when the 15 s window closes the pipe — that window is the bound the table promises.
+The server reads NO record: it copies bytes. Before the pipe is PAIRED it reads a connected socket only to see a data frame (`early_data`: the
+pipe closes, nothing is kept — a client sends nothing before PAIRED, PO 12-07) or a disconnect (`peer_drop`, at once). The registry reads ONE
+frame there; a frame the transport has already queued before the registry reads it (up to `ws_max_queue` messages of `ws_max_size`) is the
+server's own setting, to be bounded in the start command before the flag is turned on, and goes when the pipe closes.
 
 Everything that changes a pipe runs between awaits (one event loop, no lock): the machine's step, the counters and the registry map move
 together, so «the one step that first sets `closed` gives everything back» is one uninterrupted piece of code.
@@ -213,7 +214,7 @@ class PipeRegistry:
             first: dict | None = None
             if not pipe.paired.is_set():
                 # before PAIRED the server reads only to see a side leave or a data frame — nothing is kept or copied. A client sends
-                # nothing before PAIRED (PO 12-07), so what a client can make the server hold before the pair is ONE frame.
+                # nothing before PAIRED (PO 12-07), so the registry holds at most ONE frame before the pair (the transport's own queue is `ws_max_queue`).
                 first = await conn.receive()
                 if pipe.machine.closed:
                     return
@@ -359,8 +360,9 @@ class PipeRegistry:
         for pipe in list(self._pipes.values()):
             self._drop(pipe, "process_restart", "restart")
         if self._sweeper is not None:
-            self._sweeper.cancel()
-            self._sweeper = None
+            sweeper, self._sweeper = self._sweeper, None
+            sweeper.cancel()
+            await asyncio.gather(sweeper, return_exceptions=True)  # done, not merely asked to stop: nothing of this registry outlives the call
         self._preauth.clear()  # the process is going down: the sockets still waiting for their capability go with it
         if self._bg:
             await asyncio.gather(*list(self._bg), return_exceptions=True)

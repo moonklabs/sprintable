@@ -1,6 +1,6 @@
 """[SID:5153 AC0 · server line 1] The work-space pipe over REAL sockets: a real uvicorn server (this process's loop), the real connect route, the
 real registry, a websockets client. Only two things are replaced: the device-token lookup (no database) and the registry's clock (a fake one the
-test moves, so «120 s of silence» costs no wait). What this pins: a pipe copies bytes both ways and reads none · every refusal looks the same ·
+test moves, so «120 s of silence» costs no wait). What this pins: a pipe copies bytes both ways and reads none once paired (before the pair it reads one frame, only to close on early data) · every refusal looks the same ·
 a refused connect changes nothing · a close gives every resource back exactly once · the budgets hold · the route is not there while the flag is off.
 """
 
@@ -133,6 +133,22 @@ async def test_a_data_frame_before_the_pair_closes_the_pipe_and_the_registry_let
         await asyncio.wait_for(a.recv(), 3)
     with pytest.raises(websockets.exceptions.InvalidStatus):  # the pipe is gone: the same 404 as any unknown pipe
         await rig.connect(pid, "org1:devH", caps["h"])
+
+
+async def test_a_burst_of_data_frames_before_the_pair_still_ends_in_one_close_and_gives_everything_back(rig):
+    """a client that ignores the rule and sends a burst: the registry reads ONE frame and closes; the frames the transport had queued behind it
+    do not open a second close, a second release or a counter that stays up (how many the transport may queue is the server's `ws_max_queue`)"""
+    pid, caps = rig.offer()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await rig.settle()
+    for _ in range(64):
+        try:
+            await a.send(os.urandom(2048))
+        except websockets.ConnectionClosed:
+            break  # the pipe was already closed under the burst: fine
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+    assert rig.reg.closed_words == {"early_data": 1}
 
 
 async def test_a_side_that_leaves_before_the_pair_gives_its_slot_back_at_once_not_at_the_offer_window(rig):
@@ -629,3 +645,12 @@ async def test_closed_pipes_are_not_kept_alive_by_the_sweeper(rig):
     gc.collect()
     alive = [o for o in gc.get_objects() if type(o).__name__ == "_Pipe"]
     assert rig.reg.open_pipes == 0 and alive == []
+
+
+async def test_aclose_returns_only_after_the_cancelled_sweeper_is_done(rig):
+    """the sweeper holds the registry: when `aclose()` returns it must be finished, not merely asked to stop"""
+    pid, _ = rig.offer()  # starts the sweeper
+    sweeper = rig.reg._sweeper
+    assert sweeper is not None and not sweeper.done()
+    await rig.reg.aclose()
+    assert sweeper.done() and rig.reg._sweeper is None

@@ -25,7 +25,7 @@ L = limits()
 
 
 def test_the_shared_files_are_the_ones_pinned_in_both_repos():
-    assert hashlib.sha256(TABLE_FILE.read_bytes()).hexdigest() == "1dde7262384789a5cc4e8c52d85e9ca481989cb0e10803f691518b33aa9553a3"
+    assert hashlib.sha256(TABLE_FILE.read_bytes()).hexdigest() == "2109323ed83f4dba1caf005366c2124bf602d31d20c42d0917b2a2746a657f7b"
     assert hashlib.sha256(SCENARIOS_FILE.read_bytes()).hexdigest() == "68bf3ecb41036a9ecc689a7df0a4583a04ae3b9dd850870917d1eff57cbdadc5"
 
 

@@ -6,7 +6,7 @@ EVERY failure looks the same: before the upgrade (a bad id · no or a wrong toke
 process's, another organization's or closed · too many unauthenticated sockets from one address) the answer is one 404 with an empty body and
 the same headers, after a fixed floor of time; after the upgrade (a capability that is not 32 bytes, wrong, already spent · a role already
 taken · a text frame · too slow) the socket is closed 1000 with no reason after the same floor. The reason goes to a counter word, never to
-the caller. The server reads no record: after the capability it copies bytes (see `wp_pipe_registry`).
+the caller. The server reads no record: after the capability it copies bytes; before the pair it reads one frame only to close on early data (see `wp_pipe_registry`).
 """
 
 from __future__ import annotations
