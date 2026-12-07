@@ -340,15 +340,13 @@ export default function InboxPage() {
   useEffect(() => {
     if (!currentTeamMemberId) return;
 
-    // story 5157 J3 — a window nobody can see is not polled (one tab at rest asked 39 times a minute); coming back to it reads once
+    // story 5157 J3 — a window nobody can see is not polled (one visible tab at rest asked 39 times a minute). No read on return: the tick is back within its 15 seconds, the same freshness the list always had
+    // (a return read would race the first page and the tick — `refreshNotifications` has no sequence of its own — for a gain of seconds)
     const interval = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       void refreshNotifications();
     }, 15000);
-    // (the first page still on its way will bring the newest list itself: a return read that finished before it must not be overwritten by its older answer)
-    const onBack = () => { if (document.visibilityState === 'visible' && !firstPageInFlightRef.current) void refreshNotifications(); };
-    document.addEventListener('visibilitychange', onBack);
-    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onBack); };
+    return () => clearInterval(interval);
   }, [currentTeamMemberId, refreshNotifications]);
 
   // story #4295 — 응답을 안 보고 읽음으로 바꾸던 자리(서버가 실패해도 화면은 읽음 · 망 오류면 처리 안 된 거부). 벨(handleMarkRead ·

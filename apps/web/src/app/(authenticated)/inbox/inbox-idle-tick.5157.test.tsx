@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// story 5157 J3 — the inbox's 15-second notification tick does not run while the window is hidden (one visible inbox at rest asked 39 times a minute); coming back to it reads once.
+// story 5157 J3 — the inbox's 15-second notification tick does not run while the window is hidden (one visible inbox at rest asked 39 times a minute).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -20,15 +20,13 @@ let container: HTMLDivElement;
 let root: Root;
 let calls: string[] = [];
 let visibility: 'visible' | 'hidden' = 'visible';
-let firstGate: Promise<void> | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  calls = []; visibility = 'visible'; firstGate = null;
+  calls = []; visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     calls.push(url);
-    if (url.includes('/api/notifications') && firstGate) { const g = firstGate; firstGate = null; await g; }
     if (url.includes('/api/notifications')) return { ok: true, status: 200, json: async () => ({ data: [], meta: { unreadCount: 0, hasMore: false, nextCursor: null } }) };
     return { ok: true, status: 200, json: async () => ({ items: [] }) };
   }));
@@ -70,24 +68,12 @@ describe('결재함 알림 틱 — 가만히 있을 때(story 5157 J3)', () => {
     expect(notifCalls()).toBe(before);
   });
 
-  it('보이게 되면(visibilitychange) 한 번 읽는다 — 숨어 있던 동안의 변화를 다음 틱까지 기다리지 않는다', async () => {
+  it('보이게 되면 다음 틱(15초 안)에 다시 읽는다 — 숨어 있던 동안 멈춘 틱이 영영 죽지 않는다', async () => {
     await mount();
     visibility = 'hidden'; await advance(60_000);
     const before = notifCalls();
     visibility = 'visible';
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    await flush();
+    await advance(15_000);
     expect(notifCalls()).toBe(before + 1);
-  });
-  it('⭐첫 쪽 읽기가 아직 오는 중이면 돌아옴 읽기는 안 한다(늦게 온 첫 쪽 응답이 새 목록을 덮지 않게) — 검사를 지우면 RED', async () => {
-    let release: () => void = () => {};
-    firstGate = new Promise<void>((r) => { release = r; });
-    await mount(); // the first page is held
-    const before = notifCalls();
-    visibility = 'visible';
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    await flush();
-    expect(notifCalls()).toBe(before);
-    release(); await flush();
   });
 });
