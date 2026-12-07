@@ -26,14 +26,14 @@ def _is_closed(conn: object) -> bool | None:
         return None
     try:
         return bool(ask())
-    except Exception:  # noqa: BLE001 — a connection that cannot answer is not «closed»
+    except (Exception, asyncio.CancelledError):  # noqa: BLE001 — a connection that cannot answer is not «closed» (and a filter never lets anything out of logging)
         return None
 
 
 class ClosedTerminateLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            if not (isinstance(record.msg, str) and record.msg.startswith(_PREFIX)):
+            if record.levelno != logging.ERROR or not (isinstance(record.msg, str) and record.msg.startswith(_PREFIX)):
                 return True
             exc = record.exc_info[1] if record.exc_info else None
             if not isinstance(exc, asyncio.CancelledError):
@@ -47,7 +47,7 @@ class ClosedTerminateLogFilter(logging.Filter):
             record.msg = _SAID
             record.exc_info = None
             record.exc_text = None
-        except Exception:  # noqa: BLE001 — a filter never breaks logging
+        except (Exception, asyncio.CancelledError):  # noqa: BLE001 — a filter never breaks logging
             pass
         return True
 

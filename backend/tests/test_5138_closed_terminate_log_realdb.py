@@ -28,7 +28,7 @@ class _Raw:
         self._closed = closed
 
     def is_closed(self):
-        if isinstance(self._closed, Exception):
+        if isinstance(self._closed, BaseException):
             raise self._closed
         return self._closed
 
@@ -72,6 +72,17 @@ def test_a_connection_that_cannot_say_stays_an_error():
     rec = _record(conn=None, exc=asyncio.CancelledError())
     rec.args = ()
     assert _apply(rec).levelno == logging.ERROR
+
+
+def test_a_connection_whose_state_check_raises_a_cancellation_does_not_break_logging():
+    rec = _apply(_record(conn=_Adapted(asyncio.CancelledError()), exc=asyncio.CancelledError()))
+    assert rec.levelno == logging.ERROR and rec.exc_info is not None
+
+
+def test_only_an_ERROR_line_is_taken():
+    rec = _record(conn=_Adapted(True), exc=asyncio.CancelledError())
+    rec.levelno, rec.levelname = logging.CRITICAL, "CRITICAL"
+    assert _apply(rec).levelno == logging.CRITICAL and rec.exc_info is not None
 
 
 def test_other_lines_are_untouched():
