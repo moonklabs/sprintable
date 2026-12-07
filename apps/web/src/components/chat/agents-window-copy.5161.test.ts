@@ -1,5 +1,5 @@
 // story 5161 — the words the agents window shows around «지우기» are the product's words: the product says «스토리», never the team's «장»; and the «could not read» line
-// must say what the server really does (it does NOT look at open stories again when it deletes — the person is asked to look first).
+// must say what really happens: the server counts open stories but never refuses the delete (agent_retire.py retire_one), so the person is asked to look at the stories first.
 import { describe, expect, it } from 'vitest';
 import ko from '../../../messages/ko.json';
 import en from '../../../messages/en.json';
