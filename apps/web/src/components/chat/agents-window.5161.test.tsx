@@ -108,6 +108,7 @@ describe('목록 칸', () => {
     expect(q('agents-window-active')!.textContent).not.toContain('상세');
     const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-agents-row]'));
     expect(rows.map((r) => r.getAttribute('role'))).toEqual(['button', 'button']);
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); // the dialog's own opening focus move has landed; this test then puts the focus on the first row
     rows[0]!.focus();
     await act(async () => { rows[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(rows[1]);
