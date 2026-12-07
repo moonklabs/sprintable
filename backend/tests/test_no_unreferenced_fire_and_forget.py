@@ -31,7 +31,11 @@ _APP_DIR = Path(__file__).parent.parent / "app"
 # test_4826_embedded_timers.py runs the real lifespan: 15 loops up on start, all cancelled on stop.
 # core/pool_holders.py: story #4864 — start_watch() returns the Task and main.py's lifespan keeps it in `pool_holders_task` and cancel()s it in the finally (the same tracked pattern as main.py's other
 # loops); the file itself holds no unreferenced task.
+# services/wp_pipe_registry.py: story 5153 — every task the registry makes is kept and cancelled: the sweeper in `self._sweeper` (stopped in aclose()), a side's reader/writer in `pipe.tasks`
+# (cancelled by the pipe's one close step), the socket-closing helpers in `self._bg` (a strong-reference set that drops each on completion — the same shape as fire_and_forget). fire_and_forget()
+# is not used here because it hands back no Task, and the pipe's close step has to cancel its own reader and writer.
 _ALLOWED_FILES = {
+    _APP_DIR / "services" / "wp_pipe_registry.py",
     _APP_DIR / "core" / "pool_holders.py",
     _APP_DIR / "services" / "embedded_timers.py",
     _APP_DIR / "main.py",

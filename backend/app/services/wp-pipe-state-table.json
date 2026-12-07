@@ -1,0 +1,135 @@
+{
+  "_about": "[SID:5153 AC0 · contract slice 3] The server pipe's state machine (design v2.3 V4 + v2.4 W3): state × event → next state · outputs · resource change. The server (a separate repository) reads this file's twin and the scenarios in contracts/wp-pipe-scenarios.json; desktop-host/src/wp/wp-pipe-model.ts is the reference that proves the table keeps its promises (a close gives every resource back exactly once · nothing happens after CLOSED). The server never reads a record: it copies bytes. Not wired to anything. Slice 8: the TIMER column (when the one timer slot is armed, kept, swapped, reset and released), the events `bytes` and `buffer_drained`, the `tick` input (the model reads a clock), and the time rule above.",
+  "version": 2,
+  "timeRule": {
+    "rule": "Three forms of a time limit D ms exist in the WP tables, and each item says which one it is. SILENCE — «nothing happened for D ms → act»: it acts at the moment D ms have passed (elapsed ≥ D), so with D = 100 it is alive at 99 and acts at 100. WINDOW — «the other side must answer / arrive within D ms»: an answer at exactly D ms still counts, the window is over at D+1. RATE — «at most N in the last D ms»: an event exactly D ms old is already outside. Events and a tick at the SAME ms are handled in the order they arrived. The same text stands at the top of the pipe, connection and handshake tables (a test compares them); `proof` names the vector (or the model test) that holds each item's edge.",
+    "lateEvent": {
+      "order": "limit-first",
+      "say": "an event that arrives after a limit was due finds the pipe already closed by it (the limit's answer, the event is not read); an event at exactly the ms a SILENCE is due is taken as arrived first",
+      "proof": "a byte one ms after the limit finds the pipe closed by the limit"
+    },
+    "items": [
+      {
+        "name": "pipe.offered",
+        "kind": "window",
+        "ms": "limits.offeredHalfTimeoutMs",
+        "actsAt": "D+1",
+        "why": "«the second side must connect within 15 s of the offer»: a connect at exactly 15000 is accepted",
+        "proof": "OFFERED: the offer window is over at 15,001 ms, not at 15,000 ms"
+      },
+      {
+        "name": "pipe.pairedSilence",
+        "kind": "silence",
+        "ms": "limits.pairedSilenceMs",
+        "actsAt": "D",
+        "proof": "PAIRED: silent for 119,999 ms it is alive"
+      },
+      {
+        "name": "pipe.stalled",
+        "kind": "silence",
+        "ms": "limits.stalledMs",
+        "actsAt": "D",
+        "proof": "a full buffer for 120,000 ms and the silence limit due at the same tick"
+      }
+    ],
+    "sameTick": "`buffer_stalled` and `timeout` due at the same tick: `buffer_stalled` wins (the more specific cause · log:stalled)."
+  },
+  "limits": { "pipes": 256, "half": 64, "preauthPerIp": 16, "directionBufferBytes": 65536, "offeredHalfTimeoutMs": 15000, "pairedSilenceMs": 120000, "stalledMs": 120000, "pairedSilenceWhy": "limits.pairedSilenceMs = 4 × the connection machine's PING interval (30000): a live connection sends a PING every 30 s in each direction, so 120 s of silence cannot happen while both machines live; when one side vanishes silently, the other machine closes itself `idle` after 3 × 30 s = 90 s (contracts/wp-conn-state-table.json ping), earlier than this limit. The server's limit is the safety net for a pipe whose BOTH ends vanished without closing their sockets (a half-open TCP), so it cannot hold a slot forever." },
+  "resources": {
+    "pipe": "one per pipe, taken when the pipe is OFFERED, given back at CLOSED",
+    "half": "one while the pipe is in HALF (only one side has connected)",
+    "buffers": "the PAIR of direction buffers counts as ONE unit: taken when the pipe is PAIRED (delta +1), given back at CLOSED",
+    "timer": "one timer SLOT per pipe, taken when the pipe is OFFERED (armed as the offer window, limits.offeredHalfTimeoutMs, counted from the offer — HALF keeps it and never re-arms it, so a half-open pipe holds its slot for at most 15 s), swapped in the same slot to the paired silence limit (limits.pairedSilenceMs) when the pipe becomes PAIRED, reset by every copied byte, and given back at CLOSED. The count stays 1 for the whole life of the pipe."
+  },
+  "states": ["OFFERED", "HALF", "PAIRED", "CLOSED"],
+  "events": {
+    "connect_a": "the app's connect with a valid capability, a right device token and this process's proc_epoch",
+    "connect_h": "the host's connect, same checks",
+    "connect_rejected": "a connect that fails ANY check, a second connect of a role already taken, or one with a spent capability — the caller sees zero bytes and a close, whatever the cause",
+    "peer_drop": "one side's connection ended",
+    "timeout": "OFFERED / HALF: 15 s without the second side · PAIRED: 120 s without a byte either way",
+    "buffer_over": "a direction buffer holds 64 KiB (reading from that side stops)",
+    "buffer_stalled": "a direction buffer stayed full for 120 s",
+    "drop_device": "the device was revoked / unpaired",
+    "process_restart": "the process restarted — every pipe it held is gone (the boot id changed)",
+    "connect_wrong_proc_epoch": "a connect that names another proc_epoch than this process's — only THAT connect is refused (zero bytes and a close); the pipe, if it exists here, is not touched",
+    "late": "any event that arrives after the pipe is CLOSED (a timer, a connect, a drop)",
+    "bytes": "PAIRED only: at least one byte was copied in either direction. It moves the paired silence limit (timer: reset). Before PAIRED the server copies nothing, so OFFERED and HALF have no cell (see `unreachable`).",
+    "buffer_drained": "PAIRED only: a direction buffer that was full has room again (reading resumes). It ends the `full for stalledMs` count."
+  },
+  "table": {
+    "OFFERED": {
+      "connect_a": { "next": "HALF", "out": ["take_slot"], "delta": { "half": 1 }, "timer": "keep" },
+      "connect_h": { "next": "HALF", "out": ["take_slot"], "delta": { "half": 1 }, "timer": "keep" },
+      "connect_rejected": { "next": "OFFERED", "out": ["close_zero_bytes"], "delta": {}, "timer": "keep" },
+      "connect_wrong_proc_epoch": { "next": "OFFERED", "out": ["close_zero_bytes"], "delta": {}, "timer": "keep" },
+      "peer_drop": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "timeout": { "next": "CLOSED", "out": ["release_all"], "delta": {}, "timer": "off" },
+      "buffer_over": { "next": "CLOSED", "out": ["release_all", "log:protocol"], "delta": {}, "timer": "off" },
+      "buffer_stalled": { "next": "CLOSED", "out": ["release_all", "log:protocol"], "delta": {}, "timer": "off" },
+      "drop_device": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "process_restart": { "next": "CLOSED", "out": ["release_all", "log:restart"], "delta": {}, "timer": "off" }
+    },
+    "HALF": {
+      "connect_a": { "next": "PAIRED", "out": ["take_slot", "start_copy"], "delta": { "half": -1, "buffers": 1 }, "needs": "the other role is the one that connected first", "timer": "swap:paired" },
+      "connect_h": { "next": "PAIRED", "out": ["take_slot", "start_copy"], "delta": { "half": -1, "buffers": 1 }, "needs": "the other role is the one that connected first", "timer": "swap:paired" },
+      "connect_rejected": { "next": "HALF", "out": ["close_zero_bytes"], "delta": {}, "timer": "keep" },
+      "connect_wrong_proc_epoch": { "next": "HALF", "out": ["close_zero_bytes"], "delta": {}, "timer": "keep" },
+      "peer_drop": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "timeout": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "buffer_over": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:protocol"], "delta": {}, "timer": "off" },
+      "buffer_stalled": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:protocol"], "delta": {}, "timer": "off" },
+      "drop_device": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "process_restart": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:restart"], "delta": {}, "timer": "off" }
+    },
+    "PAIRED": {
+      "connect_a": { "next": "PAIRED", "out": ["close_zero_bytes"], "delta": {}, "why": "both roles are taken", "timer": "keep" },
+      "connect_h": { "next": "PAIRED", "out": ["close_zero_bytes"], "delta": {}, "why": "both roles are taken", "timer": "keep" },
+      "connect_rejected": { "next": "PAIRED", "out": ["close_zero_bytes"], "delta": {}, "timer": "keep" },
+      "connect_wrong_proc_epoch": { "next": "PAIRED", "out": ["close_zero_bytes"], "delta": {}, "timer": "keep" },
+      "peer_drop": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "timeout": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "buffer_over": { "next": "PAIRED", "out": ["pause_read"], "delta": {}, "timer": "keep" },
+      "buffer_stalled": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:stalled"], "delta": {}, "timer": "off" },
+      "drop_device": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
+      "process_restart": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:restart"], "delta": {}, "timer": "off" },
+      "bytes": { "next": "PAIRED", "out": [], "delta": {}, "timer": "reset" },
+      "buffer_drained": { "next": "PAIRED", "out": ["resume_read"], "delta": {}, "timer": "keep" }
+    },
+    "CLOSED": {
+      "connect_a": { "next": "CLOSED", "out": ["close_zero_bytes"], "delta": {}, "timer": "none" },
+      "connect_h": { "next": "CLOSED", "out": ["close_zero_bytes"], "delta": {}, "timer": "none" },
+      "connect_rejected": { "next": "CLOSED", "out": ["close_zero_bytes"], "delta": {}, "timer": "none" },
+      "connect_wrong_proc_epoch": { "next": "CLOSED", "out": ["close_zero_bytes"], "delta": {}, "timer": "none" },
+      "peer_drop": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "timeout": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "buffer_over": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "buffer_stalled": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "drop_device": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "process_restart": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "late": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "bytes": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "buffer_drained": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" }
+    }
+  },
+  "outputs": {
+    "release_all": "gives back every resource the pipe still holds (pipe · half if held · buffers if held · timer) exactly once — the delta column does not repeat it because what it gives back depends on the state the pipe was in; the scenarios' end counters pin the result at 0 · 0 · 0 · 0",
+    "close_zero_bytes": "close the caller's connection with no byte written",
+    "close_peer": "close the other side's connection if there is one",
+    "resume_read": "resume reading from the side whose buffer has room again"
+  },
+  "rules": [
+    "a transition to CLOSED releases pipe · half · buffers · timer in ONE step, and only the step that first sets the closed flag does it (a compare-and-set); every later event on the pipe changes no resource",
+    "a rejected connect never changes the pipe and never tells the caller why (zero bytes, a close, the same delay)",
+    "the second connect of the same role is a rejected connect, even with a valid capability (the capability is spent)",
+    "the server reads no byte of a record; PAIRED copies bytes only",
+    "the timer slot is armed once (OFFERED) and only ever swapped, reset or released: HALF never re-arms it, so the time a half-open pipe holds a slot is bounded by the offer window alone",
+    "`bytes` before PAIRED does not exist: the model throws; a server that sees a byte before PAIRED is reading where it must not",
+    "an event that arrives AFTER a limit was due finds the pipe already closed by that limit: the limit's answer is returned and the event is not read (the same as the handshake's «the deadline is looked at on every event»). An event at exactly the ms a SILENCE limit is due is taken as arrived first (the rule's same-ms order); a WINDOW is over one ms later anyway. After CLOSED nothing is looked at, not even the clock"
+  ],
+  "unreachable": {
+    "OFFERED": ["bytes", "buffer_drained"],
+    "HALF": ["bytes", "buffer_drained"],
+    "why": "the server starts copying at PAIRED (`start_copy`); an event that needs a copy loop cannot reach a pipe that has none — the model throws instead of accepting it quietly"
+  }
+}

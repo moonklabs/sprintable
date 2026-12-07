@@ -588,6 +588,10 @@ class Settings(BaseSettings):
     # story 4796: Cloud Run 밖(VM)에서 앞문(Caddy)이 X-Forwarded-For를 **덮어써** 접속 주소 한 칸만 두는 배포일 때 켠다(TRUST_FORWARDED_FOR=true).
     # 끄면(기본) K_SERVICE가 있을 때만 XFF를 믿는다 — 앞문 없이 직접 열린 서버에서 꾸민 XFF를 믿지 않으려는 안전 기본값.
     trust_forwarded_for: bool = False
+    # story 5153 (AC0 server line 1): the work-space pipe's connect route (`/wp/v1/pipe/{pipe_id}`). OFF by default and NOT registered while off
+    # (the route does not exist: a request gets the app's ordinary 404). Pipes are made only by `PipeRegistry.offer` (the session exchange, a later
+    # slice) — until that exists nothing can open one, so switching this on opens no door by itself.
+    wp_pipe_enabled: bool = False
 
     # story 4dee942b(Phase1-S5): 네이티브 부트스트랩 — custom token→ID token 교환용 Firebase
     # Web API key(공개 클라이언트 키, ADC와 별개). App Check 검증용 project number(project_id와
