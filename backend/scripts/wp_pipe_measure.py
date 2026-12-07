@@ -37,6 +37,9 @@ BACKEND = HERE.parent
 
 
 # ───────────────────────────── the server process ─────────────────────────────
+CONFIG: dict = {}
+
+
 def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
     sys.path.insert(0, str(BACKEND))
     import resource
@@ -73,7 +76,7 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
         reg = regmod.registry()
         return {
             "pid": os.getpid(), "fds": len(os.listdir("/dev/fd")), "loop_tasks": len(asyncio.all_tasks()),
-            "threads": __import__("threading").active_count(), **reg.snapshot(), "closed": dict(reg.closed_words), "refused": dict(reg.refused),
+            "threads": __import__("threading").active_count(), "uvicorn_config": CONFIG, **reg.snapshot(), "closed": dict(reg.closed_words), "refused": dict(reg.refused),
         }
 
     kw: dict = {}
@@ -81,7 +84,12 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
         kw["ws_max_size"] = ws_max_size
     if ws_max_queue is not None:
         kw["ws_max_queue"] = ws_max_queue
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off", **kw)
+    # the container's start command is `uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5` (backend/Dockerfile:68; no
+    # override in deploy/ or the workflows: one worker, every ws setting at uvicorn's default). Here the same settings, on loopback; only the app is the
+    # route alone (not `app.main:app`), so absolute memory is lower than the real server's — the per-pipe numbers are differences and carry over.
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off", timeout_graceful_shutdown=5, **kw)
+    CONFIG.update({"ws": config.ws, "ws_max_size": config.ws_max_size, "ws_max_queue": config.ws_max_queue, "ws_ping_interval": config.ws_ping_interval, "ws_ping_timeout": config.ws_ping_timeout, "workers": config.workers, "timeout_graceful_shutdown": config.timeout_graceful_shutdown, "loop": config.loop, "http": config.http})
+    uvicorn.Server(config).run()
 
 
 # ───────────────────────────── a frozen-peer client process ─────────────────────────────
@@ -146,7 +154,7 @@ async def wait_ready(port: int) -> None:
 
 async def snap(srv: Server, label: str) -> dict:
     st = await http(srv.port, "GET", "/_m/stat")
-    return {"label": label, "rss_mib": srv.rss_mib(), "fds": st["fds"], "tasks": st["loop_tasks"], "pipes": st["pipes"], "half": st["half"], "buffers": st["buffers"], "timers": st["timers"], "registered": st["registered"], "preauth": st["preauth"], "closed": st["closed"], "refused": st["refused"]}
+    return {"uvicorn_config": st.get("uvicorn_config"), "label": label, "rss_mib": srv.rss_mib(), "fds": st["fds"], "tasks": st["loop_tasks"], "pipes": st["pipes"], "half": st["half"], "buffers": st["buffers"], "timers": st["timers"], "registered": st["registered"], "preauth": st["preauth"], "closed": st["closed"], "refused": st["refused"]}
 
 
 async def settle(srv: Server, until_pipes_zero: bool = True, limit_s: float = 20.0) -> dict:
@@ -464,6 +472,8 @@ async def run(only: set[str], out_file: str | None) -> None:
 
     out["uvicorn"] = uvicorn.__version__
     out["websockets"] = websockets.__version__
+    out["start_command"] = "uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5   (backend/Dockerfile:68; no override in deploy/ or .github/)"
+    print("start command (container):", out["start_command"], flush=True)
     for key, fn in (("1", m1), ("2", m2), ("3", m3), ("4", m4), ("5", m5), ("6", m6)):
         if key in only:
             print(f"── measurement {key} ──", flush=True)
