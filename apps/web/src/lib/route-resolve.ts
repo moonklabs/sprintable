@@ -100,7 +100,49 @@ export async function verifyResolveCache(
  * 왕복 낭비) — 이 함수가 그 필드를 그대로 outcome 으로 승격해, 호출부(proxy.ts)가 자체 301을
  * 낸다.
  */
-export async function fetchResolve(
+// story 5157 K1(a) — a page open fires several RSC / prefetch requests at once, and each one reaches the middleware before the browser holds the resolve cache
+// cookie (the cookie only exists once the FIRST answer has travelled back), so the same `GET /api/v2/resolve` went out 1–4 times within a moment (measured on the
+// dev copy: 1 on stories, 4 on chats). Calls for the SAME question share one request: while it is in the air, and for a short window after it succeeded
+// (a prefetch that reaches the server a few ms after the first answer is still ahead of the cookie). The key holds the access token, so two people never share an
+// answer; only a successful answer (ok / redirect) is kept and only for RESOLVE_SHARE_WINDOW_MS — far below the 50 s the cookie itself already trusts; a failure
+// (`not_found`) is never kept, the next call asks again.
+export const RESOLVE_SHARE_WINDOW_MS = 2_000;
+interface ResolveShare { promise: Promise<ResolveOutcome>; settledAt: number | null }
+const resolveShares = new Map<string, ResolveShare>();
+
+/** how many questions the module holds right now (a test reads it: it must be back to 0 once every window has ended) */
+export function resolveShareCount(): number {
+  return resolveShares.size;
+}
+
+export function fetchResolve(
+  fastapiUrl: string,
+  wsSlug: string,
+  projSlug: string | undefined,
+  accessToken: string,
+): Promise<ResolveOutcome> {
+  const now = Date.now();
+  for (const [k, v] of resolveShares) if (v.settledAt !== null && now - v.settledAt >= RESOLVE_SHARE_WINDOW_MS) resolveShares.delete(k);
+  const key = JSON.stringify([fastapiUrl, wsSlug, projSlug ?? null, accessToken]);
+  const shared = resolveShares.get(key);
+  if (shared) return shared.promise;
+  const share: ResolveShare = { promise: Promise.resolve({ kind: 'not_found' }), settledAt: null };
+  share.promise = fetchResolveOnce(fastapiUrl, wsSlug, projSlug, accessToken).then((outcome) => {
+    if (outcome.kind === 'not_found') {
+      if (resolveShares.get(key) === share) resolveShares.delete(key);
+    } else {
+      share.settledAt = Date.now();
+      // the entry leaves the map by itself when its window ends — no later call is needed to sweep it (distinct tokens · urls never pile up)
+      const expire = setTimeout(() => { if (resolveShares.get(key) === share) resolveShares.delete(key); }, RESOLVE_SHARE_WINDOW_MS);
+      (expire as { unref?: () => void }).unref?.();
+    }
+    return outcome;
+  });
+  resolveShares.set(key, share);
+  return share.promise;
+}
+
+async function fetchResolveOnce(
   fastapiUrl: string,
   wsSlug: string,
   projSlug: string | undefined,
