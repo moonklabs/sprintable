@@ -15,6 +15,7 @@ import { ChatListSkeleton } from '@/components/chat/chat-list-skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { NewConversationModal } from './new-conversation-modal';
+import { AgentsEntry } from './agents-entry';
 import { NewChannelDialogHost } from './new-channel-dialog';
 import { SectionHeader } from '@/components/ds/section-header';
 import { splitRooms } from './room-groups';
@@ -1209,6 +1210,8 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         {headingLevel === 2 ? <h2 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h2> : <h1 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h1>}
         <span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
         <div className="ml-auto flex items-center gap-1">
+          {/* story 5161 — the «에이전트 N» button (the person's choice of place) and the window it opens */}
+          <AgentsEntry />
           {canStartRoom ? <IconButton icon="add" label={t('newConversation')} data-testid="chat-list-new" onClick={() => setShowModal(true)} /> : null}
           <Popover>
             <PopoverTrigger render={<IconButton icon="more_horiz" label={t('listOptions')} data-testid="chat-list-options" />} />

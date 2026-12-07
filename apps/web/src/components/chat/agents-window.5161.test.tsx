@@ -1,0 +1,229 @@
+// @vitest-environment jsdom
+//
+// story 5161 — the chat list's agents window: the list (switched-on first · switched-off folded) · a row's detail with the two-step take-out (switch off → delete) · who sees what (admin only) ·
+// the key is shown once so a close before the copy asks · a phone is a full-screen sheet with «뒤로» · «새로 들이기» holds the recruiting wizard (its [완료] closes the window).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import koMessages from '../../../messages/ko.json';
+import type { OrgAgentRow } from './use-org-agents';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const h = vi.hoisted(() => ({ isAdmin: true, phone: false, recruiterProps: null as null | Record<string, unknown> }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/chats', useSearchParams: () => new URLSearchParams() }));
+vi.mock('@/hooks/use-org-admin', () => ({ useOrgAdmin: () => ({ isAdmin: h.isAdmin, loaded: true }) }));
+vi.mock('@/hooks/use-mobile', () => ({ useIsBelowLg: () => h.phone, useIsMobile: () => h.phone }));
+vi.mock('@/hooks/use-flat-href', () => ({ useFlatHref: () => (p: string) => p }));
+vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => ({ projectId: 'proj-1', orgId: 'org-1', projectMemberships: [], orgMemberships: [] }) }));
+vi.mock('@/app/(authenticated)/organization/workforce/recruiter/recruiter-client', () => ({
+  RecruiterClient: (props: Record<string, unknown> & { onFinish?: () => void; onExit?: () => void; onKeyState?: (s: { keyShown: boolean; keyCopied: boolean }) => void }) => {
+    h.recruiterProps = props;
+    return (
+      <div data-testid="recruiter-stub">
+        <button type="button" data-testid="stub-show-key" onClick={() => props.onKeyState?.({ keyShown: true, keyCopied: false })}>show key</button>
+        <button type="button" data-testid="stub-copy-key" onClick={() => props.onKeyState?.({ keyShown: true, keyCopied: true })}>copy key</button>
+        <button type="button" data-testid="stub-finish" onClick={() => props.onFinish?.()}>finish</button>
+      </div>
+    );
+  },
+}));
+
+let container: HTMLDivElement; let root: Root;
+const calls: Array<{ url: string; method: string; body: string }> = [];
+let retireStatus = 200; let retireCode: string | null = null; let openStories: number | null = 2;
+beforeEach(() => {
+  calls.length = 0; retireStatus = 200; retireCode = null; openStories = 2; h.isAdmin = true; h.phone = false; h.recruiterProps = null;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
+    if (url.startsWith('/api/team-members/') && init?.method === 'PATCH') return new Response('{}', { status: 200 });
+    if (url.startsWith('/api/agent-retire/')) {
+      if (JSON.parse(String(init?.body)).dry_run === true) return new Response(JSON.stringify({ data: { open_stories: openStories } }), { status: 200 });
+      return retireStatus === 200 ? new Response('{}', { status: 200 }) : new Response(JSON.stringify({ error: { code: retireCode } }), { status: retireStatus });
+    }
+    return new Response('{}', { status: 404 });
+  }));
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+
+const agents: OrgAgentRow[] = [
+  { id: 'on1', name: '켜진 하나', role: 'member', is_active: true, runtime_type: 'claude-code' },
+  { id: 'off1', name: '꺼진 하나', role: 'member', is_active: false, runtime_type: 'codex' },
+  { id: 'pub', name: '시스템 발행', role: 'member', is_active: false, runtime_type: 'system-publisher' },
+  { id: 'on2', name: '켜진 둘', role: 'member', is_active: true, runtime_type: 'claude-code' },
+];
+
+async function mount(opts: { resume?: boolean; state?: 'loading' | 'ready' | 'error' } = {}) {
+  const onClose = vi.fn(); const onRefresh = vi.fn(async () => {});
+  const { AgentsWindow } = await import('./agents-window');
+  await act(async () => {
+    root.render(
+      <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
+        <AgentsWindow open onClose={onClose} agents={agents} state={opts.state ?? 'ready'} onRefresh={onRefresh} resume={opts.resume} />
+      </NextIntlClientProvider>,
+    );
+  });
+  await settle();
+  return { onClose, onRefresh };
+}
+async function settle() { await act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); }); }
+const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const press = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); await settle(); };
+// the LAST match: the confirm dialogs are portalled after the window, whose own detail buttons carry the same words
+const dialogButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) => (b.textContent ?? '').trim() === text && b.closest('[role="alertdialog"], [role="dialog"]')).at(-1);
+
+describe('목록 칸', () => {
+  it('⭐켜진 에이전트가 먼저 보이고 꺼진 것은 «비활성 N» 한 줄 뒤에 접혀 있다(펼쳐야 보임)', async () => {
+    await mount();
+    const active = q('agents-window-active')!;
+    expect(active.textContent).toContain('켜진 하나');
+    expect(active.textContent).toContain('켜진 둘');
+    expect(active.textContent).not.toContain('꺼진 하나');
+    expect(q('agents-window-inactive')).toBeNull();
+    expect(q('agents-window-fold')!.textContent).toContain('비활성 2');
+    await press(q('agents-window-fold'));
+    expect(q('agents-window-inactive')!.textContent).toContain('꺼진 하나');
+  });
+
+  it('관리자가 아니면 «새로 들이기» 칸도 단추도 없고 목록만 본다', async () => {
+    h.isAdmin = false;
+    await mount();
+    expect(q('agents-window-tabs')).toBeNull();
+    expect(q('agents-window-hire')).toBeNull();
+    expect(q('agents-window-active')!.textContent).toContain('켜진 하나');
+    await press(q('agents-window-row-on1'));
+    expect(q('agents-window-deactivate')).toBeNull();
+    expect(q('agents-window-retire')).toBeNull();
+    expect(q('agents-window-admin-only')).toBeTruthy();
+  });
+
+  it('칸은 «목록 · 새로 들이기» 둘뿐이다(내보내기 칸은 없다)', async () => {
+    await mount();
+    expect(q('agents-window-tab-list')).toBeTruthy();
+    expect(q('agents-window-tab-hire')).toBeTruthy();
+    expect(document.querySelectorAll('[role="tab"]').length).toBe(2);
+  });
+});
+
+describe('행 상세에서 내보내기 두 단계', () => {
+  it('⭐켜진 에이전트: 1단계만 열려 있고 지우기 단추는 없다 — 비활성화는 확인을 거쳐 PATCH가 나간다', async () => {
+    const { onRefresh } = await mount();
+    await press(q('agents-window-row-on1'));
+    expect(q('agents-window-retire')).toBeNull();
+    expect(q('agents-window-step-two')!.textContent).toContain('1단계를 먼저');
+    await press(q('agents-window-deactivate'));
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(0); // asked first, nothing sent yet
+    await press(dialogButton('비활성화'));
+    const patch = calls.find((c) => c.method === 'PATCH')!;
+    expect(patch.url).toBe('/api/team-members/on1');
+    expect(JSON.parse(patch.body)).toEqual({ is_active: false });
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('⭐꺼진 에이전트: 계획을 먼저 읽어 열린 스토리 수를 보이고, 확인해야 지우기가 나간다', async () => {
+    const { onRefresh } = await mount();
+    await press(q('agents-window-fold'));
+    await press(q('agents-window-row-off1'));
+    await press(q('agents-window-retire'));
+    expect(JSON.parse(calls.find((c) => c.url === '/api/agent-retire/off1')!.body)).toEqual({ dry_run: true });
+    expect(q('agents-window-open-stories')!.textContent).toContain('2');
+    expect(calls.filter((c) => c.url.startsWith('/api/agent-retire/') && JSON.parse(c.body).dry_run === false)).toHaveLength(0);
+    await press(dialogButton('지우기'));
+    expect(calls.filter((c) => c.url === '/api/agent-retire/off1').map((c) => JSON.parse(c.body).dry_run)).toEqual([true, false]);
+    expect(onRefresh).toHaveBeenCalled();
+    expect(q('agents-window-detail')).toBeNull(); // the agent is gone: back to the list
+  });
+
+  it('열린 스토리가 있어 서버가 거절하면 사람 말로 알린다', async () => {
+    retireStatus = 409; retireCode = 'AGENT_RETIRE_BUSY';
+    await mount();
+    await press(q('agents-window-fold'));
+    await press(q('agents-window-row-off1'));
+    await press(q('agents-window-retire'));
+    await press(dialogButton('지우기'));
+    expect(document.body.textContent).toContain(koMessages.settings.agentRetireBusy);
+  });
+
+  it('⭐서버 자신의 발행자는 꺼져 있어도 지우기 단추가 없다', async () => {
+    await mount();
+    await press(q('agents-window-fold'));
+    await press(q('agents-window-row-pub'));
+    expect(q('agents-window-retire')).toBeNull();
+  });
+});
+
+describe('키는 한 번만 보인다(AC3)', () => {
+  it('⭐키가 화면에 있고 아직 복사 前이면 닫기 전에 한 번 묻는다 — 묻는 동안은 닫히지 않는다', async () => {
+    h.phone = true; // the phone sheet's «뒤로» is the close press
+    const { onClose } = await mount();
+    await press(q('agents-window-tab-hire'));
+    await press(q('stub-show-key'));
+    await press(q('agents-window-back'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('키를 아직 복사하지 않았어요');
+    await press(dialogButton('계속 보기'));
+    expect(onClose).not.toHaveBeenCalled();
+    await press(q('agents-window-back'));
+    await press(dialogButton('그래도 닫기'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('복사한 뒤에는 묻지 않고 바로 닫힌다', async () => {
+    h.phone = true;
+    const { onClose } = await mount();
+    await press(q('agents-window-tab-hire'));
+    await press(q('stub-show-key'));
+    await press(q('stub-copy-key'));
+    await press(q('agents-window-back'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('키가 없던 때는 묻지 않는다', async () => {
+    h.phone = true;
+    const { onClose } = await mount();
+    await press(q('agents-window-back'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('폰 390 = 전체 화면 시트(AC5)', () => {
+  it('⭐폰은 전체 화면 · «뒤로» 단추가 있고, 넓은 화면은 창 · 뒤로 단추가 없다', async () => {
+    h.phone = true;
+    await mount();
+    expect(q('agents-window')!.getAttribute('data-phone')).toBe('true');
+    expect(q('agents-window')!.className).toContain('h-dvh');
+    expect(q('agents-window-back')).toBeTruthy();
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    h.phone = false;
+    await mount();
+    expect(q('agents-window')!.getAttribute('data-phone')).toBe('false');
+    expect(q('agents-window-back')).toBeNull();
+  });
+});
+
+describe('새로 들이기 칸', () => {
+  it('채용 마법사를 창 모양으로 담는다 — 처음 열 땐 아직 마운트하지 않는다', async () => {
+    await mount();
+    expect(q('recruiter-stub')).toBeNull();
+    await press(q('agents-window-tab-hire'));
+    expect(q('recruiter-stub')).toBeTruthy();
+    expect(h.recruiterProps).toMatchObject({ projectId: 'proj-1', orgId: 'org-1', inWindow: true, showTopBar: false });
+  });
+
+  it('⭐마법사의 [완료]는 창을 닫고 목록을 다시 읽는다', async () => {
+    const { onClose, onRefresh } = await mount();
+    await press(q('agents-window-tab-hire'));
+    await press(q('stub-finish'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('⭐앱에서 돌아온 길(resume)이면 «새로 들이기»로 열리고 마법사에 resume이 간다', async () => {
+    await mount({ resume: true });
+    expect(q('agents-window-tab-hire')!.getAttribute('aria-selected')).toBe('true');
+    expect(h.recruiterProps).toMatchObject({ resume: true });
+  });
+});

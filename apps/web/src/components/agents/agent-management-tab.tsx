@@ -30,6 +30,7 @@ import { fetchMe } from '@/lib/me-client';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 import { isDesktopRuntime } from '@/lib/agent-run-profile';
+import { canManageAgentActivation, canRetireAgent } from '@/lib/agent-activation-rules';
 import { AgentRunProfileBulkDialog } from '@/components/agents/agent-run-profile-bulk-dialog';
 import { CountBadge } from '@/components/ui/count-badge';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -133,18 +134,8 @@ export function requiresDeactivateConfirm(agent: Pick<OrgAgent, 'is_active'>): b
   return agent.is_active;
 }
 
-/**
- * story 5122 — WHO sees the row's switch-on/off and the row's «지우기»: ONE line, called by both (never two conditions that can drift). The server's rule is the same for both (an agent's creator
- * or an organisation admin — `assert_agent_owner_mutable`); this screen shows them to the admin.
- */
-export function canManageAgentActivation(isAdmin: boolean): boolean {
-  return isAdmin;
-}
-
-/** story 5122 — «지우기» is offered only on an agent that is switched OFF (the person's own order: deactivate, then delete) and is not the server's own publisher */
-export function canRetireAgent(agent: Pick<OrgAgent, 'is_active' | 'runtime_type'>, isAdmin: boolean): boolean {
-  return canManageAgentActivation(isAdmin) && !agent.is_active && !isSystemPublisher(agent.runtime_type);
-}
+// story 5161 — the two rules live in lib/agent-activation-rules.ts now (the chat list's agents window reads the same ones); re-exported so every import from this file keeps working
+export { canManageAgentActivation, canRetireAgent };
 
 /**
  * story d63d3f73 §5② — org 에이전트 목록(관리 탭). 접근 프로젝트 수 요약은 에이전트별
