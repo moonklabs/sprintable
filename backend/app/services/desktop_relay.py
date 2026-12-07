@@ -504,8 +504,10 @@ def _setup_agents(setup: DesktopSetup) -> set[uuid.UUID]:
 
 
 async def _lock_device_seq(db: AsyncSession, setup_id: uuid.UUID) -> int:
-    """The device's latest report_seq, under the device row's lock (two reports at once are ordered, not interleaved)."""
-    await db.execute(select(DesktopSetup.id).where(DesktopSetup.id == setup_id).with_for_update())
+    """The device's latest report_seq, under the device row's lock (two reports at once are ordered, not interleaved).
+    story 5157 (H): `FOR NO KEY UPDATE`, like every other lock on this row — a plain `FOR UPDATE` conflicts with the `FOR KEY SHARE` that every child-row INSERT (sessions · usage · clock view …) takes
+    through its foreign key, so two requests that had each inserted a child row and then both asked for `FOR UPDATE` waited for each other (the three-way `SELECT desktop_setups … FOR UPDATE` cycles on dev)."""
+    await db.execute(select(DesktopSetup.id).where(DesktopSetup.id == setup_id).with_for_update(key_share=True))
     return (await db.execute(
         select(func.coalesce(func.max(DesktopSession.last_report_seq), 0)).where(DesktopSession.setup_id == setup_id)
     )).scalar_one()
