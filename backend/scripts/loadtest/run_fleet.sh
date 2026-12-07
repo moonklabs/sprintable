@@ -7,13 +7,23 @@
 #
 # CREDS: from seed_loadtest_people_agents.py. PEOPLE: use the first N people (the step test). SAMPLER: a command that prints server
 # samples (sample_server.sh) — run for the whole window. Agents connect over RAMP seconds; the browsers' window opens after it.
+#
+# FLEET / FLEET_BASE: how to start agent_fleet.py and where it finds the backend. On a Mac with the server in a colima VM, the VM's port
+# forwarding stops at about a thousand connections, so the agents must run inside the VM, on cores the server does not have
+# (compose.laptop.yml pins the server to 0-3; fleet.Dockerfile builds the image):
+#   FLEET="docker run --rm --network sprintable-load_default --cpuset-cpus 4,5 -v $here:$here -v $OUT:$OUT sprintable-fleet python"
+#   FLEET_BASE=http://backend:8000
+# OUT and CREDS must then be under a folder the VM mounts (colima: the home folder).
 set -euo pipefail
 label=$1
 here=$(cd "$(dirname "$0")" && pwd)
+FLEET=${FLEET:-uv run -q} FLEET_BASE=${FLEET_BASE:-http://localhost:8000}
 PEOPLE=${PEOPLE:-100} WORKING=${WORKING:-0.25} TOOL=${TOOL:-20} MSG=${MSG:-60} WINDOW=${WINDOW:-600} RAMP=${RAMP:-120} SHARDS=${SHARDS:-4} NAV=${NAV:-30}
 mkdir -p "$OUT"
 rooms="$OUT/$label.rooms.json"
-uv run -q "$here/agent_fleet.py" --creds "$CREDS" --people "$PEOPLE" --make-rooms "$rooms" > /dev/null
+[[ -s "$rooms" ]] || $FLEET "$here/agent_fleet.py" --base "$FLEET_BASE" --creds "$CREDS" --people "$PEOPLE" --make-rooms "$rooms" > /dev/null  # rooms made by an earlier step of the same run are kept
+# every agent connected once before, as on any working day (WARM=0: measure day one, every agent's first connect)
+[[ "${WARM:-1}" == 1 ]] && $FLEET "$here/agent_fleet.py" --base "$FLEET_BASE" --creds "$CREDS" --people "$PEOPLE" --warm > "$OUT/$label.warm.json"
 per_person=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(len(c['groups'][0]['agents']))" "$CREDS")
 python3 - "$CREDS" "$OUT/$label.meta.json" <<EOF
 import json, sys
@@ -33,7 +43,7 @@ sp=""
 [[ -n "${SAMPLER:-}" ]] && { $SAMPLER > "$OUT/$label.samples" & sp=$!; }
 pids=()
 for s in $(seq 0 $((SHARDS - 1))); do
-  uv run -q "$here/agent_fleet.py" --creds "$CREDS" --rooms "$rooms" --people "$PEOPLE" --shard "$s" --shards "$SHARDS" --duration "$total" --ramp "$RAMP" \
+  $FLEET "$here/agent_fleet.py" --base "$FLEET_BASE" --creds "$CREDS" --rooms "$rooms" --people "$PEOPLE" --shard "$s" --shards "$SHARDS" --duration "$total" --ramp "$RAMP" \
     --working "$WORKING" --tool-interval "$TOOL" --msg-interval "$MSG" > "$OUT/$label.fleet-$s.json" & pids+=($!)
 done
 uv run -q "$here/human_tabs.py" --creds "$CREDS" --skip 2 --humans $((PEOPLE - 2)) --duration $((total - 10)) --ramp 20 --nav-interval "$NAV" --rooms "$rooms" \

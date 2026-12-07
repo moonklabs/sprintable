@@ -10,7 +10,7 @@ while true; do
   st=$(docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $P-backend-1 $P-db-1 $P-frontend-1 | tr '\n' ' ')
   pg=$(docker exec $P-db-1 psql -U sprintable -tAc "select coalesce(state,'-')||'='||count(*) from pg_stat_activity where datname='sprintable' group by state order by state" | tr '\n' ' ')
   wt=$(docker exec $P-db-1 psql -U sprintable -tAc "select count(*) from pg_stat_activity where wait_event_type='Lock'")
-  be=$(docker exec $P-backend-1 sh -c "ls /proc/1/fd | wc -l; awk '\$2 ~ /:1F40\$/ && \$4 == \"01\"' /proc/net/tcp /proc/net/tcp6 | wc -l" | tr '\n' ' ')
+  be=$(docker exec $P-backend-1 sh -c "pid=\$(grep -lxE 'uvicorn|python[0-9.]*' /proc/[0-9]*/comm 2>/dev/null | head -1 | cut -d/ -f3); ls /proc/\$pid/fd | wc -l; awk '\$2 ~ /:1F40\$/ && \$4 == \"01\"' /proc/net/tcp /proc/net/tcp6 | wc -l" | tr '\n' ' ')
   set -- $be
   echo "$ts | $st| $pg| lockwait=$wt | be_fds=$1 | be_estab=$2"
   sleep "$every"

@@ -5,7 +5,9 @@
 """Fleet load test: every person brings their own agents (creds from seed_loadtest_people_agents.py).
 
 Each person has one room with their K agents in it (`--make-rooms` creates them once per seeded org and writes {member_id: room}).
-Every agent holds `GET /api/v2/agent/stream` and reconnects when the server ends it (agent_swarm.sse_loop). The first
+Every agent holds `GET /api/v2/agent/stream` the way sprintable_mcp/sse_bridge.py does (AGENT_GATEWAY_V2): it acks every event it got
+(`POST /api/v2/agent/events/ack`, the highest contiguous seq, a fresh connection), and when a connect fails it waits 1 s doubling to 10 s
+plus up to half again of jitter. Without the acks every reconnect would be sent the same backlog again. The first
 `--working` share of each person's agents is at work:
 - a tool call every `--tool-interval` seconds on average (exponential), the way an agent works: the next call waits for the answer.
   A call is one read on a fresh connection plus the MCP client's fire-and-forget heartbeat PATCH on another (sprintable_mcp/server.py);
@@ -14,7 +16,12 @@ Every agent holds `GET /api/v2/agent/stream` and reconnects when the server ends
 The rest only hold their stream.
 
 One process cannot drive 2,000 streams and hundreds of fresh connections a second without becoming the bottleneck, so the fleet runs as
---shards processes, each taking every n-th person. Each shard reports its own CPU share and event-loop lag; a shard that was itself
+--shards processes, each taking every n-th person.
+
+`--warm` connects every agent once and acks its connection test, so a measured run starts with agents that were already set up (a fresh
+seed's first connect makes the server start a test and tell every person in the org: that is day one, not a working day).
+
+Each shard reports its own CPU share and event-loop lag; a shard that was itself
 saturated makes the run unusable (fleet_report.py says so). Prints one JSON with raw latencies (fleet_report.py merges the shards).
 
     uv run agent_fleet.py --creds c.json --make-rooms rooms.json
@@ -28,9 +35,12 @@ import json
 import random
 import resource
 import time
+from collections import Counter
 
 import httpx
-from agent_swarm import Stats, chat_loop, probe_loop, sse_loop
+from agent_swarm import Stats, chat_loop, probe_loop
+
+ACK_PATH = "/api/v2/agent/events/ack"
 
 TOOL_READS = [
     ("tool stories_list", lambda g, room: f"/api/v2/stories?project_id={g['project_id']}"),
@@ -75,6 +85,95 @@ async def tool_loop(base: str, g: dict, room: str, agent: dict, st: Stats, stop:
         await asyncio.sleep(random.expovariate(1 / mean_gap))
 
 
+async def ack(base: str, headers: dict, seq: int, st: Stats, timeout: float) -> None:
+    t0 = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(base_url=base, timeout=timeout) as c:
+            r = await c.post(ACK_PATH, headers=headers, json={"seq": seq})
+        st.rec("event_ack", (time.perf_counter() - t0) * 1000, r.status_code)
+    except (httpx.HTTPError, OSError) as e:
+        st.rec("event_ack", (time.perf_counter() - t0) * 1000, type(e).__name__)
+
+
+async def stream_loop(base: str, agent: dict, st: Stats, stop: asyncio.Event, timeout: float, kinds: Counter, once: bool = False) -> None:
+    """sse_bridge.py's loop: hold the stream, ack each event (contiguous max), back off 1 s → 10 s on a failed connect.
+    once: return after the first acked event (the warm-up)."""
+    headers = {"x-agent-api-key": agent["api_key"]}
+    sheaders = headers | {"accept": "text/event-stream"}
+    acked, attempt = 0, 0
+    acks: set[asyncio.Task] = set()
+    async with httpx.AsyncClient(base_url=base, timeout=httpx.Timeout(timeout, read=None)) as client:
+        while not stop.is_set():
+            t0 = time.perf_counter()
+            try:
+                async with client.stream("GET", "/api/v2/agent/stream", headers=sheaders) as r:
+                    st.rec("sse_connect", (time.perf_counter() - t0) * 1000, r.status_code)
+                    if r.status_code != 200:
+                        await r.aread()
+                        raise httpx.HTTPStatusError("refused", request=r.request, response=r)
+                    attempt = 0
+                    st.sse_open += 1
+                    st.sse_open_peak = max(st.sse_open_peak, st.sse_open)
+                    event, seq = "message", None
+                    try:
+                        async for line in r.aiter_lines():
+                            if stop.is_set():
+                                break
+                            if line.startswith("event:"):
+                                event = line[6:].strip()
+                            elif line.startswith("id:"):
+                                try:
+                                    seq = int(line[3:].strip())
+                                except ValueError:
+                                    seq = None
+                            elif line.startswith("data:"):
+                                st.sse_events += 1
+                                kinds[event] += 1
+                                if seq is None:
+                                    try:
+                                        seq = int(json.loads(line[5:]).get("recipient_seq") or 0) or None
+                                    except (ValueError, AttributeError, TypeError):
+                                        seq = None
+                            elif line == "":
+                                if seq and event != "heartbeat" and seq > acked:
+                                    acked = seq
+                                    t = asyncio.create_task(ack(base, headers, seq, st, timeout))
+                                    acks.add(t)
+                                    t.add_done_callback(acks.discard)
+                                    if once:
+                                        await t
+                                        return
+                                event, seq = "message", None
+                    finally:
+                        st.sse_open -= 1
+                    st.sse_ends["server_closed" if not stop.is_set() else "stopped"] += 1
+            except (httpx.HTTPError, OSError) as e:
+                if not isinstance(e, httpx.HTTPStatusError):
+                    st.rec("sse_connect", (time.perf_counter() - t0) * 1000, type(e).__name__)
+                if stop.is_set():
+                    break
+                attempt += 1
+                wait = min(1.0 * 2 ** (attempt - 1), 10.0)
+                await asyncio.sleep(wait + random.uniform(0, wait * 0.5))
+    for t in list(acks):
+        t.cancel()
+
+
+async def warm(base: str, groups: list[dict], timeout: float) -> dict:
+    st, stop, kinds = Stats(), asyncio.Event(), Counter()
+    sem = asyncio.Semaphore(50)
+
+    async def one(agent: dict) -> None:
+        async with sem:
+            try:
+                await asyncio.wait_for(stream_loop(base, agent, st, stop, timeout, kinds, once=True), 60)
+            except asyncio.TimeoutError:
+                st.rec("warm_timeout", 0, "timeout")
+
+    await asyncio.gather(*(one(a) for g in groups for a in g["agents"]))
+    return {"acks": st.status.get("event_ack", {}), "timeouts": st.status.get("warm_timeout", {}), "kinds": dict(kinds)}
+
+
 async def lag_loop(lags: list[float], stop: asyncio.Event) -> None:
     while not stop.is_set():
         t0 = time.perf_counter()
@@ -93,13 +192,15 @@ async def timeline_loop(st: Stats, series: list, t_start: float, every: float, s
 async def run(a: argparse.Namespace) -> dict:
     creds = json.load(open(a.creds))
     groups = creds["groups"][: a.people or None]
+    if a.warm:
+        return await warm(a.base, groups, a.timeout)
     if a.make_rooms:
         rooms = await make_rooms(a.base, groups, a.timeout)
         json.dump(rooms, open(a.make_rooms, "w"))
         return {"rooms": len(rooms)}
     rooms = json.load(open(a.rooms))
     mine = groups[a.shard :: a.shards]
-    st, stop = Stats(), asyncio.Event()
+    st, stop, kinds = Stats(), asyncio.Event(), Counter()
     lags: list[float] = []
     series: list = []
     tasks = [asyncio.create_task(lag_loop(lags, stop))]
@@ -117,7 +218,7 @@ async def run(a: argparse.Namespace) -> dict:
     for g, room, agent, working in plan:
         if a.ramp > 0:
             await asyncio.sleep(a.ramp / len(plan))
-        tasks.append(asyncio.create_task(sse_loop(a.base, agent, st, stop, a.timeout)))
+        tasks.append(asyncio.create_task(stream_loop(a.base, agent, st, stop, a.timeout, kinds)))
         if working:
             tasks.append(asyncio.create_task(tool_loop(a.base, g, room, agent, st, stop, a.tool_interval, a.timeout)))
             if a.msg_interval > 0:
@@ -134,7 +235,7 @@ async def run(a: argparse.Namespace) -> dict:
         "shard": a.shard, "shards": a.shards, "people": len(mine), "agents": len(plan), "working": working,
         "msg_rate": round(working / a.msg_interval, 3) if a.msg_interval > 0 else 0, "tool_interval_s": a.tool_interval,
         "duration_s": round(elapsed, 1), "ramp_s": a.ramp,
-        "sse": {"open_at_end": sse_open_at_end, "open_peak": st.sse_open_peak, "events": st.sse_events, "ends": dict(st.sse_ends)},
+        "sse": {"open_at_end": sse_open_at_end, "open_peak": st.sse_open_peak, "events": st.sse_events, "kinds": dict(kinds), "ends": dict(st.sse_ends)},
         "chat": {"loop": "open", "inflight_peak": st.msg_inflight_peak, "unfinished_at_end": st.msg_unfinished},
         "generator": {"cpu_pct": round((time.process_time() - cpu0) / elapsed * 100, 1), "lag_ms": sorted(round(x, 1) for x in lags),
                       "max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 1)},
@@ -149,6 +250,7 @@ def main() -> None:
     p.add_argument("--base", default="http://localhost:8000")
     p.add_argument("--creds", required=True, help="JSON from seed_loadtest_people_agents.py")
     p.add_argument("--make-rooms", help="create every person's room and write {member_id: room id} here, then exit")
+    p.add_argument("--warm", action="store_true", help="connect every agent once, ack its connection test, exit")
     p.add_argument("--rooms", help="the file --make-rooms wrote")
     p.add_argument("--people", type=int, default=0, help="use only the first N people (and their agents); 0 = all")
     p.add_argument("--shard", type=int, default=0)
