@@ -15,6 +15,7 @@ import { ChatListSkeleton } from '@/components/chat/chat-list-skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { NewConversationModal } from './new-conversation-modal';
+import { AgentsEntry } from './agents-entry';
 import { NewChannelDialogHost } from './new-channel-dialog';
 import { SectionHeader } from '@/components/ds/section-header';
 import { splitRooms } from './room-groups';
@@ -1204,11 +1205,13 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           펼쳐지게 끌어올린다(하나를 펼치면 다른 하나는 자동 접힘). */}
       {/* story 4887 (UI-4 screen PR · the approved layout) — the list head is ONE line: «대화 N» + «+» (a new room) + «⋯». Everything that used to sit above the rooms and eat ~230 px —
           the «지금» strip and the project card, the project filter, the «내 대화 / 에이전트 대화» tabs — lives in the «⋯» popover now (none is removed); a narrowing that is ON shows as one chip under the head so it is never forgotten. */}
-      <div className="flex flex-shrink-0 items-center gap-2 border-b border-ds-line px-4 py-1" data-testid="chat-list-head">
+      <div className="@container flex flex-shrink-0 items-center gap-2 border-b border-ds-line px-4 py-1" data-testid="chat-list-head">
         {/* one h1 per page: the list owns it on /chats only; beside an open room the room head owns it and this is an h2 (codex round 1) */}
-        {headingLevel === 2 ? <h2 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h2> : <h1 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h1>}
-        <span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
+        {headingLevel === 2 ? <h2 id="chat-rail-heading" className="shrink-0 whitespace-nowrap text-ds-body font-semibold text-ds-ink">{t('title')}</h2> : <h1 id="chat-rail-heading" className="shrink-0 whitespace-nowrap text-ds-body font-semibold text-ds-ink">{t('title')}</h1>}
+        <span className="shrink-0 text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
         <div className="ml-auto flex items-center gap-1">
+          {/* story 5161 — the «에이전트 N» button (the person's choice of place) and the window it opens */}
+          <AgentsEntry />
           {canStartRoom ? <IconButton icon="add" label={t('newConversation')} data-testid="chat-list-new" onClick={() => setShowModal(true)} /> : null}
           <Popover>
             <PopoverTrigger render={<IconButton icon="more_horiz" label={t('listOptions')} data-testid="chat-list-options" />} />
