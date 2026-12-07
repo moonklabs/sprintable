@@ -378,7 +378,8 @@ interface RecruiterClientProps {
   /** story 5161 — drawn inside the chat list's agents window: one column (the «지금까지 고른 것» box sits BELOW the step), and the last step's [완료] closes the window instead of navigating to /chats. */
   inWindow?: boolean;
   /** story 5161 — [완료] in the window: the window closes (no navigation) */
-  onFinish?: () => void;
+  /** in a window: the window decides whether it really closes (it may ask about an uncopied key first) — `false` = it stayed open, so the hire is not «left» yet */
+  onFinish?: () => boolean | void;
   /** story 5161 (AC3) — tells the window whether a key is on the screen and whether it was copied, so a close before the copy asks once */
   onKeyState?: (state: { keyShown: boolean; keyCopied: boolean }) => void;
   /** story 5161 (AC4) — the person came back from the app (`?hire=1`): the choices they had made are put back */
@@ -998,6 +999,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
   };
 
   const handleRotateConfirmed = async () => {
+    setKeyKept(false); // from the press on: the key being made is not yet in anyone's hands (a window closed meanwhile asks first)
     if (!recruitResult) return;
     setRotating(true);
     setRotateError(null);
@@ -1081,8 +1083,8 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
 
   // story 5161 (AC3) — the key is on the screen only on the key-bearing screens (the full road's connect step · the no-role road's result) and only until the person has copied or downloaded it.
   // The window reads this to ask once before it closes with the key still uncopied (the key is shown once and cannot be read again).
-  // only a key the page can actually hand over counts as «shown» (the file with the key — `mcp_config` — is on screen)
-  const keyShown = (step === 4 && Boolean(recruitResult?.api_key) && Boolean(recruitResult?.mcp_config)) || (equipSkip && step === 3 && Boolean(equipResult?.api_key) && Boolean(equipResult?.mcp_config));
+  // (a hire's key stays on the person's way back — «이전» — so it counts from the moment it is made until the hire is over)
+  const keyShown = Boolean(recruitResult?.api_key) || (equipSkip && Boolean(equipResult?.api_key));
   const keyCopied = keyKept;
   useEffect(() => {
     onKeyState?.({ keyShown, keyCopied });
@@ -2119,7 +2121,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
                 {/* story #3179(S3c) — /dashboard 폐합, 홈=chat 재조준. story #4017 — 목적지 모듈. story 4680: glass while [이 컴퓨터에서
                     시작] is the hero; the old rule (hero once verified) otherwise */}
                 {inWindow ? (
-                  <Button variant={startHereMode(Boolean(bridge), currentCapability) ? 'glass' : verified ? 'hero' : 'glass'} data-testid="recruiter-finish-in-window" onClick={() => { handleFinish(); onFinish?.(); }}>{t('finish')}</Button>
+                  <Button variant={startHereMode(Boolean(bridge), currentCapability) ? 'glass' : verified ? 'hero' : 'glass'} data-testid="recruiter-finish-in-window" onClick={() => { if (onFinish?.() !== false) handleFinish(); }}>{t('finish')}</Button>
                 ) : (
                   <Link href={chatsHref} onClick={handleFinish}><Button variant={startHereMode(Boolean(bridge), currentCapability) ? 'glass' : verified ? 'hero' : 'glass'}>{t('finish')}</Button></Link>
                 )}

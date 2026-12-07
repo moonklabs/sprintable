@@ -75,6 +75,14 @@ describe('?hire=1 이어받기(AC4)', () => {
     expect(q('window-stub')).toBeNull();
   });
 
+  it('⭐닫으면 이어받기 기록(sessionStorage)도 지운다 — 닫힌 창이 낸 채용은 끝난 것', async () => {
+    window.sessionStorage.setItem('sprintable.recruit.resume.5161', '{}');
+    await mount();
+    await act(async () => { q('chat-list-agents')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { q('window-close')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(window.sessionStorage.getItem('sprintable.recruit.resume.5161')).toBeNull();
+  });
+
   it('?hire= 없이 열었다 닫으면 주소를 건드리지 않는다', async () => {
     await mount();
     await act(async () => { q('chat-list-agents')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });

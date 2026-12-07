@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
 import { Icon } from '@/components/ds/icon';
 import { activeAgentCount, wantsHireWindow, withHireParam } from '@/lib/agents-window-rules';
+import { clearRecruitResume } from '@/app/(authenticated)/organization/workforce/recruiter/recruit-resume';
 import { AgentsWindow } from './agents-window';
 import { useOrgAgents } from './use-org-agents';
 
@@ -23,6 +24,7 @@ export function AgentsEntry() {
 
   const close = () => {
     setOpen(false);
+    clearRecruitResume(); // a closed window ends the hire it held: nothing is left to come back to
     if (typeof window !== 'undefined' && wantsHireWindow(window.location.search)) {
       router.replace(`${window.location.pathname}${withHireParam(window.location.search, false)}`);
     }

@@ -77,9 +77,10 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   const hireTab: WindowTab = tab === 'hire' && isAdmin ? 'hire' : 'list';
 
   // the key a hire makes is shown once: closing before it is copied asks first (AC3)
-  const requestClose = () => {
-    if (shouldConfirmWindowClose(keyStateRef.current)) { setKeyConfirm(true); return; }
+  const requestClose = (): boolean => {
+    if (shouldConfirmWindowClose(keyStateRef.current)) { setKeyConfirm(true); return false; }
     onClose();
+    return true;
   };
 
   const pickTab = (next: WindowTab) => {
@@ -269,7 +270,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
                     resume={resume}
                     onKeyState={onKeyState}
                     onExit={() => { setTab('list'); void onRefresh(); }}
-                    onFinish={() => { void onRefresh(); requestClose(); }}
+                    onFinish={() => { void onRefresh(); return requestClose(); }}
                   />
                 )}
               </div>

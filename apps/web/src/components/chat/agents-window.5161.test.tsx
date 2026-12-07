@@ -11,20 +11,20 @@ import type { OrgAgentRow } from './use-org-agents';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ isAdmin: true, phone: false, recruiterProps: null as null | Record<string, unknown> }));
+const h = vi.hoisted(() => ({ isAdmin: true, phone: false, recruiterProps: null as null | Record<string, unknown>, finishAnswer: undefined as unknown }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/chats', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/hooks/use-org-admin', () => ({ useOrgAdmin: () => ({ isAdmin: h.isAdmin, loaded: true }) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsBelowLg: () => h.phone, useIsMobile: () => h.phone }));
 vi.mock('@/hooks/use-flat-href', () => ({ useFlatHref: () => (p: string) => p }));
 vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => ({ projectId: 'proj-1', orgId: 'org-1', projectMemberships: [], orgMemberships: [] }) }));
 vi.mock('@/app/(authenticated)/organization/workforce/recruiter/recruiter-client', () => ({
-  RecruiterClient: (props: Record<string, unknown> & { onFinish?: () => void; onExit?: () => void; onKeyState?: (s: { keyShown: boolean; keyCopied: boolean }) => void }) => {
+  RecruiterClient: (props: Record<string, unknown> & { onFinish?: () => boolean | void; onExit?: () => void; onKeyState?: (s: { keyShown: boolean; keyCopied: boolean }) => void }) => {
     h.recruiterProps = props;
     return (
       <div data-testid="recruiter-stub">
         <button type="button" data-testid="stub-show-key" onClick={() => props.onKeyState?.({ keyShown: true, keyCopied: false })}>show key</button>
         <button type="button" data-testid="stub-copy-key" onClick={() => props.onKeyState?.({ keyShown: true, keyCopied: true })}>copy key</button>
-        <button type="button" data-testid="stub-finish" onClick={() => props.onFinish?.()}>finish</button>
+        <button type="button" data-testid="stub-finish" onClick={() => { h.finishAnswer = props.onFinish?.(); }}>finish</button>
       </div>
     );
   },
@@ -34,7 +34,7 @@ let container: HTMLDivElement; let root: Root;
 const calls: Array<{ url: string; method: string; body: string }> = [];
 let retireStatus = 200; let retireCode: string | null = null; let openStories: number | null = 2; let holdPlan: Promise<void> | null = null;
 beforeEach(() => {
-  calls.length = 0; retireStatus = 200; retireCode = null; openStories = 2; holdPlan = null; h.isAdmin = true; h.phone = false; h.recruiterProps = null;
+  h.finishAnswer = undefined; calls.length = 0; retireStatus = 200; retireCode = null; openStories = 2; holdPlan = null; h.isAdmin = true; h.phone = false; h.recruiterProps = null;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
     if (url.startsWith('/api/team-members/') && init?.method === 'PATCH') return new Response('{}', { status: 200 });
@@ -199,6 +199,7 @@ describe('키는 한 번만 보인다(AC3)', () => {
     await press(q('stub-show-key'));
     await press(q('stub-finish'));
     expect(onClose).not.toHaveBeenCalled();
+    expect(h.finishAnswer, 'the wizard is told the window stayed open (it must not mark the hire as left)').toBe(false);
     expect(document.body.textContent).toContain('키를 아직 복사하지 않았어요');
   });
 
