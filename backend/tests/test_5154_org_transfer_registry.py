@@ -111,6 +111,41 @@ def test_the_key_usage_ledger_is_named_here_only_as_not_carried():
     assert R.TABLES["agent_api_key_usage_logs"].kind == R.EXCLUDE
 
 
+def test_every_json_column_of_a_carried_table_has_a_policy():
+    # a configuration column takes any JSON (a deployment's `config` took an `api_key`): each one says how it is carried — as written, with secrets blanked, or not at all
+    json_cols = {(n, c.name) for n in CARRIED for c in T[n].c if type(c.type).__name__ in ("JSON", "JSONB")}
+    assert json_cols == set(R.JSON_POLICY), (sorted(json_cols - set(R.JSON_POLICY)), sorted(set(R.JSON_POLICY) - json_cols))
+    assert set(R.JSON_POLICY.values()) <= {R.SCRUB, R.CONTENT, R.DROP}
+    for k in (("agent_deployments", "config"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"), ("org_connector_registry", "org_config"), ("workflow_versions", "snapshot")):
+        assert R.JSON_POLICY[k] == R.SCRUB, k
+
+
+def test_every_reference_column_has_a_rule_or_is_acknowledged_with_a_reason():
+    from app.services.org_transfer.ref_rules import UNCHECKED_ACKNOWLEDGED, ref_rules, unchecked_soft_columns
+
+    covered = {(r.table, r.column) for r in ref_rules()}
+    # every declared foreign key into a carried table is covered
+    for n in CARRIED:
+        if n == "users":
+            continue
+        for fk in T[n].foreign_keys:
+            if fk.column.table.name in CARRIED:
+                assert (n, fk.parent.name) in covered, f"{n}.{fk.parent.name} points at {fk.column.table.name} and no rule checks it"
+    # every other uuid column is covered by a soft rule, or stands in the acknowledged list with its reason
+    assert sorted(set(unchecked_soft_columns()) - set(UNCHECKED_ACKNOWLEDGED)) == [], "a new uuid column: read it and give it a rule or an acknowledged reason"
+    assert sorted(set(UNCHECKED_ACKNOWLEDGED) - set(unchecked_soft_columns())) == [], "stale acknowledgement"
+    assert all(UNCHECKED_ACKNOWLEDGED.values())
+
+
+def test_the_scrubber_blanks_secret_keys_and_credential_shapes_and_keeps_settings():
+    from app.services.org_transfer.scrub import scrub_json
+
+    v, n = scrub_json({"api_key": "x", "model": "m", "max_tokens": 4096, "nested": {"Authorization": "Bearer abc", "ok": [1, {"client_secret": "s"}]}, "note": "see sk-" + "a" * 30, "token_limit": 5})
+    assert v == {"api_key": None, "model": "m", "max_tokens": 4096, "nested": {"Authorization": None, "ok": [1, {"client_secret": None}]}, "note": None, "token_limit": 5}
+    assert n == 4
+    assert scrub_json({"a": [1, "plain"]}) == ({"a": [1, "plain"]}, 0)
+
+
 def test_encode_value_shapes_and_refuses_unknown_types():
     u = uuid.UUID("12345678-1234-5678-1234-567812345678")
     assert encode_value(u) == str(u)

@@ -153,6 +153,39 @@ def exportable_columns(table_name: str) -> list[str]:
     return [c.name for c in Base.metadata.tables[table_name].c if c.computed is None]
 
 
+SCRUB = "scrub"      # configuration / event / raw-payload JSON: a value under a secret-NAMED key and any credential-SHAPED string is blanked; the count goes into the manifest
+CONTENT = "content"  # what people wrote or drew (messages · stories · meetings · layouts): carried as it is (credential-shaped strings are only COUNTED, never shown)
+DROP = "drop"        # not carried (written as NULL): the new server does not need it
+
+#: every JSON / JSONB column of a carried table has one policy. A JSON column the models gain later and this list does not name turns the registry test red.
+JSON_POLICY: dict[tuple[str, str], str] = {
+    **dict.fromkeys([
+    ("activity_events", "payload"), ("activity_logs", "context"), ("agent_audit_logs", "payload"), ("agent_deployments", "config"), ("agent_deployments", "failure_detail"),
+    ("agent_hitl_policies", "config"), ("agent_hitl_requests", "metadata"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"),
+    ("agent_routing_rules", "conditions"), ("agent_routing_rules", "action"), ("agent_routing_rules", "metadata"), ("agent_watches", "target"), ("agent_watches", "fired_fact"),
+    ("channel_post_comments", "raw"), ("channel_post_versions", "channel_payload"), ("chat_command_audit_logs", "metadata"), ("entity_references", "proof_payload"),
+    ("event_definitions", "payload_schema"), ("event_definitions", "routing"), ("event_definitions", "block_template"), ("event_definitions", "action_auth"),
+    ("event_definitions", "stage_metadata"), ("event_definitions", "role_actor_kinds"), ("evidence", "payload"), ("gate", "neutral_facts"),
+    ("insight_snapshots", "raw_payload"), ("insight_snapshots", "normalized"), ("loop_artifacts", "generation_metadata"), ("notifications", "event"),
+    ("org_connector_registry", "kinds"), ("org_connector_registry", "fields"), ("org_connector_registry", "requires_env"), ("org_connector_registry", "org_config"),
+    ("permission_audit_logs", "metadata"), ("publication_commands", "failure_detail"), ("recipe_repeat_schedules", "last_payload_snapshot"), ("session_records", "envelope"),
+    ("workflow_execution_logs", "event_context"), ("workflow_execution_logs", "action"), ("workflow_line_definition_versions", "config"),
+    ("workflow_line_definition_versions", "lint_errors"), ("workflow_line_step_runs", "routing_context"), ("workflow_line_step_runs", "trust_snapshot"),
+    ("workflow_line_step_runs", "risk_snapshot"), ("workflow_line_step_runs", "quorum_policy"), ("workflow_role_assignments", "delegation_policy"),
+    ("workflow_role_assignments", "metadata"), ("workflow_step_run_events", "payload"), ("workflow_versions", "snapshot"), ("workflow_versions", "change_summary"),
+], SCRUB),
+    **dict.fromkeys([
+    ("artifact_nodes", "props"), ("artifact_versions", "canvas_bounds"), ("channel_post_drafts", "lint_result"), ("conversation_messages", "metadata"),
+    ("conversation_messages", "attachments"), ("goals", "metric_definition"), ("goals", "outcome_result"), ("hypotheses", "metric_definition"), ("hypotheses", "outcome_result"),
+    ("hypotheses", "source_snapshot"), ("hypotheses", "draft_metadata"), ("hypotheses", "human_accounting"), ("hypotheses", "gate_contract"), ("loop_runs", "outcome_snapshot"),
+    ("meetings", "participants"), ("meetings", "decisions"), ("meetings", "action_items"), ("org_chat_presets", "slots"), ("org_chat_presets", "blocks"),
+    ("org_content_rules", "rules"), ("org_member_trust_snapshots", "metrics"), ("retro_sessions", "synthesis"), ("retro_sessions", "next_hypotheses"),
+    ("site_post_drafts", "lint_result"), ("site_post_versions", "tags"), ("site_posts", "tags"), ("sprints", "metric_definition"), ("sprints", "outcome_result"),
+    ("stories", "declared_scope_paths"), ("stories", "metric_definition"), ("stories", "outcome_result"), ("stories", "attachments"), ("visual_artifacts", "canvas_bounds"),
+], CONTENT),
+    ("users", "reclaim_notice"): DROP,
+}
+
 #: users columns that never leave: the password hash and the 2-step secret (the person sets a new password on the new server), and the sign-in lock state
 USER_REDACTIONS: dict[str, object] = {
     "hashed_password": "",  # NOT NULL — «» is the app's own «no usable password» (security.verify_password answers False)

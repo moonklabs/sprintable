@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import uuid
 import zipfile
 from dataclasses import dataclass, field
@@ -19,18 +18,24 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Table, and_, or_, select, text
+from sqlalchemy import Table, and_, case, func, not_, null, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.database import Base
 from app.services.org_transfer.encode import encode_value
+from app.services.org_transfer.ref_rules import RefRule, ref_rules
+from app.services.org_transfer.scrub import SECRET_SHAPES, scrub_json
 from app.services.org_transfer.registry import (
     CHILD,
+    CONTENT,
+    DROP,
     EXCLUDE,
+    JSON_POLICY,
     NULLED_COLUMNS,
     ORG,
     ROOT,
+    SCRUB,
     TABLES,
     USER_REDACTIONS,
     USERS,
@@ -41,19 +46,13 @@ FORMAT = "sprintable-org-bundle"
 FORMAT_VERSION = 1
 _FETCH = 2000
 
-# shapes of secrets a person may have pasted into a message or a doc. Only COUNTED per column (never the value) so the owner knows what the bundle holds; a person's own words are
-# carried as they wrote them.
-_SECRET_SHAPES = re.compile(
-    r"(-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_\-]{20,}|\bghp_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bxox[abprs]-[A-Za-z0-9\-]{10,}|\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})"
-)
-
-
 @dataclass
 class TableResult:
     kind: str
     rows: int = 0
     sha256: str = ""
     columns: list[str] = field(default_factory=list)
+    dropped: int = 0
 
 
 @dataclass
@@ -92,7 +91,7 @@ def carried_tables() -> list[str]:
     return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
 
 
-def _row_values(table_name: str, cols: list[str], row: Any) -> dict[str, Any]:
+def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
     for name in cols:
@@ -101,13 +100,42 @@ def _row_values(table_name: str, cols: list[str], row: Any) -> dict[str, Any]:
             v = USER_REDACTIONS[name]
         elif name in nulled:
             v = None
+        policy = JSON_POLICY.get((table_name, name))
+        if policy == SCRUB and v is not None:
+            v, n = scrub_json(v)
+            if n:
+                scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n
+        elif policy == DROP:
+            v = None
         out[name] = encode_value(v)
     return out
 
 
+def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing)"""
+    tbl = Base.metadata.tables[rule.table]
+    conds = []
+    for t in rule.targets:
+        target = Base.metadata.tables[t]
+        conds.append(tbl.c[rule.column].in_(select(target.c[rule.target_column]).where(table_where(t, org_id))))
+    return or_(*conds)
+
+
+_RULES_BY_TABLE: dict[str, list[RefRule]] | None = None
+
+
+def _rules_of(table: str) -> list[RefRule]:
+    global _RULES_BY_TABLE
+    if _RULES_BY_TABLE is None:
+        _RULES_BY_TABLE = {}
+        for r in ref_rules():
+            _RULES_BY_TABLE.setdefault(r.table, []).append(r)
+    return _RULES_BY_TABLE.get(table, [])
+
+
 def _count_secret_shapes(value: Any) -> int:
     if isinstance(value, str):
-        return len(_SECRET_SHAPES.findall(value))
+        return len(SECRET_SHAPES.findall(value))
     if isinstance(value, list):
         return sum(_count_secret_shapes(v) for v in value)
     if isinstance(value, dict):
@@ -124,6 +152,8 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
     tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.part")
     results: dict[str, TableResult] = {}
     findings: dict[str, int] = {}
+    scrubbed: dict[str, int] = {}
+    cut: dict[str, int] = {}
     org_info: dict[str, Any] = {}
     head: str | None = None
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -143,13 +173,39 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                         spec, tbl = TABLES[name], Base.metadata.tables[name]
                         order = [tbl.c[c.name] for c in tbl.primary_key]
                         cols = exportable_columns(name)
-                        q = select(*[tbl.c[c] for c in cols]).where(table_where(name, org_id)).order_by(*order)
+                        # A row is the organization's by its own `org_id` / its parent — but a row of ours can still NAME a row of another organization (a project access of our
+                        # project for their member). A reference leaves only when it lands on a row of THIS organization: an optional one is written as NULL (counted), a required
+                        # one takes the row out (counted).
+                        rules = {r.column: r for r in _rules_of(name)} if name != "users" else {}
+                        select_cols: list[Any] = []
+                        cut_flags: list[str] = []
+                        required_ok: list[ColumnElement[bool]] = []
+                        for c in cols:
+                            r = rules.get(c)
+                            if r is not None and r.nullable:
+                                ok = _reference_ok(r, org_id)
+                                select_cols.append(case((ok, tbl.c[c]), else_=null()).label(c))
+                                select_cols.append(and_(tbl.c[c].is_not(None), not_(ok)).label(f"__cut_{c}"))
+                                cut_flags.append(c)
+                            else:
+                                select_cols.append(tbl.c[c])
+                                if r is not None:
+                                    required_ok.append(_reference_ok(r, org_id))
+                        base = table_where(name, org_id)
+                        q = select(*select_cols).where(base, *required_ok).order_by(*order)
+                        if required_ok:
+                            res_dropped = (await conn.execute(select(func.count()).select_from(tbl).where(base, not_(and_(*required_ok))))).scalar_one()
+                        else:
+                            res_dropped = 0
                         h = hashlib.sha256()
-                        res = TableResult(kind=spec.kind, columns=cols)
+                        res = TableResult(kind=spec.kind, columns=cols, dropped=res_dropped)
                         with zf.open(f"data/{name}.jsonl", "w") as out:
                             stream = await conn.stream(q.execution_options(yield_per=_FETCH))
                             async for row in stream:
-                                values = _row_values(name, cols, row)
+                                values = _row_values(name, cols, row, scrubbed)
+                                for c in cut_flags:
+                                    if row._mapping[f"__cut_{c}"]:
+                                        cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
                                 line = (json.dumps(values, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                                 out.write(line)
                                 h.update(line)
@@ -162,7 +218,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    manifest = _manifest(org_info, head, exported_at, results, findings)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -176,7 +232,9 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
     return ExportResult(path=dest, manifest=manifest)
 
 
-def _manifest(org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int]) -> dict[str, Any]:
+def _manifest(
+    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int],
+) -> dict[str, Any]:
     return {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
@@ -188,5 +246,16 @@ def _manifest(org: dict[str, Any], head: str | None, exported_at: datetime, resu
         "redactions": {"users": sorted(USER_REDACTIONS), "nulled_columns": {t: list(c) for t, c in NULLED_COLUMNS.items()}},
         # how many secret-SHAPED strings are inside the people's own words (counted per column, never shown) — a bundle of a team that pasted a key into a chat carries that chat
         "secret_shaped_strings": dict(sorted(findings.items())),
+        # what was NOT carried because it did not belong to this organization or could hold a secret — by table · column · count (never the value)
+        "references_cut": {
+            "optional_references_written_as_null": dict(sorted(cut.items())),
+            "rows_left_out_for_a_required_reference_outside_the_organization": {n: r.dropped for n, r in sorted(results.items()) if r.dropped},
+        },
+        "json_scrubbed": dict(sorted(scrubbed.items())),
+        "json_policy": {
+            "scrub": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SCRUB),
+            "drop": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == DROP),
+            "content": len([1 for p in JSON_POLICY.values() if p == CONTENT]),
+        },
         "blobs": {"carried": False, "note": "files are carried by a later piece of story 5154"},
     }

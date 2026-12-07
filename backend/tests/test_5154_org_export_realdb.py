@@ -201,3 +201,89 @@ async def test_only_an_owner_of_the_organization_may_export_it():
                     await ensure_org_owner(db, org, who)
     finally:
         await engine.dispose()
+
+
+async def test_a_row_of_this_organization_never_carries_a_reference_into_another_one(tmp_path):
+    """a project access of A's project for B's member · a profile of A's agent in B's project · a block of B's member by A's: the table's own cutting column is A's, the OTHER reference is B's"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.ref_rules import ref_rules
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "eps")
+            b = await _seed_org(conn, "zeta")
+            # rows that belong with A and stay
+            await conn.execute(T["project_access"].insert().values(project_id=a["project"], member_id=a["agent"]))
+            await conn.execute(T["agent_project_profiles"].insert().values(member_id=a["agent"], project_id=a["project"]))
+            await conn.execute(T["user_blocks"].insert().values(blocker_member_id=a["owner_member"], blocked_member_id=a["agent"]))
+            # rows of A that name B
+            cross_access = uuid.uuid4()
+            await conn.execute(T["project_access"].insert().values(id=cross_access, project_id=a["project"], member_id=b["owner_member"]))
+            await conn.execute(T["agent_project_profiles"].insert().values(member_id=a["agent"], project_id=b["project"]))
+            await conn.execute(T["user_blocks"].insert().values(blocker_member_id=a["owner_member"], blocked_member_id=b["owner_member"]))
+            await conn.execute(T["user_blocks"].insert().values(blocker_member_id=b["owner_member"], blocked_member_id=a["owner_member"]))
+        dest = tmp_path / "eps.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+
+        for k in ("org", "owner_member", "agent", "project", "user"):
+            assert str(b[k]).encode() not in everything, f"the other organization's {k} is in the bundle"
+        # the optional reference is written as empty, the row stays (counted) ; rows whose required reference is outside are left out (counted)
+        cut = manifest["references_cut"]
+        assert cut["optional_references_written_as_null"] == {"project_access.member_id": 1}
+        assert cut["rows_left_out_for_a_required_reference_outside_the_organization"] == {"agent_project_profiles": 1, "user_blocks": 1}  # B blocks A is not A's row at all (its cutting column is B's)
+        assert {r["id"]: r["member_id"] for r in data["project_access"]}[str(cross_access)] is None
+        assert len(data["agent_project_profiles"]) == 1 and len(data["user_blocks"]) == 1
+        assert manifest["tables"]["user_blocks"]["rows"] == 1
+
+        # the general rule, for every table: each reference that is set lands on a row of the bundle
+        ids = {t: {r["id"] for r in rows} for t, rows in data.items() if rows and "id" in rows[0]}
+        stray = []
+        for rule in ref_rules():
+            if rule.table == "users" or rule.target_column != "id":
+                continue
+            held = set().union(*(ids.get(t, set()) for t in rule.targets))
+            stray += [(rule.table, rule.column, r[rule.column]) for r in data[rule.table] if r.get(rule.column) and r[rule.column] not in held]
+        assert stray == [], stray[:5]
+    finally:
+        await engine.dispose()
+
+
+async def test_a_key_inside_a_configuration_column_does_not_leave(tmp_path):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    tag = uuid.uuid4().hex[:10]
+    live, nested, shaped, profile_key = (f"sk_live_{tag}_A", f"nested-token-{tag}", f"sk-{tag}{'x' * 30}", f"profile-secret-{tag}")
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "eta")
+            await conn.execute(T["agent_deployments"].insert().values(
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="dep",
+                config={"api_key": live, "model": "m-1", "max_tokens": 4096, "headers": {"Authorization": f"Bearer {nested}"}, "note": f"use {shaped} here"}))
+            await conn.execute(T["agent_personas"].insert().values(
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="per", slug=f"per-{tag}", config={"password": nested, "tone": "calm"}))
+            await conn.execute(T["agent_project_profiles"].insert().values(member_id=a["agent"], project_id=a["project"], agent_config={"client_secret": profile_key, "temperature": 0.2}))
+        dest = tmp_path / "eta.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+
+        for leaked in (live, nested, shaped, profile_key):
+            assert leaked.encode() not in everything, f"a key left in a configuration column: {leaked[:10]}…"
+        dep = data["agent_deployments"][0]["config"]
+        assert dep["model"] == "m-1" and dep["max_tokens"] == 4096 and dep["api_key"] is None and dep["note"] is None
+        assert data["agent_personas"][0]["config"] == {"password": None, "tone": "calm"}
+        assert data["agent_project_profiles"][0]["agent_config"] == {"client_secret": None, "temperature": 0.2}
+        assert manifest["json_scrubbed"] == {"agent_deployments.config": 3, "agent_personas.config": 1, "agent_project_profiles.agent_config": 1}
+        assert "agent_deployments.config" in manifest["json_policy"]["scrub"]
+    finally:
+        await engine.dispose()
