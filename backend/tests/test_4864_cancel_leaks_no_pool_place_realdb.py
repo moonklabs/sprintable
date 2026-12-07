@@ -19,8 +19,10 @@ import gc
 import logging
 import os
 import re
+import uuid
 
 import anyio
+import asyncpg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -63,7 +65,9 @@ async def test_requests_cancelled_inside_a_statement_give_every_pool_place_back(
 
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    eng = create_async_engine(_async_url(), pool_size=20, max_overflow=10, pool_timeout=5, pool_pre_ping=True)
+    # every connection of this engine says whose it is, so the cleanup can find the ones the cancellations cut loose from the pool (see `finally`)
+    owner = f"t4864-{uuid.uuid4().hex[:12]}"
+    eng = create_async_engine(_async_url(), pool_size=20, max_overflow=10, pool_timeout=5, pool_pre_ping=True, connect_args={"server_settings": {"application_name": owner}})
     sf = async_sessionmaker(eng, expire_on_commit=False)
     caplog.set_level(logging.DEBUG, logger="sqlalchemy.pool")
     total, rounds = 30, 4
@@ -127,3 +131,11 @@ async def test_requests_cancelled_inside_a_statement_give_every_pool_place_back(
             finally:
                 gc.collect()  # a place lost by a failing run has no database connection behind it; let the collector drop what the pool no longer owns
                 await eng.dispose()
+                # a statement cut by the cancellation can leave its server connection open «idle in transaction», owned by no pool: `dispose()` closes only what the pool still holds, and such a
+                # connection then lives until the garbage collector finds it — in some LATER test of the same pytest run (its «non-checked-in connection» warning, and a backend that stays in
+                # `pg_stat_activity` for the rest of the run). End every backend that carries THIS test's name — and no other.
+                probe = await asyncpg.connect(_async_url().replace("postgresql+asyncpg://", "postgresql://"))
+                try:
+                    await probe.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND pid <> pg_backend_pid()", owner)
+                finally:
+                    await probe.close()
