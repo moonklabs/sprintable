@@ -285,3 +285,43 @@ async def test_a_field_that_belongs_to_a_project_cannot_be_written_on_a_projectl
         assert (r.json().get("data") or r.json())["name"] == "renamed"
     finally:
         await engine.dispose()
+
+
+async def test_projectless_means_exactly_no_line_in_the_team_members_view():
+    """The projectless reads ask the agent's own profile / access rows, not the view (asked through the view, every organization's lines unfold on
+    each call: 0.8–1.9 s on a 30,000-agent database). Red when the two answers part: for each shape of agent of this organization — a profile only ·
+    a GRANTED access only (the view's third branch) · an access that is not granted only · nothing · both · off · retired — the projectless list (and
+    the one-agent read) is exactly the agents the view has no line for."""
+    from datetime import datetime, timezone
+
+    from app.models.member import AgentProjectProfile, Member
+    from app.models.project_access import ProjectAccess
+    from app.repositories.team_member import TeamMemberRepository
+
+    engine, Session, w = await _world()
+    try:
+        shape = {k: uuid.uuid4() for k in ("profile", "granted", "not_granted", "nothing", "both", "off_nothing", "retired")}
+        async with Session() as s:
+            for k, mid in shape.items():
+                s.add(Member(id=mid, org_id=w.org, type="agent", name=f"{k}-{mid.hex[:6]}", is_active=k != "off_nothing",
+                             deleted_at=datetime.now(timezone.utc) if k == "retired" else None))
+            await s.flush()
+            s.add(AgentProjectProfile(member_id=shape["profile"], project_id=w.p1))
+            s.add(ProjectAccess(member_id=shape["granted"], project_id=w.p1, permission="granted"))
+            s.add(ProjectAccess(member_id=shape["not_granted"], project_id=w.p1, permission="denied"))
+            s.add(AgentProjectProfile(member_id=shape["both"], project_id=w.p1))
+            s.add(ProjectAccess(member_id=shape["both"], project_id=w.p2, permission="granted"))
+            await s.commit()
+        async with Session() as s:
+            oracle = set((await s.execute(text(
+                "SELECT m.id FROM members m WHERE m.org_id = :o AND m.type = 'agent' AND m.deleted_at IS NULL"
+                " AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.id = m.id)"), {"o": w.org})).scalars())
+            repo = TeamMemberRepository(s, w.org)
+            listed = {m.id for m in await repo.list_projectless_agents()}
+            one_by_one = {mid for mid in shape.values() if await repo.get_projectless_agent(mid) is not None}
+        assert {shape["not_granted"], shape["nothing"], shape["off_nothing"]} <= oracle  # (the shapes mean what they say)
+        assert not {shape["profile"], shape["granted"], shape["both"], shape["retired"]} & oracle
+        assert listed == oracle, listed ^ oracle
+        assert one_by_one == oracle & set(shape.values())
+    finally:
+        await engine.dispose()
