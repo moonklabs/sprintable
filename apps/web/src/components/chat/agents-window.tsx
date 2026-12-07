@@ -178,7 +178,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
         trailing={<Icon name="chevron_right" size="md" className="text-ds-ink-3" aria-hidden />}
         role="button"
         tabIndex={0}
-        aria-label={t('detailOpenAria', { name: a.name })}
+        aria-label={t('detailOpenAria', { name: rowLabels.get(a.id) ?? a.name })}
         data-agents-row=""
         data-testid={`agents-window-row-${a.id}`}
         className="cursor-pointer"
@@ -196,9 +196,11 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
     <EmptyState title={t('empty')} />
   ) : (
     <div className="flex flex-col gap-2" ref={listRef}>
-      <ul className="m-0 list-none rounded-ds-control border border-ds-line p-0" data-testid="agents-window-active">
-        {active.map(row)}
-      </ul>
+      {active.length > 0 ? (
+        <ul className="m-0 list-none rounded-ds-control border border-ds-line p-0" data-testid="agents-window-active">
+          {active.map(row)}
+        </ul>
+      ) : null}
       {inactive.length > 0 ? (
         <div>
           <Button

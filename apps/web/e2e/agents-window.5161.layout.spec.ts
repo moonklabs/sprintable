@@ -200,7 +200,7 @@ for (const vp of ['d1440', 'm390'] as const) {
       await page.getByTestId('agents-window-tab-hire').click();
       await expect(page.getByTestId('agents-window-tab-hire')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByTestId('agents-window-hire-pane')).toBeVisible();
-      await page.waitForTimeout(1500); // the wizard's own first reads answer (the stubbed server 404s what is not made up here)
+      await page.getByTestId('recruiter-role-list').waitFor(); // the wizard's first read (the made-up role catalogue) has answered
       const hire = await measureWindow(page);
       expect(hire.r).toBeLessThanOrEqual(hire.vw + 0.5);
       expect(hire.scrollX, 'no sideways scroll on the hire tab').toBe(false);

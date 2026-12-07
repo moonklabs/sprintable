@@ -117,6 +117,15 @@ describe('목록 칸', () => {
     expect(q('agents-window-detail')!.textContent).toContain('켜진 하나');
   });
 
+  it('꺼진 에이전트만 있으면 빈 «켜짐» 상자 없이 접힘 줄만 나온다', async () => {
+    const keep = agents.splice(0, agents.length, agents.find((a) => a.id === 'off1')!);
+    try {
+      await mount();
+      expect(q('agents-window-active')).toBeNull();
+      expect(q('agents-window-fold')!.textContent).toContain('비활성 1');
+    } finally { agents.splice(0, agents.length, ...keep); }
+  });
+
   it('관리자가 아니면 «새로 들이기» 칸도 단추도 없고 목록만 본다', async () => {
     h.isAdmin = false;
     await mount();
