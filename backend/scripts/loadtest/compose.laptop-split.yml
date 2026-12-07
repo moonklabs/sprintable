@@ -6,14 +6,18 @@
 # /api/v2/agent/stream* there in its front door.
 # Budgets that change with a second process:
 # - memory: still 8 GB in all (db 3 + backend 2 + realtime 2 + frontend 1).
-# - database connections (max_connections=60): backend 20 + 10 + the worker pool 3 + LISTEN 1 = 34; realtime 10 + 5 + 3 + 1 = 19; 53 in all.
+# - database connections (max_connections=60): backend 20 + 10 + the worker pool 3 = 33 (no LISTEN); realtime 10 + 5 + 3 + LISTEN 1 = 19; 52 in all.
 # - stream caps: Redis is off, so each cap is counted inside one process; every stream is in the realtime process, so the caps mean what
 #   they meant with one process. The backend keeps the same values (it serves no stream).
-# - LISTEN: one connection per process (two). Events the API makes reach the streams over Postgres NOTIFY, as between the dev services.
+# - LISTEN: only in the realtime process (one). Events the API makes reach the streams over Postgres NOTIFY, as between the dev services.
 services:
   backend:
     mem_limit: 2g
     memswap_limit: 2g
+    environment:
+      # the API process serves no stream here: what LISTEN brings it only feeds stream queues it does not have (pg_pubsub._dispatch_received
+      # → _push_to_agent), and it parsed every notification of the install to drop it. Its own pg_notify sends are not LISTEN and stay.
+      PG_LISTEN_ENABLED: "false"
   realtime:
     image: sprintable-load-backend
     restart: unless-stopped
