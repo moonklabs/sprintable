@@ -468,6 +468,8 @@ async def m6(out: dict) -> None:
         ("defaults · 1 MiB messages", None, None, 1 << 20),
         ("defaults · 16 MiB messages", None, None, (1 << 24) - 1024),
         ("ws_max_size=65,540 · 65,540 B records", 65540, None, 65540),
+        ("ws_max_queue=2 · 65,540 B records", None, 2, 65540),
+        ("ws_max_queue=2 · 1 MiB messages", None, 2, 1 << 20),
     ):
         srv = Server(ws_max_size, ws_max_queue)
         try:
@@ -493,13 +495,15 @@ async def m6(out: dict) -> None:
             t = asyncio.create_task(push())
             peak = base["rss_mib"]
             samples = []
+            sent_by_second: list = []
             for _ in range(10):  # about 10 s: the offer window (15 s) is not over yet
                 await asyncio.sleep(1.0)
                 r = srv.rss_mib()
                 peak = max(peak, r)
                 samples.append(r)
+                sent_by_second.append(round(sent / (1 << 20), 1))
             t.cancel()
-            row6 = {"case": label, "message_bytes": msg, "client_bytes_accepted_by_its_own_send_MiB": round(sent / (1 << 20), 1), "rss_baseline_MiB": base["rss_mib"], "rss_peak_MiB": peak, "rss_delta_MiB": round(peak - base["rss_mib"], 1), "rss_by_second": samples, "connection_closed_during_push": closed}
+            row6 = {"case": label, "message_bytes": msg, "client_bytes_accepted_by_its_own_send_MiB": round(sent / (1 << 20), 1), "memory_baseline_MiB": base["rss_mib"], "memory_peak_MiB": peak, "memory_delta_MiB": round(peak - base["rss_mib"], 1), "memory_by_second_MiB": samples, "client_sent_by_second_MiB": sent_by_second, "connection_closed_during_push": closed}
             results.append(row6)
             print(row6, flush=True)
             a.transport.abort()
