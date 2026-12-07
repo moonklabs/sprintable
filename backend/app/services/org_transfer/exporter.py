@@ -18,11 +18,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Table, and_, case, func, not_, null, or_, select, text
+from sqlalchemy import Table, and_, case, false, func, not_, null, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.database import Base
+from app.services.org_transfer.access import ensure_org_owner
 from app.services.org_transfer.encode import encode_value
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules
 from app.services.org_transfer.scrub import SECRET_SHAPES, scrub_json
@@ -101,8 +102,8 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
         elif name in nulled:
             v = None
         policy = JSON_POLICY.get((table_name, name))
-        if policy == SCRUB and v is not None:
-            v, n = scrub_json(v)
+        if policy in (SCRUB, CONTENT) and v is not None:
+            v, n = scrub_json(v, names=policy == SCRUB)
             if n:
                 scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n
         elif policy == DROP:
@@ -120,7 +121,7 @@ def _in_org(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
 
 def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
     """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing). A typed column (`entity_id` + `entity_type`) is checked against the table
-    of ITS type; a type this list does not know is let through — and counted (`_unmapped_count`)."""
+    of ITS type; a type this list does not know cannot be told to be this organization's, so it is treated as outside (cut, and counted as «unknown type»)."""
     tbl = Base.metadata.tables[rule.table]
     col = tbl.c[rule.column]
     if rule.type_column is not None:
@@ -129,17 +130,17 @@ def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
         for kind, target in ENTITY_TABLE.items():
             tt = Base.metadata.tables[target]
             parts.append(and_(tcol == kind, col.in_(select(tt.c.id).where(_in_org(target, org_id)))))
-        return or_(tcol.is_(None), tcol.not_in(list(ENTITY_TABLE)), *parts)
+        return func.coalesce(or_(*parts), false())
     conds = []
     for t in rule.targets:
         target = Base.metadata.tables[t]
         conds.append(col.in_(select(target.c[rule.target_column]).where(_in_org(t, org_id))))
-    return or_(*conds)
+    return func.coalesce(or_(*conds), false())
 
 
 def _unmapped_filter(rule: RefRule) -> ColumnElement[bool]:
     tbl = Base.metadata.tables[rule.table]
-    return and_(tbl.c[rule.column].is_not(None), tbl.c[rule.type_column].is_not(None), tbl.c[rule.type_column].not_in(list(ENTITY_TABLE)))
+    return and_(tbl.c[rule.column].is_not(None), or_(tbl.c[rule.type_column].is_(None), tbl.c[rule.type_column].not_in(list(ENTITY_TABLE))))
 
 
 _RULES_BY_TABLE: dict[str, list[RefRule]] | None = None
@@ -164,9 +165,10 @@ def _count_secret_shapes(value: Any) -> int:
     return 0
 
 
-async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime) -> ExportResult:
+async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None) -> ExportResult:
     """Write the bundle of `org_id` to `dest` (a file path). `exported_at` is passed in (the manifest says when). The caller has already checked who may do this
-    (`access.ensure_org_owner`)."""
+    (`access.ensure_org_owner`). `requested_by` makes the owner check part of the export's own snapshot: the same read-only transaction that cuts the data first confirms the
+    person is a live owner — an owner switched off a moment after a separate check cannot still take the organization out."""
     dest = Path(dest)
     if not dest.parent.exists():
         dest.parent.mkdir(parents=True, mode=0o700)
@@ -184,6 +186,8 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
             async with engine.connect() as conn:
                 conn = await conn.execution_options(isolation_level="REPEATABLE READ")
                 await conn.execute(text("SET TRANSACTION READ ONLY"))
+                if requested_by is not None:
+                    await ensure_org_owner(conn, org_id, requested_by)  # type: ignore[arg-type]  # only `.execute` is used
                 org_tbl = Base.metadata.tables["organizations"]
                 org_row = (await conn.execute(select(org_tbl.c.id, org_tbl.c.name, org_tbl.c.slug).where(org_tbl.c.id == org_id))).first()
                 if org_row is None:
@@ -277,9 +281,10 @@ def _manifest(
         "references_cut": {
             "optional_references_written_as_null": dict(sorted(cut.items())),
             "rows_left_out_for_a_required_reference_outside_the_organization": {n: r.dropped for n, r in sorted(results.items()) if r.dropped},
+            # a typed reference (`entity_id` + `entity_type`) whose type word the reference list does not know cannot be told to be this organization's: it counts as outside
+            # (among the two counts above too) — how many rows, by column
+            "of_unknown_type": dict(sorted(unmapped.items())),
         },
-        # typed references whose type word the reference list does not know are kept as they are — how many, by column
-        "typed_references_of_unknown_type_kept": dict(sorted(unmapped.items())),
         "json_scrubbed": dict(sorted(scrubbed.items())),
         "json_policy": {
             "scrub": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SCRUB),

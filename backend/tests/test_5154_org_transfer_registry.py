@@ -152,7 +152,7 @@ def test_every_reference_class_is_pinned_by_what_it_points_at():
     for key, reason in RR.UNCHECKED_ACKNOWLEDGED.items():
         t, c = key.split(".")
         assert not T[t].c[c].foreign_keys, key
-        assert reason == RR.MINTED or reason.startswith("an id inside a table the bundle does not carry"), key
+        assert reason in (RR.MINTED, RR.CLIENT_MINTED), key
         assert not c.endswith(("member_id", "user_id", "project_id")) and c not in RR.PERSON_COLUMNS and c not in ("created_by", "allowed_id", "entity_id", "target_id", "source_id"), key
 
 
@@ -167,6 +167,14 @@ def test_the_scrubber_blanks_secret_keys_and_credential_shapes_and_keeps_setting
     assert scrub_json({"apiKey": "x", "API-KEY": "y", "Client Secret": "z"}) == ({"apiKey": None, "API-KEY": None, "Client Secret": None}, 3)
     v, n = scrub_json([{"key": "api_key", "value": "opaque"}, {"name": "REGION", "value": "kr"}])
     assert v == [{"key": "api_key", "value": None}, {"name": "REGION", "value": "kr"}] and n == 1
+    # the short names, command-line flags, links with a password in them, and signed links
+    v, n = scrub_json({"pwd": "p", "auth": "x", "args": ["--token=abc", "--verbose"], "url": "https://u:pass@example.test/x", "ok": "https://example.test/a?page=2"})
+    assert v == {"pwd": None, "auth": None, "args": [None, "--verbose"], "url": None, "ok": "https://example.test/a?page=2"} and n == 4
+    signed = "https://storage.googleapis.com/b/o.png?X-Goog-Algorithm=G&X-Goog-Signature=abc&v=1#f"
+    assert scrub_json({"url": signed}, names=False) == ({"url": "https://storage.googleapis.com/b/o.png?v=1#f"}, 1)
+    assert scrub_json("https://example.test/a?X-Amz-Signature=z", names=False) == ("https://example.test/a", 1)
+    # content columns keep their key names (names=False); ordinary words are not credentials
+    assert scrub_json({"token": "kept", "text": "Basic knowledge of tokens"}, names=False) == ({"token": "kept", "text": "Basic knowledge of tokens"}, 0)
 
 
 def test_encode_value_shapes_and_refuses_unknown_types():

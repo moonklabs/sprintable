@@ -385,3 +385,79 @@ async def test_a_deactivated_or_erased_account_is_not_an_owner():
                 await conn.execute(update(U).where(U.c.id == a["user"]).values(is_active=True, deleted_at=None))
     finally:
         await engine.dispose()
+
+
+async def test_a_typed_reference_of_a_type_the_list_does_not_know_does_not_leave(tmp_path):
+    """`reference_type = 'gizmo'` is no type the list knows — so «this id is a row of this organization» cannot be shown, and the id (here: another organization's story) stays home"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "nu")
+            b = await _seed_org(conn, "xi")
+            note, run = uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["notifications"].insert().values(id=note, org_id=a["org"], user_id=a["user"], type="x", title="t", reference_id=b["story"], reference_type="gizmo"))
+            await conn.execute(T["workflow_line_step_runs"].insert().values(
+                id=run, org_id=a["org"], project_id=a["project"], entity_type="gizmo", entity_id=b["story"], to_status="done", mode="shadow", correlation_id=uuid.uuid4(),
+                transition_id=str(uuid.uuid4())))
+        dest = tmp_path / "nu.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+        assert str(b["story"]).encode() not in everything
+        assert {r["id"]: r["reference_id"] for r in data["notifications"]}[str(note)] is None
+        assert str(run) not in {r["id"] for r in data["workflow_line_step_runs"]}
+        assert manifest["references_cut"]["of_unknown_type"] == {"notifications.reference_id": 1, "workflow_line_step_runs.entity_id": 1}
+    finally:
+        await engine.dispose()
+
+
+async def test_more_ways_a_secret_or_a_foreign_id_could_ride_along(tmp_path):
+    """a routing-rule id of another organization in a log · a run id in a hitl request · a signed attachment link · short key names and flags · and the owner check inside the export"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.access import NotOrgOwnerError
+    from app.services.org_transfer.exporter import export_org
+
+    tag = uuid.uuid4().hex[:10]
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "omicron")
+            b = await _seed_org(conn, "pi")
+            rule_b = uuid.uuid4()
+            await conn.execute(T["agent_routing_rules"].insert().values(id=rule_b, org_id=b["org"], project_id=b["project"], agent_id=b["agent"], name="b-rule"))
+            await conn.execute(T["workflow_execution_logs"].insert().values(org_id=a["org"], project_id=a["project"], event_type="x", rule_id=rule_b))
+            run_b = uuid.uuid4()
+            await conn.execute(T["agent_hitl_requests"].insert().values(
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], title="t", prompt="p", requested_for=a["owner_member"], run_id=run_b))
+            signed = f"https://storage.googleapis.com/bucket/file.png?X-Goog-Algorithm=G&X-Goog-Signature=sig{tag}&keep=1"
+            await conn.execute(T["conversation_messages"].insert().values(
+                conversation_id=a["conv"], content="with file", sender_id=a["owner_member"], attachments=[{"url": signed, "name": "file.png"}]))
+            await conn.execute(T["agent_deployments"].insert().values(
+                org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="dep",
+                config={"pwd": f"pw-{tag}", "auth": f"au-{tag}", "args": [f"--token=tk-{tag}"], "dsn": f"postgres://user:dbpass{tag}@db.example.test/x", "mode": "fast"}))
+        dest = tmp_path / "omicron.zip"
+        # the owner check runs inside the export's own snapshot
+        with pytest.raises(NotOrgOwnerError):
+            await export_org(engine, a["org"], tmp_path / "no.zip", exported_at=NOW, requested_by=b["user"])
+        assert not (tmp_path / "no.zip").exists() and not [p for p in tmp_path.iterdir() if p.name.endswith(".part")]
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, everything = _read_bundle(dest)
+
+        assert str(rule_b).encode() not in everything and str(run_b).encode() not in everything
+        assert data["workflow_execution_logs"][0]["rule_id"] is None
+        assert data["agent_hitl_requests"][0]["run_id"] is None
+        for leaked in (f"sig{tag}", f"pw-{tag}", f"au-{tag}", f"tk-{tag}", f"dbpass{tag}"):
+            assert leaked.encode() not in everything, leaked
+        att = [r for r in data["conversation_messages"] if r["content"] == "with file"][0]["attachments"]
+        assert att == [{"url": "https://storage.googleapis.com/bucket/file.png?keep=1", "name": "file.png"}]
+        assert data["agent_deployments"][0]["config"]["mode"] == "fast"
+    finally:
+        await engine.dispose()

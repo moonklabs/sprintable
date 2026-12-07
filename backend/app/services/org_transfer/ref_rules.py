@@ -59,6 +59,7 @@ SOFT_TARGETS: dict[tuple[str, str], tuple[str, ...]] = {
     ("workflow_step_run_events", "step_run_id"): ("workflow_line_step_runs",),
     ("workflow_execution_logs", "target_agent_id"): ("members",),
     ("agent_message_allowlist", "allowed_id"): ("members",),
+    ("workflow_execution_logs", "rule_id"): ("agent_routing_rules",),  # rule_evaluator writes matched_rule.id
     ("judgments", "target_id"): ("judgments",),
     ("channel_post_drafts", "source_content_item_id"): ("site_post_drafts",),
     ("channel_post_drafts", "source_site_post_version_id"): ("site_post_versions",),
@@ -102,12 +103,15 @@ EXCLUDED_TARGETS: dict[tuple[str, str], str] = {
     )},
     ("recipe_role_bindings", "generation_connector_id"): "org_generation_connectors",
     ("session_records", "setup_id"): "desktop_setups",
+    ("agent_hitl_requests", "run_id"): "agent_runs",
+    ("agent_hitl_requests", "session_id"): "agent_sessions",
     ("activity_events", "representative_event_id"): "events",
 }
 
 #: the uuid columns NO rule checks, each with WHY it cannot point at a row of another organization. Not a guess: `tests/test_5154_org_transfer_registry.py` pins that none of
 #: them has a foreign key, and that each reason is one of the three kinds below.
 MINTED = "a value the application mints for itself (a re-seal / re-approval / correlation / group key) — it names no row of any table"
+CLIENT_MINTED = "an id the desktop app mints for its own permission request — the row it names is in a table the bundle does not carry and that has no organization column"
 UNCHECKED_ACKNOWLEDGED: dict[str, str] = {
     **dict.fromkeys((
         "ads_boost_run_cycles.created_for_version_id", "ads_boost_runs.created_for_version_id", "gate.sealed_ads_boost_version_id", "gate.sealed_newsletter_version_id",
@@ -115,9 +119,7 @@ UNCHECKED_ACKNOWLEDGED: dict[str, str] = {
         "workflow_line_step_runs.correlation_id", "workflow_step_approvals.approval_group_id", "workflow_step_run_events.correlation_id", "reward_ledger.agent_action_request_id",
         "ads_boost_run_cycles.run_id_unused",
     ), MINTED),
-    **dict.fromkeys((
-        "agent_allowed_hosts.request_id", "agent_hitl_requests.session_id", "agent_hitl_requests.run_id", "workflow_execution_logs.rule_id",
-    ), "an id inside a table the bundle does not carry (a desktop permission request, an agent session / run, a rule list) with no organization column of its own to check it by"),
+    "agent_allowed_hosts.request_id": CLIENT_MINTED,
 }
 UNCHECKED_ACKNOWLEDGED.pop("ads_boost_run_cycles.run_id_unused")
 

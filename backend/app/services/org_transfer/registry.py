@@ -154,7 +154,7 @@ def exportable_columns(table_name: str) -> list[str]:
 
 
 SCRUB = "scrub"      # configuration / event / raw-payload JSON: a value under a secret-NAMED key and any credential-SHAPED string is blanked; the count goes into the manifest
-CONTENT = "content"  # what people wrote or drew (messages · stories · meetings · layouts): carried as it is (credential-shaped strings are only COUNTED, never shown)
+CONTENT = "content"  # what people wrote or drew (messages · stories · meetings · layouts): key names kept; a credential-shaped string or a signed link inside is blanked / stripped (counted)
 DROP = "drop"        # not carried (written as NULL): the new server does not need it
 
 #: every JSON / JSONB column of a carried table has one policy. A JSON column the models gain later and this list does not name turns the registry test red.
