@@ -95,9 +95,19 @@ def _now() -> datetime:
 # ── the device token ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+async def lock_device_row(db: AsyncSession, setup_id: uuid.UUID) -> None:
+    """story 5157 (H) — THE lock order of one computer's rows: the `desktop_setups` row FIRST, its `desktop_device_tokens` rows after. Every writer of the token rows takes this lock before it
+    writes them (`issue_device_token` · `revoke_device_tokens` · `touch_device` · `touch_presence` · `touch_heard`), so a request can never hold a token row while it waits for the setup row
+    (the presence did: tokens, then the app-version stamp on the setup row, while a usage / startable / sessions report held the setup row and waited for the token row → PostgreSQL's
+    `deadlock detected`, a 500 on the computer's own line; 11 on dev in 2 hours, all in the relay routes). `FOR NO KEY UPDATE` is the mode the setup row's own UPDATEs take, so it conflicts
+    with nothing they do not already conflict with. A request that already holds the row (the usage report · `_lock_device_seq`) takes it again for free."""
+    await db.execute(select(DesktopSetup.id).where(DesktopSetup.id == setup_id).with_for_update(key_share=True))
+
+
 async def issue_device_token(db: AsyncSession, setup_id: uuid.UUID) -> str:
     """One active token per device: any earlier one is revoked. The plaintext is returned once (the exchange response)."""
     now = _now()
+    await lock_device_row(db, setup_id)
     await db.execute(
         update(DesktopDeviceToken)
         .where(DesktopDeviceToken.setup_id == setup_id, DesktopDeviceToken.revoked_at.is_(None))
@@ -119,6 +129,7 @@ async def issue_device_token(db: AsyncSession, setup_id: uuid.UUID) -> str:
 
 
 async def revoke_device_tokens(db: AsyncSession, setup_id: uuid.UUID, *, now: datetime | None = None) -> int:
+    await lock_device_row(db, setup_id)
     revoked = (await db.execute(
         update(DesktopDeviceToken)
         .where(DesktopDeviceToken.setup_id == setup_id, DesktopDeviceToken.revoked_at.is_(None))
@@ -169,6 +180,7 @@ async def touch_device(db: AsyncSession, setup_id: uuid.UUID, *, heard: bool = T
     values: dict = {"last_used_at": now}
     if heard:
         values["last_heard_at"] = now
+    await lock_device_row(db, setup_id)
     await db.execute(
         update(DesktopDeviceToken)
         .where(DesktopDeviceToken.setup_id == setup_id, DesktopDeviceToken.revoked_at.is_(None))
@@ -181,6 +193,7 @@ async def touch_presence(db: AsyncSession, setup_id: uuid.UUID, token: str | Non
     (Kadir 5851 ①: `last_used_at` is what the SERVER judges «may a command go to this computer» by; a presence alone must not turn a computer with no stream and no report into one that accepts commands — this change moves only what a
     person is SHOWN). Only when the last presence is older than PRESENCE_MIN_GAP (one UPDATE with the guard in its WHERE: a flood writes nothing, and costs no read). Returns whether anything was written."""
     now = _now()
+    await lock_device_row(db, setup_id)
     where = [DesktopDeviceToken.setup_id == setup_id, DesktopDeviceToken.revoked_at.is_(None),
              or_(DesktopDeviceToken.last_presence_at.is_(None), DesktopDeviceToken.last_presence_at < now - PRESENCE_MIN_GAP)]
     if token:
@@ -208,11 +221,15 @@ async def record_app_version(db: AsyncSession, setup_id: uuid.UUID, raw: str | N
     if v is None:
         return False
     now = _now()
-    res = await db.execute(
-        update(DesktopSetup)
+    # story 5157 (H): the stamp is a convenience, not a promise — if another request of this computer holds the row right now, SKIP it (`FOR NO KEY UPDATE SKIP LOCKED` on the row it would
+    # write): the presence comes every ~60 s and the guard rewrites an unchanged value only every 5 minutes (APP_VERSION_REFRESH), so a skipped stamp is taken by the next presence, a minute
+    # later, long before the value is stale — nothing is lost, and the presence never queues behind a report for a stamp. A request that holds the row itself is not skipped.
+    due = (
+        select(DesktopSetup.id)
         .where(DesktopSetup.id == setup_id, or_(DesktopSetup.app_version.is_distinct_from(v), DesktopSetup.app_version_seen_at.is_(None), DesktopSetup.app_version_seen_at < now - APP_VERSION_REFRESH))
-        .values(app_version=v, app_version_seen_at=now)
+        .with_for_update(key_share=True, skip_locked=True)
     )
+    res = await db.execute(update(DesktopSetup).where(DesktopSetup.id.in_(due)).values(app_version=v, app_version_seen_at=now))
     return bool(res.rowcount)
 
 
@@ -220,6 +237,7 @@ async def touch_heard(db: AsyncSession, setup_id: uuid.UUID, token: str | None =
     """story 4981 (Kadir 5854 ①): the device's own word that is NOT a stream tick or a report — it stamps `last_heard_at` of the token the request came with (`token`; None = every live token of the device) and NOTHING else:
     not `last_used_at`. `last_used_at` is what the 5853 rule «no tick and no report for 400 s → refused» judges a presence host by, so a usage report must not renew it (a computer whose stream died would otherwise stay
     «reachable» for as long as it kept sending numbers). Returns whether anything was written."""
+    await lock_device_row(db, setup_id)
     where = [DesktopDeviceToken.setup_id == setup_id, DesktopDeviceToken.revoked_at.is_(None)]
     if token:
         where.append(DesktopDeviceToken.token_hash == _hash(token))
@@ -486,8 +504,10 @@ def _setup_agents(setup: DesktopSetup) -> set[uuid.UUID]:
 
 
 async def _lock_device_seq(db: AsyncSession, setup_id: uuid.UUID) -> int:
-    """The device's latest report_seq, under the device row's lock (two reports at once are ordered, not interleaved)."""
-    await db.execute(select(DesktopSetup.id).where(DesktopSetup.id == setup_id).with_for_update())
+    """The device's latest report_seq, under the device row's lock (two reports at once are ordered, not interleaved).
+    story 5157 (H): `FOR NO KEY UPDATE`, like every other lock on this row — a plain `FOR UPDATE` conflicts with the `FOR KEY SHARE` that every child-row INSERT (sessions · usage · clock view …) takes
+    through its foreign key, so two requests that had each inserted a child row and then both asked for `FOR UPDATE` waited for each other (the three-way `SELECT desktop_setups … FOR UPDATE` cycles on dev)."""
+    await db.execute(select(DesktopSetup.id).where(DesktopSetup.id == setup_id).with_for_update(key_share=True))
     return (await db.execute(
         select(func.coalesce(func.max(DesktopSession.last_report_seq), 0)).where(DesktopSession.setup_id == setup_id)
     )).scalar_one()
