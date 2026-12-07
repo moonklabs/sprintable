@@ -117,13 +117,13 @@ for (const width of [390, 320]) {
   });
 }
 
-test('[SID:4887] 1100 mouse: the three cards stay inside the column, approve is the one primary button of its row, the amber bar is on the card that needs a hand', async ({ page }) => {
+test('[SID:4887] 1100 mouse: the three cards stay inside the column, approve is the one primary button of its row, the needs-hand chip (no side bar) is on the card that needs a hand', async ({ page }) => {
   await open(page, 480);
   const m = await measure(page);
   expect(m.outside, `running past the column: ${m.outside.join(' | ')}`).toEqual([]);
-  const bar = await page.evaluate(() => { const c = document.querySelector('[data-slot="ds-approval-card"]') as HTMLElement; return { tone: c.dataset.tone, left: getComputedStyle(c).borderLeftWidth }; });
-  expect(bar.tone).toBe('needs-hand');
-  expect(parseFloat(bar.left), 'the amber left bar is 4 px').toBeGreaterThanOrEqual(4);
+  const bar = await page.evaluate(() => { const c = document.querySelector('[data-slot="ds-approval-card"]') as HTMLElement; const cs = getComputedStyle(c); return { chip: c.querySelector('[data-needs-hand="true"]')?.textContent ?? null, left: cs.borderLeftWidth, right: cs.borderRightWidth }; });
+  expect(bar.chip, 'the card that needs a hand says so in a chip').toBeTruthy();
+  expect(bar.left, 'no side bar: the left edge is as thin as the right').toBe(bar.right);
   const prim = await page.evaluate(() => [...document.querySelectorAll('[data-slot="ds-approval-actions"] button')].map((b) => ({ t: (b.textContent ?? '').trim(), primary: /bg-ds-action/.test(b.className) })));
   expect(prim.find((b) => b.t === '승인')?.primary).toBe(true);
   expect(prim.find((b) => b.t === '반려')?.primary).toBe(false);

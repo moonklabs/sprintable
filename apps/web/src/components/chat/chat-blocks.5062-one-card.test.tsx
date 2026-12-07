@@ -45,12 +45,16 @@ describe('ChatBlocks — one card per message', () => {
     expect(container.querySelectorAll('[data-block="choices"]')).toHaveLength(0);
   });
 
-  it('⭐ an OPEN decision wears the needs-hand bar WITH its word; once answered the card is plain', async () => {
+  it('⭐ an OPEN decision says «결정이 필요해요» ONCE, as a chip in the head (no bar down the card\'s side); once answered the card is plain', async () => {
     await render([{ type: 'header', text: '머리' }, CHOICES]);
-    expect(cards()[0]!.getAttribute('data-tone')).toBe('needs-hand');
-    expect(cards()[0]!.querySelector('.sr-only')?.textContent).toBe('결정이 필요해요');
+    const chips = cards()[0]!.querySelectorAll('[data-needs-hand="true"]');
+    expect(chips).toHaveLength(1);
+    expect(chips[0]!.textContent).toBe('결정이 필요해요');
+    expect(chips[0]!.closest('header')).not.toBeNull();
+    expect(cards()[0]!.className).not.toMatch(/border-l-/);
+    expect(cards()[0]!.textContent!.split('결정이 필요해요').length - 1).toBe(1);
     await render([{ type: 'header', text: '머리' }, CHOICES], { answers: ANSWERED });
-    expect(cards()[0]!.getAttribute('data-tone')).toBe('default');
+    expect(cards()[0]!.querySelector('[data-needs-hand="true"]')).toBeNull();
   });
 
   it('the question is one heading level under the card\'s head (h3 → h4)', async () => {

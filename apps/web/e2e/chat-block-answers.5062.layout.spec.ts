@@ -131,9 +131,11 @@ for (const width of [390, 1440]) {
           expect(sc.choicesInside, `${sc.scene}: the question is inside`).toBe(1);
         }
         expect(shape.find((x) => x.scene === 'open')!.actionsInside, 'open: the buttons are inside the same card').toBe(1);
-        // an OPEN decision wears the needs-hand bar (with its word); once answered the card is plain
-        const tones = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-case]')).map((sc) => [sc.getAttribute('data-case'), sc.querySelector('[data-block-card]')?.getAttribute('data-tone')])));
-        expect(tones).toEqual({ open: 'needs-hand', answered: 'default', bare: 'needs-hand', headchoices: 'needs-hand' });
+        // an OPEN decision says «결정이 필요해요» once, in a chip (5158: no bar down the card's side); once answered the card is plain
+        const chips = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-case]')).map((sc) => [sc.getAttribute('data-case'), sc.querySelectorAll('[data-block-card] [data-needs-hand="true"]').length])));
+        expect(chips).toEqual({ open: 1, answered: 0, bare: 1, headchoices: 1 });
+        const sides = await page.evaluate(() => Array.from(document.querySelectorAll('[data-block-card]')).map((c) => { const cs = getComputedStyle(c); return cs.borderLeftWidth === cs.borderRightWidth; }));
+        expect(sides.every(Boolean), 'no side bar on any card').toBe(true);
         // a pressed card rests: the pressed button says it is pressed, the others are disabled
         const pressedState = await page.evaluate(() => Array.from(document.querySelectorAll('[data-case="answered"] [data-block="actions"] button')).map((b) => ({ pressed: b.getAttribute('aria-pressed'), disabled: (b as HTMLButtonElement).disabled })));
         expect(pressedState.filter((s) => s.pressed === 'true').length).toBe(1);

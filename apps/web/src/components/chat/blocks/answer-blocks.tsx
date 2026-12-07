@@ -60,6 +60,7 @@ export function ChoicesAnswerBlock({ block, conversationId, messageId, answers }
     <div data-block="choices" data-state={answer && chosenAt >= 0 ? 'chosen' : 'open'} data-block-answer-index={block.index} className="flex min-w-0 flex-col gap-1.5">
       <ChoicesBody
         padded={false}
+        openState={false}
         heading="h4"
         data={{
           question: block.question,

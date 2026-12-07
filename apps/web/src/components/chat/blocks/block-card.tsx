@@ -1,6 +1,7 @@
 'use client';
 
 import { Card } from '@/components/ds/card';
+import { Chip } from '@/components/ds/chip';
 import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ds/icon';
 import { ProgressBlockFace } from './progress-block';
@@ -23,18 +24,19 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot, re
   const body = foot ? rest.slice(0, -1) : rest;
   // (no empty strip: a head with nothing under it is the head alone — no body band, no rule under the head. The foot carries its OWN top rule, so a head with only a foot gets one line, not two)
   const hasBelow = body.length > 0;
-  // (the card takes a tone ONLY together with its word — two plain shapes, never a half of one)
-  const tone = frame?.needsHand ? ({ tone: 'needs-hand', toneLabel: frame.needsHand } as const) : ({} as const);
+  // a decision that waits for a person's hand says so as a chip (colour + word) — in the head's right side, or on a row of its own when the card has no head (5158: no bar down the card's side)
+  const needsHandChip = frame?.needsHand ? <Chip tone="needs-hand" dot data-needs-hand="true">{frame.needsHand}</Chip> : null;
   return (
-    <Card {...tone} data-block-card className="min-w-0 max-w-xl overflow-hidden">
+    <Card data-block-card className="min-w-0 max-w-xl overflow-hidden">
       {frame?.notice ? <div className="border-b border-ds-line bg-ds-needs-hand-soft px-3 py-2 text-ds-small font-semibold text-ds-needs-hand">{frame.notice}</div> : null}
       {head ? (
         <header className={cn('flex min-w-0 items-center gap-2.5 px-3 py-2.5', hasBelow && 'border-b border-ds-line')}>
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text"><Icon name={frame?.icon ?? 'monitoring'} /></span>
           <h3 className="m-0 min-w-0 flex-1 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{renderText ? renderText(head.text) : head.text}</h3>
+          {needsHandChip ? <span className="shrink-0">{needsHandChip}</span> : null}
           {frame?.chip ? <span className="shrink-0">{frame.chip}</span> : null}
         </header>
-      ) : null}
+      ) : needsHandChip ? <div className="px-3 pt-3">{needsHandChip}</div> : null}
       {body.length > 0 || !head ? <div className="flex min-w-0 flex-col gap-3 p-3">
         {body.map((b, i) => {
           const own = renderBlock?.(b);
