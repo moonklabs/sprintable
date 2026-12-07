@@ -37,7 +37,8 @@ async function build() {
         const T = String.fromCharCode(96); // (a backtick — none may stand inside this template literal)
         const CODE = ['코드 블록과 한 줄 코드, 링크입니다.', '', T + T + T, 'const a = 1;', 'console.log(a);', T + T + T, '', '인라인 ' + T + 'pnpm test' + T + ' 코드, https://example.com/path 주소, [문서 링크](https://example.com/doc), 칩 [장 제목](entity:story:' + ID + ') 끝.'].join(String.fromCharCode(10));
         const ONE = ['한 줄짜리 코드 블록입니다.', '', T + T + T + 'js', 'x', T + T + T].join(String.fromCharCode(10));
-        const LONG = Array.from({ length: 10 }, (_, i) => '긴 보고의 ' + (i + 1) + '번째 줄입니다.').join(String.fromCharCode(10) + String.fromCharCode(10));
+        // story 5150: a long PLAIN text is no longer folded (nothing to summarize) — this one has a list, so it is still a folded report card with «전문 보기» (what this spec measures)
+        const LONG = ['긴 보고의 요약입니다.', ...Array.from({ length: 9 }, (_, i) => '- 긴 보고의 ' + (i + 1) + '번째 줄입니다.')].join(String.fromCharCode(10));
         const MESSAGES = [
           { ...base, id: 'm1', created_by: 'ag', sender_name: '미르코', sender_type: 'agent', content: CODE },
           { ...base, id: 'm2', created_by: 'h2', sender_name: '지우', sender_type: 'human', content: '사진 · 영상 · 파일을 올렸어요.', attachments: [

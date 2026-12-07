@@ -171,3 +171,55 @@ export function selectionCopyText(range: Range, root: Element): string {
   const text = joinSegs(framed ? blockSegs(box, range) : childSegs(box, range));
   return text.replace(/^\n+|\n+$/g, '');
 }
+
+// story 5150 (PO 12-07) — the same selection as the `text/html` a rich-text paste target (Notion · Google Docs · a mail editor) reads. The page takes over the copy event for story 5147's plain words, which also drops what the
+// browser's own copy carried as `text/html` — bold · links · lists then paste as plain lines. This makes that part again, from a CLONE of the selected range, and keeps ONLY structure a person means: the tags below, a link's `href`
+// (http · https · mailto, resolved against the page — a relative link of the app is made absolute so it works where it is pasted), a numbered list's `start`. Everything else — classes · styles · data attributes · ids ·
+// event handlers · the name · time line · a card's controls (SKIP) · icons — is not carried; an unknown tag keeps its words and loses the tag.
+const KEEP_TAGS = new Set(['P', 'BR', 'STRONG', 'B', 'EM', 'I', 'DEL', 'S', 'CODE', 'PRE', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'HR']);
+const SAFE_LINK = new Set(['http:', 'https:', 'mailto:']);
+
+/** an `href` that is safe to carry: an absolute http(s) / mailto address (a relative one is resolved against `base`) — else null */
+export function safeHref(href: string | null, base: string): string | null {
+  if (href === null) return null;
+  try {
+    const u = new URL(href.trim(), base);
+    return SAFE_LINK.has(u.protocol) ? u.href : null;
+  } catch { return null; }
+}
+
+/** the clean copy of one node of the ORIGINAL DOM inside the range (codex 5150: judged on the page's own nodes — `skipped()` reads the computed style, so text a stylesheet hides is left out exactly as in the plain words; a clone has no styles to read) */
+function cleanOf(node: Node, range: Range, doc: Document, base: string): Node | null {
+  if (node.nodeType === 3) {
+    const s = sliceOf(node as Text, range); // ('' for a text outside the range — sliceOf is the one place that decides it)
+    return s === '' ? null : doc.createTextNode(s);
+  }
+  if (node.nodeType !== 1) return null;
+  const el = node as Element;
+  if (!range.intersectsNode(el) || skipped(el)) return null;
+  const kids = (parent: Node) => { for (const c of Array.from(el.childNodes)) { const k = cleanOf(c, range, doc, base); if (k) parent.appendChild(k); } };
+  const words = () => { const frag = doc.createDocumentFragment(); kids(frag); return frag; };
+  if (!KEEP_TAGS.has(el.tagName)) return words(); // an unknown tag keeps its words and loses the tag
+  if (el.tagName === 'A') {
+    const href = safeHref(el.getAttribute('href'), base);
+    if (href === null) return words(); // a link that is not http(s) / mailto is its words only
+    const a = doc.createElement('a'); a.setAttribute('href', href); kids(a); return a;
+  }
+  const out = doc.createElement(el.tagName.toLowerCase());
+  if (el.tagName === 'OL') { const s = Number.parseInt(el.getAttribute('start') ?? '', 10); if (Number.isFinite(s)) out.setAttribute('start', String(s)); }
+  kids(out);
+  return out;
+}
+
+/** the selected range as clean HTML (structure only) — «» when it holds no words; `root` is the message's own element (a range wholly in a control or in a node the page does not draw holds none, as for the plain text) */
+export function selectionCopyHtml(range: Range, root: Element, base: string): string {
+  if (selectionCopyText(range, root) === '') return '';
+  const common = range.commonAncestorContainer;
+  const start = common.nodeType === 1 ? (common as Element) : common.parentElement;
+  for (let e: Element | null = start; e && e !== root.parentElement; e = e.parentElement) if (skipped(e)) return ''; // (a range inside a hidden ancestor)
+  const doc = root.ownerDocument;
+  const holder = doc.createElement('div');
+  const top: Node[] = common.nodeType === 3 ? [common] : Array.from(common.childNodes);
+  for (const c of top) { const k = cleanOf(c, range, doc, base); if (k) holder.appendChild(k); }
+  return holder.innerHTML;
+}

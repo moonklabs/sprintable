@@ -192,7 +192,7 @@ export interface ReportDensity {
   nextAction: string | null;
 }
 
-/** 발동 조건(isReportDense) 미충족이면 null — 호출부는 null이면 기존 렌더를 그대로 쓴다
+/** 발동 조건(isReportDense) 미충족이면 null · story 5150: 요약할 칸이 리드 한 줄뿐인 글(칩 · 근거 · 다음 행동 모두 없음)도 null — 호출부는 null이면 기존 렌더를 그대로 쓴다
  * (짧은 대화 무변경, story AC1). */
 export function computeReportDensity(content: string, messageKind?: string | null): ReportDensity | null {
   if (!isReportDense(content)) return null;
@@ -201,11 +201,16 @@ export function computeReportDensity(content: string, messageKind?: string | nul
   // extractLeadSentence와 extractTopLevelItems가 같은 줄을 각자 독립적으로 뽑아 리드와
   // 목록 첫 항목이 그대로 중복된다 — 리드로 이미 쓴 항목은 목록에서 제외한다.
   const topLevelItems = extractTopLevelItems(content).filter((item) => item.text !== lead);
+  const kicker = deriveKicker(content, messageKind);
+  const nextAction = extractNextAction(content);
+  // story 5150 — a fold that would show NOTHING but the first sentence (no kind chip · no evidence list · no next action) is not a summary: it only hides a long plain text (a notice draft · a long
+  // paragraph) behind «view full», and while it is folded the body is not on the screen to select or copy. Such a message is drawn as it is (the caller's null path = the plain message).
+  if (!kicker && topLevelItems.length === 0 && !nextAction) return null;
   return {
-    kicker: deriveKicker(content, messageKind),
+    kicker,
     lead,
     topLevelItems,
     verdictTone: deriveVerdictTone(content),
-    nextAction: extractNextAction(content),
+    nextAction,
   };
 }
