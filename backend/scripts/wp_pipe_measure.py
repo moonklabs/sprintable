@@ -72,9 +72,23 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
         return {"ok": True, "pipe": pid.hex(), "cap_a": caps["a"].hex(), "cap_h": caps["h"].hex()}
 
     @app.get("/_m/stat")
-    async def stat():
+    async def stat(gc_count: int = 0):
+        import gc
+
         reg = regmod.registry()
-        return {
+        mine: dict = {}
+        if gc_count:
+            gc.collect()
+            names = ("_Pipe", "PipeMachine", "_Direction", "_Side")
+            mine = {n: 0 for n in names}
+            total = 0
+            for o in gc.get_objects():
+                total += 1
+                n = type(o).__name__
+                if n in mine:
+                    mine[n] += 1
+            mine["gc_objects_total"] = total
+        return {"own_objects": mine,
             "pid": os.getpid(), "fds": len(os.listdir("/dev/fd")), "loop_tasks": len(asyncio.all_tasks()),
             "threads": __import__("threading").active_count(), "uvicorn_config": CONFIG, **reg.snapshot(), "closed": dict(reg.closed_words), "refused": dict(reg.refused),
         }
@@ -130,6 +144,14 @@ class Server:
             self.proc.kill()
 
     def rss_mib(self) -> float:
+        """the process's memory in MiB — macOS `footprint` (dirty + compressed pages). `ps` RSS is NOT used: on macOS it drops by tens of MiB
+        when an idle process's pages are compressed, which looks like a release and is not."""
+        out = subprocess.run(["footprint", "-p", str(self.proc.pid)], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            if "Footprint:" in line:
+                num, unit = line.split("Footprint:")[1].split()[:2]
+                f = float(num)
+                return round(f / 1024 if unit.upper().startswith("K") else f * 1024 if unit.upper().startswith("G") else f, 1)
         out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.proc.pid)], capture_output=True, text=True).stdout.strip()
         return round(int(out) / 1024, 1) if out else -1.0
 
@@ -152,9 +174,9 @@ async def wait_ready(port: int) -> None:
     raise RuntimeError("the measurement server did not start")
 
 
-async def snap(srv: Server, label: str) -> dict:
-    st = await http(srv.port, "GET", "/_m/stat")
-    return {"uvicorn_config": st.get("uvicorn_config"), "label": label, "rss_mib": srv.rss_mib(), "fds": st["fds"], "tasks": st["loop_tasks"], "pipes": st["pipes"], "half": st["half"], "buffers": st["buffers"], "timers": st["timers"], "registered": st["registered"], "preauth": st["preauth"], "closed": st["closed"], "refused": st["refused"]}
+async def snap(srv: Server, label: str, gc_count: bool = False) -> dict:
+    st = await http(srv.port, "GET", "/_m/stat?gc_count=1" if gc_count else "/_m/stat")
+    return {"own_objects": st.get("own_objects"), "uvicorn_config": st.get("uvicorn_config"), "label": label, "rss_mib": srv.rss_mib(), "fds": st["fds"], "tasks": st["loop_tasks"], "pipes": st["pipes"], "half": st["half"], "buffers": st["buffers"], "timers": st["timers"], "registered": st["registered"], "preauth": st["preauth"], "closed": st["closed"], "refused": st["refused"]}
 
 
 async def settle(srv: Server, until_pipes_zero: bool = True, limit_s: float = 20.0) -> dict:
@@ -186,7 +208,7 @@ async def open_pair(srv: Server):
 
 
 def row(d: dict) -> str:
-    return f"{d['label']}: rss {d['rss_mib']} MiB · fds {d['fds']} · tasks {d['tasks']} · pipes {d['pipes']} half {d['half']} buffers {d['buffers']} timers {d['timers']}"
+    return f"{d['label']}: memory {d['rss_mib']} MiB · fds {d['fds']} · tasks {d['tasks']} · pipes {d['pipes']} half {d['half']} buffers {d['buffers']} timers {d['timers']}"
 
 
 async def warm(srv: Server) -> None:
@@ -223,6 +245,20 @@ async def m1(out: dict) -> None:
             after["label"] = f"after closing {n}"
             res.append(after)
             print(row(after), flush=True)
+        out["1_cost_of_an_open_pipe"] = res
+    finally:
+        srv.stop()
+    out["1b_full_buffer_default_ws_queue"] = await full_buffers(None)
+    out["1c_full_buffer_ws_max_queue_2"] = await full_buffers(2)
+
+
+async def full_buffers(ws_max_queue: int | None) -> list:
+    srv = Server(None, ws_max_queue)
+    res = []
+    try:
+        await wait_ready(srv.port)
+        await warm(srv)
+        base = await snap(srv, "baseline")
         n = 64
         pairs = [await open_pair(srv) for _ in range(n)]
         for _, a, h in pairs:
@@ -238,10 +274,11 @@ async def m1(out: dict) -> None:
 
         senders = [asyncio.create_task(push(a)) for _, a, _ in pairs]
         await asyncio.sleep(8.0)
-        s = await snap(srv, f"{n} pipes, one direction full (host paused, app pushing)")
-        s["per_pipe_kib"] = round((s["rss_mib"] - base["rss_mib"]) * 1024 / n, 1)
-        res.append(s)
-        print(row(s), "· per pipe", s["per_pipe_kib"], "KiB", flush=True)
+        s_ = await snap(srv, f"{n} pipes, one direction full (host paused, app pushing 60,000 B messages) · ws_max_queue={'default 32' if ws_max_queue is None else ws_max_queue}")
+        s_["per_pipe_kib"] = round((s_["rss_mib"] - base["rss_mib"]) * 1024 / n, 1)
+        res.append(base)
+        res.append(s_)
+        print(row(s_), "· per pipe", s_["per_pipe_kib"], "KiB", flush=True)
         for t in senders:
             t.cancel()
         for _, a, h in pairs:
@@ -251,9 +288,9 @@ async def m1(out: dict) -> None:
         after["label"] = "after the full-buffer pipes were dropped"
         res.append(after)
         print(row(after), flush=True)
-        out["1_cost_of_an_open_pipe"] = res
     finally:
         srv.stop()
+    return res
 
 
 async def m2(out: dict) -> None:
@@ -267,16 +304,21 @@ async def m2(out: dict) -> None:
         t0 = time.monotonic()
         series = []
         released = None
+        last_row = 0.0
         while time.monotonic() - t0 < 140:
-            await asyncio.sleep(10)
-            s = await snap(srv, f"t+{round(time.monotonic() - t0)}s")
-            series.append(s)
-            print(row(s), flush=True)
-            if s["pipes"] == 0 and released is None:
-                released = round(time.monotonic() - t0, 1)
+            await asyncio.sleep(1)
+            st = await http(srv.port, "GET", "/_m/stat")
+            now_s = time.monotonic() - t0
+            if now_s - last_row >= 20:
+                last_row = now_s
+                s = await snap(srv, f"t+{round(now_s)}s")
+                series.append(s)
+                print(row(s), flush=True)
+            if st["pipes"] == 0 and released is None:
+                released = round(now_s, 1)
                 break
         fin = await settle(srv)
-        out["2_silent_paired_release"] = {"pipes": n, "silent_limit_s": 120, "all_released_by_s(sampled every 10 s)": released, "baseline": base, "series": series, "final": fin}
+        out["2_silent_paired_release"] = {"pipes": n, "silent_limit_s": 120, "all_released_at_s(polled every 1 s)": released, "baseline": base, "series": series, "final": fin}
         print("released by", released, "s ·", row(fin), flush=True)
         for _, a, h in pairs:
             a.transport.abort()
@@ -330,10 +372,10 @@ async def m4(out: dict) -> None:
             await a.close()
             await h.close()
             if i % 250 == 0:
-                s = await settle(srv)
-                s["label"] = f"after {i} cycles"
+                await settle(srv)
+                s = await snap(srv, f"after {i} cycles", gc_count=True)
                 series.append(s)
-                print(row(s), flush=True)
+                print(row(s), "· own objects", s["own_objects"], flush=True)
         # refused connects: a wrong capability (an upgrade then a close) and an unknown pipe (a 404), 12 at a time (the per-address budget is 16)
         import websockets
 
@@ -355,10 +397,10 @@ async def m4(out: dict) -> None:
         refused = []
         for k in range(4):
             await asyncio.gather(*[refuse(i) for i in range(250)])
-            s = await settle(srv, until_pipes_zero=False)
-            s["label"] = f"after {(k + 1) * 250} refused connects"
+            await settle(srv, until_pipes_zero=False)
+            s = await snap(srv, f"after {(k + 1) * 250} refused connects", gc_count=True)
             refused.append(s)
-            print(row(s), "· refused", s["refused"], flush=True)
+            print(row(s), "· refused", s["refused"], "· own objects", s["own_objects"], flush=True)
         out["4_leaks"] = {"cycles": series, "refused": refused}
     finally:
         srv.stop()
@@ -436,7 +478,8 @@ async def m6(out: dict) -> None:
             a = await open_side(srv, p, "a")  # the host never comes
             payload = os.urandom(msg)
             sent = 0
-            closed = False
+            closed = None
+            t_start = time.monotonic()
 
             async def push() -> None:
                 nonlocal sent, closed
@@ -444,13 +487,13 @@ async def m6(out: dict) -> None:
                     while True:
                         await a.send(payload)
                         sent += msg
-                except Exception:
-                    closed = True
+                except Exception as e:
+                    closed = f"{type(e).__name__}: {str(e)[:90]} · at {round(time.monotonic() - t_start, 1)} s"
 
             t = asyncio.create_task(push())
             peak = base["rss_mib"]
             samples = []
-            for _ in range(13):  # about 13 s: the offer window (15 s) is not over yet
+            for _ in range(10):  # about 10 s: the offer window (15 s) is not over yet
                 await asyncio.sleep(1.0)
                 r = srv.rss_mib()
                 peak = max(peak, r)
