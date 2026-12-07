@@ -3574,6 +3574,9 @@ async def _publish_registry_event_core(
     return result
 
 
+_SYSTEM_PUBLISHER_LOCK_TIMEOUT_MS = 1000
+
+
 async def _create_system_publisher_apart(engine, org_id: uuid.UUID, anchor_project_id: uuid.UUID) -> None:
     """story 5157 (H2): the organisation's «시스템 발행» member + its one project grant, created and COMMITTED in a transaction of their own (see the call site). Idempotent: the unique index
     (`ON CONFLICT DO NOTHING`) lets only the one winner add the grant."""
@@ -3584,6 +3587,8 @@ async def _create_system_publisher_apart(engine, org_id: uuid.UUID, anchor_proje
     from app.models.project_access import ProjectAccess
 
     async with AsyncSession(engine, expire_on_commit=False) as own:
+        # never wait long for a lock the CALLER may be holding: the caller waits for this call in Python, which PostgreSQL's deadlock detection cannot see (the caller then falls back to its own insert)
+        await own.execute(text(f"SET LOCAL lock_timeout = '{_SYSTEM_PUBLISHER_LOCK_TIMEOUT_MS}ms'"))
         member_id = (await own.execute(
             pg_insert(Member).values(
                 id=uuid.uuid4(), org_id=org_id, type="agent", name="시스템 발행", runtime_type="system-publisher", is_active=True,
@@ -3661,17 +3666,20 @@ async def _get_or_create_system_publisher(db: AsyncSession, org_id: uuid.UUID) -
     # long transaction made the others queue behind it — and, with the setup row held the other way round, closed a cycle (dev 12-07: 3 of the 11 `deadlock detected` on the relay line were
     # `INSERT INTO members … ON CONFLICT DO NOTHING` against the setup / token rows). Once per organisation, ever. Only when the session is bound to an engine: a session joined to an outer
     # connection (a test's rolled-back transaction) or a caller whose organisation / project are not committed yet falls through to the in-transaction insert below, as before.
-    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.exc import DBAPIError
     from sqlalchemy.ext.asyncio import AsyncEngine
 
     if isinstance(db.bind, AsyncEngine):
         try:
             await _create_system_publisher_apart(db.bind, org_id, anchor_project_id)
-        except IntegrityError as exc:
-            # ONLY these two, by their SQLSTATE; anything else (a broken short transaction included) rises as it is — a wide catch would turn a failure of this path into a silent return to the old, deadlocking one.
+        except DBAPIError as exc:
+            # ONLY these, by their SQLSTATE; anything else (a broken short transaction included) rises as it is — a wide catch would turn a failure of this path into a silent return to the old, deadlocking one.
             state = getattr(exc.orig, "sqlstate", None) or getattr(getattr(exc.orig, "__cause__", None), "sqlstate", None)
-            if state == "23503":  # foreign key: the organisation / project is not committed yet (the caller created it in this very transaction) → the caller's own insert below
-                logger.debug("system publisher: organisation / project not committed yet — creating it inside the caller's transaction")
+            if state in ("23503", "55P03"):
+                # 23503 foreign key: the organisation / project is not committed yet (the caller created it in this very transaction); 55P03 lock_not_available (the short transaction's own `lock_timeout`): the
+                # CALLER already holds a lock the short transaction needs (e.g. `organizations` / `projects` `FOR UPDATE`, whose foreign-key `KEY SHARE` it must wait for) — the caller itself waits for this call in
+                # Python, so PostgreSQL cannot see that cycle and would let it stand until the request limit. Either way → the caller's own insert below, as before this story.
+                logger.debug("system publisher: separate commit not possible (%s) — creating it inside the caller's transaction", state)
             elif state != "23505":  # unique: someone put the row in first → no fallback, just read it again below
                 raise
         created = (await db.execute(

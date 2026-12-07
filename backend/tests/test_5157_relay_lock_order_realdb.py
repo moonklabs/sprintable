@@ -355,11 +355,11 @@ async def test_a_foreign_key_failure_of_the_short_transaction_is_real_and_commit
 
 @pytest.mark.parametrize(
     "raised,outcome",
-    [("23503", "falls back to the caller's own insert"), ("23505", "reads the row again (no fallback insert needed when someone put it first)"), ("23502", "rises"), ("boom", "rises")],
-    ids=["fk", "unique", "other-integrity", "other-exception"],
+    [("23503", "falls back to the caller's own insert"), ("55P03", "falls back to the caller's own insert (lock timeout)"), ("23505", "reads the row again (no fallback insert needed when someone put it first)"), ("23502", "rises"), ("boom", "rises")],
+    ids=["fk", "lock-timeout", "unique", "other-integrity", "other-exception"],
 )
 async def test_only_the_two_named_failures_are_caught(monkeypatch, raised, outcome):
-    """Only a foreign-key failure (→ the caller's own insert, as before) and a unique conflict (→ read again) are caught, by SQLSTATE; any other failure of the short transaction rises as it is — no silent
+    """Only a foreign-key failure or a lock timeout (→ the caller's own insert, as before) and a unique conflict (→ read again) are caught, by SQLSTATE; any other failure of the short transaction rises as it is — no silent
     return to the old, deadlocking path."""
     import app.routers.events as events_mod
     from app.core.database import async_session_factory
@@ -373,7 +373,7 @@ async def test_only_the_two_named_failures_are_caught(monkeypatch, raised, outco
 
     monkeypatch.setattr(events_mod, "_create_system_publisher_apart", failing)
     async with async_session_factory() as s:
-        if raised in ("23503", "23505"):
+        if raised in ("23503", "55P03", "23505"):
             member = await events_mod._get_or_create_system_publisher(s, ORG)  # 23503/23505 → no row yet → the caller's own insert creates it
             assert member.org_id == ORG
         else:
@@ -383,3 +383,60 @@ async def test_only_the_two_named_failures_are_caught(monkeypatch, raised, outco
                 await events_mod._get_or_create_system_publisher(s, ORG)
         await s.rollback()
     await _no_system_publisher()
+
+
+async def _time_boxed_publisher_call(s, seconds: float = 8.0):
+    """`_get_or_create_system_publisher` in a caller that already holds a lock the short transaction needs: it must come back within `seconds` (the short transaction's 1 s lock timeout, then the caller's own insert) —
+    never wait out the request limit (the caller waits for the call in Python, which PostgreSQL's deadlock detection cannot see)."""
+    from app.routers.events import _get_or_create_system_publisher
+
+    return await asyncio.wait_for(_get_or_create_system_publisher(s, ORG), seconds)
+
+
+async def test_a_caller_holding_the_organization_row_gets_its_publisher_without_waiting_for_itself():
+    """desktop_setup.py:504 / :878 / :906 · org_billing_lock.py take `organizations … FOR UPDATE` and may publish in the same transaction. The short transaction's Member INSERT needs a `KEY SHARE` on that row
+    (foreign key) and would wait for the caller — who waits for it. With the lock timeout it gives up (55P03) and the caller inserts inside its own transaction: the row is the caller's, not committed yet."""
+    from app.core.database import async_session_factory
+
+    await _no_system_publisher()
+    async with async_session_factory() as s:
+        await s.execute(text(f"SELECT id FROM organizations WHERE id = '{ORG}' FOR UPDATE"))
+        member = await _time_boxed_publisher_call(s)
+        assert member.org_id == ORG
+        assert await _sql(fetch=f"SELECT 1 FROM members WHERE org_id = '{ORG}' AND runtime_type = 'system-publisher'") == []  # still the caller's own, uncommitted insert
+        await s.commit()
+    assert len(await _sql(fetch=f"SELECT 1 FROM members WHERE org_id = '{ORG}' AND runtime_type = 'system-publisher'")) == 1
+    await _no_system_publisher()
+
+
+async def test_a_caller_holding_the_anchor_project_row_gets_its_publisher_without_waiting_for_itself():
+    """the same with `projects … FOR UPDATE` (repositories/project.py): the short transaction's project-access INSERT needs a `KEY SHARE` on the anchor project."""
+    from app.core.database import async_session_factory
+
+    await _no_system_publisher()
+    anchor = (await _sql(fetch=f"SELECT id FROM projects WHERE org_id = '{ORG}' AND deleted_at IS NULL ORDER BY created_at ASC, id LIMIT 1"))[0][0]
+    async with async_session_factory() as s:
+        await s.execute(text(f"SELECT id FROM projects WHERE id = '{anchor}' FOR UPDATE"))
+        member = await _time_boxed_publisher_call(s)
+        assert member.org_id == ORG
+        assert await _sql(fetch=f"SELECT 1 FROM members WHERE org_id = '{ORG}' AND runtime_type = 'system-publisher'") == []
+        await s.commit()
+    assert len(await _sql(fetch=f"SELECT 1 FROM members WHERE org_id = '{ORG}' AND runtime_type = 'system-publisher'")) == 1
+    await _no_system_publisher()
+
+
+async def test_an_organization_another_transaction_has_not_committed_is_a_foreign_key_failure_at_once_not_a_wait():
+    """the 23503 case as it really happens: the organisation was inserted by ANOTHER transaction that has not committed (not just a project that does not exist) — PostgreSQL answers 23503 straight away."""
+    import app.routers.events as events_mod
+    from sqlalchemy.exc import DBAPIError
+
+    from app.core.database import async_session_factory, engine
+
+    new_org = uuid.uuid4()
+    anchor = (await _sql(fetch=f"SELECT id FROM projects WHERE org_id = '{ORG}' AND deleted_at IS NULL ORDER BY created_at ASC, id LIMIT 1"))[0][0]
+    async with async_session_factory() as other:
+        await other.execute(text(f"INSERT INTO organizations (id,name,slug,plan) VALUES ('{new_org}','O5157','d5157-{new_org.hex[:8]}','free')"))  # not committed
+        with pytest.raises(DBAPIError) as e:
+            await asyncio.wait_for(events_mod._create_system_publisher_apart(engine, new_org, anchor), 8)
+        assert _sqlstate(e.value) == "23503", e.value
+        await other.rollback()
