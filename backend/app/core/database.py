@@ -11,6 +11,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core import pool_holders
 from app.core.config import settings
+from app.core.pool_log_filter import install_closed_terminate_log_filter
 from app.core.request_db_timing import engine_pool_kwargs, instrument_if_enabled
 
 
@@ -99,6 +100,8 @@ def abort_connection_on_invalidate(target_engine) -> None:
                 raw.terminate()
         except Exception:  # never let the clean-up of a broken connection break the request that found it broken
             logging.getLogger(__name__).debug("abort_connection_on_invalidate: terminate failed", exc_info=True)
+
+    install_closed_terminate_log_filter(target_engine)  # story 5138 follow-up: SQLAlchemy's later «Exception terminating connection» on a connection this hook already closed is one warning, not an error
 
 
 engine = create_async_engine(settings.database_url, **_build_engine_kwargs())
