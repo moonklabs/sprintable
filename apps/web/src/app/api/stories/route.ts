@@ -123,6 +123,8 @@ export const GET = withRouteTiming('stories', async (request: Request) => {
       // 방지로 신설과 동시에 포함. cursor 페이지네이션과 안 섞이는 no_sprint와 달리 이
       // 필터는 WHERE 절 추가일 뿐이라 cursor 경로와 안전하게 공존한다.
       exclude_status: searchParams.get('exclude_status') ?? undefined,
+      // story 5157 (K2) — rows only: the long text columns come back null (BE stories.py `slim`)
+      slim: searchParams.get('slim') === 'true' ? true : undefined,
       limit: pageInput.limit + 1,  // RC3: 오버페치 → buildCursorPageMeta hasMore 판단
       cursor: pageInput.cursor,
     });

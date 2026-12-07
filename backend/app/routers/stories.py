@@ -174,6 +174,18 @@ def _parse_backlog_cursor(cursor: str | None) -> tuple[datetime, uuid.UUID | Non
         raise HTTPException(status_code=400, detail="invalid cursor: expected '<ISO 8601 datetime>|<story id>'") from exc
 
 
+# story 5157 (K2) — the long text columns a list row never draws (the home model reads id · title · status · assignees · updated_at; the work list reads id · title · epic · status).
+# On the restored copy they were ~65% of the list body (100 rows: 537 KB, 61 in-progress rows: 417 KB) — and the web shell asks for the in-progress list on EVERY screen.
+_LIST_SLIM_NULLED_FIELDS = ("description", "acceptance_criteria", "previous_description", "previous_acceptance_criteria")
+
+
+def _story_rows(stories: list[Story], slim: bool) -> list[StoryResponse]:
+    rows = [StoryResponse.model_validate(s) for s in stories]
+    if not slim:
+        return rows
+    return [r.model_copy(update={f: None for f in _LIST_SLIM_NULLED_FIELDS}) for r in rows]
+
+
 @router.get("", response_model=list[StoryResponse])
 async def list_stories(
     project_id: uuid.UUID | None = Query(default=None),
@@ -245,11 +257,22 @@ async def list_stories(
     ),
     limit: int = Query(default=1000, ge=1, le=2000),
     cursor: str | None = Query(default=None, description="Cursor: ISO 8601 created_at, fetch before this time"),
+    slim: bool = Query(
+        default=False,
+        description=(
+            "story 5157 (K2) — a list screen that draws rows (title · status · assignee) does not need the long text columns: with slim=true the four "
+            "(description · acceptance_criteria · previous_description · previous_acceptance_criteria) come back null. The detail read "
+            "(GET /stories/{id}) is unchanged and still carries them."
+        ),
+    ),
     response: Response = None,  # type: ignore[assignment]
     repo: StoryRepository = Depends(_get_repo_read),
     auth: AuthContext = Depends(get_current_user),
 ) -> list[StoryResponse]:
     from datetime import datetime
+
+    # same Query(...) sentinel trap as the lines below: a direct call (an old test) that leaves `slim` out gets the Query object, which is always truthy
+    slim = slim if isinstance(slim, bool) else False
 
     # story #2532: 아래 :247 주석과 동일 Query(...) 센티널 함정 — FastAPI 경유 없이 이
     # 함수를 직접 호출하는 기존 테스트가 `unattached`를 안 넘기면 bool 대신 센티널 객체가
@@ -299,7 +322,7 @@ async def list_stories(
         await _attach_list_fields(repo.session, repo.org_id, stories)
         if response is not None:
             response.headers["X-Result-Count"] = str(len(stories))
-        return [StoryResponse.model_validate(s) for s in stories]
+        return _story_rows(stories, slim)
 
     # story #4688 (AC2): a DELETED / unknown project's own id lists nothing — the three project branches below carry the rule in their query
     # (`StoryRepository._project_live_clause`, an EXISTS: no extra roundtrip), so the page, the count and the headers all say «none».
@@ -338,7 +361,7 @@ async def list_stories(
             if has_more:
                 response.headers["X-Next-Cursor"] = f"{stories[-1].created_at.isoformat()}|{stories[-1].id}"
         await _attach_list_fields(repo.session, repo.org_id, stories)
-        return [StoryResponse.model_validate(s) for s in stories]
+        return _story_rows(stories, slim)
 
     # CB-S4: status + project_id 조합 시 board 쿼리 (order_by + cursor + done 7일 제한)
     # story #2188: sprint_id/assignee_id만 넘기고 epic_id/story_number/q는 조용히 빠뜨리던
@@ -365,7 +388,7 @@ async def list_stories(
             if stories:
                 response.headers["X-Next-Cursor"] = stories[-1].created_at.isoformat()
         await _attach_list_fields(repo.session, repo.org_id, stories)
-        return [StoryResponse.model_validate(s) for s in stories]
+        return _story_rows(stories, slim)
 
     filters: dict = {}
     if project_id:
@@ -414,7 +437,7 @@ async def list_stories(
             repo.session, repo.org_id, stories, boost_candidates_from,
         )
     await _attach_list_fields(repo.session, repo.org_id, stories)
-    return [StoryResponse.model_validate(s) for s in stories]
+    return _story_rows(stories, slim)
 
 
 async def _boost_reference_candidates(

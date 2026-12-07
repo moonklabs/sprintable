@@ -246,3 +246,26 @@ describe('/api/stories GET — 하위 구간 bff_auth · bff_service · bff_seri
     expect(res.headers.get('Server-Timing')).toBeNull();
   });
 });
+
+// story 5157 (K2) — the two lists the screens draw rows from ask for «rows only»; the proxy must hand that on (it swallowed every flag it did not list: q · unattached · exclude_status …).
+describe('/api/stories GET — slim 전달(story 5157 K2)', () => {
+  beforeEach(() => {
+    Object.values(h).forEach((m) => m.mockReset());
+    h.getAuthContext.mockResolvedValue(agent());
+    h.createStoryRepository.mockResolvedValue({});
+    h.list.mockResolvedValue([story('1')]);
+  });
+
+  it('slim=true가 StoryService.list()까지 간다 — 프록시가 삼키지 않는다', async () => {
+    await GET(new Request('http://localhost/api/stories?project_id=p&status=in-progress&limit=100&slim=true'));
+    expect((h.list.mock.calls[0]![0] as { slim?: boolean }).slim).toBe(true);
+  });
+
+  it('slim을 안 보내면(또는 true가 아니면) undefined — 다른 목록은 예전 그대로(회귀 0)', async () => {
+    await GET(new Request('http://localhost/api/stories?project_id=p'));
+    expect((h.list.mock.calls[0]![0] as { slim?: boolean }).slim).toBeUndefined();
+    h.list.mockClear();
+    await GET(new Request('http://localhost/api/stories?project_id=p&slim=false'));
+    expect((h.list.mock.calls[0]![0] as { slim?: boolean }).slim).toBeUndefined();
+  });
+});
