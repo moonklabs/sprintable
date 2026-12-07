@@ -384,7 +384,7 @@ async def push_to_org_members(
     (`_agent_connections[member_id]`)뿐이라, org 단위 발행도 결국 이 경로로 개별 push해야
     실제로 도달한다.
 
-    `member_ids` 미지정(None) 시 org 전체 활성 멤버(human+agent 전부)에게 보낸다 — presence
+    `member_ids` 미지정(None) 시 org의 활성 사람 전원에게 보낸다(에이전트 제외 — 아래 참조) — presence
     전용(#2139 §3, 오르테가 확定: project로 좁히지 않는다. 호출부 4곳이 애초에 project_id를 안
     들고 있고, 에이전트는 multi-project·DM은 project 자체가 없어 데이터가 org 단위다).
     `member_ids` 지정 시 그 집합에게만 — conversation.working 전용(참가자만, org 전체 아님 —
@@ -402,6 +402,14 @@ async def push_to_org_members(
     것과 동형 패턴). 휴먼은 `members.id == org_members.id`(E-MEMBER-SSOT 앵커)라 UNION해도
     중복 id 하나로 합쳐질 뿐 이중 push 없음.
 
+    Without `member_ids` the frame goes to the organisation's PEOPLE only (members of type human ∪ org_members), not its agents. Every
+    caller of that form sends a screen signal — `presence`, `onboarding.rail_signal`, `attention.changed` — that only the web app acts on;
+    no agent client reads them (connectors/sdk/ENVELOPE_SCHEMA.md: presence never reached the model). Sent to agents too, one change cost a
+    frame on every agent stream of the organisation and one NOTIFY each: 100 people with 20 agents each in one organisation (2,100
+    members) spent a third of the backend's CPU per agent reconnect on it and kept the connected streams busy with frames nobody read
+    (docs/scale-test-100-people-2000-agents-log.md). #2139 widened the old human-only query to agents because the docstring said «org
+    전체»; the straggler half of that fix (org_members humans with no members row) is kept.
+
     best-effort — caller가 감싼 try/except 전제(presence_events.py 관례)로 자체 예외 전파.
     자기 세션을 열고 닫아(member_ids=None일 때만) caller의 세션 상태와 무관하게 동작."""
     ids = member_ids
@@ -414,7 +422,7 @@ async def push_to_org_members(
                 _text(
                     """
                     SELECT id FROM members
-                    WHERE org_id = :org_id AND is_active = true AND deleted_at IS NULL
+                    WHERE org_id = :org_id AND type = 'human' AND is_active = true AND deleted_at IS NULL
                     UNION
                     SELECT id FROM org_members
                     WHERE org_id = :org_id AND deleted_at IS NULL
