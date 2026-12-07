@@ -5660,6 +5660,9 @@
   },
   "chats": {
     "agentsWindow": {
+      "retirePlanLoading": "계획을 읽는 중이에요…",
+      "retirePlanUnknown": "열린 장이 있는지 읽지 못했어요. 지우면 서버가 열린 장이 있는지 다시 확인해요.",
+      "retirePlanNone": "이 에이전트가 맡은 열린 장은 없어요.",
       "back": "뒤로",
       "button": "에이전트 {count}",
       "title": "에이전트 관리",

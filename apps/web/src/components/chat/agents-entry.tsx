@@ -31,7 +31,7 @@ export function AgentsEntry() {
   const label = state === 'ready' ? t('button', { count: activeAgentCount(agents) }) : t('title');
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)} iconStart={<Icon name="smart_toy" size="sm" />} data-testid="chat-list-agents">
+      <Button variant="secondary" onClick={() => setOpen(true)} iconStart={<Icon name="smart_toy" size="md" />} data-testid="chat-list-agents">
         {label}
       </Button>
       {open ? <AgentsWindow open onClose={close} agents={agents} state={state} onRefresh={refresh} resume={resume} /> : null}

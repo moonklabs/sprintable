@@ -32,14 +32,14 @@ vi.mock('@/app/(authenticated)/organization/workforce/recruiter/recruiter-client
 
 let container: HTMLDivElement; let root: Root;
 const calls: Array<{ url: string; method: string; body: string }> = [];
-let retireStatus = 200; let retireCode: string | null = null; let openStories: number | null = 2;
+let retireStatus = 200; let retireCode: string | null = null; let openStories: number | null = 2; let holdPlan: Promise<void> | null = null;
 beforeEach(() => {
-  calls.length = 0; retireStatus = 200; retireCode = null; openStories = 2; h.isAdmin = true; h.phone = false; h.recruiterProps = null;
+  calls.length = 0; retireStatus = 200; retireCode = null; openStories = 2; holdPlan = null; h.isAdmin = true; h.phone = false; h.recruiterProps = null;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
     if (url.startsWith('/api/team-members/') && init?.method === 'PATCH') return new Response('{}', { status: 200 });
     if (url.startsWith('/api/agent-retire/')) {
-      if (JSON.parse(String(init?.body)).dry_run === true) return new Response(JSON.stringify({ data: { open_stories: openStories } }), { status: 200 });
+      if (JSON.parse(String(init?.body)).dry_run === true) { if (holdPlan) await holdPlan; return new Response(JSON.stringify({ data: { open_stories: openStories } }), { status: 200 }); }
       return retireStatus === 200 ? new Response('{}', { status: 200 }) : new Response(JSON.stringify({ error: { code: retireCode } }), { status: retireStatus });
     }
     return new Response('{}', { status: 404 });
@@ -146,6 +146,29 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(document.body.textContent).toContain(koMessages.settings.agentRetireBusy);
   });
 
+  it('⭐계획이 오기 前에는 지우기 확인이 눌리지 않는다(열린 장 수를 보기 前에 지우지 못함)', async () => {
+    let release!: () => void; holdPlan = new Promise<void>((r) => { release = r; });
+    await mount();
+    await press(q('agents-window-fold'));
+    await press(q('agents-window-row-off1'));
+    await press(q('agents-window-retire'));
+    expect(q('agents-window-open-stories')!.textContent).toContain('계획을 읽는 중');
+    const confirmBtn = dialogButton('지우기');
+    await press(confirmBtn);
+    expect(calls.filter((c) => c.url === '/api/agent-retire/off1' && JSON.parse(c.body).dry_run === false)).toHaveLength(0);
+    await act(async () => { release(); }); await settle();
+    expect(q('agents-window-open-stories')!.textContent).toContain('2');
+  });
+
+  it('열린 장이 0이면 «없어요»라고 말한다(빈 칸으로 두지 않는다)', async () => {
+    openStories = 0;
+    await mount();
+    await press(q('agents-window-fold'));
+    await press(q('agents-window-row-off1'));
+    await press(q('agents-window-retire'));
+    expect(q('agents-window-open-stories')!.textContent).toContain('열린 장은 없어요');
+  });
+
   it('⭐서버 자신의 발행자는 꺼져 있어도 지우기 단추가 없다', async () => {
     await mount();
     await press(q('agents-window-fold'));
@@ -168,6 +191,15 @@ describe('키는 한 번만 보인다(AC3)', () => {
     await press(q('agents-window-back'));
     await press(dialogButton('그래도 닫기'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('⭐마법사의 [완료]도 키를 아직 복사하지 않았으면 한 번 묻는다', async () => {
+    const { onClose } = await mount();
+    await press(q('agents-window-tab-hire'));
+    await press(q('stub-show-key'));
+    await press(q('stub-finish'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('키를 아직 복사하지 않았어요');
   });
 
   it('복사한 뒤에는 묻지 않고 바로 닫힌다', async () => {

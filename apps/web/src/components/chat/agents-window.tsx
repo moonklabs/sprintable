@@ -63,6 +63,8 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   const [notice, setNotice] = useState<{ tone: 'info' | 'failed'; text: string } | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'deactivate' | 'retire'; id: string } | null>(null);
   const [openStories, setOpenStories] = useState<number | null>(null);
+  const [planReady, setPlanReady] = useState(false); // the delete is asked only after the server's plan has answered (the count of open stories is shown first)
+  const planSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [keyConfirm, setKeyConfirm] = useState(false);
   const keyStateRef = useRef({ keyShown: false, keyCopied: false });
@@ -91,8 +93,13 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
   const askRetire = async (id: string) => {
     setNotice(null);
     setOpenStories(null);
+    setPlanReady(false);
     setConfirm({ kind: 'retire', id });
-    setOpenStories(await readRetirePlan(id)); // the plan changes nothing; the count is a courtesy (null = not readable)
+    const mine = ++planSeq.current; // an answer for an agent the person has since left never lands on the next one
+    const n = await readRetirePlan(id); // the plan changes nothing; null = not readable (the server still refuses a busy agent)
+    if (mine !== planSeq.current) return;
+    setOpenStories(n);
+    setPlanReady(true);
   };
 
   const switchOn = async (id: string) => {
@@ -162,7 +169,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
             variant="quiet"
             aria-expanded={foldOpen}
             onClick={() => setFoldOpen((v) => !v)}
-            iconStart={<Icon name={foldOpen ? 'expand_more' : 'chevron_right'} size="sm" />}
+            iconStart={<Icon name={foldOpen ? 'expand_more' : 'chevron_right'} size="md" />}
             data-testid="agents-window-fold"
           >
             {t('inactiveFold', { count: inactive.length })}
@@ -179,7 +186,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
 
   const detailPane = detail ? (
     <div className="flex flex-col gap-3" data-testid="agents-window-detail">
-      <Button variant="quiet" className="w-fit" onClick={() => { setDetailId(null); setNotice(null); }} iconStart={<Icon name="arrow_back" size="sm" />}>
+      <Button variant="quiet" className="w-fit" onClick={() => { setDetailId(null); setNotice(null); }} iconStart={<Icon name="arrow_back" size="md" />}>
         {t('backToList')}
       </Button>
       <div>
@@ -262,7 +269,7 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
                     resume={resume}
                     onKeyState={onKeyState}
                     onExit={() => { setTab('list'); void onRefresh(); }}
-                    onFinish={() => { void onRefresh(); onClose(); }}
+                    onFinish={() => { void onRefresh(); requestClose(); }}
                   />
                 )}
               </div>
@@ -284,18 +291,20 @@ export function AgentsWindow({ open, onClose, agents, state, onRefresh, resume =
       />
       <ConfirmDialog
         open={confirm?.kind === 'retire'}
-        onOpenChange={(o) => { if (!o && !busy) setConfirm(null); }}
+        onOpenChange={(o) => { if (!o && !busy) { planSeq.current += 1; setConfirm(null); } }}
         title={confirmTarget ? ts('retireAgentDialogTitle', { name: confirmTarget.name }) : ''}
         description={
           <>
             {ts('retireAgentDialogBody')}
-            {openStories !== null && openStories > 0 ? <span className="mt-2 block text-ds-ink" data-testid="agents-window-open-stories">{ts('retireAgentOpenStories', { count: openStories })}</span> : null}
+            <span className="mt-2 block text-ds-ink" data-testid="agents-window-open-stories">
+              {!planReady ? t('retirePlanLoading') : openStories === null ? t('retirePlanUnknown') : openStories > 0 ? ts('retireAgentOpenStories', { count: openStories }) : t('retirePlanNone')}
+            </span>
           </>
         }
         confirmLabel={ts('retireAgentDialogConfirm')}
         cancelLabel={tc('cancel')}
         tone="danger"
-        loading={busy}
+        loading={busy || !planReady}
         onConfirm={() => void runConfirmed()}
       />
       <ConfirmDialog

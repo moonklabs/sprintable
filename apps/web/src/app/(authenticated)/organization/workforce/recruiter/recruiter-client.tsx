@@ -261,8 +261,8 @@ function RecruitSummary({ title, empty, items, stacked = false }: { title: strin
 }
 
 function CopyDownloadButtons({
-  content, filename, copied, onCopied,
-}: { content: string; filename: string; copied: boolean; onCopied: () => void }) {
+  content, filename, copied, onCopied, onDownloaded,
+}: { content: string; filename: string; copied: boolean; onCopied: () => void; onDownloaded?: () => void }) {
   const t = useTranslations('recruiter');
   const tc = useTranslations('common');
   // story #3986(클래스 «거짓 성공 표시») — 옛 코드는 실패를 삼키고 피드백 자체가
@@ -284,7 +284,7 @@ function CopyDownloadButtons({
         {copied ? <><Check className="size-ds-icon-md" />{t('copied')}</> : <><Copy className="size-ds-icon-md" />{t('copy')}</>}
       </Button>
       {copyFailed ? <span role="alert" className="text-xs text-destructive">{tc('copyFailedSelectManually')}</span> : null}
-      <Button variant="outline" size="sm" onClick={() => downloadTextFile(filename, content)}>
+      <Button variant="outline" size="sm" onClick={() => { downloadTextFile(filename, content); onDownloaded?.(); }}>
         <Download className="size-ds-icon-md" />{t('download')}
       </Button>
     </div>
@@ -553,6 +553,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
     }
     setEquipMcpCopyFailed(false);
     setEquipMcpCopied(true);
+    setKeyKept(true);
     setTimeout(() => setEquipMcpCopied(false), 2000);
   };
 
@@ -868,6 +869,8 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
   const [recruitResult, setRecruitResult] = useState<RecruitResponse | null>(null);
   const [copiedGuide, setCopiedGuide] = useState(false);
   const [copiedMcp, setCopiedMcp] = useState(false);
+  // story 5161: the key-bearing file was copied OR downloaded at least once for THIS key (the «복사됨» tick above fades; this does not)
+  const [keyKept, setKeyKept] = useState(false);
   const [showRotateConfirm, setShowRotateConfirm] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
@@ -985,6 +988,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
       setActiveAgentName(agentName);
       setCopiedGuide(false);
       setCopiedMcp(false);
+      setKeyKept(false);
       setStep(4);
     } catch (err) {
       setRecruitError(startAfter ? t('hireFailedHero') : err instanceof Error ? err.message : t('recruitFailed'));
@@ -1018,6 +1022,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
 
       setRecruitResult({ ...recruitResult, api_key: newKey, mcp_config: splicedConfig });
       setCopiedMcp(false);
+      setKeyKept(false); // a new key: the old copy is void
       setShowRotateConfirm(false);
     } catch (err) {
       setRotateError(err instanceof Error ? err.message : t('rotateFailed'));
@@ -1076,8 +1081,9 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
 
   // story 5161 (AC3) — the key is on the screen only on the key-bearing screens (the full road's connect step · the no-role road's result) and only until the person has copied or downloaded it.
   // The window reads this to ask once before it closes with the key still uncopied (the key is shown once and cannot be read again).
-  const keyShown = (step === 4 && Boolean(recruitResult?.api_key)) || (equipSkip && step === 3 && Boolean(equipResult?.api_key));
-  const keyCopied = copiedMcp || copiedGuide || equipMcpCopied;
+  // only a key the page can actually hand over counts as «shown» (the file with the key — `mcp_config` — is on screen)
+  const keyShown = (step === 4 && Boolean(recruitResult?.api_key) && Boolean(recruitResult?.mcp_config)) || (equipSkip && step === 3 && Boolean(equipResult?.api_key) && Boolean(equipResult?.mcp_config));
+  const keyCopied = keyKept;
   useEffect(() => {
     onKeyState?.({ keyShown, keyCopied });
   }, [onKeyState, keyShown, keyCopied]);
@@ -1871,8 +1877,10 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
                       content={mcpConfigText}
                       filename={mcpConfigFilename}
                       copied={copiedMcp}
+                      onDownloaded={() => setKeyKept(true)}
                       onCopied={() => {
                         setCopiedMcp(true);
+                        setKeyKept(true);
                         // connect-step.tsx의 handleCopy와 같은 트리거(복사 버튼 클릭 — 다운로드는
                         // 양쪽 다 텔레메트리 대상이 아니다)·같은 이름으로 맞춘다.
                         emitOnboardingEvent('config_copied', { agent_id: recruitResult?.agent_id ?? null, flow: 'recruit' });
