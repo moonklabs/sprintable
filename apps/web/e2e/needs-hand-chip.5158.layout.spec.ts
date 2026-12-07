@@ -121,6 +121,21 @@ for (const width of [390, 1440]) {
         // 2) the chips: which scenes have one, and exactly one each
         const chipCount = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('[data-case]')).map((sc) => [sc.getAttribute('data-case'), sc.querySelectorAll('[data-needs-hand="true"]').length])));
         expect(chipCount).toEqual({ 'approval-act': 1, 'approval-done': 0, 'choices-open': 1, 'choices-chosen': 0, 'block-open': 1, 'block-answered': 0, 'block-bare': 1 });
+        // 2b) the order of emphasis on the choices card: the CHOSEN answer's edge is the strongest line; the «추천» row keeps the ordinary edge (the chip says «추천»)
+        const edge = await page.evaluate(() => {
+          const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+          const rgb = (c: string) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0]!, d[1]!, d[2]!]; };
+          const lum = ([r, g, b]: number[]) => { const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!); };
+          const contrast = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
+          const one = (scene: string, sel: string) => {
+            const btn = document.querySelector(`[data-case="${scene}"] ${sel}`) as HTMLElement;
+            const card = document.querySelector(`[data-case="${scene}"]`)!.firstElementChild as HTMLElement;
+            return contrast(rgb(getComputedStyle(btn).borderTopColor), rgb(getComputedStyle(card).backgroundColor));
+          };
+          return { recommended: one('choices-open', 'li:first-child button'), chosen: one('choices-chosen', 'button[aria-pressed="true"]'), plain: one('choices-open', 'li:last-child button') };
+        });
+        expect(edge.recommended, `«추천» row edge ${edge.recommended.toFixed(2)} must be weaker than the chosen row edge ${edge.chosen.toFixed(2)}`).toBeLessThan(edge.chosen);
+        expect(edge.recommended, '«추천» row keeps the same edge as the other rows').toBeCloseTo(edge.plain, 1);
         // 3) every chip is inside its card, and in the head row it does not sit on top of its neighbours
         const geo = await page.evaluate(() => Array.from(document.querySelectorAll('[data-needs-hand="true"]')).map((chip) => {
           const card = (chip.closest('[data-case]') as HTMLElement).firstElementChild as HTMLElement;
