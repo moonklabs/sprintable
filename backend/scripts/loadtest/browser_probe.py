@@ -34,11 +34,13 @@ window.__lt = []; window.__ev = [];
 new PerformanceObserver(l => l.getEntries().forEach(e => window.__lt.push(e.duration))).observe({type: 'longtask', buffered: true});
 new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.interactionId) window.__ev.push(e.duration); })).observe({type: 'event', durationThreshold: 16, buffered: true});
 addEventListener('pointerdown', e => { window.__tclick = e.timeStamp; }, true);
-window.__sse = {}; window.__sseOpen = 0;
+window.__sse = {}; window.__sseOpen = 0; window.__esOpen = []; window.__esErr = []; window.__recvAt = [];
 (() => { const ES = window.EventSource; if (!ES) return; const seen = new WeakSet();
   const count = (e) => { if (seen.has(e)) return; seen.add(e); window.__sse[e.type] = (window.__sse[e.type] || 0) + 1; };
   window.EventSource = function (u, o) { const es = new ES(u, o); window.__sseOpen++;
     const add = es.addEventListener.bind(es);
+    // when each stream opened / failed (wall clock): a late agent message that arrived right after an open came in with a reconnect's backfill
+    add('open', () => window.__esOpen.push(Date.now())); add('error', () => window.__esErr.push(Date.now()));
     es.addEventListener = (t, f, op) => add(t, (e) => { count(e); return typeof f === 'function' ? f(e) : f.handleEvent(e); }, op);
     add('message', count); return es; };
   window.EventSource.prototype = ES.prototype; Object.assign(window.EventSource, {CONNECTING: 0, OPEN: 1, CLOSED: 2}); })();
@@ -48,7 +50,7 @@ window.__t0wall = 0; window.__recv = []; window.__paint = []; window.__seenR = n
 window.__MSG = /swarm (\\w{8}) #(\\d+) t=(\\d{13})/g;
 window.__scan = (text, seen, out, painted) => { if (!text || text.indexOf(' t=') < 0) return; const now = Date.now();
   for (const m of text.matchAll(window.__MSG)) { const k = m[1] + m[2], t = +m[3]; if (t < window.__t0wall || seen.has(k)) continue; seen.add(k);
-    if (painted) requestAnimationFrame(() => requestAnimationFrame(() => out.push(Date.now() - t))); else out.push(now - t); } };
+    if (painted) requestAnimationFrame(() => requestAnimationFrame(() => out.push(Date.now() - t))); else { out.push(now - t); window.__recvAt.push([t, now]); } } };
 (() => { const ES = window.EventSource; if (!ES) return; const add = ES.prototype.addEventListener;
   ES.prototype.addEventListener = function (t, f, o) { return add.call(this, t, (e) => { if (e && typeof e.data === 'string') window.__scan(e.data, window.__seenR, window.__recv, false);
     return typeof f === 'function' ? f(e) : f.handleEvent(e); }, o); }; })();
@@ -161,7 +163,7 @@ async def main(a: argparse.Namespace) -> dict:
         cdp = await ctx.new_cdp_session(page)
         await cdp.send("Performance.enable")
         m0 = {m["name"]: m["value"] for m in (await cdp.send("Performance.getMetrics"))["metrics"]}
-        await page.evaluate("() => { window.__lt.length = 0; window.__ev.length = 0; window.__sse = {}; window.__t0wall = Date.now(); window.__recv.length = 0; window.__paint.length = 0; }")
+        await page.evaluate("() => { window.__lt.length = 0; window.__ev.length = 0; window.__sse = {}; window.__t0wall = Date.now(); window.__recv.length = 0; window.__paint.length = 0; window.__recvAt.length = 0; window.__esOpen.length = 0; window.__esErr.length = 0; }")
 
         if a.cpu_profile:
             await cdp.send("Profiler.enable")
@@ -214,6 +216,7 @@ async def main(a: argparse.Namespace) -> dict:
         lt = await page.evaluate("() => window.__lt")
         ev = await page.evaluate("() => window.__ev")
         sse = await page.evaluate("() => ({events: window.__sse, opened: window.__sseOpen})")
+        timeline = await page.evaluate("() => ({t0: window.__t0wall, received: window.__recvAt, stream_open: window.__esOpen, stream_error: window.__esErr})")
         recv, paint = await page.evaluate("() => [window.__recv, window.__paint]")
         await browser.close()
 
@@ -239,6 +242,7 @@ async def main(a: argparse.Namespace) -> dict:
         # an agent's message, from when its send was due to: the tab's stream got it / it was on screen (only messages due inside the window)
         "delivery": {"received": {"n": len(recv), "p50": pct(recv, 50), "p95": pct(recv, 95), "max": max(recv) if recv else None},
                      "painted": {"n": len(paint), "p50": pct(paint, 50), "p95": pct(paint, 95), "max": max(paint) if paint else None}},
+        "delivery_timeline": timeline,  # per agent message [due, received] and when each stream opened / errored, epoch ms
         "sse_received": sse,  # stream frames the tab got in the window (navout reloads reset this, so it covers the last page only)
         "requests": {"n": sum(reqs.values()), "per_s": round(sum(reqs.values()) / wall, 1), "top": reqs.most_common(12)},
     }

@@ -57,6 +57,9 @@ uv run -q "$here/human_tabs.py" --creds "$CREDS" --skip "$skip" --humans $((PEOP
 sleep $((RAMP + 30))  # every agent connected and the rooms busy before the browsers' window opens
 uv run -q "$here/browser_probe.py" --token "$menu_token" --seconds "$WINDOW" --mode menu > "$OUT/$label.menu.json" & pids+=($!)
 uv run -q "$here/browser_probe.py" --token "$room_token" --seconds "$WINDOW" --mode sit --stay-url "/chats/$room" --report-every 30 > "$OUT/$label.room.json" & pids+=($!)
+# PING=<s>: one more agent posts into the room browser's room every <s> s (room_pinger.py), for a p95 over ~WINDOW/s samples, not 9-16
+[[ -n "${PING:-}" ]] && { $FLEET "$here/room_pinger.py" --base "$FLEET_BASE" --creds "$CREDS" --rooms "$rooms" --person 1 --seconds "$WINDOW" \
+  --gap "$PING" > "$OUT/$label.ping.json" & pids+=($!); }
 if [[ "$UI" == 1 ]]; then
   uv run -q "$here/browser_probe.py" --token "$type_token" --seconds "$WINDOW" --mode type --stay-url "/chats/$room_type" > "$OUT/$label.type.json" & pids+=($!)
   uv run -q "$here/browser_probe.py" --token "$send_token" --seconds "$WINDOW" --mode send --gap-ms 4000 --stay-url "/chats/$room_send" > "$OUT/$label.send.json" & pids+=($!)
