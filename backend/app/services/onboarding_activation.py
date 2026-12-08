@@ -283,23 +283,32 @@ REMINDER_WINDOW_START_HOURS = 24  # 이 시점 이후에야 대상
 REMINDER_WINDOW_END_HOURS = 48    # cron 주기 갭으로 인한 누락 방지용 상한(이 시점 넘으면 skip)
 
 
+def _reminder_window_users_stmt(now: datetime):
+    """The people the reminder may reach: signed up in [now-48h, now-24h), not sent yet, not opted out, still active — ONE statement for the sweep and for the in-app timer's check."""
+    window_start = now - timedelta(hours=REMINDER_WINDOW_END_HOURS)
+    window_end = now - timedelta(hours=REMINDER_WINDOW_START_HOURS)
+    return select(User).where(
+        User.created_at >= window_start,
+        User.created_at < window_end,
+        User.onboarding_reminder_sent_at.is_(None),
+        User.marketing_email_opt_out.is_(False),
+        # story #4752: a person who deleted the account gets no mail (this is the one candidate query that picks people by their sign-up time, not through an organization
+        # membership — the membership-based ones (owner/admin notices) already skip a closed membership)
+        User.is_active.is_(True),
+        User.deleted_at.is_(None),
+    )
+
+
+async def has_reminder_window_users(db: AsyncSession, *, now: datetime | None = None) -> bool:
+    """Whether anyone is in the reminder's window (before the per-person «all steps done» look the sweep adds). The in-app timer (story 5156) asks it before a lap."""
+    stmt = _reminder_window_users_stmt(now or datetime.now(timezone.utc)).with_only_columns(User.id).limit(1)
+    return (await db.execute(stmt)).first() is not None
+
+
 async def find_reminder_candidates(db: AsyncSession, *, now: datetime | None = None) -> list[User]:
     """[now-48h, now-24h) 구간 가입자 중 미발송·미수신거부·미완주(all_complete=False)."""
     now = now or datetime.now(timezone.utc)
-    window_start = now - timedelta(hours=REMINDER_WINDOW_END_HOURS)
-    window_end = now - timedelta(hours=REMINDER_WINDOW_START_HOURS)
-    rows = (await db.execute(
-        select(User).where(
-            User.created_at >= window_start,
-            User.created_at < window_end,
-            User.onboarding_reminder_sent_at.is_(None),
-            User.marketing_email_opt_out.is_(False),
-            # story #4752: a person who deleted the account gets no mail (this is the one candidate query that picks people by their sign-up time, not through an organization
-            # membership — the membership-based ones (owner/admin notices) already skip a closed membership)
-            User.is_active.is_(True),
-            User.deleted_at.is_(None),
-        )
-    )).scalars().all()
+    rows = (await db.execute(_reminder_window_users_stmt(now))).scalars().all()
 
     candidates: list[User] = []
     for u in rows:

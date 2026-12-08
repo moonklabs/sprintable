@@ -4,9 +4,12 @@ A hosted deployment gets its periodic work from the cloud scheduler: it calls `/
 of `infra/cloud-scheduler/jobs.json`. The app's own (embedded) server has no cloud, so here the server calls ITS OWN routes: the same app, in this process, with the same
 bearer — the same auth, the same database session, the same answer as the cloud scheduler's call. Nothing about a job changes; only who knocks.
 
-Which jobs: the 15 in `LOCAL_JOBS` — the work that lets agent runs, approval requests, hand-offs and recurring recipes finish by themselves, the retention sweeps and the shared
-worker tick. The other 12 of the manifest are hosted-only (plan limits, payments, the onboarding funnel, GA4, hosted ops checks, the phone relay, account purge) and are
-NOT removed from the cloud scheduler: `EXCLUDED` names each with the reason, and `tests/test_4826_embedded_timers.py` fails when a job of the manifest is in neither.
+Which jobs: ALL 28 of the manifest are in `LOCAL_JOBS` (story 5156). 15 are the work that lets agent runs, approval requests, hand-offs and recurring recipes finish by
+themselves, the retention sweeps and the shared worker tick. The other 13 used to be «hosted-only» (a fixed «off in local mode»); that was wrong for a server that is really
+used by a team — the phone relay holds words people typed, an account deleted must be anonymized as the deletion copy promises, plan limits and payments are real on a server that
+has them — so each one now asks, every lap, the SAME check its feature makes (see `_plan_limits_on` … `_account_purge_due`) and is skipped when this server does not have the
+feature on. A job added to the manifest fails `tests/test_4826_embedded_timers.py` until it is a timer; `EXCLUDED` (empty) names a job that must stay with the cloud scheduler,
+with its reason.
 
 How a job runs:
 - every job has a loop of its own (a slow `publication-commands` tick — it may take half an hour — never holds back a ten-minute sweep), one lap at a time per job;
@@ -14,8 +17,11 @@ How a job runs:
   app missed; the jobs' first looks are staggered, so a start is not a stampede; after that, one lap per interval;
 - a job with a prerequisite of its own asks the SAME check the feature makes before every lap and skips the lap when it is not met (one debug line, no call, no «last run»):
   `embed-backlog` needs Vertex credentials (without them every pending row would count a retry and fail for good five laps on); `refresh-channel-tokens` needs a channel
-  connection that is due. A job with no prerequisite of its own (the 13 others — including `publication-commands`, whose tick also carries the shared work queue and the 30-day
-  sweeps, so it must never wait for a channel) always runs; each of them finds nothing to do on an empty table;
+  connection that is due; the 13 of story 5156 each need what their feature needs (plan limits: the licence and an active subscription · payments: the Toss key — the daily pass also when a subscription,
+  order or ledger row is left to work through · onboarding: someone to sweep, and for the reminder a mail path · outcome scoring: a due internal-ops epic, or GA4 credentials and a due GA4
+  target · the phone relay: a computer set up (changes-purge also: audit lines or session records) · account purge: a deleted account not yet anonymized). A job with no prerequisite of its own (the 15 others — including `publication-commands`, whose tick also carries the shared work queue and the 30-day
+  sweeps, so it must never wait for a channel, and the two read-only reference checks, measured at ~10 ms on 21,577 rows) always runs; each of them finds nothing to do on an
+  empty table;
 - a lap that fails, answers an error or passes its deadline is logged and the loop goes on (never takes the server down); a loop that itself ends with an error (a bug) is logged and
   started again after a pause, the other loops untouched; cancelling stops every loop.
 
@@ -79,6 +85,112 @@ async def _refresh_due(db: Any) -> "str | None":
     return None if due else "no channel connection is due for a token refresh"
 
 
+async def _exists(db: Any, sql: str) -> bool:
+    """`SELECT EXISTS (<sql>)` — a fixed statement of this module (never built from input), one row, no lock."""
+    return bool((await db.execute(text(f"SELECT EXISTS ({sql})"))).scalar())
+
+
+async def _plan_limits_on(db: Any) -> "str | None":
+    """`au-usage-warn` · `storage-usage-warn`: plan limits exist on this server — the licence the limit gates ask (`settings.is_ee_enabled`) — and there is a subscription to measure
+    (the sweeps' own first query: `org_subscriptions.status = 'active'`)."""
+    from app.core.config import settings
+
+    if not settings.is_ee_enabled:
+        return "plan limits are off on this server (settings.is_ee_enabled — the check the limit gates make)"
+    if not await _exists(db, "SELECT 1 FROM org_subscriptions WHERE status = 'active'"):
+        return "no active subscription to measure"
+    return None
+
+
+async def _toss_on(db: Any) -> "str | None":
+    """`billing-payment-attempts` · `toss-daily-reconciliation`: Toss is set up — the check `TossAdapter` makes before it calls. The attempts sweep also works through `TossAdapter` only (Polar's
+    charge and refund are not implemented), so a Polar token alone does not make it run."""
+    from app.core.config import settings
+
+    return None if settings.toss_payments_secret_key else "no Toss secret key (toss_payments_secret_key) — the check TossAdapter makes"
+
+
+async def _billing_maintenance_on(db: Any) -> "str | None":
+    """`toss-billing-maintenance`: the Toss key (renewals · dunning retries · stale pending orders call Toss) OR something of the billing tables it also works through without Toss — expired
+    credit grants (`billing_ledger_entries`), pending tier changes and dunning downgrades (`org_subscriptions` · `billing_orders`). A server with a subscription or an order keeps its daily pass even
+    if the key is gone; one with none of them and no key has nothing for it to do."""
+    from app.core.config import settings
+
+    if settings.toss_payments_secret_key:
+        return None
+    for table in ("org_subscriptions", "billing_orders", "billing_ledger_entries"):  # fixed names, never input
+        if await _exists(db, f"SELECT 1 FROM {table}"):
+            return None
+    return "no Toss secret key and no subscription · order · ledger row to work through"
+
+
+async def _onboarding_abandoned_pending(db: Any) -> "str | None":
+    """`onboarding-abandoned-sweep`: the sweep's own candidates (a `config_generated` past the threshold with no terminal event)."""
+    from app.services.onboarding_funnel import has_abandon_candidates
+
+    return None if await has_abandon_candidates(db) else "no setup left unfinished past the threshold"
+
+
+async def _onboarding_reminder_possible(db: Any) -> "str | None":
+    """`onboarding-reminder-sweep`: someone is in the reminder's window AND the server has a way to really send mail (`send_email` would only print to the console otherwise)."""
+    from app.services.email import provider_configured
+    from app.services.onboarding_activation import has_reminder_window_users
+
+    if not provider_configured():
+        return "no mail path (RESEND_API_KEY · EMAIL_SMTP_HOST) — the check send_email makes"
+    return None if await has_reminder_window_users(db) else "nobody in the reminder window"
+
+
+async def _outcomes_due(db: Any) -> "str | None":
+    """`score-ga4-outcomes` scores the pending outcomes whose `measure_after` has come — three kinds of target (sprints · stories · epics) — two ways: an epic with `source = internal_ops` is
+    scored from its stories' progress with NO outside call; a `source = ga4` target needs a GA4 call (`ga4_client.has_credentials` — the check `fetch_ga4_metric` makes; the handler does not
+    need a `ga4_connections` row, it uses the target's stored metric definition). So: run when a due internal-ops epic exists, or when GA4 can be called and a due GA4 target exists."""
+    from app.services import ga4_client
+
+    due = "outcome_status = 'pending' AND measure_after IS NOT NULL AND measure_after <= now() AND metric_definition IS NOT NULL"
+    not_manual = "COALESCE(outcome_result->>'source', '') <> 'manual'"  # an epic a person already judged is never overwritten (the handler's collision rule)
+    if await _exists(db, f"SELECT 1 FROM goals WHERE {due} AND metric_definition->>'source' = 'internal_ops' AND {not_manual}"):
+        return None
+    if not await asyncio.to_thread(ga4_client.has_credentials):
+        return "no due internal-ops epic, and no Google credentials for GA4 (GOOGLE_APPLICATION_CREDENTIALS or Application Default Credentials) — the check fetch_ga4_metric makes"
+    ga4 = (
+        f"SELECT 1 FROM sprints WHERE {due} AND metric_definition->>'source' = 'ga4' "
+        f"UNION ALL SELECT 1 FROM stories WHERE {due} AND deleted_at IS NULL AND metric_definition->>'source' = 'ga4' "
+        f"UNION ALL SELECT 1 FROM goals WHERE {due} AND metric_definition->>'source' = 'ga4' AND {not_manual}"
+    )
+    return None if await _exists(db, ga4) else "no due outcome to score"
+
+
+async def _phone_relay_on(db: Any) -> "str | None":
+    """`clock-edit-scrub`: the phone relay is in use — a computer has been set up on this server (`desktop_setups`). Every row the relay and the desktop features keep (a device's relay
+    token, its changed-file lists, permission requests, session records) hangs off a setup, so no setup = nothing of theirs to sweep; a revoked setup still counts (what the device left
+    behind is swept after it goes)."""
+    return None if await _exists(db, "SELECT 1 FROM desktop_setups") else "the phone relay is not in use (no computer has been set up on this server)"
+
+
+async def _changes_purge_on(db: Any) -> "str | None":
+    """`changes-purge` sweeps more than the relay's own rows, so it runs when ANY of what it sweeps can exist: the relay is in use (as above) · the audit lines (`desktop_changes_audit`,
+    no setup key) · the session records and their tombstones (`session_records.setup_id` has no foreign key and survives a removed setup) · the agent API-key failure ledger when its
+    sweep is switched on (`settings.auth_failure_purge_days` ≥ 1 — the handler's own switch). A server on which none of them can have a row has nothing for it to do."""
+    from app.core.config import settings
+
+    if settings.auth_failure_purge_days >= 1:
+        return None
+    if await _phone_relay_on(db) is None:
+        return None
+    for table in ("desktop_changes_audit", "session_records"):  # fixed names, never input
+        if await _exists(db, f"SELECT 1 FROM {table}"):
+            return None
+    return "nothing for changes-purge to sweep (no computer set up · no audit lines · no session records · the auth-failure sweep is off)"
+
+
+async def _account_purge_due(db: Any) -> "str | None":
+    """`account-purge`: an account was deleted and is not anonymized yet (the sweep's own first condition; the grace period is the sweep's to apply)."""
+    if await _exists(db, "SELECT 1 FROM users WHERE deleted_at IS NOT NULL AND anonymized_at IS NULL"):
+        return None
+    return "no deleted account waiting to be anonymized"
+
+
 # interval = the cloud scheduler's (`infra/cloud-scheduler/jobs.json`): */10 → 600 s, */5 → 300 s, hourly → 3600 s, every 6 h → 21600 s, daily → 86400 s, every minute → 60 s
 LOCAL_JOBS: tuple[TimerJob, ...] = (
     # let what is running finish by itself
@@ -101,24 +213,26 @@ LOCAL_JOBS: tuple[TimerJob, ...] = (
     # with a prerequisite
     TimerJob("embed-backlog", "POST", 3600, precondition=_embedding_ready),
     TimerJob("refresh-channel-tokens", "GET", 21600, deadline_seconds=300.0, precondition=_refresh_due),
+    # story 5156 — the 13 that were «hosted-only»: each asks the check its feature makes (a server without the feature on skips the lap)
+    TimerJob("au-usage-warn", "GET", 300, precondition=_plan_limits_on),
+    TimerJob("storage-usage-warn", "GET", 86400, precondition=_plan_limits_on),
+    TimerJob("billing-payment-attempts", "POST", 300, deadline_seconds=300.0, precondition=_toss_on),
+    TimerJob("toss-billing-maintenance", "GET", 86400, precondition=_billing_maintenance_on),
+    TimerJob("toss-daily-reconciliation", "GET", 86400, precondition=_toss_on),
+    TimerJob("onboarding-abandoned-sweep", "POST", 3600, precondition=_onboarding_abandoned_pending),
+    TimerJob("onboarding-reminder-sweep", "POST", 3600, precondition=_onboarding_reminder_possible),
+    TimerJob("score-ga4-outcomes", "POST", 3600, precondition=_outcomes_due),
+    TimerJob("clock-edit-scrub", "POST", 300, precondition=_phone_relay_on),
+    TimerJob("changes-purge", "POST", 60, precondition=_changes_purge_on),
+    TimerJob("account-purge", "POST", 86400, precondition=_account_purge_due),
+    # read-only reference checks (a count and a log line) — they just run: ~10 ms on 21,577 rows, once a day
+    TimerJob("entity-references-orphan-check", "GET", 86400),
+    TimerJob("zero-referenced-entities-check", "GET", 86400),
 )
 
-# the jobs of the manifest that stay with the hosted deployment (NOT removed from the cloud scheduler)
-EXCLUDED: dict[str, str] = {
-    "au-usage-warn": "hosted plan limit (AU) warnings",
-    "storage-usage-warn": "hosted plan limit (storage) warning mail",
-    "billing-payment-attempts": "hosted payments (Toss)",
-    "toss-billing-maintenance": "hosted payments (Toss)",
-    "toss-daily-reconciliation": "hosted payments (Toss)",
-    "onboarding-abandoned-sweep": "hosted sign-up funnel",
-    "onboarding-reminder-sweep": "hosted sign-up reminder mail",
-    "score-ga4-outcomes": "needs a GA4 connection",
-    "entity-references-orphan-check": "hosted operations check (read-only, log)",
-    "zero-referenced-entities-check": "hosted operations check (read-only, log)",
-    "clock-edit-scrub": "phone relay — off in local mode (story 4829)",
-    "changes-purge": "phone relay — off in local mode (story 4951)",
-    "account-purge": "hosted account-deletion grace (a local install has one owner)",
-}
+# the jobs of the manifest that stay with the cloud scheduler ONLY (NOT run by the app's own server): none — every job is a timer (story 5156). A job that must stay hosted
+# is named here with its reason, and the manifest test then accepts it.
+EXCLUDED: dict[str, str] = {}
 
 
 def speedup() -> float:
@@ -259,7 +373,7 @@ async def run_embedded_timers(app: Any) -> None:
 
 def start_embedded_timers(app: Any) -> "asyncio.Task | None":
     """Called by the app's lifespan. Starts the timers only on the app's own server (`settings.is_embedded`) and only while the explicit setting `embedded_timers_enabled`
-    is on (default on; the test configuration turns it off, so no test runs 15 loops behind it — a loop that crosses the tests' event loops would mix their futures
+    is on (default on; the test configuration turns it off, so no test runs 28 loops behind it — a loop that crosses the tests' event loops would mix their futures
     into the shared pool). None otherwise."""
     from app.core.config import settings
 
