@@ -177,6 +177,11 @@ describe("countSurfacelessBoxes('face-or-line') — story 5158 (light: page = ca
     lightBox(document.body, { bg: 'rgb(255, 255, 255)', borderWidth: '1px', borderColor: 'rgb(230, 230, 230)' });
     expect(countSurfacelessBoxes(LIGHT)).toBe(0);
   });
+  it('one visible side is enough (a panel with only a bottom rule is bounded)', () => {
+    const el = lightBox(document.body);
+    el.style.borderBottomWidth = '1px'; el.style.borderBottomStyle = 'solid'; el.style.borderBottomColor = 'rgb(230, 230, 230)';
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+  });
   it('a face off the page without a line is a card → not counted', () => {
     lightBox(document.body, { bg: 'rgb(244, 244, 244)' });
     expect(countSurfacelessBoxes(LIGHT)).toBe(0);

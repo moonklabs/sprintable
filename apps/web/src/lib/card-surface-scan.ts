@@ -14,7 +14,7 @@
 //
 // story 5158 — light mode is ONE white (page = card = panel), so «the face differs from the page» can no longer tell a card from a bare outline there. Two rules, picked by the caller:
 //   'face' (default · dark) — the five conditions above, unchanged.
-//   'face-or-line' (light) — a card is a box that has a face off the page colour OR a visible line (all four borders ≥ 1 px, drawn in a colour that differs from the page). What is counted is a box with
+//   'face-or-line' (light) — a card is a box that has a face off the page colour OR a visible line (at least one side ≥ 1 px, drawn in a colour that differs from the page). What is counted is a box with
 //     NEITHER: rounded, ≥ 160×48, not a control, directly on the page (no ancestor that is itself bounded by a face or a visible line), with no face (transparent / the page colour) and no visible line
 //     — a border of 0 px, a transparent border colour or a border painted in the page colour all count as «no line».
 export type SurfaceRule = 'face' | 'face-or-line';
@@ -82,12 +82,15 @@ export function countSurfacelessBoxes(rule: SurfaceRule = 'face'): number {
 
   // 'face-or-line' helpers
   function visibleLine(el: Element): boolean {
-    if (!hasFullBorder(el)) return false;
+    // one side is enough (a panel may carry only a top and a bottom rule): ≥ 1 px wide, drawn in a colour that differs from the page by ≥ 8 once composited over it
     const cs = getComputedStyle(el);
-    const c = parseColor(cs.borderTopColor);
-    if (!c || c.a < 0.05) return false;
-    const mix = (ch: 'r' | 'g' | 'b') => c[ch] * c.a + bodyColor![ch] * (1 - c.a);
-    return Math.max(Math.abs(mix('r') - bodyColor!.r), Math.abs(mix('g') - bodyColor!.g), Math.abs(mix('b') - bodyColor!.b)) >= 8;
+    return (['Top', 'Right', 'Bottom', 'Left'] as const).some((side) => {
+      if (parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) < 1) return false;
+      const c = parseColor(cs.getPropertyValue(`border-${side.toLowerCase()}-color`));
+      if (!c || c.a < 0.05) return false;
+      const mix = (ch: 'r' | 'g' | 'b') => c[ch] * c.a + bodyColor![ch] * (1 - c.a);
+      return Math.max(Math.abs(mix('r') - bodyColor!.r), Math.abs(mix('g') - bodyColor!.g), Math.abs(mix('b') - bodyColor!.b)) >= 8;
+    });
   }
   function boundedByFaceOrLine(el: Element): boolean {
     const c = parseColor(getComputedStyle(el).backgroundColor);

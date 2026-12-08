@@ -76,7 +76,7 @@ for (const theme of ['light', 'dark'] as const) {
     test(`배경 위 무표면 상자 = 0 — ${label} [${theme}]`, async ({ page }) => {
       await page.addInitScript((t) => window.localStorage.setItem('theme', t), theme);
       await page.goto(routePath, { waitUntil: 'domcontentloaded' });
-      await expect(page.locator('html'), `${routePath} — the ${theme} theme did not apply`).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*\bdark\b).*$/, { timeout: 10_000 });
+      await expect(page.locator('html'), `${routePath} — the ${theme} theme did not apply`).toHaveClass(theme === 'dark' ? /(^|\s)dark(\s|$)/ : /^(?!(?:.*\s)?dark(?:\s|$)).*$/, { timeout: 10_000 });
       await page.waitForTimeout(1200); // SSE 앱 — networkidle 대신 짧은 정착 대기(#dev-pixel 교훈, contrast-guard와 동형).
 
       // 「안 그려진 0」 배제 — 렌더가 안 된 페이지의 0은 「깨끗함」이 아니다.

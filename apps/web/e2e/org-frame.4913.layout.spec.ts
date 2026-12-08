@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { compile, optimize } from '@tailwindcss/node';
 import { layoutStubPlugin } from './support/layout-stubs';
 import { tailwindCandidates } from './support/tailwind-candidates';
@@ -179,8 +179,8 @@ async function open(page: Page, which: Which, scheme: 'light' | 'dark', width: n
 /** OKLab L of a css colour (rgb/rgba) — same formula as styles/layer-rule.test.ts */
 // story 5158 — light is one white, so «the panel is told from the page» by a visible line: at least one side drawn ≥ 1 px in a colour that differs from the page by ≥ 8 (the same measure as the card-surface
 // guard's visibleLine in src/lib/card-surface-scan.ts, but one side is enough here: a panel may be a card with a full border or a list with a top and bottom rule).
-async function panelLineSides(page: Page, selector: string, closestSlot?: string): Promise<string[]> {
-  return page.locator(selector).first().evaluate((node, slot) => {
+async function panelLineSides(loc: Locator, closestSlot?: string): Promise<string[]> {
+  return loc.first().evaluate((node, slot) => {
     const el = (slot ? node.closest(slot) : null) ?? node;
     const cs = getComputedStyle(el);
     const body = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g)!.map(Number);
@@ -236,7 +236,7 @@ for (const scheme of ['light', 'dark'] as const) {
           if (scheme === 'dark') expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
           else {
             expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
-            expect((await panelLineSides(page, '[data-slot="ds-row-list"]')).length, 'light: a visible line is what tells the panel from the page').toBeGreaterThanOrEqual(1);
+            expect((await panelLineSides(page.locator('[data-slot="ds-row-list"]'))).length, 'light: a visible line is what tells the panel from the page').toBeGreaterThanOrEqual(1);
           }
           // rows are ≥ 56 tall and never run past the panel edge
           const panel = (await page.locator('[data-slot="ds-row-list"]').first().boundingBox())!;
@@ -432,7 +432,7 @@ for (const scheme of ['light', 'dark'] as const) {
         if (scheme === 'dark') expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
         else {
           expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
-          expect((await panelLineSides(page, 'table', '[data-slot="ds-card"]')).length, 'light: a visible line is what tells the panel from the page').toBeGreaterThanOrEqual(1);
+          expect((await panelLineSides(page.locator('table'), '[data-slot="ds-card"]')).length, 'light: a visible line is what tells the panel from the page').toBeGreaterThanOrEqual(1);
         }
       } else {
         expect(await table.isVisible()).toBe(false);
@@ -442,6 +442,11 @@ for (const scheme of ['light', 'dark'] as const) {
           expect(b.x).toBeGreaterThanOrEqual(frame.x - 1);
           expect(b.x + b.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
           expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'a card keeps its text inside').toBe(true);
+          if (scheme === 'light') {
+            // story 5158: a phone card is the page white with a visible line
+            expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor === getComputedStyle(document.body).backgroundColor), 'light: the card face is the page white').toBe(true);
+            expect((await panelLineSides(card)).length, 'light: a visible line is what tells the card from the page').toBeGreaterThanOrEqual(1);
+          }
         }
       }
       // the filter row: always open on a wide screen, folded behind the «필터» button below 640 (sm)
