@@ -1,7 +1,7 @@
 """story 4826 (공개 2-③ (나)) — the app's own server runs the scheduled jobs itself.
 
 No database here (the realdb file next to it covers the last-run table, the refresh query and a call through the real app):
-- the list of 28 jobs agrees with `infra/cloud-scheduler/jobs.json` (route · method · interval · deadline) and, together with `EXCLUDED` (empty since story 5156), is the
+- the list of 15 jobs agrees with `infra/cloud-scheduler/jobs.json` (route · method · interval · deadline) and, together with the 12 left to the hosted deployment, is the
   whole manifest — a job added to the manifest fails here until someone decides «timer or hosted-only»
 - the loop: catch-up (only a job whose interval passed, once however many were missed) · staggered start · one lap at a time per job · a failed lap never ends the loop
 - a lap: a prerequisite that is not met = no call and no «last run»; a failure, an error answer and a deadline are logged, never raised; a cancel passes through
@@ -54,10 +54,10 @@ def _deadline(job: dict) -> float:
 
 # ─── the list ────────────────────────────────────────────────────────────────
 
-def test_every_job_of_the_manifest_is_a_timer_and_none_is_left_to_the_hosted_deployment() -> None:
-    """story 5156: the 13 that were a fixed «off in local mode» are timers that ask their feature's own check; nothing is hosted-only any more"""
-    assert len(LOCAL_JOBS) == 28
-    assert EXCLUDED == {}
+def test_fifteen_local_jobs_and_thirteen_left_to_the_hosted_deployment() -> None:
+    assert len(LOCAL_JOBS) == 15
+    assert len(EXCLUDED) == 13
+    assert all(reason.strip() for reason in EXCLUDED.values())
 
 
 def test_every_local_job_agrees_with_the_manifest() -> None:
@@ -76,14 +76,9 @@ def test_local_and_hosted_only_together_are_the_whole_manifest() -> None:
     assert local | set(EXCLUDED) == set(BY_NAME), "a manifest job is neither in the timer nor named hosted-only (or the reverse)"
 
 
-def test_the_jobs_with_a_prerequisite_are_exactly_these_and_publication_commands_is_not_one_of_them() -> None:
+def test_only_two_jobs_have_a_prerequisite_and_publication_commands_is_not_one_of_them() -> None:
     with_check = {j.route for j in LOCAL_JOBS if j.precondition is not None}
-    assert with_check == {
-        "embed-backlog", "refresh-channel-tokens",
-        # story 5156
-        "au-usage-warn", "storage-usage-warn", "billing-payment-attempts", "toss-billing-maintenance", "toss-daily-reconciliation",
-        "onboarding-abandoned-sweep", "onboarding-reminder-sweep", "score-ga4-outcomes", "clock-edit-scrub", "changes-purge", "account-purge",
-    }
+    assert with_check == {"embed-backlog", "refresh-channel-tokens"}
     # its tick also carries the shared work queue and the 30-day sweeps — it must never wait for a channel
     pub = next(j for j in LOCAL_JOBS if j.route == "publication-commands")
     assert pub.precondition is None and pub.every_seconds == 60
@@ -292,7 +287,7 @@ async def test_cancelling_stops_every_loop(monkeypatch) -> None:
     monkeypatch.setattr(et, "_job_loop", forever)
     task = asyncio.create_task(et.run_embedded_timers(object()))
     await asyncio.sleep(0.05)
-    assert len(started) == len(LOCAL_JOBS) == 28  # one loop per job
+    assert len(started) == 15  # one loop per job
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -557,7 +552,7 @@ def _enabled(value: bool):
 
 
 def test_the_test_configuration_turns_the_setting_off() -> None:
-    """tests/conftest.py sets EMBEDDED_TIMERS_ENABLED=false before the settings are read — no test runs 28 loops behind it unless it turns the setting on itself"""
+    """tests/conftest.py sets EMBEDDED_TIMERS_ENABLED=false before the settings are read — no test runs 15 loops behind it unless it turns the setting on itself"""
     from app.core.config import settings
 
     assert settings.embedded_timers_enabled is False
@@ -595,7 +590,7 @@ async def test_started_on_the_apps_own_server_with_the_setting_on(monkeypatch) -
 
 @pytest.mark.anyio
 async def test_one_loop_dying_is_logged_and_restarted_and_the_others_keep_running(monkeypatch, caplog) -> None:
-    """a job's loop itself ending with an error (a bug — a failed lap never gets this far) must not end the other 27: it is logged and only that loop is started again"""
+    """a job's loop itself ending with an error (a bug — a failed lap never gets this far) must not end the other 14: it is logged and only that loop is started again"""
     monkeypatch.setenv("EMBEDDED_TIMER_SPEEDUP", "100000")  # the pause before the restart, shortened
     starts: dict[str, int] = {}
     cancelled: list[str] = []
@@ -620,12 +615,12 @@ async def test_one_loop_dying_is_logged_and_restarted_and_the_others_keep_runnin
                 break
         assert starts[dead] == 2  # the dead loop was started again — once
         assert cancelled == []  # nobody else was touched
-        assert all(starts[j.route] == 1 for j in LOCAL_JOBS[1:])  # the other 27 never restarted
+        assert all(starts[j.route] == 1 for j in LOCAL_JOBS[1:])  # the other 14 never restarted
         assert not task.done()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    assert sorted(cancelled) == sorted(j.route for j in LOCAL_JOBS)  # and cancelling still stops all 28
+    assert sorted(cancelled) == sorted(j.route for j in LOCAL_JOBS)  # and cancelling still stops all 15
     assert any(f"the loop of {dead} ended with an error" in r.getMessage() for r in caplog.records)
 
 
@@ -668,7 +663,7 @@ def _quiet_pubsub(monkeypatch):
 
 @pytest.mark.anyio
 async def test_lifespan_with_the_app_on_starts_every_loop_and_off_cancels_them_all(monkeypatch) -> None:
-    """the real lifespan: on the app's own server with the setting on, starting the app puts the 28 loops up; stopping it cancels every one"""
+    """the real lifespan: on the app's own server with the setting on, starting the app puts the 15 loops up; stopping it cancels every one"""
     from unittest.mock import MagicMock
 
     from app.main import lifespan
@@ -690,7 +685,7 @@ async def test_lifespan_with_the_app_on_starts_every_loop_and_off_cancels_them_a
     with _embedded(True), _enabled(True):
         async with lifespan(MagicMock()):
             await asyncio.sleep(0.05)
-            assert sorted(started) == sorted(j.route for j in LOCAL_JOBS) and len(started) == 28
+            assert sorted(started) == sorted(j.route for j in LOCAL_JOBS) and len(started) == 15
             assert cancelled == []
     assert sorted(cancelled) == sorted(j.route for j in LOCAL_JOBS)  # the app stopped → every loop cancelled
 

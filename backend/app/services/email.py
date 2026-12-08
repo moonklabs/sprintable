@@ -133,12 +133,6 @@ def _neutralize_qp_hex_collisions(html_body: str) -> str:
     return _QP_HEX_COLLISION_RE.sub("&#61;", html_body)
 
 
-def provider_configured() -> bool:
-    """Whether `send_email` has a way to really send (Resend or SMTP). The ONE check — `send_email` picks its path by the same two settings, and the in-app timer of the
-    onboarding reminder (story 5156) asks it before a lap so that a server with no mail path does not «send» to the console."""
-    return bool(os.getenv("RESEND_API_KEY", "")) or bool(os.getenv("EMAIL_SMTP_HOST", ""))
-
-
 def send_email(to: str, subject: str, html_body: str) -> bool:
     """이메일 발송.
 

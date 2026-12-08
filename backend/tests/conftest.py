@@ -56,7 +56,7 @@ from unittest.mock import AsyncMock, MagicMock
 # 환경을 따로 넘기므로 이 기본값의 영향을 안 받는다.
 os.environ.setdefault("SANDBOX_CHANNEL_ENABLED", "true")
 
-# story 4826 — the app's own server starts its in-app timers with the lifespan when `is_embedded`; no test wants a loop of 28 jobs running behind it (and a loop that
+# story 4826 — the app's own server starts its in-app timers with the lifespan when `is_embedded`; no test wants a loop of 15 jobs running behind it (and a loop that
 # crosses the tests' event loops would mix their futures into the shared pool). The test configuration turns the setting off; the lifespan test turns it on by patching.
 os.environ.setdefault("EMBEDDED_TIMERS_ENABLED", "false")
 
