@@ -265,7 +265,11 @@ async def test_when_the_planner_hashes_instead_of_using_the_index_the_room_is_st
 @pytest.mark.anyio
 async def test_the_deeplink_room_is_chosen_without_reading_rooms_the_requester_is_not_in():
     """perf: the deeplink's room is one of the REQUESTER'S rooms, so a room they are not in is never asked for its first person line (an organization's agent-only rooms are most of its lines: 950 rooms of
-    500 000 lines took 106 ms of a checklist read, which every signed-in document waits for)."""
+    500 000 lines took 106 ms of a checklist read, which every signed-in document waits for).
+
+    What this guards: the narrowing INSIDE the materialized CTE (`_org_first_person_lines(org_id, requester_is_participant)`). Postgres does not push an outer condition into a MATERIALIZED CTE, so
+    a call without it reads every room of the organization, the big agent-only one included (measured on a local copy: 5 062 lines examined → RED). It is not a guard against going back to the
+    per-room correlated query of before: that query filtered the requester's rooms first and never was slow here (measured: passes)."""
     from app.services.onboarding_activation import get_first_instruction_conversation_id
 
     engine, Session = await _session_factory()
