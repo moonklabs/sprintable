@@ -192,6 +192,43 @@ def safe_key_prefix(api_key_plaintext: str | None) -> str | None:
     return api_key_plaintext[:KEY_PREFIX_MAX]
 
 
+def _onboarding_event_row(
+    *,
+    event: str,
+    session_id: uuid.UUID | None = None,
+    agent_id: uuid.UUID | None = None,
+    org_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    runtime: str | None = None,
+    env: str | None = None,
+    transport: str | None = None,
+    key_prefix: str | None = None,
+    failure_reason: str | None = None,
+    client_ts: datetime | None = None,
+    meta: dict | None = None,
+) -> OnboardingEvent:
+    """The row `record_onboarding_event` stores — built, secret-checked, not yet added to a session (the sweep adds many rows in one flush)."""
+    if contains_secret({
+        "key_prefix": key_prefix, "failure_reason": failure_reason,
+        "runtime": runtime, "env": env, "transport": transport, "meta": meta,
+    }):
+        raise ValueError("onboarding event contains a secret-shaped value — refused")
+    return OnboardingEvent(
+        event=event,
+        session_id=session_id,
+        agent_id=agent_id,
+        org_id=org_id,
+        project_id=project_id,
+        runtime=runtime,
+        env=env,
+        transport=transport,
+        key_prefix=(key_prefix[:KEY_PREFIX_MAX] if key_prefix else None),
+        failure_reason=failure_reason,
+        client_ts=client_ts,
+        meta=meta or {},
+    )
+
+
 async def record_onboarding_event(
     db: AsyncSession,
     *,
@@ -214,24 +251,10 @@ async def record_onboarding_event(
     저장 경로를 타므로, 여기서 secret-형태(전체키)를 한 번 더 막는다 — meta 등에 평문키가 섞이면
     ValueError raise(endpoint=422로 전환·emit=fail-silent로 미저장). key_prefix 는 ≤12 절삭(2중화).
     """
-    if contains_secret({
-        "key_prefix": key_prefix, "failure_reason": failure_reason,
-        "runtime": runtime, "env": env, "transport": transport, "meta": meta,
-    }):
-        raise ValueError("onboarding event contains a secret-shaped value — refused")
-    row = OnboardingEvent(
-        event=event,
-        session_id=session_id,
-        agent_id=agent_id,
-        org_id=org_id,
-        project_id=project_id,
-        runtime=runtime,
-        env=env,
-        transport=transport,
-        key_prefix=(key_prefix[:KEY_PREFIX_MAX] if key_prefix else None),
-        failure_reason=failure_reason,
-        client_ts=client_ts,
-        meta=meta or {},
+    row = _onboarding_event_row(
+        event=event, session_id=session_id, agent_id=agent_id, org_id=org_id, project_id=project_id,
+        runtime=runtime, env=env, transport=transport, key_prefix=key_prefix,
+        failure_reason=failure_reason, client_ts=client_ts, meta=meta,
     )
     db.add(row)
     await db.flush()
@@ -293,14 +316,13 @@ def _derive_abandon_reason(events: set[str]) -> str:
 SWEEP_TERMINAL_EVENTS = ("verified", "abandoned", "abandoned_explicit")
 
 
-async def has_abandon_candidates(db: AsyncSession, *, older_than_minutes: int = ABANDON_THRESHOLD_MINUTES) -> bool:
-    """Whether `sweep_abandoned_onboarding` would find an agent to emit for: a `config_generated` older than the threshold and no terminal event for the same agent — the
-    sweep's own first two queries as one read (no lock, no write). The in-app timer (story 5156) asks it before a lap; the sweep itself stays what decides."""
+def _stalled_agents_select(threshold: datetime):
+    """The agents the sweep adds `abandoned` for: a `config_generated` older than `threshold` and no terminal event for the same agent — one
+    statement (NOT EXISTS), the single definition `has_abandon_candidates` and `sweep_abandoned_onboarding` both read."""
     from sqlalchemy.orm import aliased
 
     first = aliased(OnboardingEvent)
-    threshold = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
-    stmt = select(first.id).where(
+    return select(first.agent_id).where(
         first.event == "config_generated",
         first.agent_id.isnot(None),
         first.server_ts < threshold,
@@ -308,8 +330,14 @@ async def has_abandon_candidates(db: AsyncSession, *, older_than_minutes: int = 
             OnboardingEvent.agent_id == first.agent_id,
             OnboardingEvent.event.in_(SWEEP_TERMINAL_EVENTS),
         ).exists(),
-    ).limit(1)
-    return (await db.execute(stmt)).first() is not None
+    )
+
+
+async def has_abandon_candidates(db: AsyncSession, *, older_than_minutes: int = ABANDON_THRESHOLD_MINUTES) -> bool:
+    """Whether `sweep_abandoned_onboarding` would find an agent to emit for — the sweep's own candidate condition as one read (no lock, no write). The in-app
+    timer (story 5156) asks it before a lap; the sweep itself stays what decides."""
+    threshold = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
+    return (await db.execute(_stalled_agents_select(threshold).limit(1))).first() is not None
 
 
 async def sweep_abandoned_onboarding(
@@ -320,6 +348,10 @@ async def sweep_abandoned_onboarding(
 
     **AC3 이중계상 금지**: terminal(``verified``/``abandoned``·FE ``abandoned_explicit`` 포함)이 이미
     있으면 skip — FE explicit/기존 cron-emit 과 중복 카운트하지 않는다. 호출자(cron)가 commit 됨.
+
+    story 5168: the number of statements does not depend on the number of agents — one read gives every stalled agent's events (the old loop asked
+    «terminal?» and «events?» per agent over EVERY agent that ever had a `config_generated`, finished ones included: 2,744 statements · 4.8 s on dev),
+    and the new `abandoned` rows go in with one flush.
     """
     # RC-2(산티아고 concurrency): 동시 cron 2개가 같은 stalled 에이전트에 중복 abandoned 를 insert 하지
     # 않게 sweep 을 직렬화 — sweep-scoped advisory xact lock. 2번째 cron 은 1번째 commit 까지 대기 후
@@ -327,31 +359,25 @@ async def sweep_abandoned_onboarding(
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtext("onboarding_abandoned_sweep"))))
 
     threshold = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
-    candidates = (await db.execute(
-        select(OnboardingEvent.agent_id).where(
-            OnboardingEvent.event == "config_generated",
-            OnboardingEvent.agent_id.isnot(None),
-            OnboardingEvent.server_ts < threshold,
-        ).distinct()
-    )).scalars().all()
+    stalled = _stalled_agents_select(threshold).distinct()
+    events_of: dict[uuid.UUID, set[str]] = {}
+    for agent_id, event in (await db.execute(
+        select(OnboardingEvent.agent_id, OnboardingEvent.event).where(OnboardingEvent.agent_id.in_(stalled))
+    )).all():
+        events_of.setdefault(agent_id, set()).add(event)
 
-    emitted = 0
-    for agent_id in candidates:
-        terminal = (await db.execute(
-            select(OnboardingEvent.id).where(
-                OnboardingEvent.agent_id == agent_id,
-                OnboardingEvent.event.in_(SWEEP_TERMINAL_EVENTS),
-            ).limit(1)
-        )).first()
-        if terminal:
-            continue  # 이미 verified or abandoned → 이중계상 금지
-        events = set((await db.execute(
-            select(OnboardingEvent.event).where(OnboardingEvent.agent_id == agent_id)
-        )).scalars().all())
-        await record_onboarding_event(
-            db, event="abandoned", agent_id=agent_id,
-            failure_reason=_derive_abandon_reason(events),
-        )
-        emitted += 1
+    if events_of:
+        # Writers of `verified` / `abandoned_explicit` do not take the sweep's lock — ask again right before the insert (one more statement, however many agents)
+        # so an agent that finished since the read above is not given an `abandoned` on top; the gap left is the flush itself, as in the per-agent loop.
+        still_stalled = set((await db.execute(_stalled_agents_select(threshold))).scalars().all())
+        events_of = {agent_id: events for agent_id, events in events_of.items() if agent_id in still_stalled}
+
+    rows = [
+        _onboarding_event_row(event="abandoned", agent_id=agent_id, failure_reason=_derive_abandon_reason(events))
+        for agent_id, events in events_of.items()
+    ]
+    if rows:
+        db.add_all(rows)
+        await db.flush()
     await db.commit()
-    return emitted
+    return len(rows)
