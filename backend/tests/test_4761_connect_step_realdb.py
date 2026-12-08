@@ -300,9 +300,6 @@ def test_07_the_usage_ledger_is_named_only_by_the_files_that_read_and_write_it()
     allowed = {
         "app/models/agent_api_key_usage_log.py", "app/models/__init__.py",
         "app/services/agent_api_key_usage.py", "app/services/agent_verify.py",
-        # story 5154: the organization-bundle table list NAMES the ledger once, in its «not carried» list (key-usage numbers are telemetry, not workspace content). It never reads,
-        # writes or deletes it — pinned in tests/test_5154_org_transfer_registry.py (every table is carried or excluded; the exporter selects only carried tables).
-        "app/services/org_transfer/registry.py",
     }
     names = ("agent_api_key_usage_logs", "AgentApiKeyUsageLog")
     deletes = re.compile(r"DELETE|TRUNCATE|\.delete\(|\bdelete\(|\bDROP\b", re.I)
