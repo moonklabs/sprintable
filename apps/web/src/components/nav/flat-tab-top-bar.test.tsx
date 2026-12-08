@@ -126,7 +126,7 @@ describe('«전체» · «결재» · «대화» 로딩 사이 상단바 폴백(
     });
   }
 
-  it('⭐«스토리지» 위 막대는 제목뿐 — 폴백과 도착 화면이 글자까지 같고, «N개 자산 · 용량»은 막대에 없다(4910 · 4913: 제목은 위 막대 한 곳, 개수는 본문 머리)', async () => {
+  it('⭐«스토리지» 위 막대는 제목뿐 — 폴백과 도착 화면이 글자까지 같고, «N개 파일 · 용량»은 막대에 없다(4910 · 4913: 제목은 위 막대 한 곳, 개수는 본문 머리)', async () => {
     const { default: Loading } = await import('@/app/(authenticated)/[ws]/[proj]/storage/loading');
     nav.pathname = '/my-ws/my-proj/storage';
     await render(<Loading />);
@@ -136,7 +136,7 @@ describe('«전체» · «결재» · «대화» 로딩 사이 상단바 폴백(
     expect(probe().textContent, '폴백 = 도착 화면(글자까지)').toBe(fallback);
     expect(probe().querySelector('[data-testid="storage-summary-badge"]'), '막대에 알약 없음').toBeNull();
     expect(probe().querySelector('[data-testid="storage-summary-slot"]'), '막대에 알약 칸 없음').toBeNull();
-    expect(probe().textContent).not.toMatch(/\d+\+?개 자산/);
+    expect(probe().textContent).not.toMatch(/\d+\+?개 파일/);
     expect(probe().querySelector('h1')?.textContent).toBe(koMessages.storage.title);
   });
 

@@ -39,7 +39,7 @@ const KIND = [koMessages.storage.rowOpen, koMessages.storage.download, koMessage
 
 function listProps(over: Partial<React.ComponentProps<typeof StorageAssetList>> = {}): React.ComponentProps<typeof StorageAssetList> {
   return {
-    assets: [A, B, C], summaryText: '3개 자산 · 6 KB', viewMode: 'list', onViewModeChange: noop, search: '', onSearchChange: noop, sort: 'date', onSortChange: noop,
+    assets: [A, B, C], summaryText: '3개 파일 · 6 KB', viewMode: 'list', onViewModeChange: noop, search: '', onSearchChange: noop, sort: 'date', onSortChange: noop,
     selectedAssetId: null, onSelectAsset: noop, onDeleteAsset: noop, onDownloadAsset: noop, onUploadFile: noop,
     resolveFolderLabel: () => null, loading: false, error: false, onRetry: noop, isSearchActive: false, hasMore: false, loadingMore: false, onLoadMore: noop, ...over,
   };
@@ -216,7 +216,7 @@ describe('머리 줄 · 올리기', () => {
   it('⭐머리 줄 = 개수 글 + 업로드 단추(제목 없음 — 제목은 위 막대 한 곳) · 파일 칸은 여러 개 고르기', async () => {
     await act(async () => { root.render(intl(<StorageAssetList {...listProps()} />)); });
     const head = container.querySelector<HTMLElement>('[data-testid="storage-head"]')!;
-    expect(head.querySelector('[data-testid="storage-summary"]')?.textContent).toBe('3개 자산 · 6 KB');
+    expect(head.querySelector('[data-testid="storage-summary"]')?.textContent).toBe('3개 파일 · 6 KB');
     expect(head.querySelector('h1, h2')).toBeNull();
     expect([...head.querySelectorAll('button')].map((b) => b.textContent)).toEqual([koMessages.storage.upload]);
     expect(head.querySelector<HTMLInputElement>('input[type="file"]')!.multiple).toBe(true);

@@ -220,9 +220,9 @@ test('402폭 — 스토리지 한 단 · 상단바 벨 화면 안 · 일감 바�
   const listWidth = await storageAssetList(page).evaluate((e) => e.getBoundingClientRect().width);
   expect.soft(listWidth, '스토리지 목록 폭(402폭)').toBeGreaterThan(300);
   // story #4277(PO 라이브 반려) — 목록 폭만 보면 이름 칸이 0px여도 초록이었다(행 고정 칸 합 462 > 402). 행이 있으면 첫 행의 이름 블록 실제 폭을 잰다.
-  // 시드: 로컬 저장소 공급자는 업로드(PUT)를 아직 못 받아(story dc3d62f4) 이 스펙이 자산을 만들 수 없다 — 칸 예산은 단위 테스트
-  // (storage-asset-row.grid-budget.test.tsx)가 결정적으로 잡고, 여기선 자산이 있는 환경에서만 실측한다.
-  // CI 36138526074 — 예전엔 `.first().evaluate()`가 행 **출현을 기다려** 자산 0이면 테스트 제한시간까지 걸린 뒤(~6분) 실패 · 재시도했다.
+  // 시드: 로컬 저장소 공급자는 업로드(PUT)를 아직 못 받아(story dc3d62f4) 이 스펙이 파일을 만들 수 없다 — 칸 예산은 단위 테스트
+  // (storage-asset-row.grid-budget.test.tsx)가 결정적으로 잡고, 여기선 파일이 있는 환경에서만 실측한다.
+  // CI 36138526074 — 예전엔 `.first().evaluate()`가 행 **출현을 기다려** 파일 0이면 테스트 제한시간까지 걸린 뒤(~6분) 실패 · 재시도했다.
   // 행을 기다리지 않는다: 목록 몸통이 «불러오는 중»을 벗어나길 짧게 기다려 상태를 **한 번** 읽고, 행이 있을 때만 잰다.
   const listBody = storageAssetList(page).locator('[data-testid="storage-asset-list-body"]:not([data-state="loading"])');
   await listBody.waitFor({ timeout: 30_000 });
@@ -236,13 +236,13 @@ test('402폭 — 스토리지 한 단 · 상단바 벨 화면 안 · 일감 바�
     expect.soft(firstNameWidth, '스토리지 첫 행 이름 칸 폭(402폭)').toBeGreaterThanOrEqual(200);
   } else {
     // 재지 않고 초록으로 넘어가지 않게(PO 4277 — «목록 폭 > 300»처럼 헛도는 가드 금지): 건너뜀을 결과 · 로그에 남긴다. 가드는 칸 예산 단위 테스트.
-    test.info().annotations.push({ type: 'skipped-check', description: `스토리지 이름 칸 폭: 자산 행 0(목록 상태 ${listState} · 로컬 업로드 불가 · story dc3d62f4) — 칸 예산 단위 테스트가 가드` });
+    test.info().annotations.push({ type: 'skipped-check', description: `스토리지 이름 칸 폭: 파일 행 0(목록 상태 ${listState} · 로컬 업로드 불가 · story dc3d62f4) — 칸 예산 단위 테스트가 가드` });
     console.log(`[mobile-width-overflow] SKIPPED storage name-width check: no asset rows (list state ${listState} · seed upload unsupported · story dc3d62f4)`);
   }
-  // 4277(PO 402 라이브) → 4910: «N개 자산 · 용량»은 위 막대 알약이 아니라 본문 머리 줄로 내려왔다. 화면 이름(h1)은 온전 · 개수 글은 화면 안에서
+  // 4277(PO 402 라이브) → 4910: «N개 파일 · 용량»은 위 막대 알약이 아니라 본문 머리 줄로 내려왔다. 화면 이름(h1)은 온전 · 개수 글은 화면 안에서
   // 끝나거나 말줄임으로 줄어든다(잘린 채 숨지 않음 · 업로드 단추를 밀어내지 않음).
   expect.soft(await topBarInsideViewport(true), '/storage 상단바 — 화면 밖으로 밀린 버튼 · 제목 잘림').toBe('ok');
-  // CI 시드는 자산 0이라 글자가 짧다(«0개 자산 · 0 B» — 늘 들어맞음). 글자 길이와 무관하게 재도록 **구조**를 단언한다:
+  // CI 시드는 파일 0이라 글자가 짧다(«0개 파일 · 0 B» — 늘 들어맞음). 글자 길이와 무관하게 재도록 **구조**를 단언한다:
   // 브레드크럼이 폰에서 빠짐 · 개수 글이 줄어들 수 있음(min-width 0) · 넘치면 말줄임(text-overflow) · 화면 안에서 끝남 · 위 막대에 알약 없음.
   const summary = await page.locator('[data-testid="storage-summary"]').evaluate((p) => {
     const head = p.parentElement as HTMLElement;
