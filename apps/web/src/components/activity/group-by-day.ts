@@ -33,7 +33,7 @@ export function groupByDay<T>(
     }
     group.items.push(item);
   }
-  // the undated group, if any, goes last (a real day is never placed after «날짜 모름»)
+  // the undated group, if any, goes last (a real day is never placed after «날짜 없음»)
   const at0 = groups.findIndex((x) => x.kind === 'undated');
   if (at0 >= 0 && at0 !== groups.length - 1) groups.push(groups.splice(at0, 1)[0]!);
   return groups;

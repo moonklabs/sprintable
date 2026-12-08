@@ -39,7 +39,7 @@ const CASES: { namespace: string; key: string; ko: string[]; en: string[] }[] = 
   { namespace: 'settings', key: 'repeatSchedulesRowActionAriaLabel', ko: ['지금 한 회차', '재개', '일시정지'], en: ['Run now'] },
   { namespace: 'settings', key: 'orgMemberRowActionAriaLabel', ko: ['제거'], en: ['Remove'] },
   { namespace: 'settings', key: 'orgInviteRowActionAriaLabel', ko: ['링크 복사', '재발송', '취소'], en: ['Copy link'] },
-  { namespace: 'githubLinks', key: 'promoteAriaLabel', ko: ['명시 연결'], en: ['Link explicitly'] },
+  { namespace: 'githubLinks', key: 'promoteAriaLabel', ko: ['직접 연결'], en: ['Link explicitly'] },
   // story #3620 CHANGES(페드루 PO 정정 — i18n 부분문자열 가드 신규 결함, 유나양 決) — 두
   // 버튼(page.tsx:471·:484)이 followUpAriaLabel/reconcileAriaLabel 각자 키였는데 값이
   // 완전히 같은 템플릿이라 가드가 걸렸다. 「가운데 낱말=그 행이 무엇인가」 관례를 새로

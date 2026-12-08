@@ -208,7 +208,7 @@ describe('CommandPalette — action commands (story 4f991165)', () => {
   it('without story context, only the 2 project-scoped commands render (delegate omitted — no valid target)', async () => {
     await mount();
     expect(document.body.textContent).toContain('결재하기');
-    expect(document.body.textContent).toContain('에이전트 모집하기');
+    expect(document.body.textContent).toContain('에이전트 채용하기');
     expect(document.body.textContent).not.toContain('위임하기');
   });
 
@@ -239,13 +239,13 @@ describe('CommandPalette — action commands (story 4f991165)', () => {
 
   it('flags the gate-decision command as a sensitive/danger pill (amber, not red — learning-signal)', async () => {
     await mount();
-    expect(document.body.textContent).toContain('위험 명령 · 확인 단계 경유');
+    expect(document.body.textContent).toContain('위험한 명령 · 한 번 더 확인해요');
   });
 
   it('selecting an action command routes (route-first) instead of performing an inline mutation', async () => {
     await mount();
     // story #4380 — 항목 = Autocomplete option(div role="option").
-    const recruitBtn = [...document.querySelectorAll('[role="option"]')].find((b) => b.textContent?.includes('에이전트 모집하기'));
+    const recruitBtn = [...document.querySelectorAll('[role="option"]')].find((b) => b.textContent?.includes('에이전트 채용하기'));
     expect(recruitBtn).toBeDefined();
     await act(async () => { recruitBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(pushMock).toHaveBeenCalledWith('/organization/workforce/recruiter');

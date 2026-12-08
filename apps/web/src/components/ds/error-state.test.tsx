@@ -63,7 +63,7 @@ describe('ds ErrorState', () => {
     expect((err().querySelector('[data-icon="error"]') as Element).getAttribute('width')).toBe('16');
   });
 
-  it('제목을 안 주면 «문제가 발생했어요»(common.error) · 설명 · 행동은 없으면 안 그린다', async () => {
+  it('제목을 안 주면 «문제가 생겼어요»(common.error) · 설명 · 행동은 없으면 안 그린다', async () => {
     await render(<ErrorState />);
     expect(err().querySelectorAll('p')).toHaveLength(1);
     expect(err().querySelector('p')!.textContent).toBe(koMessages.common.error);

@@ -101,7 +101,7 @@ describe('TeamActivityView — 일 단위 묶음 (4892)', () => {
     expect(end!.compareDocumentPosition(groups()[2]!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
-  it('a null time is «날짜 모름» with a dash — not 1970 and not an exception', async () => {
+  it('a null time is «날짜 없음» with a dash — not 1970 and not an exception', async () => {
     await mount([item(5, '2026-11-10T09:00:00Z'), item(4, null as unknown as string)]);
     expect(groups().map((g) => g.querySelector('h2')?.textContent)).toEqual(['오늘', koMessages.activityLog.dayUndated]);
     expect(groups()[1]!.textContent).toContain('—');
@@ -127,7 +127,7 @@ describe('TeamActivityView — 일 단위 묶음 (4892)', () => {
     expect(groups().every((g) => !!g.getAttribute('aria-label'))).toBe(true);
   });
 
-  it('⭐a row whose time is empty or broken is shown in a last «날짜 모름» group — the feed does not crash and the row is not lost', async () => {
+  it('⭐a row whose time is empty or broken is shown in a last «날짜 없음» group — the feed does not crash and the row is not lost', async () => {
     await mount([item(5, '2026-11-10T09:00:00Z'), item(4, ''), item(3, 'not-a-date')]);
     expect(groups().map((g) => g.querySelector('h2')?.textContent)).toEqual(['오늘', koMessages.activityLog.dayUndated]);
     expect(groups().map((g) => [...g.querySelectorAll('li')].map((li) => li.textContent?.match(/#(\d+)/)?.[1]))).toEqual([['5'], ['4', '3']]);

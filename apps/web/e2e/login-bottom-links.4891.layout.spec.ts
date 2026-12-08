@@ -157,7 +157,7 @@ test.describe('the whole login on a touch phone (390 × 844) · a Mac user agent
     await page.getByRole('textbox', { name: '이메일' }).fill('a@b.co');
     await page.getByRole('textbox', { name: '비밀번호' }).fill('pw');
     await page.getByRole('button', { name: '로그인', exact: true }).tap();
-    await expect(page.getByRole('alert')).toContainText('로그인에 실패했어요');
+    await expect(page.getByRole('alert')).toContainText('로그인하지 못했어요');
     await expectLoginClean(page, 'login after a failed try');
   });
 });

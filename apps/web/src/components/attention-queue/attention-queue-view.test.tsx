@@ -157,7 +157,7 @@ describe('AttentionQueueView — 로드맵 P3 L5(faint 텍스트 대비 정정) 
     await mount(mockGatePendingOnly());
     const header = container.querySelector('[data-slot="ds-section-header"]');
     expect(header).toBeTruthy();
-    expect(header!.querySelector('h2')?.textContent).toContain('지금 개입할 것');
+    expect(header!.querySelector('h2')?.textContent).toContain('지금 확인할 일');
     expect(container.querySelector('[class*="proof-"]')).toBeNull(); // not one proof token class on the screen
     expect(container.querySelector('.uppercase')).toBeNull();
     expect(header!.querySelector('h2')?.textContent).toContain('홈'); // the kicker word is kept (muted), not dropped
@@ -168,7 +168,7 @@ describe('AttentionQueueView — 로드맵 P3 L5(faint 텍스트 대비 정정) 
       if (url.includes('/api/glance/attention')) return { ok: true, json: async () => ({ data: { items: [] } }) };
       return { ok: true, json: async () => ({ data: [] }) };
     });
-    const emptyBody = [...container.querySelectorAll('p')].find((p) => p.textContent?.includes('모든 작업이 흐르고 있어요'));
+    const emptyBody = [...container.querySelectorAll('p')].find((p) => p.textContent?.includes('모든 작업이 잘 진행되고 있어요'));
     expect(emptyBody?.className).toContain('text-ds-ink-3');
     expect(container.querySelector('[class*="proof-"]')).toBeNull();
   });
@@ -186,7 +186,7 @@ describe('AttentionQueueView — 로드맵 P3 L6(섹션 제목) · ds SectionHea
   it('건수 글은 «{N}건 · 로그 안 열고 판단» 그대로 머리 오른쪽에 있다(수 규칙 그대로 — 7로 자른 수)', async () => {
     await mount(async (url: string) => (url.includes('/api/glance/attention')
       ? { ok: true, json: async () => ({ data: { items: manySignals(9) } }) } : { ok: true, json: async () => ({ data: [] }) }));
-    expect(container.querySelector('[data-slot="ds-section-header"]')?.textContent).toContain('7건 · 로그 안 열고 판단');
+    expect(container.querySelector('[data-slot="ds-section-header"]')?.textContent).toContain('7건 · 로그를 열지 않아도 판단할 수 있어요');
   });
 });
 

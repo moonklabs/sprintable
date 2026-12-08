@@ -59,7 +59,7 @@ export interface ProofCapsuleProps {
    * 미리 포맷해 넘긴다(예: "3일 전"). 모르면 아예 넘기지 않는다(빈 문자열/"모름" 라벨로 지어내지
    * 않음 — glance.py의 entered_state_at이 null인 신호는 값 자체가 없다). */
   duration?: string;
-  /** row 밀도 전용(story #2923 AQ2, doc attention-audit-redesign-2923) — 「지금 개입할 것」의
+  /** row 밀도 전용(story #2923 AQ2, doc attention-audit-redesign-2923) — 「지금 확인할 일」의
    * 개입 유형(예: GATE/STEER/BLOCK/Q) compact 배지. Yuna AQ2 확定(2026-08-22): 「색은 신뢰상태
    * 축 하나(레일/점)뿐」 — 이 배지는 무채(monochrome)로만 렌더한다(색 이중 인코딩 금지). 값은
    * 호출부가 이미 계산해 넘긴다(feature-agnostic 컴포넌트가 특정 도메인의 버킷 열거형을 몰라도
