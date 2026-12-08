@@ -5662,7 +5662,7 @@
   "chats": {
     "agentsWindow": {
       "retirePlanLoading": "Checking its open stories…",
-      "retirePlanUnknown": "Could not read whether it holds open stories. Open stories do not stop the delete, so look at its stories before you delete it.",
+      "retirePlanUnknown": "Could not check whether it holds open stories. Open stories do not stop the delete, so look at its stories before you delete it.",
       "retirePlanNone": "This agent holds no open stories.",
       "back": "Back",
       "buttonWord": "Agents",
@@ -5670,7 +5670,7 @@
       "tabList": "List",
       "tabHire": "Add agent",
       "listLoading": "Loading agents",
-      "listLoadFailed": "Could not read the agent list",
+      "listLoadFailed": "Could not load the agent list",
       "retry": "Try again",
       "empty": "No agents yet",
       "inactiveFold": "Inactive {count}",

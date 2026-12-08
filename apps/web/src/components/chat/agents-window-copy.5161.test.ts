@@ -51,7 +51,8 @@ describe('5161 · the delete path of the agents window speaks the product\'s wor
 // story 5165 — the window speaks the words people already know from Notion · Slack · Toss: «에이전트 추가» · «삭제», never the team's own «들이기» · «지우기».
 // (a first-time reader should not meet a word that only this team uses)
 describe('5165 · the agents window says «추가» and «삭제»', () => {
-  const TEAM_MADE_UP = /들이기|지우기|지우면|지운 뒤|지워져요|지웠어요|갈래|가름|새로 들/;
+  const TEAM_MADE_UP = /들이기|지우기|지우면|지운 뒤|지워져요|지웠어요|갈래|가름|새로 들|읽지 못했어요/;
+  // «읽지 못했어요» is not what people say about a list or a check: the window says «불러오지» (it also says «불러오는 중») and «확인하지»
   const LINES: Array<[string, string]> = [
     ...Object.entries(KO_WINDOW).map(([k, v]): [string, string] => [`chats.agentsWindow.${k}`, v]),
     ...SETTINGS_KEYS.map((k): [string, string] => [`settings.${k}`, KO_SETTINGS[k]!]),
