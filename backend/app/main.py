@@ -47,6 +47,19 @@ configure_logging(json_logs=not settings.is_really_local)
 _logger = logging.getLogger(__name__)
 
 
+def _wp_pipe_line_on() -> bool:
+    """story 5153 — the work-space pipe line (route · registry · guard) is on only when `WP_PIPE_ENABLED` is on AND exactly one worker is certain: the pipe state is one
+    process's memory (design v3 §5). More than one worker (or a worker count nobody can read) leaves it off, with one log line."""
+    import os
+
+    from app.services.wp_pipe_guard import pipe_line_allowed
+
+    on = pipe_line_allowed(settings.wp_pipe_enabled, sys.argv, os.environ)
+    if settings.wp_pipe_enabled and not on:
+        logging.getLogger(__name__).warning("wp_pipe_disabled_multiple_workers: WP_PIPE_ENABLED is on but a single worker is not certain — the pipe line stays off")
+    return on
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.core import shutdown as shutdown_module
@@ -212,7 +225,7 @@ async def lifespan(app: FastAPI):
             lift_sweep_task.cancel()
         if embedded_timers_task is not None:
             embedded_timers_task.cancel()
-        if settings.wp_pipe_enabled:  # story 5153 — every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
+        if _wp_pipe_line_on():  # story 5153 — every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
             from app.services import wp_pipe_registry as _wp_reg
 
             await _wp_reg.registry().aclose()
@@ -760,7 +773,7 @@ app.include_router(auth_native_bootstrap.router)
 app.include_router(desktop_setup.router)  # story #4424 — setup-codes/exchange take no login
 app.include_router(desktop_mac_link.router)  # story 4714 AC2 — mails the signed-in person a Mac link (own address only · counted per person)
 app.include_router(desktop_relay.router)  # story #4529 — the device relay (device token only)
-if settings.wp_pipe_enabled:  # story 5153 — the work-space pipe connect route; not registered while the flag is off (default)
+if _wp_pipe_line_on():  # story 5153 — the work-space pipe connect route; not registered while the flag is off (default) or more than one worker could run (the pipe state is one process's memory)
     from app.routers import wp_pipe as _wp_pipe
 
     app.include_router(_wp_pipe.router)

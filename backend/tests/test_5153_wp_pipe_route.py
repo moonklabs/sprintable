@@ -691,11 +691,11 @@ async def test_a_socket_that_was_accepted_but_has_not_sent_its_capability_is_clo
     assert rig.reg._pending == set() and rig.reg.snapshot()["preauth"] == 0
 
 
-async def test_a_socket_the_registry_would_not_hold_is_counted_as_closing_not_as_a_bad_capability(rig, monkeypatch):
+async def test_a_socket_the_registry_would_not_hold_is_counted_by_its_own_word_not_as_a_bad_capability(rig, monkeypatch):
     pid, caps = rig.offer()
-    monkeypatch.setattr(rig.reg, "pending_add", lambda conn: False)  # the process began to go down between the find and the accept
+    monkeypatch.setattr(regmod, "PENDING_GLOBAL", 0)  # the waiting-socket bound is full: the registry refuses to hold this one and counts WHY
     c = await rig.connect(pid, cap=caps["a"])
     with pytest.raises(websockets.exceptions.ConnectionClosed):
         await asyncio.wait_for(c.recv(), 2)
     await rig.settle()
-    assert rig.reg.refused == {"closing": 1} and rig.reg.snapshot()["preauth"] == 0
+    assert rig.reg.refused == {"pending_full": 1} and rig.reg.snapshot()["preauth"] == 0
