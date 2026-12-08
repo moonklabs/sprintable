@@ -71,9 +71,20 @@ _GEMINI_25_PRO_PREFIX = "gemini-2.5-pro"
 _GEMINI_25_PRO_MIN_THINKING_BUDGET = 128
 
 
+def _model_key(model: str) -> str:
+    """분류용 이름 — Vertex는 `gemini-…` 말고 `models/gemini-…` · `publishers/google/models/gemini-…` 꼴도 받으므로 마지막 조각만, 소문자로(codex 5169)."""
+    return (model or "").strip().lower().rsplit("/", 1)[-1]
+
+
+def _has_no_thinking_knob(key: str) -> bool:
+    """그림 만드는 변종(`…-image…`)은 생각 설정을 받지 않는다 — «모르는 모델»과 같이 생각 설정을 안 보낸다(보내면 400)."""
+    return "image" in key
+
+
 def thinking_can_be_off(model: str) -> bool:
     """생각을 끌 수 있다고 확인된 모델인가(이름 표) — 아니면 «끌 수 없음»으로 다룬다(모르는 모델 포함)."""
-    return model.startswith(_THINKING_CAN_BE_OFF_PREFIXES)
+    key = _model_key(model)
+    return key.startswith(_THINKING_CAN_BE_OFF_PREFIXES) and not _has_no_thinking_knob(key)
 
 
 def generation_config_kwargs(model: str, max_output_tokens: int, response_schema: dict | None = None) -> dict:
@@ -94,9 +105,11 @@ def generation_config_kwargs(model: str, max_output_tokens: int, response_schema
         # deep reasoning 불요 — thinking_budget=0으로 명시 disable(SDK 문서: "0 is DISABLED").
         thinking = types.ThinkingConfig(thinking_budget=0)
         effective_max = max_output_tokens
-    elif model.startswith(_GEMINI_3_PREFIX):
+    elif _has_no_thinking_knob(_model_key(model)):
+        pass  # 그림 변종 — 생각 설정 없음(모르는 모델과 같은 길)
+    elif _model_key(model).startswith(_GEMINI_3_PREFIX):
         thinking = types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)
-    elif model.startswith(_GEMINI_25_PRO_PREFIX):
+    elif _model_key(model).startswith(_GEMINI_25_PRO_PREFIX):
         thinking = types.ThinkingConfig(thinking_budget=_GEMINI_25_PRO_MIN_THINKING_BUDGET)
     kwargs: dict = {"max_output_tokens": effective_max}
     if thinking is not None:

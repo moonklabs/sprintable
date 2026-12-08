@@ -25,6 +25,12 @@ _GEMINI_3 = ["gemini-3.1-pro-preview", "gemini-3.5-flash"]
 _CAN_BE_OFF = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash-preview-09-2025"]
 _CANNOT_BE_OFF_BUT_NOT_3 = ["gemini-2.5-pro", "gemini-2.5-pro-preview-06-05"]
 _UNKNOWN = ["gemini-4-ultra", "some-future-model", ""]
+# 그림 변종 — 생각 설정을 받지 않는다(모르는 모델과 같은 길: 생각 설정 없음 + 한도 여유)
+_IMAGE_VARIANTS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview", "gemini-3.1-flash-image"]
+# Vertex가 받는 이름 꼴 — 같은 모델은 같은 쪽으로 가야 한다(codex 5169)
+_FORMS = [("models/gemini-2.5-flash", "gemini-2.5-flash"), ("publishers/google/models/gemini-3.1-pro-preview", "gemini-3.1-pro-preview"),
+          ("projects/p/locations/global/publishers/google/models/gemini-2.5-pro", "gemini-2.5-pro"), ("Gemini-2.5-Flash", "gemini-2.5-flash"),
+          ("  gemini-3.5-flash ", "gemini-3.5-flash")]
 
 
 @pytest.mark.parametrize("model", _GEMINI_3)
@@ -112,3 +118,20 @@ def test_generate_text_sends_no_thinking_config_for_an_unknown_model():
     cfg = _config_sent_to_sdk_for("some-future-model")
     assert cfg.thinking_config is None
     assert cfg.max_output_tokens == DEFAULT_MAX_OUTPUT_TOKENS + THINKING_HEADROOM_TOKENS
+
+
+@pytest.mark.parametrize("model", _IMAGE_VARIANTS)
+def test_image_variants_send_no_thinking_knob_even_with_a_flash_or_3_name(model):
+    kw = generation_config_kwargs(model, DEFAULT_MAX_OUTPUT_TOKENS)
+    assert "thinking_config" not in kw  # 2.5 Flash Image에 예산 0, 3.x Image에 LOW를 보내면 400 → None
+    assert kw["max_output_tokens"] == DEFAULT_MAX_OUTPUT_TOKENS + THINKING_HEADROOM_TOKENS
+    assert not thinking_can_be_off(model)
+
+
+@pytest.mark.parametrize("spelled,bare", _FORMS)
+def test_vertex_name_forms_are_classified_like_the_bare_id(spelled, bare):
+    a = generation_config_kwargs(spelled, DEFAULT_MAX_OUTPUT_TOKENS)
+    b = generation_config_kwargs(bare, DEFAULT_MAX_OUTPUT_TOKENS)
+    assert a["max_output_tokens"] == b["max_output_tokens"]
+    assert a["thinking_config"] == b["thinking_config"]
+    assert thinking_can_be_off(spelled) == thinking_can_be_off(bare)
