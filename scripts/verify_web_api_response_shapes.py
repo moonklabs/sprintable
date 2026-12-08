@@ -239,6 +239,7 @@ HELPERS: dict[str, str] = {
     "components/chat/cards/refused-card.tsx::dataOf": "envelope",    # story 5034 — reads `{ data }` and nothing else (null when not ok / any other shape)
     "components/org-briefing/control-board/use-control-board.ts::readJson": "raw",  # story 5033 — returns { status, json } with the body AS IS (null json when not ok); its call sites read `.data` where they use it
     "components/desktop-panel/use-panel-work-item.ts::readJson": "raw",  # story 5042 — returns { ok, json } with the body AS IS (null json when not ok); `activeStoryIdOf` reads `.data.active_story_id` and answers undefined (= an error) when the answer is not a member row
+    "components/chat/use-org-agents.ts::useOrgRead": "exempt",     # takes an extractor (parse); its two callers read the `{ data }` envelope of /api/team-members (list) and /api/team-members/agent-count ({ active }) — both apiSuccess
     "components/home/home-model-provider.tsx::readJson": "raw",    # story #4888 — returns the body as is (null when not ok); its call sites read `.data` where they use it
 }
 _FN_DEF = re.compile(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*(?:<[^>]*>)?\s*\(([^)]*)\)|(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*(?::[^=]+)?=>")
