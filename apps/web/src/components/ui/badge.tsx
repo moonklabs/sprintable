@@ -24,7 +24,7 @@ const badgeVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground [a]:hover:bg-ds-ink-2",
         secondary:
-          "border-border bg-secondary text-secondary-foreground [a]:hover:bg-ds-surface-high",
+          "border-transparent text-secondary-foreground dark:border-border dark:bg-secondary [a]:hover:bg-ds-surface-high",
         // story #2419 — bg-destructive-tint 위 text-destructive는 3.97(AA 4.5 미달, verify-rail.tsx
         // 실패 박스와 동일 조합). story #2420 v3 규칙(계열별 토큰 대신 규칙 하나) — tint 배경
         // 위 글자는 text-foreground(16.72, scripts/verify-tint-foreground-contrast.ts가 정의
@@ -58,7 +58,7 @@ const badgeVariants = cva(
         // trust/recruiter/agents/cage) 라이트 체계적 갭. text-foreground로 이행. 위계
         // de-emphasis는 색이 아니라 tint 배경+작은 크기+pill 형태가 담당(다른 tint 변형이
         // 이미 증명) — 무회귀.
-        chip: "border-border bg-muted text-foreground",
+        chip: "border-transparent text-foreground dark:border-border dark:bg-muted",
       },
     },
     defaultVariants: {
