@@ -37,6 +37,7 @@ class Alive:
     """the query ran on the primary; these pipes' identities still hold in the database (an EMPTY set is a real answer: none of them does)"""
 
     pipe_ids: frozenset
+    streams: frozenset = frozenset()  # the host streams, as `(setup id, token id)` PAIRS, whose exact token row and computer still hold (an empty set is a real answer here too)
 
 
 @dataclass(frozen=True)
@@ -49,13 +50,14 @@ class Failed:
 # the words a failed round may be counted under — a reason outside this set is counted as `bad_reason`, so a query can never put text of its own (a value from the database) into a counter
 FAIL_WORDS = frozenset({"timeout", "error", "replica", "no_sentinel", "bad_answer", "bad_reason", "unavailable"})
 
-Query = Callable[[Sequence[tuple[bytes, PairIdentity]]], Awaitable["Alive | Failed"]]
+Query = Callable[..., Awaitable["Alive | Failed"]]  # (asked pipes) — or (asked pipes, asked streams) when the guard has a streams service
 
 
 class PipeGuard:
-    def __init__(self, registry: PipeRegistry, query: Query, *, period_s: float = GUARD_PERIOD_S, clock: Callable[[], float] = time.monotonic,
+    def __init__(self, registry: PipeRegistry, query: Query, *, streams=None, period_s: float = GUARD_PERIOD_S, clock: Callable[[], float] = time.monotonic,
                  deadline_s: float = QUERY_DEADLINE_S) -> None:
         self._reg = registry
+        self._streams = streams  # the host-stream service (`wp_host_streams.HostStreams`) — asked in the SAME round, in the SAME statement
         self._query = query
         self._period = period_s
         self._clock = clock
@@ -64,17 +66,29 @@ class PipeGuard:
         self._task: asyncio.Task | None = None
         self._stopping = False
         self.rounds = 0
-        self.queries = 0
+        self.queries = 0  # statements actually put to the database
+        self.empty_rounds = 0  # rounds with nothing to ask (no open pipe, no open stream): no statement — a quiet server asks the database nothing
         self.failures: dict[str, int] = {}  # failed rounds by word
 
     # ── one round ──
     async def round(self) -> bool:
         """ask once and apply the answer. Returns whether the round succeeded (an `Alive` answer was applied)."""
         asked_at, asked = self._reg.guard_snapshot()  # the moment the question is put: the stamp of whatever the answer confirms (a late answer is worth less, never more)
+        s_at, s_asked = self._streams.guard_snapshot() if self._streams is not None else (asked_at, [])
         self.rounds += 1
+        if not asked and not s_asked:
+            # NOTHING TO ASK (no open pipe, no open stream): the round is fine without a statement — there is no identity a database could contradict, and a quiet server must not cost the database a
+            # query every period (PO 12-08). The registry's clock is stamped as for any good round (offers are taken); the first pipe offered after this is looked at by the kick's extra round
+            # BEFORE it can be claimed (`verified_at`), so no pipe ever rests on a round that asked nothing.
+            self.empty_rounds += 1
+            self._reg.guard_apply(asked_at, set(), set())
+            if self._streams is not None:
+                self._streams.guard_apply(s_at, set(), set())
+            return True
         self.queries += 1
         try:
-            ans = await asyncio.wait_for(self._query(asked), self._deadline)
+            call = self._query(asked, s_asked) if self._streams is not None else self._query(asked)
+            ans = await asyncio.wait_for(call, self._deadline)
         except asyncio.CancelledError:
             raise
         except asyncio.TimeoutError:
@@ -84,11 +98,15 @@ class PipeGuard:
             ans = Failed("error")
         if isinstance(ans, Alive):
             self._reg.guard_apply(asked_at, {pid for pid, _ in asked}, set(ans.pipe_ids))
+            if self._streams is not None:
+                self._streams.guard_apply(s_at, set(s_asked), set(ans.streams))
             return True
         reason = "bad_answer"
         if isinstance(ans, Failed):
             reason = ans.reason if isinstance(ans.reason, str) and ans.reason in FAIL_WORDS else "bad_reason"
         self.failures[reason] = self.failures.get(reason, 0) + 1
+        if self._streams is not None:
+            self._streams.sweep()  # a LOCAL clean-up that needs no answer: an outage of the database must not keep an expired plaintext capability in memory (it stamps nothing and closes nothing)
         return False
 
     # ── the loop ──

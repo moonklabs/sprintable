@@ -12,6 +12,8 @@ A pipe is ALIVE when, in the database right now, all of these hold (design §4.1
   the pairing row is the one the pipe was offered under (id · phone key · computer) AND is not removed AND carries the SAME `generation`; the phone key is the person's own (same person · same
   organization) AND is not revoked AND carries the SAME `generation`; the computer's setup is of that organization, not revoked, has at least one live device token, and its confirming person (if any)
   is neither deactivated nor deleted and still has a seat; and the organization's «원격 제어» switch is on.
+A HOST STREAM (10b-3a) is alive when the EXACT device-token row it was opened with is not revoked and belongs to that setup, the setup is not revoked and was exchanged, the organization's switch is on, and the confirming person is
+neither deactivated nor deleted and still has a seat (the conditions of `desktop_relay.device_for_token`, plus the switch). They come back as `T` rows in the SAME statement; the sentinel covers them too.
 
 `read_pair_identity` — step 1 of the offer (§3): the person's own phone key paired with that computer now, held with a SHARE lock (a removal or a revocation that comes meanwhile waits for it) and
 returned as the `PairIdentity` the registry's `offer` takes.
@@ -47,9 +49,9 @@ EXCHANGE_TTL_S = 20  # an x_id lives 20 s (the pipe's offer window is 15 s)
 
 # One statement. The first row is the sentinel; every following row is a pipe that is alive. `unnest` over parallel arrays hands the database the identities the pipes were offered under.
 GUARD_SQL = """
-SELECT 'S' AS kind, (NOT pg_is_in_recovery()) AS on_primary, NULL::bytea AS pipe_id
+SELECT 'S' AS kind, (NOT pg_is_in_recovery()) AS on_primary, NULL::bytea AS pipe_id, NULL::uuid AS stream_setup, NULL::uuid AS stream_token
 UNION ALL
-SELECT 'A', true, a.pipe_id
+SELECT 'A', true, a.pipe_id, NULL, NULL
 FROM unnest(
     CAST(:pipe_ids AS bytea[]), CAST(:org_ids AS uuid[]), CAST(:member_ids AS uuid[]), CAST(:phone_key_ids AS uuid[]),
     CAST(:setup_ids AS uuid[]), CAST(:pairing_ids AS uuid[]), CAST(:pairing_gens AS bigint[]), CAST(:device_gens AS bigint[])
@@ -62,6 +64,15 @@ JOIN desktop_setups s ON s.id = a.setup_id AND s.org_id = a.org_id AND s.revoked
 JOIN organizations o ON o.id = a.org_id AND o.remote_control_enabled_at IS NOT NULL
 WHERE EXISTS (SELECT 1 FROM desktop_device_tokens t WHERE t.setup_id = s.id AND t.revoked_at IS NULL)
   AND (s.confirmed_by IS NULL OR (
+        NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.confirmed_by AND (u.is_active IS FALSE OR u.deleted_at IS NOT NULL))
+        AND EXISTS (SELECT 1 FROM org_members om WHERE om.org_id = s.org_id AND om.user_id = s.confirmed_by AND om.deleted_at IS NULL)))
+UNION ALL
+SELECT 'T', true, NULL, a.setup_id, a.token_id
+FROM unnest(CAST(:stream_setup_ids AS uuid[]), CAST(:stream_token_ids AS uuid[])) AS a(setup_id, token_id)
+JOIN desktop_device_tokens t ON t.id = a.token_id AND t.setup_id = a.setup_id AND t.revoked_at IS NULL
+JOIN desktop_setups s ON s.id = a.setup_id AND s.revoked_at IS NULL AND s.exchanged_at IS NOT NULL AND s.org_id IS NOT NULL
+JOIN organizations o ON o.id = s.org_id AND o.remote_control_enabled_at IS NOT NULL
+WHERE (s.confirmed_by IS NULL OR (
         NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.confirmed_by AND (u.is_active IS FALSE OR u.deleted_at IS NOT NULL))
         AND EXISTS (SELECT 1 FROM org_members om WHERE om.org_id = s.org_id AND om.user_id = s.confirmed_by AND om.deleted_at IS NULL)))
 """
@@ -79,13 +90,13 @@ def _failure_word(exc: BaseException) -> str:
     return "error"
 
 
-async def guard_query(asked: Sequence[tuple[bytes, PairIdentity]]) -> Alive | Failed:
+async def guard_query(asked: Sequence[tuple[bytes, PairIdentity]], streams: Sequence[tuple[str, str]] = ()) -> Alive | Failed:
     """the guard's ONE question (see the module text): the fixed statement, on the PRIMARY, with the fixed timeout. Nothing here can be given another statement or another factory —
     the tests drive `_run`."""
-    return await _run(asked, async_session_factory, STATEMENT_TIMEOUT_MS, GUARD_SQL)
+    return await _run(asked, async_session_factory, STATEMENT_TIMEOUT_MS, GUARD_SQL, streams)
 
 
-async def _run(asked: Sequence[tuple[bytes, PairIdentity]], factory: Callable, timeout_ms: int, statement: str) -> Alive | Failed:
+async def _run(asked: Sequence[tuple[bytes, PairIdentity]], factory: Callable, timeout_ms: int, statement: str, streams: Sequence[tuple[str, str]] = ()) -> Alive | Failed:
     ids = [pid for pid, _ in asked]
     idents = [i for _, i in asked]
     params = {
@@ -93,6 +104,7 @@ async def _run(asked: Sequence[tuple[bytes, PairIdentity]], factory: Callable, t
         "phone_key_ids": [uuid.UUID(str(i.phone_key_id)) for i in idents], "setup_ids": [uuid.UUID(str(i.setup_id)) for i in idents],
         "pairing_ids": [uuid.UUID(str(i.pairing_id)) for i in idents], "pairing_gens": [int(i.pairing_generation) for i in idents],
         "device_gens": [int(i.device_generation) for i in idents],
+        "stream_setup_ids": [uuid.UUID(str(sid)) for sid, _ in streams], "stream_token_ids": [uuid.UUID(str(tid)) for _, tid in streams],
     }
     try:
         async with factory() as session:
@@ -110,7 +122,8 @@ async def _run(asked: Sequence[tuple[bytes, PairIdentity]], factory: Callable, t
         return Failed("no_sentinel")
     if sentinel[0][1] is not True:
         return Failed("replica")
-    return Alive(frozenset(bytes(r[2]) for r in rows if r[0] == "A" and r[2] is not None))
+    return Alive(frozenset(bytes(r[2]) for r in rows if r[0] == "A" and r[2] is not None),
+                 frozenset((str(r[3]), str(r[4])) for r in rows if r[0] == "T" and r[3] is not None and r[4] is not None))
 
 
 async def read_pair_identity(db: AsyncSession, *, member_id: uuid.UUID, phone_id: uuid.UUID, setup_id: uuid.UUID) -> PairIdentity | None:
@@ -123,6 +136,7 @@ async def read_pair_identity(db: AsyncSession, *, member_id: uuid.UUID, phone_id
         .where(RemoteDevice.id == phone_id, RemoteDevice.member_id == member_id, RemoteDevice.revoked_at.is_(None),
                RemoteDevicePairing.setup_id == setup_id, RemoteDevicePairing.removed_at.is_(None), DesktopSetup.revoked_at.is_(None))
         .with_for_update(read=True, of=(RemoteDevice, RemoteDevicePairing))
+        .execution_options(populate_existing=True)  # a session that already holds these rows (an identity map filled earlier in the request) must be given what the database says NOW: the trigger raises a generation without this session knowing
     )
     row = (await db.execute(stmt)).first()
     if row is None:

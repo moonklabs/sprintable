@@ -311,6 +311,11 @@ class PipeRegistry:
             else:
                 self._drop(pipe, "drop_device", "pair_changed")
 
+    def host_pending(self, pipe_id: bytes) -> bool:
+        """a read only: the pipe is open and its HOST side has not been taken yet — the host stream's box keeps (and resends) a frame for exactly that long"""
+        pipe = self._pipes.get(pipe_id)
+        return pipe is not None and not pipe.machine.closed and not self._closing and pipe.sides["h"].conn is None
+
     def cancel(self, pipe_id: bytes) -> bool:
         """end a pipe that was offered but must not be used (the exchange could not be recorded): idempotent, synchronous, gives everything back. Returns whether a pipe was ended."""
         pipe = self._pipes.get(pipe_id)
