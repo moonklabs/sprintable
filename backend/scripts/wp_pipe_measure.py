@@ -52,13 +52,14 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
     from app.routers import wp_pipe as route
     from app.services import wp_pipe_registry as regmod
 
-    async def stub_device(header):
+    async def stub_credential(header):
         if not header or not header.lower().startswith("bearer "):
             return None
         org, _, dev = header[7:].partition(":")
-        return (org, dev) if dev else None
+        return (org, "computer" if dev.startswith("devH") else "phone", dev) if dev else None
 
-    route._device = stub_device  # the one replaced piece: no database
+    route._credential = stub_credential
+    regmod.reset_registry_for_tests(regmod.PipeRegistry(quotas=regmod.NO_SLOT_QUOTAS))  # the measurements open the whole budget for one owner on purpose  # the one replaced piece: no database
     app = FastAPI()
     app.include_router(route.router)
 
@@ -66,7 +67,7 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
     async def offer(org: str = "org1", a: str = "devA", h: str = "devH"):  # measurement-only; the product has no such route
         caps = {"a": os.urandom(32), "h": os.urandom(32)}
         try:
-            pid = regmod.registry().offer(org_id=org, principals={"a": a, "h": h}, cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()})
+            pid = regmod.registry().offer(org_id=org, member_id="member1", principals={"a": ("phone", a), "h": ("computer", h)}, cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()})
         except Exception as e:  # PipeLimit
             return {"ok": False, "why": type(e).__name__}
         return {"ok": True, "pipe": pid.hex(), "cap_a": caps["a"].hex(), "cap_h": caps["h"].hex()}
