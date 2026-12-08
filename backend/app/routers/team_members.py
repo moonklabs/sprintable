@@ -229,6 +229,9 @@ def _build_org_human_response(row: dict, org_id: uuid.UUID) -> TeamMemberRespons
     )
 
 
+_MAX_IDS = 200
+
+
 @router.get("", response_model=list[TeamMemberResponse])
 async def list_team_members(
     project_id: uuid.UUID | None = Query(default=None),
@@ -236,6 +239,9 @@ async def list_team_members(
     is_active: bool | None = Query(default=True),
     include_inactive: bool = Query(default=False),
     user_id: uuid.UUID | None = Query(default=None),
+    # `?id=<uuid>&id=<uuid>…` — only these members. A chat room asks for its own participants' presence dots with it: the whole
+    # organization's agents (1,000 in the load test) cost the backend ~32 ms a call, and the room asked every 15 s.
+    ids: list[uuid.UUID] | None = Query(default=None, alias="id"),
     repo: TeamMemberRepository = Depends(_get_repo_read),
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_verified_org_id),
@@ -256,22 +262,25 @@ async def list_team_members(
     # 안 건다(기존 is_active 파라미터 값과 무관 — FE가 실제로 보내는 값 그대로 존중).
     # include_inactive 생략/False(기본)면 기존 동작 완전 동일(회귀 0).
     effective_is_active = None if include_inactive else is_active
+    if ids is not None and len(ids) > _MAX_IDS:
+        raise HTTPException(status_code=422, detail=f"at most {_MAX_IDS} id values")
 
     if project_id is None:
         result: list[TeamMemberResponse] = []
         if type_filter in (None, "human"):
             # story #4303 — include_inactive면 조직을 떠난 사람도(이름만 · is_active=false). 기본 로스터는 그대로.
             human_rows = await repo.list_org_human_members(user_id=user_id, include_departed=include_inactive)
-            result.extend(_build_org_human_response(r, org_id) for r in human_rows)
+            humans = [_build_org_human_response(r, org_id) for r in human_rows]
+            result.extend(h for h in humans if ids is None or h.id in ids)
         if type_filter in (None, "agent"):
             agent_filters: dict = {"type": "agent"}
             if effective_is_active is not None:
                 agent_filters["is_active"] = effective_is_active
             if user_id:
                 agent_filters["user_id"] = user_id
-            agents = await repo.list(**agent_filters)
+            agents = await repo.list(ids=ids, **agent_filters)
             # story 5057 — agents that hold NO project are not in the view: add them (shown as «프로젝트 없음» · project_id null). The filters that apply to them are the same two.
-            agents += await repo.list_projectless_agents(is_active=effective_is_active, user_id=user_id)
+            agents += await repo.list_projectless_agents(is_active=effective_is_active, user_id=user_id, ids=ids)
             from app.services.project_auth import accessible_project_ids_in_org
 
             accessible = await accessible_project_ids_in_org(session, uuid.UUID(auth.user_id), org_id)
@@ -291,7 +300,7 @@ async def list_team_members(
         filters["is_active"] = effective_is_active
     if user_id:
         filters["user_id"] = user_id
-    members = await repo.list(**filters)
+    members = await repo.list(ids=ids, **filters)
     from app.services.project_auth import accessible_project_ids_in_org
 
     # 이 프로젝트 구성원이라도 «지금 하는 스토리»는 다른 프로젝트일 수 있다 — 같은 규칙으로 거른다.

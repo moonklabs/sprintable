@@ -249,6 +249,36 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
     expect(head.querySelector('[data-testid="agent-session-strip"]'), 'the head IS the strip\'s row').not.toBeNull();
   });
 
+  // The presence dots ask for THIS room's agents only (`id=`), never the whole organization's agent list: with 1,000 agents that list cost
+  // the backend ~32 ms a call, on open and every 15 s for each open room (docs/scale-test-100-people-2000-agents-log.md, page-open profile).
+  it('⭐ the presence dots ask for the room\'s own agents by id — not the organization\'s whole agent list', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/api/conversations/conv-1')) {
+        return {
+          ok: true,
+          json: async () => ({
+            title: null, type: 'group', muted: false, lastReadAt: null, freeResponse: false,
+            participants: [
+              { member_id: 'me-1', name: '나', avatar_url: null, type: 'human' },
+              { member_id: 'agent-b', name: 'B', avatar_url: null, type: 'agent' },
+              { member_id: 'agent-a', name: 'A', avatar_url: null, type: 'agent' },
+            ],
+          }),
+        };
+      }
+      if (url.includes('/api/team-members')) { asked.push(url); return { ok: true, json: async () => ({ data: [{ id: 'agent-a', presence_status: 'online' }] }) }; }
+      return { ok: true, json: async () => ({ data: [] }) };
+    }));
+    await mount();
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(asked.length, 'the dots were asked for').toBeGreaterThan(0);
+    for (const u of asked) {
+      expect(u, 'only the room\'s agents, by id').toContain('type=agent&id=agent-a&id=agent-b'); // reverted (`?type=agent` alone) → the whole org
+      expect(u, 'not the person').not.toContain('me-1');
+    }
+  });
+
   it('⭐ while the room\'s data is not there (the lookup fails) the head draws no «+» — a button that does nothing is not drawn', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/api/conversations/conv-1')) return { ok: false, status: 500, json: async () => ({}) };

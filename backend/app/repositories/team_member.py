@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import func, or_, select, text
@@ -40,8 +41,10 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
         )
         return result.scalars().first()
 
-    async def list(self, limit: int = 1000, **filters: Any) -> list[TeamMember]:  # type: ignore[override]
+    async def list(self, limit: int = 1000, *, ids: Collection[uuid.UUID] | None = None, **filters: Any) -> list[TeamMember]:  # type: ignore[override]
         q = select(TeamMember).where(self._org_filter())
+        if ids is not None:  # only these members (a room's participants), not the whole roster
+            q = q.where(TeamMember.id.in_(list(ids)))
         for attr, val in filters.items():
             q = q.where(getattr(TeamMember, attr) == val)
         # standup-dup 근본 fix: team_members 는 0088 projection 뷰(members ⋈ project_access /
@@ -90,8 +93,12 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
         row = (await self.session.execute(self._projectless_agent_query().where(Member.id == id).limit(1))).first()
         return None if row is None else self._as_projectless_team_member(row[0], row[1])
 
-    async def list_projectless_agents(self, *, is_active: bool | None = None, user_id: uuid.UUID | None = None, limit: int = 1000) -> list[TeamMember]:
+    async def list_projectless_agents(
+        self, *, is_active: bool | None = None, user_id: uuid.UUID | None = None, ids: Collection[uuid.UUID] | None = None, limit: int = 1000
+    ) -> list[TeamMember]:
         q = self._projectless_agent_query()
+        if ids is not None:
+            q = q.where(Member.id.in_(list(ids)))
         if is_active is not None:
             q = q.where(Member.is_active.is_(is_active))
         if user_id is not None:

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Pencil } from 'lucide-react';
@@ -322,9 +322,17 @@ export default function ConversationPage() {
   // fetch를 새로 만들지 않고 이미 15s마다 도는 이 폴링에 얹는다(연결되면 다음 사이클에
   // 자연 갱신 → 배너 자연 소멸, AC2).
   const [verifiedById, setVerifiedById] = useState<Record<string, boolean | null>>({});
+  // Only this room's agents (`id=`), not the whole organization's: with 1,000 agents the org-wide list cost the backend ~32 ms a call,
+  // on open and every 15 s per open room. A string key so a meta refetch with the same participants does not restart the polling.
+  const roomAgentIds = useMemo(
+    () => [...new Set((meta?.participants ?? []).filter((p) => p.type === 'agent').map((p) => p.member_id))].sort().join(','),
+    [meta?.participants],
+  );
   const fetchPresence = useCallback(async () => {
+    if (!roomAgentIds) return; // no agents in the room (or its participants not read yet): no dots to draw
     try {
-      const res = await fetchWithAuth('/api/team-members?type=agent');
+      const query = roomAgentIds.split(',').map((id) => `id=${encodeURIComponent(id)}`).join('&');
+      const res = await fetchWithAuth(`/api/team-members?type=agent&${query}`);
       if (!res.ok) return;
       const json = await res.json() as { data?: Array<{ id: string; presence_status?: string | null; verified?: boolean | null }> };
       const map: Record<string, PresenceStatus> = {};
@@ -338,7 +346,7 @@ export default function ConversationPage() {
       setPresenceById(map);
       setVerifiedById(vMap);
     } catch { /* non-critical */ }
-  }, []);
+  }, [roomAgentIds]);
 
   // 마운트 1회 fetch(단일행·기존 fetchMeta 패턴 동형) + 15s 폴링(시간 기반 presence 갱신).
   // eslint-disable-next-line react-hooks/set-state-in-effect
