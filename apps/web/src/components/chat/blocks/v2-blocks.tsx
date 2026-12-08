@@ -43,7 +43,7 @@ export function StatBlockFace({ block }: { block: StatBlock }) {
   return (
     <dl data-block="stat" className="m-0 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
       {block.items.map((it, i) => (
-        <div key={i} className="flex min-w-0 flex-col gap-0.5 rounded-ds-control bg-ds-surface-sunk px-3 py-2">
+        <div key={i} className="flex min-w-0 flex-col gap-0.5 rounded-ds-control px-3 py-2 dark:bg-ds-surface-sunk">
           <dt className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{it.label}</dt>
           <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1">
             <span className="min-w-0 font-mono text-ds-card-title font-semibold tabular-nums text-ds-ink [overflow-wrap:anywhere]">{it.value}</span>
@@ -164,7 +164,7 @@ export function ImageBlockFace({ block }: { block: ImageBlock }) {
       {block.images.map((im, i) => (
         <figure key={i} className="m-0 flex min-w-0 flex-col gap-1">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={im.src} alt={im.alt} className="aspect-video w-full rounded-ds-control border border-ds-line bg-ds-surface-sunk object-cover" />
+          <img src={im.src} alt={im.alt} className="aspect-video w-full rounded-ds-control border border-ds-line object-cover dark:bg-ds-surface-sunk" />
           {im.caption ? <figcaption className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{im.caption}</figcaption> : null}
         </figure>
       ))}
@@ -193,7 +193,7 @@ export function LinksBlockFace({ block }: { block: LinksBlock }) {
 export function NextBlockFace({ block }: { block: NextBlock }) {
   const t = useTranslations('chats');
   return (
-    <div data-block="next" className="flex min-w-0 items-start gap-2 rounded-ds-control bg-ds-surface-sunk px-3 py-2">
+    <div data-block="next" className="flex min-w-0 items-start gap-2 rounded-ds-control px-3 py-2 dark:bg-ds-surface-sunk">
       <Icon name="arrow_forward" className="mt-0.5 shrink-0 text-ds-ink-3" />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="text-ds-small font-semibold text-ds-ink-2">{t('blockNextLabel')}</span>
@@ -328,7 +328,7 @@ export function ChoiceListFace({ block }: { block: MockChoiceListBlock }) {
         const pct = block.total && typeof o.votes === 'number' ? Math.round((o.votes / block.total) * 100) : null;
         return (
           <li key={i}>
-            <Button type="button" variant="secondary" className="h-auto touch:min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border border-ds-line bg-ds-surface-high py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft">
+            <Button type="button" variant="secondary" className="h-auto touch:min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border-transparent py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-surface-high dark:border-ds-line dark:bg-ds-surface-high dark:hover:bg-ds-action-soft">
               <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-current text-ds-small">{i + 1}</span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{o.label}</span>

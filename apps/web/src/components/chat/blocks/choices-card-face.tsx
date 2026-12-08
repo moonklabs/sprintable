@@ -45,7 +45,7 @@ export function ChoicesBody({ data, onChoose, padded = true, heading = 'h3', ope
           <div><Chip tone="needs-hand" dot data-needs-hand="true">{t('blockChoicesNeedsHand')}</Chip></div>
         ) : null}
         <Heading className="m-0 min-w-0 text-ds-card-title font-semibold text-ds-ink [overflow-wrap:anywhere]">{data.question}</Heading>
-        {data.context ? <p className="m-0 min-w-0 rounded-ds-control bg-ds-surface-sunk p-2 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">{data.context}</p> : null}
+        {data.context ? <p className="m-0 min-w-0 rounded-ds-control p-2 text-ds-small text-ds-ink-2 dark:bg-ds-surface-sunk [overflow-wrap:anywhere]">{data.context}</p> : null}
         <ul className="m-0 flex min-w-0 list-none flex-col gap-2 p-0">
           {data.options.map((o, i) => {
             const mine = data.chosen?.index === i;

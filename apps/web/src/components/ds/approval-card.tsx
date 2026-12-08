@@ -121,7 +121,7 @@ export function ApprovalCard({ label, title, onTitleClick, level = 3, requester,
             )}
           </Heading>
           {requester ? <p className="text-ds-small text-ds-ink-3">{requester}</p> : null}
-          {children ? <div className="min-w-0 rounded-ds-control bg-ds-surface-sunk p-2 text-ds-body text-ds-ink [overflow-wrap:anywhere]">{children}</div> : null}
+          {children ? <div className="min-w-0 rounded-ds-control p-2 text-ds-body text-ds-ink dark:bg-ds-surface-sunk [overflow-wrap:anywhere]">{children}</div> : null}
           {notice && state.kind === 'pending' ? <p className="flex items-start gap-1.5 text-ds-small text-ds-ink-2"><Icon name="forum" className="mt-0.5 shrink-0" />{notice}</p> : null}
           {error ? (
             <p role="alert" className="flex items-start gap-1.5 text-ds-small text-ds-failed">

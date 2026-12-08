@@ -13,11 +13,11 @@ import { Icon, type IconName } from './icon';
  * 경계는 항상 중립 `ds-line`(뜻 색은 글과 옅은 바탕에만) — 색만으로 뜻을 싣지 않게 점 · 아이콘 · 글이 함께 간다.
  */
 export const chipVariants = cva(
-  'inline-flex h-ds-tag shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ds-tag border border-ds-line px-3 text-ds-mono-md tabular-nums', // story 5048 T0 ②a(키트): 태그 높이 28 · 좌우 12
+  'inline-flex h-ds-tag shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ds-tag border border-transparent dark:border-ds-line px-3 text-ds-mono-md tabular-nums', // story 5048 T0 ②a(키트): 태그 높이 28 · 좌우 12
   {
     variants: {
       tone: {
-        neutral: 'bg-ds-surface-high text-ds-ink-2',
+        neutral: 'text-ds-ink-2 dark:bg-ds-surface-high',
         'needs-hand': 'bg-ds-needs-hand-soft text-ds-needs-hand',
         done: 'bg-ds-done-soft text-ds-done',
         failed: 'bg-ds-failed-soft text-ds-failed',

@@ -29,7 +29,7 @@ export function ThingCardFace({ data, onOpen }: { data: ThingCardData; onOpen?: 
   const t = useTranslations('chats');
   const inner = (
     <>
-      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-ds-control bg-ds-action-soft text-ds-action-text">
+      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-ds-control text-ds-action-text dark:bg-ds-action-soft">
         <Icon name={data.icon} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
