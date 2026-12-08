@@ -195,7 +195,9 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(cb.h, `the composer box is ${cb.h}px`).toBeLessThanOrEqual(64);
       const face = await page.evaluate(() => { const e = document.querySelector('[data-testid="chat-composer-box"]') as HTMLElement; const cs = getComputedStyle(e); const sb = (document.querySelector('#room [data-testid="chat-send"]') as HTMLElement).getBoundingClientRect(); return { border: parseFloat(cs.borderTopWidth), bg: cs.backgroundColor, page: getComputedStyle(document.body).backgroundColor, sendW: Math.round(sb.width) }; });
       expect(face.border, 'the box has a visible border').toBeGreaterThanOrEqual(1); // reverted (a borderless row) → 0
-      expect(face.bg, 'and its own face').not.toBe(face.page);
+      // story 5158: in light the page, the card and the composer face are one white and the line carries the box (the border check above); dark keeps its own face one step off the page
+      if (scheme === 'dark') expect(face.bg, 'and its own face').not.toBe(face.page);
+      else expect(face.bg, 'light: the composer face is the page white — the line is what makes it a box').toBe(face.page);
       expect(face.sendW, `«⏎ 보내기» is a words button at 1100 (${face.sendW}px), not a bare icon`).toBeGreaterThanOrEqual(70);
       // the REAL hint ChatView passes at desktop widths (this scene once used the short phone hint, and the long one wrapped and was cut off in the real 480 px room column): it must fit on ONE line, whole
       const hint = await page.evaluate(() => { const ta = document.querySelector('#room textarea') as HTMLTextAreaElement; const cs = getComputedStyle(ta); const c = document.createElement('canvas').getContext('2d')!; c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; const avail = ta.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const plc = getComputedStyle(ta, '::placeholder'); return { text: ta.placeholder, need: Math.ceil(c.measureText(ta.placeholder).width), avail: Math.round(avail), nowrap: plc.whiteSpace }; });

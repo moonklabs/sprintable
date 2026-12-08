@@ -213,10 +213,11 @@ for (const scheme of ['light', 'dark'] as const) {
           expect(Math.round(first.y - frame.y)).toBe(width >= 640 ? 24 : 16);
           // the frame paints no background of its own (the shell owns the page layer — a painted frame shows as a block of another colour)
           expect(await page.locator('[data-slot="ds-page-frame"]').first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-          // layers: the panel is one step brighter than the page
+          // layers: dark — the panel is one step brighter than the page · story 5158: light is one white (page = panel), the line and the whitespace carry the panel
           const lPage = lightnessOf(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
           const lPanel = lightnessOf(await page.locator('[data-slot="ds-row-list"]').first().evaluate((el) => getComputedStyle(el).backgroundColor));
-          expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
+          if (scheme === 'dark') expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
+          else expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
           // rows are ≥ 56 tall and never run past the panel edge
           const panel = (await page.locator('[data-slot="ds-row-list"]').first().boundingBox())!;
           for (const row of await page.locator('[data-slot="ds-list-row"]').all()) {
@@ -407,7 +408,9 @@ for (const scheme of ['light', 'dark'] as const) {
         // the table sits on the panel layer: one step brighter than the page (light and dark)
         const lPage = lightnessOf(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
         const lPanel = lightnessOf(await page.locator('table').first().evaluate((el) => getComputedStyle(el.closest('[data-slot="ds-card"]') ?? el).backgroundColor));
-        expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
+        // story 5158: dark keeps its panel step; light is one white (page = panel)
+        if (scheme === 'dark') expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
+        else expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
       } else {
         expect(await table.isVisible()).toBe(false);
         expect(await cards.count()).toBe(3);

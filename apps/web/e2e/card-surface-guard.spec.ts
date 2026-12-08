@@ -46,8 +46,8 @@ const ROUTES: Array<{ path: string; label: string }> = [
 
 /** 합성 카드를 document.body 직계 자식으로 주입한다(조건 ⑤가 항상 성립하도록 — nearest
  * opaque ancestor가 정확히 body가 되게). id로 반환해 호출부가 지운다. */
-async function injectSyntheticBox(page: Page, background: string): Promise<string> {
-  return page.evaluate((bg) => {
+async function injectSyntheticBox(page: Page, background: string, border = '1px solid rgba(0,0,0,0.2)'): Promise<string> {
+  return page.evaluate(([bg, bd]) => {
     const el = document.createElement('div');
     const id = `card-surface-guard-probe-${Math.random().toString(36).slice(2)}`;
     el.id = id;
@@ -57,51 +57,61 @@ async function injectSyntheticBox(page: Page, background: string): Promise<strin
     el.style.width = '200px';
     el.style.height = '60px';
     el.style.borderRadius = '8px';
-    el.style.border = '1px solid rgba(0,0,0,0.2)';
+    el.style.border = bd;
     el.style.background = bg;
     document.body.appendChild(el);
     return id;
-  }, background);
+  }, [background, border] as const);
 }
 
 async function removeSyntheticBox(page: Page, id: string): Promise<void> {
   await page.evaluate((elId) => { document.getElementById(elId)?.remove(); }, id);
 }
 
-for (const { path: routePath, label } of ROUTES) {
-  test(`배경 위 무표면 상자 = 0 — ${label}`, async ({ page }) => {
-    await page.goto(routePath, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1200); // SSE 앱 — networkidle 대신 짧은 정착 대기(#dev-pixel 교훈, contrast-guard와 동형).
+// story 5158 — two rules, one per theme. DARK keeps the five conditions (a card = a face off the page). LIGHT is one white (page = card = panel), so a card there is «a face off the page OR a visible line» and
+// what is counted is a box with NEITHER (src/lib/card-surface-scan.ts · rule 'face-or-line'). The light rule's numbers are new, its meaning is the old one: a card is a box you can tell from the page.
+for (const theme of ['light', 'dark'] as const) {
+  const rule = theme === 'dark' ? 'face' : 'face-or-line';
+  for (const { path: routePath, label } of ROUTES) {
+    test(`배경 위 무표면 상자 = 0 — ${label} [${theme}]`, async ({ page }) => {
+      await page.addInitScript((t) => window.localStorage.setItem('theme', t), theme);
+      await page.goto(routePath, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html'), `${routePath} — the ${theme} theme did not apply`).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*\bdark\b).*$/, { timeout: 10_000 });
+      await page.waitForTimeout(1200); // SSE 앱 — networkidle 대신 짧은 정착 대기(#dev-pixel 교훈, contrast-guard와 동형).
 
-    // 「안 그려진 0」 배제 — 렌더가 안 된 페이지의 0은 「깨끗함」이 아니다.
-    const nodeCount = await page.evaluate(() => document.querySelectorAll('*').length);
-    const textLength = await page.evaluate(() => document.body.innerText.length);
-    expect(nodeCount, `${routePath} — 페이지가 사실상 안 그려짐(node ${nodeCount}) — 라우트/인증/시드를 먼저 확認할 것`).toBeGreaterThan(50);
-    expect(textLength, `${routePath} — 페이지 텍스트가 사실상 없음(len ${textLength}) — 렌더 실패 의심`).toBeGreaterThan(10);
+      // 「안 그려진 0」 배제 — 렌더가 안 된 페이지의 0은 「깨끗함」이 아니다.
+      const nodeCount = await page.evaluate(() => document.querySelectorAll('*').length);
+      const textLength = await page.evaluate(() => document.body.innerText.length);
+      expect(nodeCount, `${routePath} — 페이지가 사실상 안 그려짐(node ${nodeCount}) — 라우트/인증/시드를 먼저 확認할 것`).toBeGreaterThan(50);
+      expect(textLength, `${routePath} — 페이지 텍스트가 사실상 없음(len ${textLength}) — 렌더 실패 의심`).toBeGreaterThan(10);
 
-    const baseline = await page.evaluate(countSurfacelessBoxes);
-    // 진단: 잡힌 상자(태그.클래스 w×h) — 실패 메시지에 붙여 CI 로그에서 어느 자리인지 바로 보이게(판정에는 안 쓰임).
-    const boxesAtBaseline = await page.evaluate(() => (window as unknown as { __surfacelessBoxes?: string[] }).__surfacelessBoxes ?? []);
+      const count = () => page.evaluate(countSurfacelessBoxes, rule);
+      const baseline = await count();
+      // 진단: 잡힌 상자(태그.클래스 w×h) — 실패 메시지에 붙여 CI 로그에서 어느 자리인지 바로 보이게(판정에는 안 쓰임).
+      const boxesAtBaseline = await page.evaluate(() => (window as unknown as { __surfacelessBoxes?: string[] }).__surfacelessBoxes ?? []);
 
-    // 양성대조 (a) 표면 있는 카드 — 카운트 불변.
-    const surfacedId = await injectSyntheticBox(page, 'var(--card)');
-    const afterSurfaced = await page.evaluate(countSurfacelessBoxes);
-    await removeSyntheticBox(page, surfacedId);
-    expect(afterSurfaced, `${routePath} — 양성대조(a) 실패: 표면 있는 합성 카드가 거짓양성을 냈다(${baseline}→${afterSurfaced})`).toBe(baseline);
+      // 양성대조 — 이 자가 실제로 무는지 매 라우트 · 매 테마에서 확認한다. 주입 상자는 body 직계 · 200×60 · 둥근 모서리.
+      const probe = async (background: string, border: string | undefined) => {
+        const id = await injectSyntheticBox(page, background, border);
+        const n = await count();
+        await removeSyntheticBox(page, id);
+        return n;
+      };
+      if (theme === 'dark') {
+        // (a) 표면 있는 카드 — 카운트 불변.  (b) 투명 카드 — +1.  (c) bg-background 재도색 카드 — +1(PO 지적 2026-09-10 10:40Z).
+        expect(await probe('var(--card)', undefined), `${routePath} — 양성대조(a) 실패: 표면 있는 합성 카드가 거짓양성을 냈다(baseline ${baseline})`).toBe(baseline);
+        expect(await probe('transparent', undefined), `${routePath} — 양성대조(b) 실패: 투명 합성 카드를 못 잡음(자가 고장·이 라우트 실측 불신)(baseline ${baseline})`).toBe(baseline + 1);
+        expect(await probe('var(--background)', undefined), `${routePath} — 양성대조(c) 실패: bg-background 재도색 합성 카드를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
+      } else {
+        // (a) 면은 바탕과 같아도 보이는 선이 있는 카드 — 불변.  (b) 면 없음 + 선 0 — +1(RED).  (c) 바탕색으로 재도색 + 선 0 — +1.  (d) 바탕과 다른 면 + 선 0 — 불변.
+        expect(await probe('var(--card)', undefined), `${routePath} — 양성대조(a) 실패: 선 있는 합성 카드가 거짓양성을 냈다(baseline ${baseline})`).toBe(baseline);
+        expect(await probe('transparent', '0'), `${routePath} — 양성대조(b) 실패: 면도 선도 없는 합성 카드를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
+        expect(await probe('var(--background)', '0'), `${routePath} — 양성대조(c) 실패: 바탕색 재도색 + 선 0 합성 카드를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
+        expect(await probe('#f4f4f4', '0'), `${routePath} — 양성대조(d) 실패: 바탕과 다른 면 카드가 거짓양성을 냈다(baseline ${baseline})`).toBe(baseline);
+      }
 
-    // 양성대조 (b) 투명 카드 — 정확히 +1.
-    const transparentId = await injectSyntheticBox(page, 'transparent');
-    const afterTransparent = await page.evaluate(countSurfacelessBoxes);
-    await removeSyntheticBox(page, transparentId);
-    expect(afterTransparent, `${routePath} — 양성대조(b) 실패: 투명 합성 카드를 못 잡음(자가 고장·이 라우트 실측 불신)(${baseline}→${afterTransparent})`).toBe(baseline + 1);
-
-    // 양성대조 (c) bg-background 재도색 카드 — 정확히 +1(PO 지적 10:40Z 클래스).
-    const repaintedId = await injectSyntheticBox(page, 'var(--background)');
-    const afterRepainted = await page.evaluate(countSurfacelessBoxes);
-    await removeSyntheticBox(page, repaintedId);
-    expect(afterRepainted, `${routePath} — 양성대조(c) 실패: bg-background 재도색 합성 카드를 못 잡음(${baseline}→${afterRepainted})`).toBe(baseline + 1);
-
-    // 양성대조 셋을 통과한 라우트의 실측치만 판정에 쓴다.
-    expect(baseline, `${routePath} — 배경 위 무표면 상자 ${baseline}건 발견(Card/SectionCard로 치환할 것)${baseline > 0 ? ` — ${JSON.stringify(boxesAtBaseline)}` : ''}`).toBe(0);
-  });
+      // 양성대조를 통과한 라우트의 실측치만 판정에 쓴다.
+      expect(baseline, `${routePath} [${theme}] — 배경 위 무표면 상자 ${baseline}건 발견(Card/SectionCard로 치환할 것)${baseline > 0 ? ` — ${JSON.stringify(boxesAtBaseline)}` : ''}`).toBe(0);
+    });
+  }
 }
