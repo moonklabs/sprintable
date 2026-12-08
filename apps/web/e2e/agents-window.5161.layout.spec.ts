@@ -107,6 +107,8 @@ async function open(page: Page, vp: 'd1440' | 'm390', theme: 'light' | 'dark') {
     if (url.pathname === '/api/conversations') return json({ data: [], total: 0 });
     if (url.pathname.startsWith('/api/conversations/recent-outside-project')) return json({ data: [] });
     if (url.pathname === '/api/team-members') return json({ data: AGENTS });
+    // the head button's number before the window opens: the server's count under the window's own rule (switched on · not the system publisher)
+    if (url.pathname === '/api/team-members/agent-count') return json({ data: { active: AGENTS.filter((a) => a.is_active && a.runtime_type !== 'system-publisher').length } });
     if (url.pathname === '/api/me') return json({ data: { role: 'admin' } });
     if (url.pathname === '/api/role-templates') return json({ data: ROLES });
     if (url.pathname.startsWith('/api/agent-retire/')) return json({ data: { open_stories: 2 } });
