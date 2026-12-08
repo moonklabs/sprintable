@@ -65,11 +65,11 @@ describe('AgentSessionStrip (story #4534)', () => {
 
   // story 4979 (PO 11-18): a computer no longer heard says WHEN it was last seen — its OWN last word (`last_heard_at`), never «상태 모름» alone when the server has the time
   it.each([
-    [20_000, '연결이 끊겼어요 · 마지막으로 본 지 방금 전', 'Disconnected · last seen just now'],
-    [3 * 60_000 + 5_000, '연결이 끊겼어요 · 마지막으로 본 지 3분 전', 'Disconnected · last seen 3 min ago'],
-    [59 * 60_000 + 30_000, '연결이 끊겼어요 · 마지막으로 본 지 59분 전', 'Disconnected · last seen 59 min ago'],
-    [61 * 60_000, '연결이 끊겼어요 · 마지막으로 본 지 1시간 전', 'Disconnected · last seen 1 h ago'],
-    [50 * 3_600_000, '연결이 끊겼어요 · 마지막으로 본 지 2일 전', 'Disconnected · last seen 2 d ago'],
+    [20_000, '연결이 끊겼어요 · 방금 전까지 연결돼 있었어요', 'Disconnected · last seen just now'],
+    [3 * 60_000 + 5_000, '연결이 끊겼어요 · 마지막 연결 3분 전', 'Disconnected · last seen 3 min ago'],
+    [59 * 60_000 + 30_000, '연결이 끊겼어요 · 마지막 연결 59분 전', 'Disconnected · last seen 59 min ago'],
+    [61 * 60_000, '연결이 끊겼어요 · 마지막 연결 1시간 전', 'Disconnected · last seen 1 h ago'],
+    [50 * 3_600_000, '연결이 끊겼어요 · 마지막 연결 2일 전', 'Disconnected · last seen 2 d ago'],
   ])('unknown with last_heard_at %i ms ago → «%s» (ko) / «%s» (en)', async (ago, ko, en) => {
     const at = new Date(Date.now() - ago).toISOString();
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'unknown', last_heard_at: at }));

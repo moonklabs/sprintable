@@ -90,14 +90,14 @@ describe('[SID:4832] the move list · a row not on the team', () => {
   const rowOf = (name: string) => rows().find((r) => r.textContent?.includes(name))!;
   const putButtons = () => container.querySelectorAll('[data-testid=setup-put-on-team]');
 
-  it('the line is there BEFORE any tick, the row is tickable but not ticked, there is no separate «프로젝트 팀에 넣기» button here, and a program this computer lacks stays the blocker', async () => {
+  it('the line is there BEFORE any tick, the row is tickable but not ticked, there is no separate «프로젝트에 추가» button here, and a program this computer lacks stays the blocker', async () => {
     stub(() => new Response('{}'));
     agentsNow = () => new Response(JSON.stringify({ agents: [DAMRONG, DAN, KADIR, ZED] }), { status: 200 });
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
     await chooseMove();
     const row = rowOf('담롱');
     expect(row.dataset.state).toBe('needs-team');
-    expect(row.textContent).toContain('Claude Code 에이전트 · 옮기면 프로젝트 팀에도 들어가요'); // line removed → fails
+    expect(row.textContent).toContain('Claude Code 에이전트 · 옮기면 프로젝트에도 추가돼요'); // line removed → fails
     expect(isOff(row.querySelector('[role=checkbox]'))).toBe(false); // tickable
     expect(isOn(row.querySelector('[role=checkbox]'))).toBe(false); // never pre-ticked
     expect(putButtons()).toHaveLength(0); // the move list has one way, not two
@@ -160,13 +160,13 @@ describe('[SID:4576] the two ways · the move list', () => {
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove />);
     const kinds = container.querySelector('[data-testid=setup-kind]') as HTMLElement;
     expect(kinds.textContent).toContain('시작 방법');
-    expect(kinds.textContent).toContain('레시피로 시작레시피의 역할을 에이전트에게 맡기고 첫 일감으로 바로 시작해요');
+    expect(kinds.textContent).toContain('레시피로 시작레시피의 역할을 에이전트에게 맡기고 첫 작업으로 바로 시작해요');
     expect(kinds.textContent).toContain('이미 있는 에이전트 옮기기이 조직에서 일하던 에이전트를 이 컴퓨터로 옮겨요');
     expect(isOn(kindRadio('recipe'))).toBe(true);
     // the recipe way's head line stays as it was
-    expect(text()).toContain('레시피를 고르면 이 컴퓨터의 에이전트가 역할을 맡아 바로 첫 일감을 시작해요.');
+    expect(text()).toContain('레시피를 고르면 이 컴퓨터의 에이전트가 역할을 맡아 바로 첫 작업을 시작해요.');
     await chooseMove();
-    expect(text()).toContain('옮길 에이전트를 고르면 이 컴퓨터의 앱이 받아 가요 — 맡은 역할 · 일감 · 프로젝트 설정은 그대로이고, 첫 일감은 따로 만들지 않아요.');
+    expect(text()).toContain('옮길 에이전트를 고르면 이 컴퓨터의 앱이 가져가요 — 맡은 역할 · 작업 · 프로젝트 설정은 그대로이고, 첫 작업은 따로 만들지 않아요.');
     expect(container.querySelector('[data-testid=setup-recipe-chosen]')).toBeNull();
     expect(container.querySelector('#setup-roles')).toBeNull();
     expect(container.querySelector('#setup-folder')).toBeNull();
@@ -174,7 +174,7 @@ describe('[SID:4576] the two ways · the move list', () => {
     expect(rows().map((r) => [r.querySelector('.font-medium')!.textContent, r.dataset.state])).toEqual([['댄 어윈', 'ok'], ['까디르 QA', 'ok'], ['담롱', 'needs-team']]);
     expect(rows()[0].textContent).toContain('Claude Code 에이전트 · 이 컴퓨터로 옮길 수 있어요'); // 4832: the tool being here is not the agent being here
     expect(rows()[0].textContent).not.toContain('이 컴퓨터에 있음');
-    expect(rows()[2].textContent).toContain('옮기면 프로젝트 팀에도 들어가요'); // 4832: the line says it before any tick; no separate button
+    expect(rows()[2].textContent).toContain('옮기면 프로젝트에도 추가돼요'); // 4832: the line says it before any tick; no separate button
     expect(rows()[2].querySelector('[data-testid=setup-put-on-team]')).toBeNull();
     expect(isOff(rows()[2].querySelector('[role=checkbox]'))).toBe(false); // 4832: tickable (moving it puts it on the team)
     expect(rows().every((r) => !isOn(r.querySelector('[role=checkbox]')))).toBe(true);
@@ -249,7 +249,7 @@ describe('[SID:4576] the two ways · the move list', () => {
     await chooseMove();
     expect(container.querySelector('[data-testid=setup-moved-note]')).toBeNull(); // nothing said before a tick
     await tick('댄 어윈');
-    expect(container.querySelector('[data-testid=setup-moved-note]')?.textContent).toContain('옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요');
+    expect(container.querySelector('[data-testid=setup-moved-note]')?.textContent).toContain('옮기면 이 에이전트에 연결해 둔 MCP 설정은 다시 쓸 수 없게 돼요');
     await tick('까디르 QA'); // no live key → no note for it
     expect(container.querySelectorAll('[data-testid=setup-moved-note]')).toHaveLength(1);
     expect(startRowLine()).toBe('에이전트 2개를 이 컴퓨터로 옮겨요');
@@ -464,7 +464,7 @@ describe('[SID:4576] the move\'s progress — two steps, by name', () => {
     expect(container.querySelector('[data-testid=setup-move-folder-wait]')?.textContent).toBe('댄 어윈은 작업 폴더를 고르면 시작해요 — 창 아래 «이 컴퓨터의 에이전트» 알림에서 [작업 폴더 고르기]를 눌러 주세요');
     expect(container.querySelector('[data-testid=setup-agent-start-failed]')).toBeNull();
     expect(text()).toContain('Sprintable에 연결해요'); // ② waiting
-    expect(text()).not.toContain('첫 일감');
+    expect(text()).not.toContain('첫 작업');
     expect(text()).not.toContain('결과 보기');
   });
 
@@ -587,7 +587,7 @@ describe('[SID:4576] the move\'s progress — two steps, by name', () => {
     expect(text()).toContain('Sprintable에 연결했어요');
     const out = container.querySelector('[data-testid=setup-way-out]') as HTMLElement;
     expect([...out.querySelectorAll('a,button')].map((b) => b.textContent)).toEqual(['홈으로 가기']);
-    expect(text()).toContain('이제 이 컴퓨터에서 일해요 — 다음 일감은 평소처럼 받아요');
+    expect(text()).toContain('이제 이 컴퓨터에서 일해요 — 다음 작업은 평소처럼 받아요');
   });
 
   describe('[SID:5036 · C6] step ③ in the Mac app — the person who came through the first-run line opens the PROJECT\'S CHANNEL', () => {
@@ -1019,7 +1019,7 @@ describe('[SID:5123] the move list · an agent without a runtime · an agent on 
     expect([...row.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['작업 도구 고르기', 'Claude Code', 'Codex', 'OpenCode']);
     const other = container.querySelector('[data-testid=setup-move-row-unsupported]') as HTMLElement;
     expect(other.textContent).toContain('헤르메스');
-    expect(other.textContent).toContain('이 앱에서는 돌릴 수 없는 종류예요');
+    expect(other.textContent).toContain('이 앱에서는 실행할 수 없는 종류예요');
     expect(isOff(other.querySelector('[role=checkbox]'))).toBe(true);
     expect(container.querySelector('[data-testid=setup-move-empty]')).toBeNull();
   });
@@ -1035,7 +1035,7 @@ describe('[SID:5123] the move list · an agent without a runtime · an agent on 
     expect(isOff(checkbox('MCP 에이전트'))).toBe(false);
     await tick('MCP 에이전트');
     const note = rowOf('MCP 에이전트').querySelector('[data-testid=setup-moved-note]');
-    expect(note?.textContent).toContain('옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요'); // last_used_at is null — a key nobody used is cut too
+    expect(note?.textContent).toContain('옮기면 이 에이전트에 연결해 둔 MCP 설정은 다시 쓸 수 없게 돼요'); // last_used_at is null — a key nobody used is cut too
     await tick('댄 어윈');
     expect(startRowLine()).toBe('에이전트 2개를 이 컴퓨터로 옮겨요');
     calls = [];
@@ -1116,6 +1116,6 @@ describe('[SID:5123] the move list · an agent without a runtime · an agent on 
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} canMove />);
     await chooseMove();
     expect(container.querySelector('[data-testid=setup-move-empty]')).toBeNull();
-    expect(container.querySelector('[data-testid=setup-move-row-unsupported]')?.textContent).toContain('이 앱에서는 돌릴 수 없는 종류예요');
+    expect(container.querySelector('[data-testid=setup-move-row-unsupported]')?.textContent).toContain('이 앱에서는 실행할 수 없는 종류예요');
   });
 });

@@ -333,7 +333,7 @@ describe('[4532] phone pairing screen', () => {
     expect(row?.textContent).not.toContain('아직 안 씀');
   });
 
-  it('story 4994 (D-3d): the limit screen in the guest desktop app — a computer\'s own row (label «Mac») says «이 기기 빼기» and its confirmation says «기기»; a phone\'s row beside it stays «이 폰»', async () => {
+  it('story 4994 (D-3d): the limit screen in the guest desktop app — a computer\'s own row (label «Mac») says «이 기기 제거» and its confirmation says «기기»; a phone\'s row beside it stays «이 폰»', async () => {
     const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Sprintable/0.2.264 Chrome/140.0.0.0 Electron/44.4.5 Safari/537.36');
     try {
       registerPost = () => res(409, { error: { code: 'remote_device_limit' } });
@@ -347,9 +347,9 @@ describe('[4532] phone pairing screen', () => {
       await press('코드 붙여넣기');
       await press('페어링');
       const rows = [...container.querySelectorAll('[data-testid="pairing-limit-phone"]')] as HTMLElement[];
-      expect(rows.map((r) => r.querySelector('button')?.textContent)).toEqual(['이 기기 빼기', '이 폰 빼기']);
+      expect(rows.map((r) => r.querySelector('button')?.textContent)).toEqual(['이 기기 제거', '이 폰 제거']);
       await act(async () => { rows[0]!.querySelector('button')!.click(); });
-      expect(rows[0]!.textContent).toContain('이 기기를 뺄까요? · Mac');
+      expect(rows[0]!.textContent).toContain('이 기기를 제거할까요? · Mac');
       expect(rows[0]!.textContent).not.toMatch(/폰/);
       await act(async () => { root.unmount(); }); root = createRoot(container);
       fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -358,12 +358,12 @@ describe('[4532] phone pairing screen', () => {
       });
       installShell(); await render(); await press('코드 붙여넣기'); await press('페어링');
       await act(async () => { (container.querySelector('[data-testid="pairing-limit-phone"] button') as HTMLButtonElement).click(); });
-      expect(container.querySelector('[data-testid="pairing-limit-phone"]')!.textContent).toContain('이 기기를 뺄까요? · Windows PC — 빼면 그 기기로는');
+      expect(container.querySelector('[data-testid="pairing-limit-phone"]')!.textContent).toContain('이 기기를 제거할까요? · Windows PC — 제거하면 그 기기로는');
       expect(container.querySelector('[data-testid="pairing-limit-phone"]')!.textContent).not.toMatch(/폰/);
     } finally { ua.mockRestore(); }
   });
 
-  it('a removal that fails shows no «자리가 하나 비었어요» line (story #4624 · 까디르)', async () => {
+  it('a removal that fails shows no «원격 기기를 하나 더 연결할 수 있어요» line (story #4624 · 까디르)', async () => {
     registerPost = () => res(409, { error: { code: 'remote_device_limit' } });
     const phones = [{ id: 'p-1', label: '내 폰 A', last_used_at: null, pairs: [] }];
     const base = fetchWithAuth.getMockImplementation()!;
@@ -376,11 +376,11 @@ describe('[4532] phone pairing screen', () => {
     await render();
     await press('QR 찍기');
     await press('페어링');
-    await press('이 폰 빼기');
-    await press('이 폰 빼기');
+    await press('이 폰 제거');
+    await press('이 폰 제거');
     expect(fetchWithAuth.mock.calls.some(([url, init]) => url === '/api/remote-devices/p-1' && init?.method === 'DELETE')).toBe(true);
-    expect(document.body.textContent).not.toContain('자리가 하나 비었어요');
-    expect(document.body.textContent).not.toContain('뺐어요');
+    expect(document.body.textContent).not.toContain('원격 기기를 하나 더 연결할 수 있어요');
+    expect(document.body.textContent).not.toContain('제거했어요');
   });
 
   it('story 4994 (D-3e): in the guest desktop app (a computer) a freed place says [다시 붙여넣기] / [Paste again] — the button it really has — never [다시 찍기]', async () => {
@@ -409,7 +409,7 @@ describe('[4532] phone pairing screen', () => {
     } finally { ua.mockRestore(); }
   });
 
-  it('three phones → one [이 폰 빼기] → confirm → the place is free → [다시 찍기] starts the scan again (story #4624 · 까디르)', async () => {
+  it('three phones → one [이 폰 제거] → confirm → the place is free → [다시 찍기] starts the scan again (story #4624 · 까디르)', async () => {
     registerPost = () => res(409, { error: { code: 'remote_device_limit' } });
     const phones = [
       { id: 'p-1', label: '폰 하나', last_used_at: '2026-10-01T00:00:00Z', pairs: [] },
@@ -429,13 +429,13 @@ describe('[4532] phone pairing screen', () => {
     await press('페어링');
     expect(container.querySelectorAll('[data-testid="pairing-limit-phone"]').length).toBe(3);
     const row = [...container.querySelectorAll('[data-testid="pairing-limit-phone"]')][1] as HTMLElement;
-    await act(async () => { [...row.querySelectorAll('button')].find((b) => b.textContent === '이 폰 빼기')!.click(); });
+    await act(async () => { [...row.querySelectorAll('button')].find((b) => b.textContent === '이 폰 제거')!.click(); });
     await settle();
     const askedRow = [...container.querySelectorAll('[data-testid="pairing-limit-phone"]')][1] as HTMLElement;
-    await act(async () => { [...askedRow.querySelectorAll('button')].find((b) => b.textContent === '이 폰 빼기')!.click(); });
+    await act(async () => { [...askedRow.querySelectorAll('button')].find((b) => b.textContent === '이 폰 제거')!.click(); });
     await settle();
     expect(fetchWithAuth.mock.calls.some(([url, init]) => url === '/api/remote-devices/p-2' && init?.method === 'DELETE')).toBe(true);
-    expect(document.body.textContent).toContain('자리가 하나 비었어요');
+    expect(document.body.textContent).toContain('원격 기기를 하나 더 연결할 수 있어요');
     const left = [...container.querySelectorAll('[data-testid="pairing-limit-phone"]')].map((r) => r.textContent ?? '');
     expect(left.length).toBe(2);
     expect(left.some((t) => t.includes('폰 둘'))).toBe(false);
@@ -471,7 +471,7 @@ describe('[4532] phone pairing screen', () => {
     expect(line()).toBe('원격 기기가 셋 다 찼어요');
     expect(document.body.textContent).toContain('내 폰 A');
     expect(document.body.textContent).toContain('내 폰 B');
-    expect(buttons()).toContain('웹에서 빼 주세요');
+    expect(buttons()).toContain('웹에서 제거해 주세요');
     expect(document.body.textContent).toContain('이름 · 마지막 쓴 때');
     expect(document.body.textContent).toContain('아직 안 씀');
     // story #4624 (유나 조건): 「아직 안 씀」 only where last_used_at is null — a phone with a last use reads its relative time
@@ -479,14 +479,14 @@ describe('[4532] phone pairing screen', () => {
     expect(rows[0].textContent).not.toContain('아직 안 씀');
     expect(rows[0].textContent).toContain('그저께');
     expect(rows[1].textContent).toContain('아직 안 씀');
-    expect(document.body.textContent).not.toContain('자리가 하나 비었어요');
-    await press('이 폰 빼기');
-    expect(document.body.textContent).toContain('이 폰을 뺄까요?');
-    await press('이 폰 빼기');
+    expect(document.body.textContent).not.toContain('원격 기기를 하나 더 연결할 수 있어요');
+    await press('이 폰 제거');
+    expect(document.body.textContent).toContain('이 폰을 제거할까요?');
+    await press('이 폰 제거');
     expect(fetchWithAuth.mock.calls.some(([url, init]) => url === '/api/remote-devices/p-1' && init?.method === 'DELETE')).toBe(true);
-    expect(document.body.textContent).toContain('뺐어요 · 내 폰 A');
+    expect(document.body.textContent).toContain('제거했어요 · 내 폰 A');
     expect(container.querySelectorAll('[data-testid="pairing-limit-phone"]').length).toBe(1);
-    expect(document.body.textContent).toContain('자리가 하나 비었어요. [다시 찍기]를 누르면 새 QR로 이어서 페어링해요');
+    expect(document.body.textContent).toContain('원격 기기를 하나 더 연결할 수 있어요. [다시 찍기]를 누르면 새 QR로 이어서 페어링해요');
     expect(buttons()).toContain('다시 찍기');
   });
 
@@ -496,7 +496,7 @@ describe('[4532] phone pairing screen', () => {
     await render();
     await press('QR 찍기');
     await press('페어링');
-    expect(line()).toBe('이 폰은 다른 Sprintable 계정에 등록돼 있어 페어링할 수 없어요 — 그 계정으로 로그인해 페어링하거나, 그 계정의 웹 «데스크톱 앱 › 원격 기기»에서 이 폰을 뺀 뒤 다시 찍어 주세요');
+    expect(line()).toBe('이 폰은 다른 Sprintable 계정에 등록돼 있어 페어링할 수 없어요 — 그 계정으로 로그인해 페어링하거나, 그 계정의 웹 «데스크톱 앱 › 원격 기기»에서 이 폰을 제거한 뒤 다시 찍어 주세요');
     expect(buttons()).toEqual(['다시 찍기']);
   });
 
@@ -506,7 +506,7 @@ describe('[4532] phone pairing screen', () => {
     await render();
     await press('QR 찍기');
     await press('페어링');
-    expect(line()).toBe('이 폰은 다른 조직의 컴퓨터와 이미 페어링돼 있어 여기서는 페어링할 수 없어요 — 그 조직의 웹 «데스크톱 앱 › 원격 기기»에서 이 폰을 뺀 뒤 다시 찍어 주세요');
+    expect(line()).toBe('이 폰은 다른 조직의 컴퓨터와 이미 페어링돼 있어 여기서는 페어링할 수 없어요 — 그 조직의 웹 «데스크톱 앱 › 원격 기기»에서 이 폰을 제거한 뒤 다시 찍어 주세요');
     expect(buttons()).toEqual(['다시 찍기']);
   });
 
@@ -516,7 +516,7 @@ describe('[4532] phone pairing screen', () => {
     await render();
     await press('QR 찍기');
     await press('페어링');
-    expect(line()).toBe('이 폰은 Moonklabs의 컴퓨터와 이미 페어링돼 있어 여기서는 페어링할 수 없어요 — 그 조직의 웹 «데스크톱 앱 › 원격 기기»에서 이 폰을 뺀 뒤 다시 찍어 주세요');
+    expect(line()).toBe('이 폰은 Moonklabs의 컴퓨터와 이미 페어링돼 있어 여기서는 페어링할 수 없어요 — 그 조직의 웹 «데스크톱 앱 › 원격 기기»에서 이 폰을 제거한 뒤 다시 찍어 주세요');
     expect(buttons()).toEqual(['다시 찍기']);
   });
 

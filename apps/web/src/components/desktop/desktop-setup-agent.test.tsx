@@ -174,7 +174,7 @@ describe('[SID:4711] the `agent=` branch of the setup page', () => {
   it('the agent works somewhere else (a live key): the move\'s warning shows under it', async () => {
     agents = list({ live_keys: 1, last_used_at: new Date(Date.now() - 3600_000).toISOString() });
     await open(frag('move,solo'));
-    expect(container.querySelector('[data-testid=setup-moved-note]')!.textContent).toContain('이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요');
+    expect(container.querySelector('[data-testid=setup-moved-note]')!.textContent).toContain('이 에이전트에 연결해 둔 MCP 설정은 다시 쓸 수 없게 돼요');
   });
 
   it('not movable now → the recipe page with its reasons, never the card and never a start of a new agent', async () => {

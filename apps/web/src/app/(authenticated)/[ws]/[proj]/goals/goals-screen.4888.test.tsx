@@ -157,7 +157,7 @@ describe('목표 화면 — 한 장의 구성(머리 · 목록 행 · 상세 열
     expect(rowOf('g1').textContent).toContain('1/6');
     expect(bar('g1').getAttribute('aria-valuenow')).toBe('1');
     expect(bar('g1').getAttribute('aria-valuemax')).toBe('6');
-    expect(bar('g1').getAttribute('aria-label')).toBe('작업');
+    expect(bar('g1').getAttribute('aria-label')).toBe('태스크');
     expect(rowOf('g2').textContent).toContain('13/41');
     expect(rowOf('g4').textContent).not.toContain('0/0');
     expect(bar('g4').getAttribute('aria-valuenow')).toBeNull();

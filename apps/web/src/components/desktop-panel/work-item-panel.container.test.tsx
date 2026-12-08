@@ -53,7 +53,7 @@ describe('WorkItemPanel (container)', () => {
   it('⭐the agent has no story now → one line, no reading view (the server\'s own answer, not an error)', async () => {
     answer = () => ok({ id: AGENT, active_story_id: null });
     await mount();
-    expect(q('panel-none')!.textContent).toBe('지금 하고 있는 일감이 없어요');
+    expect(q('panel-none')!.textContent).toBe('지금 하고 있는 작업이 없어요');
     expect(q('reading-view')).toBeNull(); expect(q('panel-error')).toBeNull();
   });
   it('⭐the read fails → an error with a retry (never «no work item»); the retry reads again and shows the story', async () => {
