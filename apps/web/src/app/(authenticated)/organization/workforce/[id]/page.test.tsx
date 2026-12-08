@@ -133,16 +133,16 @@ describe('AgentDetailPage — story #4129 런타임 신원 1줄 + 재기동 배�
     expect(container.textContent).toContain('런타임 v2.1.0');
   });
 
-  it('needs_restart=true면 «재기동 필요» 배지를 보인다', async () => {
+  it('needs_restart=true면 «다시 시작 필요» 배지를 보인다', async () => {
     stubFetchWithAgent({ client_version: '2.1.0', needs_restart: true });
     await mount();
-    expect(container.textContent).toContain('재기동 필요');
+    expect(container.textContent).toContain('다시 시작 필요');
   });
 
   it('needs_restart=false/null이면 배지를 보이지 않는다', async () => {
     stubFetchWithAgent({ client_version: '2.1.0', needs_restart: null });
     await mount();
-    expect(container.textContent).not.toContain('재기동 필요');
+    expect(container.textContent).not.toContain('다시 시작 필요');
   });
 
   it('런타임 신원 데이터가 전부 없으면(마이그레이션 전 응답 등) 줄 자체를 숨긴다 — placeholder 없음', async () => {
@@ -182,7 +182,7 @@ describe('AgentDetailPage — 시스템 발행 키 관리 숨김(story #3994 CHA
     // 설정 요약 카드도 일반 에이전트에겐 그대로 뜬다(회귀 0).
     expect(container.textContent).toContain('런타임 타입');
     expect(container.textContent).toContain('알림 채널');
-    expect(container.textContent).toContain('수신 계약 요약');
+    expect(container.textContent).toContain('알림 수신 설정 요약');
   });
 
   // story #3994 CHANGES-2(페드루 PO 판정 2026-09-17) — 유나 전수+PO 코드대조 결과
@@ -212,7 +212,7 @@ describe('AgentDetailPage — 시스템 발행 키 관리 숨김(story #3994 CHA
     // 알림 채널·알림 설정 요약 카드(거짓 webhookAdminOnly 사유) 미렌더.
     expect(container.textContent).not.toContain('런타임 타입');
     expect(container.textContent).not.toContain('알림 채널');
-    expect(container.textContent).not.toContain('수신 계약 요약');
+    expect(container.textContent).not.toContain('알림 수신 설정 요약');
   });
 });
 
@@ -614,7 +614,7 @@ describe('AgentDetailPage — 상세 머리(story 4912 · A2)', () => {
     expect(document.body.textContent).not.toContain(koMessages.settings.deactivateAgentDialogBody);
   });
 
-  it('⭐옆 요약 칸(읽기만): 컴퓨터 줄은 «지금 도는 컴퓨터»가 옮겨 온 자리 · 활성 키 있음 — 머리 카드 안에는 그 줄이 없다', async () => {
+  it('⭐옆 요약 칸(읽기만): 컴퓨터 줄은 «지금 실행 중인 컴퓨터»가 옮겨 온 자리 · 활성 키 있음 — 머리 카드 안에는 그 줄이 없다', async () => {
     stubWithPatch({}, () => ({ setup_id: 's1', device_name: '스튜디오 맥', state: 'running', activity: 'working' }));
     await mount();
     const side = container.querySelector('[data-slot="ds-page-split-aside"]')!;

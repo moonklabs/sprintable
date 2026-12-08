@@ -1,4 +1,4 @@
-// story 4677 (UX-1 · P4) AC2 — one thing for «an agent being in a project» (유나 §L ④ ⑤): «프로젝트 팀에 들어가 있어요 / 프로젝트 팀 n곳» (ko) ·
+// story 4677 (UX-1 · P4) AC2 — one thing for «an agent being in a project» (유나 §L ④ ⑤): «프로젝트 n곳에 추가돼 있어요» (ko) ·
 // «On … team» (en). The old words — the «접근 허용 / 접근 차단» counters, «프로젝트에 추가해 주세요», «# project(s) granted» — are gone from
 // the messages. The guard reads EVERY string of both message files (not one key): a counter that comes back anywhere turns this RED.
 // 유나 §L ⑥ rule: a way-finding line must equal the real tab's name (the project-settings tab was «접근 권한» / "Access"; PO renamed it «구성원과 접근» / "Members & access" on 11-10 — the Workforce «Access» tab keeps its name) — what changes is the words
@@ -65,11 +65,11 @@ const translator = (locale: 'ko' | 'en', namespace: string): Translate =>
   (createTranslator as unknown as (o: object) => Translate)({ locale, messages: locale === 'ko' ? ko : en, namespace });
 
 describe('[SID:4677] AC2 — the agent card line (connect rules › agents · admin): connectRulesV3.agentAccessGranted', () => {
-  it('ko: none → «아직 어느 프로젝트 팀에도 없어요» · n → «프로젝트 팀 n곳에 들어가 있어요»', () => {
+  it('ko: none → «아직 어느 프로젝트에도 추가되지 않았어요» · n → «프로젝트 n곳에 추가돼 있어요»', () => {
     const k = translator('ko', 'connectRulesV3');
-    expect(k('agentAccessGranted', { count: 0 })).toBe('아직 어느 프로젝트 팀에도 없어요');
-    expect(k('agentAccessGranted', { count: 1 })).toBe('프로젝트 팀 1곳에 들어가 있어요');
-    expect(k('agentAccessGranted', { count: 3 })).toBe('프로젝트 팀 3곳에 들어가 있어요');
+    expect(k('agentAccessGranted', { count: 0 })).toBe('아직 어느 프로젝트에도 추가되지 않았어요');
+    expect(k('agentAccessGranted', { count: 1 })).toBe('프로젝트 1곳에 추가돼 있어요');
+    expect(k('agentAccessGranted', { count: 3 })).toBe('프로젝트 3곳에 추가돼 있어요');
   });
 
   it("en: none → «Not on any project's team yet» · 1 → «On 1 project's team» · n → «On n projects' teams»", () => {
@@ -81,11 +81,11 @@ describe('[SID:4677] AC2 — the agent card line (connect rules › agents · ad
 });
 
 describe('[SID:4677] AC2 — the workforce chip (agents list): agents.manageProjectsGranted', () => {
-  it('ko: none → «프로젝트 팀 없음» · n → «프로젝트 팀 n곳»', () => {
+  it('ko: none → «어느 프로젝트에도 없음» · n → «프로젝트 n곳»', () => {
     const k = translator('ko', 'agents');
-    expect(k('manageProjectsGranted', { count: 0 })).toBe('프로젝트 팀 없음');
-    expect(k('manageProjectsGranted', { count: 1 })).toBe('프로젝트 팀 1곳');
-    expect(k('manageProjectsGranted', { count: 4 })).toBe('프로젝트 팀 4곳');
+    expect(k('manageProjectsGranted', { count: 0 })).toBe('어느 프로젝트에도 없음');
+    expect(k('manageProjectsGranted', { count: 1 })).toBe('프로젝트 1곳');
+    expect(k('manageProjectsGranted', { count: 4 })).toBe('프로젝트 4곳');
   });
 
   it('en: none → «No project team» · 1 → «1 project team» · n → «n project teams»', () => {
@@ -116,35 +116,35 @@ describe('[SID:4677] AC2 — no hard-coded «허용/차단» toast in a source f
 
 describe('[SID:4677] AC2 — the copy of 유나 §L ⑥, key by key (ko · en); the tab names stay', () => {
   const ROWS: [ns: string, key: string, koText: string, enText: string][] = [
-    ['settings', 'agentProjectAccessPutOn', '{project} 팀에 넣었어요', 'On the {project} team now'],
-    ['settings', 'agentProjectAccessTakeOff', '{project} 팀에서 뺐어요', 'Taken off the {project} team'],
-    ['settings', 'agentProjectAccessPutOnFailed', '{project} 팀에 넣지 못했어요 — 다시 눌러 주세요', "Couldn't put it on the {project} team — try again"],
-    ['settings', 'agentProjectAccessTakeOffFailed', '{project} 팀에서 빼지 못했어요 — 다시 눌러 주세요', "Couldn't take it off the {project} team — try again"],
+    ['settings', 'agentProjectAccessPutOn', '{project}에 추가했어요', 'On the {project} team now'],
+    ['settings', 'agentProjectAccessTakeOff', '{project}에서 제거했어요', 'Taken off the {project} team'],
+    ['settings', 'agentProjectAccessPutOnFailed', '{project}에 추가하지 못했어요 — 다시 눌러 주세요', "Couldn't put it on the {project} team — try again"],
+    ['settings', 'agentProjectAccessTakeOffFailed', '{project}에서 제거하지 못했어요 — 다시 눌러 주세요', "Couldn't take it off the {project} team — try again"],
     // 유나 정정(10-14): the server covers the projects there are NOW only (scope_mode='org' · no auto-grant for later ones) — the line must not promise more
-    ['settings', 'agentScopeAllProjectsBody', '이 조직에 지금 있는 모든 프로젝트 팀에 들어가요.', 'Joins every project team this organization has now.'],
-    ['settings', 'agentScopeSpecificProjectsBody', '고른 프로젝트 팀에만 들어가요.', 'Joins only the project teams you pick.'],
-    ['settings', 'agentSeatCaption', '들어간 프로젝트 팀이 몇 곳이든 이 에이전트는 좌석 1개로 세요.', "This agent counts as one seat however many project teams it's on."],
-    ['settings', 'projectAccessSubtitle', '이 프로젝트 팀에 들어갈 조직 구성원을 골라요.', "Choose which organization members are on this project's team."],
-    ['settings', 'projectAccessGrantFailed', '팀에 넣지 못했어요', "Couldn't put on the team"],
-    ['settings', 'projectAccessRevokeFailed', '팀에서 빼지 못했어요', "Couldn't take off the team"],
-    ['settings', 'projectAccessAlwaysAllowed', '늘 들어감', 'Always on the team'],
+    ['settings', 'agentScopeAllProjectsBody', '이 조직에 지금 있는 모든 프로젝트에 추가돼요.', 'Joins every project team this organization has now.'],
+    ['settings', 'agentScopeSpecificProjectsBody', '고른 프로젝트에만 추가돼요.', 'Joins only the project teams you pick.'],
+    ['settings', 'agentSeatCaption', '추가된 프로젝트가 몇 곳이든 이 에이전트는 좌석 1개로 세요.', "This agent counts as one seat however many project teams it's on."],
+    ['settings', 'projectAccessSubtitle', '이 프로젝트에 추가할 조직 구성원을 골라요.', "Choose which organization members are on this project's team."],
+    ['settings', 'projectAccessGrantFailed', '프로젝트에 추가하지 못했어요', "Couldn't put on the team"],
+    ['settings', 'projectAccessRevokeFailed', '프로젝트에서 제거하지 못했어요', "Couldn't take off the team"],
+    ['settings', 'projectAccessAlwaysAllowed', '항상 접근 가능', 'Always on the team'],
     // the cell values the two settings screens draw (agent-project-access-section · project-access-section) — set before this PR, pinned here so the
     // «옛 문구 0» guard keeps those screens too (까디르: «Granted» / «Blocked» put back in en used to stay GREEN)
     // 유나 §L ⑥h — the project-side settings section's two success toasts («이름 · 한 일» like 4678's putOnTeamDone: no particle, no honorific)
-    ['settings', 'projectMemberPutOn', '{name} · 이 프로젝트 팀에 넣었어요', "{name} · On this project's team now"],
-    ['settings', 'projectMemberTakeOff', '{name} · 이 프로젝트 팀에서 뺐어요', "{name} · Taken off this project's team"],
-    ['settings', 'projectAccessAllowed', '들어감', 'On the team'],
-    ['settings', 'projectAccessBlocked', '안 들어감', 'Not on the team'],
-    ['settings', 'projectAccessGrantedLabel', '들어간 프로젝트', 'On the team'],
+    ['settings', 'projectMemberPutOn', '{name} · 이 프로젝트에 추가했어요', "{name} · On this project's team now"],
+    ['settings', 'projectMemberTakeOff', '{name} · 이 프로젝트에서 제거했어요', "{name} · Taken off this project's team"],
+    ['settings', 'projectAccessAllowed', '추가됨', 'On the team'],
+    ['settings', 'projectAccessBlocked', '추가 안 됨', 'Not on the team'],
+    ['settings', 'projectAccessGrantedLabel', '추가된 프로젝트', 'On the team'],
     ['agents', 'accessTab', '접근 권한', 'Access'],
     ['agents', 'matrixTitle', '접근 권한 매트릭스', 'Access matrix'],
-    ['agents', 'matrixDescription', '칸을 누르면 그 프로젝트 팀에 넣거나 빼요.', "Click a cell to put the agent on or take it off that project's team."],
-    ['agents', 'matrixGrantedCount', '팀에 들어감', 'on a team'],
-    ['agents', 'matrixCellGranted', '들어감 — 눌러서 빼기', 'On the team — click to take off'],
-    ['agents', 'matrixCellBlocked', '안 들어감 — 눌러서 넣기', 'Not on the team — click to put on'],
-    ['agents', 'matrixLegendGranted', '들어감', 'On the team'],
-    ['agents', 'matrixLegendBlocked', '안 들어감', 'Not on the team'],
-    ['recruiter', 'scopeQuestion', '새 에이전트를 어느 프로젝트 팀에 넣을까요?', 'Which project teams should the new agent join?'],
+    ['agents', 'matrixDescription', '칸을 누르면 그 프로젝트에 추가하거나 제거해요.', "Click a cell to put the agent on or take it off that project's team."],
+    ['agents', 'matrixGrantedCount', '추가됨', 'on a team'],
+    ['agents', 'matrixCellGranted', '추가됨 — 눌러서 제거', 'On the team — click to take off'],
+    ['agents', 'matrixCellBlocked', '추가 안 됨 — 눌러서 추가', 'Not on the team — click to put on'],
+    ['agents', 'matrixLegendGranted', '추가됨', 'On the team'],
+    ['agents', 'matrixLegendBlocked', '추가 안 됨', 'Not on the team'],
+    ['recruiter', 'scopeQuestion', '새 에이전트를 어느 프로젝트에 추가할까요?', 'Which project teams should the new agent join?'],
     ['recruiter', 'scopeStepGuide', '만든 뒤에도 접근 권한 탭에서 바꿀 수 있어요.', 'You can change this later in the Access tab.'],
   ];
   const at = (tree: unknown, ns: string, key: string) => ((tree as Record<string, Record<string, string>>)[ns] ?? {})[key];
@@ -154,11 +154,11 @@ describe('[SID:4677] AC2 — the copy of 유나 §L ⑥, key by key (ko · en); 
     expect(at(en, ns, key)).toBe(enText);
   });
 
-  it('the plural lines: «전체 n개 프로젝트에 부여돼요» is «프로젝트 팀 n곳 모두에 들어가요» (1 → «하나뿐인 프로젝트 팀에 들어가요» — ko has only «other», so the single case is =1)', () => {
+  it('the plural lines: «전체 n개 프로젝트에 부여돼요» is «프로젝트 n곳 모두에 추가돼요» (1 → «하나뿐인 프로젝트에 추가돼요» — ko has only «other», so the single case is =1)', () => {
     const k = translator('ko', 'settings');
     const e = translator('en', 'settings');
-    expect(k('agentScopeAllProjectsHint', { count: 1 })).toBe('하나뿐인 프로젝트 팀에 들어가요.');
-    expect(k('agentScopeAllProjectsHint', { count: 4 })).toBe('프로젝트 팀 4곳 모두에 들어가요.');
+    expect(k('agentScopeAllProjectsHint', { count: 1 })).toBe('하나뿐인 프로젝트에 추가돼요.');
+    expect(k('agentScopeAllProjectsHint', { count: 4 })).toBe('프로젝트 4곳 모두에 추가돼요.');
     expect(e('agentScopeAllProjectsHint', { count: 1 })).toBe('Joins the only project team.');
     expect(e('agentScopeAllProjectsHint', { count: 3 })).toBe('Joins all 3 project teams.');
   });

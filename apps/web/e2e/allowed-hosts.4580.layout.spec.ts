@@ -108,35 +108,35 @@ for (const width of [1440, 390]) for (const theme of ['L', 'D'] as const) {
     await open(page, { kind: 'profile', width, theme, api: profile([]) });
     await expect(row).toContainText('허용한 주소가 없어요');
     await expect(row.getByRole('button')).toHaveCount(0);
-    await expect(row).not.toContainText('빼면 바로 적용돼요'); // nothing to remove: no «applies right away» line
+    await expect(row).not.toContainText('제거하면 바로 적용돼요'); // nothing to remove: no «applies right away» line
     await shot(page, row, `4580-ac2-1-1-empty-${theme}-${width}`);
 
     await open(page, { kind: 'profile', width, theme, api: { ...profile(['gitlab.com']), 'DELETE /api/agents/a1/run-profile/allowed-hosts/gitlab.com': { data: { host: 'gitlab.com', removed: true } } } });
     await expect(row).toContainText('gitlab.com');
     await expect(row).toContainText('이 에이전트가 묻지 않고 연결할 수 있는 주소예요');
-    await expect(row).toContainText('빼면 바로 적용돼요 — 그 주소는 다음 연결부터 다시 물어요');
+    await expect(row).toContainText('제거하면 바로 적용돼요 — 그 주소는 다음 연결부터 다시 물어요');
     await shot(page, row, `4580-ac2-1-2-one-${theme}-${width}`);
     await shot(page, section, `4580-ac2-1-6-group-head-${theme}-${width}`); // the group's head line and the row's own line, both
-    await row.getByRole('button', { name: /빼기/ }).click();
-    await expect(page.getByRole('status')).toHaveText('뺐어요 · gitlab.com');
+    await row.getByRole('button', { name: /제거/ }).click();
+    await expect(page.getByRole('status')).toHaveText('제거했어요 · gitlab.com');
     await expect(row).toContainText('허용한 주소가 없어요');
     await shot(page, section, `4580-ac2-1-5-removed-${theme}-${width}`);
 
     await open(page, { kind: 'profile', width, theme, api: profile(['api.github.com', 'gitlab.com', 'pypi.org']) });
-    await expect(row.getByRole('button', { name: /빼기/ })).toHaveCount(3);
+    await expect(row.getByRole('button', { name: /제거/ })).toHaveCount(3);
     await shot(page, row, `4580-ac2-1-3-many-${theme}-${width}`);
 
     await open(page, { kind: 'profile', width, theme, api: profile(['gitlab.com', 'pypi.org'], false) });
     await expect(row).toContainText('pypi.org');
     await expect(row.getByRole('button')).toHaveCount(0); // not even a disabled one
-    await expect(row).not.toContainText('빼면 바로 적용돼요'); // they cannot remove: no line about removing
+    await expect(row).not.toContainText('제거하면 바로 적용돼요'); // they cannot remove: no line about removing
     await shot(page, row, `4580-ac2-1-4-no-remove-${theme}-${width}`);
 
     await open(page, { kind: 'profile', width, theme, api: profile([LONG, 'pypi.org']) });
     const remove = row.getByRole('button', { name: new RegExp(LONG.replace(/\./g, '\\.')) });
     await expect(remove).toBeVisible();
     const fits = await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
-    expect(fits, 'a long host wraps inside the row — [빼기] is not pushed out').toBe(true);
+    expect(fits, 'a long host wraps inside the row — [제거] is not pushed out').toBe(true);
     await shot(page, row, `4580-ac2-4-2-long-host-${theme}-${width}`);
   });
 }

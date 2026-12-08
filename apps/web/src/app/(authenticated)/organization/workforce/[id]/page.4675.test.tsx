@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// story 4675 (UX-1 · F2 · AC3 · Yuna §I ②③) — the workforce detail says where the agent is: a reported session → «지금 도는 컴퓨터:
-// {name} · {state}» (the DM strip's word) · bound but never run → «{name}에 연결됨 · 아직 안 돌았어요» · neither → no line. The
+// story 4675 (UX-1 · F2 · AC3 · Yuna §I ②③) — the workforce detail says where the agent is: a reported session → «지금 실행 중인 컴퓨터:
+// {name} · {state}» (the DM strip's word) · bound but never run → «{name}에 연결됨 · 아직 실행하지 않았어요» · neither → no line. The
 // «연결된 기기 보기» link (to `/desktop#device=<setup_id>`) for an org owner/admin only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -62,20 +62,20 @@ async function mount(embedded = false) {
 const SLOW = 30_000;
 const line = () => container.querySelector('[data-testid=agent-running-on]');
 
-describe('[SID:4675] AgentDetailPage — «지금 도는 컴퓨터»', () => {
+describe('[SID:4675] AgentDetailPage — «지금 실행 중인 컴퓨터»', () => {
   it('a reported session → the line with the strip\'s word · the link to that device for an admin', async () => {
     stub({ setup_id: SETUP, device_name: 'yoonjae의 맥', state: 'working', activity: 'working', limit: null, bound_setup_id: SETUP, bound_device_name: 'yoonjae의 맥' });
     await mount();
-    expect(line()?.textContent).toContain('지금 도는 컴퓨터: yoonjae의 맥 · 작업 중'); // reverted → null
+    expect(line()?.textContent).toContain('지금 실행 중인 컴퓨터: yoonjae의 맥 · 작업 중'); // reverted → null
     const link = line()?.querySelector('[data-testid=agent-see-devices]') as HTMLAnchorElement;
     expect(link.textContent).toBe('연결된 기기 보기');
     expect(link.getAttribute('href')).toBe(`/desktop#device=${SETUP}`);
   }, SLOW);
 
-  it('bound, never run → «{name}에 연결됨 · 아직 안 돌았어요» · a member sees no link', async () => {
+  it('bound, never run → «{name}에 연결됨 · 아직 실행하지 않았어요» · a member sees no link', async () => {
     stub({ setup_id: null, device_name: null, state: null, bound_setup_id: SETUP, bound_device_name: '스튜디오 맥' }, 'member');
     await mount();
-    expect(line()?.textContent).toBe('스튜디오 맥에 연결됨 · 아직 안 돌았어요');
+    expect(line()?.textContent).toBe('스튜디오 맥에 연결됨 · 아직 실행하지 않았어요');
     expect(line()?.querySelector('[data-testid=agent-see-devices]')).toBeNull();
   }, SLOW);
 
@@ -84,7 +84,7 @@ describe('[SID:4675] AgentDetailPage — «지금 도는 컴퓨터»', () => {
     dashboardCtx.value = { navV3Flags: { desktopDownloadEnabled: false } };
     stub({ setup_id: SETUP, device_name: 'yoonjae의 맥', state: 'working', activity: 'working', limit: null, bound_setup_id: SETUP, bound_device_name: 'yoonjae의 맥' });
     await mount();
-    expect(line()?.textContent).toBe('지금 도는 컴퓨터: yoonjae의 맥 · 작업 중');
+    expect(line()?.textContent).toBe('지금 실행 중인 컴퓨터: yoonjae의 맥 · 작업 중');
     expect(line()?.querySelector('[data-testid=agent-see-devices]')).toBeNull(); // reverted (role alone) → the link
     await act(async () => { root.unmount(); }); root = createRoot(container); vi.resetModules();
     dashboardCtx.value = {}; // a shell that says nothing → no link (fail closed)
@@ -110,7 +110,7 @@ describe('[SID:4675] AgentDetailPage — «지금 도는 컴퓨터»', () => {
 });
 
 describe('[SID:4832] AgentDetailPage on the app\'s own server', () => {
-  it('one computer there: no «지금 도는 컴퓨터» line and no link to a device list that is not drawn — for a running agent and a bound-never-run one; a hosted server keeps the line', async () => {
+  it('one computer there: no «지금 실행 중인 컴퓨터» line and no link to a device list that is not drawn — for a running agent and a bound-never-run one; a hosted server keeps the line', async () => {
     stub({ setup_id: SETUP, device_name: 'yoonjae의 맥', state: 'working', activity: 'working', limit: null, bound_setup_id: SETUP, bound_device_name: 'yoonjae의 맥' });
     await mount(true);
     expect(line()).toBeNull();
@@ -122,6 +122,6 @@ describe('[SID:4832] AgentDetailPage on the app\'s own server', () => {
     await act(async () => { root.unmount(); }); root = createRoot(container); vi.resetModules();
     stub({ setup_id: SETUP, device_name: 'yoonjae의 맥', state: 'working', activity: 'working', limit: null, bound_setup_id: SETUP, bound_device_name: 'yoonjae의 맥' });
     await mount(false);
-    expect(line()?.textContent).toContain('지금 도는 컴퓨터: yoonjae의 맥 · 작업 중');
+    expect(line()?.textContent).toContain('지금 실행 중인 컴퓨터: yoonjae의 맥 · 작업 중');
   }, SLOW);
 });
