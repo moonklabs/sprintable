@@ -3,7 +3,7 @@
 // A `presence` frame that names what changed is applied to the snapshot — no ask of /team-presence. Asking the whole list again on every frame was one request per
 // frame per open tab: with 20 agents and 100 people on one server, 51 of the people's 63 requests/s (docs/agent-activity-ui-slowdown-2026-12.md).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { RealtimeProvider } from '@/components/realtime-provider';
 import { presenceChangesOf, useTeamPresence, withPresenceChanges, type TeamPresenceItem } from './use-team-presence';
@@ -35,7 +35,8 @@ let fetchMock: ReturnType<typeof vi.fn>;
 let shown: TeamPresenceItem[] = [];
 
 function Inner() {
-  shown = useTeamPresence(true);
+  const items = useTeamPresence(true);
+  useEffect(() => { shown = items; });
   return null;
 }
 
