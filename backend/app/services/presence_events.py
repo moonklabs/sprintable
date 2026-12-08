@@ -132,43 +132,16 @@ async def _send_conversation_working(org_id, conversation_id) -> None:
 
 
 async def emit_presence(org_id, changes: list[dict] | None = None) -> None:
-    """A presence change: told ONCE to every other process (one org-wide notice, `_announce_presence`), and handed to this process's own
-    window (`receive_presence`). Merging happens only where the frames go out — per process, per organization, at most one frame per
-    `SCENT_WINDOW_SEC` to each of its people — so a change waits at most one window end to end, whichever process made it.
-    Why not merge before telling the others: each process merged on its own, so with the API workers and the stream process apart an
-    organization got up to one frame per window FROM EACH (three a second with two API workers), and each of those frames was one
-    NOTIFY per person (100 people with 20 agents each in one organization: 97,607 frames in 6 minutes —
-    docs/scale-test-100-people-2000-agents-log.md)."""
-    org = str(org_id)
-    _announce_presence(org, changes)
-    await receive_presence(org, changes)
-
-
-async def receive_presence(org_id: str, changes: list[dict] | None) -> None:
-    """This process's window for the organization's presence — fed by a change made here (`emit_presence`) and by the notice another process
-    sent (`pg_pubsub._dispatch_received` · `event_broker.redis_consume_loop`, target «org»)."""
-    await _PRESENCE.offer(org_id, changes)
-
-
-def _announce_presence(org_id: str, changes: list[dict] | None) -> None:
-    """One notice for the whole organization (target «org»), not one per person: the processes that hear it hand it on to their own
-    streams. The sender's own process skips it (`instance_id`) — it already took the change in. Best-effort, not awaited: the caller
-    (a message, a stream opening) does not wait on the database for a screen signal."""
-    try:
-        from app.services.event_broker import event_broker
-        from app.services.pg_pubsub import fire_and_forget
-
-        fire_and_forget(event_broker.publish("org", org_id, "presence", {"changes": changes} if changes else {}))
-    except Exception:
-        logger.warning("announce presence failed org=%s", org_id, exc_info=True)
+    """조직마다 `SCENT_WINDOW_SEC`에 한 번(`_Coalesced`) — 그 사이의 변경은 멤버별로 합쳐 한 프레임에 실린다."""
+    await _PRESENCE.offer(str(org_id), changes)
 
 
 async def _publish_presence(org_id: str, merged: dict) -> None:
     bare = merged.pop(None, False)
-    _send_presence(org_id, None if bare else list(merged.values()))
+    await _send_presence(org_id, None if bare else list(merged.values()))
 
 
-def _send_presence(org_id: str, changes: list[dict] | None = None) -> None:
+async def _send_presence(org_id, changes: list[dict] | None = None) -> None:
     """팀 presence(online/idle/working) 변경 트리거 — 무엇이 바뀌었는지(`changes`)를 싣는다.
 
     수신자 스코프(#2139 §3, 오르테가 확定): **org 전체** — 호출부(agent_gateway.py 커넥트/
@@ -181,16 +154,11 @@ def _send_presence(org_id: str, changes: list[dict] | None = None) -> None:
     full refetch, so the cost was frames × tabs × the list (20 agents + 100 people on one server: 51 of the people's 63 requests/s, the backend's CPU
     gone to it — docs/agent-activity-ui-slowdown-2026-12.md). Only org-wide facts ride here: `active_story` is filtered by the caller's projects
     (#4350) and stays on `/team-presence`. Without `changes` (a caller that cannot say what changed) the frame is the old trigger and tabs refetch.
-
-    Recipients: the organization's people whose stream is open in THIS process (`events.push_to_org_people_here`) — every process
-    sends its own people the frame; none of them sends a NOTIFY per person any more (the notice went out once, `_announce_presence`).
-    No replay record either: a tab asks `/team-presence` again whenever its stream reconnects (web `use-team-presence.ts`), so a
-    presence frame missed in the gap is not lost (docs/scale-test-100-people-2000-agents-log.md).
     """
     try:
-        from app.routers.events import push_to_org_people_here
+        from app.routers.events import push_to_org_members
 
-        push_to_org_people_here(org_id, "presence", {"changes": changes} if changes else {})
+        await push_to_org_members(str(org_id), "presence", {"changes": changes} if changes else {})
     except Exception:
         logger.warning("emit presence failed org=%s", org_id, exc_info=True)
 

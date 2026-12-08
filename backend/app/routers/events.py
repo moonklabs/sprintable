@@ -61,7 +61,6 @@ from app.services.member_resolver import (
     org_recipient_ids,
     resolve_auth_member,
     resolve_member_identity,
-    ResolvedMember,
     UNNAMED_MEMBER_LABEL,
 )
 
@@ -80,8 +79,6 @@ logger = logging.getLogger(__name__)
 # ─── Agent connection registry (S2/S3: 에이전트별 SSE) ───────────────────────
 # member_id (str) → set[Queue] — 다중 연결 지원, 해제 시 해당 queue만 제거
 _agent_connections: dict[str, set[asyncio.Queue[dict]]] = defaultdict(set)
-# org_id (str) → the PEOPLE (members of type human) with a stream open in THIS process: who an org-wide screen signal (presence) reaches here, without asking the database
-_org_people_here: dict[str, set[str]] = defaultdict(set)
 
 _SSE_BATCH_SIZE = 10  # 배치 전달 청크 크기
 
@@ -439,14 +436,6 @@ async def push_to_org_members(
             _push_to_agent(mid, {"event_type": event_type, **data})
 
 
-def push_to_org_people_here(org_id: str, event_type: str, data: dict) -> None:
-    """The org-wide screen signal to the organisation's people whose stream is open in THIS process — local queues only: no NOTIFY, no replay record.
-    For a signal every process hears once (presence: `presence_events`) and hands on to its own streams. The same people `push_to_org_members(member_ids=None)`
-    reaches (members of type human ∪ org_members — `resolve_member_identity` types both «human»), counted from the open streams instead of asked from the database."""
-    for mid in list(_org_people_here.get(org_id, ())):
-        _push_local(mid, {"event_type": event_type, **data})
-
-
 def _should_skip_live_event(eid: str | None, sent_event_ids: set[str]) -> bool:
     """story #3026 — 라이브 루프의 pre-yield dedup 판단을 순수함수로 뽑아 직접 단위테스트
     가능하게 한다(generate()는 클로저라 직접 호출 불가). `sent_event_ids`는 **연결-로컬**
@@ -636,13 +625,7 @@ class EventResponse(BaseModel):
 async def _resolve_stream_member(
     auth: AuthContext, member_id: uuid.UUID | None, org_id: uuid.UUID, db: AsyncSession,
 ) -> uuid.UUID:
-    return (await _resolve_stream_identity(auth, member_id, org_id, db))[0]
-
-
-async def _resolve_stream_identity(
-    auth: AuthContext, member_id: uuid.UUID | None, org_id: uuid.UUID, db: AsyncSession,
-) -> tuple[uuid.UUID, ResolvedMember]:
-    """/events/stream 구독자 신원 게이트 — 통과하면 (구독할 member id, 그 신원 — type으로 사람인지 안다), 아니면 HTTPException.
+    """/events/stream 구독자 신원 게이트 — 통과하면 구독할 member id, 아니면 HTTPException.
 
     story #4178(PO CHANGES) — 엔드포인트와 테스트가 같은 함수를 부르도록 뽑았다(테스트가 이
     블록을 옮겨 적으면 원본이 바뀌어도 복제본만 초록으로 남는다). 판정 자체는 무변경."""
@@ -669,7 +652,7 @@ async def _resolve_stream_identity(
     if not is_api_key:
         if member_row.user_id is None or str(member_row.user_id) != auth.user_id:
             raise HTTPException(status_code=403, detail="Cannot subscribe to another member's stream")
-    return resolved_member_id, member_row
+    return resolved_member_id
 
 
 @router.get("/stream")
@@ -710,8 +693,7 @@ async def agent_event_stream(
     from app.core.database import async_session_factory
 
     async with async_session_factory() as db:
-        resolved_member_id, _identity = await _resolve_stream_identity(auth, member_id, org_id, db)
-    _is_person = _identity.type == "human"
+        resolved_member_id = await _resolve_stream_member(auth, member_id, org_id, db)
 
     # AC1(S-COMM-05): Last-Event-ID 헤더 우선, 쿼리 파라미터 fallback (RFC 8895)
     _header_last_id = request.headers.get("Last-Event-ID") or request.headers.get("last-event-id")
@@ -735,8 +717,6 @@ async def agent_event_stream(
     member_id_str = str(resolved_member_id)
     queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=200)
     _agent_connections[member_id_str].add(queue)
-    if _is_person:
-        _org_people_here[str(org_id)].add(member_id_str)
 
     # story #2128: 연결 시작 시점에 이미 종료 예정 시각을 갖고 태어난다(#2161과 동일 원리 —
     # "시작할 때 이미 끝날 시각을 갖고 태어나게"). monotonic — 벽시계 조정에 영향 안 받음.
@@ -1040,12 +1020,6 @@ async def agent_event_stream(
             _agent_connections[member_id_str].discard(queue)
             if not _agent_connections[member_id_str]:
                 _agent_connections.pop(member_id_str, None)
-                if _is_person:
-                    _people = _org_people_here.get(str(org_id))
-                    if _people is not None:
-                        _people.discard(member_id_str)
-                        if not _people:
-                            _org_people_here.pop(str(org_id), None)
 
     return StreamingResponse(
         generate(),
