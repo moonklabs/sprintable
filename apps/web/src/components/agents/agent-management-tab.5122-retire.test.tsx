@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 5122 — «지우기»: a switched-OFF agent can be deleted from the list by the people who see the on/off toggle. The row's «⋯» menu offers it only on an agent that is OFF and is not the server's own
+// story 5122 — «삭제»: a switched-OFF agent can be deleted from the list by the people who see the on/off toggle. The row's «⋯» menu offers it only on an agent that is OFF and is not the server's own
 // publisher; opening it asks the server's PLAN first (`POST /api/agent-retire/{id}` with `dry_run: true` — nothing changes) for the count of the open stories the agent still holds; the dialog says plainly
 // that it cannot be undone · the key is void · the past stays; confirming presses it (`dry_run: false`) and the row leaves the list.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,40 +58,40 @@ const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[
 const dialogButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.textContent ?? '').trim() === text && b.closest('[role="alertdialog"], [role="dialog"]'));
 async function settle() { await act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); }); }
 
-describe('에이전트 지우기(story 5122)', () => {
-  it('⭐«지우기»는 꺼진 에이전트의 메뉴에 있다', async () => {
+describe('에이전트 삭제(story 5122)', () => {
+  it('⭐«삭제»는 꺼진 에이전트의 메뉴에 있다', async () => {
     await mount();
-    expect(await openMenu('off')).toContain('지우기');
+    expect(await openMenu('off')).toContain('삭제');
   });
 
-  it('⭐켜진 에이전트의 메뉴엔 «지우기»가 없다(먼저 끄는 순서)', async () => {
+  it('⭐켜진 에이전트의 메뉴엔 «삭제»가 없다(먼저 끄는 순서)', async () => {
     await mount();
     const items = await openMenu('on');
-    expect(items.some((x) => /비활성화/.test(x))).toBe(true); // the menu is there (the toggle) — and no «지우기»
-    expect(items).not.toContain('지우기');
+    expect(items.some((x) => /비활성화/.test(x))).toBe(true); // the menu is there (the toggle) — and no «삭제»
+    expect(items).not.toContain('삭제');
   });
 
-  it('⭐시스템 발행(서버 자신의 발행자)의 줄엔 «지우기»가 없다', async () => {
+  it('⭐시스템 발행(서버 자신의 발행자)의 줄엔 «삭제»가 없다', async () => {
     await mount();
     const trigger = row('pub')!.querySelector('[data-slot="ds-row-actions-trigger"]');
-    if (trigger) expect(await openMenu('pub')).not.toContain('지우기');
+    if (trigger) expect(await openMenu('pub')).not.toContain('삭제');
     else expect(trigger).toBeNull();
   });
 
-  it('⭐관리자가 아니면 «지우기»도 «비활성화/활성화»도 없다(한 조건) — 줄에 메뉴 자체가 없다', async () => {
+  it('⭐관리자가 아니면 «삭제»도 «비활성화/활성화»도 없다(한 조건) — 줄에 메뉴 자체가 없다', async () => {
     await mount('member');
     expect(row('off')).not.toBeNull();
     expect(row('off')!.querySelector('[data-slot="ds-row-actions-trigger"]')).toBeNull();
   });
 
-  it('⭐누르면 먼저 계획을 묻고(dry_run: true) 대화상자가 «되돌릴 수 없음 · 키 무효 · 지난 기록은 남음»과 담당 열린 스토리 수를 말한다 — 아직 지우지 않았다', async () => {
+  it('⭐누르면 먼저 계획을 묻고(dry_run: true) 대화상자가 «되돌릴 수 없음 · 키 무효 · 지난 기록은 남음»과 담당 열린 스토리 수를 말한다 — 아직 삭제하지 않았다', async () => {
     await mount();
     await openMenu('off');
-    await act(async () => { menuItem('지우기')!.click(); });
+    await act(async () => { menuItem('삭제')!.click(); });
     await settle();
     expect(posts).toEqual([{ url: '/api/agent-retire/off', body: JSON.stringify({ dry_run: true }) }]);
     const text = document.body.textContent ?? '';
-    expect(text).toContain('꺼진 에이전트 지우기');
+    expect(text).toContain('꺼진 에이전트 삭제');
     expect(text).toContain('되돌릴 수 없어요');
     expect(text).toContain('키는 쓸 수 없게');
     expect(text).toContain('지난 메시지와 스토리 기록은 남아요');
@@ -103,36 +103,36 @@ describe('에이전트 지우기(story 5122)', () => {
     openStories = 0;
     await mount();
     await openMenu('off');
-    await act(async () => { menuItem('지우기')!.click(); });
+    await act(async () => { menuItem('삭제')!.click(); });
     await settle();
     expect(document.body.textContent ?? '').not.toContain('열린 스토리가');
   });
 
-  it('⭐지우기를 누르면 dry_run: false로 그 id에 나가고 줄이 목록에서 빠지고 «에이전트를 지웠어요.»가 뜬다', async () => {
+  it('⭐삭제를 누르면 dry_run: false로 그 id에 나가고 줄이 목록에서 빠지고 «에이전트를 삭제했어요.»가 뜬다', async () => {
     await mount();
     await openMenu('off');
-    await act(async () => { menuItem('지우기')!.click(); });
+    await act(async () => { menuItem('삭제')!.click(); });
     await settle();
-    await act(async () => { dialogButton('지우기')!.click(); });
+    await act(async () => { dialogButton('삭제')!.click(); });
     await settle();
     expect(posts.map((p) => JSON.parse(p.body).dry_run)).toEqual([true, false]);
     expect(posts[1].url).toBe('/api/agent-retire/off');
     expect(row('off')).toBeNull();
-    expect(container.textContent ?? '').toContain('에이전트를 지웠어요.');
+    expect(container.textContent ?? '').toContain('에이전트를 삭제했어요.');
   });
 
-  it('⭐지우는 동안 확정 단추 글은 «지우는 중…»(낱말 — 점 셋이 아님)이고 두 단추가 잠긴다', async () => {
+  it('⭐삭제하는 동안 확정 단추 글은 «삭제하는 중…»(낱말 — 점 셋이 아님)이고 두 단추가 잠긴다', async () => {
     let release!: () => void;
     holdRun = new Promise<void>((r) => { release = r; });
     await mount();
     await openMenu('off');
-    await act(async () => { menuItem('지우기')!.click(); });
+    await act(async () => { menuItem('삭제')!.click(); });
     await settle();
-    await act(async () => { dialogButton('지우기')!.click(); });
+    await act(async () => { dialogButton('삭제')!.click(); });
     await settle();
     const pending = [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.closest('[role="alertdialog"], [role="dialog"]'));
-    expect(pending.map((b) => (b.textContent ?? '').trim())).toContain('지우는 중…');
-    const footer = pending.filter((b) => ['취소', '지우는 중…'].includes((b.textContent ?? '').trim()));
+    expect(pending.map((b) => (b.textContent ?? '').trim())).toContain('삭제하는 중…');
+    const footer = pending.filter((b) => ['취소', '삭제하는 중…'].includes((b.textContent ?? '').trim()));
     expect(footer.length).toBe(2);
     expect(footer.every((b) => b.disabled)).toBe(true);
     expect(document.body.textContent ?? '').not.toContain('...');
@@ -141,10 +141,10 @@ describe('에이전트 지우기(story 5122)', () => {
     expect(row('off')).toBeNull();
   });
 
-  it('취소하면 아무것도 지우지 않는다', async () => {
+  it('취소하면 아무것도 삭제하지 않는다', async () => {
     await mount();
     await openMenu('off');
-    await act(async () => { menuItem('지우기')!.click(); });
+    await act(async () => { menuItem('삭제')!.click(); });
     await settle();
     await act(async () => { dialogButton('취소')!.click(); });
     await settle();
@@ -156,9 +156,9 @@ describe('에이전트 지우기(story 5122)', () => {
     runStatus = 409; runCode = 'AGENT_RETIRE_BUSY';
     await mount();
     await openMenu('off');
-    await act(async () => { menuItem('지우기')!.click(); });
+    await act(async () => { menuItem('삭제')!.click(); });
     await settle();
-    await act(async () => { dialogButton('지우기')!.click(); });
+    await act(async () => { dialogButton('삭제')!.click(); });
     await settle();
     expect(container.textContent ?? '').toContain('잠시 뒤 다시 눌러 주세요');
     expect(row('off')).not.toBeNull();

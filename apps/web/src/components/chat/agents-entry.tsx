@@ -12,7 +12,7 @@ import { useOrgAgents } from './use-org-agents';
 
 /**
  * story 5161 — the «에이전트 N» button on the chat list's head (the person's own choice of place: the head button, not the «⋯» menu · not the list's end) and the window it opens.
- * `?hire=1` in the address opens the window on «새로 들이기» (the way back from the desktop app, AC4); closing it takes the mark off the address.
+ * `?hire=1` in the address opens the window on «에이전트 추가» (the way back from the desktop app, AC4); closing it takes the mark off the address.
  */
 export function AgentsEntry() {
   const t = useTranslations('chats.agentsWindow');
