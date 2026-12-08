@@ -160,4 +160,35 @@ async def test_the_number_of_statements_does_not_grow_with_the_number_of_agents(
     small, _ = await _statements_of_one_sweep(monkeypatch, stalled=2, finished=2)
     large, _ = await _statements_of_one_sweep(monkeypatch, stalled=40, finished=60)
     assert small == large, {"2 stalled + 2 finished": small, "40 stalled + 60 finished": large}
-    assert large <= 4, large  # the lock · the one read · the one insert (· the closing statement the driver adds)
+    assert large <= 5, large  # the lock · the one read · the re-check · the one insert (· the closing statement the driver adds)
+
+
+async def test_an_agent_that_finishes_between_the_read_and_the_insert_gets_no_abandoned(monkeypatch) -> None:
+    """The writers of `verified` / `abandoned_explicit` do not take the sweep's advisory lock: one that commits after the sweep's read must still stop the `abandoned`
+    (the sweep asks again right before the insert). Here the terminal row is stored by a wrapper right after the read returns."""
+    from app.core.database import async_session_factory
+
+    async with async_session_factory() as db:
+        try:
+            monkeypatch.setattr(db, "commit", db.flush)
+            await _reset(db)
+            finishing, staying = uuid.uuid4(), uuid.uuid4()
+            for agent in (finishing, staying):
+                await _event(db, "config_generated", agent)
+            real_execute = db.execute
+            reads = {"n": 0}
+
+            async def execute(statement, *args, **kwargs):
+                result = await real_execute(statement, *args, **kwargs)
+                reads["n"] += 1
+                if reads["n"] == 2:  # 1 = the lock, 2 = the sweep's read of the stalled agents' events
+                    await _event(db, "verified", finishing, ago="1 second")
+                return result
+
+            monkeypatch.setattr(db, "execute", execute)
+            assert await f.sweep_abandoned_onboarding(db) == 1
+            monkeypatch.setattr(db, "execute", real_execute)
+            got = {r.agent_id for r in (await db.execute(select(OnboardingEvent).where(OnboardingEvent.event == "abandoned"))).scalars().all()}
+            assert got == {staying}
+        finally:
+            await db.rollback()

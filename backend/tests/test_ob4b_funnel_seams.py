@@ -67,6 +67,7 @@ async def test_sweep_emits_abandoned_for_stalled_agent():
     db.execute = AsyncMock(side_effect=[
         MagicMock(),                                        # RC-2: sweep advisory xact lock
         _rows([(agent, "config_generated"), (agent, "first_auth_seen")]),  # 후보 에이전트들의 도달 이벤트 — 한 번의 읽기(story 5168)
+        _scalars([agent]),                                  # 넣기 직전 다시 확인: 아직 끝나지 않음
     ])
     n = await f.sweep_abandoned_onboarding(db)
     assert n == 1
@@ -75,7 +76,7 @@ async def test_sweep_emits_abandoned_for_stalled_agent():
     row = rows[0]
     assert row.event == "abandoned" and row.agent_id == agent
     assert row.failure_reason == "stream_unreachable"
-    assert db.execute.await_count == 2  # lock + one read, however many agents
+    assert db.execute.await_count == 3  # lock + one read + the re-check, however many agents
     db.commit.assert_awaited_once()
 
 
@@ -92,6 +93,25 @@ async def test_sweep_skips_terminal_no_double_count():
     assert n == 0
     db.add.assert_not_called()
     db.add_all.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_sweep_skips_an_agent_that_finished_between_the_read_and_the_insert():
+    """story 5168 (codex): `verified` / `abandoned_explicit` writers do not take the sweep's lock — the re-check right before the insert drops them."""
+    done, stalled = uuid.uuid4(), uuid.uuid4()
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.add_all = MagicMock()
+    db.flush = AsyncMock()
+    db.commit = AsyncMock()
+    db.execute = AsyncMock(side_effect=[
+        MagicMock(),
+        _rows([(done, "config_generated"), (stalled, "config_generated")]),
+        _scalars([stalled]),                                # `done` got a terminal event after the read
+    ])
+    assert await f.sweep_abandoned_onboarding(db) == 1
+    (rows,) = db.add_all.call_args[0]
+    assert [r.agent_id for r in rows] == [stalled]
 
 
 # ─── first_auth_seen / stream_connected 배선 회귀 가드 ────────────────────────

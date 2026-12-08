@@ -366,6 +366,12 @@ async def sweep_abandoned_onboarding(
     )).all():
         events_of.setdefault(agent_id, set()).add(event)
 
+    if events_of:
+        # Writers of `verified` / `abandoned_explicit` do not take the sweep's lock — ask again right before the insert (one more statement, however many agents)
+        # so an agent that finished since the read above is not given an `abandoned` on top; the gap left is the flush itself, as in the per-agent loop.
+        still_stalled = set((await db.execute(_stalled_agents_select(threshold))).scalars().all())
+        events_of = {agent_id: events for agent_id, events in events_of.items() if agent_id in still_stalled}
+
     rows = [
         _onboarding_event_row(event="abandoned", agent_id=agent_id, failure_reason=_derive_abandon_reason(events))
         for agent_id, events in events_of.items()
