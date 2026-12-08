@@ -5891,6 +5891,13 @@
         "count": "{count}",
         "lead": "Files changed in this session's folder on {device} — only names and line counts are shown (no content is sent)",
         "leadNoDevice": "Files changed in this session's folder — only names and line counts are shown (no content is sent)",
+        "leadProject": "Files changed in this project's folder on {device} — only file names and line counts are shown (no content is sent)",
+        "leadProjectNoDevice": "Files changed in this project's folder — only file names and line counts are shown (no content is sent)",
+        "group": {
+          "project": "Project folder",
+          "worktree": "Working folder",
+          "agents": "Agents: {names}"
+        },
         "loading": "Reading on the computer…",
         "empty": "No files changed",
         "more": "There are more — {total} in all",
@@ -5920,6 +5927,7 @@
           "session_gone": "This session is no longer on that computer",
           "expired": "The list expired — reload it",
           "no_folder": "The session's working folder was not found",
+          "no_project_folder": "This project has no folder on this computer. You can select one when you start an agent.",
           "not_enabled": "Viewing files from a phone is turned off on this computer",
           "not_a_repo": "This folder is not a git repository",
           "not_repo_root": "This folder is not the top folder of its git repository",

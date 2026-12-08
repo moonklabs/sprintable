@@ -39,6 +39,8 @@ PER_PERSON_INTERVAL = timedelta(seconds=3)
 POLL_INTERVAL = timedelta(seconds=1)  # one look at a pending read per second (Kadir 5817 lens #4): every look takes the command row's lock
 AUDIT_RETENTION = timedelta(days=90)  # an audit line (who · which computer · how many) lives 90 days, then the sweep takes it; the account purge takes a person's lines at once (lens #5)
 LIST_MAX = 200
+GROUPS_MAX = 8  # story 5166 (P3b): the folders of one project a read may bring back (the project's own folder and the working folders of its agents here)
+GROUP_AGENTS_MAX = 16
 REPORT_FILES_MAX = 1000  # what a computer may SEND (the server keeps LIST_MAX of them and says there is more)
 NAME_MAX = 240
 BODY_MAX = 512 * 1024
@@ -148,11 +150,23 @@ class ChangedFileReport(BaseModel):
     hidden: bool = False  # the computer already hid it (a sensitive name): `name` is empty then
 
 
+class ChangedGroupReport(BaseModel):
+    """story 5166 (P3b): one folder of the project and the changes in it — its kind, the folder's LAST name only (never a path), the agents of this project that work in it, the files."""
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["project", "worktree"]
+    name: str = Field(max_length=4096)
+    agent_ids: list[uuid.UUID] = Field(default_factory=list, max_length=GROUP_AGENTS_MAX)
+    files: list[ChangedFileReport] = Field(max_length=REPORT_FILES_MAX)
+    more: bool = False
+
+
 class ChangesReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     files: list[ChangedFileReport] = Field(max_length=REPORT_FILES_MAX)
     more: bool = False  # the computer's own «there were more than I sent»
+    groups: list[ChangedGroupReport] | None = Field(default=None, max_length=GROUPS_MAX)  # story 5166: a read that was asked for a PROJECT answers in groups (`files` is then empty)
 
 
 def parse_report(raw: bytes) -> ChangesReport:
@@ -165,10 +179,9 @@ def parse_report(raw: bytes) -> ChangesReport:
         raise DesktopRelayError(422, "invalid_changes", exc.errors(include_url=False, include_input=False, include_context=False)[0]["msg"]) from exc
 
 
-def shaped(report: ChangesReport) -> dict:
-    """The stored list: at most LIST_MAX rows, every name cleaned and cut, every sensitive name hidden (name and old name both), counts kept only for a shown row."""
+def _rows_of(files: list[ChangedFileReport]) -> list[dict]:
     rows: list[dict] = []
-    for f in report.files[:LIST_MAX]:
+    for f in files[:LIST_MAX]:
         full, old_full = _shown(f.name), _shown(f.old_name) if f.old_name else None  # judged on the whole name, cut only for showing
         name, old = full[:NAME_MAX], old_full[:NAME_MAX] if old_full else None
         hidden = f.hidden or is_sensitive_path(full) or is_sensitive_path(old_full)
@@ -176,7 +189,35 @@ def shaped(report: ChangesReport) -> dict:
             rows.append({"status": f.status, "name": None, "old_name": None, "adds": None, "dels": None, "binary": False, "hidden": True})
         else:
             rows.append({"status": f.status, "name": name, "old_name": old, "adds": f.adds, "dels": f.dels, "binary": f.binary, "hidden": False})
-    return {"files": rows, "more": report.more or len(report.files) > LIST_MAX, "total": len(report.files)}
+    return rows
+
+
+def _group_leaf(shown: str) -> str:
+    parts = [p for p in unicodedata.normalize("NFKC", shown).replace("\\", "/").split("/") if p.strip()]  # the same folding the sensitivity rule uses: a full-width slash is a slash here too
+    return parts[-1] if parts else ""
+
+
+def shaped(report: ChangesReport) -> dict:
+    """The stored list: at most LIST_MAX rows, every name cleaned and cut, every sensitive name hidden (name and old name both), counts kept only for a shown row.
+    story 5166: a project read's groups are shaped the same way, each group's folder name by the same rule (a sensitive folder name is not shown)."""
+    out: dict = {"files": _rows_of(report.files), "more": report.more or len(report.files) > LIST_MAX, "total": len(report.files)}
+    if report.groups is not None:
+        groups: list[dict] = []
+        for g in report.groups[:GROUPS_MAX]:
+            full = _group_leaf(_shown(g.name))  # a folder's LAST name only (a computer that sends a path does not get it shown), judged as a folder name: `.ssh` is hidden here though it is the last segment
+            hidden = _segment_sensitive(full, last=False) or is_sensitive_path(full)
+            groups.append({
+                "kind": g.kind, "name": None if hidden else full[:NAME_MAX], "hidden": hidden, "agent_ids": [str(a) for a in g.agent_ids],
+                "files": _rows_of(g.files), "more": g.more or len(g.files) > LIST_MAX, "total": len(g.files),
+            })
+        out["groups"] = groups
+        out["total"] = sum(g["total"] for g in groups)
+    return out
+
+
+def file_count(stored: dict) -> int:
+    """how many rows a stored list holds — its own files and every group's"""
+    return len(stored.get("files") or []) + sum(len(g.get("files") or []) for g in stored.get("groups") or [])
 
 
 # ── who ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -234,6 +275,7 @@ class ReadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     session_key: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    project_id: uuid.UUID | None = None  # story 5166 (P3b): the room's project — the read then covers the project's folders on that computer, not only this session's folder
 
 
 async def take_limit_locks(db: AsyncSession, setup: DesktopSetup, user_id: uuid.UUID, *, road: str) -> None:
@@ -252,6 +294,17 @@ def lines_of_machine(setup: DesktopSetup):
     return select(DesktopSetup.id).where(DesktopSetup.org_id == setup.org_id, DesktopSetup.machine_key == setup.machine_key, DesktopSetup.revoked_at.is_(None))
 
 
+async def _project_of_agent_and_person(db: AsyncSession, *, org_id: uuid.UUID, user_id: uuid.UUID, agent_id: uuid.UUID, project_id: uuid.UUID) -> bool:
+    """story 5166: the project a read is asked for is one of THIS agent's and one this person can open (the computer judges it once more from its own files — the server's word is never what it believes)"""
+    from app.models.member import AgentProjectProfile
+    from app.services.project_auth import has_project_access
+
+    mine = (await db.execute(
+        select(AgentProjectProfile.project_id).where(AgentProjectProfile.member_id == agent_id, AgentProjectProfile.project_id == project_id)
+    )).first()
+    return mine is not None and await has_project_access(db, user_id, project_id, org_id)
+
+
 async def create_read(db: AsyncSession, *, member_id: uuid.UUID, user_id: uuid.UUID, org_id: uuid.UUID, agent_id: uuid.UUID, body: ReadRequest) -> tuple[uuid.UUID, datetime]:
     """→ (the command's id, when the read ends). The caller commits."""
     from app.services import remote_control
@@ -264,6 +317,8 @@ async def create_read(db: AsyncSession, *, member_id: uuid.UUID, user_id: uuid.U
         raise DesktopRelayError(403, "not_allowed_to_read_changes", "only the person who paired this computer can read its changes")
     if not await remote_control.is_enabled(db, org_id):
         raise DesktopRelayError(409, remote_control.OFF_CODE, "remote control is off for this organization")
+    if body.project_id is not None and not await _project_of_agent_and_person(db, org_id=org_id, user_id=user_id, agent_id=agent_id, project_id=body.project_id):
+        raise DesktopRelayError(403, "not_allowed_to_read_changes", "that project is not one of this agent's that you can open")
     now = _now()
     if setup.id not in await _reachable(db, {setup.id}, now):
         raise DesktopRelayError(409, "device_unreachable", "that computer has not been heard from")
@@ -289,8 +344,9 @@ async def create_read(db: AsyncSession, *, member_id: uuid.UUID, user_id: uuid.U
     )).scalar_one()
     if busy:
         raise DesktopRelayError(409, "changes_busy", "that computer is already reading its changes")
+    payload = {"session_key": session.session_key, **({"project_id": str(body.project_id)} if body.project_id is not None else {})}
     cmd = await enqueue_command(
-        db, setup=setup, kind="read_changes", payload={"session_key": session.session_key}, idempotency_key=f"changes:{uuid.uuid4()}", requested_by=member_id,
+        db, setup=setup, kind="read_changes", payload=payload, idempotency_key=f"changes:{uuid.uuid4()}", requested_by=member_id,
     )
     expires_at = now + READ_TTL
     db.add(DesktopChangesRead(command_id=cmd.id, setup_id=setup.id, viewer_id=user_id, agent_member_id=agent_id, expires_at=expires_at))
@@ -335,10 +391,16 @@ async def write_result(db: AsyncSession, setup: DesktopSetup, command_id: uuid.U
     if still is None:
         await db.execute(delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id))
         raise DesktopRelayError(409, "changes_session_gone", "that session is no longer this agent's on that computer")
+    # the answer's shape follows the ask: a read for a project answers in groups alone, a read of the session's folder in files alone (a computer that mixes them is refused, not shown half)
+    asked_project = isinstance(cmd.payload, dict) and cmd.payload.get("project_id") is not None
+    if asked_project and (report.groups is None or report.files):
+        raise DesktopRelayError(422, "invalid_changes", "a read for a project answers in groups")
+    if not asked_project and report.groups is not None:
+        raise DesktopRelayError(422, "invalid_changes", "a read of a session's folder answers in files")
     stored = shaped(report)
     row.payload, row.written_at = stored, _now()
     await db.flush()
-    return len(stored["files"])
+    return file_count(stored)
 
 
 # ── ③ the person reads ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -376,6 +438,12 @@ async def read_result(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
         may_read(setup, user_id) and await org_role(db, org_id, user_id) is not None and await remote_control.is_enabled(db, org_id)
         and await can_view(db, user_id=user_id, org_id=org_id, agent_id=agent_id)
     )
+    project_asked = cmd.payload.get("project_id") if isinstance(cmd.payload, dict) else None
+    if allowed and project_asked is not None:  # story 5166: the person's way into THIS project is asked again now (it may have been taken away since the question)
+        try:
+            allowed = await _project_of_agent_and_person(db, org_id=org_id, user_id=user_id, agent_id=agent_id, project_id=uuid.UUID(str(project_asked)))
+        except ValueError:
+            allowed = False
     if not allowed:  # the pairing, the line or the seat is gone since the question: nothing stays
         await db.execute(delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id))
         raise not_found
@@ -384,10 +452,10 @@ async def read_result(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
             await db.execute(delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id))
         else:
             await db.execute(update(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id).values(polled_at=now))  # after the command row's lock: the module's one order
-        return {"state": cmd.state, "code": cmd.result_code, "files": None, "more": False, "total": 0}
+        return {"state": cmd.state, "code": cmd.result_code, "files": None, "more": False, "total": 0, "groups": None}
     if cmd.state not in ("delivered", "acked", "done"):  # a list whose command ended failed / rejected (a stale rejection that came after it was stored): not given, and not kept
         await db.execute(delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id))
-        return {"state": cmd.state, "code": cmd.result_code, "files": None, "more": False, "total": 0}
+        return {"state": cmd.state, "code": cmd.result_code, "files": None, "more": False, "total": 0, "groups": None}
     taken = (await db.execute(
         delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id, DesktopChangesRead.viewer_id == user_id, DesktopChangesRead.payload.is_not(None))
         .returning(DesktopChangesRead.payload)
@@ -395,9 +463,10 @@ async def read_result(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
     if taken is None:  # the other reader of the same id got it first
         raise not_found
     files = taken.get("files") or []
-    db.add(DesktopChangesAudit(org_id=org_id, viewer_id=user_id, setup_id=setup.id, command_id=command_id, file_count=len(files)))  # who · which computer · how many — no name, no content
-    logger.info("desktop changes read: viewer=%s setup=%s command=%s files=%d", user_id, setup.id, command_id, len(files))  # counts and ids only
-    return {"state": "done", "code": cmd.result_code, "files": files, "more": bool(taken.get("more")), "total": int(taken.get("total") or len(files))}
+    counted = file_count(taken)
+    db.add(DesktopChangesAudit(org_id=org_id, viewer_id=user_id, setup_id=setup.id, command_id=command_id, file_count=counted))  # who · which computer · how many — no name, no content
+    logger.info("desktop changes read: viewer=%s setup=%s command=%s files=%d", user_id, setup.id, command_id, counted)  # counts and ids only
+    return {"state": "done", "code": cmd.result_code, "files": files, "more": bool(taken.get("more")), "total": int(taken.get("total") or counted), "groups": taken.get("groups")}
 
 
 # ── the queue's own ───────────────────────────────────────────────────────────────────────────────────────────────────────

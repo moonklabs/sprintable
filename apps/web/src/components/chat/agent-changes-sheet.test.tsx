@@ -49,6 +49,59 @@ const rows = () => [...document.body.querySelectorAll('[data-testid="agent-chang
 
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: unknown }) => <a href={href} {...rest}>{children as never}</a> }));
 
+describe('AgentChangesSheet — a read for the room\'s project (story 5166 · P3b)', () => {
+  const groupsBody = { state: 'done', code: 'ok', more: false, total: 3, files: [], groups: [
+    { kind: 'worktree', name: 'mirko-5166', hidden: false, agent_ids: ['a-1'], files: [file({ name: 'src/x.ts' }), file({ name: 'y.ts', status: 'added', adds: null, dels: null })], more: false, total: 2 },
+    { kind: 'project', name: 'sprintable', hidden: false, agent_ids: [], files: [file({ name: 'README.md' })], more: false, total: 1 },
+    { kind: 'worktree', name: 'quiet', hidden: false, agent_ids: [], files: [], more: false, total: 0 },
+  ] };
+  async function openProject(d: ChangesDeps, locale: 'ko' | 'en' = 'ko') {
+    await act(async () => {
+      root.render(
+        <NextIntlClientProvider locale={locale} messages={locale === 'ko' ? koMessages : enMessages} timeZone="Asia/Seoul">
+          <AgentChangesSheet agentId="a-1" sessionKey="s-1" projectId="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" agentNames={{ 'a-1': '미르코' }} deviceName="SYJ-MacBook-Pro" open onOpenChange={() => {}} deps={d} />
+        </NextIntlClientProvider>,
+      );
+    });
+    for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve(); });
+  }
+  it('every folder with changes is a section — «프로젝트 폴더» for the project\'s own, the last name for a working folder, who works there by known names — and a folder with none is not drawn', async () => {
+    const { d } = deps([json(200, groupsBody)]);
+    await openProject(d);
+    const groups = [...document.body.querySelectorAll('[data-testid="agent-changes-group"]')];
+    expect(groups.map((g) => g.querySelector('[data-testid="agent-changes-group-title"]')!.textContent)).toEqual(['mirko-5166', koMessages.chats.agentSession.changes.group.project]);
+    expect(groups[0]!.querySelector('[data-testid="agent-changes-group-agents"]')!.textContent).toBe('에이전트: 미르코');
+    expect(groups[1]!.querySelector('[data-testid="agent-changes-group-agents"]')).toBeNull();
+    expect(groups.map((g) => g.querySelectorAll('[data-testid="agent-changes-row"]').length)).toEqual([2, 1]);
+    expect(q('[data-testid="agent-changes-lead"]')!.textContent).toBe(koMessages.chats.agentSession.changes.leadProject.replace('{device}', 'SYJ-MacBook-Pro'));
+    expect(document.body.textContent).not.toContain('git 저장소가 아니에요');
+  });
+  it('a plain list that an older app answered for a project ask (no groups) is led as the session\'s own folder — the lead follows what came, not what was asked', async () => {
+    const { d } = deps([json(200, { state: 'done', code: 'ok', more: false, total: 1, files: [file({ name: 'a.ts' })], groups: null })]);
+    await openProject(d);
+    expect(rows()).toHaveLength(1);
+    expect(q('[data-testid="agent-changes-lead"]')!.textContent).toBe(koMessages.chats.agentSession.changes.lead.replace('{device}', 'SYJ-MacBook-Pro'));
+  });
+  it('a project with nothing changed is the plain «바뀐 파일이 없어요» (never a refusal sentence); a computer with no folder for the project says so in one line', async () => {
+    const { d } = deps([json(200, { state: 'done', code: 'ok', more: false, total: 0, files: [], groups: [] })]);
+    await openProject(d);
+    expect(q('[data-testid="agent-changes-empty"]')!.textContent).toBe(koMessages.chats.agentSession.changes.empty);
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    const { d: d2 } = deps([json(200, { state: 'failed', code: 'no_project_folder' })]);
+    await openProject(d2);
+    const p = q('[data-testid="agent-changes-problem"]')!;
+    expect(p.getAttribute('data-problem')).toBe('no_project_folder');
+    expect(p.textContent).toBe(koMessages.chats.agentSession.changes.problem.no_project_folder);
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    const { d: d3 } = deps([json(200, groupsBody)]);
+    await openProject(d3, 'en');
+    expect(q('[data-testid="agent-changes-group-title"]')!.textContent).toBe('mirko-5166');
+    expect(q('[data-testid="agent-changes-group-agents"]')!.textContent).toBe('Agents: 미르코');
+  });
+});
+
 describe('AgentChangesSheet — the files line (story 4983 · PO 11-20)', () => {
   const HREF = '/phone-files?setup_id=11111111-2222-4333-8444-555555555555&agent_id=a-1';
   it('the LAST thing in the body is one line — «이 프로젝트 파일 전부 보기» (en: See all files of this project) — to exactly the address it was given', async () => {
