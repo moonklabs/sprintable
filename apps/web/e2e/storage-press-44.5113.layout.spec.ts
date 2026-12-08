@@ -135,8 +135,8 @@ for (const dark of [false, true]) {
         expect(reachable(first).length, 'the list scene has its presses').toBeGreaterThanOrEqual(10);
         expect(under44(first), 'first scene presses under a 44 hand').toEqual([]);
         expect(sharing(first), 'first scene presses sharing ground').toEqual([]);
-        // ② the folder drawer: opened by the real «전체 자산» button
-        await page.getByRole('button', { name: '전체 자산' }).first().tap();
+        // ② the folder drawer: opened by the real «전체 파일» button
+        await page.getByRole('button', { name: '전체 파일' }).first().tap();
         await settle(page, treeRow(page, '문서'));
         await markFoldArrows(page);
         const tree = await page.evaluate(SCAN);
@@ -190,7 +190,7 @@ for (const dark of [false, true]) {
       });
       test(`[SID:5113] ${width} touch: the inline «new folder» form's two buttons are 44 hands (${tag})`, async ({ page }) => {
         await openStorage(page, width, dark);
-        await page.getByRole('button', { name: '전체 자산' }).first().tap();
+        await page.getByRole('button', { name: '전체 파일' }).first().tap();
         await settle(page, treeRow(page, '문서'));
         await page.getByRole('button', { name: /새 폴더|New folder/ }).first().tap(); await frames(page);
         const form = await page.evaluate(SCAN);
@@ -207,7 +207,7 @@ for (const dark of [false, true]) {
       await markFoldArrows(page);
       const m = await page.evaluate(() => {
         const box = (e: Element | null) => { if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
-        const rows = Array.from(document.querySelectorAll('div[role="button"][aria-pressed]')).filter((r) => r.getClientRects().length > 0).filter((r) => (r.textContent || '').match(/^(전체 자산|문서|하위 폴더|이미지)$/) || (r.querySelector('span.truncate')?.textContent || '').match(/^(전체 자산|문서|하위 폴더|이미지)$/));
+        const rows = Array.from(document.querySelectorAll('div[role="button"][aria-pressed]')).filter((r) => r.getClientRects().length > 0).filter((r) => (r.textContent || '').match(/^(전체 파일|문서|하위 폴더|이미지)$/) || (r.querySelector('span.truncate')?.textContent || '').match(/^(전체 파일|문서|하위 폴더|이미지)$/));
         const nf = Array.from(document.querySelectorAll('button')).find((b) => b.getClientRects().length > 0 && /새 폴더|New folder/.test(b.getAttribute('aria-label') || ''));
         const arrow = Array.from(document.querySelectorAll('[data-fold-arrow]')).find((s) => s.querySelector('svg'));
         return { rows: rows.map((r) => box(r)![1]), newFolder: box(nf ?? null), arrow: box(arrow ?? null) };

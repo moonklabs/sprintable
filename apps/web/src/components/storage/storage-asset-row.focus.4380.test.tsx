@@ -50,7 +50,7 @@ describe('파일 검색칸 초점([SID:4380] · 4910 ds Input)', () => {
       root.render(
         <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
           <StorageAssetList
-            assets={[]} summaryText="0개 자산 · 0 B" viewMode="list" onViewModeChange={noop} search="" onSearchChange={noop} sort="date" onSortChange={noop}
+            assets={[]} summaryText="0개 파일 · 0 B" viewMode="list" onViewModeChange={noop} search="" onSearchChange={noop} sort="date" onSortChange={noop}
             selectedAssetId={null} onSelectAsset={noop} onDeleteAsset={noop} onDownloadAsset={noop} onUploadFile={noop}
             resolveFolderLabel={() => null} loading={false} error={false} onRetry={noop}
             isSearchActive={false} hasMore={false} loadingMore={false} onLoadMore={noop}

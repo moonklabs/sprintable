@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// story #4277(CI 36138526074) — e2e가 행 출현을 기다리다(자산 0) 테스트 제한시간까지 걸렸다. 목록 몸통이 지금 상태를 싣고(data-state),
+// story #4277(CI 36138526074) — e2e가 행 출현을 기다리다(파일 0) 테스트 제한시간까지 걸렸다. 목록 몸통이 지금 상태를 싣고(data-state),
 // e2e는 «불러오는 중»을 벗어나길 짧게 기다려 한 번 읽는다 — 그 상태 값이 실제 화면 갈래와 맞는지 고정한다.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -43,8 +43,8 @@ describe('스토리지 목록 몸통 상태(data-state · story #4277 e2e 대기
   it.each([
     ['불러오는 중', { loading: true, assets: [ASSET] }, 'loading'],
     ['실패', { error: true }, 'error'],
-    ['자산 0', {}, 'empty'],
-    ['자산 있음', { assets: [ASSET] }, 'rows'],
+    ['파일 0', {}, 'empty'],
+    ['파일 있음', { assets: [ASSET] }, 'rows'],
   ] as const)('%s → %s', async (_label, opts, expected) => {
     expect(await stateFor(opts)).toBe(expected);
   });
