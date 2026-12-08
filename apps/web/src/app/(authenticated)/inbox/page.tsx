@@ -122,7 +122,7 @@ function AgentJoinedDetailPanel({
       </div>
 
       {notification.body ? (
-        <div className="rounded-xl border border-overlay-line-1 bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
+        <div className="rounded-xl border border-overlay-line-1 dark:bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
           {notification.body}
         </div>
       ) : null}
@@ -590,7 +590,7 @@ export default function InboxPage() {
             <p className="mb-2 text-editorial-meta font-medium text-muted-foreground">{t('workflowExecutionLabel')}</p>
             <div className="flex flex-col gap-1.5">
               {workflowExecs.slice(0, 5).map((exec) => (
-                <div key={exec.id} className="flex items-center gap-2 rounded-lg bg-ds-surface-sunk px-3 py-2 text-xs">
+                <div key={exec.id} className="flex items-center gap-2 rounded-lg dark:bg-ds-surface-sunk px-3 py-2 text-xs">
                   {exec.status === 'matched' ? (
                     // story #2590(TIER1 아이콘) — text-warning은 tint 유무와 무관하게 3.0 미달
                     // (실측, #2420 doc) — text-foreground로 잠정 통일.
@@ -718,7 +718,7 @@ export default function InboxPage() {
                                   return (
                                     <div key={n.id} className="flex items-center gap-2 text-xs">
                                       {refLabel ? (
-                                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
+                                        <span className="shrink-0 rounded dark:bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
                                           {refLabel}
                                         </span>
                                       ) : null}
@@ -856,7 +856,7 @@ export default function InboxPage() {
               </div>
 
               {selectedDisplay?.body ? (
-                <div className="rounded-xl border border-overlay-line-1 bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
+                <div className="rounded-xl border border-overlay-line-1 dark:bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap">
                   {selectedDisplay.body}
                 </div>
               ) : null}
@@ -883,7 +883,7 @@ export default function InboxPage() {
             )
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-              <div className="flex size-14 items-center justify-center rounded-xl bg-ds-surface-sunk">
+              <div className="flex size-14 items-center justify-center rounded-xl dark:bg-ds-surface-sunk">
                 <InboxIcon className="size-ds-icon-lg text-muted-foreground" />
               </div>
               <p className="text-sm font-medium text-muted-foreground">{t('selectToView')}</p>
