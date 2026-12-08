@@ -302,8 +302,12 @@ async def test_a_walk_that_runs_out_of_hops_answers_superseded_not_revoked_reald
 
 
 @pytest.mark.parametrize("kind", ["org", "project"])
-async def test_the_word_is_revoked_not_superseded_for_every_other_end_realdb(kind):
+async def test_the_word_is_revoked_not_superseded_for_every_other_end_realdb(kind, monkeypatch):
     """only a switch's end is «moved on»: a logout · a password change (the same explicit end without a successor), a switch followed by a logout (the successor is ended too), a rotation, and a switch past the short window"""
+    # story 5162: a rotated token whose successor was never used is continued (a lost answer — see test_5162_lost_refresh_answer_realdb.py). This test is about the
+    # 180 s window alone / a stale token whose successor moved on, so the continuation is off here.
+    from app.core.config import settings as _settings_5162
+    monkeypatch.setattr(_settings_5162, "auth_refresh_lost_answer_continuation", False)
     from app.core.config import settings
     engine, w = await _world()
     old_super = settings.auth_refresh_superseded_window_seconds
