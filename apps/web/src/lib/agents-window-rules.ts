@@ -39,7 +39,7 @@ export function shouldConfirmWindowClose(state: { keyShown: boolean; keyCopied: 
   return state.keyShown && !state.keyCopied;
 }
 
-/** the address query that reopens the window on «새로 들이기» after the person comes back from the app (`?hire=1`) */
+/** the address query that reopens the window on «에이전트 추가» after the person comes back from the app (`?hire=1`) */
 export const HIRE_PARAM = 'hire';
 
 export function wantsHireWindow(search: string | URLSearchParams | null | undefined): boolean {

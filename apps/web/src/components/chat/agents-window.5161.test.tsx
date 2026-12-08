@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story 5161 — the chat list's agents window: the list (switched-on first · switched-off folded) · a row's detail with the two-step take-out (switch off → delete) · who sees what (admin only) ·
-// the key is shown once so a close before the copy asks · a phone is a full-screen sheet with «뒤로» · «새로 들이기» holds the recruiting wizard (its [완료] closes the window).
+// the key is shown once so a close before the copy asks · a phone is a full-screen sheet with «뒤로» · «에이전트 추가» holds the recruiting wizard (its [완료] closes the window).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -137,7 +137,7 @@ describe('목록 칸', () => {
     } finally { agents.splice(0, agents.length, ...keep); }
   });
 
-  it('관리자가 아니면 «새로 들이기» 칸도 단추도 없고 목록만 본다', async () => {
+  it('관리자가 아니면 «에이전트 추가» 칸도 단추도 없고 목록만 본다', async () => {
     h.isAdmin = false;
     await mount();
     expect(q('agents-window-tabs')).toBeNull();
@@ -149,7 +149,7 @@ describe('목록 칸', () => {
     expect(q('agents-window-admin-only')).toBeTruthy();
   });
 
-  it('칸은 «목록 · 새로 들이기» 둘뿐이다(내보내기 칸은 없다)', async () => {
+  it('칸은 «목록 · 에이전트 추가» 둘뿐이다(내보내기 칸은 없다)', async () => {
     await mount();
     expect(q('agents-window-tab-list')).toBeTruthy();
     expect(q('agents-window-tab-hire')).toBeTruthy();
@@ -158,7 +158,7 @@ describe('목록 칸', () => {
 });
 
 describe('행 상세에서 내보내기 두 단계', () => {
-  it('⭐켜진 에이전트: 1단계만 열려 있고 지우기 단추는 없다 — 비활성화는 확인을 거쳐 PATCH가 나간다', async () => {
+  it('⭐켜진 에이전트: 1단계만 열려 있고 삭제 단추는 없다 — 비활성화는 확인을 거쳐 PATCH가 나간다', async () => {
     const { onRefresh } = await mount();
     await press(q('agents-window-row-on1'));
     expect(q('agents-window-retire')).toBeNull();
@@ -172,7 +172,7 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(onRefresh).toHaveBeenCalled();
   });
 
-  it('⭐꺼진 에이전트: 계획을 먼저 읽어 열린 스토리 수를 보이고, 확인해야 지우기가 나간다', async () => {
+  it('⭐꺼진 에이전트: 맡은 스토리를 먼저 확인해 열린 스토리 수를 보이고, 확인해야 삭제가 나간다', async () => {
     const { onRefresh } = await mount();
     await press(q('agents-window-fold'));
     await press(q('agents-window-row-off1'));
@@ -180,7 +180,7 @@ describe('행 상세에서 내보내기 두 단계', () => {
     expect(JSON.parse(calls.find((c) => c.url === '/api/agent-retire/off1')!.body)).toEqual({ dry_run: true });
     expect(q('agents-window-open-stories')!.textContent).toContain('2');
     expect(calls.filter((c) => c.url.startsWith('/api/agent-retire/') && JSON.parse(c.body).dry_run === false)).toHaveLength(0);
-    await press(dialogButton('지우기'));
+    await press(dialogButton('삭제'));
     expect(calls.filter((c) => c.url === '/api/agent-retire/off1').map((c) => JSON.parse(c.body).dry_run)).toEqual([true, false]);
     expect(onRefresh).toHaveBeenCalled();
     expect(q('agents-window-detail')).toBeNull(); // the agent is gone: back to the list
@@ -192,18 +192,18 @@ describe('행 상세에서 내보내기 두 단계', () => {
     await press(q('agents-window-fold'));
     await press(q('agents-window-row-off1'));
     await press(q('agents-window-retire'));
-    await press(dialogButton('지우기'));
+    await press(dialogButton('삭제'));
     expect(document.body.textContent).toContain(koMessages.settings.agentRetireBusy);
   });
 
-  it('⭐계획이 오기 前에는 지우기 확인이 눌리지 않는다(열린 스토리 수를 보기 前에 지우지 못함)', async () => {
+  it('⭐확인 결과가 오기 前에는 삭제 확인이 눌리지 않는다(열린 스토리 수를 보기 前에 지우지 못함)', async () => {
     let release!: () => void; holdPlan = new Promise<void>((r) => { release = r; });
     await mount();
     await press(q('agents-window-fold'));
     await press(q('agents-window-row-off1'));
     await press(q('agents-window-retire'));
-    expect(q('agents-window-open-stories')!.textContent).toContain('계획을 읽는 중');
-    const confirmBtn = dialogButton('지우기');
+    expect(q('agents-window-open-stories')!.textContent).toContain('맡은 스토리를 확인하는 중');
+    const confirmBtn = dialogButton('삭제');
     await press(confirmBtn);
     expect(calls.filter((c) => c.url === '/api/agent-retire/off1' && JSON.parse(c.body).dry_run === false)).toHaveLength(0);
     await act(async () => { release(); }); await settle();
@@ -324,7 +324,7 @@ describe('폰 390 = 전체 화면 시트(AC5)', () => {
   });
 });
 
-describe('새로 들이기 칸', () => {
+describe('에이전트 추가 칸', () => {
   it('채용 마법사를 창 모양으로 담는다 — 처음 열 땐 아직 마운트하지 않는다', async () => {
     await mount();
     expect(q('recruiter-stub')).toBeNull();
@@ -341,7 +341,7 @@ describe('새로 들이기 칸', () => {
     expect(onRefresh).toHaveBeenCalled();
   });
 
-  it('⭐앱에서 돌아온 길(resume)이면 «새로 들이기»로 열리고 마법사에 resume이 간다', async () => {
+  it('⭐앱에서 돌아온 길(resume)이면 «에이전트 추가»로 열리고 마법사에 resume이 간다', async () => {
     await mount({ resume: true });
     expect(q('agents-window-tab-hire')!.getAttribute('aria-selected')).toBe('true');
     expect(h.recruiterProps).toMatchObject({ resume: true });
