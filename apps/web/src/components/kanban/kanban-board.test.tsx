@@ -1246,7 +1246,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
     stubFetch([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium', trust_stage: 'queued' }]);
     await mount();
     expect(container.textContent).toContain('입력 필요');
-    expect(container.textContent).toContain('머지 준비');
+    expect(container.textContent).toContain('병합 준비');
     expect(container.textContent).not.toContain('개발 대기');
   });
 
@@ -1271,11 +1271,11 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
     expect(container.textContent).not.toContain('입력 필요');
   });
 
-  it('토글 클릭 시 7컬럼(대기/실행 중/입력 필요/주장 완료/검증·잔존/머지 준비/완료) 전부 렌더된다', async () => {
+  it('토글 클릭 시 7컬럼(대기/실행 중/입력 필요/주장 완료/검증·잔존/병합 준비/완료) 전부 렌더된다', async () => {
     stubFetch([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium', trust_stage: 'queued' }]);
     await mount();
     await toggleToTrustAxis();
-    for (const label of ['대기', '실행 중', '입력 필요', '주장 완료', '검증·잔존', '머지 준비', '완료']) {
+    for (const label of ['대기', '실행 중', '입력 필요', '주장 완료', '검증·잔존', '병합 준비', '완료']) {
       expect(container.textContent, `"${label}" 컬럼 라벨 부재`).toContain(label);
     }
   });
@@ -1306,12 +1306,12 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
 
   // story #4888(UI-5 보드 머리 첫 조각, AC3 §4-3) — 비어 있는 잠긴 열은 띠로. 기본 화면에서 «빈 잠긴 칸 3개 × 280px»이 가로를 먹던 것을 좁힌다.
   // 카드가 있는 잠긴 열은 칸 그대로 · 빈 settable 열(대기 · 실행 중 · 주장 완료 · 완료)은 띠가 아니다(거기서 일감을 만든다).
-  it('⭐잠긴 열 3개(입력 필요 · 검증·잔존 · 머지 준비)가 비어 있으면 띠 3개로 선다 — 열 이름은 띠에 남는다', async () => {
+  it('⭐잠긴 열 3개(입력 필요 · 검증·잔존 · 병합 준비)가 비어 있으면 띠 3개로 선다 — 열 이름은 띠에 남는다', async () => {
     stubFetch([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium', trust_stage: 'queued' }]);
     await mount();
     const strips = [...container.querySelectorAll<HTMLElement>('[data-testid^="trust-column-strip-"]')];
     expect(strips.map((e) => e.getAttribute('data-trust-column')).sort()).toEqual(['merge_ready', 'needs_input', 'verified']);
-    for (const label of ['입력 필요', '검증·잔존', '머지 준비']) expect(container.textContent).toContain(label);
+    for (const label of ['입력 필요', '검증·잔존', '병합 준비']) expect(container.textContent).toContain(label);
     // 비어 있는 settable 열은 띠가 아니다 — 칸(280px)으로 선다.
     expect(container.querySelectorAll('[class~="w-70"]').length).toBeGreaterThanOrEqual(4);
   });

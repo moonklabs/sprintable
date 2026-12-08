@@ -49,7 +49,7 @@ describe('gateTypeLabel/gateTypeLabelKey — story #3565', () => {
   const t = (key: string) => {
     const map: Record<string, string> = {
       ccGateGeneric: '게이트',
-      ccGateTypeQa: 'QA', ccGateTypePrReview: 'PR 리뷰', ccGateTypeMerge: '머지',
+      ccGateTypeQa: 'QA', ccGateTypePrReview: 'PR 리뷰', ccGateTypeMerge: '병합',
       ccGateTypeDeploy: '배포', ccGateTypeWorkflowConfigPublish: '설정 발행',
       ccGateTypeDocApproval: '문서 결재', ccGateTypeExternalPublish: '외부 발행',
       ccGateTypeLoopDecision: '루프 결정', ccGateTypeHypothesisOutcomeConfirm: '가설 판정',
