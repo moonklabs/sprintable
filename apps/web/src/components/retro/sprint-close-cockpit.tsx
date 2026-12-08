@@ -11,6 +11,7 @@ import { DeltaTrack, fmt } from '@/components/outcome/outcome-result-card';
 import { AiGenerationLoading, type AiGenerationLoadingStep } from '@/components/ai/ai-generation-loading';
 import { HumanOnlyAction } from '@/components/ui/human-only-action';
 import { SLOW_JOB_NOTICE_MS } from '@/lib/background-job';
+import { AI_NOT_CONNECTED_CODE } from '@/lib/ai-not-connected';
 import type {
   RetroHypothesisResult,
   RetroNextHypothesis,
@@ -350,7 +351,7 @@ export function SprintCloseCockpit({
   hypotheses: RetroHypothesisResult[];
   synthesis: RetroSynthesis | null;
   nextHypotheses: RetroNextHypothesis[];
-  onGenerateSynthesis: () => Promise<boolean>;
+  onGenerateSynthesis: () => Promise<boolean | typeof AI_NOT_CONNECTED_CODE>;
   onAdoptRecommendation: (rec: RetroNextHypothesis, statement: string) => Promise<boolean>;
 }) {
   const t = useTranslations('retro');
@@ -359,6 +360,7 @@ export function SprintCloseCockpit({
   // story #4336 PR2 ②(PO 05:22Z) — 종합 작업을 SLOW_JOB_NOTICE_MS 넘게 기다리면 로딩 아래 «창을 닫아도 계속 처리돼요».
   const [slow, setSlow] = useState(false);
   const [generateError, setGenerateError] = useState(false);
+  const [aiOff, setAiOff] = useState(false); // story 5164: this server has no AI — told at once, in one sentence
   const [seededIndexes, setSeededIndexes] = useState<Set<number>>(new Set());
   const [ignoredIndexes, setIgnoredIndexes] = useState<Set<number>>(new Set());
   const [adoptingIndex, setAdoptingIndex] = useState<number | null>(null);
@@ -371,10 +373,12 @@ export function SprintCloseCockpit({
   async function handleGenerate() {
     setGenerating(true);
     setGenerateError(false);
+    setAiOff(false);
     const slowTimer = setTimeout(() => setSlow(true), SLOW_JOB_NOTICE_MS);
     try {
       const ok = await onGenerateSynthesis();
-      if (!ok) setGenerateError(true);
+      if (ok === AI_NOT_CONNECTED_CODE) setAiOff(true);
+      else if (!ok) setGenerateError(true);
     } finally {
       clearTimeout(slowTimer);
       setSlow(false);
@@ -423,11 +427,15 @@ export function SprintCloseCockpit({
           {slow ? <p className="break-keep text-center text-xs text-muted-foreground">{tCommon('backgroundJobSlow')}</p> : null}
         </div>
       ) : synthesis ? (
-        <SynthesisBlock synthesis={synthesis} onRegenerate={() => void handleGenerate()} />
+        <>
+          {aiOff ? <p className="text-xs text-ds-ink-2" role="status" data-testid="synthesis-ai-not-connected">{tCommon('aiNotConnected')}</p> : null}
+          <SynthesisBlock synthesis={synthesis} onRegenerate={() => void handleGenerate()} />
+        </>
       ) : (
         <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-ds-surface-sunk p-5 text-center">
           <Sparkles className="size-ds-icon-lg text-info" aria-hidden />
           <p className="text-xs text-muted-foreground">{t('synthesisGenerateHint')}</p>
+          {aiOff ? <p className="text-xs text-ds-ink-2" role="status" data-testid="synthesis-ai-not-connected">{tCommon('aiNotConnected')}</p> : null}
           {generateError ? <p className="text-xs text-destructive" role="alert" aria-live="assertive" aria-atomic="true">{t('synthesisGenerateFailed')}</p> : null}
           <Button variant="outline" size="sm" onClick={() => void handleGenerate()}>
             {t('synthesisGenerateCta')}

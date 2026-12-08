@@ -671,8 +671,11 @@ def _draft_statement(context: dict | None) -> tuple[str, bool]:
             # Gemini 피벗(2026-07-03): moonklabs org GCP credit 미포함으로 Claude 경로
             # (generate_text_claude) 은퇴 → generate_text(Gemini)로 복귀(synthesis/
             # recommendation과 동일 모델 배선).
+            from app.services.ai_availability import ai_connected
             from app.services.llm_client import generate_text
 
+            if not ai_connected():  # story 5164: no AI on this server → the template at once, not after a ~3 s credential wait (`llm_generated` stays False)
+                return _template_statement(context), False
             generated = generate_text(prompt)
             if generated and generated.strip():
                 return generated.strip(), True

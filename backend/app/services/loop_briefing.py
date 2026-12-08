@@ -49,23 +49,28 @@ async def assemble_context_pack_briefing(
 ) -> uuid.UUID:
     results = []
     embed_unavailable = False
+    from app.services.ai_availability import ai_connected_async
+
     try:
-        async with session.begin_nested():  # SAVEPOINT — 실 DB 에러가 나도 외부 트랜잭션(이미 flush된
-            # status 전이)을 오염시키지 않는다. except는 이 async with 밖에서 잡아, 그 시점엔 SAVEPOINT
-            # 롤백이 이미 끝나 외부 트랜잭션이 정상 상태로 복구돼 있다.
-            from app.services.embedding_client import embed_text
-            from app.services.embedding_enqueue import build_loop_embedding_text
+        if not await ai_connected_async():  # story 5164: no AI on this server → no embed attempt: the status change must not wait ~3 s for a credential lookup that cannot succeed
+            embed_unavailable = True
+        else:
+            async with session.begin_nested():  # SAVEPOINT — 실 DB 에러가 나도 외부 트랜잭션(이미 flush된
+                # status 전이)을 오염시키지 않는다. except는 이 async with 밖에서 잡아, 그 시점엔 SAVEPOINT
+                # 롤백이 이미 끝나 외부 트랜잭션이 정상 상태로 복구돼 있다.
+                from app.services.embedding_client import embed_text
+                from app.services.embedding_enqueue import build_loop_embedding_text
 
-            query_text = build_loop_embedding_text(loop.title, loop.goal_tags)
-            # story #4322 — 동기 Vertex SDK 호출이라 이벤트 루프를 막지 않게 스레드로(embedding_backlog.py #2461 선례).
-            vector = await asyncio.to_thread(embed_text, query_text)
-            if vector is None:
-                embed_unavailable = True
-            else:
-                from app.services.context_pack_search import search_similar_embeddings
+                query_text = build_loop_embedding_text(loop.title, loop.goal_tags)
+                # story #4322 — 동기 Vertex SDK 호출이라 이벤트 루프를 막지 않게 스레드로(embedding_backlog.py #2461 선례).
+                vector = await asyncio.to_thread(embed_text, query_text)
+                if vector is None:
+                    embed_unavailable = True
+                else:
+                    from app.services.context_pack_search import search_similar_embeddings
 
-                raw = await search_similar_embeddings(session, org_id, loop.project_id, vector, limit=_SEARCH_LIMIT)
-                results = [r for r in raw if not (r.entity_type == "loop" and r.entity_id == loop.id)]
+                    raw = await search_similar_embeddings(session, org_id, loop.project_id, vector, limit=_SEARCH_LIMIT)
+                    results = [r for r in raw if not (r.entity_type == "loop" and r.entity_id == loop.id)]
     except Exception as exc:  # embed/검색 실패는 Doc 콘텐츠로 흡수(전이 차단 절대 금지).
         logger.warning("context-pack 조립: embed/검색 실패(SAVEPOINT 롤백, 생략 처리): %s", exc)
         embed_unavailable = True

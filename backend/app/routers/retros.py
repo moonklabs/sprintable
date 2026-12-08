@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from app.core.db_error_redaction import safe_exception_text
 from app.models.pm import Sprint
 from app.models.retro import RetroItem, RetroSession, RetroVote
 from app.services import hypothesis as hyp_svc
+from app.services.agent_onboarding_config import resolve_locale_from_request
 from app.services import retro_hypothesis_seed as seed_svc
 from app.services import retro_synthesis as synth_svc
 from app.services.member_resolver import canonicalize_member_id, lookup_members_by_ids, resolve_member
@@ -343,13 +344,19 @@ RECOMMENDATION_FAILED_DETAIL = {"code": "RECOMMENDATION_GENERATION_FAILED", "mes
 SYNTHESIS_REQUIRED_DETAIL = {"code": "SYNTHESIS_REQUIRED", "message": "종합을 먼저 생성해야 합니다."}
 
 
-async def _queue_retro_generation(db: AsyncSession, auth: AuthContext, org_id: uuid.UUID, session_id: uuid.UUID, mode: str):
+async def _queue_retro_generation(db: AsyncSession, auth: AuthContext, org_id: uuid.UUID, session_id: uuid.UUID, mode: str, locale: "str | None" = None, accept_language: "str | None" = None):
     """story #4336 PR2 ②(PO 04:32Z) — 회고 종합/추천은 늘 LLM(25s × 2 · 순차 · 캐시 적중 길 없음)이라 작업(retro_synthesis)으로 넘기고
     202 + 작업. 워커가 `retro_synthesis.run_retro_generation`으로 예전 본문 그대로 하고, 화면은 작업 상태로 결과(회고 세션)를 받는다."""
     from fastapi.responses import JSONResponse
 
+    from app.services.ai_availability import ai_connected_async, not_connected_detail
     from app.services.background_jobs import background_job_view, enqueue_background_job
 
+    if not await ai_connected_async():  # story 5164: the one question first — a server with no AI says so at once (no job, no 70 s wait, no «try again»: asking again cannot help)
+        # the language is read only HERE (the refusal is the one place that writes a sentence); a value that is not a plain string — the `Header()` marker of a route called
+        # directly from a test — counts as «not given» (the catalog's default language), never as a crash
+        raise HTTPException(status_code=503, detail=not_connected_detail(resolve_locale_from_request(
+            locale if isinstance(locale, str) else None, accept_language if isinstance(accept_language, str) else None)))
     requester = await resolve_member(auth, org_id, db)
     job = await enqueue_background_job(
         db, org_id=org_id, kind="retro_synthesis", requested_by_member_id=requester.id,
@@ -366,6 +373,8 @@ async def synthesize_session(
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     repo: RetroSessionRepository = Depends(_get_session_repo),
+    locale: str | None = None,
+    accept_language: str | None = Header(None, alias="Accept-Language"),
 ) -> Any:
     """dc861e44 §3 — L2 종합(on-demand·버튼 트리거). overwrite 저장(PO 결).
 
@@ -373,7 +382,7 @@ async def synthesize_session(
     빈 결과로 덮어써 잃는 data-loss(오르테가 지적 2026-07-03·S28 캐시게이트 버그와 동형)를
     막는다. 502로 실패를 명시하고 재시도를 유도(자동 backfill 없음)."""
     await _require_retro_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id)
-    return await _queue_retro_generation(db, auth, repo.org_id, id, "synthesize")
+    return await _queue_retro_generation(db, auth, repo.org_id, id, "synthesize", locale, accept_language)
 
 
 @router.post("/{id}/recommend-next", response_model=SessionResponse)
@@ -382,6 +391,8 @@ async def recommend_next_session(
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     repo: RetroSessionRepository = Depends(_get_session_repo),
+    locale: str | None = None,
+    accept_language: str | None = Header(None, alias="Accept-Language"),
 ) -> Any:
     """dc861e44 §3 — L3 다음가설 추천(on-demand). synthesis 선행 필수 — PO 결(2026-07-03):
     fail-closed(409), 자동 선행 생성 안 함(HITL 순서 — 팀이 종합을 보고/편집한 뒤 추천)."""
@@ -391,7 +402,7 @@ async def recommend_next_session(
             status_code=409,
             detail=SYNTHESIS_REQUIRED_DETAIL,
         )
-    return await _queue_retro_generation(db, auth, repo.org_id, id, "recommend_next")
+    return await _queue_retro_generation(db, auth, repo.org_id, id, "recommend_next", locale, accept_language)
 
 
 # story 4b87d3a6: FE `retro/[id]/page.tsx`+BFF는 `POST /{id}/synthesis`(명사) 1콜로
@@ -405,6 +416,8 @@ async def synthesize_and_recommend(
     db: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     repo: RetroSessionRepository = Depends(_get_session_repo),
+    locale: str | None = None,
+    accept_language: str | None = Header(None, alias="Accept-Language"),
 ) -> Any:
     """dc861e44 §3 L2+L3 combined(FE 계약 정합, story 4b87d3a6). L2 실패 → 502(`/synthesize`와
     동일 코드). L2 성공+L3 실패는 **combined 호출 자체를 실패시키지 않는다**(PO crux
@@ -413,7 +426,7 @@ async def synthesize_and_recommend(
     FE도 원래 next_hypotheses를 optional로 취급(`?? []`)이라 L3만 실패해도 L2 성과가
     죽지 않는다."""
     await _require_retro_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id)
-    return await _queue_retro_generation(db, auth, repo.org_id, id, "synthesis")
+    return await _queue_retro_generation(db, auth, repo.org_id, id, "synthesis", locale, accept_language)
 
 
 @router.post("/{id}/next-hypotheses/adopt", response_model=SessionResponse)

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import sys
 import uuid
 from contextlib import asynccontextmanager
 
@@ -174,6 +175,10 @@ async def lifespan(app: FastAPI):
 
         lift_sweep_task = asyncio.create_task(lift_sweep_loop())
 
+    if "pytest" not in sys.modules:  # story 5164: ask «is an AI connected?» once now, so no person pays the lookup on the first AI button (a thread — nothing to await or cancel)
+        from app.services.ai_availability import warm_in_background
+
+        warm_in_background()
     from app.services.embedded_timers import start_embedded_timers  # story 4826: the app's own server knocks on its own cron routes (None elsewhere)
 
     embedded_timers_task = start_embedded_timers(app)
