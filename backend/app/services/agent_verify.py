@@ -299,10 +299,15 @@ async def get_verified_map(db: AsyncSession, agent_ids: list[uuid.UUID], *, org_
     stdio 에이전트도 자연히 같은 조건으로 커버된다 — 판별 로직은 여전히 이 함수 한 곳."""
     if not agent_ids:
         return {}
+    # one array parameter, not IN with one bind per agent: an org list of 1,000 agents rendered and sent 1,000 binds per query (x3)
+    from sqlalchemy import any_, bindparam
+    from sqlalchemy.dialects.postgresql import ARRAY
+    from sqlalchemy.dialects.postgresql import UUID as PGUUID
+    ids = bindparam("agent_ids", value=list(agent_ids), type_=ARRAY(PGUUID(as_uuid=True)))
 
     verify_seq_rows = (await db.execute(
         select(Event.recipient_id, func.max(Event.recipient_seq)).where(
-            Event.recipient_id.in_(agent_ids),
+            Event.recipient_id == any_(ids),
             Event.event_type == VERIFY_EVENT_TYPE,
             Event.recipient_seq.isnot(None),
             Event.org_id == org_id,  # story #4500 (AC3): the caller's org's verify events only
@@ -312,14 +317,14 @@ async def get_verified_map(db: AsyncSession, agent_ids: list[uuid.UUID], *, org_
 
     acked_seq_rows = (await db.execute(
         select(AgentEventCursor.agent_id, AgentEventCursor.acked_seq).where(
-            AgentEventCursor.agent_id.in_(agent_ids)
+            AgentEventCursor.agent_id == any_(ids)
         )
     )).all()
     acked_seq_map = {row[0]: row[1] for row in acked_seq_rows}
 
     first_connected_rows = (await db.execute(
         select(AgentProjectProfile.member_id).where(
-            AgentProjectProfile.member_id.in_(agent_ids),
+            AgentProjectProfile.member_id == any_(ids),
             AgentProjectProfile.first_connected_at.isnot(None),
         )
     )).all()

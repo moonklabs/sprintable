@@ -181,6 +181,9 @@ async def lifespan(app: FastAPI):
     from app.core import pool_holders as _pool_holders  # story #4864 — names whoever keeps a pooled connection too long (logs only; changes nothing)
 
     pool_holders_task = _pool_holders.start_watch()  # None under pytest / when switched off (the guard lives in start_watch, so a test can see the lifespan call it)
+    from app.core.gc_freeze import freeze_startup_heap
+
+    freeze_startup_heap()  # last: everything startup made stays out of every full collection
     try:
         yield
     finally:

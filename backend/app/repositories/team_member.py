@@ -58,6 +58,9 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
     # org list and could not be switched off (404) while its `members` row stayed active and kept its NAME. These two read `members` directly — ONLY for an agent of THIS organization, not
     # deleted, that the view has NO line for (an agent that has a project is read through the view exactly as before, not one letter changed). The row comes back shaped as a `TeamMember`
     # (transient · never added to the session) with `project_id` None, so the list answer and the ownership guard take it like any other.
+    # «No line in the view» is asked of the agent's own rows: the view gives a live agent a line for each profile and for each GRANTED access (its
+    # third branch). Asked through the view, the anti-join cannot reach the agent's id inside the UNION and unfolds every organization's lines on
+    # each call (0.8–1.9 s on a 30,000-agent database; test_projectless_means_exactly_no_line_in_the_team_members_view keeps the two equal).
     def _projectless_agent_query(self):
         from sqlalchemy.orm import aliased
 
@@ -69,7 +72,8 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
                 Member.org_id == self.org_id,
                 Member.type == "agent",
                 Member.deleted_at.is_(None),
-                ~select(TeamMember.id).where(TeamMember.id == Member.id).exists(),
+                ~select(AgentProjectProfile.id).where(AgentProjectProfile.member_id == Member.id).exists(),
+                ~select(ProjectAccess.id).where(ProjectAccess.member_id == Member.id, ProjectAccess.permission == "granted").exists(),
             )
         )
 

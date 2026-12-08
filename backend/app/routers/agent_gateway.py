@@ -428,7 +428,8 @@ async def _fetch_events(
     """
     # d0bca260: conversation_title — joined only when payload.conversation_id is uuid-shaped (non-conversation events get NULL;
     # the 36-char uuid pattern guard keeps the ::uuid cast from erroring). d0bca260 AC3: sender_name — events.sender_id is a
-    # team_members FK, joined directly.
+    # team_members FK. Asked per row, not joined: joined, the UNION view unfolded every organization's lines whenever there was a row
+    # (27–46 ms alone, ~300 ms under load, on every delivery), and a person in two projects (two view lines) repeated the event.
     # story #4497 (Qadir 01a0fc4a · PO 11:29Z): the agent's own org only — an event another org made with this agent as its
     # recipient (a write path that let it through) never reaches it. No event kind legitimately crosses orgs (events.org_id NOT
     # NULL · agent grants same-org · A2A org-scoped · verify in the agent's org). The skipped rows leave gaps in recipient_seq:
@@ -449,12 +450,11 @@ async def _fetch_events(
                 e.project_id::text    AS project_id,
                 e.org_id::text        AS org_id,
                 c.title               AS conversation_title,
-                tm.name               AS sender_name
+                (SELECT tm.name FROM team_members tm WHERE tm.id = e.sender_id LIMIT 1) AS sender_name
             FROM events e
             LEFT JOIN conversations c
                 ON e.payload->>'conversation_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
                AND c.id = (e.payload->>'conversation_id')::uuid
-            LEFT JOIN team_members tm ON tm.id = e.sender_id
             WHERE e.recipient_id = CAST(:agent_id AS uuid)
               AND e.org_id = CAST(:org_id AS uuid)
               AND e.recipient_seq > :after_seq

@@ -1,12 +1,14 @@
 """story #2139(2026-07-23) done-gate 정정 — presence(`push_to_org_members(member_ids=None)`)의
-org-wide 수신자 해소가 실제 org 구성(휴먼+에이전트) 데이터 모양 그대로 도달하는지 실DB로 고정.
+org-wide 수신자 해소가 실제 org 구성 데이터 모양 그대로 맞는지 실DB로 고정.
 
-배경(오르테가 검수 재지적): 이전 SQL은 `org_members`만 SELECT했다. 그 테이블은
-`user_id NOT NULL`(휴먼 전용) — 에이전트는 애초에 그 테이블에 행이 없어 presence가 절대
-도달하지 않았다(선언 "org 전체" vs 실제 "휴먼만"의 괴리, 라이브 실측으로 확認). 이 테스트는
-그 실 데이터 모양(에이전트=members만·정상 휴먼=양쪽·미백필 스트래글러 휴먼=org_members만)을
-그대로 재현한 채로 세 부류 전부가 실제로 도달하는지 검증한다 — mock으로 가리면 이 갭을 또
-못 잡는다(오르테가 지적 그대로).
+배경(오르테가 검수 재지적): 이전 SQL은 `org_members`만 SELECT했다 — `members`에 아직 없는 미백필
+스트래글러 휴먼은 org_members에만 있어 UNION이 필요하다. 이 테스트는 그 실 데이터 모양(에이전트=
+members만·정상 휴먼=양쪽·미백필 스트래글러 휴먼=org_members만)을 그대로 재현한다 — mock으로 가리면
+이 갭을 또 못 잡는다(오르테가 지적 그대로).
+
+2026-12(100명 × 에이전트 20개 시험): org-wide 신호(presence · onboarding.rail_signal · attention.changed)는
+화면 신호라 사람에게만 간다 — 에이전트 클라이언트는 아무도 읽지 않는데, 에이전트 2,000개 조직에서
+변경 하나가 스트림 2,000개 · NOTIFY 2,000건이 됐다(events.push_to_org_members docstring).
 """
 from __future__ import annotations
 
@@ -36,7 +38,7 @@ def _async_url() -> str:
 
 
 @pytest.mark.anyio
-async def test_presence_reaches_agent_synced_human_and_unbackfilled_straggler_human():
+async def test_presence_reaches_synced_human_and_unbackfilled_straggler_human_not_agent():
     """org 전체(휴먼+에이전트) 실 데이터 모양 그대로 세 부류 전부 push_to_org_members(None) 대상에
     포함되는지 확認 — mock 아닌 실 PG로 team_members_sync_gap 스트래글러까지 커버."""
     import asyncpg
@@ -115,12 +117,12 @@ async def test_presence_reaches_agent_synced_human_and_unbackfilled_straggler_hu
                                  new=unittest.mock.AsyncMock()):
             await push_to_org_members(str(org_id), "presence", {})
 
-        assert not q_agent.empty(), "에이전트(members만) 에게 presence 미도달 — org_members-only 회귀"
+        # 100 people x 20 agents: org-wide screen signals go to people only — no agent client acts on them (events.push_to_org_members)
+        assert q_agent.empty(), "an agent got an org-wide screen signal (presence) — every agent stream of the org pays for a frame nobody reads"
         assert not q_synced.empty(), "정상 휴먼에게 presence 미도달"
         assert not q_straggler.empty(), (
             "members_sync_gap 스트래글러 휴먼에게 presence 미도달 — members로만 바꾸면 생기는 회귀"
         )
-        assert q_agent.get_nowait()["event_type"] == "presence"
         assert q_synced.get_nowait()["event_type"] == "presence"
         assert q_straggler.get_nowait()["event_type"] == "presence"
 
