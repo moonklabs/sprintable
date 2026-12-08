@@ -44,9 +44,9 @@ def test_the_guard_would_catch_a_table_added_without_a_decision():
     assert undecided({"agent_runs"}, without_runs) == {"agent_runs"}
 
 
-def test_the_decisions_are_one_of_three_words_and_cover_the_33_tables_measured():
+def test_the_decisions_are_one_of_three_words_and_cover_the_34_tables_measured():
     assert set(ar.AGENT_TABLE_POLICY.values()) == {"strip", "keep", "other"}
-    assert len(ar.AGENT_TABLE_POLICY) == 33, "the policy covers the 33 tables measured after 6096 — a new table adds one line and this number"
+    assert len(ar.AGENT_TABLE_POLICY) == 34, "the policy covers the 34 tables (33 measured after 6096 + wp_exchange_ids of story 5153) — a new table adds one line and this number"
 
 
 def test_the_po_rulings_are_in_the_lists():
