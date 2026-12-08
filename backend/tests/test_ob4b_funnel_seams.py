@@ -49,43 +49,49 @@ def _first(val):
     return r
 
 
+def _rows(pairs):
+    r = MagicMock()
+    r.all.return_value = pairs
+    return r
+
+
 @pytest.mark.anyio
 async def test_sweep_emits_abandoned_for_stalled_agent():
     """config_generated 후 미verified·미abandoned → abandoned 1건(furthest reason)."""
     agent = uuid.uuid4()
     db = AsyncMock()
     db.add = MagicMock()
+    db.add_all = MagicMock()
     db.flush = AsyncMock()
     db.commit = AsyncMock()
     db.execute = AsyncMock(side_effect=[
         MagicMock(),                                        # RC-2: sweep advisory xact lock
-        _scalars([agent]),                                  # candidates
-        _first(None),                                       # terminal? 아니오
-        _scalars(["config_generated", "first_auth_seen"]),  # 도달 이벤트
+        _rows([(agent, "config_generated"), (agent, "first_auth_seen")]),  # 후보 에이전트들의 도달 이벤트 — 한 번의 읽기(story 5168)
     ])
     n = await f.sweep_abandoned_onboarding(db)
     assert n == 1
-    row = db.add.call_args[0][0]
+    (rows,) = db.add_all.call_args[0]
+    assert len(rows) == 1
+    row = rows[0]
     assert row.event == "abandoned" and row.agent_id == agent
     assert row.failure_reason == "stream_unreachable"
+    assert db.execute.await_count == 2  # lock + one read, however many agents
     db.commit.assert_awaited_once()
 
 
 @pytest.mark.anyio
 async def test_sweep_skips_terminal_no_double_count():
-    """이미 verified/abandoned(FE explicit 포함)면 skip — 이중계상 금지(AC3)."""
-    agent = uuid.uuid4()
+    """이미 verified/abandoned(FE explicit 포함)면 skip — 이중계상 금지(AC3). 이제 «terminal 없음»이 후보를 고르는 한 문장 안에 있어, 끝난
+    에이전트는 읽기 결과에 아예 안 나온다 → 적을 것 없음(실 DB 시험은 test_5168_sweep_abandoned_one_statement_realdb)."""
     db = AsyncMock()
     db.add = MagicMock()
+    db.add_all = MagicMock()
     db.commit = AsyncMock()
-    db.execute = AsyncMock(side_effect=[
-        MagicMock(),                # RC-2: sweep advisory xact lock
-        _scalars([agent]),          # candidates
-        _first((uuid.uuid4(),)),    # terminal 존재 → skip
-    ])
+    db.execute = AsyncMock(side_effect=[MagicMock(), _rows([])])
     n = await f.sweep_abandoned_onboarding(db)
     assert n == 0
     db.add.assert_not_called()
+    db.add_all.assert_not_called()
 
 
 # ─── first_auth_seen / stream_connected 배선 회귀 가드 ────────────────────────
