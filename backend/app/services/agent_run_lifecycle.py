@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +20,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent_run import AgentRun
+
+logger = logging.getLogger(__name__)
 
 # 오르테가군 지시(2026-07-24) — 비용이 비대칭: 너무 짧으면 살아있는 실행을 죽이는(되돌릴 수
 # 없는) 반대사고, 너무 길면 좀비가 조금 더 오래 남을 뿐(관측된 좀비가 이미 2일 3시간 —
@@ -76,8 +79,15 @@ async def sweep_expired_agent_runs(session: AsyncSession) -> dict:
     후보 목록은 SELECT로 뽑되, 실제 전이는 각 run마다 개별 CAS UPDATE로 — 다른 트랜잭션이
     그 사이 먼저 종결시킨 run은 조용히 skip."""
     now = datetime.now(timezone.utc)
-    from app.services.run_caps import enforce_open_run_caps
-    caps_cancelled = await enforce_open_run_caps(session, now=now)
+    caps_cancelled: list[str] = []
+    try:
+        async with session.begin_nested():
+            from app.services.run_caps import enforce_open_run_caps
+            caps_cancelled = await enforce_open_run_caps(session, now=now)
+    except Exception:
+        # A cap-table problem must not take down the deadline reaper (its own transaction stays usable).
+        logger.warning("run cap sweep failed; deadline sweep continues", exc_info=True)
+        caps_cancelled = []
     legacy_cutoff = now - timedelta(hours=AGENT_RUN_TIMEOUT_HOURS)
 
     result = await session.execute(
