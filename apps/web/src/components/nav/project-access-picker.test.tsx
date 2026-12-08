@@ -49,8 +49,8 @@ describe('[SID:4681] ProjectAccessPicker', () => {
     expect(boxes.map((b) => b.getAttribute('data-agent-id'))).toEqual(['a-1', 'a-2']);
     expect(boxes.every((b) => b.getAttribute('aria-checked') !== 'true')).toBe(true);
     // Yuna §G-3 (ux1-copy-1013 · story 4680/4677 — «프로젝트 팀에 넣기» words, replacing §F's «접근» ones in one go) letter for letter
-    expect(host.querySelector('legend')?.textContent).toBe('프로젝트 팀에 넣을 에이전트 (선택)');
-    expect(host.textContent).toContain('고른 에이전트가 이 프로젝트 팀에 들어가 일해요. 지금 안 골라도 돼요.');
+    expect(host.querySelector('legend')?.textContent).toBe('프로젝트에 추가할 에이전트 (선택)');
+    expect(host.textContent).toContain('고른 에이전트가 이 프로젝트에 추가돼 일해요. 지금 안 골라도 돼요.');
     // each box has a label naming the agent (the label is the accessible name)
     expect(host.querySelector('label[for="t-agent-a-1"]')?.textContent).toBe('민 레');
   });

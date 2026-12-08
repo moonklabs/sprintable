@@ -86,7 +86,7 @@ async function open(page: Page) {
   await page.goto('http://preview.test/');
   await page.addScriptTag({ content: js });
   await page.evaluate(() => (window as unknown as { __mount: () => void }).__mount());
-  await page.getByRole('button', { name: '들어감', exact: true }).waitFor();
+  await page.getByRole('button', { name: '추가됨', exact: true }).waitFor();
 }
 
 const measure = (page: Page) => page.evaluate(() => {
@@ -127,7 +127,7 @@ test.describe('on a touch phone (390 × 844)', () => {
 
   test('[SID:4891] a toggle press reaches its request (allow the blocked member with their org role)', async ({ page }) => {
     await open(page);
-    await page.getByRole('button', { name: '안 들어감' }).tap();
+    await page.getByRole('button', { name: '추가 안 됨' }).tap();
     await expect.poll(() => posted).toEqual([{ url: '/api/projects/p-1/access', body: { org_member_id: 'm-member', role: 'member' } }]);
     await expect(page.getByRole('status')).toBeVisible();
     await expectClean(page, 'after a toggle');

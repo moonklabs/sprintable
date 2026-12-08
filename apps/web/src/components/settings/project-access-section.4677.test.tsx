@@ -59,14 +59,14 @@ const press = async () => { await act(async () => { toggle().click(); }); for (l
 const toast = () => container.querySelector('[role=status], [role=alert]')?.textContent ?? '';
 
 describe('[SID:4677] ⑥h — the project-side settings section\'s toasts say the team words (ko · en)', () => {
-  it('ko: put on → «지우 · 이 프로젝트 팀에 넣었어요» · taken off → «지우 · 이 프로젝트 팀에서 뺐어요»', async () => {
+  it('ko: put on → «지우 · 이 프로젝트에 추가했어요» · taken off → «지우 · 이 프로젝트에서 제거했어요»', async () => {
     await mount('ko');
-    expect(toggle().textContent).toBe('안 들어감');
+    expect(toggle().textContent).toBe('추가 안 됨');
     await press();
-    expect(toast()).toBe('지우 · 이 프로젝트 팀에 넣었어요');
-    expect(toggle().textContent).toBe('들어감');
+    expect(toast()).toBe('지우 · 이 프로젝트에 추가했어요');
+    expect(toggle().textContent).toBe('추가됨');
     await press();
-    expect(toast()).toBe('지우 · 이 프로젝트 팀에서 뺐어요');
+    expect(toast()).toBe('지우 · 이 프로젝트에서 제거했어요');
   });
 
   it('en: put on → «지우 · On this project\'s team now» · taken off → «지우 · Taken off this project\'s team» (no Korean sentence on an English screen)', async () => {
@@ -81,7 +81,7 @@ describe('[SID:4677] ⑥h — the project-side settings section\'s toasts say th
     postStatus = 500;
     await mount('ko');
     await press();
-    expect(toast()).toBe('팀에 넣지 못했어요');
+    expect(toast()).toBe('프로젝트에 추가하지 못했어요');
     act(() => root.unmount()); root = createRoot(container);
     postStatus = 201;
     await mount('en');
@@ -93,6 +93,6 @@ describe('[SID:4677] ⑥h — the project-side settings section\'s toasts say th
     grants = [{ id: 'g-1', org_member_id: 'm-1', role: 'member' }];
     await mount('ko');
     await press();
-    expect(toast()).toBe('팀에서 빼지 못했어요');
+    expect(toast()).toBe('프로젝트에서 제거하지 못했어요');
   });
 });
