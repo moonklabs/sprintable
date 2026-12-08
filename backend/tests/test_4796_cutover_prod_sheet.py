@@ -1166,7 +1166,15 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     up0512 = (_ROOT / "backend/alembic/versions/0512_agent_auth_failure_occurred_at_idx.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
     assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME|DROP)\b|drop_column|alter_column|rename_|add_column|CONCURRENTLY", up0512), "0512's upgrade() builds one index and sets two storage parameters — nothing written, dropped or retyped"
     assert up0512.count("op.create_index(") == 1 and up0512.count("op.execute(") == 2, "one index, two statements"
-    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_"))]
+    # perf (bell): 0514 is THREE lines of upgrade() the reading lists — the same `SET LOCAL lock_timeout = '10s'` and two plain `create_index` (`conversation_messages (conversation_id, sender_id)` · the partial index on the mention rows of `events`).
+    # Each build holds a SHARE lock: messages and notification lines wait for it (seconds on hundreds of thousands of rows; the by-hand `CONCURRENTLY` lines are in the file's header). Why a running old revision lives with it: it never names
+    # an index; nothing is dropped, renamed, retyped, backfilled or deleted. The downgrade() is not read.
+    bell = [h for h in hits if h.startswith("0514_")]
+    assert len(bell) == 3 and any("SET LOCAL lock_timeout = '10s'" in h for h in bell) and sum("op.create_index(" in h for h in bell) == 2, bell
+    up0514 = (_ROOT / "backend/alembic/versions/0514_bell_hidden_rule_indexes.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert not re.search(r"\b(DELETE|TRUNCATE|INSERT|UPDATE|RENAME|DROP|ALTER)\b|drop_|alter_column|rename_|add_column|CONCURRENTLY", up0514), "0514's upgrade() builds two indexes — nothing written, dropped or retyped"
+    assert up0514.count("op.create_index(") == 2 and up0514.count("op.execute(") == 1 and '"ix_conversation_messages_conv_sender"' in up0514 and '"ix_events_mention_recipient_source"' in up0514
+    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_", "0514_"))]
     assert len(hits) >= 2 and all("create_index" in line for line in hits), hits
     assert not any("0466_" in h for h in hits), "the version prod is at is not one of the revisions to run"
     assert any(h.startswith("0467_desktop_session_limit_cleared_at.py:") and "create_index" in h for h in hits) and any(h.startswith("0468_refresh_tokens_family_id.py:") and "create_index" in h for h in hits)
