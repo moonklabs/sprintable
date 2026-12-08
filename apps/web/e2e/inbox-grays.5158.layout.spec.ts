@@ -29,7 +29,7 @@ async function build() {
         import ko from './messages/ko.json';
         import { SectionHeader } from './src/components/ds/section-header';
         import { Badge } from './src/components/ui/badge';
-        import { Chip } from './src/components/ds/chip';
+        import { Chip, Tag } from './src/components/ds/chip';
         import { EmptyState } from './src/components/ui/empty-state';
         import { GateQueueList } from './src/components/inbox/gate-queue-list';
         const h = React.createElement;
@@ -44,10 +44,10 @@ async function build() {
                 h(Badge, { variant: 'chip' }, '문서 결재'), h(Badge, { variant: 'chip' }, '머지'), h(Badge, { variant: 'secondary' }, '보류 중'),
                 h(Badge, { variant: 'success' }, '승인'), h(Badge, { variant: 'info' }, '검토'), h(Badge, { variant: 'warning' }, '대기'), h(Badge, { variant: 'destructive' }, '반려')),
               h('div', { 'data-case': 'chips', className: 'flex flex-wrap gap-2 pt-3' },
-                h(Chip, { tone: 'neutral' }, '외부 발행'), h(Chip, { tone: 'neutral' }, '머지'), h(Chip, { tone: 'needs-hand' }, '내 차례'), h(Chip, { tone: 'done' }, '승인 완료')),
+                h(Chip, { tone: 'neutral' }, '외부 발행'), h(Chip, { tone: 'neutral' }, '머지'), h(Chip, { tone: 'needs-hand' }, '내 차례'), h(Chip, { tone: 'done' }, '승인 완료'), h(Tag, null, 'AGENT')),
               h('div', { 'data-case': 'queue', className: 'pt-3' }, h(GateQueueList, { selectedKey: null, onSelect() {}, sections: [
                 { id: 'hand', title: '내 차례', rows: [ { key: 'a', chip: '외부 발행', title: '[smoke] 레시피 게이트 기본 승인자 정책', subtitle: '#34a9f465 · 77일 대기' } ] },
-                { id: 'held', title: '보류 중', rows: [ { key: 'b', chip: '문서 결재', title: '[결재] 엔티티 조작 혼합 착수안', subtitle: '#a8ac8b21 · 103일 대기' }, { key: 'c', chip: '머지', title: '[도메인] 프로젝트 생성 시 레시피 선택', subtitle: '#0176d5b0 · 97일 대기' } ] } ] })),
+                { id: 'held', title: '보류 중', rows: [ { key: 'b', chip: '문서 결재', title: '[결재] 엔티티 조작 혼합 착수안', subtitle: '#a8ac8b21 · 103일 대기' }, { key: 'c', chip: '머지', title: '[도메인] 프로젝트 생성 시 레시피 선택', subtitle: '#0176d5b0 · 97일 대기' }, { key: 'd', chip: 'newsletter send approval', title: '[campaign] weekly newsletter', subtitle: '#99aa11bb · 2d' } ] } ] })),
               h('div', { 'data-case': 'empty', className: 'pt-3' }, h(EmptyState, { title: '대화를 선택하면 여기에 표시돼요' }))))); 
         };`,
       resolveDir: WEB, loader: 'tsx',
@@ -90,6 +90,7 @@ const DARK_BASE: string[] = [
   "badges|span|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|1px",
   "chips|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
   "chips|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
+  "chips|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
   "empty|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "headers|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "headers|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
@@ -97,6 +98,7 @@ const DARK_BASE: string[] = [
   "queue|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "queue|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "queue|div|rgba(44, 44, 44, 1)|rgba(56, 56, 56, 1)|1px",
+  "queue|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
   "queue|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
   "queue|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
 ];
@@ -137,10 +139,13 @@ test.describe('inbox parts — light', () => {
       const titles = Array.from(document.querySelectorAll('[data-testid="gate-queue-row"] button')).map((b) => Math.round(b.getBoundingClientRect().left));
       return { neutral, badges, tinted, titles };
     });
+    expect(r.neutral.length, 'two neutral chips mounted').toBe(2);
+    expect(r.badges.length, 'three neutral-or-secondary badges mounted').toBe(3);
+    expect(r.tinted.length, 'two tinted chips mounted').toBe(2);
     for (const c of [...r.neutral, ...r.badges]) { expect(c.w, 'a 1px line').toBe('1px'); expect(c.bg, 'no fill').toBe(0); expect(c.lineAlpha, 'a visible line').toBeGreaterThan(200); }
     for (const c of r.tinted) expect(c.lineAlpha, 'a chip with a meaning keeps its soft tint and no line').toBe(0);
-    expect(r.titles.length).toBe(3);
-    expect(new Set(r.titles).size, `the three titles start on one line: ${r.titles.join(' · ')}`).toBe(1);
+    expect(r.titles.length).toBe(4);
+    expect(new Set(r.titles).size, `the four titles (a long English chip among them) start on one line: ${r.titles.join(' · ')}`).toBe(1);
   });
 
   test('[SID:5158] ⓐ no grey band on a section header and no grey face on a neutral badge in light (the page is one white)', async ({ page }) => {

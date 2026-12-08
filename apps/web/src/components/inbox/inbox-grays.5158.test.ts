@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SRC = path.join(__dirname, '..', '..');
-const PLAIN_FACE = /(?:^|[\s"'`{])((?:[^\s"'`{}:]*:)?)(bg-(?:muted|secondary|accent|sidebar-accent|ds-surface-(?:sunk|high|highest|soft)|ds-action-soft))(?=[\s"'`}]|$)/g;
+const PLAIN_FACE = /(?:^|[\s"'`{])((?:[^\s"'`{}:]*:)?)(bg-(?:muted|secondary|accent|sidebar-accent|ds-surface-(?:sunk|high|highest|soft)|ds-action-soft))(?:\/\d+)?(?=[\s"'`}]|$)/g; // opacity forms (bg-…/60) count too
 
 /** every source file that draws part of the inbox (relative to src) */
 const INBOX_FILES = [
@@ -27,6 +27,7 @@ const INBOX_FILES = [
 
 /** file → the words of each line whose plain face stays (a word must match exactly as many lines as it is listed) */
 const KEPT: Record<string, string[]> = {
+  'components/attention-queue/attention-queue-view.tsx': ['animate-pulse'], // a loading skeleton row
   'components/ds/chip.tsx': ["action: 'border-transparent bg-ds-action-soft"], // the chip with a meaning keeps its soft tint
   'app/(authenticated)/inbox/page.tsx': ['animate-pulse', "isSelected ? 'bg-accent'"], // a loading skeleton · the picked row
 };
@@ -65,6 +66,7 @@ describe('5158 ④ · no inbox file keeps a plain grey face except the ones name
     expect(hit('<div className="hover:bg-muted">')).toBe(0);
     expect(hit('<div className="dark:bg-ds-action-soft">')).toBe(0);
     expect(hit('<div className="dark:[&_thead]:bg-ds-surface-sunk">')).toBe(0);
+    expect(hit('<div className="bg-ds-surface-high/60">')).toBe(1);
     expect(hit('<div className="bg-card">')).toBe(0);
   });
 });
