@@ -13,6 +13,21 @@ server's own setting, to be bounded in the start command before the flag is turn
 
 Everything that changes a pipe runs between awaits (one event loop, no lock): the machine's step, the counters and the registry map move
 together, so «the one step that first sets `closed` gives everything back» is one uninterrupted piece of code.
+
+A CLOSED REGISTRY STAYS CLOSED (session exchange 10a): `aclose()` sets `_closing` as its very first line, before any await, and never clears it.
+From then on every way in refuses on the flag ALONE, not because the map happens to be empty — `offer` (`RegistryClosing`), `find`, `claim`, `preauth_enter`,
+`pending_add`, the clock (`_ensure_sweeper` · `_sweep_once`) — so nothing of this registry outlives the call. A socket the route accepted but that has not sent its
+capability yet is held in `_pending`; `aclose` closes it. Before this, an `offer` that came in while `aclose` waited (or after it returned) was taken: a pipe stayed, and with it a clock
+task nobody would stop (measured 12-08: four of four late offers were taken). Nothing called `offer` yet, so it never fired; the first caller
+would have made it real.
+
+WHO MAY TAKE A ROLE is a typed principal `(kind, id)`: the app role `a` is a `phone` (a phone key), the host role `h` is a `computer` (a desktop
+setup). The caller that authenticated the connect names the kind it authenticated as, so an id of one kind never matches a role of the other
+(a phone key id and a setup id are both UUIDs).
+
+A SLOT PER OWNER (provisional): the global budget (`pipes` 256 · `half` 64) is one pool, so one phone, one person, one computer or one
+organization opening pipes over and over would take every slot for the 15 s each is held. `offer` also refuses an owner that already holds its share
+(`SLOT_QUOTAS`). The numbers are reasoned upper bounds, not measurements — session exchange 10b measures them under load and the PO fixes them.
 """
 
 from __future__ import annotations
@@ -25,7 +40,7 @@ import secrets
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, Protocol
+from typing import Callable, Protocol
 
 from app.services.wp_pipe import Counters, PipeLimit, PipeMachine, PipeModelError, StepResult, limits
 
@@ -36,7 +51,27 @@ MAX_MESSAGE = 65540  # one outer record at most (u32 length + the largest padded
 PREAUTH_WAIT_S = 5.0  # a socket that is connected but has not sent its capability by now is closed
 REFUSAL_DELAY_S = 0.3  # every refusal (before or after the upgrade) takes at least this long: the cause cannot be timed
 SWEEP_S = 0.5  # how often the clock looks at every pipe — a limit acts at its ms, the close follows within this
-ROLES = ("a", "h")  # a = the app (phone · another computer) · h = the host (the main computer)
+ROLES = ("a", "h")  # a = the app (a phone) · h = the host (the main computer)
+KINDS = {"a": "phone", "h": "computer"}  # the kind of principal each role takes (another computer as the app is a later design piece: no pairing record exists for it)
+Principal = tuple[str, str]  # (kind, id)
+
+# PROVISIONAL — «reasoned upper bounds, not measured» (PO 12-08: kept as such until the 10b load test fixes them). Live pipes one owner may hold at once:
+#   phone 2 = the pipe in use + one while a replacement is set up (S9) · member 4 = a person's phones (≤ 2) × 2 · computer 8 = the phones paired with it
+#   opening inside the same 15 s window · org 64 = a quarter of the global 256, so one organization cannot fill the pool.
+SLOT_QUOTAS = {"phone": 2, "member": 4, "computer": 8, "org": 64}
+NO_SLOT_QUOTAS = {k: 1_000_000 for k in SLOT_QUOTAS}  # for tests and measurements that open many pipes on purpose
+
+
+class RegistryClosing(Exception):
+    """this process is going down (`aclose` has begun): no new pipe, no new connect — the caller answers «server going down»"""
+
+
+class SlotLimit(PipeLimit):
+    """one owner (a phone key · a person · a computer · an organization) already holds its share of pipes; `.which` names the owner kind (a word, never an id)"""
+
+    def __init__(self, which: str) -> None:
+        super().__init__(which)
+        self.which = which
 
 
 class Conn(Protocol):
@@ -49,7 +84,7 @@ class Conn(Protocol):
 
 @dataclass
 class _Side:
-    principal: str  # who may take this role (an opaque key: the device id)
+    principal: Principal  # who may take this role: (kind, id) — the kind is fixed by the role (`KINDS`), the id is a phone key id or a desktop setup id
     cap_hash: bytes  # SHA-256 of the capability (the capability itself is never stored)
     conn: Conn | None = None
     task: asyncio.Task | None = None
@@ -70,6 +105,7 @@ class _Direction:
 class _Pipe:
     pipe_id: bytes
     org_id: str
+    member_id: str  # the person the pipe was offered for (a slot owner)
     machine: PipeMachine
     sides: dict[str, _Side]
     to: dict[str, _Direction]  # to["h"] = what is on its way to the host
@@ -93,8 +129,12 @@ def now_ms_from(clock: Callable[[], float]) -> Callable[[], int]:
 
 
 class PipeRegistry:
-    def __init__(self, clock: Callable[[], float] = time.monotonic, *, proc_epoch: bytes | None = None, sweep_s: float = SWEEP_S) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic, *, proc_epoch: bytes | None = None, sweep_s: float = SWEEP_S, quotas: dict[str, int] | None = None) -> None:
         self.proc_epoch = proc_epoch if proc_epoch is not None else secrets.token_bytes(8)
+        self._quotas = dict(SLOT_QUOTAS if quotas is None else quotas)
+        self._closing = False  # set by the first line of `aclose`, never cleared: a closed registry stays closed
+        self._pending: set = set()  # sockets the route accepted that have not sent their capability yet (the route holds them; `aclose` closes them)
+        self.offer_refused: dict[str, int] = {}  # offers refused, by word (`closing` · `quota_<owner>` · `pipes_full`)
         self.counters = Counters()
         self._now = now_ms_from(clock)
         self._pipes: dict[bytes, _Pipe] = {}
@@ -114,23 +154,74 @@ class PipeRegistry:
         return {**self.counters.as_dict(), "registered": len(self._pipes), "preauth": sum(self._preauth.values()), "tasks": sum(1 for p in self._pipes.values() for s in p.sides.values() if s.task is not None and not s.task.done())}
 
     # ── offer: the ONLY way a pipe comes to be (a function — the session exchange calls it; there is no route) ──
-    def offer(self, *, org_id: str, principals: dict[str, str], cap_hashes: dict[str, bytes]) -> bytes:
-        """a new pipe in OFFERED; returns its `pipe_id`. `PipeLimit` when the pipe budget is full. Must run inside the event loop (it arms the clock)."""
-        if set(principals) != set(ROLES) or set(cap_hashes) != set(ROLES) or any(len(h) != 32 for h in cap_hashes.values()):
-            raise ValueError("both roles need a principal and a 32-byte capability hash")
-        self._ensure_sweeper()
-        machine = PipeMachine(self.counters, self._now())  # raises PipeLimit
-        pipe_id = self.proc_epoch + secrets.token_bytes(8)
-        self._pipes[pipe_id] = _Pipe(
-            pipe_id=pipe_id, org_id=org_id, machine=machine,
-            sides={r: _Side(principals[r], cap_hashes[r]) for r in ROLES},
-            to={r: _Direction() for r in ROLES},
-        )
+    def offer(self, *, org_id: str, member_id: str, principals: dict[str, Principal], cap_hashes: dict[str, bytes]) -> bytes:
+        """a new pipe in OFFERED; returns its `pipe_id`. `RegistryClosing` when the process is going down · `SlotLimit` when this owner holds its share ·
+        `PipeLimit` when the pipe budget is full · `ValueError` for a malformed registration. Must run inside the event loop (it arms the clock).
+        The order is the point: every refusal comes BEFORE any pipe state is made (a refusal only counts itself in `offer_refused`), and the clock is armed last; if
+        anything after the machine was made fails, the pipe is ended again, so a failed offer leaves no pipe, no counter and no task."""
+        loop = asyncio.get_running_loop()  # no loop: fail before anything exists
+        if self._closing:
+            self._refuse("closing")
+            raise RegistryClosing()
+        if (set(principals) != set(ROLES) or set(cap_hashes) != set(ROLES) or any(not (isinstance(h, bytes) and len(h) == 32) for h in cap_hashes.values())
+                or not isinstance(org_id, str) or not org_id or not isinstance(member_id, str) or not member_id
+                or any(not (isinstance(p, tuple) and len(p) == 2 and p[0] == KINDS[r] and isinstance(p[1], str) and p[1]) for r, p in principals.items())):
+            raise ValueError("both roles need a principal of their kind ((phone, id) · (computer, id)) and a 32-byte capability hash (bytes), and the organization and the person need an id (str)")
+        which = self._over_quota(org_id, member_id, principals)
+        if which is not None:
+            self._refuse(f"quota_{which}")
+            raise SlotLimit(which)
+        try:
+            created_at = self._now()  # read once: the rollback below uses this value and never reads the clock again (a clock that fails must not keep the counts)
+            machine = PipeMachine(self.counters, created_at)  # raises PipeLimit
+        except PipeLimit:
+            self._refuse("pipes_full")
+            raise
+        pipe: _Pipe | None = None
+        try:  # the machine is already counted: whatever fails from here on, give everything back before the error goes on
+            pipe_id = self.proc_epoch + secrets.token_bytes(8)
+            pipe = _Pipe(
+                pipe_id=pipe_id, org_id=org_id, member_id=member_id, machine=machine,
+                sides={r: _Side(principals[r], cap_hashes[r]) for r in ROLES},
+                to={r: _Direction() for r in ROLES},
+            )
+            self._pipes[pipe_id] = pipe
+            self._ensure_sweeper(loop)
+        except BaseException:
+            res = machine.step("process_restart", created_at)  # the one step that gives the counts back — with the time the machine was made at: no clock read on the way out
+            if pipe is not None and pipe.pipe_id in self._pipes:
+                self._after(pipe, res, "restart")  # registered: also leave the map (the machine has just closed itself; `_after` is what a close does around it)
+            raise
         return pipe_id
 
-    def _ensure_sweeper(self) -> None:
+    def _refuse(self, word: str) -> None:
+        self.offer_refused[word] = self.offer_refused.get(word, 0) + 1
+
+    def _over_quota(self, org_id: str, member_id: str, principals: dict[str, Principal]) -> str | None:
+        """the first owner kind that already holds its share (None = room): counted from the live pipes (≤ the global budget), so there is no second counter to drift"""
+        held = {"phone": 0, "member": 0, "computer": 0, "org": 0}
+        for p in self._pipes.values():
+            if p.machine.closed:
+                continue
+            held["org"] += p.org_id == org_id
+            held["member"] += p.member_id == member_id
+            held["phone"] += p.sides["a"].principal == principals["a"]
+            held["computer"] += p.sides["h"].principal == principals["h"]
+        for which in ("phone", "member", "computer", "org"):
+            if held[which] >= self._quotas[which]:
+                return which
+        return None
+
+    def _ensure_sweeper(self, loop: asyncio.AbstractEventLoop) -> None:
+        if self._closing:  # never start a clock for a registry that is going down
+            return
         if self._sweeper is None or self._sweeper.done():
-            self._sweeper = asyncio.get_running_loop().create_task(self._sweep())
+            coro = self._sweep()
+            try:
+                self._sweeper = loop.create_task(coro)
+            except BaseException:
+                coro.close()  # a coroutine that never got a task must not be left un-awaited
+                raise
 
     async def _sweep(self) -> None:
         while True:
@@ -138,6 +229,8 @@ class PipeRegistry:
             self._sweep_once()  # the loop's variables live in that call only: the coroutine's frame outlives every sleep and would keep the last pipe it saw
 
     def _sweep_once(self) -> None:
+        if self._closing:
+            return
         now = self._now()
         for pipe in list(self._pipes.values()):
             if pipe.machine.closed:
@@ -147,6 +240,8 @@ class PipeRegistry:
     # ── a connect (the route calls these in order) ──
     def preauth_enter(self, ip: str) -> bool:
         """one more unauthenticated socket from `ip`: False when `ip` already holds `preauthPerIp`"""
+        if self._closing:  # the process is going down: no new unauthenticated socket (it would be counted after `aclose` cleared the table)
+            return False
         n = self._preauth.get(ip, 0)
         if n >= limits()["preauthPerIp"]:
             return False
@@ -160,14 +255,26 @@ class PipeRegistry:
         else:
             self._preauth[ip] = n - 1
 
-    def find(self, pipe_id: bytes, org_id: str, principal: str) -> tuple[_Pipe, str] | None:
+    def pending_add(self, conn: Conn) -> bool:
+        """the route accepted a socket that has not sent its capability yet: the registry knows it, so `aclose` can close it. False when the registry is going down (the route closes it itself)."""
+        if self._closing:
+            return False
+        self._pending.add(conn)
+        return True
+
+    def pending_discard(self, conn: Conn) -> None:
+        self._pending.discard(conn)
+
+    def find(self, pipe_id: bytes, org_id: str, kind: str, ident: str) -> tuple[_Pipe, str] | None:
         """the pipe and the role this principal may take — None for anything else (a pipe that is not here, another process's id, another
-        organization, a principal that has no role, a pipe that is closed): the caller cannot tell which"""
+        organization, a principal that has no role or whose KIND is not the role's, a pipe that is closed, a registry that is going down): the
+        caller cannot tell which. `kind` is what the caller authenticated as, never a value the client sent."""
         pipe = self._pipes.get(pipe_id)
         found: tuple[_Pipe, str] | None = None
-        if pipe is not None and pipe_id[:8] == self.proc_epoch and not pipe.machine.closed and hmac.compare_digest(pipe.org_id.encode(), org_id.encode()):
+        if not self._closing and pipe is not None and pipe_id[:8] == self.proc_epoch and not pipe.machine.closed and hmac.compare_digest(pipe.org_id.encode(), org_id.encode()):
             for role in ROLES:
-                if hmac.compare_digest(pipe.sides[role].principal.encode(), principal.encode()):
+                pk, pid = pipe.sides[role].principal
+                if hmac.compare_digest(pk.encode(), kind.encode()) and hmac.compare_digest(pid.encode(), ident.encode()):
                     found = (pipe, role)
                     break
         return found
@@ -176,7 +283,7 @@ class PipeRegistry:
         """the capability is right and the role is free → the connect is taken (the machine moves to HALF or PAIRED), in one step; anything
         else is a rejected connect (the machine is told, the pipe is not touched). Returns whether the connect was taken."""
         side = pipe.sides[role]
-        if pipe.machine.closed:
+        if pipe.machine.closed or self._closing:
             return False
         right = len(cap) == CAP_LEN and hmac.compare_digest(hashlib.sha256(cap).digest(), side.cap_hash)
         event = ("connect_a" if role == "a" else "connect_h") if (right and side.conn is None) else "connect_rejected"
@@ -195,6 +302,8 @@ class PipeRegistry:
     async def serve(self, pipe: _Pipe, role: str) -> None:
         """called by the route after `claim` took the connect: starts the side's reader (and, once, the other direction's writer) and returns
         when the pipe is over. If the caller is cancelled (the process is going down) the pipe is closed on the way out. Never raises."""
+        if pipe.machine.closed:  # the pipe ended (or the registry did) between the claim and here: nothing to start
+            return
         loop = asyncio.get_running_loop()
         other = "h" if role == "a" else "a"
         task = loop.create_task(self._run_side(pipe, role, other))
@@ -298,11 +407,11 @@ class PipeRegistry:
             self._drop(pipe, "peer_drop", "transport")
 
     # ── the end: ONE place gives everything back (synchronous: nothing can slip in between) ──
-    def drop_device(self, principal: str) -> int:
-        """the device was revoked: every pipe it may take a role in is closed at once. Returns how many."""
+    def drop_device(self, kind: str, ident: str) -> int:
+        """the device (a phone key or a computer) was revoked: every pipe it may take a role in is closed at once. Returns how many."""
         n = 0
         for pipe in list(self._pipes.values()):
-            if any(s.principal == principal for s in pipe.sides.values()) and not pipe.machine.closed:
+            if any(s.principal == (kind, ident) for s in pipe.sides.values()) and not pipe.machine.closed:
                 self._drop(pipe, "drop_device", "drop_device")
                 n += 1
         return n
@@ -341,7 +450,10 @@ class PipeRegistry:
         for side in pipe.sides.values():
             conn, side.conn = side.conn, None
             if conn is not None:
-                self._close_conn(conn)
+                try:
+                    self._close_conn(conn)  # each side on its own: one that cannot be scheduled must not leave its sibling open
+                except Exception:
+                    logger.exception("wp_pipe: a socket close could not be scheduled")
         logger.info("wp_pipe closed word=%s", word)  # a word only — never an id, a capability, a token or an address
 
     def _close_conn(self, conn: Conn) -> None:
@@ -356,16 +468,28 @@ class PipeRegistry:
         t.add_done_callback(self._bg.discard)
 
     async def aclose(self) -> None:
-        """the process is going down (or a test is over): every pipe is closed, the clock stops"""
+        """the process is going down (or a test is over): every pipe is closed, the clock stops, and the registry stays closed for good. One failing step never
+        stops the rest: every pipe, the clock, the sockets still waiting for a capability and the socket closes are all dealt with, and what failed is logged."""
+        self._closing = True  # FIRST, before any await: every way in refuses from this line on (an `offer` that came in during the waits below used to be taken)
         for pipe in list(self._pipes.values()):
-            self._drop(pipe, "process_restart", "restart")
-        if self._sweeper is not None:
-            self._sweeper.cancel()
-            # done, not merely asked to stop: nothing of this registry outlives the call. The reference stays set while we wait, so an `offer` that
-            # comes in meanwhile does not start a second sweeper that nobody would stop.
-            await asyncio.gather(self._sweeper, return_exceptions=True)
+            try:
+                self._drop(pipe, "process_restart", "restart")
+            except Exception:
+                logger.exception("wp_pipe aclose: a pipe did not close cleanly")
+        waiting, self._pending = list(self._pending), set()
+        for conn in waiting:
+            try:
+                self._close_conn(conn)
+            except Exception:
+                logger.exception("wp_pipe aclose: a waiting socket did not close cleanly")
+        try:
+            if self._sweeper is not None:
+                self._sweeper.cancel()
+                # done, not merely asked to stop: nothing of this registry outlives the call. `_ensure_sweeper` starts none while closing.
+                await asyncio.gather(self._sweeper, return_exceptions=True)
+        finally:
             self._sweeper = None
-        self._preauth.clear()  # the process is going down: the sockets still waiting for their capability go with it
+            self._preauth.clear()  # the process is going down: the sockets still waiting for their capability go with it (`preauth_enter` takes no new one)
         if self._bg:
             await asyncio.gather(*list(self._bg), return_exceptions=True)
 
@@ -384,6 +508,3 @@ def registry() -> PipeRegistry:
 def reset_registry_for_tests(value: PipeRegistry | None = None) -> None:
     global _registry
     _registry = value
-
-
-Authenticate = Callable[[dict[str, str]], Awaitable[tuple[str, str] | None]]

@@ -1,6 +1,6 @@
 """[SID:5153 AC0 · server line 1] The work-space pipe's connect route — `GET /wp/v1/pipe/{pipe_id_hex}` + `Authorization: Bearer <device token>` +
 a WebSocket upgrade (AC0 design v2.4 W3). Registered only when `WP_PIPE_ENABLED` is on (default off); pipes come to be only by
-`PipeRegistry.offer`, which no route calls yet.
+`PipeRegistry.offer`, which no route calls yet. A role takes only a principal of its own kind (the host role: a computer's device token; the app role: a phone, whose credential comes in session exchange 10b).
 
 EVERY failure looks the same: before the upgrade (a bad id · no or a wrong token · a revoked device · a pipe that is not here, is another
 process's, another organization's or closed · too many unauthenticated sockets from one address) the answer is one 404 with an empty body and
@@ -56,6 +56,14 @@ async def _device(token_header: str | None) -> tuple[str, str] | None:
     return str(setup.org_id), str(setup.id)
 
 
+async def _credential(token_header: str | None) -> tuple[str, str, str] | None:
+    """(organization, KIND, id) of what the caller authenticated as — None for anything else. Today the route knows one credential, a computer's
+    device token, so the kind is `computer` (the host role); a phone gets its own credential in session exchange 10b. The kind comes from HOW the
+    caller was authenticated, never from anything the client sent."""
+    who = await _device(token_header)
+    return None if who is None else (who[0], "computer", who[1])
+
+
 def _pipe_id(hex_id: str) -> bytes | None:
     if len(hex_id) != 32:
         return None
@@ -79,7 +87,7 @@ async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
         why = "no_pipe"
         if pid is not None:
             try:
-                who = await asyncio.wait_for(_device(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
+                who = await asyncio.wait_for(_credential(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
             except Exception:  # a database error or a lookup that took too long is a refusal like any other (the same 404), never a 500
                 who = None
                 why = "lookup_failed"
@@ -90,15 +98,20 @@ async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
         pipe, role = found
         await ws.accept()
         taken = False
+        held = reg.pending_add(ws)  # type: ignore[arg-type]  # a socket the process closes when it goes down while this one still waits for its capability
         try:
-            msg = await asyncio.wait_for(ws.receive(), PREAUTH_WAIT_S)
-            cap = msg.get("bytes")
-            if msg.get("type") == "websocket.receive" and cap is not None and len(cap) == CAP_LEN:
-                taken = reg.claim(pipe, role, cap, ws)  # type: ignore[arg-type]
+            if held:
+                msg = await asyncio.wait_for(ws.receive(), PREAUTH_WAIT_S)
+                cap = msg.get("bytes")
+                if msg.get("type") == "websocket.receive" and cap is not None and len(cap) == CAP_LEN:
+                    taken = reg.claim(pipe, role, cap, ws)  # type: ignore[arg-type]
         except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError):
             taken = False
+        finally:
+            reg.pending_discard(ws)  # type: ignore[arg-type]  # from here the socket belongs to the pipe (taken) or is closed below
         if not taken:
-            reg.refused["bad_cap"] = reg.refused.get("bad_cap", 0) + 1
+            word = "bad_cap" if held else "closing"  # a socket the registry would not hold is one that arrived while the process goes down
+            reg.refused[word] = reg.refused.get(word, 0) + 1
             await _floor(started)
             try:
                 await ws.close(code=1000)

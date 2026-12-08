@@ -35,8 +35,8 @@ class FakeClock:
 
 
 class Rig:
-    def __init__(self, reg: regmod.PipeRegistry, port: int, clock: FakeClock) -> None:
-        self.reg, self.port, self.clock = reg, port, clock
+    def __init__(self, reg: regmod.PipeRegistry, port: int, clock: FakeClock, kinds: dict[str, str]) -> None:
+        self.reg, self.port, self.clock, self.kinds = reg, port, clock, kinds
 
     def url(self, pipe_id: bytes | str) -> str:
         h = pipe_id.hex() if isinstance(pipe_id, bytes) else pipe_id
@@ -44,7 +44,8 @@ class Rig:
 
     def offer(self, org="org1", a="devA", h="devH"):
         caps = {"a": os.urandom(32), "h": os.urandom(32)}
-        pid = self.reg.offer(org_id=org, principals={"a": a, "h": h}, cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()})
+        self.kinds[a], self.kinds[h] = "phone", "computer"  # what the stub credential answers for these ids (the route takes the kind from how the caller authenticated)
+        pid = self.reg.offer(org_id=org, member_id="member1", principals={"a": ("phone", a), "h": ("computer", h)}, cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()})
         return pid, caps
 
     async def connect(self, pid, who="org1:devA", cap: bytes | None = None):
@@ -61,16 +62,18 @@ class Rig:
 @pytest.fixture
 async def rig(monkeypatch):
     clock = FakeClock()
-    reg = regmod.PipeRegistry(clock=clock, sweep_s=0.02)
+    reg = regmod.PipeRegistry(clock=clock, sweep_s=0.02, quotas=regmod.NO_SLOT_QUOTAS)  # these tests open many pipes for one owner on purpose; the quotas have their own file
     regmod.reset_registry_for_tests(reg)
 
-    async def fake_device(header):
+    kinds: dict[str, str] = {}
+
+    async def fake_credential(header):
         if not header or not header.lower().startswith("bearer "):
             return None
         org, _, dev = header[7:].partition(":")
-        return (org, dev) if dev and not dev.startswith("revoked") else None
+        return (org, kinds.get(dev, "computer"), dev) if dev and not dev.startswith("revoked") else None
 
-    monkeypatch.setattr(route, "_device", fake_device)
+    monkeypatch.setattr(route, "_credential", fake_credential)
     monkeypatch.setattr(route, "REFUSAL_DELAY_S", 0.05)
     app = FastAPI()
     app.include_router(route.router)
@@ -81,7 +84,7 @@ async def rig(monkeypatch):
     task = asyncio.create_task(server.serve(sockets=[sock]))
     while not server.started:
         await asyncio.sleep(0.01)
-    yield Rig(reg, sock.getsockname()[1], clock)
+    yield Rig(reg, sock.getsockname()[1], clock, kinds)
     await reg.aclose()
     server.should_exit = True
     try:
@@ -193,7 +196,7 @@ async def test_every_refusal_before_the_upgrade_is_the_same_404_with_an_empty_bo
     pid, caps = rig.offer(org="org1")
     other_process = bytes(8) + pid[8:]
     closed_pid, closed_caps = rig.offer(a="devC", h="devD")
-    rig.reg.drop_device("devC")  # closes that one pipe: the one named below is a closed pipe, the first is open
+    rig.reg.drop_device("phone", "devC")  # closes that one pipe: the one named below is a closed pipe, the first is open
     cases = {
         "not hex": ("zz" * 16, "org1:devA"),
         "short": ("ab" * 8, "org1:devA"),
@@ -390,9 +393,9 @@ async def test_drop_device_closes_every_pipe_of_that_device_at_once_and_only_tho
     p1, c1 = rig.offer(a="devA", h="devH")
     p2, c2 = rig.offer(a="devB", h="devH")
     p3, c3 = rig.offer(a="devB", h="devK")
-    assert rig.reg.drop_device("devH") == 2
+    assert rig.reg.drop_device("computer", "devH") == 2
     assert rig.reg.counters.pipes == 1 and rig.reg.open_pipes == 1
-    assert rig.reg.drop_device("devH") == 0
+    assert rig.reg.drop_device("computer", "devH") == 0
 
 
 async def test_the_budgets_hold_pipes_256_half_64_and_a_full_budget_fails_without_leaking(rig):
@@ -400,7 +403,7 @@ async def test_the_budgets_hold_pipes_256_half_64_and_a_full_budget_fails_withou
     with pytest.raises(PipeLimit):
         rig.offer()
     assert rig.reg.counters.pipes == L["pipes"] and rig.reg.open_pipes == L["pipes"]
-    rig.reg.drop_device("devA")
+    rig.reg.drop_device("phone", "devA")
     assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0 and len(ids) == L["pipes"]
 
 
@@ -460,12 +463,12 @@ async def test_a_token_lookup_that_fails_or_takes_too_long_is_the_same_404_and_n
 
     async def slow(header):
         await asyncio.sleep(5)
-        return ("org1", "devA")
+        return ("org1", "phone", "devA")
 
     monkeypatch.setattr(route, "LOOKUP_BUDGET_S", 0.1)
     seen = set()
     for lookup in (boom, slow):
-        monkeypatch.setattr(route, "_device", lookup)
+        monkeypatch.setattr(route, "_credential", lookup)
         with pytest.raises(websockets.exceptions.InvalidStatus) as e:
             await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"})
         seen.add((e.value.response.status_code, bytes(e.value.response.body)))
@@ -582,9 +585,16 @@ def test_the_route_is_registered_exactly_when_the_flag_is_on_in_the_real_app():
 
 async def test_offer_refuses_a_malformed_registration(rig):
     ok = {r: hashlib.sha256(b"x").digest() for r in "ah"}
-    for principals, hashes in (({"a": "x"}, ok), ({"a": "x", "h": "y"}, {"a": ok["a"]}), ({"a": "x", "h": "y"}, {"a": b"short", "h": ok["h"]}), ({"a": "x", "h": "y", "z": "q"}, ok)):
+    good = {"a": ("phone", "x"), "h": ("computer", "y")}
+    for principals, hashes in (({"a": ("phone", "x")}, ok), (good, {"a": ok["a"]}), (good, {"a": b"short", "h": ok["h"]}), ({**good, "z": ("phone", "q")}, ok),
+                               ({"a": "x", "h": "y"}, ok),  # a bare id, no kind
+                               ({"a": ("computer", "x"), "h": ("computer", "y")}, ok),  # the app role takes a phone only
+                               ({"a": ("phone", "x"), "h": ("phone", "y")}, ok),  # the host role takes a computer only
+                               ({"a": ("phone", ""), "h": ("computer", "y")}, ok)):  # an empty id
         with pytest.raises(ValueError):
-            rig.reg.offer(org_id="o", principals=principals, cap_hashes=hashes)
+            rig.reg.offer(org_id="o", member_id="m", principals=principals, cap_hashes=hashes)
+    with pytest.raises(ValueError):
+        rig.reg.offer(org_id="o", member_id="", principals=good, cap_hashes=ok)  # no person
     assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
 
 
@@ -606,7 +616,7 @@ async def test_the_65th_half_open_pipe_refuses_the_connect_at_once_and_keeps_its
     assert e.value.rcvd is not None and e.value.rcvd.code == 1000
     assert rig.reg.counters.half == L["half"]
     assert all(s.conn is None for s in rig.reg._pipes[pid].sides.values())  # nothing took the role
-    assert rig.reg.drop_device("a0") == 1  # one half-open pipe ends (its device was revoked): a slot is free
+    assert rig.reg.drop_device("phone", "a0") == 1  # one half-open pipe ends (its device was revoked): a slot is free
     assert rig.reg.counters.half == L["half"] - 1
     again = await rig.connect(pid, f"org1:a{L['half']}", caps["a"])  # the same capability works now
     await rig.settle(10)
@@ -656,13 +666,36 @@ async def test_aclose_returns_only_after_the_cancelled_sweeper_is_done(rig):
     assert sweeper.done() and rig.reg._sweeper is None
 
 
-async def test_an_offer_while_the_registry_is_closing_does_not_start_a_second_sweeper(rig):
+async def test_an_offer_while_the_registry_is_closing_is_refused_and_starts_no_second_sweeper(rig):
+    """(before session exchange 10a this test held that the late offer was TAKEN and only its sweeper was not duplicated — the pipe it made stayed after `aclose`)"""
     rig.offer()  # starts the sweeper
     first = rig.reg._sweeper
     closing = asyncio.get_running_loop().create_task(rig.reg.aclose())
     await asyncio.sleep(0)  # aclose runs up to the wait for the cancelled sweeper
-    rig.offer()
+    with pytest.raises(regmod.RegistryClosing):
+        rig.offer()
     await closing
-    assert first.done() and (rig.reg._sweeper is None or rig.reg._sweeper is first)
-    await rig.reg.aclose()  # the pipe the late offer made goes too, and the sweeper it may have started
-    assert rig.reg._sweeper is None or rig.reg._sweeper.done()
+    assert first.done() and rig.reg._sweeper is None and rig.reg.open_pipes == 0
+
+
+async def test_a_socket_that_was_accepted_but_has_not_sent_its_capability_is_closed_when_the_registry_closes(rig):
+    """the process going down must not leave a connected socket waiting out its 5 s: the route handed it to the registry, which closes it"""
+    pid, caps = rig.offer()
+    c = await rig.connect(pid)  # accepted; no capability sent
+    await rig.settle()
+    assert rig.reg.snapshot()["preauth"] == 1 and len(rig.reg._pending) == 1
+    await rig.reg.aclose()
+    with pytest.raises(websockets.exceptions.ConnectionClosed):
+        await asyncio.wait_for(c.recv(), 2)
+    await rig.settle()
+    assert rig.reg._pending == set() and rig.reg.snapshot()["preauth"] == 0
+
+
+async def test_a_socket_the_registry_would_not_hold_is_counted_as_closing_not_as_a_bad_capability(rig, monkeypatch):
+    pid, caps = rig.offer()
+    monkeypatch.setattr(rig.reg, "pending_add", lambda conn: False)  # the process began to go down between the find and the accept
+    c = await rig.connect(pid, cap=caps["a"])
+    with pytest.raises(websockets.exceptions.ConnectionClosed):
+        await asyncio.wait_for(c.recv(), 2)
+    await rig.settle()
+    assert rig.reg.refused == {"closing": 1} and rig.reg.snapshot()["preauth"] == 0
