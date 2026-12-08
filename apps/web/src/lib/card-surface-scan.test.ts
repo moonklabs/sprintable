@@ -177,13 +177,18 @@ describe("countSurfacelessBoxes('face-or-line') — story 5158 (light: page = ca
     lightBox(document.body, { bg: 'rgb(255, 255, 255)', borderWidth: '1px', borderColor: 'rgb(230, 230, 230)' });
     expect(countSurfacelessBoxes(LIGHT)).toBe(0);
   });
-  it('the page canvas (<main>) is the page, not a card on it — a div with the same look is still counted', () => {
-    const main = document.createElement('main');
-    applyBoxStyle(main, { borderWidth: '0px' });
-    document.body.appendChild(main);
+  it('the shell body panel (data-slot=sidebar-inset) is the page, not a card on it — any other box with the same look, a <main> inside the shell included, is still counted', () => {
+    const inset = document.createElement('main');
+    inset.setAttribute('data-slot', 'sidebar-inset');
+    applyBoxStyle(inset, { borderWidth: '0px' });
+    document.body.appendChild(inset);
     expect(countSurfacelessBoxes(LIGHT)).toBe(0);
-    lightBox(document.body);
+    const innerMain = document.createElement('main'); // a screen's own <main> — no shell marker
+    applyBoxStyle(innerMain, { borderWidth: '0px' });
+    document.body.appendChild(innerMain);
     expect(countSurfacelessBoxes(LIGHT)).toBe(1);
+    lightBox(document.body);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(2);
   });
   it('one visible side is enough (a panel with only a bottom rule is bounded)', () => {
     const el = lightBox(document.body);

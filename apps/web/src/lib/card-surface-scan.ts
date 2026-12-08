@@ -112,8 +112,9 @@ export function countSurfacelessBoxes(rule: SurfaceRule = 'face'): number {
   for (const el of Array.from(document.querySelectorAll('*'))) {
     if (!hasNoOwnSurface(el)) continue;
     if (rule === 'face-or-line') {
-      // the page canvas itself (the shell's <main>, rounded by the inset layout) is the page, not a card ON the page: what lies behind it is the shell chrome (the sidebar rail), which has its own line
-      if (el.matches('main, [role="main"]')) continue;
+      // the page canvas itself — the shell's ONE body panel (SidebarInset, rounded by the inset layout) — is the page, not a card ON the page: what lies behind it is the shell chrome (the sidebar rail), which has
+      // its own line. Only that shell marker is skipped: a <main> a screen puts inside the shell (or any rounded box) is still judged.
+      if (el.matches('[data-slot="sidebar-inset"]')) continue;
       if (visibleLine(el)) continue;
       if (!hasRoundedCorner(el)) continue;
       if (!isContainer(el)) continue;
