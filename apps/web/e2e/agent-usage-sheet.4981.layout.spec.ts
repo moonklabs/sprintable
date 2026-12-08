@@ -1,7 +1,7 @@
 /**
  * story 4981 (연결 ③ · PR 4) — the computer card's «사용량» sheet, measured in Chromium on a touch phone (390 × 844): the REAL sheet (bundled with esbuild, not copied) and the real Tailwind build.
  * Rule: every press is ≥ 44 × 44, no visible text is under 12 px, nothing runs past the width, no old (non-ds) part is drawn, the bar's fill is as wide as its percent, and a window whose reset time
- * has passed draws no bar. The scenes are the ones the PO asked to see (ko · en · numbers · «풀렸어요» · a reason line · no numbers); each is also written to a full-screen PNG when `USAGE_SHOTS_DIR` is set.
+ * has passed draws no bar. The scenes are the ones the PO asked to see (ko · en · numbers · «초기화됐어요» · a reason line · no numbers); each is also written to a full-screen PNG when `USAGE_SHOTS_DIR` is set.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -139,7 +139,7 @@ test.describe('on a touch phone (390 × 844)', () => {
     await open(page, ans, 'ko');
     await expectClean(page, 'ko stale');
     expect(await page.locator('[data-testid="agent-usage-bar"]').count(), 'only the running window has a bar').toBe(1);
-    await expect(page.locator('[data-testid="agent-usage-stale"]')).toHaveText('풀렸어요 · 새 숫자는 다음 세션 때');
+    await expect(page.locator('[data-testid="agent-usage-stale"]')).toHaveText('초기화됐어요 · 새 숫자는 다음 세션 때');
     await shot(page, 'ko-stale');
     await open(page, { ...ans, device_name: 'Work MacBook' }, 'en');
     await expectClean(page, 'en stale');

@@ -103,7 +103,7 @@ describe('[SID:4427] desktop setup page', () => {
     const selects = [...container.querySelectorAll('select[data-slot="select"]')] as HTMLSelectElement[];
     expect(selects.map((s) => s.value)).toEqual(['claude', 'claude']); // 조사 · 작성(either)
     expect(text()).toContain('~/Sprintable/마케팅 루프');
-    expect(text()).toContain('에이전트 2개를 이 컴퓨터에 만들고 첫 일감을 맡겨요 · 연출은 내가 맡아요');
+    expect(text()).toContain('에이전트 2개를 이 컴퓨터에 만들고 첫 작업을 맡겨요 · 연출은 내가 맡아요');
     // PO 00:41Z · Yuna v17, placed by 4446 (Yuna b2d15f85 ②): the tool note ends the flow just above the start row; the row
     // itself carries «시작» and its one line
     const row = container.querySelector('[data-testid=setup-start-row]') as HTMLElement;
@@ -114,7 +114,7 @@ describe('[SID:4427] desktop setup page', () => {
     const enNote = (enMessages as unknown as { desktop: { setup: { toolNote: string } } }).desktop.setup.toolNote;
     expect(enNote).toBe("Agents work in Sprintable without asking. Files, commands and other tools on this computer follow this computer's Claude Code, Codex or OpenCode settings — they ask or go ahead as those settings say.");
     expect(enNote).not.toContain('ask each time');
-    expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 2개를 이 컴퓨터에 만들고 첫 일감을 맡겨요 · 연출은 내가 맡아요');
+    expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 2개를 이 컴퓨터에 만들고 첫 작업을 맡겨요 · 연출은 내가 맡아요');
     expect(text()).not.toContain('발행'); // channel stage → later
     expect(startButton().disabled).toBe(false);
   });
@@ -263,7 +263,7 @@ describe('[SID:4427] desktop setup page', () => {
     expect(text()).toContain('에이전트에 Sprintable이 아직 연결되지 않았어요');
     // Yuna v27 · PO 12:11Z: the CLI's own English choice quoted as it is; which line starts selected differs by Claude Code
     // version (2.1.285 = No · 2.1.142 = Yes), so the text says where ❯ must be, not which key to press
-    expect(text()).toContain('Claude Code 터미널이 작업 폴더를 믿을지 묻고 있다면 화살표 키로 ❯를 «Yes, I trust this folder»에 맞춘 뒤 Enter를 눌러 주세요. 그래도 안 붙으면 회사 설정이나 네트워크 때문일 수 있어요');
+    expect(text()).toContain('Claude Code 터미널이 작업 폴더를 믿을지 묻고 있다면 화살표 키로 ❯를 «Yes, I trust this folder»에 맞춘 뒤 Enter를 눌러 주세요. 그래도 연결되지 않으면 회사 설정이나 네트워크 때문일 수 있어요');
     await act(async () => { (container.querySelector('button') as HTMLButtonElement).click(); });
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -271,7 +271,7 @@ describe('[SID:4427] desktop setup page', () => {
   it('⑥(나) cause unknown with Codex only: no trust sentence (Codex does not ask it)', async () => {
     stub(() => new Response('{}'));
     await mount(<ToolsNotConnected onRetry={vi.fn()} claude={false} />);
-    expect(text()).toContain('에이전트는 켜졌지만 Sprintable 일감을 받을 연결이 아직 붙지 않았어요. 회사 설정이나 네트워크 때문일 수 있어요');
+    expect(text()).toContain('에이전트는 켜졌지만 Sprintable 작업을 받을 연결이 아직 만들어지지 않았어요. 회사 설정이나 네트워크 때문일 수 있어요');
     expect(text()).not.toMatch(/믿을지|trust/);
   });
 
@@ -538,7 +538,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect([...selectOf('작성').querySelectorAll('optgroup')].map((g) => g.label)).toEqual(['새로 만들기', '이미 있는 에이전트', '사람']); // either row
     const mini = optionText(research, `agent:${MINI}`)!;
     expect([mini.disabled, mini.textContent]).toEqual([true, '미니 · Codex가 이 컴퓨터에 없어요']);
-    // story 4678 (PO 04:37Z → P1′-a): not on the team yet is not an option here (a disabled line cannot hold [프로젝트 팀에 넣기]) — it is
+    // story 4678 (PO 04:37Z → P1′-a): not on the team yet is not an option here (a disabled line cannot hold [프로젝트에 추가]) — it is
     // in the list under the rows with its button (desktop-setup.4678.test)
     expect(optionText(research, `agent:${OUT}`)).toBeUndefined();
     await choose('조사', `agent:${DAN}`);
@@ -546,7 +546,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect([elsewhere.disabled, elsewhere.textContent]).toEqual([true, '댄 어윈 · 다른 역할에 골랐어요']);
   });
 
-  // ── story 4678 (P1′-a · Yuna §J): [프로젝트 팀에 넣기] on an agent the organization has that this project's team does not ──
+  // ── story 4678 (P1′-a · Yuna §J): [프로젝트에 추가] on an agent the organization has that this project's team does not ──
   const OUT2 = 'a1111111-0000-4000-8000-000000000005';
   const ZED = 'a1111111-0000-4000-8000-000000000006'; // Codex, off the team — and Codex is not on this computer
   const outsider = (id: string, name: string, runtime = 'claude') => ({ id, name, runtime, live_keys: 0, last_used_at: null, in_project: false });
@@ -579,19 +579,19 @@ describe('[SID:4565] existing agents moved to this computer', () => {
   const doneLine = () => container.querySelector('[data-testid=setup-put-on-team-done]') as HTMLElement;
   const failedLine = () => container.querySelector('[data-testid=setup-put-on-team-failed]') as HTMLElement | null;
 
-  it('[SID:4678] not on the team → no option in the select; a line in an open list with [프로젝트 팀에 넣기] · a runtime this computer lacks gets no button', async () => {
+  it('[SID:4678] not on the team → no option in the select; a line in an open list with [프로젝트에 추가] · a runtime this computer lacks gets no button', async () => {
     stubGrant(() => new Response('{}', { status: 201 }));
     agentsNow = agentsWith([outsider(ZED, '제드', 'codex')]);
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     expect(optionText(selectOf('조사'), `agent:${OUT}`)).toBeUndefined(); // reverted (a disabled option again) → defined
     const group = container.querySelector('[data-testid=setup-not-on-team]') as HTMLDetailsElement;
     expect(group.open).toBe(true); // AC3: open from the start — «넣기 → 고르기 → [시작]» is 3 hands, not 4 (a folded list needed one to open it)
-    expect(group.querySelector('summary')!.textContent).toBe('프로젝트 팀에 없는 에이전트 1개');
+    expect(group.querySelector('summary')!.textContent).toBe('프로젝트에 없는 에이전트 1개');
     expect(group.textContent).not.toContain('제드');
     const [b] = putButtons();
     expect(putButtons()).toHaveLength(1);
-    expect([b.textContent, b.getAttribute('aria-label')]).toEqual(['프로젝트 팀에 넣기', '프로젝트 팀에 넣기 · 바깥']);
-    expect(group.querySelector('[data-testid=setup-not-on-team-row]')!.textContent).toContain('바깥 · 이 프로젝트 팀에 아직 없어요');
+    expect([b.textContent, b.getAttribute('aria-label')]).toEqual(['프로젝트에 추가', '프로젝트에 추가 · 바깥']);
+    expect(group.querySelector('[data-testid=setup-not-on-team-row]')!.textContent).toContain('바깥 · 이 프로젝트에 아직 없어요');
     expect(doneLine().textContent).toBe('');
   });
 
@@ -601,17 +601,17 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     let group = container.querySelector('[data-testid=setup-not-on-team]') as HTMLDetailsElement;
     expect(group.open).toBe(true);
-    expect(group.querySelector('summary')!.textContent).toBe('프로젝트 팀에 없는 에이전트 2개');
+    expect(group.querySelector('summary')!.textContent).toBe('프로젝트에 없는 에이전트 2개');
     expect(putButtons()).toHaveLength(2);
     // a person folds it; another agent goes onto the team (a re-render) → it stays folded (never forced open again)
     await act(async () => { group.open = false; });
     await press(putButtons()[0]);
     group = container.querySelector('[data-testid=setup-not-on-team]') as HTMLDetailsElement;
-    expect(group.querySelector('summary')!.textContent).toBe('프로젝트 팀에 없는 에이전트 1개');
+    expect(group.querySelector('summary')!.textContent).toBe('프로젝트에 없는 에이전트 1개');
     expect(group.open).toBe(false);
   });
 
-  it('[SID:4678] [프로젝트 팀에 넣기] → one POST {member_id}, the list read again, the agent is an option (not picked), one line says so, focus goes to the role select, the code is not touched', async () => {
+  it('[SID:4678] [프로젝트에 추가] → one POST {member_id}, the list read again, the agent is an option (not picked), one line says so, focus goes to the role select, the code is not touched', async () => {
     stubGrant(() => new Response('{}', { status: 201 }));
     agentsNow = agentsWith();
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
@@ -629,7 +629,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect([opt.disabled, opt.textContent]).toEqual([false, '바깥']);
     expect(selectOf('조사').value).toBe('claude'); // not picked for them
     expect(container.querySelector('[data-testid=setup-not-on-team]')).toBeNull(); // the list is empty → gone
-    expect(doneLine().textContent).toBe('바깥 · 팀에 넣었어요 — 위 역할 칸에서 고를 수 있어요');
+    expect(doneLine().textContent).toBe('바깥 · 프로젝트에 추가했어요 — 위 역할 칸에서 고를 수 있어요');
     expect(doneLine().getAttribute('role')).toBe('status');
     expect(document.activeElement).toBe(selectOf('조사')); // not the page (the pressed button is gone)
   });
@@ -638,11 +638,11 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     stubGrant(() => new Response('{}', { status: 201 }));
     agentsNow = agentsWith([outsider(OUT2, '바깥 둘')]);
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
-    expect(container.querySelector('summary')!.textContent).toBe('프로젝트 팀에 없는 에이전트 2개');
+    expect(container.querySelector('summary')!.textContent).toBe('프로젝트에 없는 에이전트 2개');
     await press(putButtons()[0]);
     expect(putButtons()).toHaveLength(1);
     expect((document.activeElement as HTMLElement).dataset.putOnTeam).toBe(OUT2); // reverted (focus not moved) → body
-    expect(container.querySelector('summary')!.textContent).toBe('프로젝트 팀에 없는 에이전트 1개');
+    expect(container.querySelector('summary')!.textContent).toBe('프로젝트에 없는 에이전트 1개');
   });
 
   it('[SID:4678] 409 (already on the team — another tab did it) is done, not a failure', async () => {
@@ -651,11 +651,11 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     await press(putButtons()[0]);
     expect(failedLine()).toBeNull();
-    expect(doneLine().textContent).toBe('바깥 · 팀에 넣었어요 — 위 역할 칸에서 고를 수 있어요'); // reverted (409 = failure) → the alert
+    expect(doneLine().textContent).toBe('바깥 · 프로젝트에 추가했어요 — 위 역할 칸에서 고를 수 있어요'); // reverted (409 = failure) → the alert
     expect(optionText(selectOf('조사'), `agent:${OUT}`)!.disabled).toBe(false);
   });
 
-  it('[SID:4678] a 500 or a dropped connection: the line stays with «팀에 넣지 못했어요 — 다시 눌러 주세요» under it, the button works again, the third press goes through', async () => {
+  it('[SID:4678] a 500 or a dropped connection: the line stays with «프로젝트에 추가하지 못했어요 — 다시 눌러 주세요» under it, the button works again, the third press goes through', async () => {
     stubGrant((n) => {
       if (n === 1) return new Response('{}', { status: 500 });
       if (n === 2) throw new Error('offline');
@@ -665,7 +665,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     for (const _ of [1, 2]) {
       await press(putButtons()[0]);
-      expect(failedLine()!.textContent).toBe('팀에 넣지 못했어요 — 다시 눌러 주세요');
+      expect(failedLine()!.textContent).toBe('프로젝트에 추가하지 못했어요 — 다시 눌러 주세요');
       expect(failedLine()!.getAttribute('role')).toBe('alert');
       expect(putButtons()).toHaveLength(1); // the line stays
       expect(putButtons()[0].getAttribute('aria-disabled')).toBeNull();
@@ -678,7 +678,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect(optionText(selectOf('조사'), `agent:${OUT}`)!.disabled).toBe(false);
   });
 
-  it('[SID:4678] while it works the button reads «넣는 중…», ignores a second press and keeps focus', async () => {
+  it('[SID:4678] while it works the button reads «추가하는 중…», ignores a second press and keeps focus', async () => {
     let release!: (r: Response) => void;
     const pending = new Promise<Response>((r) => { release = r; });
     stubGrant((n) => (n === 1 ? pending : new Response('{}', { status: 201 })));
@@ -687,13 +687,13 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     const [b] = putButtons();
     b.focus();
     await act(async () => { b.click(); });
-    expect([b.textContent, b.getAttribute('aria-disabled'), b.getAttribute('aria-label')]).toEqual(['넣는 중…', 'true', null]);
+    expect([b.textContent, b.getAttribute('aria-disabled'), b.getAttribute('aria-label')]).toEqual(['추가하는 중…', 'true', null]);
     await act(async () => { b.click(); });
     expect(posts()).toHaveLength(1); // reverted (no guard) → 2
     expect(document.activeElement).toBe(b);
     await act(async () => { release(new Response('{}', { status: 201 })); });
     for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); });
-    expect(doneLine().textContent).toContain('팀에 넣었어요');
+    expect(doneLine().textContent).toContain('프로젝트에 추가했어요');
   });
 
   // PO 4678: the recruiter's agent (4680 preselect) that was not on the team lands on the first agent row once it is put on the team —
@@ -723,13 +723,13 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     await choose('조사', `agent:${DAN}`);
     const note = container.querySelector('[data-testid=setup-moved-note]') as HTMLElement;
     expect([...note.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
-      '옮기면 이 에이전트에 붙여 둔 MCP 설정은 다시 쓸 수 없게 돼요 — 다른 곳에서 일하고 있었다면 거기서는 멈춰요', '마지막 연결 · 5분 전',
+      '옮기면 이 에이전트에 연결해 둔 MCP 설정은 다시 쓸 수 없게 돼요 — 다른 곳에서 일하고 있었다면 거기서는 멈춰요', '마지막 연결 · 5분 전',
     ]);
     expect(note.querySelector('p')!.className).toContain('text-foreground'); // a result to read — not muted
     const row = container.querySelector('[data-testid=setup-start-row]') as HTMLElement;
-    expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 1개를 새로 만들고 1개를 이 컴퓨터로 옮겨 첫 일감을 맡겨요 · 연출은 내가 맡아요');
+    expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 1개를 새로 만들고 1개를 이 컴퓨터로 옮겨 첫 작업을 맡겨요 · 연출은 내가 맡아요');
     await choose('작성', `agent:${MINI}`);
-    expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 2개를 이 컴퓨터로 옮겨 첫 일감을 맡겨요 · 연출은 내가 맡아요');
+    expect([...row.querySelectorAll('p')][0].textContent).toBe('에이전트 2개를 이 컴퓨터로 옮겨 첫 작업을 맡겨요 · 연출은 내가 맡아요');
     // story 5123 (PO 12-03): MINI's keys were never used, but the move cuts them all — so the warning shows under it too (without «마지막 연결» — nothing to date); DAN's stays
     const notes = [...container.querySelectorAll('[data-testid=setup-moved-note]')];
     expect(notes).toHaveLength(2);
@@ -1007,7 +1007,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect(reasonLine()?.textContent).toBe('고른 에이전트는 이 컴퓨터에서 시작할 수 없어요');
   });
 
-  it('[SID:4703] ② outside the project → the line names it · [프로젝트 팀에 넣기] then [새로 만들기로 바꾸기] · putting it on the team lands it on the first agent row · focus «시작»', async () => {
+  it('[SID:4703] ② outside the project → the line names it · [프로젝트에 추가] then [새로 만들기로 바꾸기] · putting it on the team lands it on the first agent row · focus «시작»', async () => {
     let inProject = false;
     stub(() => new Response('{}', { status: 200 }));
     agentsNow = () => new Response(JSON.stringify({ agents: AGENTS.map((a) => (a.id === OUT ? { ...a, in_project: inProject } : a)) }), { status: 200 });
@@ -1019,8 +1019,8 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     }));
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} preselect={OUT} />);
     expect(startButton().disabled).toBe(true);
-    expect(reasonLine()?.textContent).toBe('바깥 · 이 프로젝트 팀에 아직 없어요 — 팀에 넣으면 이 컴퓨터에서 시작할 수 있어요');
-    expect(holdLabels()).toEqual(['프로젝트 팀에 넣기', '새로 만들기로 바꾸기']); // the way that keeps the agent first
+    expect(reasonLine()?.textContent).toBe('바깥 · 이 프로젝트에 아직 없어요 — 프로젝트에 추가하면 이 컴퓨터에서 시작할 수 있어요');
+    expect(holdLabels()).toEqual(['프로젝트에 추가', '새로 만들기로 바꾸기']); // the way that keeps the agent first
     await pressEl(container.querySelector('[data-testid=setup-preselect-put]')!);
     expect(calls.some((c) => c.url.includes('/access') && (c.body as { member_id: string }).member_id === OUT)).toBe(true);
     expect(holdBox()).toBeNull();
@@ -1029,7 +1029,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect(document.activeElement).toBe(startButton());
   });
 
-  it('[SID:4703] ② [프로젝트 팀에 넣기] fails → the failure line under it, focus stays on THAT button (not the list\'s), «시작» stays off', async () => {
+  it('[SID:4703] ② [프로젝트에 추가] fails → the failure line under it, focus stays on THAT button (not the list\'s), «시작» stays off', async () => {
     stub(() => new Response('{}', { status: 200 }));
     agentsNow = listOf(AGENTS);
     const base = globalThis.fetch as unknown as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -1046,7 +1046,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
     expect(startButton().disabled).toBe(true);
   });
 
-  it('[SID:4703] ③ its runtime is not on this computer → the line · the install row of THAT runtime · [다시 찾기] · [새로 만들기로 바꾸기] (no «프로젝트 팀에 넣기»)', async () => {
+  it('[SID:4703] ③ its runtime is not on this computer → the line · the install row of THAT runtime · [다시 찾기] · [새로 만들기로 바꾸기] (no «프로젝트에 추가»)', async () => {
     stub(() => new Response('{}', { status: 200 }));
     agentsNow = listOf(AGENTS);
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} preselect={MINI} />); // MINI = codex, in the project
@@ -1106,7 +1106,7 @@ describe('[SID:4565] existing agents moved to this computer', () => {
   });
 
   // ── folded in from PR 5110's non-blocking list (PO 10-15 · Yuna 4703-copy §«Carried over») ─────────────────────────────────────────
-  it('[SID:4701→4703] the retry button looks busy while it re-reads (aria-disabled dims it, like [프로젝트 팀에 넣기]) · after the list arrives focus goes to «시작», or to the first agent row\'s select when «시작» is still off', async () => {
+  it('[SID:4701→4703] the retry button looks busy while it re-reads (aria-disabled dims it, like [프로젝트에 추가]) · after the list arrives focus goes to «시작», or to the first agent row\'s select when «시작» is still off', async () => {
     stub(() => new Response('{}', { status: 200 }));
     agentsNow = () => new Response('{}', { status: 500 });
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} preselect={FOREIGN} />);
@@ -1309,7 +1309,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     stub(() => new Response('{}', { status: 200 }));
     await mount(<SetupProgressView setupId={SETUP_ID} recipeName="" />);
     await tick(0);
-    expect(text()).toContain('준비가 끝나면 «3단계 칸반»을 조사 에이전트에게 건네요'); // ② waits (story 4492)
+    expect(text()).toContain('준비가 끝나면 «3단계 칸반»을 조사 에이전트에게 전달해요'); // ② waits (story 4492)
     expect(container.querySelector('header p')?.textContent).toContain('3단계 칸반');
     expect(text()).not.toContain('칸반 심플');
   });
@@ -1319,7 +1319,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     stub(() => new Response('{}', { status: 200 }));
     await mount(<SetupProgressView setupId={SETUP_ID} recipeName="" />);
     await tick(0);
-    expect(text()).toContain('준비가 끝나면 «마케팅 루프»를 조사 에이전트에게 건네요'); // ② waits (story 4492)
+    expect(text()).toContain('준비가 끝나면 «마케팅 루프»를 조사 에이전트에게 전달해요'); // ② waits (story 4492)
   });
 
   // Yuna v24 · PO 11:19Z — the trust note is Claude Code's question: with only Codex agents it is not shown at all
@@ -1547,9 +1547,9 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
       signals: { ...status('handed_over').signals, tools_connected: [{ member_id: 'm0', at: 'x' }], first_task_handed_at: '2026-09-30T12:00:02Z' } });
     const ended = [{ member_id: 'm1', at: '2026-09-30T12:00:05Z', runtime: 'claude', exit_code: 1, restarted_at: null }];
     const cases: [locale: 'ko' | 'en', name: string, stopped: string, handed: string, still: string][] = [
-      ['ko', '에이전트', '에이전트가 멈췄어요 — ', '준비가 끝나면 «마케팅 루프»를 에이전트에게 건네요', '에이전트는 아직 준비하고 있어요'],
-      ['ko', '블로그 에이전트', '블로그 에이전트가 멈췄어요 — ', '준비가 끝나면 «마케팅 루프»를 블로그 에이전트에게 건네요', '블로그 에이전트는 아직 준비하고 있어요'],
-      ['ko', 'Writer', 'Writer 에이전트가 멈췄어요 — ', '준비가 끝나면 «마케팅 루프»를 Writer 에이전트에게 건네요', 'Writer 에이전트는 아직 준비하고 있어요'],
+      ['ko', '에이전트', '에이전트가 멈췄어요 — ', '준비가 끝나면 «마케팅 루프»를 에이전트에게 전달해요', '에이전트는 아직 준비하고 있어요'],
+      ['ko', '블로그 에이전트', '블로그 에이전트가 멈췄어요 — ', '준비가 끝나면 «마케팅 루프»를 블로그 에이전트에게 전달해요', '블로그 에이전트는 아직 준비하고 있어요'],
+      ['ko', 'Writer', 'Writer 에이전트가 멈췄어요 — ', '준비가 끝나면 «마케팅 루프»를 Writer 에이전트에게 전달해요', 'Writer 에이전트는 아직 준비하고 있어요'],
       ['en', '에이전트', '에이전트 stopped — ', 'Once ready, «마케팅 루프» goes to 에이전트', '에이전트 is still getting ready'],
       ['en', 'Research Agent', 'Research Agent stopped — ', 'Once ready, «마케팅 루프» goes to Research Agent', 'Research Agent is still getting ready'],
       ['en', 'Writer', 'The Writer agent stopped — ', 'Once ready, «마케팅 루프» goes to the Writer agent', 'The Writer agent is still getting ready'],
@@ -1610,7 +1610,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     await mount(<SetupProgressView setupId={SETUP_ID} recipeName="" />);
     await tick(0);
     expect(container.querySelector('[data-testid=setup-agent-stopped] p')?.textContent?.startsWith('에이전트가 멈췄어요 — ')).toBe(true);
-    expect(text()).toContain('준비가 끝나면 «마케팅 루프»를 에이전트에게 건네요'); // ② detail (waiting), first agent «에이전트 »
+    expect(text()).toContain('준비가 끝나면 «마케팅 루프»를 에이전트에게 전달해요'); // ② detail (waiting), first agent «에이전트 »
     // still getting ready: 조사 connected and handed · the other («에이전트 ») not yet
     statusNow = () => at({ tools_connected: [{ member_id: 'm2', at: 'x' }], first_task_handed_at: '2026-09-30T12:00:02Z' }) as ReturnType<typeof status>;
     await tick(2_000);
@@ -1643,7 +1643,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     await startSetup();
     expect(container.querySelector('h1')?.textContent).toBe('에이전트를 시작하고 있어요');
     expect(text()).toContain('에이전트를 준비하고 있어요');
-    expect(text()).toContain('준비가 끝나면 «마케팅 루프»를 조사 에이전트에게 건네요'); // ② waits (story 4492)
+    expect(text()).toContain('준비가 끝나면 «마케팅 루프»를 조사 에이전트에게 전달해요'); // ② waits (story 4492)
     expect(container.querySelector('[data-testid=setup-trust-hint]')).toBeNull();
     expect((resultButton() as HTMLButtonElement).disabled).toBe(true);
     // story 4492 (Yuna 06:41Z): one line under the buttons — it replaces «결과가 나오면 …» (both would say «일감» twice)
@@ -1668,7 +1668,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
 
     statusNow = () => status('handed_over', { tools_connected: [{ member_id: 'm1', at: 'x' }, { member_id: 'm2', at: 'x' }], first_result_at: 'y' });
     await tick(2_000);
-    expect(text()).toContain('첫 일감을 맡겼어요'); // a result means it was handed over
+    expect(text()).toContain('첫 작업을 맡겼어요'); // a result means it was handed over
     expect(text()).toContain('첫 결과가 나왔어요');
     expect(container.querySelector('h1')?.textContent).toBe('에이전트를 시작했어요');
     expect(resultButton().getAttribute('href')).toBe('/o/proj/flow?story=w-1');
@@ -1796,10 +1796,10 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     stub(() => new Response('{}', { status: 200 }));
     await mount(<SetupProgressView setupId={SETUP_ID} recipeName="" />);
     await tick(0);
-    expect(handedLine()).toBe('준비가 끝나면 «마케팅 루프»를 조사 에이전트에게 건네요');
+    expect(handedLine()).toBe('준비가 끝나면 «마케팅 루프»를 조사 에이전트에게 전달해요');
     statusNow = () => status('handed_over', { tools_connected: [{ member_id: 'm1', at: 'x' }, { member_id: 'm2', at: 'x' }] }); // ② runs
     await tick(2_000);
-    expect(handedLine()).toBe('«마케팅 루프»를 조사 에이전트에게 건네는 중이에요');
+    expect(handedLine()).toBe('«마케팅 루프»를 조사 에이전트에게 전달하는 중이에요');
   });
 
   it('[SID:4492] one spinner — the earliest step not done · the later ones wait (still ring · their own words) · the note under ①', async () => {
@@ -1813,7 +1813,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     await tick(0);
     expect(steps()).toEqual([
       { state: 'running', spin: true, label: '에이전트를 준비하고 있어요' },
-      { state: 'waiting', spin: false, label: '첫 일감을 맡겨요' },
+      { state: 'waiting', spin: false, label: '첫 작업을 맡겨요' },
       { state: 'waiting', spin: false, label: '첫 결과를 받아요' },
     ]);
     const first = container.querySelectorAll('ol > li[data-state]')[0]!;
@@ -1822,7 +1822,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     statusNow = () => status('handed_over', { tools_connected: [{ member_id: 'm1', at: 'x' }, { member_id: 'm2', at: 'x' }] });
     await tick(2_000);
     expect(steps().map((x) => [x.state, x.spin])).toEqual([['done', false], ['running', true], ['waiting', false]]);
-    expect(steps()[1]!.label).toBe('첫 일감을 맡기고 있어요');
+    expect(steps()[1]!.label).toBe('첫 작업을 맡기고 있어요');
     // the result: all done, nothing spins
     statusNow = () => status('handed_over', { tools_connected: [{ member_id: 'm1', at: 'x' }, { member_id: 'm2', at: 'x' }], first_result_at: 'y' });
     await tick(2_000);
@@ -2310,7 +2310,7 @@ describe('[SID:4427] (나) no organization yet — «시작» also makes the org
       await flush();
       expect(text(), name).toContain('설정을 마쳤어요');
       expect(text(), name).toContain('에이전트는 이 컴퓨터에서 시작돼요. 진행 상황을 보려면 이 페이지를 다시 불러와 주세요.');
-      expect(text(), name).not.toContain('앱이 받아 가기를 기다리는 중'); // not a progress it cannot read
+      expect(text(), name).not.toContain('앱이 가져가기를 기다리는 중'); // not a progress it cannot read
       expect(calls.filter((c) => c.url.endsWith('/api/auth/refresh')).length, name).toBeGreaterThanOrEqual(2); // one retry
       expect([...container.querySelectorAll('button')].map((b) => b.textContent), name).toEqual(['다시 불러오기']);
       await act(async () => { root.unmount(); });

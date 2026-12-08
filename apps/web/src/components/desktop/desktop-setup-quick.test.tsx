@@ -951,7 +951,7 @@ describe('[SID:4784] the card is the moment an agent is made — «에이전트 
     await typeInto(nameField(), 'bad\u200bname');
     await act(async () => { buttonOf('만들기')!.click(); });
     await settle();
-    expect(container.querySelector('[data-testid=quick-error]')!.textContent).toBe('이름에 쓸 수 없는 글자가 있어요 — 보이지 않는 글자나 줄바꿈을 빼고 다시 적어 주세요');
+    expect(container.querySelector('[data-testid=quick-error]')!.textContent).toBe('이름에 쓸 수 없는 글자가 있어요 — 보이지 않는 글자나 줄바꿈을 지우고 다시 적어 주세요');
     expect(document.activeElement).toBe(nameField());
     expect(nameField().value).toBe('bad\u200bname');
     confirmNow = refuse('agent_name', 'Value error, must not be blank');
@@ -961,7 +961,7 @@ describe('[SID:4784] the card is the moment an agent is made — «에이전트 
     confirmNow = refuse('agent_role', 'Value error, must not contain control characters');
     await act(async () => { buttonOf('만들기')!.click(); });
     await settle();
-    expect(container.querySelector('[data-testid=quick-error]')!.textContent).toBe('역할에 쓸 수 없는 글자가 있어요 — 보이지 않는 글자나 줄바꿈을 빼고 다시 적어 주세요');
+    expect(container.querySelector('[data-testid=quick-error]')!.textContent).toBe('역할에 쓸 수 없는 글자가 있어요 — 보이지 않는 글자나 줄바꿈을 지우고 다시 적어 주세요');
     expect(document.activeElement).toBe(roleField());
   });
 

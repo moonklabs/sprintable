@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// story #4533 AC3 (명세 모음 «B-1 ③ 웹 내 설정 · 원격 기기 — 목록과 [빼기]만») — one line per phone ↔ computer pair with its
-// confirmation number; [빼기] confirms in line ([취소] focused first) and says what happened with the right particle; empty and
+// story #4533 AC3 (명세 모음 «B-1 ③ 웹 내 설정 · 원격 기기 — 목록과 [제거]만») — one line per phone ↔ computer pair with its
+// confirmation number; [제거] confirms in line ([취소] focused first) and says what happened with the right particle; empty and
 // «remote control off» lines; the web has no pairing button.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -75,17 +75,17 @@ describe('DesktopRemoteDevices (story #4533)', () => {
     expect(rows[1].textContent).toContain('페어링: Mac-mini');
     expect(text()).toContain('폰 확인 숫자 482 917'); // v1.11: the fixed number has its own name (유나 21:00Z)
     expect(container.querySelector('[title="폰 앱 설정 › 이 폰의 폰 확인 숫자와 같으면 그 폰이 맞아요"]')).not.toBeNull();
-    expect(button('빼기')).toHaveLength(2);
-    expect(button('이 폰 빼기')).toHaveLength(1); // story #4624: one per phone, on its head line
+    expect(button('제거')).toHaveLength(2);
+    expect(button('이 폰 제거')).toHaveLength(1); // story #4624: one per phone, on its head line
     expect(text()).not.toContain('페어링]로'); // the empty line only when empty
     expect(text()).not.toContain('원격 제어가 꺼져 있어요');
   });
 
-  it('[빼기] asks in line with [취소] focused, then removes that pair and says so (the name in the label place)', async () => {
+  it('[제거] asks in line with [취소] focused, then removes that pair and says so (the name in the label place)', async () => {
     answers([phone({ label: '내 아이폰' })]);
     await render();
-    await act(async () => { button('빼기')[0].click(); });
-    expect(text()).toContain('내 아이폰 ↔ SYJ-MacBook-Pro 페어링을 해제할까요? 해제하면 그 폰에서 이 컴퓨터를 제어할 수 없어요 — 원격 기기 자리는 그대로예요');
+    await act(async () => { button('제거')[0].click(); });
+    expect(text()).toContain('내 아이폰 ↔ SYJ-MacBook-Pro 페어링을 해제할까요? 해제하면 그 폰에서 이 컴퓨터를 제어할 수 없어요 — 연결할 수 있는 원격 기기 수는 그대로예요');
     expect(document.activeElement?.textContent).toBe('취소');
 
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
@@ -95,30 +95,30 @@ describe('DesktopRemoteDevices (story #4533)', () => {
     await flush();
     const del = fetchWithAuth.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE');
     expect(del?.[0]).toBe('/api/remote-devices/p1/pairs/s1');
-    expect(status()).toBe('뺐어요 · 내 아이폰');
+    expect(status()).toBe('제거했어요 · 내 아이폰');
     expect(document.activeElement).toBe(container.querySelector('[role="status"]')); // the row is gone: the result line
-    // story #4624: the phone stays listed with no pair (its key still holds a place) — only [이 폰 빼기] frees it
+    // story #4624: the phone stays listed with no pair (its key still holds a place) — only [이 폰 제거] frees it
     expect(text()).toContain('페어링 없음');
     expect(text()).not.toContain('아직 페어링된 폰이 없어요');
-    expect(button('이 폰 빼기')).toHaveLength(1);
+    expect(button('이 폰 제거')).toHaveLength(1);
   });
 
   it('a pair already gone says so, [취소] closes without asking the server', async () => {
     answers([phone({ label: '갤럭시' })]);
     await render();
-    await act(async () => { button('빼기')[0].click(); });
+    await act(async () => { button('제거')[0].click(); });
     await act(async () => { button('취소')[0].click(); });
     expect(text()).not.toContain('페어링을 해제할까요');
-    expect(document.activeElement).toBe(button('빼기')[0]); // back to that row's [빼기], not the page
+    expect(document.activeElement).toBe(button('제거')[0]); // back to that row's [제거], not the page
     expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
 
-    await act(async () => { button('빼기')[0].click(); });
+    await act(async () => { button('제거')[0].click(); });
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'DELETE' ? json({ removed: false }) : url === '/api/remote-devices' ? json({ devices: [] }) : json({ data: { enabled: true } })
     ));
     await act(async () => { button('해제')[0].click(); });
     await flush();
-    expect(status()).toBe('이미 빠져 있었어요 · 갤럭시');
+    expect(status()).toBe('이미 제거돼 있었어요 · 갤럭시');
   });
 
   it('empty, and the org with remote control off: only the empty line — no «off» line over it (story 4697 AC5: every new customer sees this)', async () => {
@@ -193,23 +193,23 @@ describe('DesktopRemoteDevices (story #4533)', () => {
   });
 
   // story #4624 (1선 · Yuna «미르코 범위»)
-  it('[이 폰 빼기] asks in line ([취소] first) with the pair count, removes the key itself, and says the place is free', async () => {
+  it('[이 폰 제거] asks in line ([취소] first) with the pair count, removes the key itself, and says the place is free', async () => {
     answers([phone({ label: 'Galaxy S24', pairs: [...phone().pairs, { setup_id: 's2', device_name: 'Studio', paired_at: '2026-09-30T03:00:00Z' }] })]);
     await render();
-    await act(async () => { button('이 폰 빼기')[0].click(); });
-    expect(text()).toContain('이 폰을 뺄까요? · Galaxy S24 — 빼면 그 폰으로는 승인 · 멈춤 · 지시를 할 수 없고, 페어링된 컴퓨터 2대와 모두 끊겨요. 원격 기기 자리 하나가 비고, 그 폰을 다시 쓰려면 폰에서 페어링을 새로 해요.');
+    await act(async () => { button('이 폰 제거')[0].click(); });
+    expect(text()).toContain('이 폰을 제거할까요? · Galaxy S24 — 제거하면 그 폰으로는 승인 · 멈춤 · 지시를 할 수 없고, 페어링된 컴퓨터 2대와 모두 끊겨요. 원격 기기를 하나 더 연결할 수 있고, 그 폰을 다시 쓰려면 폰에서 페어링을 새로 해요.');
     expect(document.activeElement?.textContent).toBe('취소');
-    expect(button('빼기').every((b) => b.disabled || b.closest('[role="group"]'))).toBe(true); // the pair buttons wait while it asks
+    expect(button('제거').every((b) => b.disabled || b.closest('[role="group"]'))).toBe(true); // the pair buttons wait while it asks
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'DELETE' ? json({ removed: true }) : url === '/api/remote-devices' ? json({ devices: [] }) : json({ data: { enabled: true } })
     ));
     const confirm = container.querySelector('[role="group"] button') as HTMLButtonElement;
-    expect(confirm.textContent).toBe('빼기');
+    expect(confirm.textContent).toBe('제거');
     await act(async () => { confirm.click(); });
     await flush();
     const dels = fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE').map(([u]) => u);
     expect(dels).toEqual(['/api/remote-devices/p1']); // the key itself — not its pairs one by one
-    expect(status()).toBe('뺐어요 · Galaxy S24 — 원격 기기 자리 하나가 비었어요');
+    expect(status()).toBe('제거했어요 · Galaxy S24 — 원격 기기를 하나 더 연결할 수 있어요');
     expect(document.activeElement).toBe(container.querySelector('[role="status"]'));
     expect(text()).toContain('아직 페어링된 폰이 없어요');
   });
@@ -223,7 +223,7 @@ describe('DesktopRemoteDevices (story #4533)', () => {
       root = createRoot(container);
       answers([phone({ label: 'Galaxy S24' })]);
       await render(locale);
-      await act(async () => { button(locale === 'ko' ? '이 폰 빼기' : 'Remove this phone')[0].click(); });
+      await act(async () => { button(locale === 'ko' ? '이 폰 제거' : 'Remove this phone')[0].click(); });
       fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
         init?.method === 'DELETE' ? json(answer) : url === '/api/remote-devices' ? json({ devices: [] }) : json({ data: { enabled: true } })
       ));
@@ -232,10 +232,10 @@ describe('DesktopRemoteDevices (story #4533)', () => {
     };
     await removeWith({ removed: true, session: 'ended' });
     expect(result().querySelector('a')).toBeNull(); // only the not_found line carries the link
-    expect(status()).toBe('뺐어요 · Galaxy S24 — 원격 기기 자리 하나가 비었어요. 그 폰은 이제 승인 · 멈춤 · 지시를 못 하고, 길어야 1시간 안에 로그아웃돼요');
+    expect(status()).toBe('제거했어요 · Galaxy S24 — 원격 기기를 하나 더 연결할 수 있어요. 그 폰은 이제 승인 · 멈춤 · 지시를 못 하고, 길어야 1시간 안에 로그아웃돼요');
     expect(result().className).toContain('text-muted-foreground');
     await removeWith({ removed: true, session: 'not_found' });
-    expect(status()).toBe('뺐어요 · Galaxy S24 — 원격 기기 자리 하나가 비었어요. 그 폰의 로그인은 찾지 못했어요(이미 로그아웃됐을 수 있어요) — 그 폰으로 승인 · 멈춤 · 지시는 더는 못 하고, 로그인이 남았을까 걱정되면 다른 기기에서 모두 로그아웃');
+    expect(status()).toBe('제거했어요 · Galaxy S24 — 원격 기기를 하나 더 연결할 수 있어요. 그 폰의 로그인은 찾지 못했어요(이미 로그아웃됐을 수 있어요) — 그 폰으로 승인 · 멈춤 · 지시는 더는 못 하고, 로그인이 남았을까 걱정되면 다른 기기에서 모두 로그아웃');
     // story #4630 AC3 (Yuna «4630» ③): the tail is a link to «로그인한 다른 기기» (settings › account) — it runs nothing here
     const tail = result().querySelector('a[data-testid="desktop-remote-devices-sign-out-elsewhere"]') as HTMLAnchorElement;
     expect(tail.textContent).toBe('다른 기기에서 모두 로그아웃');
@@ -245,7 +245,7 @@ describe('DesktopRemoteDevices (story #4533)', () => {
     expect(result().className).not.toContain('text-muted-foreground');
     expect(result().className).not.toMatch(/warning|destructive|amber|red/);
     await removeWith({ removed: true });
-    expect(status()).toBe('뺐어요 · Galaxy S24 — 원격 기기 자리 하나가 비었어요');
+    expect(status()).toBe('제거했어요 · Galaxy S24 — 원격 기기를 하나 더 연결할 수 있어요');
     expect(result().className).toContain('text-muted-foreground');
     await removeWith({ removed: true, session: 'not_found' }, 'en');
     expect(status()).toBe("Removed · Galaxy S24 — one remote device place is free. Its sign-in wasn't found (it may already be signed out) — it can no longer approve, stop or instruct; if you're worried a sign-in is left, Sign out everywhere else");
@@ -254,7 +254,7 @@ describe('DesktopRemoteDevices (story #4533)', () => {
     expect(status()).toBe('Removed · Galaxy S24 — one remote device place is free. That phone can no longer approve, stop or instruct, and it will be signed out within an hour');
   });
 
-  it('a phone with no pair left is still listed («페어링 없음» + [이 폰 빼기]) · phones sorted by the longest unused first · [취소] returns to the button', async () => {
+  it('a phone with no pair left is still listed («페어링 없음» + [이 폰 제거]) · phones sorted by the longest unused first · [취소] returns to the button', async () => {
     answers([
       phone({ id: 'new', label: 'Pixel', last_used_at: '2026-10-08T07:00:00Z' }),
       phone({ id: 'dead', label: 'Galaxy (지운 앱)', last_used_at: null, pairs: [] }),
@@ -263,39 +263,39 @@ describe('DesktopRemoteDevices (story #4533)', () => {
     await render();
     const heads = Array.from(container.querySelectorAll('[data-testid="desktop-remote-phone"]')).map((li) => li.querySelector('span')?.textContent);
     expect(heads).toEqual(['Galaxy (지운 앱)', 'iPad', 'Pixel']); // never used first, then the oldest use
-    expect(button('이 폰 빼기')).toHaveLength(3);
+    expect(button('이 폰 제거')).toHaveLength(3);
     expect(container.querySelectorAll('[data-testid="desktop-remote-phone"]')[0].textContent).toContain('페어링 없음');
-    await act(async () => { button('이 폰 빼기')[0].click(); });
+    await act(async () => { button('이 폰 제거')[0].click(); });
     // Yuna 08:14Z: no pair → its own line, without a cost it does not have
-    expect(text()).toContain('이 폰을 뺄까요? · Galaxy (지운 앱) — 페어링된 컴퓨터는 없어요. 빼면 원격 기기 자리 하나가 비고, 그 폰을 다시 쓰려면 폰에서 페어링을 새로 해요.');
+    expect(text()).toContain('이 폰을 제거할까요? · Galaxy (지운 앱) — 페어링된 컴퓨터는 없어요. 제거하면 원격 기기를 하나 더 연결할 수 있고, 그 폰을 다시 쓰려면 폰에서 페어링을 새로 해요.');
     expect(text()).not.toContain('0대');
     await act(async () => { button('취소')[0].click(); });
-    expect(document.activeElement).toBe(button('이 폰 빼기')[0]);
+    expect(document.activeElement).toBe(button('이 폰 제거')[0]);
     expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
   });
 
   it('a key already removed says so', async () => {
     answers([phone({ label: 'Galaxy' })]);
     await render();
-    await act(async () => { button('이 폰 빼기')[0].click(); });
+    await act(async () => { button('이 폰 제거')[0].click(); });
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'DELETE' ? json({ removed: false }) : url === '/api/remote-devices' ? json({ devices: [] }) : json({ data: { enabled: true } })
     ));
     await act(async () => { (container.querySelector('[role="group"] button') as HTMLButtonElement).click(); });
     await flush();
-    expect(status()).toBe('이미 빠져 있었어요 · Galaxy');
+    expect(status()).toBe('이미 제거돼 있었어요 · Galaxy');
   });
 
   it('a failed removal says so, and the phone stays', async () => {
     answers([phone({ label: 'Galaxy' })]);
     await render();
-    await act(async () => { button('이 폰 빼기')[0].click(); });
+    await act(async () => { button('이 폰 제거')[0].click(); });
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'DELETE' ? json({}, 500) : url === '/api/remote-devices' ? json({ devices: [phone()] }) : json({ data: { enabled: true } })
     ));
     await act(async () => { (container.querySelector('[role="group"] button') as HTMLButtonElement).click(); });
     await flush();
-    expect(status()).toBe('빼지 못했어요 — 다시 시도해 주세요');
+    expect(status()).toBe('제거하지 못했어요 — 다시 시도해 주세요');
   });
 
   it('[Remove this phone] reads in English with the computer count', async () => {
@@ -327,10 +327,10 @@ describe('DesktopRemoteDevices — the computer is the unit (story 4734)', () =>
     expect([...rows].map((r) => ['SYJ-MacBook-Pro', '사무실 맥', 'old'].find((n) => r.textContent?.includes(`페어링: ${n}`)))).toEqual(['SYJ-MacBook-Pro', '사무실 맥', 'old', 'old']);
   });
 
-  it('[빼기] on a computer\'s line removes the phone from the COMPUTER once — the computer route, not one setup\'s', async () => {
+  it('[제거] on a computer\'s line removes the phone from the COMPUTER once — the computer route, not one setup\'s', async () => {
     answers([phone({ pairs: [pair('s1', C1, 'SYJ-MacBook-Pro'), pair('s2', C1, 'SYJ-MacBook-Pro')] })]);
     await render();
-    await act(async () => { button('빼기')[0].click(); });
+    await act(async () => { button('제거')[0].click(); });
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'DELETE' ? json({ removed: true, pairs: 2 }) : url === '/api/remote-devices' ? json({ devices: [phone({ pairs: [] })] }) : json({ data: { enabled: true } })
     ));
@@ -343,7 +343,7 @@ describe('DesktopRemoteDevices — the computer is the unit (story 4734)', () =>
   it('a pair with no computer_id still removes through its setup\'s route (an older server)', async () => {
     answers([phone({ pairs: [pair('s1', undefined, 'old')] })]);
     await render();
-    await act(async () => { button('빼기')[0].click(); });
+    await act(async () => { button('제거')[0].click(); });
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'DELETE' ? json({ removed: true }) : url === '/api/remote-devices' ? json({ devices: [phone({ pairs: [] })] }) : json({ data: { enabled: true } })
     ));
@@ -352,10 +352,10 @@ describe('DesktopRemoteDevices — the computer is the unit (story 4734)', () =>
     expect(fetchWithAuth.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE')?.[0]).toBe('/api/remote-devices/p1/pairs/s1');
   });
 
-  it('[이 폰 빼기] counts COMPUTERS («컴퓨터 N대»), not setups', async () => {
+  it('[이 폰 제거] counts COMPUTERS («컴퓨터 N대»), not setups', async () => {
     answers([phone({ pairs: [pair('s1', C1, 'a'), pair('s2', C1, 'a'), pair('s3', C2, 'b')] })]);
     await render();
-    await act(async () => { button('이 폰 빼기')[0].click(); });
+    await act(async () => { button('이 폰 제거')[0].click(); });
     expect(text()).toContain('페어링된 컴퓨터 2대와 모두 끊겨요');
   });
 });
@@ -366,7 +366,7 @@ describe('[SID:4994 D-3d] a computer\'s row in the host\'s device list', () => {
   const E = enMessages.desktop.remoteDevices as unknown as Record<string, string>;
   const mac = (over: Record<string, unknown> = {}) => phone({ id: 'g1', label: 'Mac', ...over });
 
-  it('the head: check number · its hint · [이 기기 빼기] — a phone\'s row beside it keeps «폰»', async () => {
+  it('the head: check number · its hint · [이 기기 제거] — a phone\'s row beside it keeps «폰»', async () => {
     answers([mac(), phone({ id: 'p9', label: 'iPhone' })]);
     await render();
     const head = container.querySelector('[data-testid="desktop-remote-phone"]')!.textContent ?? '';
@@ -374,7 +374,7 @@ describe('[SID:4994 D-3d] a computer\'s row in the host\'s device list', () => {
     expect(head).not.toContain('폰 확인 숫자'); // (a phone's text contains the computer's as its tail — the row itself must not be the phone's)
     expect(container.querySelector(`[title="${D.confirmNumberHintComputer}"]`)).not.toBeNull();
     expect(button(D.removePhoneComputer)).toHaveLength(1);
-    expect(button('이 폰 빼기')).toHaveLength(1); // the phone's own row
+    expect(button('이 폰 제거')).toHaveLength(1); // the phone's own row
     expect(text()).toContain('폰 확인 숫자 482 917');
   });
 
@@ -391,7 +391,7 @@ describe('[SID:4994 D-3d] a computer\'s row in the host\'s device list', () => {
     await act(async () => { root.unmount(); }); root = createRoot(container);
     answers([mac()]);
     await render();
-    await act(async () => { button('Remove')[0]?.click(); button('빼기')[0]?.click(); });
+    await act(async () => { button('Remove')[0]?.click(); button('제거')[0]?.click(); });
     expect(text()).toContain(D.confirmRemoveComputer.replace('{phone}', 'Mac').replace('{device}', 'SYJ-MacBook-Pro'));
   });
 
@@ -408,7 +408,7 @@ describe('[SID:4994 D-3d] a computer\'s row in the host\'s device list', () => {
     await removeWith({ removed: true, session: 'ended' });
     expect(status()).toBe(D.phoneRemovedSignedOutComputer.replace('{phone}', 'Mac'));
     await removeWith({ removed: true, session: 'not_found' });
-    expect(status()).toContain('뺐어요 · Mac — 원격 기기 자리 하나가 비었어요. 그 기기의 로그인은 찾지 못했어요');
+    expect(status()).toContain('제거했어요 · Mac — 원격 기기를 하나 더 연결할 수 있어요. 그 기기의 로그인은 찾지 못했어요');
   });
 
   it('every new computer message (ko · en) has no «폰» / «phone»; the same keys in both languages', () => {
