@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: [ROUNDS=2] [WEB=1] [settings] ab.sh <ref A> <ref B> <label prefix> — is commit B better than commit A on the same rig, same hour?
+# usage: [ROUNDS=2] [WEB=1] [NOBUILD=1] [settings] ab.sh <ref A> <ref B> <label prefix> — is commit B better than commit A on the same rig, same hour?
 # Builds both backends (build.sh, tags ab-a / ab-b), then runs A, B, A, B, ... (ROUNDS pairs), each a full run.sh with the same settings
 # (default: the normal-activity short run). Interleaving matters: the Mac's other load drifts over an hour, and two A runs followed by two
 # B runs would credit B with the drift. Prints one line per run (server CPU, people's p95s, calibration) and a mean per side.
@@ -11,13 +11,25 @@ refA=${1:?ref A}; refB=${2:?ref B}; prefix=${3:?label prefix}
 ROUNDS=${ROUNDS:-2}
 before=$(docker inspect -f '{{.Id}}' sprintable-load-backend:latest 2>/dev/null || true)
 before_web=$(docker inspect -f '{{.Id}}' sprintable-load-frontend:latest 2>/dev/null || true)
-"$PERF_HERE/build.sh" backend "$refA" ab-a
-"$PERF_HERE/build.sh" backend "$refB" ab-b
-# WEB=1: the web app too, from the same two commits (a change that touches apps/web) — otherwise both sides run today's web image
-docker rmi sprintable-load-frontend:ab-a sprintable-load-frontend:ab-b >/dev/null 2>&1 || true
-if [[ "${WEB:-0}" == 1 ]]; then
-  "$PERF_HERE/build.sh" frontend "$refA" ab-a
-  "$PERF_HERE/build.sh" frontend "$refB" ab-b
+if [[ "${NOBUILD:-0}" == 1 ]]; then
+  # reuse the ab-a / ab-b images already built — only if each was built from the commit it stands for
+  for side in a b; do
+    want=$(git -C "$PERF_REPO" rev-parse --verify "$([[ $side == a ]] && echo "$refA" || echo "$refB")^{commit}")
+    imgs=(backend); [[ "${WEB:-0}" == 1 ]] && imgs+=(frontend)
+    for img in "${imgs[@]}"; do
+      got=$(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' "sprintable-load-$img:ab-$side" 2>/dev/null || true)
+      [[ "$got" == "$want" ]] || { echo "NOBUILD: sprintable-load-$img:ab-$side is ${got:-missing}, not $want — build it first" >&2; exit 2; }
+    done
+  done
+else
+  "$PERF_HERE/build.sh" backend "$refA" ab-a
+  "$PERF_HERE/build.sh" backend "$refB" ab-b
+  # WEB=1: the web app too, from the same two commits (a change that touches apps/web) — otherwise both sides run today's web image
+  docker rmi sprintable-load-frontend:ab-a sprintable-load-frontend:ab-b >/dev/null 2>&1 || true
+  if [[ "${WEB:-0}" == 1 ]]; then
+    "$PERF_HERE/build.sh" frontend "$refA" ab-a
+    "$PERF_HERE/build.sh" frontend "$refB" ab-b
+  fi
 fi
 labels=()
 for r in $(seq "$ROUNDS"); do
