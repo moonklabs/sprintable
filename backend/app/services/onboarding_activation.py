@@ -101,58 +101,55 @@ async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID) -> bool:
     return await is_org_first_roundtrip_done(db, org_id)
 
 
-def _org_first_person_lines(org_id: uuid.UUID, *only_rooms):
-    """the organization's rooms that hold a person's line, each with its FIRST person line's time: `(conversation_id, at)`, from a CTE computed ONCE per statement.
+def _roundtrip_agent_lines(org_conversation_id):
+    """the agent lines of ONE room (`org_conversation_id` = the room column of the outer query) that came AFTER a person's line of the same room: `(AgentMsg, select of AgentMsg)`.
 
-    «an agent line with an EARLIER person line in the room» is the same fact as «an agent line AFTER the room's FIRST person line» — so each room is asked once for its first person line, and
-    its agent lines are compared with that one time (asking line by line pairs every agent line with every earlier person line — story 5120). A room where no person ever wrote is read once
-    (looking for that line) and is not in the result, so its agent lines are never compared.
-
-    MATERIALIZED is the point: written as a scalar subquery (or a LATERAL aggregate, which Postgres turns back into one) the planner was free to make the EXISTS a hash semi join and run the
-    subquery as its join filter, once per agent line — on a server where one organization is most of `conversation_messages` (one team, one server) a room of 11 200 agent-only lines took
-    17-23 s and 24-126 million buffer reads on every checklist read. A materialized CTE is computed once whatever plan surrounds it.
-
-    `only_rooms` (conditions on `Conversation`) narrow the rooms BEFORE any is asked for its first person line — a room left out is never read."""
+    «an agent line with an EARLIER person line in the room» is the same fact as «an agent line AFTER the room's FIRST person line» — so the room is asked ONCE for its first person line
+    (a scalar `min`), and the agent lines are compared with that one time. Asking it line by line (`EXISTS (a person line earlier than THIS agent line)`) lets the planner pair every agent line
+    with every earlier person line: 1.4 million comparisons for a room of 4 000 lines in the measuring world (story 5120)."""
     HumanMsg = aliased(ConversationMessage)
-    # per room, «the earliest person line» is the room-and-time index read in time order up to the first person line (Postgres turns this `min` into ORDER BY … LIMIT 1) — not a read of the room
-    first_at = (
-        select(func.min(HumanMsg.created_at))
-        .where(HumanMsg.conversation_id == Conversation.id, _is_human_member(HumanMsg.sender_id))
-        .correlate(Conversation)
-        .scalar_subquery()
-    )
-    rooms = (
-        select(Conversation.id.label("conversation_id"), first_at.label("at"))
-        .where(Conversation.org_id == org_id, *only_rooms)
-        .cte("org_room_first_person_line")
-        .prefix_with("MATERIALIZED")
-    )
-    return select(rooms.c.conversation_id, rooms.c.at).where(rooms.c.at.is_not(None)).subquery("first_person_line")
-
-
-def _roundtrip_agent_lines(first_person_line):
-    """the agent lines of a room of `first_person_line` (one row of the CTE above) written AFTER its first person line: `(AgentMsg, select of AgentMsg)` — read with the room-and-time index
-    (`ix_conversation_messages_conv_created`): the cost follows the room's lines after that time, never the server's table."""
     AgentMsg = aliased(ConversationMessage)
     AgentSender = aliased(TeamMember)
+    first_person_line_at = (
+        select(func.min(HumanMsg.created_at))
+        .where(HumanMsg.conversation_id == org_conversation_id, _is_human_member(HumanMsg.sender_id))
+        # this subquery sits TWO selects below the one that holds `conversations`: without an explicit correlation SQLAlchemy adds `conversations` to ITS OWN from list — the minimum is then taken over
+        # every room joined with every room (a table-wide aggregate that does not depend on the room at all)
+        .correlate_except(HumanMsg)
+        .scalar_subquery()
+    )
     return AgentMsg, (
         select(AgentMsg)
         .join(AgentSender, AgentSender.id == AgentMsg.sender_id)
-        .where(
-            AgentMsg.conversation_id == first_person_line.c.conversation_id,
-            AgentMsg.created_at > first_person_line.c.at,
-            AgentSender.type == "agent",
-        )
+        .where(AgentMsg.conversation_id == org_conversation_id, AgentSender.type == "agent", AgentMsg.created_at > first_person_line_at)
     )
+
+
+def _org_roundtrip_exists_condition(org_conversation_id):
+    """story 5120 (dev 12-03: 15 of this query ran for up to 1 100 s, the dev pool was held and every signed-in screen hung) — «this room has an agent line AFTER a person's line», asked FROM the organization's rooms.
+
+    The old statement started at `conversation_messages` (every organization's lines — 163 448 on dev) and met the organization only at the end (`conversations.org_id`): when the matching line was late or absent the
+    planner read the whole table, once per line for the person-before-it probe. Now the organization's rooms come first (`conversations.org_id`) and each room is asked with the room-and-time index
+    (`ix_conversation_messages_conv_created`): the cost follows the ORGANIZATION'S size, never the server's."""
+    _, q = _roundtrip_agent_lines(org_conversation_id)
+    return q.exists()
+
+
+def _org_roundtrip_first_at(org_conversation_id):
+    """when the first such agent line of the room was written (a scalar subquery — orders the rooms by it)"""
+    agent_msg, q = _roundtrip_agent_lines(org_conversation_id)
+    return q.with_only_columns(func.min(agent_msg.created_at)).scalar_subquery()
 
 
 async def is_org_first_roundtrip_done(db: AsyncSession, org_id: uuid.UUID) -> bool:
     """휴먼 발신 메시지 "이후"에 온 최초 agent 발신 메시지 존재(같은 conversation 안 순서조건).
     존재만 보면 #3157과 어긋난다(디디 지적) — 반드시 human_msg.created_at < agent_msg.created_at.
-    story 5120 — 조직의 방에서 출발한다: 비용이 그 조직 크기에 비례(`_org_first_person_lines`)."""
-    first_person_line = _org_first_person_lines(org_id)
-    _, agent_lines = _roundtrip_agent_lines(first_person_line)
-    stmt = select(first_person_line.c.conversation_id).where(agent_lines.exists()).limit(1)
+    story 5120 — 조직의 방에서 출발한다(`_org_roundtrip_exists_condition`): 비용이 그 조직 크기에 비례."""
+    stmt = (
+        select(Conversation.id)
+        .where(Conversation.org_id == org_id, _org_roundtrip_exists_condition(Conversation.id))
+        .limit(1)
+    )
     row = (await db.execute(stmt)).first()
     return row is not None
 
@@ -187,14 +184,11 @@ async def get_first_instruction_conversation_id(
         .exists()
     )
 
-    # story 5120 — from the organization's rooms that hold a person's line (`_org_first_person_lines`); the room that holds the EARLIEST such agent line comes first, as before.
-    # perf: only the requester's rooms are asked at all (an organization's agent-only rooms are most of its lines)
-    first_person_line = _org_first_person_lines(org_id, requester_is_participant)
-    agent_msg, agent_lines = _roundtrip_agent_lines(first_person_line)
+    # story 5120 — from the organization's rooms (see `_org_roundtrip_exists_condition`); the room that holds the EARLIEST such agent line comes first, as before
     roundtrip_conv_id = (await db.execute(
-        select(first_person_line.c.conversation_id)
-        .where(agent_lines.exists())
-        .order_by(agent_lines.with_only_columns(func.min(agent_msg.created_at)).scalar_subquery().asc())
+        select(Conversation.id)
+        .where(Conversation.org_id == org_id, requester_is_participant, _org_roundtrip_exists_condition(Conversation.id))
+        .order_by(_org_roundtrip_first_at(Conversation.id).asc())
         .limit(1)
     )).scalar_one_or_none()
     if roundtrip_conv_id is not None:

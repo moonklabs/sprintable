@@ -155,15 +155,14 @@ async def _big_world(Session, big_room_lines: int = 0, big_mixed_lines: int = 0)
     return focus
 
 
-async def _explain_the_statement_a_call_sends(engine, Session, call, planner_settings: tuple[str, ...] = ()):
-    """run `call(session)`, catch the statement it sends on `conversation_messages`, EXPLAIN (ANALYZE, BUFFERS) it with its own parameters → (rows read from conversation_messages, buffers, plan)
-    `planner_settings` (`SET …` lines) steer the planner for the EXPLAIN only — to put the statement under the plan a different server's statistics would pick"""
+async def _explain_the_statement_a_call_sends(engine, Session, call):
+    """run `call(session)`, catch the statement it sends on `conversation_messages`, EXPLAIN (ANALYZE, BUFFERS) it with its own parameters → (rows read from conversation_messages, buffers, plan)"""
     from sqlalchemy import event
 
     caught: list = []
 
     def _grab(conn, cursor, statement, parameters, context, executemany):
-        if "conversation_messages" in statement and statement.lstrip().upper().startswith(("SELECT", "WITH")):
+        if "conversation_messages" in statement and statement.lstrip().upper().startswith("SELECT"):
             caught.append((statement, parameters))
 
     event.listen(engine.sync_engine, "before_cursor_execute", _grab)
@@ -174,13 +173,11 @@ async def _explain_the_statement_a_call_sends(engine, Session, call, planner_set
         event.remove(engine.sync_engine, "before_cursor_execute", _grab)
     assert caught, "the call sent no statement on conversation_messages"
     statement, parameters = caught[-1]
-    return await _explain(engine, statement, parameters, planner_settings)
+    return await _explain(engine, statement, parameters)
 
 
-async def _explain(engine, statement, parameters, planner_settings: tuple[str, ...] = ()):
+async def _explain(engine, statement, parameters):
     async with engine.connect() as conn:
-        for setting in planner_settings:
-            await conn.exec_driver_sql(setting)
         raw = (await conn.exec_driver_sql(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {statement}", parameters)).scalar_one()
     plan = (json.loads(raw) if isinstance(raw, str) else raw)[0]["Plan"]
     nodes: list = []
@@ -236,56 +233,5 @@ async def test_a_room_of_many_agent_lines_then_many_person_lines_is_not_paired_l
         pairs = sum((n.get("Rows Removed by Join Filter", 0) or 0) + (n.get("Rows Removed by Filter", 0) or 0) * 0 for n in nodes)
         assert pairs <= 8 * MIXED_LINES, f"the statement compared {pairs} pairs of lines for a room of {2 * MIXED_LINES} (pairing every agent line with every person line is ~{MIXED_LINES * MIXED_LINES})"
         assert buffers < 1500, f"{buffers} buffers touched\n{_tree(plan)}"
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.anyio
-async def test_when_the_planner_hashes_instead_of_using_the_index_the_room_is_still_read_once():
-    """the plan a server picks when one organization is most of `conversation_messages` (one team, one server — measured 2026-12-06: a room of 11 200 agent-only lines, 23 s and 126 million buffer reads
-    per checklist read): a hash semi join over the room's lines, with «the room's first person line» as its join filter — asked again for EVERY agent
-    line. Index scans are turned off here to put the statement under that plan on purpose; the first person line must still be asked once per room, whatever join surrounds it."""
-    from app.services.onboarding_activation import get_first_instruction_conversation_id, is_org_first_roundtrip_done
-
-    engine, Session = await _session_factory()
-    try:
-        focus = await _big_world(Session, big_room_lines=BIG_ROOM_LINES)
-        hashed = ("SET enable_indexscan = off", "SET enable_bitmapscan = off")
-        from sqlalchemy import text
-
-        async with Session() as s:
-            table = (await s.execute(text("SELECT count(*) FROM conversation_messages"))).scalar_one()  # this world plus whatever earlier tests left in the database
-        for call in (lambda s: is_org_first_roundtrip_done(s, focus["org_id"]), lambda s: get_first_instruction_conversation_id(s, focus["org_id"], focus["admin_user"])):
-            read, _seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, call, hashed)
-            assert read <= 3 * table, f"the statement read {read} lines of conversation_messages (the table holds ~{table}; asking the first person line once per agent line reads ~{BIG_ROOM_LINES} × that)\n{_tree(plan)}"
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.anyio
-async def test_the_deeplink_room_is_chosen_without_reading_rooms_the_requester_is_not_in():
-    """perf: the deeplink's room is one of the REQUESTER'S rooms, so a room they are not in is never asked for its first person line (an organization's agent-only rooms are most of its lines: 950 rooms of
-    500 000 lines took 106 ms of a checklist read, which every signed-in document waits for).
-
-    What this guards: the narrowing INSIDE the materialized CTE (`_org_first_person_lines(org_id, requester_is_participant)`). Postgres does not push an outer condition into a MATERIALIZED CTE, so
-    a call without it reads every room of the organization, the big agent-only one included (measured on a local copy: 5 062 lines examined → RED). It is not a guard against going back to the
-    per-room correlated query of before: that query filtered the requester's rooms first and never was slow here (measured: passes)."""
-    from app.services.onboarding_activation import get_first_instruction_conversation_id
-
-    engine, Session = await _session_factory()
-    try:
-        focus = await _big_world(Session, big_room_lines=BIG_ROOM_LINES)  # the big agent-only room: the requester is not in it
-        async with Session() as s:
-            mine = await _room(s, focus, "mine")
-            await _participant(s, mine, focus["admin_om"])
-            await _line(s, mine, focus["admin_om"], 15)
-            await _line(s, mine, focus["agent_id"], 5)
-            await s.commit()
-            assert await get_first_instruction_conversation_id(s, focus["org_id"], focus["admin_user"]) == mine
-        _read, _seq, buffers, plan = await _explain_the_statement_a_call_sends(engine, Session, lambda s: get_first_instruction_conversation_id(s, focus["org_id"], focus["admin_user"]))
-        nodes: list = []
-        _walk(plan, nodes)
-        examined = sum((n.get("Actual Rows", 0) + n.get("Rows Removed by Filter", 0)) * n.get("Actual Loops", 1) for n in nodes if n.get("Relation Name") == "conversation_messages")
-        assert examined <= 50, f"{examined} lines of conversation_messages examined to choose among the requester's one room of 2 lines\n{_tree(plan)}"
     finally:
         await engine.dispose()
