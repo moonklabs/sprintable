@@ -1,5 +1,0 @@
-# Overlay (PGSS=1): pg_stat_statements on the test database; the other settings stay the prod VM's (max_connections=60, shared_buffers=256MB).
-# reset_db.sh turns the extension on once the db is up.
-services:
-  db:
-    command: ["postgres", "-c", "max_connections=60", "-c", "shared_buffers=256MB", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=all"]

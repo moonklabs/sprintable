@@ -406,8 +406,8 @@ async def push_to_org_members(
     caller of that form sends a screen signal — `presence`, `onboarding.rail_signal`, `attention.changed` — that only the web app acts on;
     no agent client reads them (connectors/sdk/ENVELOPE_SCHEMA.md: presence never reached the model). Sent to agents too, one change cost a
     frame on every agent stream of the organisation and one NOTIFY each: 100 people with 20 agents each in one organisation (2,100
-    members) spent a third of the backend's CPU per agent reconnect on it and kept the connected streams busy with frames nobody read
-    (docs/scale-test-100-people-2000-agents-log.md). #2139 widened the old human-only query to agents because the docstring said «org
+    members) spent a third of the backend's CPU per agent reconnect on it and kept the connected streams busy with frames nobody read.
+    #2139 widened the old human-only query to agents because the docstring said «org
     전체»; the straggler half of that fix (org_members humans with no members row) is kept.
 
     best-effort — caller가 감싼 try/except 전제(presence_events.py 관례)로 자체 예외 전파.

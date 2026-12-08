@@ -110,7 +110,7 @@ def _org_first_person_lines(org_id: uuid.UUID, *only_rooms):
 
     MATERIALIZED is the point: written as a scalar subquery (or a LATERAL aggregate, which Postgres turns back into one) the planner was free to make the EXISTS a hash semi join and run the
     subquery as its join filter, once per agent line — on a server where one organization is most of `conversation_messages` (one team, one server) a room of 11 200 agent-only lines took
-    17-23 s and 24-126 million buffer reads on every checklist read (docs/agent-activity-ui-slowdown-2026-12.md, cause 3). A materialized CTE is computed once whatever plan surrounds it.
+    17-23 s and 24-126 million buffer reads on every checklist read. A materialized CTE is computed once whatever plan surrounds it.
 
     `only_rooms` (conditions on `Conversation`) narrow the rooms BEFORE any is asked for its first person line — a room left out is never read."""
     HumanMsg = aliased(ConversationMessage)

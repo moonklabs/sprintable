@@ -39,7 +39,7 @@ export function runtimeTimeZone(): string | null {
 }
 
 // Building an Intl.DateTimeFormat costs far more than formatting with one (a chat room of 1 000 lines redrawn on every stream
-// frame spent 23% of its main thread building them — docs/agent-activity-ui-slowdown-2026-12.md). A formatter is immutable, so
+// frame spent 23% of its main thread building them). A formatter is immutable, so
 // one per (locale, zone, options) is kept and reused; the key set is small (a handful of call shapes × the viewer's zone).
 const formatters = new Map<string, Intl.DateTimeFormat>();
 const MAX_FORMATTERS = 256;

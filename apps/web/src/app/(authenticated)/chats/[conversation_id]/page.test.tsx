@@ -250,7 +250,7 @@ describe('ConversationPage — 헤더 아바타(story #2968)', () => {
   });
 
   // The presence dots ask for THIS room's agents only (`id=`), never the whole organization's agent list: with 1,000 agents that list cost
-  // the backend ~32 ms a call, on open and every 15 s for each open room (docs/scale-test-100-people-2000-agents-log.md, page-open profile).
+  // the backend ~32 ms a call, on open and every 15 s for each open room.
   it('⭐ the presence dots ask for the room\'s own agents by id — not the organization\'s whole agent list', async () => {
     const asked: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {

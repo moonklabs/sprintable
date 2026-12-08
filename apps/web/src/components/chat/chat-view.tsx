@@ -215,7 +215,7 @@ interface MessageRowActions {
 type ChatBubbleProps = ComponentProps<typeof ChatBubble>;
 
 /** One message of the room. Memoized: a stream frame (a new line · «working» · presence) redraws the rows whose own values changed, not every line of the room — each row built its
- *  bubble and formatted its time on every frame, so a room's cost grew with its length (docs/agent-activity-ui-slowdown-2026-12.md, cause 1). */
+ *  bubble and formatted its time on every frame, so a room's cost grew with its length. */
 const ChatMessageRow = memo(function ChatMessageRow({
   message, isMine, isBlockedSender, actionsRef, citeMode, ...bubble
 }: Pick<ChatBubbleProps, 'isGrouped' | 'senderLabel' | 'deliveryNameOf' | 'presenceStatus' | 'isWorking' | 'highlight' | 'projectId' | 'entityStatusByKey' | 'eventDefinitionsByKey' | 'gateByKey' | 'hitlAnswer' | 'isCiteAnchor' | 'isCiteInRange'> & {

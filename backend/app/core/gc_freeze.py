@@ -2,8 +2,7 @@
 
 A started process holds hundreds of thousands of long-lived objects (modules, the SQLAlchemy mappers, the pydantic schemas). CPython's
 oldest-generation collection walks all of them every time it runs, and while it runs the event loop answers nothing: on the load test's
-laptop server one such collection took 90-137 ms, and under load they came often enough that even the health route waited 240 ms at p95
-(docs/scale-test-100-people-2000-agents-log.md).
+laptop server one such collection took 90-137 ms, and under load they came often enough that even the health route waited 240 ms at p95.
 
 Two steps, each measured on its own:
 - freeze what exists once startup is done: it moves to the permanent generation, so a collection walks only what was made after.

@@ -118,7 +118,7 @@ async def _read_seats_db(pairs: set[tuple[uuid.UUID, uuid.UUID]]) -> dict[tuple[
 class _SeatReads:
     """The seat asks of every open connection of this process, read together: an ask waits `WINDOW` for others, then ONE read answers them all. A message reaches every tab of the
     organization at once, and each tab's stream asks before it sends — with 100 tabs that was 100 sessions at the same moment, more than the request pool (30), so every request of
-    the server queued behind them (docs/agent-activity-ui-slowdown-2026-12.md). Each ask is still answered by a read made AFTER it was asked. The read runs in a task of its own, so a
+    the server queued behind them. Each ask is still answered by a read made AFTER it was asked. The read runs in a task of its own, so a
     connection that ends while waiting cancels only its own wait, never the read the others wait on."""
 
     WINDOW = 0.005
@@ -184,7 +184,7 @@ class SeatRecheck:
     connection ask both kinds the same way. Unlike a key's recheck it does not wait for `age` to pass: a connection that sends content to a person asks before every send and on
     every heartbeat / timer tick — but a «still seated» answer is kept for `reuse_sec` (SEAT_REUSE_SEC, 1 s): a removal is followed by at most one second of events, not by none.
     Why: one message reaches every tab of the organization as several frames within milliseconds, each asking — with 100 people's tabs open that was a burst of ~400 seat reads
-    per message, contending with the send itself for the pool and the event loop (docs/agent-activity-ui-slowdown-2026-12.md). One indexed `org_members` read per ask."""
+    per message, contending with the send itself for the pool and the event loop. One indexed `org_members` read per ask."""
 
     def __init__(self, user_id: object, org_id: object, *, db_check=None, reuse_sec: float = SEAT_REUSE_SEC, clock=time.monotonic) -> None:
         self.user_id = user_id

@@ -243,7 +243,7 @@ async def test_a_room_of_many_agent_lines_then_many_person_lines_is_not_paired_l
 @pytest.mark.anyio
 async def test_when_the_planner_hashes_instead_of_using_the_index_the_room_is_still_read_once():
     """the plan a server picks when one organization is most of `conversation_messages` (one team, one server — measured 2026-12-06: a room of 11 200 agent-only lines, 23 s and 126 million buffer reads
-    per checklist read, docs/agent-activity-ui-slowdown-2026-12.md cause 3): a hash semi join over the room's lines, with «the room's first person line» as its join filter — asked again for EVERY agent
+    per checklist read): a hash semi join over the room's lines, with «the room's first person line» as its join filter — asked again for EVERY agent
     line. Index scans are turned off here to put the statement under that plan on purpose; the first person line must still be asked once per room, whatever join surrounds it."""
     from app.services.onboarding_activation import get_first_instruction_conversation_id, is_org_first_roundtrip_done
 

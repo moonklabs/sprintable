@@ -170,7 +170,7 @@ export function useTeamPresence(active: boolean, orgId?: string): TeamPresenceIt
       return () => document.removeEventListener('visibilitychange', onVisible);
     }
     // A frame that names what changed is applied to the snapshot here — no ask. Asking the whole list again on every frame was one request per frame per open tab
-    // (20 agents + 100 people on one server: 51 of the people's 63 requests/s — docs/agent-activity-ui-slowdown-2026-12.md). The whole list is still asked on mount,
+    // (20 agents + 100 people on one server: 51 of the people's 63 requests/s). The whole list is still asked on mount,
     // on reconnect, on a return to the tab, for a frame without changes, and for a member the snapshot does not hold.
     const unsubPresence = mux.subscribe('presence', (data) => {
       const changes = presenceChangesOf(data);

@@ -106,7 +106,7 @@ async def test_emit_presence_publishes_trigger():
 @pytest.mark.anyio
 async def test_emit_presence_carries_what_changed_to_the_whole_org():
     """the frame names what changed, so a tab patches its snapshot instead of asking /team-presence again (one ask per frame per tab was most of the
-    people's load: docs/agent-activity-ui-slowdown-2026-12.md) — still the whole organization, and only org-wide facts (no `active_story`, #4350)"""
+    people's load) — still the whole organization, and only org-wide facts (no `active_story`, #4350)"""
     from app.services import presence_events
 
     org, agent = uuid.uuid4(), str(uuid.uuid4())
@@ -163,7 +163,7 @@ async def test_clear_member_returns_affected_conversations():
     await chat_presence.clear_member(other)  # cleanup
 
 
-# ── at most one frame per organization / room per window, the last state always out (docs/agent-activity-ui-slowdown-2026-12.md) ──
+# ── at most one frame per organization / room per window, the last state always out ──
 
 WINDOW = 0.1
 

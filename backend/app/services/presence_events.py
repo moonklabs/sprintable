@@ -32,7 +32,7 @@ class _Coalesced:
     and the last state always goes out (nothing is dropped, only merged).
     Why: one agent message set and cleared «working», and each of those sent a presence frame to EVERY member of the organization and a
     working frame to every member of the room. With 20 agents + 100 people that was 76 % of all frames the tabs got, and the stream
-    generators plus the event loop's own work on them were a third of the server's CPU (docs/agent-activity-ui-slowdown-2026-12.md)."""
+    generators plus the event loop's own work on them were a third of the server's CPU."""
 
     def __init__(self, publish: Callable[[str, Any], Awaitable[None]], merge: Callable[[Any, Any], Any], clock: Callable[[], float] = time.monotonic) -> None:
         self._publish, self._merge, self._clock = publish, merge, clock
@@ -152,7 +152,7 @@ async def _send_presence(org_id, changes: list[dict] | None = None) -> None:
     `changes` — `[{"member_id", "presence_status"?, "working"?}]`: the org-wide facts the caller just changed, so a tab patches its snapshot in place
     instead of asking `/team-presence` for the whole list again. The frame was a bare trigger once; every tab of the organization answered it with a
     full refetch, so the cost was frames × tabs × the list (20 agents + 100 people on one server: 51 of the people's 63 requests/s, the backend's CPU
-    gone to it — docs/agent-activity-ui-slowdown-2026-12.md). Only org-wide facts ride here: `active_story` is filtered by the caller's projects
+    gone to it). Only org-wide facts ride here: `active_story` is filtered by the caller's projects
     (#4350) and stays on `/team-presence`. Without `changes` (a caller that cannot say what changed) the frame is the old trigger and tabs refetch.
     """
     try:
