@@ -1,4 +1,4 @@
-"""story 5164 — «is an AI connected to this server?» asked ONCE, before any screen or job calls Vertex.
+"""story 5164 — «is an AI connected to this server?» asked ONCE, before a screen (or the job it queues) calls Vertex.
 
 A server without Vertex credentials used to find that out on every call: `google.auth.default()` waits for the metadata server (about 3 s, measured on a copy
 without credentials) and answers «no credentials» — the retro synthesis then ran its whole queue and told the person to «try again», the loop context panel said
@@ -8,6 +8,10 @@ without credentials) and answers «no credentials» — the retro synthesis then
 Default Credentials) — nothing new is believed — and remembers the answer for `TTL_SECONDS`, so only the first ask (the server asks at start-up, in a thread) can wait.
 It answers `True` for a server whose credentials are there even when Vertex later refuses a call (a refused call still ends as `None` at the caller, as before):
 this is «is an AI connected», not «is the AI up».
+
+Where it is asked: the entry of each screen (retro synthesis · loop context pack · similar-hypotheses search), the hypothesis «AI draft» and the briefing a status change makes.
+Where it is NOT asked, on purpose: the retro worker for a job queued before the credentials went away (the entry already refused every later one) and the embedding
+backlog timer / cron (no screen waits on it; it keeps its own lookup).
 """
 from __future__ import annotations
 

@@ -231,3 +231,30 @@ def test_warming_up_asks_the_question_in_a_thread_and_remembers_the_answer(monke
             break
         time.sleep(0.02)
     assert ai_availability._answer is not None and ai_availability._answer[0] is False
+
+
+# ── added after review round 1 ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_concurrent_first_askers_share_one_lookup(monkeypatch):
+    """Sixteen requests arrive while the server has not asked yet: ONE credential lookup, the others wait for its answer."""
+    import threading
+
+    ai_availability.reset_cache()
+    calls = []
+
+    def slow_no():
+        calls.append(1)
+        time.sleep(0.3)
+        return False
+
+    monkeypatch.setattr(embedding_client, "has_credentials", slow_no)
+    answers = []
+    ts = [threading.Thread(target=lambda: answers.append(ai_availability.ai_connected())) for _ in range(16)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert answers == [False] * 16 and len(calls) == 1
+
+
+def test_the_korean_sentence_is_exact_and_gives_no_advice_to_try_again():
+    msg = ai_availability.not_connected_detail("ko")["message"]
+    assert msg == "이 서버에는 AI가 연결되어 있지 않아요"
+    assert "다시" not in msg and "재시도" not in msg

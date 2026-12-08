@@ -427,7 +427,10 @@ export function SprintCloseCockpit({
           {slow ? <p className="break-keep text-center text-xs text-muted-foreground">{tCommon('backgroundJobSlow')}</p> : null}
         </div>
       ) : synthesis ? (
-        <SynthesisBlock synthesis={synthesis} onRegenerate={() => void handleGenerate()} />
+        <>
+          {aiOff ? <p className="text-xs text-ds-ink-2" role="status" data-testid="synthesis-ai-not-connected">{tCommon('aiNotConnected')}</p> : null}
+          <SynthesisBlock synthesis={synthesis} onRegenerate={() => void handleGenerate()} />
+        </>
       ) : (
         <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-ds-surface-sunk p-5 text-center">
           <Sparkles className="size-ds-icon-lg text-info" aria-hidden />
