@@ -27,8 +27,9 @@ def _normalize_email(v: str) -> str:
         raise ValueError("Invalid email format")
     return v
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import case, delete, func, literal, or_, select, text, update
+from sqlalchemy import and_, case, delete, exists, func, literal, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.config import settings
 
@@ -1237,7 +1238,7 @@ async def _store_refresh_token(
     *,
     app_metadata: dict,
     token_id: uuid.UUID | None = None,
-    replaces_token_hash: str | None = None,
+    replaces_token_hash: str | list[str] | None = None,
     parent_token_hash: str | None = None,
     retire_orphan_branches: bool = False,
 ) -> uuid.UUID:
@@ -1274,7 +1275,9 @@ async def _store_refresh_token(
         # is released at that commit, and whoever takes it next (a phone removal, a logout) follows `replaced_by` from the old token to the live end: a link that is written a moment later would be
         # missing exactly when they look. (`replaced_by` is a deferred foreign key; the row is flushed first, so it exists when the link is written.)
         await session.flush()
-        await session.execute(update(RefreshToken).where(RefreshToken.token_hash == replaces_token_hash).values(replaced_by=row.id))
+        # story 5162: a lost-answer continuation names the new token as the successor of TWO rows (the token that was presented and the unused successor it spent) — the same statement, the same transaction
+        _linked = [replaces_token_hash] if isinstance(replaces_token_hash, str) else list(replaces_token_hash)
+        await session.execute(update(RefreshToken).where(RefreshToken.token_hash.in_(_linked)).values(replaced_by=row.id))
     if retire_orphan_branches and family_id is not None:
         # story 4915: a refresh WINNER ends its family's orphan branches in the SAME transaction (after its own row is flushed, so `row.id` is excepted by id)
         await session.flush()
@@ -1645,6 +1648,27 @@ async def login(
 
 # ─── POST /api/v2/auth/refresh ────────────────────────────────────────────────
 
+async def _successor_was_spent_by_a_rotation(session: AsyncSession, token_id: uuid.UUID) -> bool:
+    """story 5162 — the token was ended by a ROTATION (`revoked_at` set, `expires_at` still above it: every explicit end lowers `expires_at` to the end time). The one definition the reuse test and the
+    lost-answer race fallback share."""
+    return (await session.execute(
+        select(RefreshToken.id).where(
+            RefreshToken.id == token_id, RefreshToken.revoked_at.is_not(None), RefreshToken.expires_at > RefreshToken.revoked_at,
+        )
+    )).first() is not None
+
+
+def _lost_answer_open(now: datetime):
+    """story 5162 — the SQL test «this token was ended and the token its rotation made was never used»: the successor row exists, is not ended and has not expired (its own lifetime is the only bound).
+    (A rotation race LOSER's fork has no `replaced_by` pointing at it and an explicit revoke lowers `expires_at` — callers add `expires_at > now`, so neither reaches here.)
+    One definition for the rotation and for the per-person count, so a token the rotation continues is counted like one inside the straggler window."""
+    successor = aliased(RefreshToken)
+    return and_(
+        RefreshToken.revoked_at.is_not(None),
+        exists().where(successor.id == RefreshToken.replaced_by, successor.revoked_at.is_(None), successor.expires_at > now),
+    )
+
+
 async def _refresh_person_limit_answer(session: AsyncSession, person: uuid.UUID | None, token_hash: str) -> JSONResponse | None:
     """story 4915 AC6 — counts this refresh against the PERSON the (signature-checked) token names; None = go on, otherwise the 429 to answer.
 
@@ -1660,7 +1684,11 @@ async def _refresh_person_limit_answer(session: AsyncSession, person: uuid.UUID 
             RefreshToken.token_hash == token_hash,
             RefreshToken.user_id == person,   # a token whose signed `sub` and whose row's owner disagree must not burn a third person's count
             RefreshToken.expires_at > now,
-            or_(RefreshToken.revoked_at.is_(None), RefreshToken.revoked_at > now - timedelta(seconds=settings.auth_refresh_chain_resolve_window_seconds)),
+            or_(
+                RefreshToken.revoked_at.is_(None),
+                RefreshToken.revoked_at > now - timedelta(seconds=settings.auth_refresh_chain_resolve_window_seconds),
+                and_(settings.auth_refresh_lost_answer_continuation, _lost_answer_open(now)),   # story 5162: a token the rotation continues is counted like one inside the straggler window
+            ),
         ).limit(1)
     )).first()
     if alive is None:
@@ -1774,6 +1802,40 @@ async def refresh_token(
         revoked_user_id = straggler.user_id if straggler else None
         if straggler:
             rt_org_id, rt_project_id = straggler.org_id, straggler.project_id
+        # story 5162 — the ANSWER of the rotation that ended this token may have been lost (the page moved on, the request was cancelled): then the browser still holds this token, its successor was
+        # never used, and past the 180 s window above the session used to end (401 TOKEN_REVOKED → both cookies cleared). «Rotated token presented again = theft» holds only once the successor has been
+        # USED. So: the successor exists, was never rotated or ended, has not expired; this token was ended by a ROTATION (an explicit revoke lowers `expires_at` to `revoked_at` — it fails the
+        # `expires_at > now()` line, the same structural test as the window above) and its successor is still alive. The session goes on with a new pair (the successor is spent, below).
+        _lost_answer = False
+        _lost_links: list[str] = []
+        if revoked_user_id is None and settings.auth_refresh_lost_answer_continuation:
+            _now_lost = datetime.now(timezone.utc)
+            _lost = (await session.execute(
+                select(RefreshToken.user_id, RefreshToken.org_id, RefreshToken.project_id, RefreshToken.replaced_by).where(
+                    RefreshToken.token_hash == token_hash,
+                    RefreshToken.expires_at > _now_lost,
+                    _lost_answer_open(_now_lost),
+                )
+            )).first()
+            if _lost:
+                revoked_user_id = _lost.user_id
+                rt_org_id, rt_project_id = _lost.org_id, _lost.project_id
+                _lost_answer = True
+                # ONE live token: the unused successor is spent here (a rotation's end — atomic, single use, like the winner's UPDATE above) and the new pair is named as the successor of it AND of the
+                # presented token, in the new row's transaction. Without this the person and a holder of the old key would each get a live pair that does not know of the other. If another request spent
+                # it a moment ago (0 rows) this one is the straggler of that race: a fork like the 180 s window makes, nothing linked.
+                _spent = (await session.execute(
+                    update(RefreshToken)
+                    .where(RefreshToken.id == _lost.replaced_by, RefreshToken.revoked_at.is_(None), RefreshToken.expires_at > _now_lost)
+                    .values(revoked_at=_now_lost)
+                    .returning(RefreshToken.token_hash)
+                )).first()
+                if _spent is not None:
+                    _lost_links = [token_hash, _spent.token_hash]
+                elif not await _successor_was_spent_by_a_rotation(session, _lost.replaced_by):
+                    # 0 rows and the successor was NOT spent by a rotation: an explicit end (a switch · the orphan clean-up · a revoke) took it between the read above and this statement — a pair made from the
+                    # old token now would bring back what that end ended. Refused like any other dead token.
+                    revoked_user_id, _lost_answer = None, False
         if revoked_user_id is None:
             # #2124(관측성 보강 — 오르테가군 요청 2026-07-27): 하드 401은 지금까지 계정 상관이
             # 0이라 "누가 이 루프에 빠졌는지" 못 쫓았다(prod 실측: 같은 key가 ~20초 간격으로
@@ -1796,7 +1858,7 @@ async def refresh_token(
             # 셋 다 이미 관측 가능한 시스템 사실(시각차·불리언·UA 문자열)이지 개인식별
             # 정보가 아니다.
             _diag_row = (await session.execute(
-                select(RefreshToken.user_id, RefreshToken.revoked_at, RefreshToken.expires_at, RefreshToken.replaced_by)
+                select(RefreshToken.user_id, RefreshToken.revoked_at, RefreshToken.expires_at, RefreshToken.replaced_by, RefreshToken.family_id)
                 .where(RefreshToken.token_hash == token_hash)
             )).first()
             _diag_user_id = _diag_row.user_id if _diag_row else None
@@ -1826,6 +1888,24 @@ async def refresh_token(
                     "TOKEN_SUPERSEDED", "Refresh token superseded by a newer session token", 401,
                     headers={"X-Auth-Correlation": correlation_key},
                 )
+            # story 5162 — reuse: a token a ROTATION ended (`expires_at` still above `revoked_at`: an explicit end — logout · switch · password change · orphan clean-up — lowers it to the end time) whose successor
+            # was itself spent by a rotation (the person is on the newer token): the old key is in the hands of somebody the real holder is not. Past the window (this branch is only reached past it) the whole
+            # family of that sign-in ends — not only this request. The answer to this request is the same 401 as before.
+            if (
+                settings.auth_refresh_reuse_ends_family
+                and _diag_row is not None and _diag_row.family_id is not None and _diag_row.replaced_by is not None
+                and _diag_row.revoked_at is not None and _diag_row.expires_at > _diag_row.revoked_at and _diag_row.expires_at > _now
+            ):
+                if await _successor_was_spent_by_a_rotation(session, _diag_row.replaced_by):
+                    # the family ends under the EXCLUSIVE person lock, like a logout: this request holds the shared one (an issuer), and a refresh of the person's live token in flight would otherwise commit
+                    # its new row after this statement's snapshot and survive it. Commit first (the shared lock goes with it), then queue behind every issuer in flight.
+                    await session.commit()
+                    await _lock_person_sessions(session, _diag_row.user_id, exclusive=True)
+                    _ended = await _end_session_family(session, _diag_row.user_id, _diag_row.family_id, datetime.now(timezone.utc))
+                    await session.commit()
+                    logger.warning(
+                        "auth.refresh reuse_ends_family key=%s user_id=%s live_tokens_ended=%s", correlation_key, _diag_user_id, _ended,
+                    )
             _diag_ua = request.headers.get("user-agent", "")[:200]
             logger.warning(
                 "auth.refresh 실패 reason=token_not_found_or_revoked_or_expired key=%s user_id=%s "
@@ -1843,8 +1923,9 @@ async def refresh_token(
             )
         logger.info(
             "auth.refresh chain_resolve_window_reuse key=%s user_id=%s "
-            "reason=multi_instance_race_loser_fork_rotation",
+            "reason=%s",
             correlation_key, revoked_user_id,
+            "lost_answer_successor_never_used" if _lost_answer else "multi_instance_race_loser_fork_rotation",
         )
 
     user = await _get_user_by_id(session, revoked_user_id)
@@ -1883,7 +1964,7 @@ async def refresh_token(
     # after the commit; the revoke and the new row were already one transaction — the link was the only part that came later, and a phone removal / logout that follows the chain missed it)
     await _store_refresh_token(
         session, user, tokens["refresh_token"], refresh_exp, app_metadata=_md,
-        replaces_token_hash=token_hash if won_atomic_rotation else None,
+        replaces_token_hash=token_hash if won_atomic_rotation else (_lost_links or None),
         retire_orphan_branches=won_atomic_rotation,  # story 4915: only the WINNER cleans; a fork (the loser) makes no more orphans than it is
         parent_token_hash=token_hash,  # story 4782 (third PR): the winner AND the race loser's fork belong to the session of the token they were made from
     )
