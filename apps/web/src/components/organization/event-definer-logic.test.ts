@@ -187,7 +187,7 @@ function selfValidate(schema: Record<string, unknown>, payload: Record<string, u
 }
 
 describe('판별 핀 — 파생 샘플 payload가 파생 schema를 자기 검증 통과(assign_on_publish 주입 포함)', () => {
-  it('사이클형', () => {
+  it('단계형', () => {
     const state = emptyFormState('cycle');
     state.keySuffix = 'x';
     state.stages = [{ id: makeId(), name: 'a', slug: 'a' }];

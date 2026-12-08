@@ -114,12 +114,12 @@ describe('RecipeDetailView — 9단계 스텝퍼·게이트 4(live/building 실�
     expect(detail.textContent).not.toContain('some_future_unmapped_key');
   });
 
-  it('gate-type-label 레지스트리에 있는 gate_type만 "강제"(live) 배지, 미등재는 "이 카드가 지음"(building)', async () => {
+  it('gate-type-label 레지스트리에 있는 gate_type만 "강제"(live) 배지, 미등재는 "준비 중"(building)', async () => {
     await act(async () => { root.render(wrap(<RecipeDetailView recipe={RECIPE} />)); });
     const cards = [...container.querySelectorAll('[data-testid="recipe-gate-detail"] > *')];
     expect(cards).toHaveLength(3);
-    const liveCards = cards.filter((c) => c.textContent?.includes('강제'));
-    const buildingCards = cards.filter((c) => c.textContent?.includes('이 카드가 지음'));
+    const liveCards = cards.filter((c) => c.textContent?.includes('적용 중'));
+    const buildingCards = cards.filter((c) => c.textContent?.includes('준비 중'));
     // concept_approval·external_publish = 레지스트리 등재(live) · made_up_future_gate = 미등재(building).
     expect(liveCards).toHaveLength(2);
     expect(buildingCards).toHaveLength(1);
@@ -134,7 +134,7 @@ describe('RecipeDetailView — 9단계 스텝퍼·게이트 4(live/building 실�
     expect(text.indexOf('워크플로우')).toBeLessThan(text.indexOf('이벤트'));
     expect(text.indexOf('이벤트')).toBeLessThan(text.indexOf('에이전트'));
     expect(text).toContain(koMessages.recipePreset.videoProductionName); // story #4202 — 플랫폼 프리셋은 messages 문안
-    expect(text).toContain('현재 위치 없음');
+    expect(text).toContain('이 화면에서 볼 수 없어요');
     // 4번째 칩 라벨이 실행(run 화면과 층 겹침, PO B안)이 아니라 에이전트인지 직접 확認.
     expect(text).toContain('에이전트');
   });
