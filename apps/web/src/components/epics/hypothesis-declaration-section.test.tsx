@@ -33,7 +33,7 @@ describe('EpicHypothesisDeclarationSection — 부족 필드 캡션 (story #2760
     const markup = renderToStaticMarkup(wrap(
       <EpicHypothesisDeclarationSection projectId="p1" contextTitle="에픽 A" declarations={declarations} onChange={() => {}} />,
     ));
-    expect(markup).toContain('선언되려면 필요: 측정 시점');
+    expect(markup).toContain('가설을 세우려면 더 필요해요: 측정 시점');
   });
 
   it('완결된 카드는 부족 항목 캡션이 안 보인다', () => {
@@ -46,6 +46,6 @@ describe('EpicHypothesisDeclarationSection — 부족 필드 캡션 (story #2760
     const markup = renderToStaticMarkup(wrap(
       <EpicHypothesisDeclarationSection projectId="p1" contextTitle="에픽 A" declarations={declarations} onChange={() => {}} />,
     ));
-    expect(markup).not.toContain('선언되려면 필요');
+    expect(markup).not.toContain('가설을 세우려면 더 필요해요');
   });
 });

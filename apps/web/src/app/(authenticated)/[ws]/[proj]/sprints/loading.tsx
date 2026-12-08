@@ -4,7 +4,7 @@ import { WorkspaceFrameLoading } from '@/components/workspace/workspace-frame-lo
 import { SprintScreenPrefetchStarter } from '@/components/sprints/sprint-screen-prefetch-starter';
 
 export default function Loading() {
-  // story #4328 — 스프린트 화면 「하루 체크인」 요청을 누른 순간 먼저 출발(스프린트 목록과 같은 첫 물결).
+  // story #4328 — 스프린트 화면 「오늘의 스탠드업」 요청을 누른 순간 먼저 출발(스프린트 목록과 같은 첫 물결).
   return (
     <>
       <SprintScreenPrefetchStarter />

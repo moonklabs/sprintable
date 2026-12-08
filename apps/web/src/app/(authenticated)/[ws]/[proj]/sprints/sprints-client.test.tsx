@@ -107,7 +107,7 @@ describe('SprintsClient — 스프린트 first-touch 정체성', () => {
     expect(html).toContain('아직 시작한 스프린트가 없어요');
     expect(html).toContain('스프린트는 한 번의 집중 사이클이에요');
     expect(html).toContain('첫 스프린트 시작하기');
-    expect(html).toContain('시작할 때 가설 하나만 선언하면 돼요');
+    expect(html).toContain('시작할 때 가설 하나만 세우면 돼요');
     expect(html).not.toContain('스프린트가 없습니다.'); // 구 카피 소거
   });
 
@@ -268,7 +268,7 @@ describe('SprintsClient — 페이지 h1 1개(story #3946)', () => {
   });
 });
 
-// story #4328 — 스프린트 목록 요청과 「하루 체크인」 요청이 **같은 첫 물결**(예전: 목록이 온 뒤에야 스탠드업 절이 마운트돼 그 요청이 출발).
+// story #4328 — 스프린트 목록 요청과 「오늘의 스탠드업」 요청이 **같은 첫 물결**(예전: 목록이 온 뒤에야 스탠드업 절이 마운트돼 그 요청이 출발).
 describe('SprintsClient — 첫 물결(story #4328)', () => {
   it('⭐목록 응답이 오기 전에 스탠드업 요청(스탠드업 · 구성원 · 활성 스프린트 · 피드백 · 미작성 · 기록)도 출발한다', async () => {
     const calls: string[] = [];

@@ -97,7 +97,7 @@ describe('SprintCloseCockpit (E-SPRINT-LOOP 1b9f4ecb)', () => {
     expect(markup).toContain('가설 3');
     expect(markup).toContain('검증 1');
     expect(markup).toContain('반증 1');
-    expect(markup).toContain('측정중 1');
+    expect(markup).toContain('측정 중 1');
   });
 
   it('shows the "generate synthesis" CTA when synthesis is null (nullable graceful, AC4)', () => {
@@ -138,7 +138,7 @@ describe('SprintCloseCockpit (E-SPRINT-LOOP 1b9f4ecb)', () => {
     expect(markup).toContain('다음 스프린트에서 검증할 것');
     expect(markup).toContain('온보딩 첫 화면에 가이드를 넣으면 리텐션이 오를 것이다');
     expect(markup).toContain('채택');
-    expect(markup).toContain('추천일 뿐이다');
+    expect(markup).toContain('추천일 뿐이에요');
     expect(markup).toContain('중'); // 0.55 → mid bucket
   });
 
@@ -164,7 +164,7 @@ describe('SprintCloseCockpit (E-SPRINT-LOOP 1b9f4ecb)', () => {
     // 정확 경계(>채택</button>)로만 단언한다.
     expect(markup).toContain('온보딩 첫 화면에 가이드를 넣으면 리텐션이 오를 것이다');
     expect(markup).not.toContain('>채택</button>');
-    expect(markup).toContain('추천일 뿐이다'); // 안내문 자체는 그대로 남아있어야 함(무관 텍스트 보존 확認)
+    expect(markup).toContain('추천일 뿐이에요'); // 안내문 자체는 그대로 남아있어야 함(무관 텍스트 보존 확認)
     useDashboardContextMock.mockReturnValue({ currentMemberType: 'human' });
   });
 
