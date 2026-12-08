@@ -102,6 +102,12 @@ async def _run(recipient_type: str):
     Session = async_sessionmaker(engine, expire_on_commit=False)
     async with Session() as s:
         org_id, me, lines = await _seed(s, recipient_type=recipient_type)
+        # the planner's statistics come from the tables as they are NOW, not from whenever autovacuum last looked: on a database the other tests of the shard have filled and emptied, a stale or half-fresh state
+        # flips the choice between the room-and-sender index and a plain read of the room (CI run 48084288293: the same code was green in 8 runs and red in one). Counted here, the statistics are the data's own.
+        from sqlalchemy import text
+
+        await s.execute(text("ANALYZE conversation_messages, events, conversation_participants, conversations"))
+        await s.commit()
     return engine, Session, org_id, me, lines
 
 
