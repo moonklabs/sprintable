@@ -145,7 +145,9 @@ async def test_the_organizations_person_ids_and_the_one_id_person_rule_say_the_s
     from sqlalchemy import literal, select
     from sqlalchemy.dialects.postgresql import UUID
 
+    from app.models.member import Member
     from app.models.project import OrgMember
+    from app.models.project_access import ProjectAccess
     from app.models.user import User
     from app.services.member_resolver import is_human_member_condition, org_human_member_ids
     from tests.test_5041_agent_action_realdb import _seed
@@ -166,11 +168,20 @@ async def test_the_organizations_person_ids_and_the_one_id_person_rule_say_the_s
                     om.deleted_at = datetime.now(timezone.utc)
                 s.add(om)
                 await s.commit()
-            listed = set(await org_human_member_ids(s, d["org_id"]))
-            expected = {d["admin_om"]: True, d["member_om"]: True, live_only: True, deleted: False, d["agent_id"]: False}
+            # a person who exists ONLY as a legacy `team_members` human (a `members` row of type human with project access, no org_members row)
+            legacy_only = uuid.uuid4()
+            s.add(Member(id=legacy_only, org_id=d["org_id"], type="human", name="Legacy Person", is_active=True))
+            await s.commit()
+            s.add(ProjectAccess(id=uuid.uuid4(), project_id=d["project_id"], member_id=legacy_only, permission="granted", role="member"))
+            await s.commit()
+            other = await _seed(s)   # another organization's people are not this organization's
+            listed = await org_human_member_ids(s, d["org_id"])
+            expected = {d["admin_om"]: True, d["member_om"]: True, live_only: True, legacy_only: True, deleted: False, d["agent_id"]: False}
             for member_id, is_person in expected.items():
                 asked = (await s.execute(select(literal(1)).where(is_human_member_condition(literal(member_id, UUID(as_uuid=True)))))).first() is not None
                 assert asked is is_person, f"is_human_member_condition({member_id}) = {asked}, expected {is_person}"
-                assert (member_id in listed) is is_person, f"org_human_member_ids lists {member_id}: {member_id in listed}, expected {is_person}"
+            # the list is exactly this organization's people — each legacy source needed (`legacy_only`), no soft-deleted one, nobody of another organization
+            assert set(listed) == {m for m, is_person in expected.items() if is_person}, f"org_human_member_ids = {sorted(map(str, listed))}"
+            assert other["admin_om"] not in listed and other["member_om"] not in listed
     finally:
         await engine.dispose()
