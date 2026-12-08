@@ -177,6 +177,23 @@ async function open(page: Page, which: Which, scheme: 'light' | 'dark', width: n
 }
 
 /** OKLab L of a css colour (rgb/rgba) — same formula as styles/layer-rule.test.ts */
+// story 5158 — light is one white, so «the panel is told from the page» by a visible line: at least one side drawn ≥ 1 px in a colour that differs from the page by ≥ 8 (the same measure as the card-surface
+// guard's visibleLine in src/lib/card-surface-scan.ts, but one side is enough here: a panel may be a card with a full border or a list with a top and bottom rule).
+async function panelLineSides(page: Page, selector: string, closestSlot?: string): Promise<string[]> {
+  return page.locator(selector).first().evaluate((node, slot) => {
+    const el = (slot ? node.closest(slot) : null) ?? node;
+    const cs = getComputedStyle(el);
+    const body = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g)!.map(Number);
+    const sides = ['Top', 'Right', 'Bottom', 'Left'] as const;
+    return sides.filter((side) => {
+      if (parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) < 1) return false;
+      const m = cs.getPropertyValue(`border-${side.toLowerCase()}-color`).match(/[\d.]+/g)!.map(Number);
+      const a = m[3] ?? 1;
+      if (a < 0.05) return false;
+      return Math.max(...[0, 1, 2].map((i) => Math.abs(m[i]! * a + body[i]! * (1 - a) - body[i]!))) >= 8;
+    });
+  }, closestSlot);
+}
 const lightnessOf = (css: string) => {
   const m = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(css);
   if (!m) return NaN;
@@ -217,7 +234,10 @@ for (const scheme of ['light', 'dark'] as const) {
           const lPage = lightnessOf(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
           const lPanel = lightnessOf(await page.locator('[data-slot="ds-row-list"]').first().evaluate((el) => getComputedStyle(el).backgroundColor));
           if (scheme === 'dark') expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
-          else expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
+          else {
+            expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
+            expect((await panelLineSides(page, '[data-slot="ds-row-list"]')).length, 'light: a visible line is what tells the panel from the page').toBeGreaterThanOrEqual(1);
+          }
           // rows are ≥ 56 tall and never run past the panel edge
           const panel = (await page.locator('[data-slot="ds-row-list"]').first().boundingBox())!;
           for (const row of await page.locator('[data-slot="ds-list-row"]').all()) {
@@ -410,7 +430,10 @@ for (const scheme of ['light', 'dark'] as const) {
         const lPanel = lightnessOf(await page.locator('table').first().evaluate((el) => getComputedStyle(el.closest('[data-slot="ds-card"]') ?? el).backgroundColor));
         // story 5158: dark keeps its panel step; light is one white (page = panel)
         if (scheme === 'dark') expect(Math.abs(lPanel - lPage)).toBeGreaterThanOrEqual(0.03);
-        else expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
+        else {
+          expect(Math.abs(lPanel - lPage), 'light: the panel is the page white').toBeLessThan(0.005);
+          expect((await panelLineSides(page, 'table', '[data-slot="ds-card"]')).length, 'light: a visible line is what tells the panel from the page').toBeGreaterThanOrEqual(1);
+        }
       } else {
         expect(await table.isVisible()).toBe(false);
         expect(await cards.count()).toBe(3);
