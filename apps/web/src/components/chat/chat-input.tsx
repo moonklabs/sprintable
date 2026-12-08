@@ -1120,7 +1120,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               data-testid="chat-attach-more"
               disabled={disabled}
               aria-label={t('attachMenuLabel')}
-              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-high hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
+              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-soft hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
             >
               <ChevronDown className="size-ds-icon-sm" aria-hidden />
             </DropdownMenuTrigger>
@@ -1153,7 +1153,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
             }}
             // a 44 × 44 press on a touch screen (it was 28 × 28 — the phone-bar spec's «every press ≥ 44» found it)
             className={`flex-shrink-0 rounded-md p-1.5 transition-colors disabled:opacity-40 touch:inline-flex touch:min-h-11 touch:min-w-11 touch:items-center touch:justify-center ${toolsOpen ? '' : 'kbd:hidden'} ${
-              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
+              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-foreground'
             }`}
           >
             <Compass className="size-ds-icon-sm" />

@@ -310,7 +310,7 @@ export function TossSheet({
                   aria-pressed={selected}
                   className={cn(
                     'flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-muted',
-                    selected && 'bg-muted',
+                    selected && 'bg-accent',
                     alreadyThere && 'opacity-70'
                   )}
                 >

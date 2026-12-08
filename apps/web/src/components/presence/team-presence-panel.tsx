@@ -136,7 +136,7 @@ export function TeamPresencePanel({
             type="button"
             onClick={onClose}
             aria-label={t('panelTitle')}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-ds-surface-high hover:text-foreground"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-ds-surface-soft hover:text-foreground"
           >
             <X className="size-ds-icon-sm" />
           </button>

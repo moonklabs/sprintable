@@ -382,7 +382,7 @@ describe('옮기기 항목 = 디자인 Button(ghost) · 같은 메뉴 줄 모양
         // 삭제만 위험 색(글 · 호버 면)을 더 입는다 — 나머지 묶음은 같다. 글 크기(text-ds-body)는 색 덮어쓰기에 지워지지 않는다.
         const extra = ['text-ds-failed', 'hover:bg-ds-failed-soft', 'hover:text-ds-failed'];
         // (그 색 덮어쓰기가 조용 변형의 글 · 호버 색 셋을 대신한다 — 나머지는 같은 묶음)
-        const replaced = ['text-ds-ink-2', 'hover:bg-ds-surface-high', 'hover:text-ds-ink'];
+        const replaced = ['text-ds-ink-2', 'hover:bg-ds-surface-soft', 'hover:text-ds-ink'];
         expect(tokens(del).filter((c) => !extra.includes(c))).toEqual(tokens(plain[0]!).filter((c) => !replaced.includes(c)));
         expect(tokens(del)).toEqual(expect.arrayContaining([...extra, 'text-ds-body']));
       }

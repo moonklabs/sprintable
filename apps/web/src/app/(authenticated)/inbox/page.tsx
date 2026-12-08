@@ -650,7 +650,7 @@ export default function InboxPage() {
                         const expanded = expandedGroups.has(item.key);
                         return (
                           <div key={`group-${item.key}`} data-row-key={`group-${item.key}`}>
-                            <div className="relative flex items-stretch transition hover:bg-ds-surface-high">
+                            <div className="relative flex items-stretch transition hover:bg-ds-surface-soft">
                               {/* story #2023 ⓑ: 미읽음=L5(시스템 상태), 브랜드 아님 */}
                               {item.hasUnread ? <span className="absolute left-0 top-0 h-full w-0.5 bg-ds-action" aria-hidden /> : null}
                               <button
@@ -761,7 +761,7 @@ export default function InboxPage() {
                           type="button"
                           onClick={() => void selectNotification(notification)}
                           aria-current={isSelected ? 'true' : undefined}
-                          className={`relative flex w-full items-start gap-3 px-3 py-2.5 text-left transition ${isSelected ? 'bg-accent' : 'hover:bg-ds-surface-high'}`}
+                          className={`relative flex w-full items-start gap-3 px-3 py-2.5 text-left transition ${isSelected ? 'bg-accent' : 'hover:bg-ds-surface-soft'}`}
                         >
                           {/* 목업 ④: unread=좌측 accent strip(박시 카드 bg 대체). story #2023 ⓑ: L5(시스템 상태), 브랜드 아님 */}
                           {!notification.is_read ? <span className="absolute left-0 top-0 h-full w-0.5 bg-ds-action" aria-hidden /> : null}

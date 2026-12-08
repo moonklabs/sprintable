@@ -48,7 +48,7 @@ export function ThingCardFace({ data, onOpen }: { data: ThingCardData; onOpen?: 
   );
   const cls = 'flex w-full min-w-0 max-w-xl items-start gap-3 rounded-ds-control border border-ds-line bg-ds-surface p-3 text-left'; // (the same width cap as the block card: a wide room does not stretch one object across the screen)
   return onOpen ? (
-    <Button type="button" variant="quiet" onClick={onOpen} data-block="thing" className={cn(cls, 'h-auto touch:min-h-ds-touch whitespace-normal justify-start font-normal hover:bg-ds-surface-high')}>{inner}</Button>
+    <Button type="button" variant="quiet" onClick={onOpen} data-block="thing" className={cn(cls, 'h-auto touch:min-h-ds-touch whitespace-normal justify-start font-normal hover:bg-ds-surface-soft')}>{inner}</Button>
   ) : (
     <div data-block="thing" className={cls}>{inner}</div>
   );

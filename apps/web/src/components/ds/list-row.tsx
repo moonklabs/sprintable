@@ -58,11 +58,11 @@ export function ListRow({ leading, leadingClassName, title, subtitle, trailing, 
       aria-current={selected || undefined}
       className={cn(
         'relative flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-ds-line px-4 text-left outline-none transition-colors duration-(--ds-duration-fast) motion-reduce:transition-none',
-        'hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action',
+        'hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action',
         density === 'compact' && 'min-h-ds-control py-ds-1 touch:min-h-ds-touch',
         density === 'chat' && 'min-h-ds-chat-row py-ds-2 touch:min-h-ds-touch',
         density === 'default' && 'min-h-ds-row py-ds-2',
-        selected && 'bg-ds-surface-high', // 고른 줄의 면은 그대로(탐색 줄 NavRow가 이 면을 입는다 — C1)
+        selected && 'bg-ds-surface-high hover:bg-ds-surface-high', // 고른 줄의 면은 그대로(탐색 줄 NavRow가 이 면을 입는다 — C1) · 5158: 올려놓음(soft)이 고름보다 옅으니 고른 줄 위에 올려도 고른 면이 그대로여야 한다
         needsHand && 'before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-ds-needs-hand-bar',
         className,
       )}

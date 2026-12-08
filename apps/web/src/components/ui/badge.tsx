@@ -40,7 +40,7 @@ const badgeVariants = cva(
         outline:
           "border-border bg-background text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
         ghost:
-          "hover:bg-muted hover:text-muted-foreground dark:hover:bg-ds-surface-high",
+          "hover:bg-muted hover:text-muted-foreground dark:hover:bg-ds-surface-soft",
         link: "text-primary underline-offset-4 hover:underline",
         // story #2420 v3 규칙(계열별 토큰 대신 규칙 하나) — destructive와 동일: tint 배경 위
         // 글자는 text-foreground다(계열색 아님). 계열은 border/bg로 전한다. 유나 라이브 실측

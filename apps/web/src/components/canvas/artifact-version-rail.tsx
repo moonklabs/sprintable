@@ -60,11 +60,11 @@ export function ArtifactVersionRail({ artifact, versions, selectedVersion, onSel
                 // aria-current(listbox 아님) — 고른 줄에만, 선택이 바뀌면 이전 줄에서 빠진다. 상세 · 스토리 패널 둘 다 이 컴포넌트.
                 aria-current={isSelected ? 'true' : undefined}
                 className={column ? cn(
-                  'flex w-full items-start gap-2 rounded-ds-control p-2 text-left transition-colors hover:bg-ds-surface-high touch:min-h-ds-touch',
+                  'flex w-full items-start gap-2 rounded-ds-control p-2 text-left transition-colors hover:bg-ds-surface-soft touch:min-h-ds-touch',
                   isSelected && LAYER.rowSelected,
                 ) : cn(
-                  'flex w-full items-start gap-2 rounded-md p-1 text-left transition-colors hover:bg-ds-surface-high',
-                  isSelected && 'bg-ds-surface-sunk',
+                  'flex w-full items-start gap-2 rounded-md p-1 text-left transition-colors hover:bg-ds-surface-soft',
+                  isSelected && 'bg-accent',
                 )}
               >
                 <span

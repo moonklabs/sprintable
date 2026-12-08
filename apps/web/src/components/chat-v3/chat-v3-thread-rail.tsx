@@ -71,7 +71,7 @@ export function ChatV3ThreadRail({ threads, meId, selectedId, onSelect }: {
                   className={
                     isSelected
                       ? 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border bg-ds-action-soft px-4 py-3 text-left font-normal whitespace-normal hover:bg-ds-action-soft focus-visible:ring-inset active:translate-y-0'
-                      : 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border px-4 py-3 text-left font-normal whitespace-normal hover:bg-ds-surface-high focus-visible:ring-inset active:translate-y-0'
+                      : 'h-auto min-h-0 w-full items-start justify-start gap-2.5 rounded-none border-b border-border px-4 py-3 text-left font-normal whitespace-normal hover:bg-ds-surface-soft focus-visible:ring-inset active:translate-y-0'
                   }
                 >
                   <div className="min-w-0 flex-1">

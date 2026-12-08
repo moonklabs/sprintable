@@ -58,7 +58,7 @@ export function WorkListRowView({
         onSelect && 'cursor-pointer hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         // story #3845 — 선택 하이라이트(work-list-shell.tsx의 스토리 구간 accent border와
         // 같은 primary 계열 재사용 — 새 토큰 0).
-        isSelected && 'bg-muted',
+        isSelected && 'bg-accent',
       )}
     >
       <DelegatedDot isDelegated={row.isDelegated} state={row.state} />

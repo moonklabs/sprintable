@@ -116,7 +116,7 @@ export function EntityAwareTextarea({ value, onChange, projectId, placeholder, c
                   role="option"
                   aria-selected={idx === entityPicker.entityIndex}
                   onMouseDown={(e) => { e.preventDefault(); selectEntity(entity); }}
-                  className={`flex w-full items-center px-3 py-2 text-left text-sm transition ${idx === entityPicker.entityIndex ? 'bg-ds-surface-high text-foreground font-medium' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'}`}
+                  className={`flex w-full items-center px-3 py-2 text-left text-sm transition ${idx === entityPicker.entityIndex ? 'bg-ds-surface-high text-foreground font-medium' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-foreground'}`}
                 >
                   <EntityIcon className="mr-1.5 size-ds-icon-sm shrink-0" aria-hidden />
                   <span className="font-medium">{entity.title}</span>

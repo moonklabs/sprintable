@@ -30,7 +30,7 @@ describe('sidebarMenuButtonVariants — 시트론 엣지 + carbon fill(story #29
 
   it('hover/열림 상태는 여전히 기존 sidebar-accent를 쓴다(활성 상태만 시그니처, 회귀 0)', () => {
     const classes = sidebarMenuButtonVariants({});
-    expect(classes).toContain('hover:bg-sidebar-accent');
+    expect(classes).toContain('hover:bg-muted'); // story 5158: sidebar-accent = 고른 줄(한 단 짙음)이라 올려놓음은 muted(sunk)다 · 다크는 둘이 같은 값
     expect(classes).toContain('data-open:hover:bg-sidebar-accent');
   });
 });

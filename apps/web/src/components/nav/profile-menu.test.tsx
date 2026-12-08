@@ -137,7 +137,7 @@ describe('ProfileMenu — story #3146/#3147 훅 추출 후 무회귀 + triggerCl
   it('triggerClassName 생략 시 기존 sidebar 테마 트리거 그대로(회귀 0)', async () => {
     await mount(<ProfileMenu name="송윤재" />);
     const trigger = container.querySelector('[data-slot="dropdown-menu-trigger"]') as HTMLElement;
-    expect(trigger.className).toContain('hover:bg-sidebar-accent');
+    expect(trigger.className).toContain('hover:bg-muted'); // story 5158: 올려놓음 = muted(sunk) · sidebar-accent는 고른 줄 값
     const nameSpan = trigger.querySelector('span.truncate');
     expect(nameSpan?.className).toContain('text-sidebar-foreground');
   });

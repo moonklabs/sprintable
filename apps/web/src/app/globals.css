@@ -357,7 +357,8 @@
   --secondary-foreground: var(--proof-ink-2);
   --muted: var(--proof-sunk);
   --muted-foreground: var(--proof-ink-3);
-  --accent: var(--proof-sunk);
+  /* story 5158: «고른 줄»은 올려놓은 줄보다 한 단 짙다 — light에서 accent는 high(#ececec), hover는 muted(sunk #f4f4f4) · dark는 그대로 sunk. */
+  --accent: var(--ds-surface-high);
   --accent-foreground: var(--proof-ink-2);
   --destructive: var(--ds-failed);
   --border: var(--proof-line);
@@ -381,7 +382,7 @@
   --sidebar-foreground: var(--proof-ink);
   --sidebar-primary: var(--ds-action);
   --sidebar-primary-foreground: var(--ds-on-action);
-  --sidebar-accent: var(--proof-sunk);
+  --sidebar-accent: var(--ds-surface-high);
   --sidebar-accent-foreground: var(--proof-ink-2);
   --sidebar-border: var(--proof-line);
   --sidebar-ring: var(--ds-action);

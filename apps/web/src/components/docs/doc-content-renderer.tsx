@@ -475,7 +475,7 @@ export function DocContentRenderer({
       }
       // story #4309 — 카드 전체가 링크 하나(접근 가능한 이름 = 문서 제목 · 경로 줄은 이름에 섞지 않는다).
       block.className = 'not-prose my-2';
-      const link = makeInternalLink(target, cn(embedCardClassName, 'no-underline transition-colors hover:bg-ds-surface-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'));
+      const link = makeInternalLink(target, cn(embedCardClassName, 'no-underline transition-colors hover:bg-ds-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'));
       link.setAttribute('aria-label', displayTitle);
       link.innerHTML = cardInner;
       block.replaceChildren(link);
@@ -555,7 +555,7 @@ export function DocContentRenderer({
         a.rel = 'noopener noreferrer';
         // story #4316(유나 결정) — 날 URL 한 줄 · 새 탭 외부 링크라 «누르는 것» 단서로 brand 글자색을 명시(밑줄은 없음 · 뿌리 본문 링크 규칙 밖이라 선언이 닿는다).
         // story #4331 — 면은 첨부 카드 · 문서 임베드 카드와 같은 공용 subtle 카드(4684 결정 · 예전 손코딩 `rounded-xl border border-border bg-ds-surface-sunk`).
-        a.className = cn(cardVariants({ surface: 'subtle', radius: 'compact' }), 'flex items-center gap-3 px-4 py-3 text-sm text-brand-text transition-colors hover:bg-ds-surface-high no-underline');
+        a.className = cn(cardVariants({ surface: 'subtle', radius: 'compact' }), 'flex items-center gap-3 px-4 py-3 text-sm text-brand-text transition-colors hover:bg-ds-surface-soft no-underline');
         a.textContent = url;
         block.appendChild(a);
       }

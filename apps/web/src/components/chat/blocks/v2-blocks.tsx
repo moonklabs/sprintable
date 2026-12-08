@@ -178,7 +178,7 @@ export function LinksBlockFace({ block }: { block: LinksBlock }) {
     <ul data-block="links" className="m-0 flex min-w-0 list-none flex-col p-0">
       {block.items.map((it, i) => (
         <li key={i} className="border-t border-ds-line first:border-t-0">
-          <Button type="button" variant="quiet" className="h-auto touch:min-h-ds-touch w-full min-w-0 items-center justify-start gap-2.5 whitespace-normal rounded-none px-0 py-2 text-left font-normal hover:bg-ds-surface-high">
+          <Button type="button" variant="quiet" className="h-auto touch:min-h-ds-touch w-full min-w-0 items-center justify-start gap-2.5 whitespace-normal rounded-none px-0 py-2 text-left font-normal hover:bg-ds-surface-soft">
             <Icon name={LINK_ICON[it.kind]} className="shrink-0 text-ds-ink-3" />
             <span className="flex min-w-0 flex-1 flex-col"><span className="min-w-0 text-ds-body text-ds-ink [overflow-wrap:anywhere]">{it.label}</span>{it.meta ? <span className="min-w-0 text-ds-small text-ds-ink-3 [overflow-wrap:anywhere]">{it.meta}</span> : null}</span>
             <Icon name="north_east" className="shrink-0 text-ds-ink-3" />
