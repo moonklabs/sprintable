@@ -377,7 +377,7 @@ describe('AgentSessionStrip — why this computer receives no new work (story 46
   it('② another place is receiving: the muted fact line with the computer\'s name — under the status line, no button', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'working', inbox: { stream: 'stopped_other_receiver' } }));  // working has a status line to sit under
     await render();
-    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 일을 받고 있어 SYJ-MacBook-Pro에서는 새 작업을 받지 않아요');
+    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 작업을 받고 있어 SYJ-MacBook-Pro에서는 새 작업을 받지 않아요');
     expect(inboxLine()?.getAttribute('data-stop')).toBe('other_receiver');
     expect(inboxLine()?.className).toContain('text-muted-foreground');
     expect(inboxLine()?.className).not.toContain('text-warning');
@@ -401,7 +401,7 @@ describe('AgentSessionStrip — why this computer receives no new work (story 46
   it('②′ no computer name → «this session» wording', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'idle', device_name: null, inbox: { stream: 'stopped_other_receiver' } }));
     await render();
-    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 일을 받고 있어 이 세션에는 새 작업이 오지 않아요');
+    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 작업을 받고 있어 이 세션에는 새 작업이 오지 않아요');
   });
 
   it('③ taken over: the warning tone, names the computer twice and where to press — still no button here', async () => {
