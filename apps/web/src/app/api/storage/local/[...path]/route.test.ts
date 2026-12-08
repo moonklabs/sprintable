@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -214,6 +214,62 @@ describe('/api/storage/local/[...path]', () => {
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(Buffer.from(await res.arrayBuffer()).toString('utf8')).toBe('png-bytes');
+  });
+
+  it('GET: 컨테이너 안의 심볼릭 링크가 밖을 가리켜도 밖 파일은 안 내준다(공개 · 서명 둘 다) → 404', async () => {
+    // 컨테이너 밖(저장소 root 밖)에 비밀 파일을 두고, avatars/avatar/ 아래에서 그 파일로 링크를 건다.
+    const outside = await mkdtemp(join(tmpdir(), 'sp-storage-outside-'));
+    try {
+      await writeFile(join(outside, 'secret.png'), 'TOP-SECRET');
+      await mkdir(join(root, 'avatars', 'avatar', 'o1'), { recursive: true });
+      await symlink(join(outside, 'secret.png'), join(root, 'avatars', 'avatar', 'o1', 'link.png'));
+      const pub = await getUnsigned('avatars', 'avatar/o1/link.png');
+      expect(pub.status).toBe(404);
+      expect(await pub.text()).not.toContain('TOP-SECRET');
+      // 서명 길도 같은 읽기 함수를 쓴다 — 서명이 맞아도 링크 너머 밖 파일은 안 내준다.
+      await mkdir(join(root, CONTAINER, 'chat'), { recursive: true });
+      await symlink(join(outside, 'secret.png'), join(root, CONTAINER, 'chat', 'link.txt'));
+      const { GET } = await import('./route');
+      const exp = Date.now() + 60_000;
+      const sig = signLocalObject(SECRET, CONTAINER, 'chat/link.txt', exp);
+      const signed = await GET(new Request(url(`${CONTAINER}/chat/link.txt`, { exp: String(exp), sig })) as never,
+        { params: Promise.resolve({ path: [CONTAINER, 'chat', 'link.txt'] }) });
+      expect(signed.status).toBe(404);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('GET: 저장 뿌리(root) 자체가 링크여도 정상 아바타는 200 — 컨테이너 쪽도 실제 경로로 풀어 비교한다', async () => {
+    // 맥은 /var · /tmp 가 /private/... 로 가는 링크라 저장 뿌리가 그 아래면 글자 비교만으로는 정상 파일까지 404 가 된다.
+    const real = await mkdtemp(join(tmpdir(), 'sp-storage-realroot-'));
+    const linkRoot = join(tmpdir(), `sp-storage-linkroot-${Date.now()}`);
+    try {
+      await symlink(real, linkRoot);
+      vi.resetModules();
+      vi.stubEnv('STORAGE_LOCAL_ROOT', linkRoot);
+      await putAvatar('avatars', 'avatar/o1/m1/abc.png', 'png-bytes');
+      const res = await getUnsigned('avatars', 'avatar/o1/m1/abc.png');
+      expect(res.status).toBe(200);
+      expect(Buffer.from(await res.arrayBuffer()).toString('utf8')).toBe('png-bytes');
+    } finally {
+      await rm(linkRoot, { force: true });
+      await rm(real, { recursive: true, force: true });
+    }
+  });
+
+  it('GET: 서명 비밀값이 없는 운영형 서버에서도 공개 아바타 읽기는 500이 아니다(비밀값을 안 쓴다)', async () => {
+    await putAvatar('avatars', 'avatar/o1/m1/abc.png', 'png-bytes');
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STORAGE_LOCAL_SIGNING_SECRET', '');
+    const res = await getUnsigned('avatars', 'avatar/o1/m1/abc.png');
+    expect(res.status).toBe(200);
+    // 서명이 필요한 길은 여전히 fail-closed(503).
+    const { GET } = await import('./route');
+    const closed = await GET(new Request(url(`${CONTAINER}/${OBJECT_PATH}`, { exp: String(Date.now() + 60_000), sig: 'x' })) as never,
+      { params: Promise.resolve({ path: [CONTAINER, ...OBJECT_PATH.split('/')] }) });
+    expect(closed.status).toBe(503);
   });
 
   it.each([

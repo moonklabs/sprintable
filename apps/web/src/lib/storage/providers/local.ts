@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import type { IStorageService, SignReadOptions, StorageObjectHead } from '@sprintable/core-storage';
 import { localStorageConfig, resolveLocalSigningSecret } from '../config';
@@ -83,10 +83,16 @@ export class LocalDiskStorageService implements IStorageService {
     }
   }
 
-  // serve 라우트가 파일 bytes 를 읽을 때 사용(HMAC 검증 후).
+  // serve 라우트가 파일 bytes 를 읽을 때 사용(HMAC 검증 후 · 또는 공개 컨테이너).
+  // resolveSafe 는 글자만 보는 검사라 «컨테이너 안의 심볼릭 링크가 밖을 가리키는» 경우를 못 막는다 —
+  // 읽기 前에 실제 경로(realpath)가 컨테이너 실제 경로 아래인지 한 번 더 본다(밖이면 «없음»으로 답한다).
   async readObject(container: string, objectPath: string): Promise<Buffer | null> {
     try {
-      return await readFile(this.resolveSafe(container, objectPath));
+      const target = this.resolveSafe(container, objectPath);
+      const realBase = await realpath(resolve(this.root, container));
+      const real = await realpath(target);
+      if (!real.startsWith(realBase + sep)) return null;
+      return await readFile(real);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;

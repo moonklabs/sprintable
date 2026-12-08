@@ -290,6 +290,8 @@ async def test_local_avatar_url_survives_a_serving_port_change(avatar_service_lo
     await provider.put_object("avatars", object_path, b"png-bytes", content_type="image/png")
     stored = await svc.confirm_upload(org_id=org_id, member_id=member_id, object_path=object_path, previous_avatar_url=None)
     assert "://" not in stored and "127.0.0.1" not in stored and "53108" not in stored
+    # 저장 형식을 글자로 못 박는다(같은 도우미로 만든 값끼리 비교하면 형식이 바뀌어도 통과해 버린다).
+    assert stored == f"/api/storage/local/avatars/{object_path}"
 
     # 다음 시작: 다른 포트(그리고 다른 출처)로 서빙 — DB의 같은 값이 그대로 통해야 한다.
     monkeypatch.setenv("STORAGE_LOCAL_SERVE_BASE_URL", "http://127.0.0.1:61777")

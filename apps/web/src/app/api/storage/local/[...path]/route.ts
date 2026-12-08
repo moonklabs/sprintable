@@ -8,6 +8,8 @@ import { LocalDiskStorageService } from '@/lib/storage/providers/local';
 //
 // 이 라우트는 **신규 authz 결정을 하지 않는다**. sign 라우트(`/api/attachments/sign`)가 기존 BE
 // authorize 게이트를 통과한 뒤 발급한 단기 HMAC 토큰만 검증한다(GCS V4 signed URL 과 동치).
+// 단 하나의 예외 = 공개 컨테이너(5156): avatar 이미지(`local-public.ts`)는 GCS public-read 버킷과 같은 뜻으로
+// 서명 없이 읽힌다(DB 에 영구로 남는 주소라 서명이 못 든다). 그 밖은 전부 서명이 필요하다.
 // local provider 일 때만 활성(GCS/S3 배포에서는 404 → 표면 노출 0). range/CDN 미지원(최소 serve).
 export async function GET(
   request: NextRequest,
@@ -27,7 +29,8 @@ export async function GET(
   // 공개 컨테이너(avatar 이미지)는 서명 없이 — GCS public-read 버킷과 같은 뜻(local-public.ts).
   const publicType = localPublicContentType(container, objectPath);
   if (publicType) {
-    const pub = await new LocalDiskStorageService().readObject(container, objectPath);
+    // 공개 읽기는 서명을 안 쓰므로 비밀값 없이 만든다(기본 인자는 prod 에서 비밀값이 없으면 throw → 500).
+    const pub = await new LocalDiskStorageService(undefined, '').readObject(container, objectPath);
     if (pub === null) return NextResponse.json({ error: { message: 'not found' } }, { status: 404 });
     return new NextResponse(new Uint8Array(pub), {
       status: 200,
