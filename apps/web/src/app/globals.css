@@ -516,9 +516,9 @@
   --tiptap-code-bg: oklch(0.22 0 0);
   --tiptap-pre-bg: oklch(0.14 0 0);
   --tiptap-blockquote-border: var(--ds-action); /* story 4930: 옛 파랑(258) → ds action */
-  --tiptap-blockquote-bg: oklch(0.97 0 0);
+  --tiptap-blockquote-bg: transparent; /* story 5158: light = the page white + the left line */
   --tiptap-table-border: oklch(0.88 0 0);
-  --tiptap-th-bg: oklch(0.96 0 0);
+  --tiptap-th-bg: transparent; /* story 5158: light table head = lines + weight only */
   --tiptap-hr-border: oklch(0.88 0 0);
   --tiptap-placeholder: oklch(0.60 0 0);
   --tiptap-selection: var(--ds-action);

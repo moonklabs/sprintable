@@ -18,7 +18,8 @@
     "story #4309(2026-09-25) — doc-content-renderer.tsx 페이지 임베드 카드(링크 카드 · 공개 보기 비활성 카드) 2건을 cardVariants(surface subtle · radius compact)로 이관해 여기서 뺐다. 263키 → 261키.",
     "story #4316(2026-09-25) — 유나 결정 · doc-content-renderer.tsx 일반 embedBlock 링크 카드에 글자색 토큰 `text-brand-text` 추가 · 같은 카드(키 문자열만 바꿔 치기 · 1 빼고 1 넣음 · 개수 무변) · PO 승인.",
     "story #4349(2026-09-26) — scale-ladder.tsx 안내 팝오버 두 갈래(compact · 전체판)를 부모 overflow 밖 body로 포털(AnchoredPopover)하며 `absolute left-* top-full z-20 mt-2`를 걷고 `z-50`만 남겼다. 같은 두 자리 · 면 무변 — 두 키가 같은 문자열 한 키로 합쳐져 2 빼고 1 넣음(261 → 260) · PO 승인 대기.",
-    "story 4707(2026-10-16) — 문서 표 규칙 한 줄([&_table]… 표 감싸개 표면)이 doc-content-renderer.tsx에서 docs/doc-table.tsx(챗 미리보기와 «표 정의 하나»)로 옮겨 가 키의 파일 경로만 바꿨다 · 1 빼고 1 넣음 · 개수 무변 · 새 카드 아님(표 표면) — PO 승인 요청(PR 본문). 챗 미리보기 카드는 cardVariants()로 그려 baseline에 안 들어온다."
+    "story 4707(2026-10-16) — 문서 표 규칙 한 줄([&_table]… 표 감싸개 표면)이 doc-content-renderer.tsx에서 docs/doc-table.tsx(챗 미리보기와 «표 정의 하나»)로 옮겨 가 키의 파일 경로만 바꿨다 · 1 빼고 1 넣음 · 개수 무변 · 새 카드 아님(표 표면) — PO 승인 요청(PR 본문). 챗 미리보기 카드는 cardVariants()로 그려 baseline에 안 들어온다.",
+    "story 5158(2026-12-08) — 문서 다이어그램 틀 2건(doc-content-renderer.tsx)의 라이트 회색 칠을 걷고 다크 칠만 `dark:bg-muted`로 남겼다 · 키 문자열만 바뀜 · 1 빼고 1 넣음 · 개수 무변 · 새 카드 아님."
   ],
   "keys": [
     "app/(authenticated)/[ws]/[proj]/docs/docs-client-layout.tsx::mx-2 mt-1.5 space-y-1.5 rounded-lg border border-border bg-card p-2",
@@ -125,8 +126,8 @@
     "components/docs/doc-content-renderer.tsx::flex items-center gap-3 rounded-xl border border-border bg-muted/20 px-4 py-3 text-sm text-brand-text transition-colors hover:bg-muted/40 no-underline",
     "components/docs/doc-content-renderer.tsx::my-2 block aspect-[4/3] w-full max-w-sm animate-pulse rounded-xl border border-border bg-muted",
     "components/docs/doc-content-renderer.tsx::not-prose my-2 flex items-center gap-2 rounded-xl border border-border bg-ds-surface-sunk px-4 py-3 text-xs text-muted-foreground",
-    "components/docs/doc-content-renderer.tsx::not-prose my-4 flex justify-center rounded-xl border border-border bg-muted p-4 [&_svg]:h-auto [&_svg]:max-w-full",
-    "components/docs/doc-content-renderer.tsx::not-prose my-4 rounded-xl border border-border bg-muted p-4 text-xs text-muted-foreground",
+    "components/docs/doc-content-renderer.tsx::not-prose my-4 flex justify-center rounded-xl border border-border dark:bg-muted p-4 [&_svg]:h-auto [&_svg]:max-w-full",
+    "components/docs/doc-content-renderer.tsx::not-prose my-4 rounded-xl border border-border dark:bg-muted p-4 text-xs text-muted-foreground",
     "components/docs/doc-content-renderer.tsx::not-prose my-6 overflow-hidden rounded-xl border border-border bg-muted",
     "components/docs/doc-editor.tsx::absolute left-7 top-0 w-36 overflow-hidden rounded-lg border border-border bg-card p-1 shadow-[var(--elev-overlay)]",
     "components/docs/doc-editor.tsx::flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card max-md:h-[100dvh]",

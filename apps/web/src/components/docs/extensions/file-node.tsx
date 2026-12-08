@@ -97,7 +97,7 @@ export function FileAttachmentView({ node }: ReactNodeViewProps) {
     return (
       <NodeViewWrapper as="div" className="my-3 not-prose">
         <div className={cardBase}>
-          <span className="flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <span className="flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center rounded-md text-muted-foreground dark:bg-muted">
             <Loader2 className="size-ds-icon-sm animate-spin" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
