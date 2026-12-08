@@ -2297,6 +2297,11 @@ jobs:
       - name: "Verify no agent-tone Korean UI text in i18n message values (story #3824 regression guard)"
         run: pnpm --filter web verify:no-agent-tone-korean-ui-text
 
+      # story #5165 AC4 회귀가드: ko.json 값에 팀 안에서만 쓰는 말(자산 · 봉인 · 납품 · 관측 저하 · 자기보고 · 게이트 · 머지 …)이
+      # 새로 들어오면 실패한다. 예외는 key · match · reason · addedBy를 모두 채워 등록(PO가 읽는다) · 값에서 사라진 예외도 실패(can-only-shrink).
+      - name: "Verify no team-only words in Korean UI text (story #5165 AC4 regression guard)"
+        run: pnpm --filter web verify:no-team-word-korean-ui-text
+
       # story #4120 회귀가드: ko.json 값·apps/web/src·backend/app에 조사 플레이스홀더
       # (「을(를)」「이(가)」「은(는)」「와(과)」 — 값의 받침 유무에 맞춰 렌더 시점에 고르는
       # 대신 문자열에 두 선택지를 그대로 병기해 둔 자리)가 새로 생기면 실패한다. #4117이
