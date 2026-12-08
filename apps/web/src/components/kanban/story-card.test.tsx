@@ -140,7 +140,7 @@ describe('StoryCard — story #32dcc294 「다음: …」1급 라인(boy-scout �
     expect(markup).not.toContain('다음:');
   });
 
-  it('pending gate가 있으면 「다음: {gate_type} 결재 대기중}」이 뜨고, meta row엔 중복 배지가 없다', () => {
+  it('pending gate가 있으면 「다음: {gate_type 이름} 결재 대기중}」이 뜨고, meta row엔 중복 배지가 없다', () => {
     const markup = renderKo(
       <StoryCard
         story={story({ title: '게이트카드', status: 'in-review' })}
@@ -150,8 +150,8 @@ describe('StoryCard — story #32dcc294 「다음: …」1급 라인(boy-scout �
     );
     expect(markup).toContain('다음:');
     // meta row에는 더 이상 pending_gate Badge가 안 뜬다(1급 라인으로 승격돼 중복 제거) —
-    // "merge 결재 대기" 문구가 정확히 1회만 등장해야 한다(2회면 meta row 중복 잔존).
-    const occurrences = markup.split('merge 결재 대기').length - 1;
+    // "병합 결재 대기" 문구가 정확히 1회만 등장해야 한다(2회면 meta row 중복 잔존).
+    const occurrences = markup.split('병합 결재 대기').length - 1;
     expect(occurrences).toBe(1);
   });
 

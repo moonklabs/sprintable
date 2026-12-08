@@ -7,6 +7,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useLocale, useTranslations } from 'next-intl';
 import { pickEulReulJosa } from '@/lib/korean-particle';
+import { gateTypeLabelKey } from '@/lib/gate-type-label';
 import type { KanbanStory, KanbanMember, LineStatusSummary } from './types';
 import { parseStoryCardTitle } from '@/lib/story-card-title';
 import { Badge } from '@/components/ui/badge';
@@ -168,6 +169,10 @@ export function StoryCard({ story, epicName, assignee, assignees, onClick, onEdi
   const lineBadge = deriveLineBadge(lineStatus, hasPendingGate);
   const lineBadgeMeta = lineBadge && lineBadge !== 'pending_gate' ? LINE_BADGE_META[lineBadge] : null;
   const pendingGateType = lineBadge === 'pending_gate' ? gates.find((g) => g.status === 'pending')?.gate_type : undefined;
+  // the gate type in words («병합 결재 대기»); a type the table does not know falls back to the plain line, never the raw value
+  const tDashboard = useTranslations('dashboard');
+  const pendingGateTypeKey = gateTypeLabelKey(pendingGateType);
+  const pendingGateText = pendingGateTypeKey ? `${tDashboard(pendingGateTypeKey)} ${tCage('gatePending')}` : tCage('gatePending');
 
   // story #32dcc294(v2 #2, 시안 a230cfd5) — 제목 파싱: 선두 [태그]→카테고리 칩, 나머지는
   // verbatim lead(리라이트 0, 3015 규율 동일). #번호는 story.story_number를 그대로 쓴다
@@ -185,7 +190,7 @@ export function StoryCard({ story, epicName, assignee, assignees, onClick, onEdi
     : lineBadge === 'waiting_human'
     ? { Icon: LINE_BADGE_META.waiting_human.Icon, label: tCage(LINE_BADGE_META.waiting_human.labelKey) }
     : lineBadge === 'pending_gate'
-    ? { Icon: Pause, label: pendingGateType ? `${pendingGateType} ${tCage('gatePending')}` : tCage('gatePending') }
+    ? { Icon: Pause, label: pendingGateText }
     : null;
   // 승격된 lineBadge 신호는 meta row에서 중복 렌더하지 않는다(같은 신호를 두 자리에 보여
   // 주지 않음 — boy-scout 1배지 원칙 유지). blocked가 승격을 가져간 경우엔 lineBadge가
@@ -540,7 +545,7 @@ export function StoryCard({ story, epicName, assignee, assignees, onClick, onEdi
   })();
   // 메타 앞 묶음이 잘릴 때 전부 보이는 툴팁(카테고리 · 에픽 · 라벨 전부 · 라인 배지 · 실행 결과)과 씰 문구.
   const lineBadgeText = lineBadgePromoted ? '' : lineBadge === 'pending_gate'
-    ? (pendingGateType ? `${pendingGateType} ${tCage('gatePending')}` : tCage('gatePending'))
+    ? pendingGateText
     : lineBadgeMeta ? tCage(lineBadgeMeta.labelKey) : '';
   const execTitle = lastExecution
     ? [
@@ -667,7 +672,7 @@ export function StoryCard({ story, epicName, assignee, assignees, onClick, onEdi
           {lineBadgePromoted ? null : lineBadge === 'pending_gate' ? (
             <Badge variant="outline" className="gap-1">
               <Pause className="size-3 shrink-0" />
-              <span>{pendingGateType ? `${pendingGateType} ${tCage('gatePending')}` : tCage('gatePending')}</span>
+              <span>{pendingGateText}</span>
             </Badge>
           ) : lineBadgeMeta ? (
             // 실 alert(handoff_stuck=destructive · waiting_human=warning)는 색 = 신호 유지, 정보성(engine_degraded · grandfathered)만 outline.
