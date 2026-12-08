@@ -47,8 +47,7 @@ def fetch_ga4_metric(
         float 또는 None (인증 불가 / 데이터 없음 / 오류)
     """
     # ADC 또는 GOOGLE_APPLICATION_CREDENTIALS 미설정 시 None 반환 (pending 처리)
-    creds_file = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-    if not creds_file and not _has_adc():
+    if not has_credentials():
         logger.warning("ga4_client: 인증 정보 없음 → pending 처리 (property_id=%s)", property_id)
         return None
 
@@ -84,6 +83,12 @@ def fetch_ga4_metric(
             property_id, ga4_metric, exc,
         )
         return None
+
+
+def has_credentials() -> bool:
+    """Whether a GA4 call can be made at all: `GOOGLE_APPLICATION_CREDENTIALS` is set, or Application Default Credentials resolve. The ONE check — `fetch_ga4_metric` asks it
+    before every call, and the in-app timer of `score-ga4-outcomes` (story 5156) asks the same one before it starts a lap."""
+    return bool(os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")) or _has_adc()
 
 
 def _has_adc() -> bool:

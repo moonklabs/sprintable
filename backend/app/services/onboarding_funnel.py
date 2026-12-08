@@ -293,6 +293,25 @@ def _derive_abandon_reason(events: set[str]) -> str:
 SWEEP_TERMINAL_EVENTS = ("verified", "abandoned", "abandoned_explicit")
 
 
+async def has_abandon_candidates(db: AsyncSession, *, older_than_minutes: int = ABANDON_THRESHOLD_MINUTES) -> bool:
+    """Whether `sweep_abandoned_onboarding` would find an agent to emit for: a `config_generated` older than the threshold and no terminal event for the same agent — the
+    sweep's own first two queries as one read (no lock, no write). The in-app timer (story 5156) asks it before a lap; the sweep itself stays what decides."""
+    from sqlalchemy.orm import aliased
+
+    first = aliased(OnboardingEvent)
+    threshold = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
+    stmt = select(first.id).where(
+        first.event == "config_generated",
+        first.agent_id.isnot(None),
+        first.server_ts < threshold,
+        ~select(OnboardingEvent.id).where(
+            OnboardingEvent.agent_id == first.agent_id,
+            OnboardingEvent.event.in_(SWEEP_TERMINAL_EVENTS),
+        ).exists(),
+    ).limit(1)
+    return (await db.execute(stmt)).first() is not None
+
+
 async def sweep_abandoned_onboarding(
     db: AsyncSession, *, older_than_minutes: int = ABANDON_THRESHOLD_MINUTES
 ) -> int:
