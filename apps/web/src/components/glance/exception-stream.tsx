@@ -7,7 +7,7 @@ import { useFlatHref } from '@/hooks/use-flat-href';
 
 interface ExceptionStreamProps {
   /**
-   * 손이 필요한 것(결재 대기·다른 일에 막힘·머지 가능) = 실 gate-pending/blocked/merge_ready
+   * 손이 필요한 것(결재 대기·다른 일에 막힘·병합 가능) = 실 gate-pending/blocked/merge_ready
    * 신호만. project-scope gate fetch는 디디 병렬 BE(작음) — 미가용/BE 前엔 빈 배열로 정직
    * 빈상태 렌더.
    *
@@ -21,7 +21,7 @@ interface ExceptionStreamProps {
    * 헤딩 카드의 「게이트 승인 대기」와 다시 주어 없이 만났다("지금 통과처럼 보이는 이유가
    * 서랍이 비어서" — 양성대조가 «실패할 수 없는» 표본이었다). kindLabel 셋을 한 번에
    * 갈랐다 — 「결재 대기」(게이트와 축자 불일치)·「다른 일에 막힘」(#2352가 금지한 「막힘」
-   * 단독형을 안 씀)·「머지 가능」(그대로, 충돌 없음).
+   * 단독형을 안 씀)·「병합 가능」(충돌 없음).
    */
   items?: AttentionQueueItem[];
   /** story #3715(2026-09-09, 유나 문구 確定) — attention fetch 자체가 실패했을 때(loadGlanceData
