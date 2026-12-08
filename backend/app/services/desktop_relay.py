@@ -1102,11 +1102,10 @@ class ClockPayload(_Payload):
 
 
 class ReadChangesPayload(_Payload):
-    """story #4951 (①a): the pairing person's read of the changed-file LIST of one session's folder — {session_key} and, since story 5166, an optional project_id. No folder, no path, no signature (PO 11-14): the computer
+    """story #4951 (①a): the pairing person's read of the changed-file LIST of one session's folder — exactly {session_key}. No folder, no path, no signature (PO 11-14): the computer
     finds the folder in its own table and answers with names · a status word · line counts only."""
 
     session_key: str = Field(pattern=SESSION_KEY_PATTERN)
-    project_id: uuid.UUID | None = None  # story 5166 (P3b): the room's project — the computer then reads the project's folders, judged again from its own files
 
 
 class DirectOpenPayload(_Payload):
@@ -1269,8 +1268,6 @@ async def enqueue_command(
     body = parsed.model_dump(mode="json")
     if kind == "answer_approval":  # story #4580: a first answer carries no stage · host (the same bytes as before)
         body = {k: v for k, v in body.items() if not (k in ("stage", "host") and v is None)}
-    if kind == "read_changes" and body.get("project_id") is None:  # story 5166: a read of one session's folder is exactly {session_key} as before
-        body.pop("project_id", None)
     if kind == "send_prompt":  # story 4976: a plain press is exactly {session_key, text, conversation_id, signed} as before, a sealed one {session_key, conversation_id, envelope}
         body = {k: v for k, v in body.items() if v is not None}
     if kind == "clock" and body.get("agent_member_id") is None:  # story #4733: the whole computer's press is exactly {action, signed}

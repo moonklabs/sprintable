@@ -1,7 +1,7 @@
 // story 4951 ①c — the part of the «바뀐 파일» sheet that is not drawing: ask · look once a second · keep the list the moment it came (the server deletes it on reading) ·
 // a 404 after asking is «다시 불러오기», not a fault · the closed words of every refusal. The network and the clock are injected: nothing waits.
 import { describe, expect, it } from 'vitest';
-import { GIVE_UP_MS, loadChanges, normalizeFile, POLL_MS, problemOf, RETRY_PAUSE_MS, type ChangesDeps, type ChangesState } from './agent-changes';
+import { GIVE_UP_MS, loadChanges, normalizeFile, POLL_MS, problemOf, type ChangesDeps, type ChangesState } from './agent-changes';
 
 const AGENT = '22222222-3333-4444-8555-666666666666';
 const COMMAND = '33333333-4444-4555-8666-777777777777';
@@ -32,55 +32,6 @@ async function run(w: ReturnType<typeof world>, cancelled = () => false) {
   return states;
 }
 const file = (over: Record<string, unknown> = {}) => ({ status: 'modified', name: 'src/a.ts', old_name: null, adds: 3, dels: 1, binary: false, hidden: false, ...over });
-
-describe('story 5166 (P3b) — a read for the room\'s project', () => {
-  const PROJECT = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-  it('asks with {session_key, project_id} when a project is given (and exactly {session_key} when not); the groups come back as groups, with files kept only if they have the shape', async () => {
-    const w = world({ look: [json(200, { state: 'done', code: 'ok', more: false, total: 3, files: [], groups: [
-      { kind: 'worktree', name: 'mirko-5166', hidden: false, agent_ids: ['a-1', 5], files: [file({ name: 'x.ts' }), file({ name: 5 })], more: false, total: 1 },
-      { kind: 'project', name: 'sprintable', hidden: false, agent_ids: [], files: [file()], more: true, total: 9 },
-      { kind: 'weird', name: null, hidden: true, files: [], total: 0 }, 'not a group',
-    ] })] });
-    const states: ChangesState[] = [];
-    await loadChanges({ agentId: AGENT, sessionKey: 's-1', projectId: PROJECT }, w.deps, (s) => states.push(s), () => false);
-    expect(JSON.parse(w.calls.find((c) => c.method === 'POST')!.body!)).toEqual({ session_key: 's-1', project_id: PROJECT });
-    const ready = states.at(-1)!;
-    if (ready.kind !== 'ready') throw new Error('not ready');
-    expect(ready.groups!.map((g) => [g.kind, g.name, g.agent_ids, g.files.length, g.more, g.total])).toEqual([
-      ['worktree', 'mirko-5166', ['a-1'], 1, false, 1], ['project', 'sprintable', [], 1, true, 9], ['worktree', null, [], 0, false, 0],
-    ]);
-    const w2 = world({ look: [json(200, { state: 'done', code: 'ok', files: [file()] })] });
-    const s2: ChangesState[] = [];
-    await loadChanges({ agentId: AGENT, sessionKey: 's-1' }, w2.deps, (s) => s2.push(s), () => false);
-    expect(JSON.parse(w2.calls.find((c) => c.method === 'POST')!.body!)).toEqual({ session_key: 's-1' });
-    expect(s2.at(-1)).toMatchObject({ kind: 'ready', groups: null });
-  });
-
-  it('an app that is older than this ask refuses the project form (`rejected · schema_rejected`): the ask goes again for the session\'s folder alone, after the pause — once; any other refusal is not retried', async () => {
-    const w = world({ ask: [json(201, { command_id: COMMAND }), json(201, { command_id: COMMAND })], look: [json(200, { state: 'rejected', code: 'schema_rejected', files: null }), json(200, { state: 'done', code: 'ok', files: [file()] })] });
-    const states: ChangesState[] = [];
-    await loadChanges({ agentId: AGENT, sessionKey: 's-1', projectId: PROJECT }, w.deps, (s) => states.push(s), () => false);
-    const asks = w.calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body!));
-    expect(asks).toEqual([{ session_key: 's-1', project_id: PROJECT }, { session_key: 's-1' }]);
-    expect(w.sleeps).toContain(RETRY_PAUSE_MS);
-    expect(states.at(-1)).toMatchObject({ kind: 'ready', groups: null });
-    // a project ask that ends «rejected · expired» (or any other word) is not asked again
-    const w2 = world({ look: [json(200, { state: 'rejected', code: 'expired', files: null })] });
-    const s2: ChangesState[] = [];
-    await loadChanges({ agentId: AGENT, sessionKey: 's-1', projectId: PROJECT }, w2.deps, (s) => s2.push(s), () => false);
-    expect(w2.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
-    expect(s2.at(-1)).toMatchObject({ kind: 'problem', problem: 'expired' });
-    // and a plain session ask (no project) that is rejected is never turned into another ask
-    const w3 = world({ look: [json(200, { state: 'rejected', code: 'schema_rejected', files: null })] });
-    await loadChanges({ agentId: AGENT, sessionKey: 's-1' }, w3.deps, () => {}, () => false);
-    expect(w3.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
-  });
-
-  it('the words: this computer keeps no folder for the project (`no_project_folder` · `unknown_project`) is one closed word that a reload cannot change', () => {
-    expect(problemOf(200, 'no_project_folder')).toEqual({ problem: 'no_project_folder', retry: false });
-    expect(problemOf(200, 'unknown_project')).toEqual({ problem: 'no_project_folder', retry: false });
-  });
-});
 
 describe('loadChanges (story 4951 ①c)', () => {
   it('asks with exactly {session_key}, looks no closer than POLL_MS, and ends `ready` with the list the first successful look took', async () => {

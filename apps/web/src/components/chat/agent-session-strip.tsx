@@ -185,12 +185,8 @@ async function readView(agentId: string): Promise<View | null> {
 /** story 5106 — the room head's own parts, handed to the strip when the strip IS the room's whole head (lg up, a DM with an agent): the tag · the people · the «+» · the «⋯» menu join the state on ONE line. Below lg the shell's own bar carries them and none is given. */
 export interface StripHead { tag?: string | null; subline?: string | null; chips: RoomHeadChip[]; moreCount?: number; addLabel: string; onAdd?: () => void; trailing?: ReactNode }
 
-export function AgentSessionStrip({ agentId, conversationId, projectId, agentName, head, onRecordsOpener }: {
+export function AgentSessionStrip({ agentId, conversationId, head, onRecordsOpener }: {
   agentId: string; conversationId: string; head?: StripHead;
-  /** story 5166 (P3b): the room's project — «바뀐 파일» then lists the project's folders on the computer, not only this session's folder */
-  projectId?: string | null;
-  /** story 5166: this agent's name — a folder of the list says it works there */
-  agentName?: string | null;
   /** story 5106 — the «기록» button left the row (the «⋯» menu holds it): the strip hands the page the way to open ITS sheet (the one that goes through this session's computer), or null while there is none */
   onRecordsOpener?: (open: (() => void) | null) => void;
 }) {
@@ -225,7 +221,7 @@ export function AgentSessionStrip({ agentId, conversationId, projectId, agentNam
 
   if (!view?.state) return head ? <HeadOnlyRow head={head} /> : null; // not on a computer · no session: the DM as it was (below lg) — at lg up the room head's one row, with no state
 
-  return <Strip view={{ ...view, state: shownState(view) }} readAt={readAt} agentId={agentId} conversationId={conversationId} projectId={projectId ?? null} agentName={agentName ?? null} reread={() => setNudges((n) => n + 1)} head={head} onRecordsOpener={onRecordsOpener} />;
+  return <Strip view={{ ...view, state: shownState(view) }} readAt={readAt} agentId={agentId} conversationId={conversationId} reread={() => setNudges((n) => n + 1)} head={head} onRecordsOpener={onRecordsOpener} />;
 }
 
 /** the strip's outer box: the strip as it was (below lg · a person who is not at the head) — or, lg up, the ROOM HEAD (`room-head`, which the page tests and the pair list look for) with the strip inside it */
@@ -292,7 +288,7 @@ function HeadOnlyRow({ head }: { head: StripHead }) {
  *  end of the session borrows the stop's lines — Yuna ①: no new words of its own, an end that went through shows the ended state) */
 type Result = { verb: Verb; busy: true } | { verb: Verb; busy: false; outcome: CommandOutcome };
 
-function Strip({ view, readAt, agentId, conversationId, projectId, agentName, reread, head, onRecordsOpener }: { view: View & { state: SessionState }; readAt: number; agentId: string; conversationId: string; projectId: string | null; agentName: string | null; reread: () => void; head?: StripHead; onRecordsOpener?: (open: (() => void) | null) => void }) {
+function Strip({ view, readAt, agentId, conversationId, reread, head, onRecordsOpener }: { view: View & { state: SessionState }; readAt: number; agentId: string; conversationId: string; reread: () => void; head?: StripHead; onRecordsOpener?: (open: (() => void) | null) => void }) {
   const t = useTranslations('chats.agentSession');
   const flatHref = useFlatHref();
   const { inPhoneApp: phone, phoneCall } = usePhoneBridge();
@@ -492,7 +488,7 @@ function Strip({ view, readAt, agentId, conversationId, projectId, agentName, re
       <WidenedLine view={view} />
       {showRecords ? <AgentRecordsSheet key={`${view.setup_id as string}/${conversationId}`} conversationId={conversationId} setupId={view.setup_id as string} deviceName={view.device_name} open={recordsOpen} onOpenChange={setRecordsOpen} /> : null}
       {showChanges ? (
-        <AgentChangesSheet agentId={agentId} sessionKey={view.session_key ?? ''} projectId={projectId ?? null} agentNames={agentName ? { [agentId]: agentName } : undefined} deviceName={view.device_name} filesHref={phone && typeof view.setup_id === 'string' && view.setup_id ? `/phone-files?setup_id=${encodeURIComponent(view.setup_id)}&agent_id=${encodeURIComponent(agentId)}` : null} open={changesOpen} onOpenChange={setChangesOpen} />
+        <AgentChangesSheet agentId={agentId} sessionKey={view.session_key ?? ''} deviceName={view.device_name} filesHref={phone && typeof view.setup_id === 'string' && view.setup_id ? `/phone-files?setup_id=${encodeURIComponent(view.setup_id)}&agent_id=${encodeURIComponent(agentId)}` : null} open={changesOpen} onOpenChange={setChangesOpen} />
       ) : null}
       <Dialog open={endOpen} onOpenChange={setEndOpen}>
         <DialogContent showCloseButton={false} initialFocus={endCancelRef}>

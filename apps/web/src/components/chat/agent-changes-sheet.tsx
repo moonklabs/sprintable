@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Chip } from '@/components/ds/chip';
 import { ListRow } from '@/components/ds/list-row';
 import { fetchWithAuth } from '@/lib/db/client';
-import { loadChanges, RETRY_PAUSE_MS, type ChangedFile, type ChangedGroup, type ChangeStatus, type ChangesDeps, type ChangesProblem, type ChangesState } from '@/lib/agent-changes';
+import { loadChanges, RETRY_PAUSE_MS, type ChangedFile, type ChangeStatus, type ChangesDeps, type ChangesProblem, type ChangesState } from '@/lib/agent-changes';
 
 /**
  * story 4951 ①c — the «바뀐 파일» sheet of an agent's session: the changed-file list of the session's folder on the computer of the person who paired it.
@@ -33,13 +33,9 @@ const defaultDeps = (): ChangesDeps => ({
 const sleepCancels = new Set<() => void>();
 export const defaultChangesPaths = PATHS;
 
-export function AgentChangesSheet({ agentId, sessionKey, projectId, agentNames, deviceName, filesHref, open, onOpenChange, deps }: {
+export function AgentChangesSheet({ agentId, sessionKey, deviceName, filesHref, open, onOpenChange, deps }: {
   agentId: string;
   sessionKey: string;
-  /** story 5166 (P3b): the room's project — the list then covers the project's folders on that computer, grouped by folder (not only this session's folder). Absent: this session's folder alone */
-  projectId?: string | null;
-  /** story 5166: the names of agents the page knows (id → name) — a folder says who works in it only by names that are known */
-  agentNames?: Record<string, string>;
   deviceName?: string | null;
   /** story 4983 (P5 · PO 11-20): the one line at the bottom — «이 프로젝트 파일 전부 보기» — to the phone app's folder list of THIS computer and agent (nothing to pick when the agent has one project there). Only the phone app passes it (it is the shell that signs). */
   filesHref?: string | null;
@@ -66,8 +62,8 @@ export function AgentChangesSheet({ agentId, sessionKey, projectId, agentNames, 
     const d = deps ?? defaultDeps();
     setActive(mine);
     setPressedAt(d.now());
-    void loadChanges({ agentId, sessionKey, projectId: projectId ?? null }, d, (s) => { if (run.current === mine) setShown({ run: mine, state: s }); }, () => run.current !== mine);
-  }, [agentId, sessionKey, projectId, deps]);
+    void loadChanges({ agentId, sessionKey }, d, (s) => { if (run.current === mine) setShown({ run: mine, state: s }); }, () => run.current !== mine);
+  }, [agentId, sessionKey, deps]);
 
   // opening the sheet asks; closing it (or changing the session) stops looking — nothing outlives the sheet
   useEffect(() => {
@@ -91,9 +87,6 @@ export function AgentChangesSheet({ agentId, sessionKey, projectId, agentNames, 
   const soon = pressedAt !== 0 && (now === 0 || now - pressedAt < RETRY_PAUSE_MS);
 
   const files = state.kind === 'ready' ? state.files : [];
-  const groups = state.kind === 'ready' ? state.groups : null;
-  // the lead tells what the list IS: a project's folders when the answer came in groups; the session's own folder when an older app answered the plain ask (the fallback) — what was asked for is only the guess until the list is there
-  const asksProject = state.kind === 'ready' ? groups !== null : Boolean(projectId);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] overflow-hidden sm:max-w-2xl" data-testid="agent-changes-sheet">
@@ -103,7 +96,7 @@ export function AgentChangesSheet({ agentId, sessionKey, projectId, agentNames, 
             {state.kind === 'ready' && state.total > 0 ? <Chip data-testid="agent-changes-count">{t('count', { count: state.total })}</Chip> : null}
           </DialogTitle>
           <DialogDescription className="break-keep" data-testid="agent-changes-lead">
-            {asksProject ? (deviceName ? t('leadProject', { device: deviceName }) : t('leadProjectNoDevice')) : deviceName ? t('lead', { device: deviceName }) : t('leadNoDevice')}
+            {deviceName ? t('lead', { device: deviceName }) : t('leadNoDevice')}
           </DialogDescription>
         </DialogHeader>
         <div className="focus-inset min-h-0 flex-1 overflow-y-auto" data-testid="agent-changes-body">
@@ -111,14 +104,8 @@ export function AgentChangesSheet({ agentId, sessionKey, projectId, agentNames, 
           {state.kind === 'problem' ? (
             <p role="alert" className="break-keep px-4 py-6 text-ds-body text-ds-ink-2" data-testid="agent-changes-problem" data-problem={state.problem}>{problemText(t, state.problem)}</p>
           ) : null}
-          {state.kind === 'ready' && groups !== null && groups.every((g) => g.files.length === 0) ? <p className="px-4 py-6 text-ds-body text-ds-ink-2" data-testid="agent-changes-empty">{t('empty')}</p> : null}
-          {state.kind === 'ready' && groups !== null && groups.some((g) => g.files.length > 0) ? (
-            <div data-testid="agent-changes-groups">
-              {groups.filter((g) => g.files.length > 0).map((g, gi) => <ChangeGroup key={gi} group={g} agentNames={agentNames} />)}
-            </div>
-          ) : null}
-          {state.kind === 'ready' && groups === null && files.length === 0 ? <p className="px-4 py-6 text-ds-body text-ds-ink-2" data-testid="agent-changes-empty">{t('empty')}</p> : null}
-          {state.kind === 'ready' && groups === null && files.length > 0 ? (
+          {state.kind === 'ready' && files.length === 0 ? <p className="px-4 py-6 text-ds-body text-ds-ink-2" data-testid="agent-changes-empty">{t('empty')}</p> : null}
+          {state.kind === 'ready' && files.length > 0 ? (
             <ul className="m-0 list-none p-0" data-testid="agent-changes-list">
               {files.map((f, i) => <li key={i}><ChangeRow file={f} /></li>)}
             </ul>
@@ -151,7 +138,6 @@ function problemText(t: T, problem: ChangesProblem): string {
     case 'session_gone': return t('problem.session_gone');
     case 'expired': return t('problem.expired');
     case 'no_folder': return t('problem.no_folder');
-    case 'no_project_folder': return t('problem.no_project_folder');
     case 'not_enabled': return t('problem.not_enabled');
     case 'not_a_repo': return t('problem.not_a_repo');
     case 'not_repo_root': return t('problem.not_repo_root');
@@ -175,25 +161,6 @@ function statusText(t: T, status: ChangeStatus): string {
     case 'conflicted': return t('status.conflicted');
     case 'typechange': return t('status.typechange');
   }
-}
-
-/** story 5166: one folder of the project — «프로젝트 폴더» for the project's own, the folder's last name for a working folder; under it who works there (only agents the page knows) and its files */
-function ChangeGroup({ group, agentNames }: { group: ChangedGroup; agentNames: Record<string, string> | undefined }) {
-  const t = useTranslations('chats.agentSession.changes');
-  const title = group.kind === 'project' ? t('group.project') : group.name ? group.name : t('group.worktree');
-  const who = group.agent_ids.map((id) => agentNames?.[id]).filter((n): n is string => typeof n === 'string' && n !== '');
-  return (
-    <section aria-label={title} data-testid="agent-changes-group" data-kind={group.kind}>
-      <header className="px-4 pt-3 pb-1">
-        <h3 className="m-0 text-ds-small font-medium text-ds-ink-2 [overflow-wrap:anywhere]" data-testid="agent-changes-group-title">{title}</h3>
-        {who.length > 0 ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="agent-changes-group-agents">{t('group.agents', { names: who.join(', ') })}</p> : null}
-      </header>
-      <ul className="m-0 list-none p-0">
-        {group.files.map((f, i) => <li key={i}><ChangeRow file={f} /></li>)}
-      </ul>
-      {group.more ? <p className="break-keep px-4 py-2 text-ds-small text-ds-ink-3" data-testid="agent-changes-group-more">{t('more', { total: group.total })}</p> : null}
-    </section>
-  );
 }
 
 function ChangeRow({ file }: { file: ChangedFile }) {
