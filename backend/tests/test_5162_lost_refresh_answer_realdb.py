@@ -469,13 +469,13 @@ async def test_the_family_end_takes_the_exclusive_person_lock_realdb(monkeypatch
 # a row lock held by the other connection parks the request between its read and its write, so what runs is the real READ COMMITTED re-check, not a story about it.
 
 async def _blocked_by(Session, pid: int, *, timeout_s: float = 20.0) -> None:
-    """returns once some backend is waiting for a lock held by backend `pid` (bounded poll of the server's own state — no fixed sleep)"""
+    """returns once some backend is waiting for an advisory lock or a ROW held by backend `pid` (a table-level waiter — DDL — is not what these tests wait for); bounded poll of the server's own state, no fixed sleep"""
     from sqlalchemy import text
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
         async with Session() as s:
-            n = (await s.execute(text("select count(*) from pg_stat_activity where :pid = any(pg_blocking_pids(pid))"), {"pid": pid})).scalar_one()
+            n = (await s.execute(text("select count(*) from pg_stat_activity where :pid = any(pg_blocking_pids(pid)) and wait_event in ('advisory', 'transactionid', 'tuple')"), {"pid": pid})).scalar_one()
         if n:
             return
         await asyncio.sleep(0.05)
@@ -487,7 +487,7 @@ async def _drain(*tasks) -> None:
     live = [t for t in tasks if t is not None and not t.done()]
     for t in live:
         t.cancel()
-    await asyncio.gather(*[t for t in tasks if t is not None], return_exceptions=True)
+    await asyncio.wait_for(asyncio.gather(*[t for t in tasks if t is not None], return_exceptions=True), 30)
 
 
 @pytest.mark.anyio
@@ -566,8 +566,12 @@ async def test_the_family_end_waits_for_a_refresh_in_flight_and_leaves_no_live_t
             await _drain(victim, replay)
             raise
         release.set()
-        v = await asyncio.wait_for(victim, 30)
-        r = await asyncio.wait_for(replay, 30)
+        try:
+            v = await asyncio.wait_for(victim, 30)
+            r = await asyncio.wait_for(replay, 30)
+        except BaseException:
+            await _drain(victim, replay)                                    # whichever one is still running goes with the failure, not into the next test
+            raise
         assert v.status_code == 200, v.text
         assert r.status_code == 401, r.text
         assert await _live_count(w) == 0, "the family end ran beside the refresh in flight and missed the row it wrote: a live token survives the end"
