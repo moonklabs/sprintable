@@ -33,6 +33,13 @@ describe('5161 · the delete path of the agents window speaks the product\'s wor
     expect(KO_WINDOW.retirePlanUnknown).toContain('열린 스토리가 있는지');
   });
 
+  it('the open-stories line keeps the timing of the English one: the stories are handed to someone else AFTER the agent is gone, and it speaks of all {count} of them', () => {
+    expect(KO_SETTINGS.retireAgentOpenStories).toContain('{count}개');
+    expect(KO_SETTINGS.retireAgentOpenStories).toContain('없어진 뒤');
+    expect(KO_SETTINGS.retireAgentOpenStories).toContain('이 스토리들을');
+    expect((en as Bag & { settings: Record<string, string> }).settings.retireAgentOpenStories).toMatch(/after/i);
+  });
+
   it('⭐«could not read» tells the truth: open stories never stop a delete, so the person looks at the stories first (the server is not the one who checks)', () => {
     expect(KO_WINDOW.retirePlanUnknown).not.toContain('다시 확인해요');
     expect(KO_WINDOW.retirePlanUnknown).not.toContain('서버');

@@ -2596,7 +2596,7 @@
     "retireAgent": "삭제",
     "retireAgentDialogTitle": "{name} 삭제",
     "retireAgentDialogBody": "삭제하면 되돌릴 수 없어요. 이 에이전트의 API 키는 쓸 수 없게 되고, 설정 · 접근 권한 · 세션 · 기억이 삭제돼요. 지난 메시지와 스토리 기록은 남아요.",
-    "retireAgentOpenStories": "이 에이전트가 맡은 열린 스토리가 {count}개 있어요. 이 스토리는 다른 사람에게 다시 맡겨 주세요.",
+    "retireAgentOpenStories": "이 에이전트가 맡은 열린 스토리가 {count}개 있어요. 에이전트가 없어진 뒤에는 이 스토리들을 다른 사람에게 다시 맡겨 주세요.",
     "retireAgentDialogConfirm": "삭제",
     "agentRetired": "에이전트를 삭제했어요.",
     "agentRetireBusy": "에이전트가 지금 바뀌는 중이에요. 잠시 뒤 다시 눌러 주세요.",
