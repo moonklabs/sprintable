@@ -482,20 +482,12 @@ async def _blocked_by(Session, pid: int, *, timeout_s: float = 20.0) -> None:
     raise AssertionError(f"no request ever waited on backend {pid}: the interleaving this test is about never happened")
 
 
-async def _some_lock_wait(Session, *, timeout_s: float = 20.0) -> None:
-    """returns once some backend of this database waits for a lock (an advisory one or a row's)"""
-    from sqlalchemy import text
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
-    while loop.time() < deadline:
-        async with Session() as s:
-            n = (await s.execute(text(
-                "select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and pid <> pg_backend_pid()"
-            ))).scalar_one()
-        if n:
-            return
-        await asyncio.sleep(0.05)
-    raise AssertionError("the replay never waited for a lock: the interleaving this test is about never happened")
+async def _drain(*tasks) -> None:
+    """cancel what is still running and wait until it is really gone (a request left behind keeps its connection and its locks into the next test)"""
+    live = [t for t in tasks if t is not None and not t.done()]
+    for t in live:
+        t.cancel()
+    await asyncio.gather(*[t for t in tasks if t is not None], return_exceptions=True)
 
 
 @pytest.mark.anyio
@@ -521,12 +513,12 @@ async def test_a_successor_ended_by_another_connection_while_the_spend_waits_is_
             replay = asyncio.ensure_future(w.refresh(answer_arrives=False, token=old))      # reads the successor (X's end is not visible yet) and parks on the spend
             try:
                 await _blocked_by(w.Session, x_pid)
+                await x.commit()                                            # the explicit end lands; the parked spend re-checks
             except BaseException:
-                await x.rollback()
-                replay.cancel()
+                await x.rollback()                                          # never leave X's row lock behind: the parked request would wait on it forever
+                await _drain(replay)
                 raise
-            await x.commit()                                                # the explicit end lands; the parked spend re-checks
-        r = await replay
+        r = await asyncio.wait_for(replay, 30)
         assert r.status_code == 401, f"an explicitly ended successor came back through the old token: {r.status_code} {r.text}"
         assert await _live_count(w) == 0
     finally:
@@ -550,11 +542,14 @@ async def test_the_family_end_waits_for_a_refresh_in_flight_and_leaves_no_live_t
 
         real_store = auth_mod._store_refresh_token
         reached, release = asyncio.Event(), asyncio.Event()
+        parked_pid: list[int] = []
         armed = {"on": True}
 
         async def _parked_store(*a, **kw):
             if armed["on"]:
                 armed["on"] = False
+                from sqlalchemy import text
+                parked_pid.append((await a[0].execute(text("select pg_backend_pid()"))).scalar_one())    # this request's own connection: what the replay must end up waiting for
                 reached.set()
                 await release.wait()                                        # the rotation of C is done in this transaction; the row that follows is not written
             return await real_store(*a, **kw)
@@ -565,11 +560,14 @@ async def test_the_family_end_waits_for_a_refresh_in_flight_and_leaves_no_live_t
         try:
             await asyncio.wait_for(reached.wait(), 20)
             replay = asyncio.ensure_future(w.refresh(answer_arrives=False, token=old))      # the old token comes back: reuse → family end
-            await _some_lock_wait(w.Session)
-        finally:
+            await _blocked_by(w.Session, parked_pid[0])                     # the replay waits for a lock THE PARKED REFRESH holds (the person lock, or — if the family end ran beside it — the rotated row)
+        except BaseException:
             release.set()
-        v = await victim
-        r = await replay
+            await _drain(victim, replay)
+            raise
+        release.set()
+        v = await asyncio.wait_for(victim, 30)
+        r = await asyncio.wait_for(replay, 30)
         assert v.status_code == 200, v.text
         assert r.status_code == 401, r.text
         assert await _live_count(w) == 0, "the family end ran beside the refresh in flight and missed the row it wrote: a live token survives the end"
