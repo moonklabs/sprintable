@@ -54,7 +54,7 @@
     "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::rounded-xl border border-dashed border-border bg-background p-6",
     "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::rounded-xl border border-dashed border-border bg-ds-surface-sunk p-4",
     "app/(authenticated)/[ws]/[proj]/standup/standup-client.tsx::space-y-3 rounded-xl border border-border bg-ds-surface-sunk p-3",
-    "app/(authenticated)/docs/design-tokens/page.tsx::dark rounded-xl border border-border bg-background p-6",
+    "app/(authenticated)/docs/design-tokens/page.tsx::dark rounded-xl border border-border bg-card p-6",
     "app/(authenticated)/gates/[id]/page.tsx::space-y-2 rounded-lg border border-border bg-ds-surface-sunk p-3",
     "app/(authenticated)/inbox/page.tsx::rounded-xl border border-overlay-line-1 bg-ds-surface-sunk p-4 text-sm leading-6 text-foreground whitespace-pre-wrap",
     "app/(authenticated)/not-found.tsx::w-full max-w-sm space-y-4 rounded-2xl border bg-card p-8 text-center shadow-lg",

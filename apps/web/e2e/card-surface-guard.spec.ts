@@ -46,9 +46,9 @@ const ROUTES: Array<{ path: string; label: string }> = [
 
 /** 합성 카드를 document.body 직계 자식으로 주입한다(조건 ⑤가 항상 성립하도록 — nearest
  * opaque ancestor가 정확히 body가 되게). id로 반환해 호출부가 지운다. */
-async function injectSyntheticBox(page: Page, background: string, border = '1px solid rgba(0,0,0,0.2)'): Promise<string> {
-  return page.evaluate(([bg, bd]) => {
-    const el = document.createElement('div');
+async function injectSyntheticBox(page: Page, background: string, border = '1px solid rgba(0,0,0,0.2)', tag = 'div'): Promise<string> {
+  return page.evaluate(([bg, bd, tg]) => {
+    const el = document.createElement(tg!);
     const id = `card-surface-guard-probe-${Math.random().toString(36).slice(2)}`;
     el.id = id;
     el.style.position = 'fixed';
@@ -61,7 +61,7 @@ async function injectSyntheticBox(page: Page, background: string, border = '1px 
     el.style.background = bg;
     document.body.appendChild(el);
     return id;
-  }, [background, border] as const);
+  }, [background, border, tag] as const);
 }
 
 async function removeSyntheticBox(page: Page, id: string): Promise<void> {
@@ -91,8 +91,8 @@ for (const theme of ['light', 'dark'] as const) {
       const boxesAtBaseline = await page.evaluate(() => (window as unknown as { __surfacelessBoxes?: string[] }).__surfacelessBoxes ?? []);
 
       // 양성대조 — 이 자가 실제로 무는지 매 라우트 · 매 테마에서 확認한다. 주입 상자는 body 직계 · 200×60 · 둥근 모서리.
-      const probe = async (background: string, border: string | undefined) => {
-        const id = await injectSyntheticBox(page, background, border);
+      const probe = async (background: string, border: string | undefined, tag?: string) => {
+        const id = await injectSyntheticBox(page, background, border, tag);
         const n = await count();
         await removeSyntheticBox(page, id);
         return n;
@@ -108,6 +108,8 @@ for (const theme of ['light', 'dark'] as const) {
         expect(await probe('transparent', '0'), `${routePath} — 양성대조(b) 실패: 면도 선도 없는 합성 카드를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
         expect(await probe('var(--background)', '0'), `${routePath} — 양성대조(c) 실패: 바탕색 재도색 + 선 0 합성 카드를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
         expect(await probe('#f4f4f4', '0'), `${routePath} — 양성대조(d) 실패: 바탕과 다른 면 카드가 거짓양성을 냈다(baseline ${baseline})`).toBe(baseline);
+        // (e) the page canvas: a <main> box with neither face nor line is the page itself, not a card on it — unchanged (the same look as a div is (b) → +1)
+        expect(await probe('transparent', '0', 'main'), `${routePath} — 양성대조(e) 실패: 페이지 본문(<main>)을 카드로 셌다(baseline ${baseline})`).toBe(baseline);
       }
 
       // 양성대조를 통과한 라우트의 실측치만 판정에 쓴다.

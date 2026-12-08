@@ -71,7 +71,7 @@ export default function DesignTokensPage() {
               Brand swatches resolved inside a scoped{' '}
               <code className="rounded bg-muted px-1 font-mono text-xs">.dark</code> container.
             </p>
-            <div className="dark rounded-xl border border-border bg-background p-6">
+            <div className="dark rounded-xl border border-border bg-card p-6">
               <p className="mb-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 Brand — dark mode
               </p>
