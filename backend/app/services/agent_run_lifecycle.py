@@ -76,6 +76,8 @@ async def sweep_expired_agent_runs(session: AsyncSession) -> dict:
     후보 목록은 SELECT로 뽑되, 실제 전이는 각 run마다 개별 CAS UPDATE로 — 다른 트랜잭션이
     그 사이 먼저 종결시킨 run은 조용히 skip."""
     now = datetime.now(timezone.utc)
+    from app.services.run_caps import enforce_open_run_caps
+    caps_cancelled = await enforce_open_run_caps(session, now=now)
     legacy_cutoff = now - timedelta(hours=AGENT_RUN_TIMEOUT_HOURS)
 
     result = await session.execute(
@@ -97,4 +99,8 @@ async def sweep_expired_agent_runs(session: AsyncSession) -> dict:
             swept_ids.append(run_id)
 
     await session.commit()
-    return {"swept_count": len(swept_ids), "run_ids": [str(r) for r in swept_ids]}
+    return {
+        "swept_count": len(swept_ids),
+        "run_ids": [str(r) for r in swept_ids],
+        "caps_cancelled": caps_cancelled,
+    }
