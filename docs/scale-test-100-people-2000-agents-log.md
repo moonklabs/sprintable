@@ -332,3 +332,29 @@ A = `994b09676`(수정 전), B = `af9ee3c08`(제품 코드 차이는 이 수정�
 **남은 것**:
 - `components/chat/use-org-agents.ts:33`이 채팅 페이지에서 여전히 조직 전체 에이전트(`?type=agent&include_inactive=true`, 백엔드 21–26 ms)를 한 번 부른다(폴링은 아님). `agent-management-tab.tsx:190`, `use-member-name-fallback.ts`도 조직 전체 목록.
 - `TeamMemberRepository.list(limit=1000)`은 에이전트 1,000명이 넘는 조직에서 말없이 잘린다(이 수정 전부터).
+
+## 수정: 채팅 목록 «에이전트 N» 단추가 서버가 센 수를 받기 (`a28ec492b`, 측정 전에 적음)
+
+A = `af9ee3c08`(이미지 `ab-b`, 앞 수정까지), B = `a28ec492b`(이미지 `oa`; 제품 코드 차이는 이 수정뿐: `GET /team-members/agent-count`, `use-org-agents.ts`·`agents-entry.tsx`). 채팅 목록은 열 때마다 조직 에이전트 전체 목록(`?type=agent&include_inactive=true`)을 숫자 하나 때문에 읽었다. B는 숫자만 받고, 목록은 단추를 눌러 창이 열릴 때 읽는다.
+
+측정: 부하 없는 스택, 1,000 에이전트, `page_cost.py --pages "/chats" --repeat 5 --replay 20`, A B A B 두 쌍.
+
+판정(두 쌍 모두 같은 방향일 때만):
+- B의 채팅 목록 열기에 `?type=agent&include_inactive=true`가 없고, 대신 부른 `agent-count` 한 번의 백엔드 CPU가 A의 목록 한 번의 1/3 이하이면 **수정은 의도대로 동작한다**.
+- 목록 열기 전체의 백엔드 CPU는 앞 수정에서 잡음(±100 ms)이 절감보다 컸으므로 판정에 쓰지 않고 적기만 한다.
+- 부하 시험(`human_tabs.py`)은 화면마다 정해진 API 목록을 부르므로 이 수정이 드러나지 않는다 — 부하 중 A/B는 돌리지 않는다. 절감은 직접 측정값 × 채팅 목록 열기 횟수로 계산한다.
+
+### 결과 (2026-12-08)
+
+| | a-1 | b-1 | a-2 | b-2 |
+|---|---|---|---|---|
+| 채팅 목록 열기가 부른 team-members | `?type=agent&include_inactive=true` | `/agent-count` | `?type=agent&include_inactive=true` | `/agent-count` |
+| 그 호출 한 번, 백엔드 | 22.8 ms | 3.1 ms | 21.8 ms | 3.5 ms |
+| 같은 호출, 웹 | 15.2 ms | 2.5 ms | 11.3 ms | 2.8 ms |
+| 같은 호출, db | 4.7 ms | 1.7 ms | 4.4 ms | 1.8 ms |
+| 같은 호출, 벽시계 | 39 ms | 7 ms | 37 ms | 8 ms |
+| 목록 열기 전체, 백엔드 CPU (판정 안 함) | 245 ms | 142 ms | 220 ms | 249 ms |
+
+- 판정 조건 **충족**: B는 목록 열기에서 전체 목록을 부르지 않고, 대신 부른 `agent-count`의 백엔드가 A 목록의 약 1/7(두 쌍 모두 1/3 이하). 원인: 목록은 1,000행을 읽어 행마다 «지금 하는 스토리»를 붙이고(`_inject_active_stories`) 직렬화·웹 프록시를 거치지만, 수는 DB의 `count(distinct)` 두 번이다.
+- 목록 열기 전체는 1쌍 −103 ms, 2쌍 +29 ms — 앞 수정과 같이 잡음이 절감(약 19 ms 백엔드 + 10 ms 웹)보다 커서 방향이 엇갈린다.
+- 절감(계산): 채팅 목록 열기 한 번에 백엔드 약 19 ms + 웹 약 10 ms. 창(«에이전트» 단추)을 여는 사람은 그때 목록을 한 번 읽는다(전과 같은 비용).
