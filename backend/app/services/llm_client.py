@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 # PO 실측 확정(2026-07-03, live Vertex generateContent 200) — 안전 기본값은 기존 실측
 # 검증된 gemini-2.5-flash. 3.x(gemini-3.5-flash/gemini-3.1-pro-preview)로 전환 시
-# env var만 세팅(코드 변경 0).
+# env var만 세팅(모델 이름에 따른 생각 설정 · 한도는 `generation_config_kwargs`가 가른다 — story 5169).
 MODEL_VERSION = os.environ.get("LLM_GEMINI_MODEL", "gemini-2.5-flash")
 # PO 실측(2026-07-03): gemini-3.x는 location=global 전용(asia-northeast3/us-central1
 # 둘 다 404 "Publisher model not found" — claude-sonnet-5와 동일 패턴). 기존
@@ -48,6 +48,10 @@ MODEL_VERSION = os.environ.get("LLM_GEMINI_MODEL", "gemini-2.5-flash")
 MODEL_LOCATION = os.environ.get("LLM_GEMINI_LOCATION") or settings.vertex_ai_location
 # S25 AC③ — 토큰 cap(과금 안전핀). L2 종합류 짧은 산출물 용도로 512면 충분(호출부가 필요시 override).
 DEFAULT_MAX_OUTPUT_TOKENS = 512
+# story 5169 — 생각을 끌 수 없는 모델(Gemini 3.x · 2.5 Pro · 모르는 모델)에서는 «생각 토큰»이 max_output_tokens 안에서 같이 세어진다. dev 실측(12-08 17:55Z,
+# gemini-3.1-pro-preview): 생각 489 + 답 9에서 MAX_TOKENS로 잘려 종합이 502로 실패. 그런 모델에는 호출부가 정한 «답 한도» 위에 생각 몫을
+# 얹어 보낸다(과금 안전핀은 그대로 «답 한도 + 이 몫»). 생각 수준은 LOW로 낮춰 몫이 실제로 다 쓰이는 일을 줄인다.
+THINKING_HEADROOM_TOKENS = 2048
 # story #4322 — Vertex 호출 명시 시간 제한(밀리초 · google-genai HttpOptions.timeout). 예전엔 없어 Vertex가 멈추면 그 스레드(예전엔
 # 이벤트 루프 자체)가 멈췄다. 브라우저 · BFF 30초(4310 · 4320)보다 짧게 둬 사용자가 끊기 전에 None(«아직 못 만듦»)으로 돌아온다.
 LLM_TIMEOUT_MS = 25_000
@@ -56,6 +60,51 @@ LLM_TIMEOUT_MS = 25_000
 # SAFETY·RECITATION·OTHER 등은 부분/거부 출력일 수 있어 텍스트가 비어있지 않아도 실패로
 # 수렴한다(Claude stop_reason=max_tokens/refusal 방어와 동형 원칙, #1866).
 _SUCCESS_FINISH_REASONS = frozenset({"STOP", None})
+
+
+# 생각을 «끌 수 있는» 것으로 확인된 모델만 이름 앞자리로 적는다(Vertex 문서: thinking_budget=0이 «끔» — 2.5 Flash · 2.5 Flash-Lite). 그 밖 모두(2.5 Pro ·
+# Gemini 3.x · 모르는 새 모델)는 «끌 수 없다고 가정»한다 — 끌 수 있다고 잘못 가정하면 dev에서 본 것과 같은 실패(생각이 한도를 먹어 답이 잘림)가 나기 때문.
+_THINKING_CAN_BE_OFF_PREFIXES = ("gemini-2.5-flash",)
+_GEMINI_3_PREFIX = "gemini-3"
+_GEMINI_25_PRO_PREFIX = "gemini-2.5-pro"
+# 2.5 Pro는 예산 0을 400으로 거절하고 최소 128을 받는다(Vertex 문서) — «가장 끈 것에 가까운 값».
+_GEMINI_25_PRO_MIN_THINKING_BUDGET = 128
+
+
+def thinking_can_be_off(model: str) -> bool:
+    """생각을 끌 수 있다고 확인된 모델인가(이름 표) — 아니면 «끌 수 없음»으로 다룬다(모르는 모델 포함)."""
+    return model.startswith(_THINKING_CAN_BE_OFF_PREFIXES)
+
+
+def generation_config_kwargs(model: str, max_output_tokens: int, response_schema: dict | None = None) -> dict:
+    """`GenerateContentConfig`에 넘길 값 — 모델 종류에 맞는 생각 설정 + 답 자리가 남는 한도(story 5169). SDK 호출과 떼어 시험이 값을 직접 본다.
+
+    · 2.5 Flash 계열: 예산 0으로 끔, 한도는 호출부 값 그대로(생각이 없으니 답이 한도를 다 씀).
+    · Gemini 3.x: 수준 LOW(예산은 함께 보내지 않음) + 한도에 생각 몫을 얹음.
+    · 2.5 Pro: 예산 최소(128) + 한도에 생각 몫을 얹음.
+    · 모르는 모델: 생각 설정은 보내지 않고(어느 손잡이가 맞는지 모름 — 틀린 손잡이는 400 → 기능 전체 실패) 한도에 생각 몫만 얹음.
+    생각을 못 끄는 모델에서 한 번 호출의 토큰 상한은 «호출부가 정한 답 한도 + THINKING_HEADROOM_TOKENS»가 된다."""
+    from google.genai import types
+
+    thinking = None
+    effective_max = max_output_tokens + THINKING_HEADROOM_TOKENS
+    if thinking_can_be_off(model):
+        # PO 실측(dev 로그, 2026-07-02): gemini-2.5-flash는 thinking 모델이라 thinking_config 미지정 시 AUTOMATIC thinking budget이
+        # max_output_tokens를 통째로 잠식해 200 OK+빈 text(finish_reason=MAX_TOKENS)로 끝나는 사례 실측. 이 용도(1~3문장 요약/처방)엔
+        # deep reasoning 불요 — thinking_budget=0으로 명시 disable(SDK 문서: "0 is DISABLED").
+        thinking = types.ThinkingConfig(thinking_budget=0)
+        effective_max = max_output_tokens
+    elif model.startswith(_GEMINI_3_PREFIX):
+        thinking = types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)
+    elif model.startswith(_GEMINI_25_PRO_PREFIX):
+        thinking = types.ThinkingConfig(thinking_budget=_GEMINI_25_PRO_MIN_THINKING_BUDGET)
+    kwargs: dict = {"max_output_tokens": effective_max}
+    if thinking is not None:
+        kwargs["thinking_config"] = thinking
+    if response_schema is not None:
+        kwargs["response_mime_type"] = "application/json"
+        kwargs["response_json_schema"] = response_schema
+    return kwargs
 
 
 def _has_adc() -> bool:
@@ -106,19 +155,7 @@ def generate_text(
             location=location or MODEL_LOCATION,
             http_options=types.HttpOptions(api_version="v1", timeout=LLM_TIMEOUT_MS),
         )
-        config_kwargs: dict = {
-            "max_output_tokens": max_output_tokens,
-            # PO 실측(dev 로그, 2026-07-02): gemini-2.5-flash는 thinking 모델이라
-            # thinking_config 미지정 시 AUTOMATIC thinking budget이 max_output_tokens를
-            # 통째로 잠식해 200 OK+빈 text(finish_reason=MAX_TOKENS)로 끝나는 사례 실측.
-            # 이 용도(1~3문장 요약/처방)엔 deep reasoning 불요 — thinking_budget=0으로
-            # 명시 disable(SDK 문서: "0 is DISABLED"). 모델이 0을 거부하면(일부 모델은
-            # 완전 disable 불가) 아래 except가 흡수해 기존 graceful None으로 동일 안전.
-            "thinking_config": types.ThinkingConfig(thinking_budget=0),
-        }
-        if response_schema is not None:
-            config_kwargs["response_mime_type"] = "application/json"
-            config_kwargs["response_json_schema"] = response_schema
+        config_kwargs = generation_config_kwargs(model or MODEL_VERSION, max_output_tokens, response_schema)
 
         response = client.models.generate_content(
             model=model or MODEL_VERSION,
