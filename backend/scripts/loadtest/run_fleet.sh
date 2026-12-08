@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One fleet run (docs/scale-test-100-people-2000-agents-design.md): every person's agents (agent_fleet.py, in --shards processes),
-# every person's tab sitting in their own room (human_tabs.py), and two real browsers: one moving between menus, one sitting in
-# person 1's room timing their agents' messages. Then judge with fleet_report.py.
+# every person's tab sitting in their own room (human_tabs.py), and real browsers: one moving between menus, one sitting in
+# person 2's room timing their agents' messages, and (UI=1) one typing and one sending messages in persons 3 and 4's rooms. Then judge with fleet_report.py.
 #
 #   CREDS=c.json OUT=dir PEOPLE=100 WORKING=0.25 TOOL=20 MSG=60 WINDOW=600 ./run_fleet.sh <label>
 #
@@ -34,13 +34,16 @@ json.dump({"people": $PEOPLE, "per_person": $per_person, "working": $WORKING, "t
            "ramp": $RAMP, "shards": $SHARDS, "layout": json.load(open(sys.argv[1]))["layout"],
            "room_msg_rate": round($per_person * $WORKING) / $MSG if $MSG > 0 else 0}, open(sys.argv[2], "w"))
 EOF
-read -r menu_token room_token room_member < <(python3 - "$CREDS" <<'EOF'
+# UI=1 (default): two more real browsers — person 3 typing in their room's composer (input → next paint), person 4 sending a message every
+# few seconds (Enter → their bubble on screen / → stored). Their people are taken out of human_tabs.py, so the number of people stays PEOPLE.
+UI=${UI:-1}
+read -r menu_token room_token type_token send_token room room_type room_send < <(python3 - "$CREDS" "$rooms" <<'EOF'
 import json, sys
-h = json.load(open(sys.argv[1]))["humans"]
-print(h[0]["access_token"], h[1]["access_token"], h[1]["member_id"])
+h = json.load(open(sys.argv[1]))["humans"]; r = json.load(open(sys.argv[2]))
+print(h[0]["access_token"], h[1]["access_token"], h[2]["access_token"], h[3]["access_token"], r[h[1]["member_id"]], r[h[2]["member_id"]], r[h[3]["member_id"]])
 EOF
 )
-room=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$rooms" "$room_member")
+skip=2; [[ "$UI" == 1 ]] && skip=4
 total=$((RAMP + 30 + WINDOW + 20))
 sp=""
 [[ -n "${SAMPLER:-}" ]] && { $SAMPLER > "$OUT/$label.samples" & sp=$!; }
@@ -49,11 +52,15 @@ for s in $(seq 0 $((SHARDS - 1))); do
   $FLEET "$here/agent_fleet.py" --base "$FLEET_BASE" --creds "$CREDS" --rooms "$rooms" --people "$PEOPLE" --shard "$s" --shards "$SHARDS" ${SB[@]+"${SB[@]}"} --duration "$total" --ramp "$RAMP" \
     --working "$WORKING" --tool-interval "$TOOL" --msg-interval "$MSG" > "$OUT/$label.fleet-$s.json" & pids+=($!)
 done
-uv run -q "$here/human_tabs.py" --creds "$CREDS" --skip 2 --humans $((PEOPLE - 2)) --duration $((total - 10)) --ramp 20 --nav-interval "$NAV" --rooms "$rooms" \
+uv run -q "$here/human_tabs.py" --creds "$CREDS" --skip "$skip" --humans $((PEOPLE - skip)) --duration $((total - 10)) --ramp 20 --nav-interval "$NAV" --rooms "$rooms" \
   ${TABS_ARGS:-} > "$OUT/$label.tabs.json" & pids+=($!)
 sleep $((RAMP + 30))  # every agent connected and the rooms busy before the browsers' window opens
 uv run -q "$here/browser_probe.py" --token "$menu_token" --seconds "$WINDOW" --mode menu > "$OUT/$label.menu.json" & pids+=($!)
 uv run -q "$here/browser_probe.py" --token "$room_token" --seconds "$WINDOW" --mode sit --stay-url "/chats/$room" --report-every 30 > "$OUT/$label.room.json" & pids+=($!)
+if [[ "$UI" == 1 ]]; then
+  uv run -q "$here/browser_probe.py" --token "$type_token" --seconds "$WINDOW" --mode type --stay-url "/chats/$room_type" > "$OUT/$label.type.json" & pids+=($!)
+  uv run -q "$here/browser_probe.py" --token "$send_token" --seconds "$WINDOW" --mode send --gap-ms 4000 --stay-url "/chats/$room_send" > "$OUT/$label.send.json" & pids+=($!)
+fi
 wait "${pids[@]}"
 [[ -n "$sp" ]] && { kill "$sp"; wait "$sp" 2>/dev/null || true; }
 echo "$label done"

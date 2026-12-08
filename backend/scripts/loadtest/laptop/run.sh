@@ -32,6 +32,8 @@ load0=$(sysctl -n vm.loadavg 2>/dev/null || uptime)
 perf_wait_healthy "$PERF_PROJECT-backend-1"
 "$PERF_HERE/seed.sh" "$PEOPLE" "$PER_PERSON" "$LAYOUT" "$label"
 rev=$(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' "$PERF_PROJECT-backend-1")
+web_rev=$(docker inspect -f '{{with .Config.Labels}}{{index . "sprintable.rev"}}{{end}}' "$PERF_PROJECT-frontend-1" 2>/dev/null || true)
+web_rev=${web_rev:-working-tree-build}
 # an image not built by build.sh has no rev: record its id so the run still says what ran
 [[ -n "$rev" ]] || rev="unlabelled-image-$(docker inspect -f '{{.Image}}' "$PERF_PROJECT-backend-1" | cut -c8-19)"
 rc0=$(docker inspect -f '{{.RestartCount}}' "$PERF_PROJECT-backend-1")
@@ -91,7 +93,7 @@ echo "INFO  backend crashes/OOM restarts during the measured run: $(( $(docker i
 calib=$(cat "$R.calibsum" 2>/dev/null || echo "calib missing")
 python3 - "$R.run.json" <<EOF
 import json, os
-json.dump({"label": "$label", "stage": os.environ.get("STAGE", ""), "backend_rev": "$rev", "tooling_rev": "$(git -C "$PERF_REPO" rev-parse HEAD)",
+json.dump({"label": "$label", "stage": os.environ.get("STAGE", ""), "backend_rev": "$rev", "web_rev": "$web_rev", "tooling_rev": "$(git -C "$PERF_REPO" rev-parse HEAD)",
            "settings": {k: os.environ.get(k, "") for k in ("PEOPLE", "WORKING", "TOOL", "MSG", "RAMP", "WINDOW", "SHARDS", "SPLIT", "WORKERS2")}
                        | {"PER_PERSON": "$PER_PERSON", "LAYOUT": "$LAYOUT", "RESTART_AFTER": "${RESTART_AFTER:-}"},
            "host_load_start": "$load0", "host_load_end": "$load1", "other_vms_running": "$others".split(), "calibration": "$calib",

@@ -67,6 +67,39 @@ WAIT_JS = """async (target) => {
 }"""
 
 
+SHOWN_JS = """(t) => [...document.querySelectorAll('body *')].some(e => !e.closest('textarea, input, [contenteditable]') && e.childElementCount === 0 && (e.textContent || '').includes(t))"""
+PAINTED_JS = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+
+
+async def send_once(page, n: int) -> dict:
+    """The person types a message in the room and presses Enter: Enter → their bubble painted (what they see), Enter → the server's answer to
+    the POST (the message stored). A bubble is text shown OUTSIDE the composer (the composer holds the same text until it clears)."""
+    text = f"probe-send {n} {int(time.time() * 1000) % 100000000}"
+    box = page.locator("textarea").last
+    await box.fill(text)
+    stored: dict = {}
+    t = time.perf_counter()
+
+    def on_response(r) -> None:
+        if r.request.method == "POST" and "/messages" in r.url and "ms" not in stored:
+            stored["ms"] = round((time.perf_counter() - t) * 1000)
+    page.on("response", on_response)
+    try:
+        await box.press("Enter")
+        await page.wait_for_function(SHOWN_JS, arg=text, timeout=10000, polling="raf")
+        await page.evaluate(PAINTED_JS)
+        shown = round((time.perf_counter() - t) * 1000)
+    except PlaywrightError:
+        page.remove_listener("response", on_response)
+        return {"shown_ms": 10000, "timeout": True, "stored_ms": stored.get("ms")}
+    for _ in range(50):  # the POST may answer after the bubble (an optimistic bubble) — wait up to 5 s for it
+        if "ms" in stored:
+            break
+        await page.wait_for_timeout(100)
+    page.remove_listener("response", on_response)
+    return {"shown_ms": shown, "stored_ms": stored.get("ms")}
+
+
 async def navigate(page, href: str) -> dict | None:
     """A real (trusted) click, so Event Timing sees it; timed from the pointerdown the page received."""
     target = href.split("?")[0]
@@ -135,6 +168,7 @@ async def main(a: argparse.Namespace) -> dict:
             await cdp.send("Profiler.setSamplingInterval", {"interval": 500})
             await cdp.send("Profiler.start")
         nav: list[dict] = []
+        sends: list[dict] = []
         series: list[dict] = []
         t0 = time.perf_counter()
         last_t, last_m = t0, m0
@@ -156,6 +190,9 @@ async def main(a: argparse.Namespace) -> dict:
                 await page.keyboard.press("Control+a")
                 await page.keyboard.press("Backspace")
                 await page.wait_for_timeout(400)
+            elif a.mode == "send":
+                sends.append(await send_once(page, len(sends)))
+                await page.wait_for_timeout(a.gap_ms)
             elif a.mode == "navout":  # from the room, click a menu link (timed), then go back to the room (not timed)
                 href = next((l for l in links if not l.startswith("/chats")), links[0])
                 r = await navigate(page, href)
@@ -193,6 +230,12 @@ async def main(a: argparse.Namespace) -> dict:
         "longtask": {"n": len(lt), "ms_per_s": round(sum(lt) / wall), "max": round(max(lt)) if lt else None},
         "interactions": {"n": len(ev), "p50": pct(ev, 50), "p95": pct(ev, 95), "max": round(max(ev)) if ev else None},
         "busy_series": series,
+        "send": {"n": len(sends), "timeouts": sum(1 for x in sends if x.get("timeout")),
+                 "shown": {"p50": pct([x["shown_ms"] for x in sends], 50), "p95": pct([x["shown_ms"] for x in sends], 95),
+                           "max": max((x["shown_ms"] for x in sends), default=None)},
+                 "stored": {"n": sum(1 for x in sends if x.get("stored_ms") is not None),
+                            "p50": pct([x["stored_ms"] for x in sends if x.get("stored_ms") is not None], 50),
+                            "p95": pct([x["stored_ms"] for x in sends if x.get("stored_ms") is not None], 95)}},
         # an agent's message, from when its send was due to: the tab's stream got it / it was on screen (only messages due inside the window)
         "delivery": {"received": {"n": len(recv), "p50": pct(recv, 50), "p95": pct(recv, 95), "max": max(recv) if recv else None},
                      "painted": {"n": len(paint), "p50": pct(paint, 50), "p95": pct(paint, 95), "max": max(paint) if paint else None}},
@@ -210,8 +253,8 @@ if __name__ == "__main__":
     p.add_argument("--seconds", type=float, default=45)
     p.add_argument("--gap-ms", type=int, default=1200)
     p.add_argument("--stay-url", help="open this path first (e.g. /chats/<room id>)")
-    p.add_argument("--mode", choices=["menu", "sit", "type", "navout"], default="menu",
-                   help="menu: cycle sidebar links · sit: idle on the page · type: type into the composer · navout: from --stay-url click a menu link, return, repeat")
+    p.add_argument("--mode", choices=["menu", "sit", "type", "navout", "send"], default="menu",
+                   help="menu: cycle sidebar links · sit: idle on the page · type: type into the composer · navout: from --stay-url click a menu link, return, repeat · send: from --stay-url (a room) send a message every --gap-ms and time it on screen / stored")
     p.add_argument("--report-every", type=float, default=0, help="sit mode: record main-thread busy %% every N seconds (shows growth as the room fills)")
     p.add_argument("--init-script", help="JS file injected before the page's scripts, to measure a candidate fix without changing the app")
     p.add_argument("--cpu-profile", help="write a CDP CPU profile (.cpuprofile) of the window here")

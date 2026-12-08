@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: [ROUNDS=2] [settings] ab.sh <ref A> <ref B> <label prefix> — is commit B better than commit A on the same rig, same hour?
+# usage: [ROUNDS=2] [WEB=1] [settings] ab.sh <ref A> <ref B> <label prefix> — is commit B better than commit A on the same rig, same hour?
 # Builds both backends (build.sh, tags ab-a / ab-b), then runs A, B, A, B, ... (ROUNDS pairs), each a full run.sh with the same settings
 # (default: the normal-activity short run). Interleaving matters: the Mac's other load drifts over an hour, and two A runs followed by two
 # B runs would credit B with the drift. Prints one line per run (server CPU, people's p95s, calibration) and a mean per side.
@@ -10,8 +10,15 @@ source "$(dirname "$0")/lib.sh"
 refA=${1:?ref A}; refB=${2:?ref B}; prefix=${3:?label prefix}
 ROUNDS=${ROUNDS:-2}
 before=$(docker inspect -f '{{.Id}}' sprintable-load-backend:latest 2>/dev/null || true)
+before_web=$(docker inspect -f '{{.Id}}' sprintable-load-frontend:latest 2>/dev/null || true)
 "$PERF_HERE/build.sh" backend "$refA" ab-a
 "$PERF_HERE/build.sh" backend "$refB" ab-b
+# WEB=1: the web app too, from the same two commits (a change that touches apps/web) — otherwise both sides run today's web image
+docker rmi sprintable-load-frontend:ab-a sprintable-load-frontend:ab-b >/dev/null 2>&1 || true
+if [[ "${WEB:-0}" == 1 ]]; then
+  "$PERF_HERE/build.sh" frontend "$refA" ab-a
+  "$PERF_HERE/build.sh" frontend "$refB" ab-b
+fi
 labels=()
 for r in $(seq "$ROUNDS"); do
   for side in a b; do
@@ -24,6 +31,7 @@ for r in $(seq "$ROUNDS"); do
   done
 done
 [[ -n "$before" ]] && docker tag "$before" sprintable-load-backend:latest
+[[ -n "$before_web" ]] && docker tag "$before_web" sprintable-load-frontend:latest
 echo "==== A = $refA ($(git -C "$PERF_REPO" rev-parse --short=9 "$refA"))   B = $refB ($(git -C "$PERF_REPO" rev-parse --short=9 "$refB"))"
 python3 - "$PERF_RUNS" "${labels[@]}" <<'EOF'
 import json, os, re, sys
@@ -42,6 +50,8 @@ for l in labels:
         "people_p95": grab(rep, r"people's API p95[^\n]*?p95=([0-9.]+)"),
         "menu_p95": grab(rep, r"menu navigation p95[^\n]*?p95=([0-9.]+)"),
         "paint_p95": grab(rep, r"agent message on screen[^\n]*?p95=([0-9.]+)"),
+        "type_p95": grab(rep, r"key → next paint[^\n]*?p95=([0-9.]+)"),
+        "send_p95": grab(rep, r"Enter→on screen[^\n]*?p95=([0-9.]+)"),
         "calib": grab(meta.get("calibration", ""), r"process ms avg ([0-9.]+)"),
         "verdict": meta.get("verdict_exit"),
     }

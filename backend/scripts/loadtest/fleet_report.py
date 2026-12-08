@@ -120,6 +120,20 @@ def main() -> int:
     gen = [(s["shard"], s["generator"]["cpu_pct"], pct(s["generator"]["lag_ms"], 99)) for s in shards]
     check("the load generator kept up", all(c <= 70 and (l or 0) <= 50 for _, c, l in gen), f"shard (cpu %, loop lag p99 ms): {gen}")
 
+    # the two UI browsers of run_fleet.sh UI=1 (absent in older runs: no line)
+    if Path(f"{prefix}.type.json").exists():
+        ty = json.load(open(f"{prefix}.type.json"))
+        it = ty["interactions"]
+        # Event Timing records only inputs ≥ 16 ms (browser_probe.py INIT): n=0 means every key painted within 16 ms
+        check("typing in a room: key → next paint p95 ≤ 200 ms", (it["p95"] or 0) <= 200,
+              f"inputs ≥ 16 ms n={it['n']} p50={it['p50']} p95={it['p95']} max={it['max']} ms · main thread busy {ty['main_thread_busy_pct']['TaskDuration']}% · "
+              f"long tasks {ty['longtask']['n']} (max {ty['longtask']['max']} ms)")
+    if Path(f"{prefix}.send.json").exists():
+        sd = json.load(open(f"{prefix}.send.json"))["send"]
+        check("a person's own message on screen p95 ≤ 1000 ms", sd["n"] >= 20 and sd["timeouts"] == 0 and (sd["shown"]["p95"] or 0) <= 1000,
+              f"n={sd['n']} timeouts={sd['timeouts']} Enter→on screen p50={sd['shown']['p50']} p95={sd['shown']['p95']} max={sd['shown']['max']} ms · "
+              f"Enter→stored n={sd['stored']['n']} p50={sd['stored']['p50']} p95={sd['stored']['p95']} ms")
+
     rows = [r for r in samples(f"{prefix}.samples") if r["cpu"]]
     if rows:
         t0 = rows[0]["ts"]
