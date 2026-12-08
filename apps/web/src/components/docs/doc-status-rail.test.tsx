@@ -174,14 +174,14 @@ describe('DocStatusHeader — 상태별 렌더(§3, 접힌 박스→상시 캡�
     expect(container.textContent).toContain('윤도선');
   });
 
-  it('denied — 반려 사유와 "수정" 버튼이 뜨고, 클릭 시 draft로 되돌린다', async () => {
+  it('denied — 반려 사유와 "편집" 버튼이 뜨고, 클릭 시 draft로 되돌린다', async () => {
     const fetchMock = stubFetch({ gates: [gate({ status: 'rejected', resolver_id: 'm1', resolved_at: '2026-08-20T00:00:00Z', resolution_note: '근거 부족' })] });
     const { DocStatusHeader } = await import('./doc-status-rail');
     await act(async () => { root.render(wrap(<DocStatusHeader docId="doc-1" status="denied" editHref={EDIT_HREF} onTransitioned={() => {}} />)); });
     await flush();
     expect(container.textContent).toContain('반려됨');
     expect(container.textContent).toContain('근거 부족');
-    const editBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('수정'));
+    const editBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('편집'));
     await act(async () => { editBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     const call = fetchMock.mock.calls.find((c) => typeof c[0] === 'string' && (c[0] as string).includes('/transition'));
     expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ status: 'draft' });
