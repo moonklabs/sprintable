@@ -232,19 +232,38 @@ async def test_s3_signed_write_url_create_only_actually_rejects_replay(monkeypat
 
 
 @pytest.mark.anyio
-async def test_local_signed_write_url_create_only_fails_closed(monkeypatch):
-    """local 은 PUT 수신 자체가 미구현 — create_only=True 는 같은 이유로 fail-closed."""
+async def test_local_signed_write_url_create_only_is_issued_in_its_own_signature_space(monkeypatch):
+    """5156 — local도 create_only URL을 발급한다(예전엔 None → 업로드 502 «서명 실패»가 모든 사용자
+    컴퓨터에서 났다). «이미 있으면 거절»은 웹 PUT 길이 하고, 조건은 서명(PUT-NEW 접두어 + create_only=1)이
+    들고 있다 — 일반 PUT 서명과 섞어 쓸 수 없다."""
     monkeypatch.setenv("STORAGE_LOCAL_SIGNING_SECRET", "shared-secret")
     provider = LocalStorageProvider()
-    url = await provider.signed_write_url(
+    new_url = await provider.signed_write_url(
         "bucket", "obj/path", ttl=timedelta(minutes=10), content_type="image/png", create_only=True,
     )
-    assert url is None
-    # create_only=False(기본)는 기존 동작 무회귀 — URL 발급 계속됨.
-    url2 = await provider.signed_write_url(
+    plain_url = await provider.signed_write_url(
         "bucket", "obj/path", ttl=timedelta(minutes=10), content_type="image/png",
     )
-    assert url2 is not None
+    assert new_url is not None and plain_url is not None
+    from urllib.parse import parse_qs
+
+    q_new = parse_qs(urlparse(new_url).query)
+    q_plain = parse_qs(urlparse(plain_url).query)
+    assert q_new["create_only"] == ["1"] and "create_only" not in q_plain
+
+    def _sig(prefix: str, q: dict) -> str:
+        return hmac.new(b"shared-secret", f"{prefix}:bucket/obj/path:{q['exp'][0]}".encode(), hashlib.sha256).hexdigest()
+
+    assert q_new["sig"][0] == _sig("PUT-NEW", q_new)
+    assert q_plain["sig"][0] == _sig("PUT", q_plain)
+    assert q_new["sig"][0] != _sig("PUT", q_new)  # create_only 서명은 일반 PUT 서명으로 통하지 않는다
+
+
+def test_public_url_is_provider_specific(monkeypatch):
+    """5156 — avatar처럼 DB에 오래 남는 주소는 저장소가 낸다: gcs = 공개 버킷 · local = 웹 서빙 주소."""
+    monkeypatch.setenv("STORAGE_LOCAL_SERVE_BASE_URL", "http://127.0.0.1:53108/")
+    assert GcsStorageProvider().public_url("b", "a/x.png") == "https://storage.googleapis.com/b/a/x.png"
+    assert LocalStorageProvider().public_url("b", "a/x.png") == "/api/storage/local/b/a/x.png"  # 상대 — 출처가 DB에 안 남는다(서명 주소는 위쪽 시험이 절대 주소로 고정)
 
 
 def test_required_write_headers_are_provider_specific_not_hardcoded():

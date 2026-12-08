@@ -2,7 +2,8 @@
 
 download = STORAGE_LOCAL_ROOT 하위 직접 read. signed_read_url = FE serve 라우트
 (`/api/storage/local/...`)를 가리키는 단기 HMAC capability URL(FE `local-sign.ts`와 동일 규칙·
-공유 secret). env 는 호출 시점 read(테스트 setenv 정합).
+공유 secret). signed_write_url = 같은 길의 PUT(create_only는 `PUT-NEW` 서명 — «이미 있으면 거절»).
+public_url = 서명 없는 공개 컨테이너(avatar)용 주소. env 는 호출 시점 read(테스트 setenv 정합).
 """
 from __future__ import annotations
 
@@ -87,33 +88,39 @@ class LocalStorageProvider(StorageProvider):
         self, container: str, object_path: str, *, ttl: timedelta, content_type: str | None = None,
         create_only: bool = False,
     ) -> str | None:
-        """signed_read_url과 동형이나 payload에 method=PUT을 바인딩(read 서명 재사용 방지).
-        ⚠️ FE `/api/storage/local/...` serve 라우트가 현재 GET만 문서화돼 있어 PUT 수신을
-        지원하려면 FE 측 대응 핸들러가 필요(OSS local provider 후속 — BE 서명 계약만 여기 마련).
+        """signed_read_url과 동형이나 payload에 method를 묶는다(read 서명 재사용 방지).
+        웹 `/api/storage/local/...`의 PUT 길이 받는다(apps/web/.../storage/local/[...path]/route.ts).
 
-        create_only: story #3249 2라운드(카디르/codex) — PUT 수신 자체가 미구현이라 "생성 전용"
-        조건을 검사할 서버측 핸들러가 없다. 조용히 no-op(성공한 것처럼 URL 발급)하면 "create-only
-        보호가 있다"는 거짓 보장이 되므로 **fail-closed**로 URL 자체를 미발급한다(호출부가 502로
-        거부). 진짜 구현은 story dc3d62f4 별건."""
-        if create_only:
-            logger.warning(
-                "local storage: create_only 미지원(PUT 미구현) — URL 미발급(fail-closed) path=%s", object_path
-            )
-            return None
+        create_only: «이미 있으면 거절». 서명 공간을 따로 둔다(payload 접두어 `PUT-NEW:` + 쿼리
+        `create_only=1`) — 그래서 create_only를 쿼리에서 떼어도(→ 일반 PUT 서명으로 검증돼 불일치)
+        일반 PUT URL에 붙여도(→ PUT-NEW 서명으로 검증돼 불일치) 403이다. 웹 PUT 길이 파일을
+        «없을 때만» 쓰고(있으면 412) — GCS의 x-goog-if-generation-match와 같은 뜻."""
         secret = _signing_secret()
         try:
             base = os.environ.get("STORAGE_LOCAL_SERVE_BASE_URL", _DEFAULT_SERVE_BASE).rstrip("/")
             exp = int((time.time() + ttl.total_seconds()) * 1000)
-            payload = f"PUT:{container}/{object_path}:{exp}".encode()
+            prefix = "PUT-NEW" if create_only else "PUT"
+            payload = f"{prefix}:{container}/{object_path}:{exp}".encode()
             sig = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
-            qs = urlencode({"exp": exp, "sig": sig, "method": "PUT"})
-            return f"{base}/api/storage/local/{container}/{object_path}?{qs}"
+            query = {"exp": exp, "sig": sig, "method": "PUT"}
+            if create_only:
+                query["create_only"] = 1
+            return f"{base}/api/storage/local/{container}/{object_path}?{urlencode(query)}"
         except Exception:
             logger.warning("local storage: signed write url 생성 실패 path=%s", object_path, exc_info=True)
             return None
 
     def required_write_headers(self, *, create_only: bool = False) -> dict[str, str]:
-        return {}  # local PUT 수신 자체가 미구현(story dc3d62f4 부수 MEDIUM, 별도 후속) — 헤더 계약 없음.
+        return {}  # local은 조건을 서명(PUT-NEW)이 들고 있어 클라이언트가 실을 헤더가 없다.
+
+    def public_url(self, container: str, object_path: str) -> str:
+        """웹 서빙 길의 서명 없는 주소 — 웹 GET 길이 «공개 컨테이너»(avatar)만 서명 없이 내준다.
+
+        **상대 주소**(출처 없음). 이 값은 avatar_url처럼 DB에 «영구로» 남는데, 절대 주소를 박으면
+        ① 다음 시작에 서빙 포트가 바뀔 때 사진이 깨지고 ② 폰·다른 컴퓨터에서 127.0.0.1이 자기 자신을
+        가리켜 안 보이고 ③ canonical 비교가 옛 주소를 못 알아봐 교체 때 옛 객체가 안 지워진다.
+        읽는 화면은 같은 출처(웹)라 상대 주소가 그대로 열린다. 서명 주소(짧게 사는 것)는 절대 주소 그대로."""
+        return f"/api/storage/local/{container}/{object_path}"
 
     async def delete_object(self, container: str, object_path: str) -> bool:
         def _blocking() -> bool:
