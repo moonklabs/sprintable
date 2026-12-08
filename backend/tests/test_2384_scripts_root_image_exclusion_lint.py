@@ -61,6 +61,8 @@ _CI_OR_LOCAL_ONLY_ALLOWLIST = frozenset({
     "model_db_drift_audit.py",                    # story #2181 — 로컬 1회성 감사(읽기 전용)
     "wp_pipe_measure.py",                          # story 5153 — 로컬 1회성 자원 측정(작업공간 파이프: 별도 uvicorn 프로세스 + 실소켓 클라이언트를 띄워 메모리·파일·태스크를
                                                    # 잼). DB 무접속(서버는 이 스크립트 자신의 작은 앱) · 배포 이미지에 안 들어감(Dockerfile은 scripts/jobs/ · migrate.sh만 COPY).
+    "wp_ws_limits_measure.py",                     # story 5153 — 로컬 1회성 측정(웹소켓 크기 한도 · 압축: 채팅 대역 라우트 + 파이프 라우트를 별도 uvicorn 프로세스로 띄워 후보 값별로 잼).
+                                                   # DB 무접속 · 배포 이미지에 안 들어감(Dockerfile은 scripts/jobs/ · migrate.sh만 COPY).
     "shard_destructive_tests.py",                 # story #2293 — CI 매트릭스 샤딩 유틸
     "shard_nondestructive_tests.py",              # story #4731 — CI 매트릭스 샤딩 유틸(비파괴 pytest 분할표 + shard 선택, DB 접속 없음)
     "build_destructive_schema_template.py",       # story #3383 — CI 전용, backend-test-destructive
