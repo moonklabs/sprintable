@@ -1,6 +1,17 @@
 {
   "_about": "[SID:5153 AC0 · contract slice 3] Event sequences for the server pipe, with the state and outputs after every step and the counters at the end. The reference model (desktop-host/src/wp/wp-pipe-model.ts) and the server's own tests run the same file. `connect_a` / `connect_h` mean a connect that passed every check. Slice 8: a step may carry `at` (the clock in ms) and the step `tick` means «the clock moves to `at`» (the model applies the limit that is due, if any); a scenario may carry `start` (the clock when the pipe is offered, default 0).",
   "scenarios": [
+    { "name": "HALF: a data frame before the pair closes the pipe and gives everything back (the client rule: nothing before PAIRED); later events change nothing", "steps": [
+      { "ev": "connect_h", "state": "HALF", "out": ["take_slot"] },
+      { "ev": "early_data", "state": "CLOSED", "out": ["close_peer", "release_all", "log:early_data"] },
+      { "ev": "connect_a", "state": "CLOSED", "out": ["close_zero_bytes"] },
+      { "ev": "early_data", "state": "CLOSED", "out": [] },
+      { "ev": "late", "state": "CLOSED", "out": [] } ],
+      "end": { "pipes": 0, "half": 0, "buffers": 0, "timers": 0 } },
+    { "name": "HALF: a side that vanishes is seen at once (peer_drop), not at the offer window; a data frame at exactly the window's last ms (15,000) still finds the window open and closes by early_data", "steps": [
+      { "ev": "connect_a", "at": 1000, "state": "HALF", "out": ["take_slot"] },
+      { "ev": "early_data", "at": 15000, "state": "CLOSED", "out": ["close_peer", "release_all", "log:early_data"] } ],
+      "end": { "pipes": 0, "half": 0, "buffers": 0, "timers": 0 } },
     { "name": "app first, host second, then the host leaves", "steps": [
       { "ev": "connect_a", "state": "HALF", "out": ["take_slot"] },
       { "ev": "connect_h", "state": "PAIRED", "out": ["take_slot", "start_copy"] },

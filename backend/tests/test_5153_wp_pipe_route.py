@@ -1,6 +1,6 @@
 """[SID:5153 AC0 · server line 1] The work-space pipe over REAL sockets: a real uvicorn server (this process's loop), the real connect route, the
 real registry, a websockets client. Only two things are replaced: the device-token lookup (no database) and the registry's clock (a fake one the
-test moves, so «120 s of silence» costs no wait). What this pins: a pipe copies bytes both ways and reads none · every refusal looks the same ·
+test moves, so «120 s of silence» costs no wait). What this pins: a pipe copies bytes both ways and reads none once paired (before the pair it reads one frame, only to close on early data) · every refusal looks the same ·
 a refused connect changes nothing · a close gives every resource back exactly once · the budgets hold · the route is not there while the flag is off.
 """
 
@@ -100,14 +100,14 @@ async def pair(rig: Rig):
     return pid, a, h
 
 
-async def test_a_paired_pipe_copies_bytes_both_ways_exactly_and_a_byte_sent_before_pairing_waits_in_line(rig):
+async def test_a_paired_pipe_copies_bytes_both_ways_exactly(rig):
     pid, caps = rig.offer()
     a = await rig.connect(pid, "org1:devA", caps["a"])
-    await a.send(b"early-from-app")  # the host is not here yet: the server reads nothing
     await rig.settle()
     assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
     h = await rig.connect(pid, "org1:devH", caps["h"])
-    assert await asyncio.wait_for(h.recv(), 3) == b"early-from-app"
+    await a.send(b"first-from-app")  # the pair is made: now a client may speak
+    assert await asyncio.wait_for(h.recv(), 3) == b"first-from-app"
     await h.send(b"\x00\x01reply")
     assert await asyncio.wait_for(a.recv(), 3) == b"\x00\x01reply"
     big = os.urandom(65540)
@@ -116,6 +116,77 @@ async def test_a_paired_pipe_copies_bytes_both_ways_exactly_and_a_byte_sent_befo
     await a.close()
     await rig.settle()
     assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+
+
+@pytest.mark.parametrize("frame", [b"early-from-app", "a text frame", b"", os.urandom(65540)])
+async def test_a_data_frame_before_the_pair_closes_the_pipe_and_the_registry_lets_it_go(rig, frame):
+    """PO 12-07: a client sends nothing before PAIRED. The server reads ONE frame to notice it: nothing is kept, the pipe ends, the word is early_data"""
+    pid, caps = rig.offer()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
+    await a.send(frame)
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+    assert rig.reg.closed_words == {"early_data": 1}
+    with pytest.raises(websockets.ConnectionClosed):
+        await asyncio.wait_for(a.recv(), 3)
+    with pytest.raises(websockets.exceptions.InvalidStatus):  # the pipe is gone: the same 404 as any unknown pipe
+        await rig.connect(pid, "org1:devH", caps["h"])
+
+
+async def test_a_burst_of_data_frames_before_the_pair_still_ends_in_one_close_and_gives_everything_back(rig):
+    """a client that ignores the rule and sends a burst: the registry reads ONE frame and closes; the frames the transport had queued behind it
+    do not open a second close, a second release or a counter that stays up (how many the transport may queue is the server's `ws_max_queue`)"""
+    pid, caps = rig.offer()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await rig.settle()
+    for _ in range(64):
+        try:
+            await a.send(os.urandom(2048))
+        except websockets.ConnectionClosed:
+            break  # the pipe was already closed under the burst: fine
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+    assert rig.reg.closed_words == {"early_data": 1}
+
+
+async def test_a_side_that_leaves_before_the_pair_gives_its_slot_back_at_once_not_at_the_offer_window(rig):
+    pid, caps = rig.offer()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
+    await a.close()
+    await rig.settle()  # the fake clock did not move: no window ended — the server saw the side leave
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0
+    assert rig.reg.closed_words == {"peer_drop": 1}
+
+
+async def test_the_side_that_waited_for_the_pair_sends_its_first_record_after_it_and_it_is_copied(rig):
+    """the host connects first and waits; the app connects second and speaks; the host answers — the host's first frame was read by the
+    pre-pair read and must reach the app, in order"""
+    pid, caps = rig.offer()
+    h = await rig.connect(pid, "org1:devH", caps["h"])
+    await rig.settle()
+    a = await rig.connect(pid, "org1:devA", caps["a"])
+    await a.send(b"M1")
+    assert await asyncio.wait_for(h.recv(), 3) == b"M1"
+    await h.send(b"M2")
+    await h.send(b"M2b")
+    assert await asyncio.wait_for(a.recv(), 3) == b"M2"
+    assert await asyncio.wait_for(a.recv(), 3) == b"M2b"
+    await h.close()
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO
+
+
+async def test_a_frame_before_the_pair_from_the_second_role_closes_it_the_same_way(rig):
+    pid, caps = rig.offer()
+    h = await rig.connect(pid, "org1:devH", caps["h"])
+    await rig.settle()
+    await h.send(b"x")
+    await rig.settle()
+    assert rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"early_data": 1}
 
 
 async def test_every_refusal_before_the_upgrade_is_the_same_404_with_an_empty_body(rig):
@@ -195,8 +266,9 @@ async def test_a_spent_capability_and_a_second_connect_of_the_same_role_are_refu
     assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 1, "buffers": 0, "timers": 1}
     await a.close()
     await rig.settle()
-    late = await rig.connect(pid, "org1:devH", caps["h"])  # the pipe is closed now: the same 404 as any other, found before the upgrade
-    assert late is not None
+    assert rig.reg.counters.as_dict() == ZERO  # the side that left was seen at once: nothing waits for the offer window
+    with pytest.raises(websockets.exceptions.InvalidStatus):  # the pipe is closed now: the same 404 as any other, found before the upgrade
+        await rig.connect(pid, "org1:devH", caps["h"])
 
 
 async def test_a_peer_that_leaves_closes_the_other_side_and_everything_goes_back_once(rig):
@@ -554,3 +626,43 @@ async def test_a_capability_that_arrives_after_the_offer_window_finds_the_pipe_c
         await asyncio.wait_for(c.recv(), 3)
     await rig.settle(10)
     assert rig.reg.open_pipes == 0 and rig.reg.counters.as_dict() == ZERO and rig.reg.closed_words == {"timeout": 1}
+
+
+async def test_closed_pipes_are_not_kept_alive_by_the_sweeper(rig):
+    """found by a 10,000-cycle count (one closed pipe left per 1,000): the sweeper's loop variable kept the last pipe it had seen, for as long as it slept"""
+    import gc
+
+    for _ in range(8):
+        pid, caps = rig.offer()
+        a = await rig.connect(pid, "org1:devA", caps["a"])
+        h = await rig.connect(pid, "org1:devH", caps["h"])
+        await a.send(b"x")
+        await asyncio.wait_for(h.recv(), 3)
+        await a.close()
+        await h.close()
+        await rig.settle(4)  # the sweeper (every 0.02 s here) runs while the pipe is still in the map, then the pipe closes
+    await rig.settle(10)
+    gc.collect()
+    alive = [o for o in gc.get_objects() if type(o).__name__ == "_Pipe"]
+    assert rig.reg.open_pipes == 0 and alive == []
+
+
+async def test_aclose_returns_only_after_the_cancelled_sweeper_is_done(rig):
+    """the sweeper holds the registry: when `aclose()` returns it must be finished, not merely asked to stop"""
+    pid, _ = rig.offer()  # starts the sweeper
+    sweeper = rig.reg._sweeper
+    assert sweeper is not None and not sweeper.done()
+    await rig.reg.aclose()
+    assert sweeper.done() and rig.reg._sweeper is None
+
+
+async def test_an_offer_while_the_registry_is_closing_does_not_start_a_second_sweeper(rig):
+    rig.offer()  # starts the sweeper
+    first = rig.reg._sweeper
+    closing = asyncio.get_running_loop().create_task(rig.reg.aclose())
+    await asyncio.sleep(0)  # aclose runs up to the wait for the cancelled sweeper
+    rig.offer()
+    await closing
+    assert first.done() and (rig.reg._sweeper is None or rig.reg._sweeper is first)
+    await rig.reg.aclose()  # the pipe the late offer made goes too, and the sweeper it may have started
+    assert rig.reg._sweeper is None or rig.reg._sweeper.done()

@@ -133,6 +133,9 @@ export interface StoryListFilters extends PaginationOptions {
    * (route.ts의 `unattached==='true'` 조기 raw-proxy 분기와 동형 이유로 no_sprint도 그
    * 조기 분기에서만 다룬다 — story #3160 판정, 일반 list() 필터로 안 올림). */
   exclude_status?: string;
+  /** story 5157 (K2) — a list that only draws rows (title · status · assignee) asks the server to leave the long text columns
+   * (description · acceptance_criteria · previous_*) out (BE stories.py `slim`): they come back null. The detail read is unchanged. */
+  slim?: boolean;
 }
 
 export interface IStoryRepository {

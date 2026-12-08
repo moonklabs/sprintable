@@ -55,7 +55,8 @@
     "connect_wrong_proc_epoch": "a connect that names another proc_epoch than this process's — only THAT connect is refused (zero bytes and a close); the pipe, if it exists here, is not touched",
     "late": "any event that arrives after the pipe is CLOSED (a timer, a connect, a drop)",
     "bytes": "PAIRED only: at least one byte was copied in either direction. It moves the paired silence limit (timer: reset). Before PAIRED the server copies nothing, so OFFERED and HALF have no cell (see `unreachable`).",
-    "buffer_drained": "PAIRED only: a direction buffer that was full has room again (reading resumes). It ends the `full for stalledMs` count."
+    "buffer_drained": "PAIRED only: a direction buffer that was full has room again (reading resumes). It ends the `full for stalledMs` count.",
+    "early_data": "HALF only: a connected side sent a data frame (binary or text, whatever its size) before the pipe is PAIRED. Clients send nothing before PAIRED; the server does not keep or copy the frame — the pipe closes (word `early_data`). The server reads a socket before PAIRED for this and for a disconnect, nothing else; so the REGISTRY holds at most ONE frame before PAIRED (a frame the transport has already queued before the registry reads it — up to the server's `ws_max_queue` messages of up to `ws_max_size` — is the transport's own setting, bounded in the start command before the flag is turned on, and goes when the pipe closes), and a side that vanishes while HALF is seen at once (`peer_drop`) instead of at the 15 s window. A side that is already PAIRED has no such event (`bytes`); OFFERED has no connected side."
   },
   "table": {
     "OFFERED": {
@@ -78,6 +79,7 @@
       "peer_drop": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
       "timeout": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
       "buffer_over": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:protocol"], "delta": {}, "timer": "off" },
+      "early_data": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:early_data"], "delta": {}, "timer": "off" },
       "buffer_stalled": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:protocol"], "delta": {}, "timer": "off" },
       "drop_device": { "next": "CLOSED", "out": ["close_peer", "release_all"], "delta": {}, "timer": "off" },
       "process_restart": { "next": "CLOSED", "out": ["close_peer", "release_all", "log:restart"], "delta": {}, "timer": "off" }
@@ -109,7 +111,8 @@
       "process_restart": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
       "late": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
       "bytes": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
-      "buffer_drained": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" }
+      "buffer_drained": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" },
+      "early_data": { "next": "CLOSED", "out": [], "delta": {}, "timer": "none" }
     }
   },
   "outputs": {
@@ -122,14 +125,16 @@
     "a transition to CLOSED releases pipe · half · buffers · timer in ONE step, and only the step that first sets the closed flag does it (a compare-and-set); every later event on the pipe changes no resource",
     "a rejected connect never changes the pipe and never tells the caller why (zero bytes, a close, the same delay)",
     "the second connect of the same role is a rejected connect, even with a valid capability (the capability is spent)",
-    "the server reads no byte of a record; PAIRED copies bytes only",
+    "the server reads no byte of a record's CONTENT: PAIRED copies bytes only; before PAIRED it reads a connected socket only to notice a data frame (`early_data`: the pipe closes) or a disconnect (`peer_drop`: at once)",
     "the timer slot is armed once (OFFERED) and only ever swapped, reset or released: HALF never re-arms it, so the time a half-open pipe holds a slot is bounded by the offer window alone",
-    "`bytes` before PAIRED does not exist: the model throws; a server that sees a byte before PAIRED is reading where it must not",
+    "`bytes` before PAIRED does not exist: the model throws; a byte that arrives before PAIRED is not a `bytes` event but `early_data` (HALF), which closes the pipe — nothing is copied or kept",
+    "CLIENT RULE (PO 12-07): a client sends NOTHING before its pipe is PAIRED. The app speaks first (handshake M1) and the host waits for it, so the host connects first and the app second; the app must not connect before the host is there, and a client that sends early finds its pipe closed and opens a new one. The session exchange (a later slice) owes the app that order",
     "an event that arrives AFTER a limit was due finds the pipe already closed by that limit: the limit's answer is returned and the event is not read (the same as the handshake's «the deadline is looked at on every event»). An event at exactly the ms a SILENCE limit is due is taken as arrived first (the rule's same-ms order); a WINDOW is over one ms later anyway. After CLOSED nothing is looked at, not even the clock"
   ],
   "unreachable": {
-    "OFFERED": ["bytes", "buffer_drained"],
+    "OFFERED": ["bytes", "buffer_drained", "early_data"],
     "HALF": ["bytes", "buffer_drained"],
-    "why": "the server starts copying at PAIRED (`start_copy`); an event that needs a copy loop cannot reach a pipe that has none — the model throws instead of accepting it quietly"
+    "PAIRED": ["early_data"],
+    "why": "the server starts copying at PAIRED (`start_copy`); an event that needs a copy loop cannot reach a pipe that has none — the model throws instead of accepting it quietly. `early_data` needs a connected side that is not yet paired: OFFERED has none, PAIRED has `bytes`"
   }
 }

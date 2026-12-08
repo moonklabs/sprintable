@@ -209,7 +209,7 @@ export function HomeModelProvider({ viewerMemberId, projectId, orgId, children }
       const [todayJson, notifRead, storiesJson, membersJson, sessionsJson] = await Promise.all([
         readJson<unknown>('/api/today'),
         readUnreadNotifications(),
-        projectId ? readJson<Page<RawStory>>(`/api/stories?${new URLSearchParams({ project_id: projectId, status: 'in-progress', limit: '100' })}`) : Promise.resolve(null),
+        projectId ? readJson<Page<RawStory>>(`/api/stories?${new URLSearchParams({ project_id: projectId, status: 'in-progress', limit: '100', slim: 'true' })}`) : Promise.resolve(null),
         projectId ? readJson<{ data?: RawMember[] }>(`/api/members?project_id=${encodeURIComponent(projectId)}`) : Promise.resolve(null),
         readJson<{ data?: unknown }>('/api/agents/desktop-sessions'), // story #4931: the same read «에이전트 상태» makes — an agent standing at a terminal question of my own Mac needs my hand
       ]);

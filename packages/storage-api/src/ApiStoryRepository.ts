@@ -42,6 +42,8 @@ export class ApiStoryRepository implements IStoryRepository {
         // (BE include_unassigned = 에픽 없음과 헷갈리지 않게 갈랐다). priority도 BE가 이제 받는다.
         no_assignee: filters.unassigned,
         priority: filters.priority,
+        // story 5157 (K2) — rows only (the long text columns come back null); `true` only, so every other caller's URL is byte-for-byte what it was
+        slim: filters.slim ? true : undefined,
       },
     });
   }
