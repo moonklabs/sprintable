@@ -29,6 +29,7 @@ describe('findTeamWordsInMessages — 순수 판정 함수', () => {
   it('«나머지»는 «머지»가 아니다(과잉 탐지 없음) — 진짜 «머지»는 잡는다', () => {
     expect(findTeamWordsInMessages({ a: '나머지 3건 보기' }, 'f.json')).toEqual([]);
     expect(findTeamWordsInMessages({ a: '머지 준비' }, 'f.json')).toHaveLength(1);
+    expect(findTeamWordsInMessages({ a: '머지않아 끝나요' }, 'f.json')).toEqual([]); // «머지않아» = 곧
   });
 
   it('키 이름은 보지 않는다 — 값만 판정한다', () => {
