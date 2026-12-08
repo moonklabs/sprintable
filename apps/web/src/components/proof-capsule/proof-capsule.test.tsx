@@ -23,7 +23,7 @@ function renderWithIntlEn(node: React.ReactNode) {
 
 const BASE: ProofCapsuleProps = {
   proofState: 'green',
-  stateLabel: '증명 완료',
+  stateLabel: '검증 완료',
   claim: '결제 복구 플로우 — 재시도 로직 구현 완료',
   human: { name: '윤재', role: '책임' },
   density: 'full',
@@ -32,7 +32,7 @@ const BASE: ProofCapsuleProps = {
 const STATES: { state: ProofState; label: string }[] = [
   { state: 'blue', label: '실행 중' },
   { state: 'amber', label: '검증 대기' },
-  { state: 'green', label: '증명 완료' },
+  { state: 'green', label: '검증 완료' },
   { state: 'red', label: '정책 위반' },
 ];
 
@@ -514,7 +514,7 @@ describe('ProofCapsule — story #32dcc294 headerAside/cardHeader(card 밀도 �
     // justify-between 행의 자식 순서: StateHeader(span)가 먼저, aside(span data-testid)가
     // 그 바로 뒤 형제로 같은 부모 div 안에 들어간다.
     const rowStart = markup.indexOf('class="flex items-center justify-between gap-2"');
-    const stateHeaderIdx = markup.indexOf('증명 완료', rowStart);
+    const stateHeaderIdx = markup.indexOf('검증 완료', rowStart);
     const asideIdx = markup.indexOf('data-testid="aside"', rowStart);
     expect(rowStart).toBeGreaterThan(-1);
     expect(stateHeaderIdx).toBeGreaterThan(rowStart);

@@ -328,7 +328,7 @@ export function deriveHeadline(stems: GoalStem[]): NextMakerHeadline {
 export interface ZeroStageStats {
   /** "지금 바로 할 수 있는" — ready-for-dev + 주인 있음. */
   canDo: number;
-  /** "준비됐는데 주인이 없는" — ready-for-dev + 주인 없음. */
+  /** "준비됐는데 담당자가 없는" — ready-for-dev + 주인 없음. */
   unowned: number;
   /** "승인 대기"(story #2352 전 「문이 닫혀 막힌」) — Gate 표 기반 정의(requires_human+
    * pending), epics-progress-lane의 lane.blocked와 동일 필터(형제 화면과 다른 수를 말하지

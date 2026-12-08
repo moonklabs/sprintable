@@ -308,13 +308,13 @@ describe('FlowMapCanvas — 8종 양성대조(유나양 4×2 규격)', () => {
       edges: [makeEdge({ fromNodeId: 'n1', toNodeId: 'u1', kind: 'spawn', confirmed: true })],
     });
     await act(async () => { root.render(wrap(<FlowMapCanvas lanes={[withEdges]} onSelectStory={() => {}} onTogglePastBundle={() => {}} loadingPastBundleEpicIds={EMPTY_EPIC_ID_SET} onCreateLink={NOOP_CREATE_LINK} onDeleteLink={NOOP_DELETE_LINK} onRejectLink={NOOP_REJECT_LINK} memberMap={{}} />)); });
-    expect(container.textContent).toContain('기계가 찾아낸 후보 일부예요');
+    expect(container.textContent).toContain('자동으로 찾은 후보 중 일부예요');
     // 옛 4종×2축 문구(실선=확定 등)는 완전히 사라져야 한다.
     expect(container.textContent).not.toContain('실선=확定');
 
     const noEdges = makeLane({ nowNodes: [makeNode({ id: 'n1' })] });
     await act(async () => { root.render(wrap(<FlowMapCanvas lanes={[noEdges]} onSelectStory={() => {}} onTogglePastBundle={() => {}} loadingPastBundleEpicIds={EMPTY_EPIC_ID_SET} onCreateLink={NOOP_CREATE_LINK} onDeleteLink={NOOP_DELETE_LINK} onRejectLink={NOOP_REJECT_LINK} memberMap={{}} />)); });
-    expect(container.textContent).not.toContain('기계가 찾아낸 후보 일부예요');
+    expect(container.textContent).not.toContain('자동으로 찾은 후보 중 일부예요');
   });
 
   // 유나 가디언 리뷰(2026-07-31, PR#2720 issuecomment-5139624505) — 뒤 절("사람이 확인한
@@ -327,7 +327,7 @@ describe('FlowMapCanvas — 8종 양성대조(유나양 4×2 규격)', () => {
       edges: [makeEdge({ fromNodeId: 'n1', toNodeId: 'u1', kind: 'spawn', confirmed: true })],
     });
     await act(async () => { root.render(wrap(<FlowMapCanvas lanes={[lane]} onSelectStory={() => {}} onTogglePastBundle={() => {}} loadingPastBundleEpicIds={EMPTY_EPIC_ID_SET} onCreateLink={NOOP_CREATE_LINK} onDeleteLink={NOOP_DELETE_LINK} onRejectLink={NOOP_REJECT_LINK} memberMap={{}} />)); });
-    expect(container.textContent).toContain('기계가 찾아낸 후보 일부예요');
+    expect(container.textContent).toContain('자동으로 찾은 후보 중 일부예요');
     expect(container.textContent).not.toContain('사람이 확인한 것은 아직 없어요');
   });
 
@@ -338,7 +338,7 @@ describe('FlowMapCanvas — 8종 양성대조(유나양 4×2 규격)', () => {
       edges: [makeEdge({ fromNodeId: 'n1', toNodeId: 'u1', kind: 'spawn', confirmed: false })],
     });
     await act(async () => { root.render(wrap(<FlowMapCanvas lanes={[lane]} onSelectStory={() => {}} onTogglePastBundle={() => {}} loadingPastBundleEpicIds={EMPTY_EPIC_ID_SET} onCreateLink={NOOP_CREATE_LINK} onDeleteLink={NOOP_DELETE_LINK} onRejectLink={NOOP_REJECT_LINK} memberMap={{}} />)); });
-    expect(container.textContent).toContain('기계가 찾아낸 후보 일부예요');
+    expect(container.textContent).toContain('자동으로 찾은 후보 중 일부예요');
     expect(container.textContent).toContain('사람이 확인한 것은 아직 없어요');
   });
 
@@ -355,7 +355,7 @@ describe('FlowMapCanvas — 8종 양성대조(유나양 4×2 규격)', () => {
     });
     await act(async () => { root.render(wrap(<FlowMapCanvas lanes={[ghostEdgeLane]} onSelectStory={() => {}} onTogglePastBundle={() => {}} loadingPastBundleEpicIds={EMPTY_EPIC_ID_SET} onCreateLink={NOOP_CREATE_LINK} onDeleteLink={NOOP_DELETE_LINK} onRejectLink={NOOP_REJECT_LINK} memberMap={{}} />)); });
     expect(container.querySelector('line[data-edge-kind]')).toBeNull();
-    expect(container.textContent).not.toContain('기계가 찾아낸 후보 일부예요');
+    expect(container.textContent).not.toContain('자동으로 찾은 후보 중 일부예요');
   });
 });
 

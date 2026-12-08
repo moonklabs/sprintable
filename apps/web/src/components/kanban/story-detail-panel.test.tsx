@@ -955,7 +955,7 @@ describe('StoryDetailPanel — 삭제 404/이중발사 처방(story #3169)', () 
     await act(async () => { confirmButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    expect(container.textContent).toContain('스토리 삭제에 실패했어요.');
+    expect(container.textContent).toContain('스토리를 삭제하지 못했어요.');
     expect(onDeleteSuccess).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -1043,7 +1043,7 @@ describe('StoryDetailPanel — 제목/설명/완료기준 저장 실패 시 문�
     const saveBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '저장');
     await act(async () => { saveBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
 
-    expect(container.textContent).toContain('제목 저장에 실패했어요.');
+    expect(container.textContent).toContain('제목을 저장하지 못했어요.');
   });
 });
 

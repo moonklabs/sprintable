@@ -57,7 +57,7 @@ export function placeVertical(
 /**
  * 바깥 누름 판정(#4349 PR 2 · 유나 #4728) — `root` 밖이면서 포털된 AnchoredPopover(`[data-anchored-popover]`) 안도 아니면 바깥이다.
  * 포털 팝오버는 DOM상 body 직속이라 `root.contains`만 보면 늘 «바깥»이다. 그러면 부모가 mousedown에서 먼저 닫히고, 자식 메뉴가
- * 언마운트돼 그 누름의 click이 오지 않는다(390 문서 담당자 창 → «더 보기» → «이벤트 전달» 탭 = 디스패치 요청 0).
+ * 언마운트돼 그 누름의 click이 오지 않는다(390 문서 담당자 창 → «더 보기» → «에이전트에 전달» 탭 = 디스패치 요청 0).
  * document 바깥 누름 닫기는 모두 이 규칙 하나를 쓴다(가드: `outside-press.guard.test.ts`). root가 아직 없으면 바깥 아님(예전 `ref.current &&`와 같음).
  */
 export function isOutsidePress(root: Element | null | undefined, target: EventTarget | null): boolean {

@@ -143,7 +143,7 @@ export function HypothesisEarthLayer({
   const locale = useLocale();
   const [hypotheses, setHypotheses] = useState<Hypothesis[] | null>(null);
   const [loadError, setLoadError] = useState(false);
-  // story #2543 — guided 생성 직후 지구층 카드에 "방금 심음" 하이라이트를 달 대상 id.
+  // story #2543 — guided 생성 직후 지구층 카드에 "방금 추가함" 하이라이트를 달 대상 id.
   // 세션 로컬 상태(재조회로만 초기화·타이머 없음) — 다음 방문·새로고침까지 그대로 유지돼도
   // 무해하다(카드가 measuring에서 벗어나면 이 하이라이트 자체가 더는 그 자리에 안 뜬다).
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
@@ -176,7 +176,7 @@ export function HypothesisEarthLayer({
   // 지구 층 = measuring(선명) + proposed(흐림)만 기본 노출. archived는 여기 그리드엔
   // 아예 안 그린다("더미 미표시").
   //
-  // ⛔카디르 재QA HIGH(2026-08-09) — verified/falsified/killed("결론난 가설")도 처음엔
+  // ⛔카디르 재QA HIGH(2026-08-09) — verified/falsified/killed("결론이 난 가설")도 처음엔
   // 이 필터에 걸려 지구층에서 완전히 사라졌다. measuring이던 가설이 나중에 falsified로
   // 넘어가면 카드 자체가 없어져 정반합(falsified→대체) 서사를 열 «클릭 경로»가 URL 손조작
   // 말고는 없었다 — S3의 정반합 UI가 실사용 도달 0이었던 원인. 결론난 가설은 기본 접힘

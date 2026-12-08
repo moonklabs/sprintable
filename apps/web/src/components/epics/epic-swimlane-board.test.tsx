@@ -338,7 +338,7 @@ async function mount(stub: FetchStub) {
   // «시간 기다리기» 대신 «상태 기다리기» — 로딩 문구(TopBarSlot 타이틀은 로딩 중에도
   // 항상 보이므로 신호가 못 됨) 대신 로드 完了 분기에서만 뜨는 축 토글 텍스트로 조건을 잰다.
   await act(async () => {
-    await waitForCondition(() => container.textContent?.includes('5단계 클래식') ?? false, 'mount 로딩 完了');
+    await waitForCondition(() => container.textContent?.includes('기본 5단계로 보기') ?? false, 'mount 로딩 完了');
   });
 }
 
@@ -532,7 +532,7 @@ describe('EpicSwimlaneBoard — 열 축 토글(story #2931, H4 공유)', () => {
 
   it('명시적으로 클래식 축을 선택하면(로컬 클릭) 존중되고, 재마운트 후에도 유지된다', async () => {
     await mount({ epics: [{ id: 'e1', title: '에픽', status: 'active', position: 1 }] });
-    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { toggle!.click(); });
     expect(container.textContent).not.toContain('입력 필요');
   });
@@ -597,7 +597,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
     });
     // story #2959로 기본이 trust로 반전 — 이 테스트는 status 축의 'in-progress' 컬럼 id를
     // 드롭 타깃으로 쓰므로(축 자체 검증이 목적 아님) 명시적으로 클래식 축으로 전환한다.
-    const classicToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicToggle!.click(); });
 
     const handler = capturedDragEndHandlers.at(-1);
@@ -618,7 +618,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
       bulkPatchSpy: () => { anyPatchCalled = true; },
       singlePatchSpy: () => { anyPatchCalled = true; },
     });
-    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '6단계 신뢰축 + 완료');
+    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '신뢰 단계로 보기');
     await act(async () => { toggle!.click(); });
 
     const handler = capturedDragEndHandlers.at(-1);
@@ -636,7 +636,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
   // 처방①: at-rest(드래그 무관)에도 헤더에 Lock 표식 — 잠긴 열임을 드래그 시작 前에 미리 안다.
   it('트러스트 축의 잠긴(파생) 컬럼은 헤더에 항상 Lock 아이콘이 뜬다(at-rest)', async () => {
     await mount({ epics: [{ id: 'e1', title: '에픽', status: 'active', position: 1 }] });
-    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '6단계 신뢰축 + 완료');
+    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '신뢰 단계로 보기');
     await act(async () => { toggle!.click(); });
 
     // 헤더는 격자 맨 위 1회만(레인마다 반복 안 함) — 잠긴 3열(needs_input/verified/merge_ready)
@@ -652,7 +652,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
       epics: [{ id: 'e1', title: '에픽', status: 'active', position: 1 }],
       stories: [{ id: 's1', title: '카드', status: 'in-progress', priority: 'medium', epic_id: 'e1', trust_stage: 'running' }],
     });
-    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '6단계 신뢰축 + 완료');
+    const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '신뢰 단계로 보기');
     await act(async () => { toggle!.click(); });
 
     const lockedCell = () => nthLaneCell(0, 2); // TRUST_COLUMNS[2] = needs_input(잠김).
@@ -714,7 +714,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
     // story #3637(유나 silent-failure-sweep-3632) — 카드가 조용히 제자리로 돌아가던 자리,
     // 이제 storyMoveFailed 토스트가 뜬다(새 규격 0, board 네임스페이스의 createStoryFailed
     // 형과 동형).
-    expect(container.textContent).toContain('스토리 이동에 실패했어요');
+    expect(container.textContent).toContain('스토리를 옮기지 못했어요');
   });
 
   // 같은 클래스 — bulk(컬럼) PATCH 축도 동일 가드가 걸리는지 대칭 확認.
@@ -729,7 +729,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
     expect(storiesGetCount).toBe(1);
     // story #2959로 기본이 trust로 반전 — 이 테스트는 status 축의 'in-progress' 컬럼 id를
     // 드롭 타깃으로 쓰므로(축 자체 검증이 목적 아님) 명시적으로 클래식 축으로 전환한다.
-    const classicToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicToggle!.click(); });
 
     const handler = capturedDragEndHandlers.at(-1);
@@ -740,7 +740,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
 
     expect(storiesGetCount).toBe(2);
     // story #3637 — 열 이동도 동일 처방.
-    expect(container.textContent).toContain('스토리 이동에 실패했어요');
+    expect(container.textContent).toContain('스토리를 옮기지 못했어요');
   });
 
   // TRUST_COLUMNS 고정 순서(queued=0,running=1,needs_input=2,claimed_done=3,verified=4,
@@ -766,7 +766,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
       stories: [{ id: 's1', title: '병합카드', status: 'backlog', priority: 'medium', epic_id: 'e1', trust_stage: 'queued' }],
       singlePatchResponseData: { id: 's1', trust_stage: 'running' },
     });
-    const trustToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '6단계 신뢰축 + 완료');
+    const trustToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '신뢰 단계로 보기');
     await act(async () => { trustToggle!.click(); });
 
     const handler = capturedDragEndHandlers.at(-1);
@@ -791,7 +791,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
       stories: [{ id: 's1', title: '병합카드2', status: 'backlog', priority: 'medium', epic_id: 'e1', trust_stage: 'queued' }],
       bulkPatchResponseData: [{ id: 's1', trust_stage: 'claimed_done' }],
     });
-    const trustToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '6단계 신뢰축 + 완료');
+    const trustToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '신뢰 단계로 보기');
     await act(async () => { trustToggle!.click(); });
 
     const handler = capturedDragEndHandlers.at(-1);
@@ -822,7 +822,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
     });
     // story #2959로 기본이 trust로 반전 — 이 테스트는 원래부터 명시적으로 클래식 축(주석
     // 참조)을 가정해 만들어졌으나 이제 그 가정 자체를 명시로 만들어야 한다.
-    const classicToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicToggle = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicToggle!.click(); });
 
     const handler = capturedDragEndHandlers.at(-1);
@@ -834,7 +834,7 @@ describe('EpicSwimlaneBoard — 드래그(story #2931)', () => {
     expect(nthLaneCellStatusAxis(0, 0)?.textContent).toContain('차단카드');
     expect(nthLaneCellStatusAxis(0, 2)?.textContent ?? '').not.toContain('차단카드');
     // 경고 토스트(형제 kanban-board와 동형 문구).
-    expect(container.textContent).toContain('단계를 건너뛴 전이예요');
+    expect(container.textContent).toContain('단계를 건너뛰어 상태를 바꿨어요');
   });
 });
 
@@ -1069,14 +1069,14 @@ describe('EpicSwimlaneBoard — embedded(story #4888)', () => {
   async function mountEmbedded(stub: FetchStub) {
     stubFetch(stub);
     await act(async () => { root.render(withIntl(<EpicSwimlaneBoard projectId="p1" embedded />)); });
-    await act(async () => { await waitForCondition(() => container.textContent?.includes('5단계 클래식') ?? false, 'embedded 로딩 完了'); });
+    await act(async () => { await waitForCondition(() => container.textContent?.includes('기본 5단계로 보기') ?? false, 'embedded 로딩 完了'); });
   }
 
   it('⭐embedded면 자기 상단바 슬롯(= h1)을 안 그린다 — h1 0개(화면 h1은 바깥 마스트헤드 몫) · h2 소제목과 축 전환은 그대로', async () => {
     await mountEmbedded({ epics: [], stories: [] });
     expect(container.querySelectorAll('h1')).toHaveLength(0);
     expect(container.querySelector('h2')?.textContent).toBe('목표 스윔레인');
-    expect(container.textContent).toContain('5단계 클래식');
+    expect(container.textContent).toContain('기본 5단계로 보기');
   });
 
   it('embedded가 아니면(= /epics 탭 화면) 예전 그대로 h1 하나', async () => {

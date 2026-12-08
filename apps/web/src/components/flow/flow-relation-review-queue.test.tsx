@@ -277,7 +277,7 @@ describe('FlowRelationReviewQueue — 묶음 상한·정렬(AC11·12, 2026-08-07
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(document.body.textContent).toContain(koMessages.flow.relationReviewPairSentence.replace('{fromNumber}', '1').replace('{toNumber}', '102'));
-    expect(document.body.textContent).not.toContain('#999');
+    expect(document.body.textContent).not.toContain('999번 스토리');
   });
 
   it('does not cap or reorder when the unconfirmed count is at or below the cap (regression guard)', async () => {
@@ -288,6 +288,6 @@ describe('FlowRelationReviewQueue — 묶음 상한·정렬(AC11·12, 2026-08-07
 
     expect(document.body.textContent).toContain('1 / 3');
     // 정렬을 안 타므로 원래 배열 순서 그대로 첫 항목은 다른 갈래(#999)다.
-    expect(document.body.textContent).toContain('#999');
+    expect(document.body.textContent).toContain('999번 스토리');
   });
 });

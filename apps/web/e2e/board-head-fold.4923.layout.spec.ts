@@ -49,7 +49,7 @@ async function build() {
             React.createElement('div', { ref, 'data-testid': 'board-head', className: ${HEAD} },
               React.createElement('div', { 'data-testid': 'lens-lead', style: box(241, 34) }, 'ladder'),
               React.createElement('div', { className: 'h-5 w-px shrink-0 bg-border/80', 'aria-hidden': 'true' }),
-              React.createElement(HeadFilterFold, { folded, count: 2, label: '거르기', labelActive: '거르기 · 2', popoverLabel: '거르기 조건' },
+              React.createElement(HeadFilterFold, { folded, count: 2, label: '거르기', labelActive: '거르기 · 2', popoverLabel: '필터 조건' },
                 React.createElement('div', { style: { display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'nowrap', width: 460 } }, // the real filter group is 460px wide on dev (tabs · dividers · chips)
                   ['전체', '멤버', '에이전트', '전체 스프린트', '전체 목표', '전체 담당자'].map((l, i) => {
                     const style = { height: 28, width: [47, 47, 67, 99, 78, 89][i], flexShrink: 0 };

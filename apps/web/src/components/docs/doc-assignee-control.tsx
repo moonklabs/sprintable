@@ -41,7 +41,7 @@ export function DocAssigneeControl({
   const close = useCallback(() => setOpen(false), [setOpen]);
   const keys = usePortalMenuKeys({ open, onClose: close, popoverRef: panelRef, triggerRef, kind: 'panel' });
 
-  // click-outside 닫기 — 안의 «더 보기» 메뉴는 body로 포털된다(#4349 PR 2) → 포털 팝오버 안 누름도 «안»(유나 #4728: 예전엔 창이 먼저 닫혀 «이벤트 전달» 탭이 요청 0).
+  // click-outside 닫기 — 안의 «더 보기» 메뉴는 body로 포털된다(#4349 PR 2) → 포털 팝오버 안 누름도 «안»(유나 #4728: 예전엔 창이 먼저 닫혀 «에이전트에 전달» 탭이 요청 0).
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
