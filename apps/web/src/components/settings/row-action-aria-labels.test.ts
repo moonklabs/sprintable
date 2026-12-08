@@ -49,7 +49,7 @@ const CASES: { namespace: string; key: string; ko: string[]; en: string[] }[] = 
   // story #3606(잔여, 페드루 PO 確定 2026-09-07) — gateApprove(HITL 승인)·primaryLabel
   // (일반/서명 승인 둘 다)도 같은 map·같은 gateRowActionAriaLabel 재사용으로 마감.
   { namespace: 'cage', key: 'gateRowActionAriaLabel', ko: ['반려', '변경 요청', '보류(논의 필요)', '승인', '승인하고 서명'], en: ['Reject', 'Approve', 'Approve & sign'] },
-  { namespace: 'channelConnect', key: 'channelRowActionAriaLabel', ko: ['연결 시험', '다시 연결', '해제'], en: ['Test connection'] },
+  { namespace: 'channelConnect', key: 'channelRowActionAriaLabel', ko: ['연결 테스트', '다시 연결', '해제'], en: ['Test connection'] },
   { namespace: 'organization', key: 'eventRowActionAriaLabel', ko: ['발행 테스트', '프로젝트에 적용', '수정', '비활성화'], en: ['Test publish'] },
 ];
 

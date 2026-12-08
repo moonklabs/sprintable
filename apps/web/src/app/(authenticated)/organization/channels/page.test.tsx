@@ -281,9 +281,9 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
   });
 
   // story #3743 CHANGES(④, 페드루 PO 決) — 옛 「비활성 연결 버튼+이유」는 §5-2 위반
-  // (그려진 컨트롤=할 수 있다는 약속). 이제 다음 발 자체가 「앱 자격 등록」(항상
+  // (그려진 컨트롤=할 수 있다는 약속). 이제 다음 발 자체가 「앱 인증 정보 등록」(항상
   // 활성)이고, 이유는 부제로 옮겨졌다 — 비활성 버튼은 어디에도 없다.
-  it('⭐effective_source=none이면 다음 발이 「앱 자격 등록」(활성)이고, 이유는 부제로 뜬다', async () => {
+  it('⭐effective_source=none이면 다음 발이 「앱 인증 정보 등록」(활성)이고, 이유는 부제로 뜬다', async () => {
     stubFetch({ connections: [], credentials: { configured: false, app_id_suffix: null, effective_source: 'none' } });
     await mount('owner');
     expect(container.textContent).toContain('설정 미완');
@@ -338,7 +338,7 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
     await expandChannelRow({ viaMenuLabel: koMessages.channelConnect.channelManageConnectionsAction });
     const disconnectBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '해제');
     expect(disconnectBtn).toBeUndefined();
-    expect(container.textContent).toContain('이 작업은 소유자만 할 수 있어요');
+    expect(container.textContent).toContain('소유자만 할 수 있어요');
   });
 
   it('story #3504 — admin도 해제·재인증 버튼이 안 보이고(owner 전용) owner만 문구를 본다', async () => {
@@ -349,7 +349,7 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
     expect(disconnectBtn).toBeUndefined();
     const reauthBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '다시 연결');
     expect(reauthBtn).toBeUndefined();
-    expect(container.textContent).toContain('이 작업은 소유자만 할 수 있어요');
+    expect(container.textContent).toContain('소유자만 할 수 있어요');
   });
 
   it('story #3504 — 해제 실패(403 CHANNEL_CONNECTION_OWNER_ONLY)는 카드 안 문구로 표면화된다', async () => {
@@ -359,7 +359,7 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
     const disconnectBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '해제') as HTMLButtonElement;
     await act(async () => { disconnectBtn.click(); });
     await flush();
-    expect(container.textContent).toContain('이 작업은 소유자만 할 수 있어요');
+    expect(container.textContent).toContain('소유자만 할 수 있어요');
   });
 
   it('story #3504 — 해제 실패(그 외 오류)는 일반 실패 문구로 표면화된다', async () => {
@@ -369,7 +369,7 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
     const disconnectBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '해제') as HTMLButtonElement;
     await act(async () => { disconnectBtn.click(); });
     await flush();
-    expect(container.textContent).toContain('연결 해제에 실패했어요');
+    expect(container.textContent).toContain('연결을 해제하지 못했어요');
     // 4913 C판 — 실패는 ds Banner(failed = role="alert")로 즉시 읽힌다(글만 서는 것이 아니다)
     expect(container.querySelector('[data-testid="channel-disconnect-error"] [role="alert"][data-slot="ds-banner"]')).not.toBeNull();
   });
@@ -378,12 +378,12 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
     stubFetch({ connections: [CONNECTION_ACTIVE] });
     await mount('member');
     await expandChannelRow({ viaMenuLabel: koMessages.channelConnect.channelManageConnectionsAction });
-    const testBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '연결 시험');
+    const testBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '연결 테스트');
     expect(testBtn).not.toBeUndefined();
     expect(testBtn?.disabled).toBeFalsy();
   });
 
-  // story #3661 후속(2026-09-07) — 「연결 시험」 성공 응답에 계정 username이 없으면
+  // story #3661 후속(2026-09-07) — 「연결 테스트」 성공 응답에 계정 username이 없으면
   // 이전엔 conn.account_id(webhook류는 139자 URL)로 폴백했다. channelConnectionIdentityLabel
   // 재사용으로 통일 — account_label이 없으면 「채널명(…짧은 꼬리)」.
   it('연결 시험 성공 응답에 username이 없으면 raw account_id 대신 채널명+짧은 꼬리로 폴백한다', async () => {
@@ -410,7 +410,7 @@ describe('OrganizationChannelsPage — 목록·상태(story #3376)', () => {
     }));
     await mount('owner');
     await expandChannelRow({ viaMenuLabel: koMessages.channelConnect.channelManageConnectionsAction });
-    const testBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '연결 시험') as HTMLButtonElement;
+    const testBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '연결 테스트') as HTMLButtonElement;
     await act(async () => { testBtn.click(); });
     await flush();
     expect(container.textContent).not.toContain('https://example.com/webhook');
@@ -719,7 +719,7 @@ describe('OrganizationChannelsPage — oauth 연결 버튼 낱말 매트릭스(s
     if (viaMenu) {
       await expandChannelRow({ viaMenuLabel: expectedText });
     }
-    // 행마다 "연결 시험"(channelTestAction) 버튼도 "연결" 부분문자열을 포함해
+    // 행마다 "연결 테스트"(channelTestAction) 버튼도 "연결" 부분문자열을 포함해
     // 느슨한 include 매칭은 잘못된 버튼을 집는다 — 기대 전체 문자열과 정확히
     // 일치하는 버튼을 직접 찾는다. 유나 CHANGES(#4090 리뷰) — href 기반 다음 발은
     // 이제 Button asChild(단일 <a> 요소)라 button 태그만으론 못 찾는다.
@@ -872,7 +872,7 @@ describe('OrganizationChannelsPage — sandbox 재연결 불가 칩 낱말(story
 
 describe('OrganizationChannelsPage — 앱 자격(AC2, story #3376)', () => {
   // story #3743 CHANGES — AppCredentialsCard는 이제 펼친 상세 안에만 있다. connections=[]
-  // +effectiveSource!=='none'이면 다음 발은 「연결하기」라 카드는 ⋯의 「{channel} 앱 자격」
+  // +effectiveSource!=='none'이면 다음 발은 「연결하기」라 카드는 ⋯의 「{channel} 앱 인증 정보」
   // (appCredentialsTitle)로 펼쳐야 보인다.
   const appCredMenuLabel = koMessages.channelConnect.appCredentialsTitle.replace('{channel}', 'Threads');
 
@@ -896,7 +896,7 @@ describe('OrganizationChannelsPage — 앱 자격(AC2, story #3376)', () => {
     stubFetch({ connections: [], credentials: { configured: false, app_id_suffix: null, effective_source: 'platform' } });
     await mount('owner');
     await expandChannelRow({ viaMenuLabel: appCredMenuLabel });
-    const registerBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '앱 자격 등록');
+    const registerBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '앱 인증 정보 등록');
     await act(async () => { registerBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     const secretInput = container.querySelector('input[type="password"]');
     expect(secretInput).not.toBeNull();
@@ -909,17 +909,17 @@ describe('OrganizationChannelsPage — 앱 자격(AC2, story #3376)', () => {
     // 스텁엔 없어 unnamed 폴백 문구가 정답 — 이름을 지어내지 않는다).
     stubFetch({ connections: [], credentials: { configured: false, app_id_suffix: null, effective_source: 'platform' } });
     await mount('member');
-    const registerBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '앱 자격 등록');
+    const registerBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '앱 인증 정보 등록');
     expect(registerBtn).toBeUndefined();
-    expect(container.textContent).toContain('조직 소유자에게 앱 자격 등록을 요청해 주세요.');
+    expect(container.textContent).toContain('조직 소유자에게 앱 인증 정보 등록을 요청해 주세요.');
   });
 
   it('story #3504 — admin도 앱 자격 등록 버튼이 없다(owner 전용, admin은 owner|admin이 아니다)', async () => {
     stubFetch({ connections: [], credentials: { configured: false, app_id_suffix: null, effective_source: 'platform' } });
     await mount('admin');
-    const registerBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '앱 자격 등록');
+    const registerBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '앱 인증 정보 등록');
     expect(registerBtn).toBeUndefined();
-    expect(container.textContent).toContain('조직 소유자에게 앱 자격 등록을 요청해 주세요.');
+    expect(container.textContent).toContain('조직 소유자에게 앱 인증 정보 등록을 요청해 주세요.');
   });
 
   // story #3733 로컬 라이브 캡처(2026-09-09) 실측 발견 — 실 org-members 응답은 실명이
@@ -931,7 +931,7 @@ describe('OrganizationChannelsPage — 앱 자격(AC2, story #3376)', () => {
       orgMembers: [{ role: 'owner', name: 'owner@sprintable.dev', email: 'owner@sprintable.dev' }],
     });
     await mount('member');
-    expect(container.textContent).toContain('조직 소유자에게 앱 자격 등록을 요청해 주세요.');
+    expect(container.textContent).toContain('조직 소유자에게 앱 인증 정보 등록을 요청해 주세요.');
     expect(container.textContent).not.toContain('owner@sprintable.dev');
   });
 
@@ -941,7 +941,7 @@ describe('OrganizationChannelsPage — 앱 자격(AC2, story #3376)', () => {
       orgMembers: [{ role: 'owner', name: '이윤재', email: 'owner@sprintable.dev' }],
     });
     await mount('member');
-    expect(container.textContent).toContain('조직 소유자 이윤재님에게 앱 자격 등록을 요청해 주세요.');
+    expect(container.textContent).toContain('조직 소유자 이윤재님에게 앱 인증 정보 등록을 요청해 주세요.');
     expect(container.textContent).not.toContain('owner@sprintable.dev');
   });
 });
@@ -974,7 +974,7 @@ describe('OrganizationChannelsPage — available-channels 목록 기반 렌더(s
     stubFetch({ connections: [], availableChannels: AVAILABLE_WITH_SANDBOX });
     await mount('member');
     expect(container.querySelector('[data-testid="channel-connect-sandbox-button"]')).toBeNull();
-    expect(container.textContent).toContain('이 작업은 소유자·관리자만 할 수 있어요');
+    expect(container.textContent).toContain('소유자·관리자만 할 수 있어요');
   });
 
   it('story #3504 — admin에게도 sandbox 「연결 만들기」 버튼이 보인다(owner|admin 폭)', async () => {
@@ -1017,7 +1017,7 @@ describe('OrganizationChannelsPage — available-channels 목록 기반 렌더(s
     });
     await mount('member');
     expect(container.querySelector('[data-testid="channel-connect-sandbox-button"]')).toBeNull();
-    expect(container.textContent).not.toContain('이 작업은 소유자·관리자만 할 수 있어요');
+    expect(container.textContent).not.toContain('소유자·관리자만 할 수 있어요');
   });
 
   it('⭐#3537 — 다른 채널(threads)에만 연결이 있으면 sandbox 「연결 만들기」 버튼은 그대로 뜬다(channel 하드코딩 0, 일치로만 판정)', async () => {
@@ -1203,7 +1203,7 @@ describe('OrganizationChannelsPage — pasted_secret 자리 채움(story #3450 F
     expect(container.textContent).not.toMatch(/•{2,}|\*{2,}/);
   });
 
-  it('⭐story #3492 — secret_hint가 있으면 owner는 끝 4자리 힌트와 「자격 바꾸기」 버튼을 본다(원문은 절대 안 보인다)', async () => {
+  it('⭐story #3492 — secret_hint가 있으면 owner는 끝 4자리 힌트와 「인증 정보 바꾸기」 버튼을 본다(원문은 절대 안 보인다)', async () => {
     stubFetch({
       connections: [{
         id: 'conn-wp-1', channel: 'wordpress', account_id: 'https://blog.example.com', account_label: 'admin',
@@ -1215,11 +1215,11 @@ describe('OrganizationChannelsPage — pasted_secret 자리 채움(story #3450 F
     });
     await mount('owner');
     await expandChannelRow({ viaMenuLabel: koMessages.channelConnect.channelManageConnectionsAction });
-    expect(container.querySelector('[data-testid="channel-connect-secret-hint-conn-wp-1"]')?.textContent).toBe('현재 자격 끝 4자리 1234');
+    expect(container.querySelector('[data-testid="channel-connect-secret-hint-conn-wp-1"]')?.textContent).toBe('현재 인증 정보 끝 4자리 1234');
     expect(container.querySelector('[data-testid="channel-connect-replace-credential-button-conn-wp-1"]')).not.toBeNull();
   });
 
-  it('story #3492 — member는 힌트도 「자격 바꾸기」 버튼도 안 보이고 owner 전용 사유만 본다', async () => {
+  it('story #3492 — member는 힌트도 「인증 정보 바꾸기」 버튼도 안 보이고 owner 전용 사유만 본다', async () => {
     stubFetch({
       connections: [{
         id: 'conn-wp-1', channel: 'wordpress', account_id: 'https://blog.example.com', account_label: 'admin',
@@ -1234,7 +1234,7 @@ describe('OrganizationChannelsPage — pasted_secret 자리 채움(story #3450 F
     expect(container.querySelector('[data-testid="channel-connect-replace-credential-button-conn-wp-1"]')).toBeNull();
   });
 
-  it('story #3492 — owner가 「자격 바꾸기」 폼을 열고 제출하면 목록이 재조회되고 폼이 닫힌다', async () => {
+  it('story #3492 — owner가 「인증 정보 바꾸기」 폼을 열고 제출하면 목록이 재조회되고 폼이 닫힌다', async () => {
     let patchCalled = false;
     let patchBody: unknown = null;
     const connectionWithHint = {
@@ -1623,7 +1623,7 @@ describe('OrganizationChannelsPage — GA4 연결(story #3583)', () => {
   it('⭐#3951 — 유나 판정 문구 3종이 정확히 그 값으로 고정된다(ko)', () => {
     expect(koMessages.channelConnect.channelReauthExpired).toBe('연결이 만료됐어요 — 다시 연결해 주세요.');
     expect(koMessages.channelConnect.channelReauthRevoked).toBe('채널 쪽에서 연결이 끊겼어요 — 다시 연결해 주세요.');
-    expect(koMessages.channelConnect.channelReauthError).toBe('이 연결로 지금 발행할 수 없어요 — 다시 연결해 보세요.');
+    expect(koMessages.channelConnect.channelReauthError).toBe('이 연결로 지금 발행할 수 없어요 — 다시 연결해 주세요.');
   });
 
   // story #3951 — 유나가 별도 코멘트(2026-09-16 12:58Z, artifact 9ec22395)로 못박은
@@ -2218,7 +2218,7 @@ describe('OrganizationChannelsPage — 광고 계정 연결 「선택 대기」(
   });
 });
 
-// story #3743(UI 재설계 ③, 페드루 PO 決) — 헤더 주 액션 「앱 자격 등록」. 공유 stubFetch는
+// story #3743(UI 재설계 ③, 페드루 PO 決) — 헤더 주 액션 「앱 인증 정보 등록」. 공유 stubFetch는
 // credentials가 전 채널 공용이라(url.includes만 봄) 채널별로 다른 effective_source를 못
 // 만든다 — 이 describe만 자체 fetch mock을 쓴다.
 describe('OrganizationChannelsPage — 헤더 주 액션(story #3743)', () => {
@@ -2244,11 +2244,11 @@ describe('OrganizationChannelsPage — 헤더 주 액션(story #3743)', () => {
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
-  // 4913 C1 후속(PO 판정) — 머리 «앱 자격 등록 ▾»는 행마다 있는 «앱 자격 등록» 단추와 «같은 일»(그 채널 행으로 스크롤 + 펼침)이라 걷었다: 한 자리 = 행 단추.
+  // 4913 C1 후속(PO 판정) — 머리 «앱 자격 등록 ▾»는 행마다 있는 «앱 인증 정보 등록» 단추와 «같은 일»(그 채널 행으로 스크롤 + 펼침)이라 걷었다: 한 자리 = 행 단추.
   // 옛 머리 단추 시험은 같은 의도를 행 단추로 옮겨 그대로 지킨다(owner 전용 · 미등록일 때만 · 누르면 그 행 펼침 + 스크롤 · 둘 이상이어도 각 행이 자기 단추).
   const registerBtns = () => [...container.querySelectorAll('[data-testid="channel-row-primary-register"]')] as HTMLButtonElement[];
 
-  it('⭐머리(PageHead)에는 «앱 자격 등록» 단추가 없다 — 그 일은 행마다 있는 단추 한 자리다(같은 일을 두 자리에 세우지 않는다)', async () => {
+  it('⭐머리(PageHead)에는 «앱 인증 정보 등록» 단추가 없다 — 그 일은 행마다 있는 단추 한 자리다(같은 일을 두 자리에 세우지 않는다)', async () => {
     stubFetchPerChannel([{ channel: 'threads', effectiveSource: 'none' }, { channel: 'facebook', effectiveSource: 'none' }]);
     await mount('owner');
     expect(container.querySelector('[data-testid="channel-connect-header-register-action"]')).toBeNull();
@@ -2256,7 +2256,7 @@ describe('OrganizationChannelsPage — 헤더 주 액션(story #3743)', () => {
     expect(registerBtns()).toHaveLength(2);
   });
 
-  it('⭐행마다 «앱 자격 등록» 단추의 접근 이름에 채널 이름이 든다(옛 머리 메뉴가 항목마다 채널 이름을 가졌던 것 — 보조기술 단추 목록에서 같은 이름이 되지 않게)', async () => {
+  it('⭐행마다 «앱 인증 정보 등록» 단추의 접근 이름에 채널 이름이 든다(옛 머리 메뉴가 항목마다 채널 이름을 가졌던 것 — 보조기술 단추 목록에서 같은 이름이 되지 않게)', async () => {
     stubFetchPerChannel([{ channel: 'threads', effectiveSource: 'none' }, { channel: 'facebook', effectiveSource: 'none' }]);
     await mount('owner');
     const names = registerBtns().map((b) => b.getAttribute('aria-label'));
@@ -2266,13 +2266,13 @@ describe('OrganizationChannelsPage — 헤더 주 액션(story #3743)', () => {
     for (const n of names) expect(n).toContain(koMessages.channelConnect.appCredentialsRegisterAction);
   });
 
-  it('⭐비-소유자는 미등록 채널이 있어도 «앱 자격 등록» 단추가 어디에도 안 보인다(owner 전용, §5-2)', async () => {
+  it('⭐비-소유자는 미등록 채널이 있어도 «앱 인증 정보 등록» 단추가 어디에도 안 보인다(owner 전용, §5-2)', async () => {
     stubFetchPerChannel([{ channel: 'threads', effectiveSource: 'none' }]);
     await mount('member');
     expect(registerBtns()).toHaveLength(0);
   });
 
-  it('⭐미등록(effective_source=none) oauth 채널이 0개면 «앱 자격 등록» 행 단추 자체를 안 그린다(그려진 컨트롤=할 수 있다는 약속)', async () => {
+  it('⭐미등록(effective_source=none) oauth 채널이 0개면 «앱 인증 정보 등록» 행 단추 자체를 안 그린다(그려진 컨트롤=할 수 있다는 약속)', async () => {
     stubFetchPerChannel([{ channel: 'threads', effectiveSource: 'platform' }]);
     await mount('owner');
     expect(registerBtns()).toHaveLength(0);
