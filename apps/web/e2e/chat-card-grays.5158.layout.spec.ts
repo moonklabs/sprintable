@@ -97,32 +97,32 @@ async function open(page: Page, dark: boolean) {
 }
 
 const DARK_BASE: string[] = [
-  "approval|div|rgb(20, 20, 20)|rgb(56, 56, 56)|0px|590x36",
-  "approval|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|616x172",
-  "chip|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px|49x28",
-  "choices|button|rgb(60, 60, 60)|rgb(56, 56, 56)|1px|550x38",
-  "choices|button|rgb(60, 60, 60)|rgb(56, 56, 56)|1px|550x58",
-  "choices|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|576x282",
-  "choices|p|rgb(20, 20, 20)|rgb(56, 56, 56)|0px|550x34",
-  "choices|span|rgb(54, 54, 54)|rgb(56, 56, 56)|1px|49x28",
-  "kanban|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|616x167",
-  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px|115x50",
-  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px|115x50",
-  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px|115x50",
-  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px|115x50",
-  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px|115x50",
-  "kanban|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px|52x28",
-  "mixed|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|576x347",
-  "mixed|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px|32x32",
-  "progress|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|576x264",
-  "progress|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px|69x28",
-  "things|button|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|576x108",
-  "things|button|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|576x108",
-  "things|button|rgb(44, 44, 44)|rgb(56, 56, 56)|1px|576x132",
-  "things|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px|36x36",
-  "things|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px|36x36",
-  "things|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px|36x36",
-  "things|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px|61x28",
+  "approval|div|rgb(20, 20, 20)|rgb(56, 56, 56)|0px",
+  "approval|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "chip|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px",
+  "choices|button|rgb(60, 60, 60)|rgb(56, 56, 56)|1px",
+  "choices|button|rgb(60, 60, 60)|rgb(56, 56, 56)|1px",
+  "choices|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "choices|p|rgb(20, 20, 20)|rgb(56, 56, 56)|0px",
+  "choices|span|rgb(54, 54, 54)|rgb(56, 56, 56)|1px",
+  "kanban|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px",
+  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px",
+  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px",
+  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px",
+  "kanban|li|rgb(20, 20, 20)|rgb(56, 56, 56)|1px",
+  "kanban|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px",
+  "mixed|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "mixed|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px",
+  "progress|div|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "progress|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px",
+  "things|button|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "things|button|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "things|button|rgb(44, 44, 44)|rgb(56, 56, 56)|1px",
+  "things|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px",
+  "things|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px",
+  "things|span|rgb(54, 54, 54)|rgb(56, 56, 56)|0px",
+  "things|span|rgb(60, 60, 60)|rgb(56, 56, 56)|1px",
 ];
 
 type Face = { scene: string; tag: string; cls: string; bg: string; w: number; h: number };
@@ -157,7 +157,7 @@ test.describe('chat card insides — light', () => {
   });
 });
 
-/** every element that paints an opaque dark neutral face (8..150), as a signature: scene · tag · face · border colour · border width · size — a track / bar under 8px left out */
+/** every element that paints an opaque dark neutral face (8..150), as a signature: scene · tag · face · border colour · border width (no size: text widths differ between mac and linux fonts) — a track / bar under 8px left out */
 const darkFaces = (page: Page) => page.evaluate(() => {
   const sig: string[] = [];
   for (const scene of Array.from(document.querySelectorAll('[data-case]')) as HTMLElement[]) {
@@ -169,7 +169,7 @@ const darkFaces = (page: Page) => page.evaluate(() => {
       if (Math.abs(r - Number(m[2])) > 3 || Math.abs(Number(m[2]) - Number(m[3])) > 3 || r <= 8 || r >= 150) continue;
       const b = el.getBoundingClientRect();
       if (b.height <= 8) continue;
-      sig.push([scene.getAttribute('data-case'), el.tagName.toLowerCase(), cs.backgroundColor, cs.borderTopColor, cs.borderTopWidth, `${Math.round(b.width)}x${Math.round(b.height)}`].join('|'));
+      sig.push([scene.getAttribute('data-case'), el.tagName.toLowerCase(), cs.backgroundColor, cs.borderTopColor, cs.borderTopWidth].join('|'));
     }
   }
   return sig.sort();
@@ -178,7 +178,7 @@ const darkFaces = (page: Page) => page.evaluate(() => {
 test.describe('chat card insides — dark', () => {
   test('[SID:5158] ⓑ dark is not flattened: every card keeps the dark faces it had', async ({ page }) => {
     await open(page, true);
-    // measured on develop before this PR (every face the dark cards always painted: token · border · size) — any face taken away or changed in dark turns this red
+    // measured on develop before this PR (every face the dark cards always painted: token · border) — any face taken away or changed in dark turns this red
     const faces = await darkFaces(page);
     expect(faces).toEqual(DARK_BASE);
     expect(await greyFaces(page)).toEqual([]);
