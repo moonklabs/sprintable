@@ -33,6 +33,7 @@ from app.models.user import User
 # 여러 모듈에서 재사용돼 member_resolver.py(그 규칙의 원 자리)로 옮겼다(_is_human_member
 # 사설 사본 폐기, 새 판정자 발명 0 원칙을 이 모듈 간 이관에도 그대로 적용).
 from app.services.member_resolver import is_human_member_condition as _is_human_member
+from app.services.member_resolver import org_human_member_ids
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ async def resolve_activation_org_id(
     return await get_owner_org_id(db, user_id)
 
 
-async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID) -> bool:
+async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID, *, roundtrip_done: bool | None = None) -> bool:
     """org 단위 사실 — 실연결(stdio verify 왕복 완주) 에이전트가 하나라도 있거나, 이미
     첫 왕복(휴먼→에이전트 응답)까지 완주했으면 True.
 
@@ -98,29 +99,44 @@ async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID) -> bool:
         verified_map = await get_verified_map(db, agent_ids, org_id=org_id)
         if any(verified_map.values()):
             return True
-    return await is_org_first_roundtrip_done(db, org_id)
+    # `roundtrip_done`: the caller already asked (a request asks the first round trip ONCE — see `get_activation_state`)
+    return roundtrip_done if roundtrip_done is not None else await is_org_first_roundtrip_done(db, org_id)
 
 
-def _org_first_person_lines(org_id: uuid.UUID, *only_rooms):
+async def _org_senders(db: AsyncSession, org_id: uuid.UUID) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """`(person ids, agent ids)` of the organization: who may be the sender of a line in one of its rooms. A few dozen of each, read once (a few small statements) so the line queries can say
+    `sender_id IN (…)` instead of asking every line «is its sender a person / an agent?».
+
+    A person = `member_resolver.org_human_member_ids` (the rule of `is_human_member_condition`, from the same filter list); an agent = a `team_members` row of type agent (the view: an agent with no
+    project profile is not in it — as before). Both limited to this organization: a room's lines are written by its organization's members."""
+    people = await org_human_member_ids(db, org_id)
+    agents = set((await db.execute(select(TeamMember.id).where(TeamMember.org_id == org_id, TeamMember.type == "agent"))).scalars().all())
+    return people, sorted(agents)
+
+
+def _org_first_person_lines(org_id: uuid.UUID, person_ids: list[uuid.UUID], *only_rooms):
     """the organization's rooms that hold a person's line, each with its FIRST person line's time: `(conversation_id, at)`, from a CTE computed ONCE per statement.
 
     «an agent line with an EARLIER person line in the room» is the same fact as «an agent line AFTER the room's FIRST person line» — so each room is asked once for its first person line, and
-    its agent lines are compared with that one time (asking line by line pairs every agent line with every earlier person line — story 5120). A room where no person ever wrote is read once
-    (looking for that line) and is not in the result, so its agent lines are never compared.
+    its agent lines are compared with that one time (asking line by line pairs every agent line with every earlier person line — story 5120).
 
-    MATERIALIZED is the point: written as a scalar subquery (or a LATERAL aggregate, which Postgres turns back into one) the planner was free to make the EXISTS a hash semi join and run the
-    subquery as its join filter, once per agent line — on a server where one organization is most of `conversation_messages` (one team, one server) a room of 11 200 agent-only lines took
-    17-23 s and 24-126 million buffer reads on every checklist read. A materialized CTE is computed once whatever plan surrounds it.
+    How the first person line is found is the point (story 5167). It is asked of the room-and-sender index (`ix_conversation_messages_conv_sender`, 0514) with the organization's person ids, so a room
+    where no person ever wrote costs a handful of index probes — never a read of its lines. Asked as «the earliest line whose sender is a person» in time order, the planner reads the room line by line
+    testing each sender (two subqueries per line) and an agent-only room is read to its end: dev 12-08, 3 326 rooms and 157 913 lines, the checklist read took 1.8 s (and the version before this one
+    more than 60 s). The `OFFSET 0` fence keeps the planner from turning the `min` back into that ordered read.
+
+    MATERIALIZED keeps the CTE computed once whatever plan surrounds it; the consumer's `LIMIT` still stops it early (a materialized CTE is read lazily).
 
     `only_rooms` (conditions on `Conversation`) narrow the rooms BEFORE any is asked for its first person line — a room left out is never read."""
     HumanMsg = aliased(ConversationMessage)
-    # per room, «the earliest person line» is the room-and-time index read in time order up to the first person line (Postgres turns this `min` into ORDER BY … LIMIT 1) — not a read of the room
-    first_at = (
-        select(func.min(HumanMsg.created_at))
-        .where(HumanMsg.conversation_id == Conversation.id, _is_human_member(HumanMsg.sender_id))
+    person_lines = (
+        select(HumanMsg.created_at)
+        .where(HumanMsg.conversation_id == Conversation.id, HumanMsg.sender_id.in_(person_ids))
         .correlate(Conversation)
-        .scalar_subquery()
+        .offset(0)
+        .subquery("person_lines")
     )
+    first_at = select(func.min(person_lines.c.created_at)).correlate(Conversation).scalar_subquery()
     rooms = (
         select(Conversation.id.label("conversation_id"), first_at.label("at"))
         .where(Conversation.org_id == org_id, *only_rooms)
@@ -130,28 +146,28 @@ def _org_first_person_lines(org_id: uuid.UUID, *only_rooms):
     return select(rooms.c.conversation_id, rooms.c.at).where(rooms.c.at.is_not(None)).subquery("first_person_line")
 
 
-def _roundtrip_agent_lines(first_person_line):
+def _roundtrip_agent_lines(first_person_line, agent_ids: list[uuid.UUID]):
     """the agent lines of a room of `first_person_line` (one row of the CTE above) written AFTER its first person line: `(AgentMsg, select of AgentMsg)` — read with the room-and-time index
-    (`ix_conversation_messages_conv_created`): the cost follows the room's lines after that time, never the server's table."""
+    (`ix_conversation_messages_conv_created`): the cost follows the room's lines after that time, never the server's table. «Agent» is the organization's agent ids (`_org_senders`)."""
     AgentMsg = aliased(ConversationMessage)
-    AgentSender = aliased(TeamMember)
     return AgentMsg, (
-        select(AgentMsg)
-        .join(AgentSender, AgentSender.id == AgentMsg.sender_id)
-        .where(
+        select(AgentMsg).where(
             AgentMsg.conversation_id == first_person_line.c.conversation_id,
             AgentMsg.created_at > first_person_line.c.at,
-            AgentSender.type == "agent",
+            AgentMsg.sender_id.in_(agent_ids),
         )
     )
 
 
-async def is_org_first_roundtrip_done(db: AsyncSession, org_id: uuid.UUID) -> bool:
+async def is_org_first_roundtrip_done(db: AsyncSession, org_id: uuid.UUID, *, senders: tuple[list[uuid.UUID], list[uuid.UUID]] | None = None) -> bool:
     """휴먼 발신 메시지 "이후"에 온 최초 agent 발신 메시지 존재(같은 conversation 안 순서조건).
     존재만 보면 #3157과 어긋난다(디디 지적) — 반드시 human_msg.created_at < agent_msg.created_at.
-    story 5120 — 조직의 방에서 출발한다: 비용이 그 조직 크기에 비례(`_org_first_person_lines`)."""
-    first_person_line = _org_first_person_lines(org_id)
-    _, agent_lines = _roundtrip_agent_lines(first_person_line)
+    story 5120 — 조직의 방에서 출발한다: 비용이 그 조직 크기에 비례(`_org_first_person_lines`). story 5167 — 사람 · 에이전트는 id 목록으로(`_org_senders`)."""
+    person_ids, agent_ids = senders if senders is not None else await _org_senders(db, org_id)
+    if not person_ids or not agent_ids:
+        return False   # no person, or no agent, can have written: no round trip (and no statement on the lines at all)
+    first_person_line = _org_first_person_lines(org_id, person_ids)
+    _, agent_lines = _roundtrip_agent_lines(first_person_line, agent_ids)
     stmt = select(first_person_line.c.conversation_id).where(agent_lines.exists()).limit(1)
     row = (await db.execute(stmt)).first()
     return row is not None
@@ -159,6 +175,7 @@ async def is_org_first_roundtrip_done(db: AsyncSession, org_id: uuid.UUID) -> bo
 
 async def get_first_instruction_conversation_id(
     db: AsyncSession, org_id: uuid.UUID, requester_user_id: uuid.UUID,
+    *, roundtrip_done: bool | None = None, senders: tuple[list[uuid.UUID], list[uuid.UUID]] | None = None,
 ) -> uuid.UUID | None:
     """story #3201 — 체크리스트 "첫 지시 보내고 회신 받기" 클릭의 딥링크 타겟.
 
@@ -189,14 +206,19 @@ async def get_first_instruction_conversation_id(
 
     # story 5120 — from the organization's rooms that hold a person's line (`_org_first_person_lines`); the room that holds the EARLIEST such agent line comes first, as before.
     # perf: only the requester's rooms are asked at all (an organization's agent-only rooms are most of its lines)
-    first_person_line = _org_first_person_lines(org_id, requester_is_participant)
-    agent_msg, agent_lines = _roundtrip_agent_lines(first_person_line)
-    roundtrip_conv_id = (await db.execute(
-        select(first_person_line.c.conversation_id)
-        .where(agent_lines.exists())
-        .order_by(agent_lines.with_only_columns(func.min(agent_msg.created_at)).scalar_subquery().asc())
-        .limit(1)
-    )).scalar_one_or_none()
+    # story 5167 — `roundtrip_done` False (the caller asked the whole organization already): no room of the requester can hold a round trip, so none is looked for
+    roundtrip_conv_id = None
+    if roundtrip_done is not False:
+        person_ids, agent_ids = senders if senders is not None else await _org_senders(db, org_id)
+        if person_ids and agent_ids:
+            first_person_line = _org_first_person_lines(org_id, person_ids, requester_is_participant)
+            agent_msg, agent_lines = _roundtrip_agent_lines(first_person_line, agent_ids)
+            roundtrip_conv_id = (await db.execute(
+                select(first_person_line.c.conversation_id)
+                .where(agent_lines.exists())
+                .order_by(agent_lines.with_only_columns(func.min(agent_msg.created_at)).scalar_subquery().asc())
+                .limit(1)
+            )).scalar_one_or_none()
     if roundtrip_conv_id is not None:
         return roundtrip_conv_id
 
@@ -229,12 +251,14 @@ async def get_activation_state(
     호출(`find_reminder_candidates`)은 안 준다 — 그쪽은 "대상 선별"이 목적이라 기존
     `get_owner_org_id` 그대로(불변, resolve_activation_org_id의 폴백 분기와 동일값)."""
     org_id = await resolve_activation_org_id(db, user.id, requested_org_id)
-    agent_connected = await is_org_agent_connected(db, org_id) if org_id else False
-    roundtrip_done = await is_org_first_roundtrip_done(db, org_id) if org_id else False
+    # story 5167 — the first round trip is asked ONCE per request and handed to the two questions that need it (it used to be asked up to three times: for «agent connected», for itself, and for the room)
+    senders = await _org_senders(db, org_id) if org_id else None
+    roundtrip_done = await is_org_first_roundtrip_done(db, org_id, senders=senders) if org_id else False
+    agent_connected = await is_org_agent_connected(db, org_id, roundtrip_done=roundtrip_done) if org_id else False
     # story #3201 — 체크리스트 "첫 지시…" 항목 클릭 딥링크. org_id 없으면(온보딩 미완주)
     # 애초에 org 스코프 쿼리 자체가 무의미 — None(FE 신규 DM CTA 폴백).
     first_instruction_conv_id = (
-        await get_first_instruction_conversation_id(db, org_id, user.id) if org_id else None
+        await get_first_instruction_conversation_id(db, org_id, user.id, roundtrip_done=roundtrip_done, senders=senders) if org_id else None
     )
     # story #4231 — 그 대화는 조직 전체에서 고르므로(위 ①②) FE 현재 프로젝트와 다를 수 있다. 딥링크가
     # 대상 대화의 프로젝트(`?p=`)를 싣도록 그 대화의 project_id를 같이 낸다(nullable=False 컬럼).

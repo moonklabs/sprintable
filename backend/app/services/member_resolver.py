@@ -96,15 +96,31 @@ def is_human_member_condition(member_id_col, *, user_id: uuid.UUID | None = None
     story #3629(카디르 발견, #3627 후속) — `OrgMember.deleted_at.is_(None)` 가드
     없이는 soft-delete된 org_member도 여전히 휴먼으로 오판정된다(뮤테이션 확認,
     회귀 테스트 참고)."""
-    org_member_conditions = [OrgMember.id == member_id_col, OrgMember.deleted_at.is_(None)]
-    team_member_conditions = [TeamMember.id == member_id_col, TeamMember.type == "human"]
-    if user_id is not None:
-        org_member_conditions.append(OrgMember.user_id == user_id)
-        team_member_conditions.append(TeamMember.user_id == user_id)
+    org_member_filters, team_member_filters = _human_row_filters(user_id)
     return or_(
-        select(OrgMember.id).where(*org_member_conditions).exists(),
-        select(TeamMember.id).where(*team_member_conditions).exists(),
+        select(OrgMember.id).where(OrgMember.id == member_id_col, *org_member_filters).exists(),
+        select(TeamMember.id).where(TeamMember.id == member_id_col, *team_member_filters).exists(),
     )
+
+
+def _human_row_filters(user_id: uuid.UUID | None = None) -> tuple[list, list]:
+    """THE rule of «a person», as conditions on the two tables that hold one — `(org_members filters, team_members filters)`. `is_human_member_condition` (one id) and `org_human_member_ids`
+    (every person of an organization) are both built from this one list, so a change to the rule changes both."""
+    org_member_filters = [OrgMember.deleted_at.is_(None)]
+    team_member_filters = [TeamMember.type == "human"]
+    if user_id is not None:
+        org_member_filters.append(OrgMember.user_id == user_id)
+        team_member_filters.append(TeamMember.user_id == user_id)
+    return org_member_filters, team_member_filters
+
+
+async def org_human_member_ids(session: AsyncSession, org_id: uuid.UUID) -> list[uuid.UUID]:
+    """story 5167 — the ids of the people of ONE organization, by the same rule as `is_human_member_condition` (`_human_row_filters`): for a query that asks of many lines «is the sender a
+    person?» with `sender_id IN (…)` instead of two subqueries per line. A room's lines are written by its own organization's members, so the organization's people are enough."""
+    org_member_filters, team_member_filters = _human_row_filters()
+    ids = set((await session.execute(select(OrgMember.id).where(OrgMember.org_id == org_id, *org_member_filters))).scalars().all())
+    ids |= set((await session.execute(select(TeamMember.id).where(TeamMember.org_id == org_id, *team_member_filters))).scalars().all())
+    return sorted(ids)
 
 
 async def filter_human_member_ids(
