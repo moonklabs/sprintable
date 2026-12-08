@@ -263,7 +263,7 @@ def test_public_url_is_provider_specific(monkeypatch):
     """5156 — avatar처럼 DB에 오래 남는 주소는 저장소가 낸다: gcs = 공개 버킷 · local = 웹 서빙 주소."""
     monkeypatch.setenv("STORAGE_LOCAL_SERVE_BASE_URL", "http://127.0.0.1:53108/")
     assert GcsStorageProvider().public_url("b", "a/x.png") == "https://storage.googleapis.com/b/a/x.png"
-    assert LocalStorageProvider().public_url("b", "a/x.png") == "http://127.0.0.1:53108/api/storage/local/b/a/x.png"
+    assert LocalStorageProvider().public_url("b", "a/x.png") == "/api/storage/local/b/a/x.png"  # 상대 — 출처가 DB에 안 남는다(서명 주소는 위쪽 시험이 절대 주소로 고정)
 
 
 def test_required_write_headers_are_provider_specific_not_hardcoded():

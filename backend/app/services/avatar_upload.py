@@ -65,7 +65,7 @@ def _require_bucket() -> str:
 
 def _public_url(bucket: str, object_path: str) -> str:
     """avatar_url로 DB에 남는 영구 주소 — 저장소 제공자가 낸다(gcs = 공개 버킷 주소 ·
-    local = 이 서버의 웹 서빙 주소). 제공자를 무시하고 GCS 주소를 박으면 local에서 사진이 안 보인다."""
+    local = 이 서버의 웹 서빙 «상대» 주소 — 출처를 DB에 남기지 않는다). 제공자를 무시하고 GCS 주소를 박으면 local에서 사진이 안 보인다."""
     return get_storage_provider().public_url(bucket, object_path)
 
 

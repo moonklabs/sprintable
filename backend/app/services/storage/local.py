@@ -114,9 +114,13 @@ class LocalStorageProvider(StorageProvider):
         return {}  # local은 조건을 서명(PUT-NEW)이 들고 있어 클라이언트가 실을 헤더가 없다.
 
     def public_url(self, container: str, object_path: str) -> str:
-        """웹 서빙 길의 서명 없는 주소 — 웹 GET 길이 «공개 컨테이너»(avatar)만 서명 없이 내준다."""
-        base = os.environ.get("STORAGE_LOCAL_SERVE_BASE_URL", _DEFAULT_SERVE_BASE).rstrip("/")
-        return f"{base}/api/storage/local/{container}/{object_path}"
+        """웹 서빙 길의 서명 없는 주소 — 웹 GET 길이 «공개 컨테이너»(avatar)만 서명 없이 내준다.
+
+        **상대 주소**(출처 없음). 이 값은 avatar_url처럼 DB에 «영구로» 남는데, 절대 주소를 박으면
+        ① 다음 시작에 서빙 포트가 바뀔 때 사진이 깨지고 ② 폰·다른 컴퓨터에서 127.0.0.1이 자기 자신을
+        가리켜 안 보이고 ③ canonical 비교가 옛 주소를 못 알아봐 교체 때 옛 객체가 안 지워진다.
+        읽는 화면은 같은 출처(웹)라 상대 주소가 그대로 열린다. 서명 주소(짧게 사는 것)는 절대 주소 그대로."""
+        return f"/api/storage/local/{container}/{object_path}"
 
     async def delete_object(self, container: str, object_path: str) -> bool:
         def _blocking() -> bool:

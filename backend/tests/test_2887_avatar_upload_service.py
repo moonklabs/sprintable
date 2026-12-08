@@ -125,7 +125,7 @@ async def test_confirm_upload_succeeds_and_returns_public_url(avatar_service):
     new_url = await avatar_service.confirm_upload(
         org_id=org_id, member_id=member_id, object_path=object_path, previous_avatar_url=None,
     )
-    assert new_url == f"http://app.test/api/storage/local/test-avatars-bucket/{object_path}"
+    assert new_url == f"/api/storage/local/test-avatars-bucket/{object_path}"
 
 
 @pytest.mark.asyncio
@@ -261,7 +261,7 @@ async def test_local_provider_needs_no_bucket_env_and_confirm_returns_the_local_
 
     issued = await svc.create_upload_url(org_id=org_id, member_id=member_id, content_type="image/png")
     object_path = issued["object_path"]
-    assert issued["public_url"] == f"http://127.0.0.1:53108/api/storage/local/avatars/{object_path}"
+    assert issued["public_url"] == f"/api/storage/local/avatars/{object_path}"  # 상대 — 출처를 품지 않는다
     assert "googleapis" not in issued["public_url"] and "googleapis" not in issued["upload_url"]
 
     provider = svc.get_storage_provider()
@@ -274,4 +274,25 @@ async def test_local_provider_needs_no_bucket_env_and_confirm_returns_the_local_
     # 교체·삭제도 같은 주소 모양을 알아본다(canonical) — 구 사진이 디스크에 남지 않는다.
     assert svc.canonical_avatar_object_path(new_url) == object_path
     await svc.delete_avatar(current_avatar_url=new_url)
+    assert (await provider.head_object("avatars", object_path)) is None
+
+
+@pytest.mark.asyncio
+async def test_local_avatar_url_survives_a_serving_port_change(avatar_service_local_no_bucket_env, monkeypatch):
+    """5156 PO — avatar_url은 DB에 영구로 남는다. 데스크톱 앱은 시작마다 빈 포트를 골라 서빙 주소를
+    바꾸므로(127.0.0.1:<포트>), 출처가 박히면 다음 시작에 사진이 깨지고 교체 때 옛 객체를 못 지운다.
+    서빙 주소(포트)를 바꿔도 같은 avatar_url을 canonical이 알아보고 삭제가 실제로 지워야 한다."""
+    svc = avatar_service_local_no_bucket_env
+    org_id, member_id = uuid.uuid4(), uuid.uuid4()
+    issued = await svc.create_upload_url(org_id=org_id, member_id=member_id, content_type="image/png")
+    object_path = issued["object_path"]
+    provider = svc.get_storage_provider()
+    await provider.put_object("avatars", object_path, b"png-bytes", content_type="image/png")
+    stored = await svc.confirm_upload(org_id=org_id, member_id=member_id, object_path=object_path, previous_avatar_url=None)
+    assert "://" not in stored and "127.0.0.1" not in stored and "53108" not in stored
+
+    # 다음 시작: 다른 포트(그리고 다른 출처)로 서빙 — DB의 같은 값이 그대로 통해야 한다.
+    monkeypatch.setenv("STORAGE_LOCAL_SERVE_BASE_URL", "http://127.0.0.1:61777")
+    assert svc.canonical_avatar_object_path(stored) == object_path
+    await svc.delete_avatar(current_avatar_url=stored)
     assert (await provider.head_object("avatars", object_path)) is None
