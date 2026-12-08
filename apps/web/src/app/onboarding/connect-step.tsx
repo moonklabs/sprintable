@@ -384,10 +384,10 @@ export function ConnectStep({ agentId, apiKey, projectId, orgId = null, onFinish
         <div className="space-y-2 rounded-md border border-warning-border bg-warning-tint p-3">
           <p className="text-sm text-warning-strong">{t('apiKeyFailedMembers')}</p>
           <Link
-            href={withProjectParam('/settings?tab=members', projectId)}
+            href={withProjectParam('/organization/workforce/api-keys', projectId)}
             className="inline-block rounded border border-warning-border bg-background px-3 py-1 text-xs font-medium text-warning-strong transition-colors hover:bg-warning-tint"
           >
-            {t('goToMembersAgents')} →
+            {t('goToApiKeys')} →
           </Link>
         </div>
         <Button variant="glass" size="lg" className="w-full" onClick={onFinish}>
