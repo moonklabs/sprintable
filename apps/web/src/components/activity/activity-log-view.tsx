@@ -486,7 +486,7 @@ function ActivityRow({ item, rowLabel, selected, compactActor, controlsId, onTog
   const actor = rowLabel ?? item.actor_name ?? '';
   const rowName = [actor, auditClaim(item), time].filter(Boolean).join(' · ');
   return (
-    <div data-selected={selected} className="group/row relative rounded-ds-panel transition-colors hover:bg-ds-surface-soft data-[selected=true]:bg-ds-surface-high">
+    <div data-selected={selected} className="group/row relative rounded-ds-panel transition-colors hover:bg-ds-surface-soft data-[selected=true]:bg-ds-surface-high data-[selected=true]:hover:bg-ds-surface-high">
       <div inert aria-hidden="true">
         <ProofCapsule
           density="audit"

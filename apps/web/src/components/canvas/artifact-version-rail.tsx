@@ -64,7 +64,7 @@ export function ArtifactVersionRail({ artifact, versions, selectedVersion, onSel
                   isSelected && LAYER.rowSelected,
                 ) : cn(
                   'flex w-full items-start gap-2 rounded-md p-1 text-left transition-colors hover:bg-ds-surface-soft',
-                  isSelected && 'bg-accent',
+                  isSelected && 'bg-accent hover:bg-ds-surface-high',
                 )}
               >
                 <span

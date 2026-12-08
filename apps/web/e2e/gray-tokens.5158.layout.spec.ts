@@ -133,6 +133,13 @@ test.describe('[SID:5158] gray tokens — light is one white, grey only for a mo
     expect(chosen).toBe(rgb(236));
     expect(chosen).not.toBe(open0);
     expect(notChosen).toBe(secondary);
+    // hover: an unanswered row goes one step darker (so it is visibly under the pointer) · the chosen row stays on its own face
+    const first = page.locator('[data-case="choices-open"] li button').first();
+    await first.hover();
+    expect(await face(first)).toBe(rgb(236));
+    const chosenBtn = page.locator('[data-case="choices-chosen"] li button[aria-pressed="true"]');
+    await chosenBtn.hover();
+    expect(await face(chosenBtn)).toBe(rgb(236));
   });
 
   test('dark does not move: body #1e1e1e · choice rows #3c3c3c (chosen too)', async ({ page }) => {

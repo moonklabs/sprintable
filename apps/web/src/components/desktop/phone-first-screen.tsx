@@ -407,7 +407,7 @@ function PickSheet({ title, rows, selected, onPick, onClose }: { title: string; 
           {rows.map((r) => (
             <li key={r.id}>
               <Button type="button" variant="ghost" role="option" aria-selected={r.id === selected} onClick={() => onPick(r.id)} data-testid="onboarding-phone-sheet-row"
-                className={`h-auto min-h-ds-control touch:min-h-ds-touch w-full justify-between px-3 py-2 text-left text-sm ${r.id === selected ? 'bg-accent font-semibold' : 'font-normal'}`}>
+                className={`h-auto min-h-ds-control touch:min-h-ds-touch w-full justify-between px-3 py-2 text-left text-sm ${r.id === selected ? 'bg-accent font-semibold hover:bg-ds-surface-high' : 'font-normal'}`}>
                 <span className="truncate">{r.name}</span>
                 {r.id === selected ? <span aria-hidden="true">✓</span> : null}
               </Button>

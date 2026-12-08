@@ -58,7 +58,7 @@ export function ChoicesBody({ data, onChoose, padded = true, heading = 'h3', ope
                   aria-pressed={resolved ? mine : undefined}
                   onClick={onChoose ? () => onChoose(i) : undefined}
                   // every option is the SAME face (one step above the card, one hairline) — «추천» is the chip alone (no bar down one side, and no brighter edge: the chosen answer's green edge must stay the strongest line on the card — 5158), never a filled button (a filled one reads as already chosen); the strong emphasis comes only on hover / press
-                  className={cn('h-auto touch:min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border-transparent bg-ds-surface-soft py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-action-soft disabled:bg-ds-surface-soft dark:border-ds-line', mine && 'border-ds-done bg-ds-surface-high ring-1 ring-ds-done dark:border-ds-done')}
+                  className={cn('h-auto touch:min-h-ds-touch w-full justify-start gap-2.5 whitespace-normal border-transparent bg-ds-surface-soft py-2 text-left text-ds-ink hover:border-ds-action hover:bg-ds-surface-high dark:border-ds-line dark:hover:bg-ds-action-soft disabled:bg-ds-surface-soft', mine && 'border-ds-done bg-ds-surface-high ring-1 ring-ds-done dark:border-ds-done')}
                 >
                   {resolved && mine ? <Icon name="check_circle" className="shrink-0 text-ds-done" /> : <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-current text-ds-small">{i + 1}</span>}
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
