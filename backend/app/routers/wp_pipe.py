@@ -98,20 +98,22 @@ async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
         pipe, role = found
         await ws.accept()
         taken = False
-        held = reg.pending_add(ws)  # type: ignore[arg-type]  # a socket the process closes when it goes down while this one still waits for its capability
+        attempted = False
+        held = reg.pending_add(ws, (pid, role))  # type: ignore[arg-type]  # a socket the process closes when it goes down while this one still waits for its capability (and bounded: the registry counts why it refused)
         try:
             if held:
                 msg = await asyncio.wait_for(ws.receive(), PREAUTH_WAIT_S)
                 cap = msg.get("bytes")
                 if msg.get("type") == "websocket.receive" and cap is not None and len(cap) == CAP_LEN:
-                    taken = reg.claim(pipe, role, cap, ws)  # type: ignore[arg-type]
+                    attempted = True
+                    taken = reg.claim(pipe, role, cap, ws)  # type: ignore[arg-type]  # (a refused claim counts its own reason)
         except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError):
             taken = False
         finally:
             reg.pending_discard(ws)  # type: ignore[arg-type]  # from here the socket belongs to the pipe (taken) or is closed below
         if not taken:
-            word = "bad_cap" if held else "closing"  # a socket the registry would not hold is one that arrived while the process goes down
-            reg.refused[word] = reg.refused.get(word, 0) + 1
+            if held and not attempted:  # no usable capability frame came (silence · a disconnect · a text frame · a wrong length); every other word is counted by the registry itself
+                reg._connect_refused("no_cap")
             await _floor(started)
             try:
                 await ws.close(code=1000)
