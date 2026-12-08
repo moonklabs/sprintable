@@ -819,14 +819,16 @@ async def _reclaim_unproved_account(
     from app.services import desktop_record_handoff
 
     await desktop_record_handoff.forget_phones(session, select(RemoteDevice.id).where(RemoteDevice.member_id.in_(human_members)))  # story 4978: a revoked key takes what was addressed to it or put by it, on whatever computer
-    setups = select(DesktopSetup.id).where(DesktopSetup.confirmed_by == user.id, DesktopSetup.revoked_at.is_(None))
-    await session.execute(update(DesktopDeviceToken).where(DesktopDeviceToken.setup_id.in_(setups), DesktopDeviceToken.revoked_at.is_(None)).values(revoked_at=now))
     # story #4733 — the computers to cut are row-locked in id order FIRST (a report in flight on one finishes before we go on; the order is the one `forget` and the
     # other lock takers use, so two cut-offs cannot deadlock), then exactly those rows are revoked and exactly those lose their clock view: a computer confirmed
     # after the lock is neither cut nor forgotten
     cut_ids = list((await session.execute(
-        select(DesktopSetup.id).where(DesktopSetup.confirmed_by == user.id, DesktopSetup.revoked_at.is_(None)).order_by(DesktopSetup.id).with_for_update()
+        select(DesktopSetup.id).where(DesktopSetup.confirmed_by == user.id, DesktopSetup.revoked_at.is_(None)).order_by(DesktopSetup.id).with_for_update(key_share=True)  # NO KEY UPDATE (5157 H): only non-key columns are written, so no clash with child-row FK KEY SHARE
     )).scalars().all())
+    # story 5157 (H): the token rows are revoked only AFTER the computers' rows are held — the one lock order of a computer's rows (setup row first, token rows after; `desktop_relay.lock_device_row`).
+    # Before, the tokens were revoked first and the lock came after: a report in flight (setup row, then token row) and this cut-off (token row, then setup row) could deadlock.
+    if cut_ids:
+        await session.execute(update(DesktopDeviceToken).where(DesktopDeviceToken.setup_id.in_(cut_ids), DesktopDeviceToken.revoked_at.is_(None)).values(revoked_at=now))
     computers_cut = (await session.execute(update(DesktopSetup).where(DesktopSetup.id.in_(cut_ids)).values(revoked_at=now, revoked_reason="account_reclaimed"))).rowcount or 0 if cut_ids else 0
     from app.services import desktop_clock
 

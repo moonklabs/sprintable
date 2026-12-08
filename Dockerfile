@@ -35,6 +35,14 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_FASTAPI_URL=$NEXT_PUBLIC_FASTAPI_URL
 ENV LICENSE_CONSENT=$LICENSE_CONSENT
 
+# story 5156 — this file is the one docker-compose.yml builds the frontend from (a user's own machine). Without a heap limit `pnpm build` died
+# after about 45 seconds with «FATAL ERROR: Reached heap limit … JavaScript heap out of memory» on a Docker VM of 7.75 GiB (Node sizes the
+# heap from the machine and webpack outgrew it). The limit must stay BELOW that VM's memory, not only above Node's default: the same VM
+# ran out of memory itself («cannot allocate memory», exit 137) with 6144 — the value apps/web/Dockerfile uses on an 8 GB deploy worker where
+# nothing else runs — and builds with 4096, alone and next to the backend build. Measured on 7.75 GiB; a smaller Docker VM was not tried.
+# Builder stage only: the runner image does not carry it.
+ENV NODE_OPTIONS=--max-old-space-size=4096
+
 RUN pnpm build
 
 # ─── Stage 3: Runtime ───

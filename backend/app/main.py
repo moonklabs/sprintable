@@ -210,6 +210,10 @@ async def lifespan(app: FastAPI):
             lift_sweep_task.cancel()
         if embedded_timers_task is not None:
             embedded_timers_task.cancel()
+        if settings.wp_pipe_enabled:  # story 5153 — every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
+            from app.services import wp_pipe_registry as _wp_reg
+
+            await _wp_reg.registry().aclose()
         if pool_holders_task is not None:
             pool_holders_task.cancel()
             try:
@@ -754,6 +758,10 @@ app.include_router(auth_native_bootstrap.router)
 app.include_router(desktop_setup.router)  # story #4424 — setup-codes/exchange take no login
 app.include_router(desktop_mac_link.router)  # story 4714 AC2 — mails the signed-in person a Mac link (own address only · counted per person)
 app.include_router(desktop_relay.router)  # story #4529 — the device relay (device token only)
+if settings.wp_pipe_enabled:  # story 5153 — the work-space pipe connect route; not registered while the flag is off (default)
+    from app.routers import wp_pipe as _wp_pipe
+
+    app.include_router(_wp_pipe.router)
 app.include_router(remote_control.router)  # story #4535 — the org's «원격 제어» switch
 app.include_router(desktop_endpoints.router)  # story #4801 — the addresses a device's agents use now (the app refreshes its stored ones)
 app.include_router(agent_permissions.router)  # story #4533 — an agent's permission request · the phones that answer

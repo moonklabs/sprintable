@@ -52,19 +52,19 @@ describe('ApprovalRequestCard — the ds ApprovalCard shell (story 4887 · P4-c)
     expect(h?.querySelector('button'), 'the title opens the body preview').not.toBeNull();
   });
 
-  it('⭐ a card that needs MY hand is the only one with the amber bar and the off-screen name; approve is the one primary action', async () => {
+  it('⭐ a card that needs MY hand is the only one with the «내 결재가 필요해요» chip (no amber bar down its side); approve is the one primary action', async () => {
     await withGate(gate());
-    expect(card()!.getAttribute('data-tone')).toBe('needs-hand');
-    expect(card()!.textContent).toContain('내 결재가 필요해요');
+    expect(card()!.querySelector('[data-needs-hand="true"]')?.textContent).toBe('내 결재가 필요해요');
+    expect(card()!.className).not.toMatch(/border-l-/);
     const approve = Array.from(card()!.querySelectorAll('button')).find((b) => b.textContent === '승인')!;
     const reject = Array.from(card()!.querySelectorAll('button')).find((b) => b.textContent === '반려')!;
     expect(approve.className).toContain('bg-ds-action'); // primary
     expect(reject.className).not.toContain('bg-ds-action'); // secondary — one emphasis per row
   });
 
-  it('a card that is only waiting for someone else carries no amber bar', async () => {
+  it('a card that is only waiting for someone else carries no needs-hand chip', async () => {
     await withGate(gate({ designated_approver_id: 'someone-else', neutral_facts: { requested_by_member_id: 'member-1' } }));
-    expect(card()!.getAttribute('data-tone')).toBe('default');
+    expect(card()!.querySelector('[data-needs-hand="true"]')).toBeNull();
   });
 
   it('⭐ loading is the part\'s own state (role=status) and the label stays', async () => {

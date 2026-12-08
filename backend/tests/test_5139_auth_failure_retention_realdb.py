@@ -56,6 +56,27 @@ async def _count(s, key: str, where: str = "true", **params) -> int:
     return (await s.execute(text(f"SELECT count(*) FROM agent_auth_failure WHERE api_key_id = CAST(:k AS uuid) AND {where}"), {"k": key, **params})).scalar_one()
 
 
+async def _xmin_holders(engine) -> list[tuple]:
+    """the OTHER connections of this database that hold the vacuum horizon back — a VACUUM may remove only what is older than the smaller of `backend_xmin` (its snapshot) and `backend_xid` (a transaction id it
+    was given by writing something) of EVERY open transaction, so an «idle in transaction» backend with an empty `backend_xmin` can still hold it: (pid, application_name, state, backend_xmin, backend_xid,
+    age(backend_xid), transaction age, the first 60 characters of its last query). A VACUUM cannot remove a dead row any of them could still see; when the steady-state read below is big, this says WHO held it."""
+    async with engine.connect() as c:
+        rows = (await c.exec_driver_sql(
+            "SELECT pid, application_name, state, backend_xmin::text, backend_xid::text, age(backend_xid)::text, now() - xact_start, left(query, 60) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend' "
+            "AND (backend_xmin IS NOT NULL OR backend_xid IS NOT NULL OR state LIKE 'idle in transaction%') ORDER BY xact_start")).all()
+        await c.rollback()
+    return [tuple(str(x) for x in r) for r in rows]
+
+
+async def _xmin_holders_text(engine):
+    """`_xmin_holders` for a failure message: a failing diagnostic must never replace the assertion it is meant to explain"""
+    try:
+        return await _xmin_holders(engine)
+    except Exception as exc:  # noqa: BLE001
+        return f"<the holders could not be read: {type(exc).__name__}: {exc}>"
+
+
 async def _cleanup(Session, key: str) -> None:
     from sqlalchemy import text
 
@@ -222,13 +243,17 @@ async def test_what_one_sweep_reads_does_not_grow_with_the_table_backlog_and_ste
         seq, indexes, unvacuumed_buffers = await _explain_delete(engine, steady_stmt, steady_params)
         assert not seq and INDEX in indexes, f"before vacuum: seq={bool(seq)} indexes={indexes}"
         # the steady state is «autovacuum has run since the last purges»: nothing old, the dead entries are gone
+        holders_before = await _xmin_holders_text(engine)  # who could keep the VACUUM from clearing the dead rows (named in the failure text below)
         async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as vac:
             await vac.exec_driver_sql("VACUUM agent_auth_failure")
         seq, indexes, steady_buffers = await _explain_delete(engine, steady_stmt, steady_params)
         assert not seq and INDEX in indexes, f"steady state: seq={bool(seq)} indexes={indexes}"
         async with Session() as s:
             blocks = (await s.execute(text("SELECT relpages FROM pg_class WHERE relname = 'agent_auth_failure'"))).scalar_one()
-        assert steady_buffers <= 12, f"{steady_buffers} buffers for a sweep that finds nothing old"
+        assert steady_buffers <= 12, (
+            f"{steady_buffers} buffers for a sweep that finds nothing old — connections holding a snapshot or a transaction just BEFORE the VACUUM: {holders_before}; "
+            f"and now: {await _xmin_holders_text(engine)} (pid, application_name, state, backend_xmin, backend_xid, age(backend_xid), transaction age, query)"
+        )
         assert blocks > 100, "the table must be big enough for the comparison to mean anything"
         assert steady_buffers * 10 < blocks, f"{steady_buffers} buffers vs a table of {blocks} blocks: the read must be a small part of it"
 

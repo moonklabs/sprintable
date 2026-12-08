@@ -1,0 +1,17 @@
+# Overlay on top of compose.laptop-split.yml: the API process as two uvicorn workers on the same 4 cores (the streams stay in the one
+# realtime process). Tried only after the staircase showed one API process needs about 1.05-1.1 cores at 2,000 agents in the normal
+# scene (docs/scale-test-100-people-2000-agents-log.md). What a second worker changes, checked before turning it on:
+# - stream caps: none — the API process holds no stream here; every stream and every cap is in the realtime process.
+# - LISTEN: none — the API process runs with PG_LISTEN_ENABLED=false (compose.laptop-split.yml); a worker adds no LISTEN connection.
+# - database connections (max_connections=60): each worker has its own pools, so they shrink to 10 + 5 + the worker pool 3 = 18;
+#   two workers 36 + realtime 19 = 55.
+# - background loops in app.main's lifespan run once per worker: the delivery and outbox dispatchers claim with FOR UPDATE SKIP LOCKED,
+#   the lift sweep claims each lift once ("every instance runs it"), the embedded timers run only in the desktop app — the same code
+#   already runs as several Cloud Run instances.
+# - in-process state: with Redis off, rate limits and caches count per worker (a limit allows up to twice as much across the install).
+services:
+  backend:
+    environment:
+      DB_POOL_SIZE: "10"
+      DB_MAX_OVERFLOW: "5"
+    command: ["sh", "-c", "python bootstrap.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --timeout-graceful-shutdown 5"]

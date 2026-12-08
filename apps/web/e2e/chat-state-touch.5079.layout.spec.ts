@@ -113,7 +113,7 @@ async function open(page: Page, dark: boolean) {
 
 type Part = { row: string; name: string; drawn: string; press: string; pressH: number; pressW: number; minH: number; box: [number, number, number, number]; hits: string[] };
 
-const measure = (page: Page, rootSel: string) => page.evaluate((rootSel) => {
+const measureNow = (page: Page, rootSel: string) => page.evaluate((rootSel) => {
   const out: Array<{ row: string; name: string; drawn: string; press: string; pressH: number; pressW: number; minH: number; box: [number, number, number, number]; hits: string[] }> = [];
   const PRESS = 'button, a[href], [role="button"], input, select, summary';
   const nameOf = (el: Element) => (el.textContent || '').trim().slice(0, 14) || el.getAttribute('aria-label') || el.getAttribute('data-testid') || el.tagName.toLowerCase();
@@ -145,6 +145,13 @@ const measure = (page: Page, rootSel: string) => page.evaluate((rootSel) => {
 
 const fmt = (parts: Part[]) => parts.map((p) => `${p.row.padEnd(8)} ${p.name.padEnd(16)} drawn ${p.drawn.padEnd(9)} press ${p.press.padEnd(9)}${p.hits.length ? ' · ' + p.hits.join(' | ') : ''}`);
 const under44 = (parts: Part[]) => parts.filter((p) => p.pressH < 44 || p.pressW < 44).map((p) => `${p.row} ${p.name} ${p.press}`);
+// The page is one tall column of every state, and it keeps growing as cards gain rows (a chip row on a card that needs a hand — 5158 — pushed the reason row past the old fixed 3800 on the Linux runner, whose wider font wraps more; `elementFromPoint` then answered «nothing» for all five points). So the viewport follows the CONTENT: before every measurement it is made at least as tall as the lowest drawn box + 300, so «every row is on screen» stays true however tall the column gets.
+const measure = async (page: Page, rootSel: string) => {
+  const lowest = await page.evaluate(() => Math.ceil(Math.max(...Array.from(document.body.querySelectorAll('*')).map((e) => e.getBoundingClientRect().bottom + window.scrollY))));
+  const need = lowest + 300;
+  if (need > (page.viewportSize()?.height ?? 0)) { await page.setViewportSize({ width: 390, height: need }); await page.waitForTimeout(50); }
+  return measureNow(page, rootSel);
+};
 const swallowedOf = (parts: Part[]) => parts.filter((p) => p.hits.length > 0).map((p) => `${p.row} ${p.name}: ${p.hits.join(',')}`);
 /** two parts whose press areas overlap (by more than half a pixel each way) */
 const overlapsOf = (parts: Part[]) => { const out: string[] = []; for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const a = parts[i]!.box; const b = parts[j]!.box; if (a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5) out.push(`${parts[i]!.row} ${parts[i]!.name} × ${parts[j]!.name}`); } return out; };

@@ -73,6 +73,9 @@ async function open(page: Page, scene: Scene) {
   if (scene === 'loading') await page.locator('[data-slot="ds-skeleton-group"]').first().waitFor();
   else if (scene === 'member') await page.getByText('moonklabs', { exact: true }).waitFor();
   else await page.locator('select').first().waitFor();
+  // the policy card draws its buttons only after its two reads (policy · approvers) came back: the first `select` above is the organization card's time zone field, which is there at once —
+  // measuring right then counted 6 presses instead of 12 whenever the two reads were a beat late (develop CI 12-07, after the notification-path PR which touched nothing here). Wait for the card's own 3 posture buttons.
+  if (scene === 'owner') await page.locator('[role="group"] button').nth(2).waitFor();
 }
 
 const measure = (page: Page) => page.evaluate(() => {
