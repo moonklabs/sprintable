@@ -21,16 +21,29 @@ export interface ChangedFile {
   hidden: boolean;
 }
 
+/**
+ * story 5166 (P3b): a read asked for a ROOM'S PROJECT answers in GROUPS — one per folder of the project on that computer (its own folder, the working folders of its agents). A group is its kind, the folder's LAST name
+ * (null: a name that is not shown · '' : none), the ids of the project's agents working in it and its files. No path ever reaches this page.
+ */
+export interface ChangedGroup {
+  kind: 'project' | 'worktree';
+  name: string | null;
+  agent_ids: string[];
+  files: ChangedFile[];
+  more: boolean;
+  total: number;
+}
+
 /** the closed words a read can end with — the computer's (`code` of a failed read) and the server's refusals; the screen writes the sentence */
 export type ChangesProblem =
   | 'not_allowed' | 'unreachable' | 'remote_off' | 'busy' | 'too_fast' | 'session_gone' | 'expired'
-  | 'no_folder' | 'not_enabled' | 'not_a_repo' | 'not_repo_root' | 'unsafe_repo_config' | 'unsupported_repo' | 'state_inside' | 'git_missing' | 'timeout' | 'upload_failed' | 'failed';
+  | 'no_folder' | 'no_project_folder' | 'not_enabled' | 'not_a_repo' | 'not_repo_root' | 'unsafe_repo_config' | 'unsupported_repo' | 'state_inside' | 'git_missing' | 'timeout' | 'upload_failed' | 'failed';
 
 export type ChangesState =
   | { kind: 'idle' }
   | { kind: 'asking' }
   | { kind: 'waiting'; commandId: string; since: number }
-  | { kind: 'ready'; files: ChangedFile[]; more: boolean; total: number; at: number }
+  | { kind: 'ready'; files: ChangedFile[]; /** story 5166: a project read's folders (null: a read of one session's folder) */ groups: ChangedGroup[] | null; more: boolean; total: number; at: number }
   | { kind: 'problem'; problem: ChangesProblem; /** a new ask may help (the line says «다시 불러오기») */ retry: boolean };
 
 export interface ChangesDeps {
@@ -66,6 +79,18 @@ export function normalizeFile(raw: unknown): ChangedFile | null {
   };
 }
 
+/** story 5166: the groups of a project read, each file kept only if it has the shape (a group of a kind this page does not know is shown as a working folder) */
+export function normalizeGroup(raw: unknown): ChangedGroup | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const files = Array.isArray(r.files) ? r.files.map(normalizeFile).filter((f): f is ChangedFile => f !== null) : [];
+  const ids = Array.isArray(r.agent_ids) ? r.agent_ids.filter((x): x is string => typeof x === 'string') : [];
+  return {
+    kind: r.kind === 'project' ? 'project' : 'worktree', name: r.hidden === true ? null : typeof r.name === 'string' ? r.name : null, agent_ids: ids, files,
+    more: r.more === true, total: typeof r.total === 'number' && Number.isFinite(r.total) && r.total >= 0 ? r.total : files.length,
+  };
+}
+
 /** the server's refusal / the computer's code → one of the closed words */
 export function problemOf(httpStatus: number, code: string | undefined): { problem: ChangesProblem; retry: boolean } {
   const c = code ?? '';
@@ -76,6 +101,7 @@ export function problemOf(httpStatus: number, code: string | undefined): { probl
   if (httpStatus === 429 || c === 'changes_too_fast') return { problem: 'too_fast', retry: true };
   if (httpStatus === 404 && (c === 'session_not_found' || c === 'agent_not_found')) return { problem: 'session_gone', retry: false };
   if (c === 'no_folder') return { problem: 'no_folder', retry: false };
+  if (c === 'no_project_folder' || c === 'unknown_project') return { problem: 'no_project_folder', retry: false }; // story 5166: this computer keeps no folder for the room's project — the one place the screen says so
   if (c === 'not_enabled') return { problem: 'not_enabled', retry: false }; // story 4983 AC5/AC6: the person turned «폰에서 파일 보기» off for this folder on the computer — a retry cannot change that
   if (c === 'not_a_repo') return { problem: 'not_a_repo', retry: false };
   if (c === 'not_repo_root') return { problem: 'not_repo_root', retry: false };
@@ -97,7 +123,7 @@ const errorCode = async (res: Response): Promise<string | undefined> => {
  * (ready · problem) or was cancelled. `cancelled()` is asked between steps — a closed sheet stops looking.
  */
 export async function loadChanges(
-  { agentId, sessionKey }: { agentId: string; sessionKey: string },
+  { agentId, sessionKey, projectId }: { agentId: string; sessionKey: string; /** story 5166: the room's project — the read then covers the project's folders on that computer */ projectId?: string | null },
   deps: ChangesDeps,
   onState: (s: ChangesState) => void,
   cancelled: () => boolean,
@@ -106,7 +132,7 @@ export async function loadChanges(
   let commandId: string;
   try {
     const res = await deps.fetch(deps.paths.ask(agentId), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_key: sessionKey }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(projectId ? { session_key: sessionKey, project_id: projectId } : { session_key: sessionKey }),
     });
     if (cancelled()) return;
     if (!res.ok) { const { problem, retry } = problemOf(res.status, await errorCode(res)); onState({ kind: 'problem', problem, retry }); return; }
@@ -128,7 +154,7 @@ export async function loadChanges(
     if (res.status === 429) { await res.body?.cancel().catch(() => {}); continue; } // looked too soon: the next look waits its turn
     if (res.status === 404) { onState({ kind: 'problem', problem: 'expired', retry: true }); return; } // taken already, expired, or no longer this person's — a new ask is the way
     if (!res.ok) { const { problem, retry } = problemOf(res.status, await errorCode(res)); onState({ kind: 'problem', problem, retry }); return; }
-    let j: { state?: string; code?: string | null; files?: unknown[] | null; more?: boolean; total?: number };
+    let j: { state?: string; code?: string | null; files?: unknown[] | null; groups?: unknown[] | null; more?: boolean; total?: number };
     try {
       const parsed: unknown = await res.json();
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
@@ -140,15 +166,22 @@ export async function loadChanges(
     }
     if (Array.isArray(j.files)) {
       const files = j.files.map(normalizeFile).filter((f): f is ChangedFile => f !== null);
-      onState({ kind: 'ready', files, more: j.more === true, total: typeof j.total === 'number' ? j.total : files.length, at: deps.now() });
+      const groups = Array.isArray(j.groups) ? j.groups.map(normalizeGroup).filter((g): g is ChangedGroup => g !== null) : null;
+      onState({ kind: 'ready', files, groups, more: j.more === true, total: typeof j.total === 'number' ? j.total : files.length, at: deps.now() });
       return;
+    }
+    // story 5166: a computer whose app is older than this ask refuses the project form (`schema_rejected` — its schema is exactly {session_key}): the same ask goes again as before, for this session's folder alone,
+    // after the server's pause between asks — the person still sees a list, never a refusal for an app that is merely old
+    if (j.state === 'rejected' && j.code === 'schema_rejected' && projectId) {
+      if (!(await deps.sleep(RETRY_PAUSE_MS)) || cancelled()) return;
+      return loadChanges({ agentId, sessionKey }, deps, onState, cancelled);
     }
     if (j.state === 'failed' || j.state === 'rejected') {
       const { problem, retry } = problemOf(200, j.code ?? undefined);
       onState({ kind: 'problem', problem: j.state === 'rejected' && j.code === 'expired' ? 'expired' : problem, retry });
       return;
     }
-    if (j.state === 'done') { onState({ kind: 'ready', files: [], more: false, total: 0, at: deps.now() }); return; } // the computer ended without a list: nothing to show
+    if (j.state === 'done') { onState({ kind: 'ready', files: [], groups: null, more: false, total: 0, at: deps.now() }); return; } // the computer ended without a list: nothing to show
     // still pending (queued · delivered · acked): look again
   }
 }

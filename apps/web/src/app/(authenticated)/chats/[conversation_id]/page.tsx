@@ -618,6 +618,8 @@ export default function ConversationPage() {
             <AgentSessionStrip
               agentId={headerAvatarParticipant.member_id}
               conversationId={conversation_id}
+              projectId={roomProjectId ?? null}
+              agentName={headerAvatarParticipant.name}
               onRecordsOpener={takeStripRecordsOpener}
               // story 5106 (PO 12-02): from lg up the strip IS the head of a DM with an agent — ONE row: tag · state · computer · people · «바뀐 파일» · «⋯» (it was the room head's two rows + the strip's two)
               head={isBelowLg ? undefined : { tag: headTag, subline: headSubline, chips: headChips, moreCount: headMoreCount, addLabel: t('addParticipants'), onAdd: meta ? () => setShowAddParticipant(true) : undefined, trailing: meta ? headTrailing : null }}

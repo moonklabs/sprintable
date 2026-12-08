@@ -33,11 +33,11 @@ let root: Root;
 beforeEach(() => { fetchWithAuth.mockReset(); container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); });
 
-async function render(locale: 'ko' | 'en' = 'ko') {
+async function render(locale: 'ko' | 'en' = 'ko', projectId?: string) {
   await act(async () => {
     root.render(
       <NextIntlClientProvider locale={locale} messages={locale === 'ko' ? koMessages : enMessages} timeZone="Asia/Seoul">
-        <AgentSessionStrip agentId="a-1" conversationId="c-1" />
+        <AgentSessionStrip agentId="a-1" conversationId="c-1" {...(projectId ? { projectId } : {})} />
       </NextIntlClientProvider>,
     );
   });
@@ -654,5 +654,17 @@ describe('the «바뀐 파일» button (story 4951 ①c)', () => {
     const post = fetchWithAuth.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST');
     expect(post?.[0]).toBe('/api/agents/a-1/desktop-changes');
     expect(JSON.parse(String((post![1] as RequestInit).body))).toEqual({ session_key: 's-77' });
+  });
+  it('story 5166 (P3b): in a room that has a project the sheet asks for the PROJECT too — {session_key, project_id}', async () => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Response(JSON.stringify({ command_id: '33333333-4444-4555-8666-777777777777' }), { status: 201 });
+      if (String(url).includes('desktop-changes')) return new Response(JSON.stringify({ state: 'done', files: [], groups: [], more: false, total: 0 }), { status: 200 });
+      return view({ can_read_changes: true, session_key: 's-77', state: 'idle' });
+    });
+    await render('ko', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    await act(async () => { (button() as HTMLButtonElement).click(); });
+    for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve(); });
+    const post = fetchWithAuth.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST');
+    expect(JSON.parse(String((post![1] as RequestInit).body))).toEqual({ session_key: 's-77', project_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
   });
 });

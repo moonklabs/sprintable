@@ -31,6 +31,14 @@ describe('POST /api/agents/[id]/desktop-changes', () => {
     expect(new URL(req.url).search).toBe('');
   });
 
+  it('story 5166 (P3b): the room\'s project_id (a string) goes on with the session_key — and nothing else of the body does; a project_id that is not a string is dropped', async () => {
+    await POST(post({ session_key: 's-1', project_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', path: '/Users/x', folder: '/' }), params(AGENT));
+    expect(await (proxy.mock.calls[0] as [Request, string])[0].json()).toEqual({ session_key: 's-1', project_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
+    proxy.mockClear();
+    await POST(post({ session_key: 's-1', project_id: { x: 1 } }), params(AGENT));
+    expect(await (proxy.mock.calls[0] as [Request, string])[0].json()).toEqual({ session_key: 's-1' });
+  });
+
   it('a body that is not an object is 422 and a non-UUID agent is 404 — neither calls the server', async () => {
     expect((await POST(post([1]), params(AGENT))).status).toBe(422);
     expect((await POST(new Request('http://localhost:3000/x', { method: 'POST', body: 'not json' }), params(AGENT))).status).toBe(422);
