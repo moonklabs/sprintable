@@ -72,7 +72,7 @@ describe('RecipeDetailView — 9단계 스텝퍼·게이트 4(live/building 실�
     expect(stepper.textContent).not.toContain('draft');
     // 요약: 단계 9 · 게이트 3(concept_confirmed·structure_passed·pending_approval) · 역할 3.
     expect(container.textContent).toMatch(/단계\s*9/);
-    expect(container.textContent).toMatch(/게이트\s*3/);
+    expect(container.textContent).toMatch(/결재\s*3/);
     expect(container.textContent).toMatch(/역할\s*3/);
   });
 

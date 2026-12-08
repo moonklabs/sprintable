@@ -8,8 +8,8 @@ import ko from '../../../messages/ko.json';
 import en from '../../../messages/en.json';
 
 describe('story #2365 — 게이트 승인 대기 배지 vs glance 서랍 빈상태, 둘 다 «무엇을 세는지»가 문구에 있다', () => {
-  it('ko: nextMakerPendingApproval은 «게이트»를 명시한다(단순 「승인 대기」로 되돌아가면 안 된다)', () => {
-    expect(ko.flow.nextMakerPendingApproval).toContain('게이트');
+  it('ko: nextMakerPendingApproval은 «결재»를 명시한다(단순 「승인 대기」로 되돌아가면 안 된다)', () => {
+    expect(ko.flow.nextMakerPendingApproval).toContain('결재');
     expect(ko.flow.nextMakerPendingApproval).not.toBe('승인 대기');
   });
 
