@@ -51,6 +51,12 @@ class StorageProvider(abc.ABC):
         다른 provider로 배포된 self-host가 FE에 틀린 헤더 계약을 내려준다(서명 불일치로
         PUT 자체가 깨짐). 순수함수(I/O 없음) — provider 인스턴스의 정적 속성일 뿐이라 sync."""
 
+    def public_url(self, container: str, object_path: str) -> str:
+        """서명 없이 읽히는(public-read 컨테이너용) 영구 주소 — avatar처럼 DB에 오래 저장되는 값.
+        기본 = GCS 공개 버킷 형식(기존 동작 그대로 · gcs 배포 무회귀). 저장소가 다른 주소를 서빙하면
+        (local = 웹 서빙 길) 그 구현이 덮어쓴다. 순수함수(I/O 없음)."""
+        return f"https://storage.googleapis.com/{container}/{object_path}"
+
     @abc.abstractmethod
     async def delete_object(self, container: str, object_path: str) -> bool:
         """객체 hard-delete(S8 grace cron). 이미 없으면 True(멱등)·실패 시 False(best-effort·호출부 계속)."""

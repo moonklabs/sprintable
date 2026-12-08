@@ -38,6 +38,19 @@ export class LocalDiskStorageService implements IStorageService {
     return { url: objectPath };
   }
 
+  /** «없을 때만 쓴다»(create_only). 이미 있으면 false — 확인과 쓰기가 한 동작(`wx`)이라 동시에 두 번 와도 하나만 쓴다. */
+  async putObjectIfAbsent(container: string, objectPath: string, body: Buffer): Promise<boolean> {
+    const target = this.resolveSafe(container, objectPath);
+    await mkdir(dirname(target), { recursive: true });
+    try {
+      await writeFile(target, body, { flag: 'wx' });
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+  }
+
   async signRead(
     container: string,
     objectPath: string,

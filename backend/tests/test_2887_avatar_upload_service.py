@@ -30,6 +30,7 @@ def avatar_service(monkeypatch):
     monkeypatch.setenv("STORAGE_PROVIDER", "local")
     monkeypatch.setenv("STORAGE_LOCAL_ROOT", tmp_root)
     monkeypatch.setenv("GCS_AVATARS_BUCKET", "test-avatars-bucket")
+    monkeypatch.setenv("STORAGE_LOCAL_SERVE_BASE_URL", "http://app.test")
     import app.services.avatar_upload as mod
     importlib.reload(mod)
     yield mod
@@ -38,7 +39,9 @@ def avatar_service(monkeypatch):
 
 @pytest.fixture
 def avatar_service_unconfigured(monkeypatch):
+    """버킷 env 없음 + 저장소가 gcs(= 버킷이 꼭 있어야 하는 배포) → 503. local은 아래 별도 시험."""
     monkeypatch.delenv("GCS_AVATARS_BUCKET", raising=False)
+    monkeypatch.setenv("STORAGE_PROVIDER", "gcs")
     import app.services.avatar_upload as mod
     importlib.reload(mod)
     yield mod
@@ -122,7 +125,7 @@ async def test_confirm_upload_succeeds_and_returns_public_url(avatar_service):
     new_url = await avatar_service.confirm_upload(
         org_id=org_id, member_id=member_id, object_path=object_path, previous_avatar_url=None,
     )
-    assert new_url == f"https://storage.googleapis.com/test-avatars-bucket/{object_path}"
+    assert new_url == f"http://app.test/api/storage/local/test-avatars-bucket/{object_path}"
 
 
 @pytest.mark.asyncio
@@ -142,7 +145,7 @@ async def test_confirm_upload_deletes_old_blob_on_replace():
 
         old_path = f"avatar/{org_id}/{member_id}/{uuid.uuid4().hex}.png"
         await provider.put_object(avatar_service.AVATARS_BUCKET, old_path, b"old", content_type="image/png")
-        old_url = f"https://storage.googleapis.com/test-avatars-bucket/{old_path}"
+        old_url = avatar_service._public_url("test-avatars-bucket", old_path)
 
         new_path = f"avatar/{org_id}/{member_id}/{uuid.uuid4().hex}.png"
         await provider.put_object(avatar_service.AVATARS_BUCKET, new_path, b"new", content_type="image/png")
@@ -178,7 +181,7 @@ async def test_confirm_upload_survives_transient_old_blob_delete_failure(avatar_
 
     old_path = f"avatar/{org_id}/{member_id}/{uuid.uuid4().hex}.png"
     await provider.put_object(avatar_service.AVATARS_BUCKET, old_path, b"old", content_type="image/png")
-    old_url = f"https://storage.googleapis.com/test-avatars-bucket/{old_path}"
+    old_url = avatar_service._public_url("test-avatars-bucket", old_path)
 
     new_path = f"avatar/{org_id}/{member_id}/{uuid.uuid4().hex}.png"
     await provider.put_object(avatar_service.AVATARS_BUCKET, new_path, b"new", content_type="image/png")
@@ -201,7 +204,7 @@ async def test_delete_avatar_removes_blob(avatar_service):
     object_path = f"avatar/{org_id}/{member_id}/{uuid.uuid4().hex}.png"
     provider = avatar_service.get_storage_provider()
     await provider.put_object(avatar_service.AVATARS_BUCKET, object_path, b"x", content_type="image/png")
-    url = f"https://storage.googleapis.com/test-avatars-bucket/{object_path}"
+    url = avatar_service._public_url("test-avatars-bucket", object_path)
 
     await avatar_service.delete_avatar(current_avatar_url=url)
 
@@ -230,3 +233,45 @@ async def test_delete_avatar_unconfigured_bucket_is_503(avatar_service_unconfigu
     assert exc_info.value.status_code == 503
     assert exc_info.value.code == "AVATAR_UPLOAD_NOT_CONFIGURED"
     # no exception = pass
+
+
+@pytest.fixture
+def avatar_service_local_no_bucket_env(monkeypatch):
+    """저장소 local + GCS_AVATARS_BUCKET 없음 — 데스크톱 앱 서버·self-host 기본 모양."""
+    tmp_root = tempfile.mkdtemp(prefix="avatar-test-local-")
+    monkeypatch.setenv("STORAGE_PROVIDER", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", tmp_root)
+    monkeypatch.setenv("STORAGE_LOCAL_SERVE_BASE_URL", "http://127.0.0.1:53108")
+    monkeypatch.delenv("GCS_AVATARS_BUCKET", raising=False)
+    import app.services.avatar_upload as mod
+    importlib.reload(mod)
+    yield mod
+    shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+@pytest.mark.asyncio
+async def test_local_provider_needs_no_bucket_env_and_confirm_returns_the_local_serving_address(
+    avatar_service_local_no_bucket_env,
+):
+    """5156 — local 저장소에서는 GCS_AVATARS_BUCKET 없이도 503이 아니고, confirm이 돌려주는
+    avatar_url이 GCS 주소가 아니라 이 서버의 웹 서빙 주소다(GCS 주소를 박으면 이 컴퓨터에선 403이라
+    사진이 안 보인다 — 실측 5156 AC8)."""
+    svc = avatar_service_local_no_bucket_env
+    org_id, member_id = uuid.uuid4(), uuid.uuid4()
+
+    issued = await svc.create_upload_url(org_id=org_id, member_id=member_id, content_type="image/png")
+    object_path = issued["object_path"]
+    assert issued["public_url"] == f"http://127.0.0.1:53108/api/storage/local/avatars/{object_path}"
+    assert "googleapis" not in issued["public_url"] and "googleapis" not in issued["upload_url"]
+
+    provider = svc.get_storage_provider()
+    await provider.put_object("avatars", object_path, b"png-bytes", content_type="image/png")
+    new_url = await svc.confirm_upload(
+        org_id=org_id, member_id=member_id, object_path=object_path, previous_avatar_url=None,
+    )
+    assert new_url == issued["public_url"]
+
+    # 교체·삭제도 같은 주소 모양을 알아본다(canonical) — 구 사진이 디스크에 남지 않는다.
+    assert svc.canonical_avatar_object_path(new_url) == object_path
+    await svc.delete_avatar(current_avatar_url=new_url)
+    assert (await provider.head_object("avatars", object_path)) is None

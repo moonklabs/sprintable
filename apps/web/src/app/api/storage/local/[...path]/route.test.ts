@@ -161,4 +161,69 @@ describe('/api/storage/local/[...path]', () => {
     const res = await putThenGet('chat/p1/c1/hello.txt', 'x');
     expect(res.headers.get('cache-control')).toBe('private, no-store');
   });
+
+  // ── 5156 — create_only(«이미 있으면 거절») : BE가 PUT-NEW 접두어 + create_only=1로 발급한다 ──
+  const putParams = (objectPath: string) => ({ params: Promise.resolve({ path: [CONTAINER, ...objectPath.split('/')] }) });
+
+  it('PUT create_only: 없을 때는 200으로 쓰고, 이미 있으면 412이며 기존 내용이 그대로다', async () => {
+    const { PUT } = await import('./route');
+    const exp = Date.now() + 60_000;
+    const sig = signLocalObject(SECRET, CONTAINER, OBJECT_PATH, exp, 'PUT_NEW');
+    const mk = (body: string) => new Request(url(`${CONTAINER}/${OBJECT_PATH}`, { exp: String(exp), sig, create_only: '1' }), { method: 'PUT', body });
+
+    expect((await PUT(mk('first') as never, putParams(OBJECT_PATH))).status).toBe(200);
+    expect((await PUT(mk('second — a replay with the same URL') as never, putParams(OBJECT_PATH))).status).toBe(412);
+    expect(await readFile(join(root, CONTAINER, OBJECT_PATH), 'utf8')).toBe('first');
+  });
+
+  it('PUT create_only: 일반 PUT 서명에 create_only=1을 붙이면 403(서명 공간이 다르다)', async () => {
+    const { PUT } = await import('./route');
+    const exp = Date.now() + 60_000;
+    const plainSig = signLocalObject(SECRET, CONTAINER, OBJECT_PATH, exp, 'PUT');
+    const req = new Request(url(`${CONTAINER}/${OBJECT_PATH}`, { exp: String(exp), sig: plainSig, create_only: '1' }), { method: 'PUT', body: 'x' });
+    expect((await PUT(req as never, putParams(OBJECT_PATH))).status).toBe(403);
+  });
+
+  it('PUT create_only: create_only 서명에서 create_only=1을 떼어 «덮어쓰기 PUT»으로 바꾸면 403', async () => {
+    const { PUT } = await import('./route');
+    const exp = Date.now() + 60_000;
+    const newSig = signLocalObject(SECRET, CONTAINER, OBJECT_PATH, exp, 'PUT_NEW');
+    const req = new Request(url(`${CONTAINER}/${OBJECT_PATH}`, { exp: String(exp), sig: newSig }), { method: 'PUT', body: 'overwrite' });
+    expect((await PUT(req as never, putParams(OBJECT_PATH))).status).toBe(403);
+  });
+
+  // ── 5156 — avatar는 DB에 영구 주소로 남는다 → 서명 없이 읽히는 «공개 컨테이너»(GCS public-read 버킷과 같은 뜻) ──
+  async function putAvatar(container: string, objectPath: string, content: string) {
+    const { PUT } = await import('./route');
+    const exp = Date.now() + 60_000;
+    const sig = signLocalObject(SECRET, container, objectPath, exp, 'PUT');
+    const res = await PUT(new Request(url(`${container}/${objectPath}`, { exp: String(exp), sig }), { method: 'PUT', body: content }) as never,
+      { params: Promise.resolve({ path: [container, ...objectPath.split('/')] }) });
+    expect(res.status).toBe(200);
+  }
+  const getUnsigned = async (container: string, objectPath: string) => {
+    const { GET } = await import('./route');
+    return GET(new Request(`http://localhost/api/storage/local/${container}/${objectPath}`) as never,
+      { params: Promise.resolve({ path: [container, ...objectPath.split('/')] }) });
+  };
+
+  it('GET: avatar 컨테이너의 avatar/ 이미지는 서명 없이 읽히고 이미지 형식 + nosniff로만 내려간다', async () => {
+    await putAvatar('avatars', 'avatar/o1/m1/abc.png', 'png-bytes');
+    const res = await getUnsigned('avatars', 'avatar/o1/m1/abc.png');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(Buffer.from(await res.arrayBuffer()).toString('utf8')).toBe('png-bytes');
+  });
+
+  it.each([
+    ['다른 컨테이너(첨부)', CONTAINER, 'avatar/o1/m1/abc.png'],
+    ['avatar/ 밖 경로', 'avatars', 'secret/o1/abc.png'],
+    ['svg(스크립트를 담을 수 있는 형식)', 'avatars', 'avatar/o1/m1/abc.svg'],
+    ['html', 'avatars', 'avatar/o1/m1/abc.html'],
+    ['.. 경로 이탈', 'avatars', 'avatar/../../etc/passwd.png'],
+  ])('GET: 공개가 아닌 것은 서명 없이 못 읽는다 — %s → 403', async (_label, container, objectPath) => {
+    const res = await getUnsigned(container, objectPath);
+    expect(res.status).toBe(403);
+  });
 });
