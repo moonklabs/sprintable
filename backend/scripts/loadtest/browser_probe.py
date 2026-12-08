@@ -131,6 +131,19 @@ def pct(xs: list[float], p: float) -> float | None:
     return round(s[min(len(s) - 1, int(p / 100 * len(s)))])
 
 
+def page_open_summary(rows: list[tuple[str, float]], seconds: float) -> dict:
+    by: dict[str, list[float]] = {}
+    for path, ms in rows:
+        by.setdefault(path, []).append(ms)
+    static = {k: v for k, v in by.items() if k.startswith("/_next/static")}
+    other = sorted(((k, v) for k, v in by.items() if k not in static), key=lambda kv: -sum(kv[1]))
+    st = [ms for v in static.values() for ms in v]
+    return {"seconds": round(seconds, 1), "n": len(rows),
+            "static": {"n": len(st), "slowest_ms": round(max(st)) if st else None},
+            # every non-static request: path, count, total ms, slowest ms (the page document, the web app's own routes, the API)
+            "requests": [[path, len(xs), round(sum(xs)), round(max(xs))] for path, xs in other]}
+
+
 def chromium_path() -> str | None:
     hits = sorted(glob.glob(os.path.expanduser("~/Library/Caches/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell")))
     return hits[-1] if hits else None
@@ -144,6 +157,16 @@ async def main(a: argparse.Namespace) -> dict:
         if a.init_script:  # what-if: patch the page before its own scripts run (e.g. a candidate fix) and measure the difference
             await ctx.add_init_script(path=a.init_script)
         page = await ctx.new_page()
+        # the page opening (goto → the window): every request it made and how long each took to answer — what one person opening a page costs
+        load_reqs: list[tuple[str, float]] = []
+        load_t0 = time.perf_counter()
+
+        def on_load_done(r) -> None:
+            t = r.timing
+            if t and t.get("responseEnd", -1) >= 0:
+                load_reqs.append((re.sub(r"[0-9a-f-]{36}", ":id", r.url.split("?")[0].replace(a.base, "")), t["responseEnd"]))
+
+        page.on("requestfinished", on_load_done)
         if a.token:  # a session minted by the seeder (signing 100 people in through the form would hit the sign-in limit): the web app reads it from `sp_at`
             await ctx.add_cookies([{"name": "sp_at", "value": a.token, "url": a.base}])
             await page.goto(a.base + (a.stay_url or "/"))
@@ -157,6 +180,8 @@ async def main(a: argparse.Namespace) -> dict:
             if a.stay_url:
                 await page.goto(a.base + a.stay_url)
         await page.wait_for_timeout(3000)  # settle: first loads and stream connect are not part of the window
+        page.remove_listener("requestfinished", on_load_done)
+        load_s = time.perf_counter() - load_t0
 
         reqs: Counter = Counter()
         page.on("request", lambda r: reqs.update([re.sub(r"[0-9a-f-]{36}", ":id", r.url.split("?")[0].replace(a.base, ""))]))
@@ -244,6 +269,7 @@ async def main(a: argparse.Namespace) -> dict:
                      "painted": {"n": len(paint), "p50": pct(paint, 50), "p95": pct(paint, 95), "max": max(paint) if paint else None}},
         "delivery_timeline": timeline,  # per agent message [due, received] and when each stream opened / errored, epoch ms
         "sse_received": sse,  # stream frames the tab got in the window (navout reloads reset this, so it covers the last page only)
+        "page_open": page_open_summary(load_reqs, load_s),
         "requests": {"n": sum(reqs.values()), "per_s": round(sum(reqs.values()) / wall, 1), "top": reqs.most_common(12)},
     }
 

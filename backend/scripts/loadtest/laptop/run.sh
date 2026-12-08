@@ -64,6 +64,18 @@ if [[ -n "${PYSPY:-}" ]]; then
      P=\$(grep -lxE 'uvicorn|python[0-9.]*' /proc/[0-9]*/comm | head -1 | cut -d/ -f3); \$PS record -p \$P -d 60 -r 100 -f raw -o /tmp/p.txt --nonblocking >/dev/null 2>&1; cat /tmp/p.txt" \
     > "$R.pyspy.raw") & bg+=($!)
 fi
+# PYSPY_AT="<off>:<dur> ..." — py-spy of EVERY API process (the uvicorn parent and its workers, --subprocesses) for <dur> s starting <off> s
+# after the browsers open their pages (run_fleet.sh opens them at RAMP + 30): e.g. "-2:15 80:15" = the page-open burst vs a quiet stretch.
+# → .pyspy-at<off>.raw, summarized in .pyspy-at<off>.txt
+for w in ${PYSPY_AT:-}; do
+  off=${w%%:*}; dur=${w##*:}
+  at=$(( $(date +%s) + RAMP + 30 + off ))  # the fleet starts right after this loop; install first, then wait for this epoch inside
+  (docker run --rm --pid=container:$PERF_PROJECT-backend-1 --cpuset-cpus 4,5 --cap-add SYS_PTRACE --user root --entrypoint sh sprintable-load-backend -c \
+    "pip install -q py-spy >/dev/null 2>&1; PS=\$(command -v py-spy || find / -name py-spy -type f 2>/dev/null | head -1); \
+     P=\$(grep -lxE 'uvicorn|python[0-9.]*' /proc/[0-9]*/comm | cut -d/ -f3 | sort -n | head -1); \
+     W=\$(( $at - \$(date +%s) )); [ \$W -gt 0 ] && sleep \$W; \
+     \$PS record -p \$P --subprocesses -d $dur -r 100 -f raw -o /tmp/p.txt --nonblocking >/dev/null 2>&1; cat /tmp/p.txt" > "$R.pyspy-at$off.raw") & bg+=($!)
+done
 (cd "$PERF_LT" && FLEET="$PERF_FLEET" FLEET_BASE=http://backend:8000 FLEET_STREAM_BASE=${SPLIT:+http://realtime:8000} WARM=0 CREDS="$R.creds.json" OUT="$PERF_RUNS" \
   SAMPLER="env PROJECT=$PERF_PROJECT $PERF_LT/sample_server.sh 5" PEOPLE=$PEOPLE ./run_fleet.sh "$label" > "$R.log" 2>&1) || echo "run_fleet exit $?"
 wait "${bg[@]}" 2>/dev/null || true
@@ -100,6 +112,7 @@ json.dump({"label": "$label", "stage": os.environ.get("STAGE", ""), "backend_rev
            "verdict_exit": $verdict}, open("$R.run.json", "w"), indent=1)
 EOF
 [[ -n "${PYSPY:-}" && -s "$R.pyspy.raw" ]] && python3 "$PERF_HERE/pyspy_route.py" "$R.pyspy.raw" | head -40 > "$R.pyspy.txt"
+for w in ${PYSPY_AT:-}; do off=${w%%:*}; [[ -s "$R.pyspy-at$off.raw" ]] && python3 "$PERF_HERE/pyspy_route.py" "$R.pyspy-at$off.raw" | head -60 > "$R.pyspy-at$off.txt"; done
 echo "== $label  backend $(echo "$rev" | cut -c1-9)  host load $load0 → $load1  ${others:+OTHER VMs: $others}"
 echo "   $calib"
 cat "$R.report"
