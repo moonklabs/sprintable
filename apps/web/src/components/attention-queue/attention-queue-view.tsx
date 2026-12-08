@@ -65,7 +65,7 @@ const ACTION_TONE: Record<AttentionQueueItem['actionTone'], string> = { primary:
 // story #3052(2984-S4) — 헤어라인 액센트(회귀가드) 단위 테스트를 위해 export(전체 폴링
 // 생명주기를 시뮬레이션하지 않고 highlighted prop만 직접 검증).
 /**
- * One «지금 개입할 것» row (4909 AC3 3단계): a ds ListRow — state chip · the claim on one line · the mono second line «종류 · 시간» · the verb at the end. The whole row IS the link (a real `<a href>`, stretched over the row), so the
+ * One «지금 확인할 일» row (4909 AC3 3단계): a ds ListRow — state chip · the claim on one line · the mono second line «종류 · 시간» · the verb at the end. The whole row IS the link (a real `<a href>`, stretched over the row), so the
  * browser's own «open in a new tab» · ⌘-click come with it — the old separate gate button went to the same place as the row, so it is gone (one place, not two). A plain click goes through the app's router (as the row always did);
  * a click with a modifier key (or a middle click) is left to the browser. Without an `href` the row is static (no link, no role — never an invented route).
  */

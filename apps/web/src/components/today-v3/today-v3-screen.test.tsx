@@ -71,7 +71,7 @@ describe('TodayV3Screen — 렌더 3', () => {
     await mount();
     expect(container.querySelector('h1')?.textContent).toBe('홈');
     const summary = container.querySelector('[data-testid="today-v3-results-summary"]');
-    expect(summary?.textContent).toBe('착지 미측정건 · 검수 통과 미측정건 · 열린 결함 미측정건 · 나간 글 0건.');
+    expect(summary?.textContent).toBe('완료한 스토리 미측정건 · 결재 승인 미측정건 · 열린 버그 미측정건 · 발행한 글 0건.');
   });
 
   it('⭐결정 N — needs_me N건이 렌더된다(고위험 카드 2)', async () => {
@@ -127,7 +127,7 @@ describe('TodayV3Screen — 렌더 3', () => {
   // 더 정밀하게 커버한다 — 이 화면 레벨에서 같은 행동을 다시 단언하지 않는다(DRY).
 
   // story #3962 CHANGES-2(페드루 PO C2) — 위험 등급 태그(고위험=amber 배지)·저위험은
-  // 개별 카드 대신 「저위험 N건」 한 줄로 묶인다. 「모아 승인」 실동작 검증은 story
+  // 개별 카드 대신 「저위험 N건」 한 줄로 묶인다. 「한꺼번에 승인」 실동작 검증은 story
   // #3964(today-v3-decisions.test.tsx)가 전담 — 여기선 그룹핑 표시만 확認.
   it('⭐위험 등급 태그·저위험 모아 승인 — 고위험은 배지·저위험은 묶여 한 줄로 표시된다', async () => {
     stubToday({
@@ -172,7 +172,7 @@ describe('TodayV3Screen — 렌더 3', () => {
     });
     await mount();
     const summary = container.querySelector('[data-testid="today-v3-results-summary"]');
-    expect(summary?.textContent).toBe('착지 6건 · 검수 통과 3건 · 열린 결함 2건 · 나간 글 0건.');
+    expect(summary?.textContent).toBe('완료한 스토리 6건 · 결재 승인 3건 · 열린 버그 2건 · 발행한 글 0건.');
   });
 });
 

@@ -191,7 +191,7 @@ for (const width of [390, 1440]) {
       await openServerDrawn(page, 'forgot', width);
       await page.locator(EMAIL).fill('before@example.test');
       await comeAlive(page);
-      expect(await page.locator('button:has-text("재설정 링크 전송")').first().isDisabled(), 'the submit matches what is on the screen').toBe(false);
+      expect(await page.locator('button:has-text("재설정 링크 보내기")').first().isDisabled(), 'the submit matches what is on the screen').toBe(false);
       expect(await val(page, EMAIL)).toBe('before@example.test');
     });
 

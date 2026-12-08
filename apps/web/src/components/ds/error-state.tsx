@@ -7,7 +7,7 @@ import { Icon } from './icon';
 import { stateBlockClass } from './state-block';
 
 export interface ErrorStateProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'title' | 'children' | 'className'> {
-  /** 한 줄 — 무엇을 못 했나. 안 주면 «문제가 발생했어요». */
+  /** 한 줄 — 무엇을 못 했나. 안 주면 «문제가 생겼어요». */
   title?: ReactNode;
   description?: ReactNode;
   /** 주면 «다시 시도» 단추(ds Button · 높이 40 · 폰 44)가 생긴다. */

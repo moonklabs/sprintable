@@ -116,7 +116,7 @@ describe('팀 목록 불러오는 중(story 4889)', () => {
   });
 });
 
-// story 5048 ⑤-⑨ — 에이전트 자리의 «목록 읽기 실패»는 손으로 그린 EmptyState 블록이 아니라 ds ErrorState 한 모양(제목 «문제가 발생했어요» · 설명 · ds «다시 시도» · role=alert).
+// story 5048 ⑤-⑨ — 에이전트 자리의 «목록 읽기 실패»는 손으로 그린 EmptyState 블록이 아니라 ds ErrorState 한 모양(제목 «문제가 생겼어요» · 설명 · ds «다시 시도» · role=alert).
 describe('팀 목록 읽기 실패(story 5048 ⑤-⑨)', () => {
   it('⭐읽기가 실패하면 ds ErrorState(role=alert · ds 다시 시도) — 누르면 다시 읽고 성공하면 목록이 선다', async () => {
     let fail = true;

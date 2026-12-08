@@ -69,10 +69,10 @@ describe('TodayV3AgentProgress — 취소 가능 필터', () => {
     expect(btn.disabled).toBe(true);
   });
 
-  it('⭐이미 cancel 필드가 있으면 버튼 대신 「정지 요청됨」 라벨', async () => {
+  it('⭐이미 cancel 필드가 있으면 버튼 대신 「멈춤 요청됨」 라벨', async () => {
     await mount([{ ...runningItem, status: 'cancel_requested', cancel: { requestedAt: '2026-09-17T00:01:00Z', reason: null, state: 'requested' } }]);
     expect(container.querySelector('[data-testid="today-v3-stop-action"]')).toBeNull();
-    expect(container.querySelector('[data-testid="today-v3-stop-requested-label"]')?.textContent).toBe('정지 요청됨');
+    expect(container.querySelector('[data-testid="today-v3-stop-requested-label"]')?.textContent).toBe('멈춤 요청됨');
   });
 });
 

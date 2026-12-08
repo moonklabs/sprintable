@@ -43,7 +43,7 @@ describe('NAV_GROUPS scope — story #9c5e82dc(IA·S3 AC1)', () => {
   // story #4116(2026-09-21) — org-generation-connectors 신설(연결·규칙, 채널 연결의
   // 형제 화면)로 21→22.
   // story #4183(2026-09-23, 유나 확認) — «준비 중» 화면뿐이던 org-memory를 nav에서 걷어 22→21.
-  // story #4885 — 새 구조 25(NAV_GROUPS 23 + 그 밖 2). story 5031(C1) — 그 밖에 «지금 개입할 것»(/loop-queue)이 더해 26(애매: 사람이 한 번 봐야 하는 큐라 project/org 어느 쪽도 아님).
+  // story #4885 — 새 구조 25(NAV_GROUPS 23 + 그 밖 2). story 5031(C1) — 그 밖에 «지금 확인할 일»(/loop-queue)이 더해 26(애매: 사람이 한 번 봐야 하는 큐라 project/org 어느 쪽도 아님).
   // story 5064 (K4) — org-card-templates(조직 스코프) 신설 26→27.
   it('항목 27개 전부가 scope 분류 대상이다(회귀 시 이 수부터 어긋난다)', () => {
     expect(allItems()).toHaveLength(27);
