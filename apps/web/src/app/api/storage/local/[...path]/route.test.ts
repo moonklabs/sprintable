@@ -240,6 +240,27 @@ describe('/api/storage/local/[...path]', () => {
     }
   });
 
+  it('GET: 컨테이너 폴더 자체가 root 밖으로 링크돼 있어도 밖 파일은 안 내준다 → 404', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'sp-storage-outside-c-'));
+    try {
+      await mkdir(join(outside, 'avatar', 'o1'), { recursive: true });
+      await writeFile(join(outside, 'avatar', 'o1', 'x.png'), 'TOP-SECRET');
+      await symlink(outside, join(root, 'avatars'));
+      const res = await getUnsigned('avatars', 'avatar/o1/x.png');
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toContain('TOP-SECRET');
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('GET: 디렉터리 · 경로 중간이 파일 같은 «없는 객체» 요청은 500이 아니라 404', async () => {
+    await putAvatar('avatars', 'avatar/o1/m1/abc.png', 'png-bytes');
+    expect((await getUnsigned('avatars', 'avatar/o1/m1/abc.png/deeper.png')).status).toBe(404); // ENOTDIR
+    await mkdir(join(root, 'avatars', 'avatar', 'dir.png'), { recursive: true });
+    expect((await getUnsigned('avatars', 'avatar/dir.png')).status).toBe(404); // 디렉터리(EISDIR)
+  });
+
   it('GET: 저장 뿌리(root) 자체가 링크여도 정상 아바타는 200 — 컨테이너 쪽도 실제 경로로 풀어 비교한다', async () => {
     // 맥은 /var · /tmp 가 /private/... 로 가는 링크라 저장 뿌리가 그 아래면 글자 비교만으로는 정상 파일까지 404 가 된다.
     const real = await mkdtemp(join(tmpdir(), 'sp-storage-realroot-'));

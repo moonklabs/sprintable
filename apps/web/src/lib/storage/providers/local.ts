@@ -89,12 +89,16 @@ export class LocalDiskStorageService implements IStorageService {
   async readObject(container: string, objectPath: string): Promise<Buffer | null> {
     try {
       const target = this.resolveSafe(container, objectPath);
+      const realRoot = await realpath(this.root);
       const realBase = await realpath(resolve(this.root, container));
       const real = await realpath(target);
-      if (!real.startsWith(realBase + sep)) return null;
+      // 컨테이너 자체가 root 밖으로 링크돼 있어도(같은 부류의 탈출) 안 내준다.
+      if (!realBase.startsWith(realRoot + sep) || !real.startsWith(realBase + sep)) return null;
       return await readFile(real);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      // 없음 · 경로 중간이 파일 · 링크 고리 · 디렉터리 = «없는 객체»(404). 권한 등 나머지는 그대로 던져 500.
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP' || code === 'EISDIR') return null;
       throw e;
     }
   }
