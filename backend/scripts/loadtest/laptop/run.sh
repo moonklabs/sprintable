@@ -69,6 +69,13 @@ load1=$(sysctl -n vm.loadavg 2>/dev/null || uptime)
 
 set +e
 (cd "$PERF_LT" && python3 fleet_report.py "$R" --cores 4) > "$R.report" 2>&1; verdict=$?
+if [[ "$WORKING" == 0 || "$WORKING" == 0.0 ]] && grep -q '^FAIL  agent message on screen.*due→painted n=0 ' "$R.report"; then
+  # idle agents write nothing, so «agent message on screen» has no sample: NOT JUDGEABLE here (not a pass — stage 3 judges it). The
+  # verdict is every other line.
+  others=$(grep '^FAIL' "$R.report" | grep -v -c '^FAIL  agent message on screen' || true)
+  echo "INFO  idle run: «agent message on screen» has no sample (no messages) — not judgeable here, not counted as a pass; the verdict is every other line" >> "$R.report"
+  verdict=$(( others != 0 ))
+fi
 if [[ -n "$restart_t" ]]; then
   # a restart run: the asked-for restart drops every stream, so «every agent connected» (open the whole window) cannot hold by design —
   # the design's criterion for this stage is «back within 60 s», which recovery.py judges. Only that one line is replaced; every other
