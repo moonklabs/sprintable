@@ -182,6 +182,14 @@ async def lifespan(app: FastAPI):
 
         delivery_dispatcher_task = asyncio.create_task(delivery_dispatcher_loop())
 
+    if _wp_pipe_line_on():  # story 5153 10b-3a — the work-space pipe line: the guard (one supervised task) + the host-stream service; with the line off none of it exists
+        from app.services import wp_pipe_wiring as _wp_wiring_start
+
+        try:
+            await _wp_wiring_start.start()
+        except Exception:  # a pipe line that could not start must not take the server down: no service exists, the route answers like a missing path, and no offer is taken (nothing keeps the registry's guard clock)
+            logging.getLogger(__name__).exception("wp_pipe_start_failed: the pipe line stays off")
+
     lift_sweep_task = None
     if not _os.environ.get("PYTEST_CURRENT_TEST"):
         from app.services.desktop_limit_notice import lift_sweep_loop  # story 4781: the «working again» line waits for the hold, the sweep tells it when no report comes
@@ -225,10 +233,10 @@ async def lifespan(app: FastAPI):
             lift_sweep_task.cancel()
         if embedded_timers_task is not None:
             embedded_timers_task.cancel()
-        if _wp_pipe_line_on():  # story 5153 — every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
-            from app.services import wp_pipe_registry as _wp_reg
+        if _wp_pipe_line_on():  # story 5153 — the guard's task is cancelled and awaited, every stream and every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
+            from app.services import wp_pipe_wiring as _wp_wiring
 
-            await _wp_reg.registry().aclose()
+            await _wp_wiring.stop()
         if pool_holders_task is not None:
             pool_holders_task.cancel()
             try:
@@ -777,6 +785,9 @@ if _wp_pipe_line_on():  # story 5153 — the work-space pipe connect route; not 
     from app.routers import wp_pipe as _wp_pipe
 
     app.include_router(_wp_pipe.router)
+    from app.routers import wp_host_stream as _wp_host_stream  # story 5153 10b-3a — the computer's stream (`/api/v2/desktop/relay/wp/stream`); with the line off the path does not exist
+
+    app.include_router(_wp_host_stream.router)
 app.include_router(remote_control.router)  # story #4535 — the org's «원격 제어» switch
 app.include_router(desktop_endpoints.router)  # story #4801 — the addresses a device's agents use now (the app refreshes its stored ones)
 app.include_router(agent_permissions.router)  # story #4533 — an agent's permission request · the phones that answer

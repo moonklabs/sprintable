@@ -266,6 +266,191 @@ async def test_the_guards_setup_conditions_say_what_device_still_valid_says(worl
                    f"DELETE FROM remote_devices WHERE org_id = '{ORG}'")  # (a person may hold three keys)
 
 
+# ══ the host streams (10b-3a): the guard's second question, in the same statement ════════════════════════════════════════════════════════════
+
+
+async def live_token(setup_id) -> str:
+    return str((await _sql(fetch=f"SELECT id FROM desktop_device_tokens WHERE setup_id = '{setup_id}' AND revoked_at IS NULL"))[0][0])
+
+
+async def streams_alive(streams: list) -> set:
+    ans = await db.guard_query([], streams)
+    assert isinstance(ans, guardmod.Alive), ans
+    return set(ans.streams)  # `(setup, token)` pairs
+
+
+async def test_a_stream_is_alive_while_its_exact_token_row_its_computer_and_its_organization_hold(world):
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        tok = await live_token(sid)
+        assert await streams_alive([(str(sid), tok)]) == {(str(sid), tok)}
+        assert await streams_alive([]) == set()  # nothing asked: an answer that was RUN (the sentinel is there), and empty
+
+
+@pytest.mark.parametrize("flip", ["setup_revoked", "every_token_revoked", "remote_control_off", "confirmer_deactivated", "confirmer_deleted", "confirmer_lost_the_seat"])
+async def test_each_condition_flipped_alone_takes_exactly_that_stream_out(world, flip):
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        tok = await live_token(sid)
+        bystander_device, _ph, _d, _a = await stack(c, name="d5153 bystander")  # another computer of the same organization is only touched by the flips that are about the organization or the person
+        bsid = bystander_device["setup_id"]
+        asked = [(str(sid), tok), (str(bsid), await live_token(bsid))]
+        assert await streams_alive(asked) == set(asked)
+        await _sql(*FLIPS[flip](sid, phone_id, ORG))
+        left = await streams_alive(asked)
+        if flip in ("setup_revoked", "every_token_revoked"):
+            assert left == {asked[1]}, flip  # a flip about THIS computer takes exactly this stream
+        else:
+            assert left == set(), flip  # a flip about the organization or the confirming person takes the streams that rest on it
+
+
+async def test_a_stream_of_a_token_that_was_replaced_is_not_alive_even_though_the_computer_lives_on(world):
+    """B of the PO (12-08): the stream is bound to the EXACT token row it was opened with; a rotation (`issue_device_token`) revokes it"""
+    from app.services.desktop_relay import issue_device_token
+
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        old = await live_token(sid)
+        async with async_session_factory() as s:
+            async with s.begin():
+                await issue_device_token(s, uuid.UUID(str(sid)))
+        new = await live_token(sid)
+        assert new != old
+        assert await streams_alive([(str(sid), old)]) == set()  # the old token's stream goes
+        assert await streams_alive([(str(sid), new)]) == {(str(sid), new)}  # the new token's would not
+
+
+async def test_a_stream_naming_another_computers_token_or_a_setup_that_is_not_exchanged_is_not_alive(world):
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        other, _ph, _d, _a = await stack(c, name="d5153 other")
+        sid, osid = device["setup_id"], other["setup_id"]
+        assert await streams_alive([(str(sid), await live_token(osid))]) == set()  # (setup A, the token row of B)
+        assert await streams_alive([(str(uuid.uuid4()), await live_token(sid))]) == set()
+        await _sql(f"UPDATE desktop_setups SET exchanged_at = NULL WHERE id = '{sid}'")
+        assert await streams_alive([(str(sid), await live_token(sid))]) == set()
+
+
+async def test_the_streams_conditions_say_what_device_for_token_says(world):
+    """the stream's door is `device_for_token` (+ the switch + the exact live token row): held together by running both over the same states"""
+    from app.services.desktop_relay import device_for_token
+
+    states = [None, "setup_revoked", "every_token_revoked", "confirmer_deactivated", "confirmer_deleted", "confirmer_lost_the_seat"]
+    for state in states:
+        async with _client() as c:
+            device, phone_id, der, at = await stack(c, name=f"d5153 stream parity {state}")
+            sid = device["setup_id"]
+            tok = await live_token(sid)
+            if state:
+                await _sql(*FLIPS[state](sid, phone_id, ORG))
+            stream_says = (await streams_alive([(str(sid), tok)])) == {(str(sid), tok)}
+            async with async_session_factory() as s:
+                door_says = (await device_for_token(s, device["device_token"])) is not None
+            assert stream_says == door_says == (state is None), (state, stream_says, door_says)
+        await _sql(f"UPDATE users SET is_active = true, deleted_at = NULL WHERE id = '{OWNER}'", f"UPDATE org_members SET deleted_at = NULL WHERE org_id = '{ORG}'",
+                   f"DELETE FROM remote_devices WHERE org_id = '{ORG}'")
+
+
+async def test_pipes_and_streams_are_answered_by_one_statement_and_a_stream_error_is_a_failure_not_an_empty_set(world):
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        ident = await identity(sid, phone_id)
+        p = pid()
+        tok = await live_token(sid)
+        ans = await db.guard_query([(p, ident)], [(str(sid), tok)])
+        assert ans == guardmod.Alive(frozenset({p}), frozenset({(str(sid), tok)}))
+        # the typed answer covers the stream rows too: a replica / no sentinel / an error is `Failed` whatever was asked
+        rep = await db._run([], async_session_factory, db.STATEMENT_TIMEOUT_MS, "SELECT 'S' AS kind, false AS on_primary, NULL::bytea AS pipe_id, NULL::uuid AS stream_setup, NULL::uuid AS stream_token", [(str(sid), "x" * 0 + str(uuid.uuid4()))])
+        assert rep == guardmod.Failed("replica")
+        none = await db._run([], async_session_factory, db.STATEMENT_TIMEOUT_MS, "SELECT 'T' AS kind, true AS on_primary, NULL::bytea AS pipe_id, gen_random_uuid() AS stream_setup, gen_random_uuid() AS stream_token", [(str(sid), str(uuid.uuid4()))])
+        assert none == guardmod.Failed("no_sentinel")  # a stream row alone is not an answer: only the sentinel makes it one
+        bad = await db._run([], async_session_factory, db.STATEMENT_TIMEOUT_MS, "SELECT CAST('x' AS integer)", [(str(sid), str(uuid.uuid4()))])
+        assert bad == guardmod.Failed("error")
+
+
+async def test_the_one_statement_costs_a_bounded_time_for_many_pipes_and_streams(world):
+    """64 streams + 256 pipes in one statement (the process budget) answer well inside the statement timeout"""
+    import dataclasses
+    import time
+
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        ident = await identity(sid, phone_id)
+        pipes = [(pid(), dataclasses.replace(ident)) for _ in range(256)]
+        streams = [(str(sid), await live_token(sid))] + [(str(uuid.uuid4()), str(uuid.uuid4())) for _ in range(63)]
+        t0 = time.monotonic()
+        ans = await db.guard_query(pipes, streams)
+        took = time.monotonic() - t0
+        assert isinstance(ans, guardmod.Alive) and len(ans.pipe_ids) == 256 and ans.streams == {streams[0]}
+        assert took < db.STATEMENT_TIMEOUT_MS / 1000 / 2, took  # well inside the database's own limit (the number itself is measured in 10b-3c)
+
+
+async def test_the_routes_lookup_gives_the_setup_and_the_exact_token_row_and_nothing_for_anything_else(world):
+    """`/relay/wp/stream` opens only for a live device token of a computer whose organization has the switch on; the stream is bound to THAT token row"""
+    from app.routers import wp_host_stream as route
+
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        bearer = "Bearer " + device["device_token"]
+        assert await route._host(bearer) == (str(sid), await live_token(sid))
+        assert await route._host("bEaReR " + device["device_token"]) == (str(sid), await live_token(sid))  # the scheme word is read case-insensitively
+        assert await route._host("Bearer " + device["device_token"].lower()) is None  # the token itself is not
+        assert await route._host(None) is None and await route._host("") is None and await route._host("Bearer") is None and await route._host("Basic " + device["device_token"]) is None
+        assert await route._host("Bearer sdt_" + "x" * 40) is None
+        await _sql(*FLIPS["remote_control_off"](sid, phone_id, ORG))
+        assert await route._host(bearer) is None  # the organization's switch is off: the same «nothing»
+        await _sql(f"UPDATE organizations SET remote_control_enabled_at = now() WHERE id = '{ORG}'")
+        assert await route._host(bearer) == (str(sid), await live_token(sid))
+        await _sql(*FLIPS["every_token_revoked"](sid, phone_id, ORG))
+        assert await route._host(bearer) is None  # a revoked token
+
+
+async def test_the_routes_lookup_does_not_rely_on_the_door_alone_for_a_token_revoked_in_between(world, monkeypatch):
+    """`device_for_token` and the exact-row read are two statements: a token revoked BETWEEN them must not give a stream bound to a dead row — the door is made to say yes, the row read alone says no"""
+    from app.routers import wp_host_stream as route
+
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        await _sql(*FLIPS["every_token_revoked"](sid, phone_id, ORG))
+        real = route.relay.device_for_token
+
+        async def door_said_yes_a_moment_ago(db, token):
+            from app.models.desktop_setup import DesktopSetup
+
+            return await db.get(DesktopSetup, uuid.UUID(str(sid)))
+
+        monkeypatch.setattr(route.relay, "device_for_token", door_said_yes_a_moment_ago)
+        assert await route._host("Bearer " + device["device_token"]) is None
+        monkeypatch.setattr(route.relay, "device_for_token", real)
+
+
+# ══ read_pair_identity gives the generation of NOW, not of what the session read before ═════════════════════════════════════════════════════════
+
+
+async def test_read_pair_identity_is_not_fooled_by_a_row_the_session_already_holds(world):
+    """PO 12-08: the session keeps rows after a commit (`expire_on_commit=False`); a generation the trigger raised meanwhile must not be hidden by the copy the session already has. It errs only toward closing — still wrong to hide"""
+    from app.models.agent_permission import RemoteDevicePairing
+
+    async with _client() as c:
+        device, phone_id, der, at = await stack(c)
+        sid = device["setup_id"]
+        pairing_id = (await _sql(fetch=f"SELECT id FROM remote_device_pairings WHERE setup_id = '{sid}'"))[0][0]
+        async with async_session_factory() as s:
+            row = await s.get(RemoteDevicePairing, pairing_id)
+            assert row.generation == 0
+            await _sql(f"UPDATE remote_device_pairings SET removed_at = now() WHERE id = '{pairing_id}'")
+            await _sql(f"UPDATE remote_device_pairings SET removed_at = NULL WHERE id = '{pairing_id}'")  # the database says 2 now
+            got = await db.read_pair_identity(s, member_id=OWNER_TM, phone_id=uuid.UUID(str(phone_id)), setup_id=uuid.UUID(str(sid)))
+            assert got is not None and got.pairing_generation == 2
+
+
 # ── the answer is typed ──
 
 
@@ -314,7 +499,7 @@ async def test_the_guard_asks_the_primary_only():
     named |= {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     assert "read_session_factory" not in named  # the replica-capable factory is never named in code
     assert db.async_session_factory is async_session_factory
-    assert list(inspect.signature(db.guard_query).parameters) == ["asked"]  # no other statement and no other factory can be given to the guard's own query
+    assert list(inspect.signature(db.guard_query).parameters) == ["asked", "streams"]  # what to ask about, and nothing else: no other statement and no other factory can be given to the guard's own query
 
 
 # ══ read_pair_identity ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════

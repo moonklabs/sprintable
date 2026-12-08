@@ -469,14 +469,14 @@ async def test_n_offers_in_one_period_cost_at_most_one_extra_guard_query(n):
     q = Counting()
     g = guardmod.PipeGuard(reg, q, period_s=30)  # no regular round comes during this test: every extra query is a kick's
     g.start()
-    await until(lambda: len(q.calls) == 1)  # the first regular round runs at once
+    await until(lambda: g.empty_rounds == 1)  # the first regular round runs at once (nothing is open: it asks the database nothing)
     pids = [offer(reg, i + 1) for i in range(n)]
     for _ in pids:
         g.kick()  # N wake-ups with no yield between them
-    await until(lambda: len(q.calls) == 2)
+    await until(lambda: len(q.calls) == 1)
     await asyncio.sleep(0.05)  # a second extra round, if one were wrongly made, would show here
-    assert len(q.calls) == 2 and g.queries == 2  # the regular round + ONE extra
-    assert set(q.calls[1]) == set(pids)  # and it asked about EVERY pipe offered
+    assert len(q.calls) == 1 and g.queries == 1  # ONE extra statement for all N offers
+    assert set(q.calls[0]) == set(pids)  # and it asked about EVERY pipe offered
     assert all(reg._pipes[p].verified_at is not None for p in pids)
     await g.aclose()
     await reg.aclose()
@@ -487,7 +487,7 @@ async def test_a_kick_after_the_extra_round_waits_for_the_regular_one():
     q = Counting()
     g = guardmod.PipeGuard(reg, q, period_s=0.4)
     g.start()
-    await until(lambda: len(q.calls) == 1)
+    await until(lambda: g.empty_rounds == 1)
     t0 = len(q.calls)
     offer(reg, 1)
     g.kick()
@@ -505,14 +505,14 @@ async def test_a_second_kick_in_the_same_period_makes_no_round():
     q = Counting()
     g = guardmod.PipeGuard(reg, q, period_s=30)  # the regular round of this period is far away
     g.start()
-    await until(lambda: len(q.calls) == 1)
+    await until(lambda: g.empty_rounds == 1)
     offer(reg, 1)
     g.kick()
-    await until(lambda: len(q.calls) == 2)
+    await until(lambda: len(q.calls) == 1)
     offer(reg, 2)
     g.kick()
     await asyncio.sleep(0.1)
-    assert len(q.calls) == 2  # the extra round of this period was spent: the second pipe waits for the regular one
+    assert len(q.calls) == 1  # the extra round of this period was spent: the second pipe waits for the regular one
     await g.aclose()
     await reg.aclose()
 
@@ -770,12 +770,12 @@ async def test_two_workers_means_no_route_no_registry():
 
 
 async def test_main_uses_the_one_worker_rule_for_both_the_route_and_the_shutdown(monkeypatch):
-    """both gates in main.py go through `_wp_pipe_line_on` (the flag alone is not enough) — and the function really follows the worker count"""
+    """the gates in main.py go through `_wp_pipe_line_on` (the flag alone is not enough) — and the function really follows the worker count"""
     from app import main as appmain
     from app.core.config import settings
 
     src = open(appmain.__file__, encoding="utf-8").read()
-    assert src.count("_wp_pipe_line_on()") == 3 and not re.search(r"\bif\s+settings\.wp_pipe_enabled\s*:", src)  # the definition's own `def` line + the two gates; the flag alone gates nothing
+    assert src.count("_wp_pipe_line_on()") == 4 and not re.search(r"\bif\s+settings\.wp_pipe_enabled\s*:", src)  # the definition's own `def` line + the three gates (startup · route · shutdown); the flag alone gates nothing
     monkeypatch.setattr(settings, "wp_pipe_enabled", True)
     monkeypatch.setattr(sys, "argv", ["uvicorn", "app.main:app"])
     monkeypatch.delenv("WEB_CONCURRENCY", raising=False)
