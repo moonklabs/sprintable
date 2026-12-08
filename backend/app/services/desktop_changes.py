@@ -192,6 +192,11 @@ def _rows_of(files: list[ChangedFileReport]) -> list[dict]:
     return rows
 
 
+def _group_leaf(shown: str) -> str:
+    parts = [p for p in shown.replace("\\", "/").split("/") if p.strip()]
+    return parts[-1] if parts else ""
+
+
 def shaped(report: ChangesReport) -> dict:
     """The stored list: at most LIST_MAX rows, every name cleaned and cut, every sensitive name hidden (name and old name both), counts kept only for a shown row.
     story 5166: a project read's groups are shaped the same way, each group's folder name by the same rule (a sensitive folder name is not shown)."""
@@ -199,8 +204,8 @@ def shaped(report: ChangesReport) -> dict:
     if report.groups is not None:
         groups: list[dict] = []
         for g in report.groups[:GROUPS_MAX]:
-            full = _shown(g.name)
-            hidden = is_sensitive_path(full)
+            full = _group_leaf(_shown(g.name))  # a folder's LAST name only (a computer that sends a path does not get it shown), judged as a folder name: `.ssh` is hidden here though it is the last segment
+            hidden = _segment_sensitive(full, last=False) or is_sensitive_path(full)
             groups.append({
                 "kind": g.kind, "name": None if hidden else full[:NAME_MAX], "hidden": hidden, "agent_ids": [str(a) for a in g.agent_ids],
                 "files": _rows_of(g.files), "more": g.more or len(g.files) > LIST_MAX, "total": len(g.files),
@@ -386,6 +391,12 @@ async def write_result(db: AsyncSession, setup: DesktopSetup, command_id: uuid.U
     if still is None:
         await db.execute(delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id))
         raise DesktopRelayError(409, "changes_session_gone", "that session is no longer this agent's on that computer")
+    # the answer's shape follows the ask: a read for a project answers in groups alone, a read of the session's folder in files alone (a computer that mixes them is refused, not shown half)
+    asked_project = isinstance(cmd.payload, dict) and cmd.payload.get("project_id") is not None
+    if asked_project and (report.groups is None or report.files):
+        raise DesktopRelayError(422, "invalid_changes", "a read for a project answers in groups")
+    if not asked_project and report.groups is not None:
+        raise DesktopRelayError(422, "invalid_changes", "a read of a session's folder answers in files")
     stored = shaped(report)
     row.payload, row.written_at = stored, _now()
     await db.flush()
@@ -427,6 +438,12 @@ async def read_result(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
         may_read(setup, user_id) and await org_role(db, org_id, user_id) is not None and await remote_control.is_enabled(db, org_id)
         and await can_view(db, user_id=user_id, org_id=org_id, agent_id=agent_id)
     )
+    project_asked = cmd.payload.get("project_id") if isinstance(cmd.payload, dict) else None
+    if allowed and project_asked is not None:  # story 5166: the person's way into THIS project is asked again now (it may have been taken away since the question)
+        try:
+            allowed = await _project_of_agent_and_person(db, org_id=org_id, user_id=user_id, agent_id=agent_id, project_id=uuid.UUID(str(project_asked)))
+        except ValueError:
+            allowed = False
     if not allowed:  # the pairing, the line or the seat is gone since the question: nothing stays
         await db.execute(delete(DesktopChangesRead).where(DesktopChangesRead.command_id == command_id))
         raise not_found

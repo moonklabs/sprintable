@@ -92,7 +92,8 @@ export function AgentChangesSheet({ agentId, sessionKey, projectId, agentNames, 
 
   const files = state.kind === 'ready' ? state.files : [];
   const groups = state.kind === 'ready' ? state.groups : null;
-  const asksProject = Boolean(projectId);
+  // the lead tells what the list IS: a project's folders when the answer came in groups; the session's own folder when an older app answered the plain ask (the fallback) — what was asked for is only the guess until the list is there
+  const asksProject = state.kind === 'ready' ? groups !== null : Boolean(projectId);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] overflow-hidden sm:max-w-2xl" data-testid="agent-changes-sheet">

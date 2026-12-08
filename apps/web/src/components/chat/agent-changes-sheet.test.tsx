@@ -76,6 +76,12 @@ describe('AgentChangesSheet — a read for the room\'s project (story 5166 · P3
     expect(q('[data-testid="agent-changes-lead"]')!.textContent).toBe(koMessages.chats.agentSession.changes.leadProject.replace('{device}', 'SYJ-MacBook-Pro'));
     expect(document.body.textContent).not.toContain('git 저장소가 아니에요');
   });
+  it('a plain list that an older app answered for a project ask (no groups) is led as the session\'s own folder — the lead follows what came, not what was asked', async () => {
+    const { d } = deps([json(200, { state: 'done', code: 'ok', more: false, total: 1, files: [file({ name: 'a.ts' })], groups: null })]);
+    await openProject(d);
+    expect(rows()).toHaveLength(1);
+    expect(q('[data-testid="agent-changes-lead"]')!.textContent).toBe(koMessages.chats.agentSession.changes.lead.replace('{device}', 'SYJ-MacBook-Pro'));
+  });
   it('a project with nothing changed is the plain «바뀐 파일이 없어요» (never a refusal sentence); a computer with no folder for the project says so in one line', async () => {
     const { d } = deps([json(200, { state: 'done', code: 'ok', more: false, total: 0, files: [], groups: [] })]);
     await openProject(d);

@@ -138,3 +138,87 @@ async def test_05_a_read_that_asked_only_for_a_session_answers_in_the_old_shape_
         assert (await _put(c, device, cid, {"files": [_file("a.ts")]})).status_code == 200
         got = (await _get(c, agent, cid)).json()
         assert got["groups"] is None and [f["name"] for f in got["files"]] == ["a.ts"] and got["total"] == 1
+
+
+async def test_06_a_group_shows_its_last_folder_name_only_and_a_secret_directory_name_is_hidden_though_it_is_the_last_segment(world):
+    async with _client() as c:
+        device, agent = await _setup(c, "d5166 mac f")
+        await _agent_is_on_project(agent)
+        cid = (await _ask(c, agent, project_id=str(PROJ))).json()["command_id"]
+        from tests.test_4951_desktop_changes_realdb import _delivered
+        await _delivered(cid)
+        body = {"files": [], "groups": [
+            _group("/Users/alice/worktrees/feature-x", [_file("a.ts")]),
+            _group("C:\\Users\\bob\\work\\repo", [_file("b.ts")]),
+            _group("/home/me/.ssh", [_file("c.ts")]),
+            _group(".aws", [_file("d.ts")]),
+        ]}
+        assert (await _put(c, device, cid, body)).status_code == 200
+        got = (await _get(c, agent, cid)).json()
+        assert [(g["name"], g["hidden"]) for g in got["groups"]] == [("feature-x", False), ("repo", False), (None, True), (None, True)]
+        assert "alice" not in str(got) and "bob" not in str(got) and "/home" not in str(got) and ".ssh" not in str(got) and ".aws" not in str(got)
+
+
+async def test_07_the_answer_follows_the_ask_a_project_read_answers_in_groups_alone_and_a_session_read_in_files_alone(world):
+    async with _client() as c:
+        device, agent = await _setup(c, "d5166 mac g")
+        await _agent_is_on_project(agent)
+        cid = (await _ask(c, agent, project_id=str(PROJ))).json()["command_id"]
+        from tests.test_4951_desktop_changes_realdb import _delivered
+        await _delivered(cid)
+        for body in ({"files": [_file("a.ts")]}, {"files": [_file("a.ts")], "groups": [_group("g", [_file("b.ts")])]}):
+            r = await _put(c, device, cid, body)  # a project ask answered with session files, or with both: refused, nothing stored
+            assert (r.status_code, r.json()["error"]["code"]) == (422, "invalid_changes"), r.text
+        assert (await _put(c, device, cid, {"files": [], "groups": [_group("g", [_file("b.ts")])]})).status_code == 200
+
+
+async def test_07b_a_session_read_answered_with_groups_is_refused(world):
+    async with _client() as c:
+        device, agent = await _setup(c, "d5166 mac g2")
+        cid = await _ask_ready(c, device, agent)
+        r = await _put(c, device, cid, {"files": [], "groups": [_group("g", [_file("b.ts")])]})
+        assert (r.status_code, r.json()["error"]["code"]) == (422, "invalid_changes"), r.text
+
+
+async def test_08_the_agents_and_the_persons_way_into_the_project_is_asked_again_when_the_list_is_read(world):
+    async with _client() as c:
+        device, agent = await _setup(c, "d5166 mac h")
+        await _agent_is_on_project(agent)
+        cid = (await _ask(c, agent, project_id=str(PROJ))).json()["command_id"]
+        from tests.test_4951_desktop_changes_realdb import _delivered
+        await _delivered(cid)
+        assert (await _put(c, device, cid, {"files": [], "groups": [_group("g", [_file("b.ts")])]})).status_code == 200
+
+        await _agent_is_on_project(agent, False)  # the agent was taken off the project between the question and the reading (the person still sees the agent through the room's other ways)
+        r = await _get(c, agent, cid)
+        assert (r.status_code, r.json()["error"]["code"]) == (404, "changes_read_not_found"), r.text
+        assert "b.ts" not in r.text
+
+
+async def test_08b_the_persons_access_to_the_asked_project_is_taken_away_while_another_project_still_lets_them_see_the_agent(world, monkeypatch):
+    from app.services import project_auth
+
+    projx = uuid.UUID("d5166000-0000-0000-0000-0000000000c1")
+    async with _client() as c:
+        device, agent = await _setup(c, "d5166 mac i")
+        await _agent_is_on_project(agent)
+        await _sql(
+            f"INSERT INTO projects (id,org_id,name,slug,violation_level) VALUES ('{projx}','{ORG}','PX','d5166-pxc','warn')",
+            f"INSERT INTO agent_project_profiles (id,member_id,project_id) VALUES (gen_random_uuid(),'{agent}','{projx}')",
+        )
+        try:
+            cid = (await _ask(c, agent, project_id=str(PROJ))).json()["command_id"]
+            from tests.test_4951_desktop_changes_realdb import _delivered
+            await _delivered(cid)
+            assert (await _put(c, device, cid, {"files": [], "groups": [_group("g", [_file("b.ts")])]})).status_code == 200
+            real = project_auth.has_project_access
+
+            async def _not_proj(session, user_id, project_id, org_id=None):
+                return False if project_id == PROJ else await real(session, user_id, project_id, org_id)
+
+            monkeypatch.setattr(project_auth, "has_project_access", _not_proj)  # PROJ's door is closed to the person; the agent is still seen through PX
+            r = await _get(c, agent, cid)
+            assert (r.status_code, r.json()["error"]["code"]) == (404, "changes_read_not_found"), r.text
+            assert "b.ts" not in r.text
+        finally:
+            await _sql(f"DELETE FROM agent_project_profiles WHERE project_id='{projx}'", f"DELETE FROM projects WHERE id='{projx}'")
