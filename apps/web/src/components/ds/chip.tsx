@@ -13,16 +13,16 @@ import { Icon, type IconName } from './icon';
  * 경계는 항상 중립 `ds-line`(뜻 색은 글과 옅은 바탕에만) — 색만으로 뜻을 싣지 않게 점 · 아이콘 · 글이 함께 간다.
  */
 export const chipVariants = cva(
-  'inline-flex h-ds-tag shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ds-tag border border-transparent dark:border-ds-line px-3 text-ds-mono-md tabular-nums', // story 5048 T0 ②a(키트): 태그 높이 28 · 좌우 12
+  'inline-flex h-ds-tag shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ds-tag border px-3 text-ds-mono-md tabular-nums', // story 5048 T0 ②a(키트): 태그 높이 28 · 좌우 12
   {
     variants: {
       tone: {
-        neutral: 'text-ds-ink-2 dark:bg-ds-surface-high',
-        'needs-hand': 'bg-ds-needs-hand-soft text-ds-needs-hand',
-        done: 'bg-ds-done-soft text-ds-done',
-        failed: 'bg-ds-failed-soft text-ds-failed',
-        info: 'bg-ds-info-soft text-ds-info',
-        action: 'bg-ds-action-soft text-ds-action-text',
+        neutral: 'border-ds-line text-ds-ink-2 dark:bg-ds-surface-high', // light: the word in a thin line (no fill) · dark: the line and the face it always had
+        'needs-hand': 'border-transparent bg-ds-needs-hand-soft text-ds-needs-hand dark:border-ds-line',
+        done: 'border-transparent bg-ds-done-soft text-ds-done dark:border-ds-line',
+        failed: 'border-transparent bg-ds-failed-soft text-ds-failed dark:border-ds-line',
+        info: 'border-transparent bg-ds-info-soft text-ds-info dark:border-ds-line',
+        action: 'border-transparent bg-ds-action-soft text-ds-action-text dark:border-ds-line',
       },
       // 4928: 기본 = 본문 글꼴(한국어 상태 · 이름). 칩 전체가 데이터(영문 키 · 모델 이름 · 형식 · 번호)면 mono — 호출처가 명시한다.
       mono: { true: 'font-mono', false: 'font-sans' },
@@ -60,7 +60,7 @@ export function Tag({ className, children, ...props }: HTMLAttributes<HTMLSpanEl
   return (
     <span
       data-slot="ds-tag"
-      className={cn('inline-flex shrink-0 items-center rounded-ds-tag border border-ds-line bg-ds-surface-high px-2 font-mono text-ds-mono-sm tracking-wider text-ds-ink-3', className)}
+      className={cn('inline-flex shrink-0 items-center rounded-ds-tag border border-ds-line dark:bg-ds-surface-high px-2 font-mono text-ds-mono-sm tracking-wider text-ds-ink-3', className)}
       {...props}
     >
       {children}

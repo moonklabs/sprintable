@@ -29,6 +29,9 @@ async function build() {
         import ko from './messages/ko.json';
         import { SectionHeader } from './src/components/ds/section-header';
         import { Badge } from './src/components/ui/badge';
+        import { Chip } from './src/components/ds/chip';
+        import { EmptyState } from './src/components/ui/empty-state';
+        import { GateQueueList } from './src/components/inbox/gate-queue-list';
         const h = React.createElement;
         window.__mountScenes = () => {
           createRoot(document.getElementById('root')).render(h(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' },
@@ -39,7 +42,13 @@ async function build() {
                 h(SectionHeader, { title: '채널', level: 3, trailing: '3' })),
               h('div', { 'data-case': 'badges', className: 'flex flex-wrap gap-2 pt-3' },
                 h(Badge, { variant: 'chip' }, '문서 결재'), h(Badge, { variant: 'chip' }, '머지'), h(Badge, { variant: 'secondary' }, '보류 중'),
-                h(Badge, { variant: 'success' }, '승인'), h(Badge, { variant: 'info' }, '검토'), h(Badge, { variant: 'warning' }, '대기'), h(Badge, { variant: 'destructive' }, '반려'))))); 
+                h(Badge, { variant: 'success' }, '승인'), h(Badge, { variant: 'info' }, '검토'), h(Badge, { variant: 'warning' }, '대기'), h(Badge, { variant: 'destructive' }, '반려')),
+              h('div', { 'data-case': 'chips', className: 'flex flex-wrap gap-2 pt-3' },
+                h(Chip, { tone: 'neutral' }, '외부 발행'), h(Chip, { tone: 'neutral' }, '머지'), h(Chip, { tone: 'needs-hand' }, '내 차례'), h(Chip, { tone: 'done' }, '승인 완료')),
+              h('div', { 'data-case': 'queue', className: 'pt-3' }, h(GateQueueList, { selectedKey: null, onSelect() {}, sections: [
+                { id: 'hand', title: '내 차례', rows: [ { key: 'a', chip: '외부 발행', title: '[smoke] 레시피 게이트 기본 승인자 정책', subtitle: '#34a9f465 · 77일 대기' } ] },
+                { id: 'held', title: '보류 중', rows: [ { key: 'b', chip: '문서 결재', title: '[결재] 엔티티 조작 혼합 착수안', subtitle: '#a8ac8b21 · 103일 대기' }, { key: 'c', chip: '머지', title: '[도메인] 프로젝트 생성 시 레시피 선택', subtitle: '#0176d5b0 · 97일 대기' } ] } ] })),
+              h('div', { 'data-case': 'empty', className: 'pt-3' }, h(EmptyState, { title: '대화를 선택하면 여기에 표시돼요' }))))); 
         };`,
       resolveDir: WEB, loader: 'tsx',
     },
@@ -79,9 +88,17 @@ const DARK_BASE: string[] = [
   "badges|span|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|1px",
   "badges|span|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|1px",
   "badges|span|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|1px",
+  "chips|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
+  "chips|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
+  "empty|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "headers|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "headers|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
   "headers|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
+  "queue|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
+  "queue|div|rgba(20, 20, 20, 1)|rgba(56, 56, 56, 1)|0px",
+  "queue|div|rgba(44, 44, 44, 1)|rgba(56, 56, 56, 1)|1px",
+  "queue|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
+  "queue|span|rgba(60, 60, 60, 1)|rgba(56, 56, 56, 1)|1px",
 ];
 
 type Face = { scene: string; tag: string; cls: string; bg: string; w: number; h: number };
@@ -109,6 +126,23 @@ const greyFaces = (page: Page) => page.evaluate(() => {
 const describeFaces = (faces: Face[]) => faces.map((f) => `${f.scene}: <${f.tag}> ${f.bg} ${f.w}x${f.h} «${f.cls}»`).join(' | ');
 
 test.describe('inbox parts — light', () => {
+  test('[SID:5158] ⓒ a neutral chip or badge is the word in a thin line (1px · no fill); the chip column gives every list title one start line', async ({ page }) => {
+    await open(page, false);
+    const r = await page.evaluate(() => {
+      const norm = (c: string) => { const k = document.createElement('canvas'); k.width = k.height = 1; const x = k.getContext('2d')!; x.clearRect(0, 0, 1, 1); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3]]; };
+      const line = (e: Element) => { const cs = getComputedStyle(e); const b = norm(cs.borderTopColor); return { w: cs.borderTopWidth, bg: norm(cs.backgroundColor)[3], lineAlpha: b[3], lineRgb: b.slice(0, 3).join(',') }; };
+      const neutral = Array.from(document.querySelectorAll('[data-case="chips"] [data-slot="ds-chip"][data-tone="neutral"]')).map(line);
+      const badges = Array.from(document.querySelectorAll('[data-case="badges"] span')).slice(0, 3).map(line);
+      const tinted = Array.from(document.querySelectorAll('[data-case="chips"] [data-slot="ds-chip"]:not([data-tone="neutral"])')).map(line);
+      const titles = Array.from(document.querySelectorAll('[data-testid="gate-queue-row"] button')).map((b) => Math.round(b.getBoundingClientRect().left));
+      return { neutral, badges, tinted, titles };
+    });
+    for (const c of [...r.neutral, ...r.badges]) { expect(c.w, 'a 1px line').toBe('1px'); expect(c.bg, 'no fill').toBe(0); expect(c.lineAlpha, 'a visible line').toBeGreaterThan(200); }
+    for (const c of r.tinted) expect(c.lineAlpha, 'a chip with a meaning keeps its soft tint and no line').toBe(0);
+    expect(r.titles.length).toBe(3);
+    expect(new Set(r.titles).size, `the three titles start on one line: ${r.titles.join(' · ')}`).toBe(1);
+  });
+
   test('[SID:5158] ⓐ no grey band on a section header and no grey face on a neutral badge in light (the page is one white)', async ({ page }) => {
     await open(page, false);
     const faces = await greyFaces(page);
@@ -140,6 +174,9 @@ test.describe('inbox parts — dark', () => {
     await open(page, true);
     const faces = await darkFaces(page);
     expect(faces).toEqual(DARK_BASE);
+    // every chip keeps the dark line it had (the semantic ones too — their fill is a tint, so the face pin above does not see them)
+    const lines = await page.evaluate(() => Array.from(document.querySelectorAll('[data-case="chips"] [data-slot="ds-chip"]')).map((e) => getComputedStyle(e).borderTopWidth + ' ' + getComputedStyle(e).borderTopColor));
+    expect(lines).toEqual(['1px rgb(56, 56, 56)', '1px rgb(56, 56, 56)', '1px rgb(56, 56, 56)', '1px rgb(56, 56, 56)']);
     expect(await greyFaces(page)).toEqual([]);
   });
 });

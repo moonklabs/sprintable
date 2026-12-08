@@ -48,7 +48,7 @@ function GateQueueRowView({ row, section, selected, onSelect, onOpen }: { row: G
   const t = useTranslations('home');
   const needsHand = section === 'hand' && !row.doneLabel;
   const common = {
-    leading: <Chip tone={needsHand ? 'needs-hand' : 'neutral'}>{row.chip}</Chip>,
+    leading: <Chip tone={needsHand ? 'needs-hand' : 'neutral'} className="min-w-20 justify-center">{row.chip}</Chip>, // one chip column: every title starts on the same line whatever the word's width
     // the title is a real button: Tab reaches it, Enter picks the row (the same as a click on the row)
     title: (
       <Button type="button" variant="quiet" className="h-auto max-w-full justify-start px-0 text-left text-ds-body font-semibold text-ds-ink hover:bg-transparent hover:text-ds-ink focus-visible:ring-0">

@@ -16,12 +16,18 @@ const INBOX_FILES = [
   'components/inbox/agent-permission-requests.tsx',
   'components/inbox/gate-queue-list.tsx',
   'components/home/home-list.tsx',
+  'components/home/home-detail.tsx',
+  'components/home/home-screen.tsx',
+  'components/attention-queue/attention-queue-view.tsx',
   'components/ds/section-header.tsx',
   'components/ui/badge.tsx',
+  'components/ui/empty-state.tsx',
+  'components/ds/chip.tsx',
 ];
 
 /** file → the words of each line whose plain face stays (a word must match exactly as many lines as it is listed) */
 const KEPT: Record<string, string[]> = {
+  'components/ds/chip.tsx': ["action: 'border-transparent bg-ds-action-soft"], // the chip with a meaning keeps its soft tint
   'app/(authenticated)/inbox/page.tsx': ['animate-pulse', "isSelected ? 'bg-accent'"], // a loading skeleton · the picked row
 };
 
@@ -47,6 +53,8 @@ describe('5158 ④ · no inbox file keeps a plain grey face except the ones name
       const kept = KEPT[f] ?? [];
       for (const w of new Set(kept)) expect(faces.filter((l) => l.includes(w)), `${f}: «${w}» must match exactly ${kept.filter((k) => k === w).length} plain-face line(s) (a word listed twice stands for two lines)`).toHaveLength(kept.filter((k) => k === w).length);
       for (const l of faces) if (!kept.some((w) => l.includes(w))) stray.push(`${f}: ${l}`);
+      // a kept line holds ONE plain face — a second forbidden face on the same line does not ride along
+      for (const l of faces) if (kept.some((w) => l.includes(w)) && [...l.matchAll(PLAIN_FACE)].filter((m) => m[1] === '').length > 1) stray.push(`${f}: two plain faces on a kept line: ${l}`);
     }
     expect(stray, `plain grey faces in an inbox file:\n${stray.join('\n')}`).toEqual([]);
   });
