@@ -638,7 +638,7 @@ export default function ChannelPostEditPage() {
       return { ok: false, kind: 'generic', message: t('commentsRefreshErrorGeneric') };
     }
   }, [orgId, draft?.publication_id, loadComments, t]);
-  // story #3517(BE #3867 조각②, PO 確定 2026-09-05) — 댓글 「작업으로 전환」·「답변」.
+  // story #3517(BE #3867 조각②, PO 確定 2026-09-05) — 댓글 「스토리로 전환」·「답변」.
   const [convertToTaskComment, setConvertToTaskComment] = useState<CommentItem | null>(null);
   // story #3806(Phase3·3-2 PR5, 유나 §절 §1) — 「발행물에서 boost 요청 폼」. 트리거
   // 자리는 draft.publication_id 블록(InsightSnapshotBlock 곁, #3525 재대조 조건
@@ -972,7 +972,7 @@ export default function ChannelPostEditPage() {
   const [youtubePrivacyStatus, setYoutubePrivacyStatus] = useState<'public' | 'unlisted' | 'private'>('private');
 
   const [text, setText] = useState('');
-  // story #3517(BE #3867 조각②, PO 정정 2026-09-05) — 댓글 「작업으로 전환」
+  // story #3517(BE #3867 조각②, PO 정정 2026-09-05) — 댓글 「스토리로 전환」
   // 다이얼로그의 「게시물 제목」 prefill. 채널 포스트엔 정식 제목이 없다 — 1순위는
   // draft.source_title(원문에서 파생된 글이면 이미 실려 있다, #3817), 없으면(순수
   // 신규 작성 등) 본문 앞부분을 잘라 대용으로 쓴다.
@@ -2438,7 +2438,7 @@ export default function ChannelPostEditPage() {
             본다(true일 때만 렌더 — null/false는 "모른다"·"안 바뀜" 둘 다 무배지).
             문구는 발행 상태로 갈린다(유나 §14-4 — 발행됨에 "바뀌었습니다"만 적으면
             고치려 든다, 기록형 문구로): publication_status==='published'면
-            channelPostsSourceChangedBadgePublished(「만들 때 판 그대로」류 아니라
+            channelPostsSourceChangedBadgePublished(「만들 때 버전 그대로」류 아니라
             그 반대 — 판이 바뀐 기록), 그 외 기존 channelPostsSourceChangedBadge. */}
         {draft.source_content_item_id && draft.source_title ? (
           <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-testid="channel-post-source-link">
@@ -3394,7 +3394,7 @@ export default function ChannelPostEditPage() {
       {/* story #3556(§17-23①, 유나 確定 2026-09-06) — video_max_bytes>0일 때만
           슬롯을 그린다(어댑터가 영상을 선언하지 않으면 슬롯 자체가 없다). 자리는
           이미지(커버) 구역 «위»(커버는 영상에 딸린 것이므로 영상이 먼저 온다).
-          동작은 하나뿐 — 영상 없으면 「영상 선택」, 있으면 「영상 교체」(삭제 버튼
+          동작은 하나뿐 — 영상 없으면 「영상 선택」, 있으면 「영상 바꾸기」(삭제 버튼
           없음 — BE에 DELETE가 없다, 確定①). */}
       {videoSpec && videoSpec.maxBytes > 0 ? (
         <div className="space-y-2 rounded-md border border-border p-3 text-sm" data-testid="channel-post-video-attach">
@@ -3698,7 +3698,7 @@ export default function ChannelPostEditPage() {
         submitting={submitting}
         serverError={scheduleServerError}
       />
-      {/* story #3517(BE #3867 조각②, PO 確定 2026-09-05) — 댓글 「작업으로 전환」·「답변」. */}
+      {/* story #3517(BE #3867 조각②, PO 確定 2026-09-05) — 댓글 「스토리로 전환」·「답변」. */}
       {convertToTaskComment ? (
         <CommentConvertToTaskDialog
           postTitle={commentsPostTitle}

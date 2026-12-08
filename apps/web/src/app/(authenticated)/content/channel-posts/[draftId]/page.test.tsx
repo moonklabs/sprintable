@@ -232,7 +232,7 @@ function stubFetch(opts: {
   // story #3519(§16-7 2부) — 이미지 confirm 성공 「직후」의 단건 GET 재조회(부수)만
   // 네트워크단 reject시킨다(격리 회귀가드).
   rejectDraftRefetchAfterImageConfirm?: boolean;
-  // story #3517(BE #3867 조각②) — 댓글 「작업으로 전환」·「답변」 BFF 응답.
+  // story #3517(BE #3867 조각②) — 댓글 「스토리로 전환」·「답변」 BFF 응답.
   onCommentFollowUp?: (body: unknown) => { status: number; body: unknown };
   onCommentReplyDraft?: (body: unknown) => { status: number; body: unknown };
   onCommentReplySubmit?: () => { status: number; body: unknown };
@@ -592,7 +592,7 @@ function stubFetch(opts: {
         };
         return { ok: true, status: 200, json: async () => ({ data, error: null, meta: null }) };
       }
-      // story #3517(BE #3867 조각②) — 댓글 「작업으로 전환」·「답변」.
+      // story #3517(BE #3867 조각②) — 댓글 「스토리로 전환」·「답변」.
       if (url.startsWith(`/api/organizations/${ORG_ID}/comments/`) && url.endsWith('/follow-ups') && init?.method === 'POST') {
         const parsedBody = JSON.parse(String(init.body ?? '{}'));
         const result = opts.onCommentFollowUp?.(parsedBody) ?? { status: 201, body: { story_id: 'story-1' } };
@@ -4226,7 +4226,7 @@ describe('ChannelPostEditPage — 같은 스토리의 글 + 배지(story 15e481c
     expect(badge?.className).not.toContain('bg-destructive');
   });
 
-  it('⭐source_changed=true(발행됨)면 기록형 「만들 때 판 그대로」 배지로 갈린다(유나 §14-4 — "바뀌었습니다"는 고치려 든다)', async () => {
+  it('⭐source_changed=true(발행됨)면 기록형 「만들 때 버전 그대로」 배지로 갈린다(유나 §14-4 — "바뀌었습니다"는 고치려 든다)', async () => {
     stubFetch({
       draftDetail: {
         source_content_item_id: 'site-1', source_title: '9월 실험 회고', source_changed: true,
@@ -4707,7 +4707,7 @@ describe('ChannelPostEditPage — 댓글 섹션(story #3517)', () => {
   });
 
   // story #3517(BE #3867 조각②, PO 確定 2026-09-05) — 행 액션 재도입.
-  it('「작업으로 전환」 클릭 — 다이얼로그가 열리고 실 BFF로 전환된다(성공 시 story 링크)', async () => {
+  it('「스토리로 전환」 클릭 — 다이얼로그가 열리고 실 BFF로 전환된다(성공 시 story 링크)', async () => {
     let captured: unknown = null;
     stubFetch({
       draftDetail: PUBLISHED_DRAFT,
@@ -4733,7 +4733,7 @@ describe('ChannelPostEditPage — 댓글 섹션(story #3517)', () => {
 
   // story #3517(PO 정정 2026-09-05) — postTitle 1순위는 draft.source_title(원문에서
   // 파생된 글이면 이미 실려 있다) — 본문 앞부분 대용보다 우선한다.
-  it('「작업으로 전환」 제목 prefill — source_title이 있으면 그걸 쓴다(본문 대용보다 우선)', async () => {
+  it('「스토리로 전환」 제목 prefill — source_title이 있으면 그걸 쓴다(본문 대용보다 우선)', async () => {
     stubFetch({
       draftDetail: { ...PUBLISHED_DRAFT, source_title: '9월 실험 회고' },
       commentsResponse: {
@@ -4749,7 +4749,7 @@ describe('ChannelPostEditPage — 댓글 섹션(story #3517)', () => {
     expect(titleInput.value).toBe('[댓글] 9월 실험 회고');
   });
 
-  it('「작업으로 전환」 403(에이전트 차단) — 서버 문구가 그대로 뜬다', async () => {
+  it('「스토리로 전환」 403(에이전트 차단) — 서버 문구가 그대로 뜬다', async () => {
     stubFetch({
       draftDetail: PUBLISHED_DRAFT,
       commentsResponse: {
@@ -4771,7 +4771,7 @@ describe('ChannelPostEditPage — 댓글 섹션(story #3517)', () => {
   // story #3601(디디 전수 표 2026-09-07) — 실 BE 봉투({error:{message}})로도 서버
   // 문구가 그대로 보인다(예전엔 body?.detail?.message만 읽어 이 자리에서 늘 폴백
   // 「commentsActionErrorGeneric」으로만 떨어졌다).
-  it('「작업으로 전환」 403 — 실 봉투({error:{message}})로도 서버 문구가 그대로 뜬다', async () => {
+  it('「스토리로 전환」 403 — 실 봉투({error:{message}})로도 서버 문구가 그대로 뜬다', async () => {
     stubFetch({
       draftDetail: PUBLISHED_DRAFT,
       commentsResponse: {
@@ -5904,7 +5904,7 @@ describe('ChannelPostEditPage — 릴스 영상 슬롯(story #3556)', () => {
     // §17-23④ — 영상이 있으면 이미지 구역은 「커버」가 된다(컴포넌트·경로는 그대로).
     expect(container.querySelector('[data-testid="channel-post-image-attach"] span')?.textContent).toBe('커버');
     expect(container.querySelector('[data-testid="channel-post-image-attach-trigger"]')?.textContent).toBe('커버 선택');
-    expect(container.querySelector('[data-testid="channel-post-video-attach-trigger"]')?.textContent).toBe('영상 교체');
+    expect(container.querySelector('[data-testid="channel-post-video-attach-trigger"]')?.textContent).toBe('영상 바꾸기');
   });
 
   // story #3591(§17-23④ 짝, PO 確定 2026-09-06) — 영상 붙은 초안의 커버 규격 태그가
