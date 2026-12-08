@@ -133,7 +133,7 @@ TABLES: dict[str, TableSpec] = {
           "desktop_direct_counts", "desktop_file_chunks", "desktop_file_reads", "desktop_record_handoffs", "desktop_sessions",
           "desktop_setup_closures", "desktop_setups", "desktop_usage", "doc_chat_nudge_dispatches", "embedded_timer_runs", "event_outbox", "events",
           "file_locks", "github_install_nonce", "publication_attempts", "remote_device_pairing_offers", "remote_device_pairing_sessions",
-          "remote_device_pairings", "remote_devices", "sse_lease_taken", "sse_leases", "webhook_delivery_nonces"),
+          "remote_device_pairings", "remote_devices", "sse_lease_taken", "sse_leases", "webhook_delivery_nonces", "wp_exchange_ids"),
     **_ex(TELEMETRY, "usage · run telemetry · analytics numbers — not the workspace's content",
           "agent_api_key_usage_logs", "agent_auth_failure", "agent_run_tool_calls", "agent_runs", "login_audit_logs", "onboarding_events",
           "org_pageview_daily", "org_pageview_utm_daily", "operator_alerts", "unhandled_error_events", "a2a_tasks"),
