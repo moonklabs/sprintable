@@ -26,13 +26,14 @@ import logging
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.auth import AuthContext, get_current_user, get_project_scoped_org_id
 from app.dependencies.database import get_db
 from app.schemas.context_pack import ContextPackSearchResult
+from app.services.agent_onboarding_config import resolve_locale_from_request
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,8 @@ async def search_context_pack(
     project_id: uuid.UUID = Query(...),
     query: str = Query(..., min_length=1),
     limit: int = Query(default=10, ge=1, le=50),
+    locale: str | None = None,
+    accept_language: str | None = Header(None, alias="Accept-Language"),
     session: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user),
     org_id: uuid.UUID = Depends(get_project_scoped_org_id),
@@ -55,7 +58,11 @@ async def search_context_pack(
             detail={"code": "PROJECT_ACCESS_DENIED", "message": "해당 프로젝트 접근 권한이 없습니다"},
         )
 
+    from app.services.ai_availability import ai_connected_async, not_connected_detail
     from app.services.embedding_client import embed_text
+    if not await ai_connected_async():  # story 5164: one question first — no AI on this server → say so at once (no retry advice: asking again cannot help)
+        raise HTTPException(status_code=503, detail=not_connected_detail(resolve_locale_from_request(
+            locale if isinstance(locale, str) else None, accept_language if isinstance(accept_language, str) else None)))  # a `Header()` marker (a direct call in a test) = «not given»
     # story #4322 — 동기 Vertex SDK 호출이라 이벤트 루프를 막지 않게 스레드로(embedding_backlog.py #2461 선례).
     vector = await asyncio.to_thread(embed_text, query)
     if vector is None:

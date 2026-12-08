@@ -16,6 +16,7 @@
   },
   "common": {
     "backgroundJobSlow": "시간이 걸리고 있어요 — 창을 닫아도 계속 처리돼요",
+    "aiNotConnected": "이 서버에는 AI가 연결되어 있지 않아요",
     "login": "로그인",
     "logout": "로그아웃",
     "save": "저장",

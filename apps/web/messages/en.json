@@ -16,6 +16,7 @@
   },
   "common": {
     "backgroundJobSlow": "This is taking a while — it keeps processing even if you close this page.",
+    "aiNotConnected": "No AI is connected to this server",
     "login": "Login",
     "logout": "Logout",
     "save": "Save",

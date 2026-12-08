@@ -44,6 +44,8 @@ interface ContextPackItem {
 interface ContextPackResponse {
   items: ContextPackItem[];
   embed_available: boolean;
+  /** story 5164 — false = this server has no AI at all (the panel says so in one sentence instead of «skipped»). Absent on an older server = connected. */
+  ai_connected?: boolean;
   /**
    * E-LOOP-LEDGER S26 — gen-LLM이 회수 precedents를 증류한 학습 요약(#1843, PO-locked 계약).
    * optional: 디디 BE 미착지 과도기·gen-LLM 미가용·items 0건 등은 null — 섹션 자체를 렌더 생략(null-safe).
@@ -183,10 +185,12 @@ export function ContextPackPanel({ loopId }: { loopId: string }) {
     return () => { cancelled = true; controller.abort(); clearTimeout(slowTimer); };
   }, [loopId, orgId]);
 
+  const aiOff = !loading && !!data && data.ai_connected === false;
   const hasItems = !loading && !unavailable && !!data && data.embed_available && data.items.length > 0;
   // 비었거나 못 가져온 «과거 학습»은 큰 빈 칸이 아니라 한 줄로 접혀 있다(4911) — 사람이 펼치면 그 안내가 열린다. 있으면 펼쳐 있다.
   const collapsed = loading ? false : (userCollapsed ?? !hasItems); // 불러오는 동안은 사용자가 접어 둔 것도 열린다(스켈레톤 · 느림 안내가 다시 불러올 때 숨지 않게)
   const summary = loading ? null
+    : aiOff ? tCommon('aiNotConnected')
     : unavailable || (data && !data.embed_available) ? t('contextPackEmbedUnavailable')
       : !data || data.items.length === 0 ? t('contextPackEmpty')
         : t('contextPackCount', { count: data.items.length });
@@ -210,6 +214,8 @@ export function ContextPackPanel({ loopId }: { loopId: string }) {
                 <Skeleton className="h-20" />
                 {slow ? <p className="m-0 break-keep text-center text-ds-small text-ds-ink-3">{tCommon('backgroundJobSlow')}</p> : null}
               </>
+            ) : aiOff ? (
+              <p className="m-0 py-4 text-center text-ds-body text-ds-ink-3" data-testid="context-pack-ai-not-connected">{tCommon('aiNotConnected')}</p>
             ) : unavailable || (data && !data.embed_available) ? (
               <p className="m-0 py-4 text-center text-ds-body text-ds-ink-3">{t('contextPackEmbedUnavailable')}</p>
             ) : !data || data.items.length === 0 ? (

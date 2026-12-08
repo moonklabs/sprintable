@@ -349,6 +349,18 @@ def _no_real_google_credentials(monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _ai_is_connected_by_default():
+    """story 5164: a test of an AI path mocks the Vertex client itself (`embed_text` / `generate_text`), so its world is «an AI is connected» — the one question
+    `ai_availability.ai_connected()` is answered YES for every test, without reading any credential. The tests of the NO-AI answer (tests/test_5164_*) call
+    `reset_cache()` and say «not connected» themselves, inside the test. The remembered answer is cleared again when the test ends."""
+    from app.services import ai_availability
+
+    ai_availability.remember_answer_for_tests(True)
+    yield
+    ai_availability.reset_cache()
+
+
 _APP_MODULES_WITH_OVERRIDES = ("app.main", "app.realtime_main")
 
 

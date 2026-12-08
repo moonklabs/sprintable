@@ -107,4 +107,20 @@ describe('ContextPackPanel — 캐시 미스 작업(#4336 PR2 ②)', () => {
     await flush();
     expect(container.textContent).toContain('이력 조회를 일시 생략했어요');
   });
+
+  it('⭐story 5164 — 서버가 «AI 없음»(ai_connected=false)이면 «이 서버에는 AI가 연결되어 있지 않아요» · «이력 조회를 일시 생략했어요»는 안 뜸', async () => {
+    respond({ items: [], embed_available: false, ai_connected: false, synthesis: null, recommendation: null });
+    mount();
+    await flush();
+    expect(container.querySelector('[data-testid="context-pack-summary"]')?.textContent).toBe('이 서버에는 AI가 연결되어 있지 않아요');
+    expect(container.textContent).not.toContain('이력 조회를 일시 생략했어요');
+  });
+
+  it('story 5164 — AI는 연결됐는데 임베딩이 안 나온 경우(ai_connected=true · embed_available=false)는 예전 «일시 생략» 문장', async () => {
+    respond({ items: [], embed_available: false, ai_connected: true, synthesis: null, recommendation: null });
+    mount();
+    await flush();
+    expect(container.textContent).toContain('이력 조회를 일시 생략했어요');
+    expect(container.textContent).not.toContain('이 서버에는 AI가 연결되어 있지 않아요');
+  });
 });
