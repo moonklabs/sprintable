@@ -15,7 +15,7 @@ const CARD_FILES = [
   ...readdirSync(path.join(COMPONENTS, 'chat', 'blocks')).filter((f) => /\.tsx$/.test(f) && !/\.test\./.test(f)).map((f) => `chat/blocks/${f}`),
   ...readdirSync(path.join(COMPONENTS, 'chat', 'cards')).filter((f) => /\.tsx$/.test(f) && !/\.test\./.test(f)).map((f) => `chat/cards/${f}`),
   'chat/pulse-card.tsx', 'chat/embed-card.tsx', 'chat/embed-group.tsx', 'chat/asset-embed-card.tsx', 'chat/intent-suggestion-card.tsx',
-  'chat/now-strip.tsx', 'chat/reference-suggestion-row.tsx', 'chat/event-block-card.tsx', 'chat/approval-request-card.tsx', 'ds/approval-card.tsx',
+  'chat/now-strip.tsx', 'chat/reference-suggestion-row.tsx', 'chat/report-message-summary.tsx', 'chat/event-block-card.tsx', 'chat/approval-request-card.tsx', 'ds/approval-card.tsx',
 ];
 
 /** file → the words of each line whose plain face stays (each must match exactly one line) */

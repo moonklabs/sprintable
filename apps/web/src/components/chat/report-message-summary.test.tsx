@@ -192,7 +192,7 @@ describe('ReportMessageSummary — own message (story 5048 T0 ①)', () => {
     expect(container.querySelector('[data-slot="material-chip"]')!.className).toContain('text-ds-on-mine-2');
     expect(container.textContent).toContain('근거');
     expect(container.textContent).toContain('카디르군 QA 요청');
-    expect(container.querySelector('.bg-ds-surface-sunk'), 'the brand-tinted box is not drawn on the dark face').toBeNull();
+    expect(container.querySelector('.bg-ds-surface-sunk, [class~="dark:bg-ds-surface-sunk"]'), 'the brand-tinted box is not drawn on the own face').toBeNull();
   });
 
   it('the same card for someone else keeps its own colours (nothing changed for others)', async () => {
@@ -200,7 +200,8 @@ describe('ReportMessageSummary — own message (story 5048 T0 ①)', () => {
       root.render(wrap(<ReportMessageSummary content={withNext} messageKind="result" isMine={false} references={undefined} />));
     });
     expect(container.querySelector('[data-slot="material-chip"]')!.className).toContain('text-muted-foreground');
-    expect(container.querySelector('.bg-ds-surface-sunk')).not.toBeNull();
+    expect(container.querySelector('[class~="dark:bg-ds-surface-sunk"]'), 'the next-action box keeps its dark face (light is the page white + the line)').not.toBeNull();
+    expect(container.querySelector('.bg-ds-surface-sunk'), 'no light grey face in the box').toBeNull();
   });
 
   it('the «collapse» button of an expanded own card is on-mine link colour', async () => {
