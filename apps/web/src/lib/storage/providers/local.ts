@@ -1,5 +1,5 @@
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { IStorageService, SignReadOptions, StorageObjectHead } from '@sprintable/core-storage';
 import { localStorageConfig, resolveLocalSigningSecret } from '../config';
 import { signLocalObject } from '../local-sign';
@@ -7,6 +7,13 @@ import { signLocalObject } from '../local-sign';
 // E-STORAGE-SSOT S1 (D2): local disk provider. OSS zero-config 기본.
 // signRead 는 sign 라우트(BE authorize 통과 후)가 발급하는 단기 HMAC capability URL 을
 // serve 라우트(`/api/storage/local/...`)로 가리킨다(GCS V4 signed URL 동치).
+
+/** `child` 가 `parent` «안쪽»(같은 경로는 아님)인가 — 접두 글자 비교(`parent + sep`)는 parent 가 `/` 일 때 `//`가 되어 전부 거절하고,
+ *  `/a/b` 와 `/a/bc` 같은 이웃도 글자만으로는 헷갈려서 상대 경로로 본다. */
+export function isInside(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+}
 
 export class LocalDiskStorageService implements IStorageService {
   constructor(
@@ -93,7 +100,7 @@ export class LocalDiskStorageService implements IStorageService {
       const realBase = await realpath(resolve(this.root, container));
       const real = await realpath(target);
       // 컨테이너 자체가 root 밖으로 링크돼 있어도(같은 부류의 탈출) 안 내준다.
-      if (!realBase.startsWith(realRoot + sep) || !real.startsWith(realBase + sep)) return null;
+      if (!isInside(realRoot, realBase) || !isInside(realBase, real)) return null;
       return await readFile(real);
     } catch (e) {
       // 없음 · 경로 중간이 파일 · 링크 고리 · 디렉터리 = «없는 객체»(404). 권한 등 나머지는 그대로 던져 500.

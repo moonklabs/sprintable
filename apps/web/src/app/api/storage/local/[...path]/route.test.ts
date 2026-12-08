@@ -254,6 +254,13 @@ describe('/api/storage/local/[...path]', () => {
     }
   });
 
+  it('GET: 링크 고리(a→b→a)도 500이 아니라 404', async () => {
+    await mkdir(join(root, 'avatars', 'avatar', 'o1'), { recursive: true });
+    await symlink(join(root, 'avatars', 'avatar', 'o1', 'b.png'), join(root, 'avatars', 'avatar', 'o1', 'a.png'));
+    await symlink(join(root, 'avatars', 'avatar', 'o1', 'a.png'), join(root, 'avatars', 'avatar', 'o1', 'b.png'));
+    expect((await getUnsigned('avatars', 'avatar/o1/a.png')).status).toBe(404); // ELOOP
+  });
+
   it('GET: 디렉터리 · 경로 중간이 파일 같은 «없는 객체» 요청은 500이 아니라 404', async () => {
     await putAvatar('avatars', 'avatar/o1/m1/abc.png', 'png-bytes');
     expect((await getUnsigned('avatars', 'avatar/o1/m1/abc.png/deeper.png')).status).toBe(404); // ENOTDIR
