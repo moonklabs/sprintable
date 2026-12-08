@@ -127,12 +127,8 @@ async def test_overlapping_refreshes_with_one_token_leave_every_cookie_alive_rea
 
 
 @pytest.mark.anyio
-async def test_without_the_resolve_window_the_overlap_logs_the_person_out_realdb(monkeypatch):
+async def test_without_the_resolve_window_the_overlap_logs_the_person_out_realdb():
     """The only protection is the window: with none, every loser of the atomic rotation is a replay (401) — what the four direct callers rely on today."""
-    # story 5162: a rotated token whose successor was never used is continued (a lost answer — see test_5162_lost_refresh_answer_realdb.py). This test is about the
-    # 180 s window alone / a stale token whose successor moved on, so the continuation is off here.
-    from app.core.config import settings as _settings_5162
-    monkeypatch.setattr(_settings_5162, "auth_refresh_lost_answer_continuation", False)
     statuses, _returned, _followups = await _run_overlap(window_seconds=0)
     assert statuses.count(200) == 1, f"exactly one request wins the atomic rotation: {statuses}"
     assert statuses.count(401) == OVERLAP - 1, f"the losers are replays when the window is 0: {statuses}"

@@ -179,16 +179,12 @@ async def test_refresh_replay_within_chain_resolve_window_forks_new_session_real
 
 
 @pytest.mark.anyio
-async def test_refresh_replay_after_chain_resolve_window_still_401_realdb(monkeypatch):
+async def test_refresh_replay_after_chain_resolve_window_still_401_realdb():
     """회귀 0(갱신): 해소 허용창 *밖*의 진짜 stale replay는 여전히 401 — 창이 무기한 재사용을
     허용하는 게 아님을 경계값으로 증명(revoked_at을 window+1s 과거로 직접 backdate). story
     #2449: 이 assert는 auth_refresh_chain_resolve_window_seconds 값을 직접 읽어 경계를 잡으므로
     값이 바뀌면(예: 선생님이 180→다른 값 확認) 이 테스트가 그 새 값 기준으로 재현된다 — 손값
     하드코딩이면 값이 바뀌어도 조용히 안 잡히는 자리라 일부러 settings에서 읽는다."""
-    # story 5162: a rotated token whose successor was never used is continued (a lost answer — see test_5162_lost_refresh_answer_realdb.py). This test is about the
-    # 180 s window alone / a stale token whose successor moved on, so the continuation is off here.
-    from app.core.config import settings as _settings_5162
-    monkeypatch.setattr(_settings_5162, "auth_refresh_lost_answer_continuation", False)
     from app.main import app
     from app.core.config import settings
 
@@ -228,13 +224,9 @@ async def test_refresh_replay_after_chain_resolve_window_still_401_realdb(monkey
 
 
 @pytest.mark.anyio
-async def test_refresh_failure_logs_reason_and_correlation_key_realdb(caplog, monkeypatch):
+async def test_refresh_failure_logs_reason_and_correlation_key_realdb(caplog):
     """산티아고 관측성 요구(item 3): 해소 허용창 밖 실패 시 reason+상관키가 로그에 남는지 실증
     (story cd10e123 갱신: 창 안쪽은 이제 성공이라 이 테스트는 창 밖 시나리오로 검증)."""
-    # story 5162: a rotated token whose successor was never used is continued (a lost answer — see test_5162_lost_refresh_answer_realdb.py). This test is about the
-    # 180 s window alone / a stale token whose successor moved on, so the continuation is off here.
-    from app.core.config import settings as _settings_5162
-    monkeypatch.setattr(_settings_5162, "auth_refresh_lost_answer_continuation", False)
     import logging
     from app.main import app
     from app.core.config import settings
@@ -290,16 +282,12 @@ async def test_refresh_failure_logs_reason_and_correlation_key_realdb(caplog, mo
 
 
 @pytest.mark.anyio
-async def test_refresh_failure_401_carries_x_auth_correlation_header_matching_log_key_realdb(caplog, monkeypatch):
+async def test_refresh_failure_401_carries_x_auth_correlation_header_matching_log_key_realdb(caplog):
     """story #2449 CHANGES(카디르 codex 읽기 검수, 페드루 PO 채택 2026-09-16 13:28Z) —
     BE 401 로그의 correlation_key가 BFF(route.ts) warn 로그엔 없어 두 로그를 자동으로
     못 짝지었다. 응답 헤더 X-Auth-Correlation(token_hash[:12], 비밀값 아님 — 원본 토큰
     복원 불가)로 얹어 BFF가 자기 로그에 그대로 반영하게 한다. 헤더값이 로그의 key=와
     바이트-동일한지까지 실증(따로 계산해 우연히 같은 값이 나온 게 아님을 보장)."""
-    # story 5162: a rotated token whose successor was never used is continued (a lost answer — see test_5162_lost_refresh_answer_realdb.py). This test is about the
-    # 180 s window alone / a stale token whose successor moved on, so the continuation is off here.
-    from app.core.config import settings as _settings_5162
-    monkeypatch.setattr(_settings_5162, "auth_refresh_lost_answer_continuation", False)
     import logging
     from app.main import app
     from app.core.config import settings
@@ -425,14 +413,10 @@ async def test_refresh_failure_logs_delta_successor_used_true_and_ua_realdb(capl
 
 
 @pytest.mark.anyio
-async def test_refresh_failure_logs_successor_used_false_when_never_used_realdb(caplog, monkeypatch):
+async def test_refresh_failure_logs_successor_used_false_when_never_used_realdb(caplog):
     """story #2449 AC1 — 후속 RT가 «아직 한 번도» 안 쓰였으면 successor_used=False. 이
     클래스는 straggler(동시경합)와 다른 신호 — 정당한 탭이 그 후속 토큰을 아직 안 썼다는
     뜻이라, 「오래 유휴 탭이 예전 RT를 재시도」류 가설과 더 부합한다."""
-    # story 5162: a rotated token whose successor was never used is continued (a lost answer — see test_5162_lost_refresh_answer_realdb.py). This test is about the
-    # 180 s window alone / a stale token whose successor moved on, so the continuation is off here.
-    from app.core.config import settings as _settings_5162
-    monkeypatch.setattr(_settings_5162, "auth_refresh_lost_answer_continuation", False)
     import logging
     from app.main import app
     from app.core.config import settings
