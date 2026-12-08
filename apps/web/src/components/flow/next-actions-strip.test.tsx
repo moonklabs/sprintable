@@ -163,7 +163,7 @@ describe('NextActionsStrip — 접힌 채 기본, 펼치면 승격/전환 동사
     });
 
     expect(container.textContent).toContain('아직 하는 중인가요?');
-    const closeButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '닫는다');
+    const closeButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '닫기');
     expect(closeButton).toBeTruthy();
     // story #2844 — "닫는다"는 이제 즉시 POST하지 않고 outcome 판정 다이얼로그를 먼저 연다
     // (Dialog는 document.body에 포탈됨). 이 테스트는 다이얼로그 자체가 아니라 handleGoalTransition

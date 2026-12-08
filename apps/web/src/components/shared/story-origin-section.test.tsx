@@ -74,13 +74,13 @@ describe('StoryOriginSection', () => {
     }))));
     await render('s1');
     expect(container.textContent).toContain('설계 문서');
-    expect(container.textContent).not.toContain('출처 미수집');
+    expect(container.textContent).not.toContain('출처 기록 없음');
   });
 
   it('AC7 — created_from 항목이 없으면(빈 배열) 항상 같은 미수집 문구를 보인다', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }))));
     await render('s1');
-    expect(container.textContent).toContain('출처 미수집');
+    expect(container.textContent).toContain('출처 기록 없음');
     expect(container.textContent).toContain('«출처가 없다»가 아니라 «모른다»');
   });
 
@@ -89,7 +89,7 @@ describe('StoryOriginSection', () => {
       data: [{ id: 'r1', source_type: 'doc', source_id: 'd1', created_by: null, created_at: '2026-07-28T00:00:00Z', relation: 'none', still_exists: true, doc: { id: 'd1', title: '그냥 멘션' }, message: null, meeting: null, story: null }],
     }))));
     await render('s1');
-    expect(container.textContent).toContain('출처 미수집');
+    expect(container.textContent).toContain('출처 기록 없음');
     expect(container.textContent).not.toContain('그냥 멘션');
   });
 
@@ -169,7 +169,7 @@ describe('StoryOriginSection', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     await render('s1');
-    expect(container.textContent).toContain('출처 미수집');
+    expect(container.textContent).toContain('출처 기록 없음');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -182,7 +182,7 @@ describe('StoryOriginSection', () => {
     vi.stubGlobal('fetch', fetchMock);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await render('s1');
-    expect(container.textContent).toContain('출처 미수집'); // 화면은 그대로 정직한 미수집
+    expect(container.textContent).toContain('출처 기록 없음'); // 화면은 그대로 정직한 미수집
     expect(fetchMock).toHaveBeenCalledTimes(10); // MAX_PAGES=10에서 멈춘다(무한루프 아님)
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0]![0]).toContain('MAX_PAGES');
@@ -196,7 +196,7 @@ describe('StoryOriginSection', () => {
     vi.stubGlobal('fetch', fetchMock);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await render('s1');
-    expect(container.textContent).toContain('출처 미수집');
+    expect(container.textContent).toContain('출처 기록 없음');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(warnSpy).not.toHaveBeenCalled();
   });

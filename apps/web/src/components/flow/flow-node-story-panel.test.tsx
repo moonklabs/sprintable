@@ -403,7 +403,7 @@ describe('FlowNodeStoryPanel — 「확認하기」 훑기 진입점 (story #235
     });
 
     // relation_kind가 이미 있는 c3은 훑기 대상이 아니므로 2건만 셈(selectUnconfirmedCandidates).
-    expect(container.textContent).toContain('미확인 후보 2건');
+    expect(container.textContent).toContain('확인 안 한 후보 2건');
   });
 
   it('renders no review-entry button when there are no unconfirmed candidates', async () => {

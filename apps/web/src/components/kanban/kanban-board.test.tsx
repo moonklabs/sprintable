@@ -555,7 +555,7 @@ describe('KanbanBoard — 스토리 생성 실패 접근성(story #2105 2차)', 
     });
     const alertEl = await waitForAlert();
     expect(alertEl).not.toBeNull();
-    expect(alertEl?.textContent).toContain('스토리 추가에 실패했어요');
+    expect(alertEl?.textContent).toContain('스토리를 추가하지 못했어요');
     expect(alertEl?.getAttribute('aria-live')).toBe('assertive');
     // story 3466 후속(무효 유틸 4곳) — 이 배너가 no-op text-destructive-foreground
     // 대신 실 렌더 색을 갖는지.
@@ -1234,7 +1234,7 @@ describe('KanbanBoard — is_excluded 카드 숨김(story #2187)', () => {
 // 드래그 wiring 자체를 잃는다(locked → useSortable disabled → aria-roledescription 미부착).
 describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
   async function toggleToTrustAxis() {
-    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === '6단계 신뢰축 + 완료');
+    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === '신뢰 단계로 보기');
     expect(btn, '신뢰축 토글 버튼을 못 찾음').toBeDefined();
     await act(async () => { btn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   }
@@ -1253,7 +1253,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
   it('사용자가 명시적으로 5단계 클래식을 선택하면(localStorage) 기본값 뒤집기와 무관하게 존중된다', async () => {
     stubFetch([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium', trust_stage: 'queued' }]);
     await mount();
-    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     expect(classicBtn, '클래식 토글 버튼을 못 찾음').toBeDefined();
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(container.textContent).not.toContain('입력 필요');
@@ -1275,7 +1275,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
     stubFetch([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium', trust_stage: 'queued' }]);
     await mount();
     await toggleToTrustAxis();
-    for (const label of ['대기', '실행 중', '입력 필요', '주장 완료', '검증·잔존', '병합 준비', '완료']) {
+    for (const label of ['대기', '실행 중', '입력 필요', '완료 보고', '검증됨', '병합 준비', '완료']) {
       expect(container.textContent, `"${label}" 컬럼 라벨 부재`).toContain(label);
     }
   });
@@ -1311,7 +1311,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
     await mount();
     const strips = [...container.querySelectorAll<HTMLElement>('[data-testid^="trust-column-strip-"]')];
     expect(strips.map((e) => e.getAttribute('data-trust-column')).sort()).toEqual(['merge_ready', 'needs_input', 'verified']);
-    for (const label of ['입력 필요', '검증·잔존', '병합 준비']) expect(container.textContent).toContain(label);
+    for (const label of ['입력 필요', '검증됨', '병합 준비']) expect(container.textContent).toContain(label);
     // 비어 있는 settable 열은 띠가 아니다 — 칸(280px)으로 선다.
     expect(container.querySelectorAll('[class~="w-70"]').length).toBeGreaterThanOrEqual(4);
   });
@@ -1481,7 +1481,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
         await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
       });
 
-      expect(container.textContent).toContain('스토리 이동에 실패했어요');
+      expect(container.textContent).toContain('스토리를 옮기지 못했어요');
     });
   });
 });
@@ -1496,7 +1496,7 @@ describe('KanbanBoard — 5단계 클래식 드래그, FORBIDDEN 아닌 실패�
     stubFetch([{ id: 's-classic', title: '클래식카드', status: 'backlog', priority: 'medium' }]);
     await mount();
     // 기본은 6단계 신뢰축(P0-04) — 5단계 클래식으로 명시 전환해야 handleDragEnd가 걸린다.
-    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicBtn!.click(); });
     expect(container.textContent).toContain('클래식카드');
 
@@ -1510,7 +1510,7 @@ describe('KanbanBoard — 5단계 클래식 드래그, FORBIDDEN 아닌 실패�
     // 기본 stubFetch는 /api/stories/bulk를 명시 처리 안 해 그레이스풀 { ok: false }로
     // 떨어진다(주석 그대로) — 이 스위트의 다른 테스트들에는 무해했지만(드래그를 직접
     // 발화한 테스트가 이제껏 0건), 이 테스트에선 그 자체가 "실 실패" 재현이다.
-    expect(container.textContent).toContain('스토리 이동에 실패했어요');
+    expect(container.textContent).toContain('스토리를 옮기지 못했어요');
   });
 });
 
@@ -1618,7 +1618,7 @@ describe('KanbanBoard — 목록 보기의 «스토리 추가» 입구(story #48
     expect(still).not.toBeNull();
     expect(still!.value).toBe('거절당할 일감');
     const alertEl = await waitForAlert();
-    expect(alertEl?.textContent).toContain('스토리 추가에 실패했어요');
+    expect(alertEl?.textContent).toContain('스토리를 추가하지 못했어요');
     expect(container.querySelectorAll('[title="거절당할 일감"]')).toHaveLength(0);
     expect(container.textContent).toContain('있던 카드');
   });
@@ -1684,7 +1684,7 @@ describe('KanbanBoard — org 라벨 오버라이드 소비(#3287 AC4)', () => {
       [{ domain: 'status', canonical_slug: 'backlog', label_ko: '아이디어', label_en: 'Idea' }],
     );
     await mount();
-    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     expect(classicBtn, '클래식 토글 버튼을 못 찾음').toBeDefined();
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -1697,7 +1697,7 @@ describe('KanbanBoard — org 라벨 오버라이드 소비(#3287 AC4)', () => {
   it('오버라이드 미설정(빈 목록)이면 전 컬럼이 기존 canonical i18n 라벨 그대로다(회귀 0)', async () => {
     stubFetchWithDomainLabels([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium' }], []);
     await mount();
-    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -2265,7 +2265,7 @@ describe('KanbanBoard — 열린 카드 표시(4908)', () => {
   it('⭐클래식 5단계: 누른 카드 하나만 열린 카드가 된다', async () => {
     stubFetch(stories);
     await mount();
-    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await openCard('카드하나');
     expect(selected()).toHaveLength(1);
@@ -2388,7 +2388,7 @@ describe('KanbanBoard — 카드 메뉴 담당자 · 이름 바꾸기 · 삭제(
   it('⭐메뉴 칩으로 상태를 바꾸면 카드가 다른 열로 옮겨 가 다시 서도 초점이 그 카드에 남는다(body로 빠지지 않는다)', async () => {
     stubFetch(stories, members);
     await mount();
-    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '기본 5단계로 보기');
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     const base = vi.mocked(fetch);
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => (
@@ -2598,7 +2598,7 @@ describe('KanbanBoard — 카드 메뉴 담당자 · 이름 바꾸기 · 삭제(
     const sensorOf = (props: { sensors?: unknown }) => (props.sensors as Array<{ sensor: unknown; options: unknown }>).find((x) => x.sensor === KeyboardSensor);
     expect(sensorOf(trust)?.options).toEqual(KEYBOARD_SENSOR_OPTIONS);
     expect((trust.accessibility as { screenReaderInstructions: { draggable: string } }).screenReaderInstructions.draggable).toBe(koMessages.board.dndInstructions);
-    const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '기본 5단계로 보기');
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     const classic = capturedDndProps.at(-1)!;
     expect(sensorOf(classic)?.options).toEqual(KEYBOARD_SENSOR_OPTIONS);
@@ -2615,7 +2615,7 @@ describe('KanbanBoard — 카드 메뉴 담당자 · 이름 바꾸기 · 삭제(
     expect(patches()).toBe(before);
     const order = () => [...container.querySelectorAll('[data-story-card]')].map((c) => c.getAttribute('title'));
     expect(order()).toEqual(['카드하나', '카드둘']);
-    const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '5단계 클래식');
+    const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '기본 5단계로 보기');
     await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     const classicEnd = capturedDragEndHandlers.at(-1)!;
     await act(async () => { await classicEnd({ active: { id: 's1' }, over: { id: 's1' }, activatorEvent: new KeyboardEvent('keydown') }); });
@@ -2627,7 +2627,7 @@ describe('KanbanBoard — 카드 메뉴 담당자 · 이름 바꾸기 · 삭제(
     stubFetch(stories, members);
     await mount();
     if (axis === 'classic') {
-      const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '5단계 클래식');
+      const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '기본 5단계로 보기');
       await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     }
     const handler = capturedDragEndHandlers.at(-1)!;
@@ -2655,7 +2655,7 @@ describe('KanbanBoard — 카드 메뉴 담당자 · 이름 바꾸기 · 삭제(
     await mount();
     for (const axis of ['trust', 'classic'] as const) {
       if (axis === 'classic') {
-        const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '5단계 클래식');
+        const classicBtn = [...container.querySelectorAll('button')].find((bn) => bn.textContent === '기본 5단계로 보기');
         await act(async () => { classicBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
       }
       const props = capturedDndProps.at(-1)!;

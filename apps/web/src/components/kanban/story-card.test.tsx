@@ -130,7 +130,7 @@ describe('StoryCard — story #32dcc294 「다음: …」1급 라인(boy-scout �
       <StoryCard story={story({ title: '차단카드', status: 'backlog' })} onClick={() => {}} blockedBy={['dep-1']} />,
     );
     expect(markup).toContain('다음:');
-    expect(markup).toContain('1개에 의해 차단됨');
+    expect(markup).toContain('1개에 막혀 있어요');
   });
 
   it('done 상태면 blockedBy가 있어도 「다음: …」이 뜨지 않는다(기존 규칙 그대로 재배치)', () => {

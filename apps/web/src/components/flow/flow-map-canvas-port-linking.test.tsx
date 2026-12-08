@@ -604,7 +604,7 @@ describe('FlowMapCanvas — 기각(reject) 다이얼로그 (story #2357, confirm
     const line = container.querySelector('line[data-edge-candidate-id="cand-est"]')!;
     await act(async () => { line.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-    expect(document.body.querySelector('[data-slot="dialog-title"]')?.textContent).toBe('기계가 찾아낸 관계예요');
+    expect(document.body.querySelector('[data-slot="dialog-title"]')?.textContent).toBe('자동으로 찾은 관계예요');
     // 지우기 다이얼로그의 문구(작성자 서명)는 안 뜬다 — 서로 다른 다이얼로그다.
     expect(document.body.textContent).not.toContain('만들었어요');
   });
@@ -621,7 +621,7 @@ describe('FlowMapCanvas — 기각(reject) 다이얼로그 (story #2357, confirm
 
     const line = container.querySelector('line[data-edge-candidate-id="cand-est"]')!;
     await act(async () => { line.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const rejectBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === '기각')!;
+    const rejectBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === '제외')!;
     await act(async () => { rejectBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
     expect(rejectLink).toHaveBeenCalledWith('cand-est', 'n1');
@@ -640,7 +640,7 @@ describe('FlowMapCanvas — 기각(reject) 다이얼로그 (story #2357, confirm
 
     const line = container.querySelector('line[data-edge-candidate-id="cand-est"]')!;
     await act(async () => { line.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const rejectBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === '기각')!;
+    const rejectBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === '제외')!;
     await act(async () => { rejectBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
     expect(document.body.textContent).toContain('Reference candidate not found');
@@ -659,9 +659,9 @@ describe('FlowMapCanvas — 기각(reject) 다이얼로그 (story #2357, confirm
     const line = container.querySelector('line[data-edge-candidate-id="cand-declared"]')!;
     await act(async () => { line.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-    expect(document.body.querySelector('[data-slot="dialog-title"]')?.textContent).not.toBe('기계가 찾아낸 관계예요');
+    expect(document.body.querySelector('[data-slot="dialog-title"]')?.textContent).not.toBe('자동으로 찾은 관계예요');
     expect(Array.from(document.body.querySelectorAll('button')).some((b) => b.textContent === '지우기')).toBe(true);
-    expect(Array.from(document.body.querySelectorAll('button')).some((b) => b.textContent === '기각')).toBe(false);
+    expect(Array.from(document.body.querySelectorAll('button')).some((b) => b.textContent === '제외')).toBe(false);
   });
 });
 
@@ -674,13 +674,13 @@ describe('FlowMapCanvas — 슬롯 문구 전환 (AC9, doc ㉤)', () => {
       queueNodesByDepth: new Map([[0, [makeNode({ id: 'u1', kind: 'queue', depth: 0 })]]]),
     });
     await renderCanvas(lane);
-    expect(container.textContent).toContain('깊이 1 이후가 없어요');
+    expect(container.textContent).toContain('더 이어진 단계가 없어요');
     expect(container.textContent).not.toContain('여기에 놓으면 다음이 돼요');
 
     const port = getPort('n1');
     await act(async () => { dispatchPointer(port, 'pointerdown'); });
 
     expect(container.textContent).toContain('여기에 놓으면 다음이 돼요');
-    expect(container.textContent).not.toContain('깊이 1 이후가 없어요');
+    expect(container.textContent).not.toContain('더 이어진 단계가 없어요');
   });
 });
