@@ -18,6 +18,7 @@ import { AgentIdentity } from '@/components/ui/agent-identity';
 import { Button } from '@/components/ui/button';
 import { commandArgs, commandName, dequoteLiteral, isCommand } from '@/lib/command-classifier';
 import { copyTextSafely } from '@/lib/clipboard';
+import { selectionCopyHtml, selectionCopyText } from './selection-copy-text';
 import { EmbedCard, EntityChip, getEntityHref } from '@/components/chat/embed-card';
 import { parseEntityRef } from '@/components/chat/entity-ref';
 import { resolveEmbedDecision } from '@/components/chat/embed-renderer';
@@ -649,7 +650,29 @@ export function ChatBubble({
     if (!sel || sel.isCollapsed) return '';
     const box = rowRef.current;
     // BOTH ends inside this message: a drag from one message into another is not «this message's selection»
-    return box && sel.anchorNode && sel.focusNode && box.contains(sel.anchorNode) && box.contains(sel.focusNode) ? sel.toString() : '';
+    if (!(box && sel.anchorNode && sel.focusNode && box.contains(sel.anchorNode) && box.contains(sel.focusNode)) || sel.rangeCount < 1) return '';
+    // story 5147 — the words as the message says them (a bullet's «- » · a number's «2. » written back · the name · time line left out), not what the browser makes of the rendered markdown
+    return selectionCopyText(sel.getRangeAt(0), box);
+  };
+  /** story 5147 — the copy key / the platform's «Copy» on a selection that is inside this one message puts those words on the clipboard; any other selection is the browser's own */
+  const handleCopyEvent = (e: React.ClipboardEvent) => {
+    // a text field (a card's input · a textarea) keeps the browser's own selection copy
+    const target = e.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+    const text = selectionInThisMessage();
+    if (!text) return;
+    // the browser's own copy is cancelled only AFTER ours is on the clipboard: a clipboard that cannot be written leaves the person's copy as it was
+    try {
+      e.clipboardData.setData('text/plain', text);
+      // story 5150: the structure too (bold · links · lists) for a rich-text paste target — the plain words above are what 5147 measured and stay as they are; a failure to make the HTML never costs the plain copy
+      try {
+        const sel = window.getSelection();
+        const box = rowRef.current;
+        const html = sel && box && sel.rangeCount > 0 ? selectionCopyHtml(sel.getRangeAt(0), box, window.location.href) : '';
+        if (html) e.clipboardData.setData('text/html', html);
+      } catch { /* plain only */ }
+      e.preventDefault();
+    } catch { /* the browser copies the selection as it always did */ }
   };
 
   // AC1: 우클릭 컨텍스트 메뉴 (데스크톱)
@@ -775,6 +798,7 @@ export function ChatBubble({
         }}
         className={`group/bubble flex scroll-mt-4 gap-2 transition-shadow ${isMine && !plainRow ? 'flex-row-reverse' : 'flex-row'} ${isGrouped ? 'mt-1' : 'mt-4'} ${highlight ? 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background' : ''} ${(isCiteAnchor || isCiteInRange) ? 'border-l-[3px] border-l-primary pl-1' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ds-action`}
         onContextMenu={handleContextMenu}
+        onCopy={handleCopyEvent}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
@@ -786,6 +810,7 @@ export function ChatBubble({
         ) : (
           <div
             role={isMine ? undefined : 'button'}
+            data-copy-ui=""
             tabIndex={isMine ? undefined : 0}
             onClick={isMine ? undefined : handleOpenProfilePopover}
             onKeyDown={isMine ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpenProfilePopover(e); } }}
@@ -888,6 +913,7 @@ export function ChatBubble({
               {t('blockedSenderMessagePlaceholder')}{' '}
               <button
                 type="button"
+                data-copy-ui=""
                 onClick={() => setBlockedMessageRevealed(true)}
                 className="not-italic underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
               >
@@ -914,7 +940,7 @@ export function ChatBubble({
             {ownWordsBesideCard && (
               <div data-testid="chat-bubble-blocks-words" className={`min-w-0 max-w-full text-sm leading-normal ${isMine ? 'text-ds-on-mine' : 'text-foreground'} [overflow-wrap:anywhere]`}>
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
+                  messageId={message.id} content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={null}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
@@ -1008,7 +1034,7 @@ export function ChatBubble({
                   이면 곧바로 ChatMarkdown으로 폴백하므로 인간 메시지 경로는 항상 원본 그대로. */}
               {isAgent ? (
                 <ReportMessageSummary
-                  content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
+                  messageId={message.id} content={displayContent} messageKind={message.message_kind} isMine={isMine} coveredByCard={coveredByCard}
                   references={message.references} entityStatusByKey={entityStatusByKey}
                   onOpenReadingPanel={onOpenReadingPanel} eventDefinitionsByKey={eventDefinitionsByKey}
                 />
@@ -1041,6 +1067,7 @@ export function ChatBubble({
           {!isDeleted && isBlockedSender && blockedMessageRevealed && (
             <button
               type="button"
+              data-copy-ui=""
               onClick={() => setBlockedMessageRevealed(false)}
               className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-ds-touch touch:min-w-ds-touch touch:items-center touch:justify-center"
             >

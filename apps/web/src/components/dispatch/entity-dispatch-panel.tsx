@@ -211,7 +211,7 @@ export function EntityDispatchPanel({
                   className={cn(
                     'flex w-full items-center gap-1.5 px-3 py-2 text-sm transition',
                     assigneeId && !dispatching
-                      ? 'text-ds-ink hover:bg-ds-surface-high'
+                      ? 'text-ds-ink hover:bg-ds-surface-soft'
                       : 'cursor-not-allowed text-muted-foreground',
                   )}
                 >

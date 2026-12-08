@@ -108,12 +108,9 @@ async def test_agent_api_key_upload_url_not_rejected_for_auth_reasons():
     """AC1 첫 절반 — upload-url 엔드포인트가 agent 클레임 caller를 human과 동일하게
     통과시킨다(신규 코드 0, 기존 get_current_user/get_verified_org_id 그대로).
 
-    200을 못 본다 — `storage/local.py`는 create_only=True(signed PUT) 서명 자체를
-    fail-closed로 미발급한다(사람 caller로도 로컬에선 동일하게 503, 620beefc의
-    `_upload_and_confirm` docstring이 이미 문서화한 환경 한계·이 스토리와 무관).
-    여기서 pin하는 건 그 503이 **인가 실패(401/403)가 아니라는** 사실 하나뿐 —
-    사람과 정확히 같은 실패 모드라는 것이 "권한 코드가 human/agent를 안 가른다"는
-    이 스토리의 핵심 주장이다."""
+    (5156 전엔 `storage/local.py`가 create_only 서명을 미발급해 여기서 503만 볼 수 있었다 — 이제는
+    local도 «이미 있으면 거절» 주소를 발급하므로 200을 본다.) 핵심 주장은 그대로: 권한 코드가
+    human/agent를 안 가른다."""
     from app.main import app
 
     engine, Session = await _session_factory()
@@ -138,7 +135,10 @@ async def test_agent_api_key_upload_url_not_rejected_for_auth_reasons():
         assert r.status_code not in (401, 403), (
             f"agent 클레임이 인가 단계에서 거부됨(status={r.status_code}) — 신규 BE 권한 코드가 필요할 수 있음: {r.text}"
         )
-        assert r.status_code == 503, r.text  # local storage 환경 한계, 의도된 값
+        # 5156 — local 저장소도 create_only 업로드 주소를 발급한다(예전엔 503 «환경 한계»였다). 이 시험이
+        # 말하려는 것(agent도 human과 같이 통과)은 그대로이고, 이제는 끝까지 200으로 본다.
+        assert r.status_code == 200, r.text
+        assert "create_only=1" in r.json()["upload_url"], r.text
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()

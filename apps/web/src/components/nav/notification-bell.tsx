@@ -551,7 +551,7 @@ export function NotificationBell() {
       if (!cancelled && count !== null) setUnreadCount(count);
     };
     void poll();
-    intervalRef.current = setInterval(() => { void poll(); }, 30_000);
+    intervalRef.current = setInterval(() => { if (document.hidden) return; void poll(); }, 30_000); // story 5157 J3: a window nobody can see is not asked (coming back asks once: `onVisibility` below)
     const onVisibility = () => { if (!document.hidden) void poll(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -722,7 +722,7 @@ export function NotificationBell() {
             ? (unreadCount > 99 ? t('bellAriaLabelCountCapped') : t('bellAriaLabelCount', { count: unreadCount }))
             : t('panelTitle')
         }
-        className="relative flex size-8 items-center justify-center rounded-md text-foreground/70 transition hover:bg-accent hover:text-foreground touch:size-11"
+        className="relative flex size-8 items-center justify-center rounded-md text-foreground/70 transition hover:bg-muted hover:text-foreground touch:size-11"
       >
         <Bell className="size-ds-icon-md" />
         {/* story #3431(공용, PO 確定 2026-09-05) — 공용 배지로 통합(4890부터 ds CountBadge · team-presence-

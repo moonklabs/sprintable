@@ -128,6 +128,7 @@ from .tools.chat import (
     SendChatInput, create_conversation, get_chat_message, list_chat_messages, list_chat_presets,
     list_conversations, send_chat_message, update_chat_message,
 )
+from .tools.desktop_computers import ListComputerVersionsInput, list_computer_versions  # story 5141
 from .tools.notifications import (
     CheckNotificationsInput, MarkAllNotificationsReadInput, MarkNotificationReadInput,
     check_notifications, mark_all_notifications_read, mark_notification_read,
@@ -1194,6 +1195,10 @@ _TOOL_DEFS: list[tuple] = [
     ("sprintable_mark_all_notifications_read",
      "[조직] 전체 알림 읽음 처리.",
      MarkAllNotificationsReadInput, mark_all_notifications_read),
+    # story 5141 — the app version of each computer
+    ("sprintable_list_computer_versions",
+     "조직의 컴퓨터마다 맥 앱 버전 — 이름 · 앱 버전 · 본 시각 · 마지막으로 소식 들은 시각(비밀 없는 값만). 버전을 안 알려 준 옛 앱은 «모름 (오래된 앱)».",
+     ListComputerVersionsInput, list_computer_versions),
     # Audit (1)
     ("sprintable_list_audit_logs",
      "[신뢰] 권한 감사 로그 조회 (Admin/Owner 전용).",

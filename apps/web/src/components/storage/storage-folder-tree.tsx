@@ -70,7 +70,7 @@ function FolderNode({
           // 고른 행의 고름 색(bg-ds-action-soft)을 덮어 키보드로 서 있으면 고름이 사라졌다.
           // story 5113 — a finger press is 44 tall on a phone (`touch:`; a mouse keeps the 28 row).
           'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-xs text-ds-ink touch:min-h-ds-touch focus-visible:-outline-offset-2',
-          selected ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'hover:bg-ds-surface-high',
+          selected ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'hover:bg-ds-surface-soft',
         )}
       >
         <span
@@ -213,7 +213,7 @@ export function StorageFolderTree({
           aria-label={t('newFolderAction')}
           title={t('newFolderAction')}
           onClick={startCreating}
-          className="grid size-[30px] touch:size-ds-touch shrink-0 place-items-center rounded-[0.5rem] text-ds-ink-3 hover:bg-ds-surface-high hover:text-ds-ink"
+          className="grid size-[30px] touch:size-ds-touch shrink-0 place-items-center rounded-[0.5rem] text-ds-ink-3 hover:bg-ds-surface-soft hover:text-ds-ink"
         >
           <FolderPlus className="size-ds-icon-sm" />
         </button>
@@ -240,7 +240,7 @@ export function StorageFolderTree({
               type="button"
               onClick={cancelCreating}
               disabled={submitting}
-              className="rounded-md px-2 py-1 text-xs text-ds-ink-3 touch:min-h-ds-touch touch:min-w-ds-touch hover:bg-ds-surface-high disabled:opacity-60"
+              className="rounded-md px-2 py-1 text-xs text-ds-ink-3 touch:min-h-ds-touch touch:min-w-ds-touch hover:bg-ds-surface-soft disabled:opacity-60"
             >
               {t('newFolderCancel')}
             </button>
@@ -273,7 +273,7 @@ export function StorageFolderTree({
           // [SID:4380 · PO] 나무 행과 같은 초점 규칙(제품 링 안쪽 · 고름 색 유지) — 아래 평면 목록 행도 같다.
           className={cn(
             'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-xs touch:min-h-ds-touch focus-visible:-outline-offset-2',
-            selectedFolderId === null ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'text-ds-ink hover:bg-ds-surface-high',
+            selectedFolderId === null ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'text-ds-ink hover:bg-ds-surface-soft',
           )}
         >
           <span className="w-[14px]" />
@@ -299,7 +299,7 @@ export function StorageFolderTree({
                 }}
                 className={cn(
                   'flex cursor-pointer select-none items-center gap-[7px] rounded-sm px-2 py-[6px] text-xs touch:min-h-ds-touch focus-visible:-outline-offset-2',
-                  selectedFolderId === f.id ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'text-ds-ink hover:bg-ds-surface-high',
+                  selectedFolderId === f.id ? 'bg-ds-action-soft font-semibold text-ds-ink' : 'text-ds-ink hover:bg-ds-surface-soft',
                 )}
               >
                 <span className="w-[14px]" />

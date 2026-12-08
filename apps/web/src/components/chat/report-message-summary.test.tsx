@@ -2,11 +2,11 @@
 // story #5c29454b(③ result 카드, doc result-card-final-spec-5c29454b) — 3존 규격(판정 dot·
 // 근거 라벨·다음 행동 박스) 실렌더 검증. no-fiction 원칙(원문에 없으면 안 뜬다)이 핵심이라
 // 정적 코드 리뷰보다 실 DOM 렌더로 확認한다.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
-import { ReportMessageSummary } from './report-message-summary';
+import { ReportMessageSummary, rememberOpened, wasOpened } from './report-message-summary';
 import koMessages from '../../../messages/ko.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,6 +23,7 @@ function wrap(node: React.ReactNode) {
 }
 
 beforeEach(() => {
+  try { window.sessionStorage.clear(); } catch { /* none */ }
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -191,7 +192,7 @@ describe('ReportMessageSummary — own message (story 5048 T0 ①)', () => {
     expect(container.querySelector('[data-slot="material-chip"]')!.className).toContain('text-ds-on-mine-2');
     expect(container.textContent).toContain('근거');
     expect(container.textContent).toContain('카디르군 QA 요청');
-    expect(container.querySelector('.bg-ds-surface-sunk'), 'the brand-tinted box is not drawn on the dark face').toBeNull();
+    expect(container.querySelector('.bg-ds-surface-sunk, [class~="dark:bg-ds-surface-sunk"]'), 'the brand-tinted box is not drawn on the own face').toBeNull();
   });
 
   it('the same card for someone else keeps its own colours (nothing changed for others)', async () => {
@@ -199,7 +200,8 @@ describe('ReportMessageSummary — own message (story 5048 T0 ①)', () => {
       root.render(wrap(<ReportMessageSummary content={withNext} messageKind="result" isMine={false} references={undefined} />));
     });
     expect(container.querySelector('[data-slot="material-chip"]')!.className).toContain('text-muted-foreground');
-    expect(container.querySelector('.bg-ds-surface-sunk')).not.toBeNull();
+    expect(container.querySelector('[class~="dark:bg-ds-surface-sunk"]'), 'the next-action box keeps its dark face (light is the page white + the line)').not.toBeNull();
+    expect(container.querySelector('.bg-ds-surface-sunk'), 'no light grey face in the box').toBeNull();
   });
 
   it('the «collapse» button of an expanded own card is on-mine link colour', async () => {
@@ -226,5 +228,72 @@ describe('ReportMessageSummary — story 5071 폰에서 두 단추가 44', () =>
     await act(async () => { viewFull.click(); });
     const collapse = container.querySelector('button[data-copy-ui]') as HTMLButtonElement;
     for (const c of ['touch:min-h-ds-touch', 'touch:min-w-ds-touch', 'touch:inline-flex', 'touch:items-center']) expect(collapse.className, c).toContain(c);
+  });
+});
+
+// story 5150 — the folded card must not be the only way to the body: a long plain text is not folded; the folded card has «copy source»; a message opened once stays open
+const PROSE = Array.from({ length: 10 }, (_, i) => `공지 본문 ${i + 1}번째 줄입니다. 그대로 옮겨 붙일 글이에요.`).join('\n');
+const buttonWith = (c: HTMLElement, text: string) => Array.from(c.querySelectorAll('button')).find((b) => b.textContent?.includes(text));
+
+describe('story 5150 — 접힌 카드에서도 본문을 얻는 길', () => {
+  it('⭐a long PLAIN text (no kind chip · no evidence list · no next action — the fold would show only its first sentence) is drawn as it is: the body is on the screen, no fold, no «view full»', async () => {
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="p1" content={PROSE} messageKind={null} isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]')).toBeNull();
+    expect(buttonWith(container, '전문 보기')).toBeUndefined();
+    expect(container.textContent).toContain('공지 본문 5번째 줄입니다');
+    expect(container.textContent).toContain('공지 본문 10번째 줄입니다');
+  });
+  it('a long text WITH structure still folds (a kind chip · an evidence list) — the report card keeps its meaning', async () => {
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="s1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]')).not.toBeNull();
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="s2" content={PROSE} messageKind="request" isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]'), 'a message_kind chip is something to summarize with').not.toBeNull();
+  });
+  it('⭐opened once stays open: the same message id drawn again (the row remounted · the thread panel · a reload of the tab) comes up unfolded; another id folds; «접기» forgets it', async () => {
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="o1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    await act(async () => { buttonWith(container, '전문 보기')!.click(); });
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="o1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]'), 'o1 stays open').toBeNull();
+    expect(buttonWith(container, '접기')).toBeDefined();
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="o2" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]'), 'o2 was never opened').not.toBeNull();
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="o1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    await act(async () => { buttonWith(container, '접기')!.click(); });
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ReportMessageSummary messageId="o1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]'), 'folded again by the person: stays folded').not.toBeNull();
+  });
+  it('the memory is a short list: only the newest 200 opened messages are kept (the oldest is forgotten), and an id that is not a non-empty string is never stored', () => {
+    for (let i = 0; i < 205; i += 1) rememberOpened(`cap-${i}`, true);
+    expect(wasOpened('cap-0')).toBe(false);
+    expect(wasOpened('cap-4')).toBe(false);
+    expect(wasOpened('cap-5')).toBe(true);
+    expect(wasOpened('cap-204')).toBe(true);
+    rememberOpened('', true); rememberOpened(null, true); rememberOpened(undefined, true);
+    expect(wasOpened('')).toBe(false); expect(wasOpened(null)).toBe(false); expect(wasOpened(undefined)).toBe(false);
+  });
+  it('a message with no id is never remembered · and a storage that throws leaves the card working (folded each draw)', async () => {
+    await act(async () => { root.render(wrap(<ReportMessageSummary content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    await act(async () => { buttonWith(container, '전문 보기')!.click(); });
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ReportMessageSummary content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+    expect(container.querySelector('[data-copy-source]')).not.toBeNull();
+    // (only THIS card's key is refused: the markdown under it reads other keys of the same storage without a guard, and that is not what is being tried here)
+    const realGet = Storage.prototype.getItem; const realSet = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, k: string) { if (k === 'sprintable:report-opened') throw new Error('denied'); return realGet.call(this, k); });
+    const spy2 = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) { if (k === 'sprintable:report-opened') throw new Error('denied'); return realSet.call(this, k, v); });
+    try {
+      await act(async () => { root.render(wrap(<ReportMessageSummary messageId="x1" content={PASS_REPORT} messageKind="result" isMine={false} references={undefined} />)); });
+      await act(async () => { buttonWith(container, '전문 보기')!.click(); });
+      expect(container.querySelector('[data-copy-source]'), 'it still opens this time').toBeNull();
+    } finally { spy.mockRestore(); spy2.mockRestore(); }
   });
 });

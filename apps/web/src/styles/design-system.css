@@ -12,12 +12,15 @@
 /* `.ds-theme-light`: 어두운 화면 안에서 «밝음»을 강제로 보여야 할 때(견본 화면의 밝음 틀) 같은 밝음 값을 그 가지에 다시 건다 — 값은 한 벌(이 규칙)뿐. */
 :root,
 .ds-theme-light {
-  --ds-surface-sunk: #e9e9e9;
-  --ds-background: #f4f4f4;
+  /* story 5158 (gray fills): the page, cards and panels are one white; grey is kept for a moment (hover / selected / pressed) and for functional faces.
+     sunk = quiet face (secondary button, choice row) · soft = hover · high = selected / pressed · highest = tracks. soft equals sunk here, but dark keeps its old hover value, so hover reads --ds-surface-soft. */
+  --ds-surface-sunk: #f4f4f4;
+  --ds-background: #ffffff;
   --ds-surface: #ffffff;
   --ds-surface-raised: #ffffff;
-  --ds-surface-high: #e2e2e2;
-  --ds-surface-highest: #d0d0d0;
+  --ds-surface-soft: #f4f4f4;
+  --ds-surface-high: #ececec;
+  --ds-surface-highest: #e2e2e2;
   --ds-line: #e6e6e6;
   --ds-line-strong: #d4d4d4;
   --ds-line-control: #818181;
@@ -52,6 +55,7 @@
   --ds-background: #1e1e1e;
   --ds-surface: #2c2c2c;
   --ds-surface-raised: #323232;
+  --ds-surface-soft: #3c3c3c; /* dark hover = the value hover has always had (surface-high), so dark does not move */
   --ds-surface-high: #3c3c3c;
   --ds-surface-highest: #4a4a4a;
   --ds-line: #383838;
@@ -194,6 +198,7 @@
   --color-ds-background: var(--ds-background);
   --color-ds-surface: var(--ds-surface);
   --color-ds-surface-raised: var(--ds-surface-raised);
+  --color-ds-surface-soft: var(--ds-surface-soft);
   --color-ds-surface-high: var(--ds-surface-high);
   --color-ds-surface-highest: var(--ds-surface-highest);
   --color-ds-line: var(--ds-line);

@@ -186,7 +186,7 @@ export function canPreviewEntity(entityType: string): boolean {
 }
 
 const MdBadge = ({ label }: { label: string }) => (
-  <span className="rounded border px-1.5 py-0.5 text-editorial-meta font-medium border-border bg-muted text-muted-foreground">
+  <span className="rounded border px-1.5 py-0.5 text-editorial-meta font-medium border-transparent text-muted-foreground dark:border-border dark:bg-muted">
     {label}
   </span>
 );

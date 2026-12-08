@@ -171,7 +171,7 @@ export function StoryHypothesesSection({
                 disabled={busyId === h.id}
                 aria-label={t('unlink')}
                 title={t('unlink')}
-                className="shrink-0 rounded p-0.5 text-muted-foreground transition hover:bg-ds-surface-high hover:text-destructive disabled:opacity-50"
+                className="shrink-0 rounded p-0.5 text-muted-foreground transition hover:bg-ds-surface-soft hover:text-destructive disabled:opacity-50"
               >
                 <X className="size-ds-icon-sm" />
               </button>
@@ -189,7 +189,7 @@ export function StoryHypothesesSection({
               type="button"
               onClick={() => setPickerOpen(false)}
               aria-label={t('cancel')}
-              className="rounded p-0.5 text-muted-foreground transition hover:bg-ds-surface-high hover:text-foreground"
+              className="rounded p-0.5 text-muted-foreground transition hover:bg-ds-surface-soft hover:text-foreground"
             >
               <X className="size-ds-icon-sm" />
             </button>
@@ -218,7 +218,7 @@ export function StoryHypothesesSection({
                     type="button"
                     onClick={() => void linkHypothesis(h)}
                     disabled={busyId === h.id}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition hover:bg-ds-surface-high disabled:opacity-50"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition hover:bg-ds-surface-soft disabled:opacity-50"
                   >
                     <span className="min-w-0 flex-1 truncate text-xs text-foreground" title={h.statement}>
                       {h.statement}

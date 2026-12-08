@@ -157,3 +157,69 @@ describe('countSurfacelessBoxes — story #3785 판정선 5조건', () => {
     expect(countSurfacelessBoxes()).toBe(2);
   });
 });
+
+// story 5158 — light mode is one white: a card is «a face off the page OR a visible line»; what is counted is a box with neither.
+describe("countSurfacelessBoxes('face-or-line') — story 5158 (light: page = card = white)", () => {
+  const LIGHT = 'face-or-line' as const;
+  beforeEach(() => { document.body.style.backgroundColor = 'rgb(255, 255, 255)'; });
+  function lightBox(parent: HTMLElement, o: Partial<{ bg: string; borderWidth: string; borderColor: string; radius: string }> = {}) {
+    const el = document.createElement('div');
+    applyBoxStyle(el, { bg: o.bg ?? 'transparent', borderWidth: o.borderWidth ?? '0px', radius: o.radius });
+    el.style.borderColor = o.borderColor ?? 'rgb(230, 230, 230)';
+    parent.appendChild(el);
+    return el;
+  }
+  it('no face and no line (border 0) → counted (the positive control)', () => {
+    lightBox(document.body);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(1);
+  });
+  it('a white box with a visible line is a card → not counted (the new light card)', () => {
+    lightBox(document.body, { bg: 'rgb(255, 255, 255)', borderWidth: '1px', borderColor: 'rgb(230, 230, 230)' });
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+  });
+  it('the shell body panel (data-slot=sidebar-inset) is the page, not a card on it — any other box with the same look, a <main> inside the shell included, is still counted', () => {
+    const inset = document.createElement('main');
+    inset.setAttribute('data-slot', 'sidebar-inset');
+    applyBoxStyle(inset, { borderWidth: '0px' });
+    document.body.appendChild(inset);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+    const innerMain = document.createElement('main'); // a screen's own <main> INSIDE the shell body panel — no shell marker
+    applyBoxStyle(innerMain, { borderWidth: '0px' });
+    inset.appendChild(innerMain);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(1);
+    lightBox(document.body);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(2);
+  });
+  it('one visible side is enough (a panel with only a bottom rule is bounded)', () => {
+    const el = lightBox(document.body);
+    el.style.borderBottomWidth = '1px'; el.style.borderBottomStyle = 'solid'; el.style.borderBottomColor = 'rgb(230, 230, 230)';
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+  });
+  it('a face off the page without a line is a card → not counted', () => {
+    lightBox(document.body, { bg: 'rgb(244, 244, 244)' });
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+  });
+  it('a line painted in the page colour or fully transparent is no line → counted', () => {
+    lightBox(document.body, { borderWidth: '1px', borderColor: 'rgb(255, 255, 255)' });
+    lightBox(document.body, { borderWidth: '1px', borderColor: 'rgba(0, 0, 0, 0)' });
+    expect(countSurfacelessBoxes(LIGHT)).toBe(2);
+  });
+  it('a box inside a bounded card (line or face) is a second layer → not counted; inside a bare wrapper it still is', () => {
+    const card = lightBox(document.body, { bg: 'rgb(255, 255, 255)', borderWidth: '1px' });
+    lightBox(card);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+    document.body.innerHTML = '';
+    const wrap = lightBox(document.body);
+    lightBox(wrap);
+    expect(countSurfacelessBoxes(LIGHT)).toBe(2);
+  });
+  it('small, square-cornered boxes and controls are still skipped', () => {
+    const small = lightBox(document.body); small.setAttribute('data-w', '120');
+    lightBox(document.body, { radius: '0px' });
+    expect(countSurfacelessBoxes(LIGHT)).toBe(0);
+  });
+  it('the default rule is untouched: a bordered, face-less box on the page is still counted', () => {
+    lightBox(document.body, { borderWidth: '1px' });
+    expect(countSurfacelessBoxes()).toBe(1);
+  });
+});

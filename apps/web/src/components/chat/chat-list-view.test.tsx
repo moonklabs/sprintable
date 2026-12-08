@@ -837,6 +837,33 @@ describe('ChatListView — window.focus 강제 재fetch·중복 coalescing (stor
   });
 });
 
+describe('ChatListView — 재연결 · 폴링 · 창 복귀가 한 문(gate)을 나눠 쓴다(story 5157)', () => {
+  // A stream cut and reopened every few seconds read the whole list on every reopening (one 25 s outage = 2.7 list reads measured on a local copy),
+  // and the reads are what keep a busy server busy. Now: at most one read per 10 s, the rest folded into one read at the window's end.
+  // Mutant: back to the old 1 s drop (or no gate) → the 3 s-later reconnect reads at once → RED.
+  it('⭐재연결이 3초 간격으로 거듭 와도 10초 안에는 목록을 한 번만 읽는다', async () => {
+    stubFetch([]);
+    await mount();
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    const before = countMyConversationsFetchCalls(fetchMock);
+    const opts = useChatSseMock.mock.calls.at(-1)?.[0] as { onReconnect?: () => void; onPoll?: () => Promise<boolean> } | undefined;
+    const t0 = Date.now() + 60_000; // past the mount-time read
+    const nowSpy = vi.spyOn(Date, 'now');
+    try {
+      for (let i = 0; i < 4; i += 1) {
+        nowSpy.mockReturnValue(t0 + i * 2_500);
+        await act(async () => { opts!.onReconnect!(); });
+        await act(async () => { await Promise.resolve(); });
+      }
+      expect(countMyConversationsFetchCalls(fetchMock)).toBe(before + 1); // 4 reconnects in 7.5 s → 1 read now (the 3 others are folded into one later read)
+      await act(async () => { await opts!.onPoll!(); });
+      expect(countMyConversationsFetchCalls(fetchMock)).toBe(before + 1); // a poll inside the window is folded too
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+});
+
 // story #2969 §1.3-b(doc proofline-system-layer-2969, PR-5) — 대화명=Claim(600)로 재분류
 // (구조·크기 불변, preview는 이미 Body-small 부합이라 무편집).
 describe('ChatListView — 대화명 Claim 무게(story #2969 PR-5)', () => {

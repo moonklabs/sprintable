@@ -326,3 +326,17 @@ describe('computeReportDensity (story #ec57c80c — 통합, 발동 게이트)', 
     expect(result!.nextAction).toBeNull();
   });
 });
+
+describe('story 5150 — 리드 한 줄뿐인 긴 글은 접지 않음', () => {
+  const PROSE = Array.from({ length: 10 }, (_, i) => `공지 본문 ${i + 1}번째 줄입니다.`).join('\n');
+  it('a long plain text with no kind · no evidence · no next action → null (drawn as it is)', () => {
+    expect(computeReportDensity(PROSE, null)).toBeNull();
+    expect(computeReportDensity(PROSE, 'unknown-kind')).toBeNull();
+  });
+  it('each thing a card can show keeps the fold: a message_kind chip · a bullet list · bold headers · a next action', () => {
+    expect(computeReportDensity(PROSE, 'request')).not.toBeNull();
+    expect(computeReportDensity(`${PROSE}\n- 하나\n- 둘`, null)).not.toBeNull();
+    expect(computeReportDensity(`${PROSE}\n**섹션 하나**\n내용`, null)).not.toBeNull();
+    expect(computeReportDensity(`${PROSE}\n다음: 배포`, null)).not.toBeNull();
+  });
+});

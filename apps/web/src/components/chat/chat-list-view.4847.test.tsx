@@ -416,8 +416,12 @@ describe('ChatListView — 같은 것을 두 번 묻는 경합 · 현재 프로�
     expect(pollResult).toBe(true);
     // a real failure of the poll's own ask is still a failure
     await chooseFilter('');
+    // story 5157 — the next poll comes one poll interval (15 s) later, past the list-refresh gate's 10 s window (a poll inside the window is folded into the read already due and answers true)
+    const realNow = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(realNow + 15_000);
     let second: boolean | undefined;
     await act(async () => { void sseOpts.current!.onPoll!().then((ok) => { second = ok; }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    nowSpy.mockRestore();
     expect(second).toBe(false);
   });
 

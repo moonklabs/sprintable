@@ -108,6 +108,8 @@ EXPECTED_TOOLS = {
     "sprintable_link_gate_to_task",
     # a2a 발견 (1) — E-AGENT-ONBOARD·A2A발견 P0-1(story #2597)
     "sprintable_list_agent_cards",
+    # 데스크톱 컴퓨터의 앱 버전 (1) — story 5141
+    "sprintable_list_computer_versions",
     # 비동기 결정 요청 (1) — story #2709(AskUserQuestion 블로킹 대체)
     "sprintable_request_decision",
     # evidence (1) — E-VERIFY V0-S1
@@ -179,7 +181,7 @@ def test_total_tool_count():
     # 1일·7일 인사이트 스냅샷+델타 — 이 도메인 둘째 도구) — 126→127. story #3769:
     # sprintable_get_content_rules 1종 신설(조직 콘텐츠 규칙 읽기) — 127→128. story #4430:
     # sprintable_list_user_blocks · sprintable_remove_user_block 2종 신설(에이전트 자기 차단 목록) — 128→130.
-    assert len(_TOOLS) == 156  # story 5100 (다): sprintable_send_progress_report 155→156 · story 5066 (K5c): sprintable_update_chat_message 154→155 · sprintable_list_chat_presets 153→154 (the forms an agent can send as «name + values») · story 5041: delete_story · task · goal · doc · sprint back as asks 148→153 · story 5034: sprintable_show_in_chat 147→148 · story 5040: sprintable_cancel_planning_sprint 146→147 · story 4646: sprintable_get_chat_attachment 144→145→146 (이전 주석 체인 그대로) · story 4615: sprintable_get_story 144→145 · story #4581: 채널 · 사이트 글 11종 133→144 · story #4536: sprintable_watch · unwatch · list_watches 신설 130→133 · story b6b9c52d(#2707 부수): sprintable_import_image_artifact 신설 123→124
+    assert len(_TOOLS) == 157  # story 5141: sprintable_list_computer_versions 156→157 · story 5100 (다): sprintable_send_progress_report 155→156 · story 5066 (K5c): sprintable_update_chat_message 154→155 · sprintable_list_chat_presets 153→154 (the forms an agent can send as «name + values») · story 5041: delete_story · task · goal · doc · sprint back as asks 148→153 · story 5034: sprintable_show_in_chat 147→148 · story 5040: sprintable_cancel_planning_sprint 146→147 · story 4646: sprintable_get_chat_attachment 144→145→146 (이전 주석 체인 그대로) · story 4615: sprintable_get_story 144→145 · story #4581: 채널 · 사이트 글 11종 133→144 · story #4536: sprintable_watch · unwatch · list_watches 신설 130→133 · story b6b9c52d(#2707 부수): sprintable_import_image_artifact 신설 123→124
 
 
 def test_all_expected_tools_registered():

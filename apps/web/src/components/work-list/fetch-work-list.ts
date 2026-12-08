@@ -91,7 +91,7 @@ export async function fetchHypotheses(projectId: string): Promise<WorkListHypoth
 export async function fetchWorkList(projectId: string): Promise<FetchedWorkList> {
   const [goals, stories, tasks, agentRuns, inboxJson, teamMembersJson, artifactsJson, hypotheses] = await Promise.all([
     fetchPage<WorkListGoalInput>(`/api/goals?project_id=${projectId}&limit=${PAGE_LIMIT}`, '/api/goals'),
-    fetchPage<WorkListStoryInput>(`/api/stories?project_id=${projectId}&limit=${PAGE_LIMIT}`, '/api/stories'),
+    fetchPage<WorkListStoryInput>(`/api/stories?project_id=${projectId}&limit=${PAGE_LIMIT}&slim=true`, '/api/stories'),
     fetchPage<WorkListTaskInput>(`/api/tasks?project_id=${projectId}&limit=${PAGE_LIMIT}`, '/api/tasks'),
     fetchPage<WorkListAgentRunInput>(`/api/agent-runs?project_id=${projectId}&limit=${AGENT_RUNS_PAGE_LIMIT}`, '/api/agent-runs'),
     fetchArray<WorkListInboxItem>('/api/gates/inbox?status=pending'),

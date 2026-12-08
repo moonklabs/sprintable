@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signLocalObject, verifyLocalObject } from './local-sign';
-import { LocalDiskStorageService } from './providers/local';
+import { LocalDiskStorageService, isInside } from './providers/local';
 
 // E-STORAGE-SSOT S1 — provider 추상 + 팩토리 셀렉션 + local roundtrip.
 
@@ -178,5 +178,18 @@ describe('resolveLocalSigningSecret fail-closed', () => {
     vi.stubEnv('NODE_ENV', 'development');
     const { resolveLocalSigningSecret } = await import('./config');
     expect(resolveLocalSigningSecret()).toBe('sprintable-local-dev-unsafe');
+  });
+});
+
+describe('isInside (읽기 경계 비교)', () => {
+  it('안쪽만 true — 같은 경로 · 이웃 접두 · 바깥은 false, 뿌리가 / 여도 동작', () => {
+    expect(isInside('/a/b', '/a/b/c.png')).toBe(true);
+    expect(isInside('/a/b', '/a/b/c/d.png')).toBe(true);
+    expect(isInside('/a/b', '/a/b')).toBe(false); // 같은 경로(컨테이너 자체)는 객체가 아니다
+    expect(isInside('/a/b', '/a/bc/d.png')).toBe(false); // 이웃 접두
+    expect(isInside('/a/b', '/a/c.png')).toBe(false);
+    expect(isInside('/a/b', '/etc/passwd')).toBe(false);
+    expect(isInside('/', '/avatars')).toBe(true); // 저장 뿌리가 / 인 설정에서도 정상 파일은 열린다
+    expect(isInside('/', '/avatars/avatar/x.png')).toBe(true);
   });
 });

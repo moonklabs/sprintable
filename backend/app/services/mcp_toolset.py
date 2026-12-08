@@ -156,6 +156,9 @@ _ALWAYS_ALLOWED: frozenset[str] = frozenset({
     # 스코프 키가 이 도구를 403으로 못 본다. vendored 사본과 동기화 필수
     # (sprintable_mcp/toolset.py).
     "sprintable_list_agent_cards",
+    # story 5141 — which app version each desktop computer of the organization runs: read-only, org-scope, no secret (name · version · times) — the same kind as list_team_members / list_agent_cards, so a scoped key never
+    # finds it hidden (the product sets no separate right for agents: PO 12-04). The vendored copy (sprintable_mcp/toolset.py) must stay the same (tests/test_s2311_vendor_const_sync.py).
+    "sprintable_list_computer_versions",
     # story #4536 — an agent's own watches (set · clear · list its own, never another's): a self-scope coordination
     # utility like lock_files, needed by any role (waiting on a merge · a check · a deploy instead of polling GitHub).
     # vendored 사본과 동기화 필수(sprintable_mcp/toolset.py).
@@ -553,6 +556,8 @@ ALL_TOOL_NAMES: tuple[str, ...] = (
     "sprintable_get_loop_context",
     # a2a HITL writer (E-A2A-완성 S-A3) + 발견 (story #2597, E-AGENT-ONBOARD·A2A발견 P0-1)
     "sprintable_link_gate_to_task", "sprintable_list_agent_cards",
+    # desktop computers' app versions (story 5141 — read-only, org members; group «core»: no keyword matches)
+    "sprintable_list_computer_versions",
     # evidence (E-VERIFY V0-S1)
     "sprintable_add_evidence",
     # 비동기 결정 요청 (story #2709, AskUserQuestion 블로킹 대체)

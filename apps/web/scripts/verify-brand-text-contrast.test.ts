@@ -8,7 +8,7 @@ const CSS = readGlobalsCss(path.resolve(__dirname, '../src/app/globals.css'));
 describe('story #4315 — 브랜드 글자 토큰 대비', () => {
   it('⭐양 테마 --brand-text가 배경 · 카드 · 칩 틴트에서 4.5:1 이상(기대값 pin)', () => {
     const [light, dark] = computeBrandTextContrasts(CSS);
-    expect(light!.onBackground).toBeCloseTo(19.09, 1); // story 5048 T0 ① — --brand-text는 ds action-text #000000(라이트 검정)의 별칭이다 · #f4f4f4 위(옛 6.99 = 보라 #4a3bc8 · 더 옛 7.05 = 옛 파랑 brand-strong)
+    expect(light!.onBackground).toBeCloseTo(21, 1); // story 5158 — 라이트 바탕이 흰색이라 19.09 → 21.00 · story 5048 T0 ① — --brand-text는 ds action-text #000000(라이트 검정)의 별칭이다 · #f4f4f4 위(옛 6.99 = 보라 #4a3bc8 · 더 옛 7.05 = 옛 파랑 brand-strong)
     expect(dark!.onBackground).toBeCloseTo(16.67, 1); // story 5048 T0 ① — 다크 --brand-text = ds action-text #ffffff on ds-background #1e1e1e (옛 10.86 = 보라 #c7bfff on #0f141a · 더 옛 9.93 = 옛 파랑 brand-soft)
     for (const c of [light!, dark!]) {
       expect(c.onBackground).toBeGreaterThanOrEqual(4.5);
@@ -22,7 +22,7 @@ describe('story #4315 — 브랜드 글자 토큰 대비', () => {
     const regressed = CSS.replace('--brand-text: var(--brand-strong);', '--brand-text: var(--brand-soft);');
     expect(regressed).not.toBe(CSS);
     const [light] = computeBrandTextContrasts(regressed);
-    expect(light!.onBackground).toBeCloseTo(1.0, 1);
+    expect(light!.onBackground).toBeCloseTo(1.1, 1); // story 5158: 바탕 흰색 위 brand-soft(#f4f4f4) = 1.10
     expect(light!.onBackground).toBeLessThan(4.5);
   });
 

@@ -198,7 +198,7 @@ export function KanbanTrustColumn({
               aria-label={t('addStory')}
               title={t('addStory')}
               onClick={startCompose}
-              className="flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded text-ds-ink-3 transition hover:bg-ds-surface-high hover:text-ds-ink"
+              className="flex h-5 w-5 touch:size-ds-touch items-center justify-center rounded text-ds-ink-3 transition hover:bg-ds-surface-soft hover:text-ds-ink"
             >
               <Plus className="size-ds-icon-sm" />
             </button>

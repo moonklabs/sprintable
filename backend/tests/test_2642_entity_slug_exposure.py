@@ -145,7 +145,7 @@ async def test_story_list_and_get_carry_org_project_slug():
                 project_id=None, epic_id=None, sprint_id=None, assignee_id=None,
                 status_filter=None, no_sprint=False, unattached=False, ids=None,
                 story_number=None, q=None, boost_candidates_from=None, limit=1000,
-                cursor=None, response=None, repo=repo, auth=_auth(agent_id, org.id),
+                cursor=None, response=None, repo=repo, auth=_auth(agent_id, org.id), slim=False,  # 5157 K2
                 # story #3019: epic_ids/include_unassigned/done_within_days 신규 Query
                 # 파라미터 — sentinel lint(scripts/lint_query_sentinel_direct_calls.py)
                 # baseline과 missing-set을 맞추기 위해 명시.
@@ -245,7 +245,7 @@ async def test_story_list_slug_resolution_is_not_n_plus_1():
                     project_id=None, epic_id=None, sprint_id=None, assignee_id=None,
                     status_filter=None, no_sprint=False, unattached=False, ids=None,
                     story_number=None, q=None, boost_candidates_from=None, limit=1000,
-                    cursor=None, response=None, repo=repo, auth=_auth(agent_id, org.id),
+                    cursor=None, response=None, repo=repo, auth=_auth(agent_id, org.id), slim=False,  # 5157 K2
                     # story #3019: epic_ids/include_unassigned/done_within_days 신규
                     # Query 파라미터 — sentinel lint baseline과 missing-set을 맞추기 위해 명시.
                     epic_ids=None, include_unassigned=False, done_within_days=None,

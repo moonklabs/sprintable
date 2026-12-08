@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSseMultiplexerContext } from '@/components/realtime-provider';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, Users } from 'lucide-react';
+import { createListRefreshGate } from './list-refresh-gate';
 import { useLocale, useTranslations } from 'next-intl';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
@@ -14,6 +15,7 @@ import { ChatListSkeleton } from '@/components/chat/chat-list-skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { NewConversationModal } from './new-conversation-modal';
+import { AgentsEntry } from './agents-entry';
 import { NewChannelDialogHost } from './new-channel-dialog';
 import { SectionHeader } from '@/components/ds/section-header';
 import { splitRooms } from './room-groups';
@@ -295,7 +297,7 @@ function ConversationRow({
       onClick={onClick}
       // story 4853 (phone · point 1) — while the round support button floats over this list (it carries `data-support-launcher` on <html>, support-widget-launcher.tsx) the row keeps its
       // right side clear of it at phone width, so the time and the unread badge are not hidden behind it. A class literal on purpose (Tailwind reads it as written): the attribute is the launcher's SUPPORT_LAUNCHER_ATTR.
-      className="h-auto min-h-ds-chat-row w-full items-center justify-start gap-3 rounded-ds-control px-3 py-2.5 text-left font-normal transition hover:bg-ds-surface-high active:bg-muted max-md:[:root[data-support-launcher]_&]:pr-16" /* story 5048 T0 ②c(키트): 대화 목록 줄 88 · 아바타 36(키트 64 · 좌우 16은 C1의 400 칸 뒤) · 이름 20 Medium · 미리보기 16 */
+      className="h-auto min-h-ds-chat-row w-full items-center justify-start gap-3 rounded-ds-control px-3 py-2.5 text-left font-normal transition hover:bg-ds-surface-soft active:bg-muted max-md:[:root[data-support-launcher]_&]:pr-16" /* story 5048 T0 ②c(키트): 대화 목록 줄 88 · 아바타 36(키트 64 · 좌우 16은 C1의 400 칸 뒤) · 이름 20 Medium · 미리보기 16 */
     >
       {/* story #2968 — 1:1(DM·agent 탭)은 avatar.tsx 정본으로 실사진(3단 폴백은 그 컴포넌트
           책임). group은 특정 1인 사진이 의미가 없어(다인원) 기존 아이콘 자리를 유지한다. */}
@@ -382,7 +384,7 @@ function OutsideProjectRow({
       type="button"
       variant="ghost"
       onClick={onClick}
-      className="h-auto w-full items-center justify-start gap-3 rounded-lg px-3 py-2.5 text-left font-normal transition hover:bg-ds-surface-high active:bg-muted"
+      className="h-auto w-full items-center justify-start gap-3 rounded-lg px-3 py-2.5 text-left font-normal transition hover:bg-ds-surface-soft active:bg-muted"
     >
       <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium ${
         conv.type === 'dm' ? 'bg-ds-action-soft text-primary' : 'bg-info-tint text-foreground'
@@ -903,24 +905,22 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   // 근접 시점에 겹쳐 부르면(예: 짧은 네트워크 끊김 직후 탭 포커스 복귀) 같은 재fetch가
   // 중복 실행된다. 결과 자체는 idempotent라 데이터 오염은 없지만 불필요한 API 처칭을
   // 억제한다.
-  const lastReconnectFetchAtRef = useRef(0);
-  const RECONNECT_COALESCE_MS = 1_000;
-  const handleReconnect = useCallback(() => {
-    const now = Date.now();
-    if (now - lastReconnectFetchAtRef.current < RECONNECT_COALESCE_MS) return;
-    lastReconnectFetchAtRef.current = now;
-    void fetchConversations(0, false);
-    if (agentLoadedRef.current) void fetchAllConversations(0, false);
-  }, [fetchConversations, fetchAllConversations]);
-
-  // story #3621 AC1 — connected가 끊긴 채 threshold 이상 머물면 목록을 폴링으로
-  // 갱신한다(handleReconnect와 같은 재조회 대상, coalesce 가드 공유). agent 탭도
-  // handleReconnect와 동형 lazy 가드.
-  const handlePoll = useCallback(async () => {
+  // story 5157 — the three triggers (reconnect · poll · window back) share ONE gate: the list is read at most once per LIST_REFRESH_MIN_INTERVAL_MS, extra asks are folded into a single read at
+  // the end of that window (see list-refresh-gate.ts). It replaces the 1 s drop that only folded asks of the same moment — a stream cut and reopened every few seconds read the list on every reopening.
+  const readListAgain = useCallback(async () => {
     const ok = await fetchConversations(0, false);
     if (agentLoadedRef.current) void fetchAllConversations(0, false);
     return ok;
   }, [fetchConversations, fetchAllConversations]);
+  const readListAgainRef = useRef(readListAgain);
+  useEffect(() => { readListAgainRef.current = readListAgain; }, [readListAgain]);
+  const listRefreshGate = useMemo(() => createListRefreshGate(() => readListAgainRef.current()), []);
+  useEffect(() => () => listRefreshGate.cancel(), [listRefreshGate]);
+  const handleReconnect = useCallback(() => { void listRefreshGate.request(); }, [listRefreshGate]);
+
+  // story #3621 AC1 — connected가 끊긴 채 threshold 이상 머물면 목록을 폴링으로
+  // 갱신한다(handleReconnect와 같은 재조회 대상 · 같은 gate). 접힌 요청은 «답함»(true)이라 폴링 간격이 늘지 않는다.
+  const handlePoll = useCallback(() => listRefreshGate.request(), [listRefreshGate]);
 
   const { connected, polling } = useChatSse({
     onConversationMessage: handleConversationMessage,
@@ -937,6 +937,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     const timer = setTimeout(() => setShowDisconnectedBanner(true), 2000);
     return () => clearTimeout(timer);
   }, [connected]);
+
 
   // story #1978(트랙C) — onReconnect(SSE 커넥션 자체의 재연결)와는 다른 축: 탭이 백그라운드에
   // 있는 동안엔 SSE가 안 끊겨도(브라우저가 살려둘 수 있음) 목록이 갱신 안 됐을 수 있다.
@@ -1204,11 +1205,13 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           펼쳐지게 끌어올린다(하나를 펼치면 다른 하나는 자동 접힘). */}
       {/* story 4887 (UI-4 screen PR · the approved layout) — the list head is ONE line: «대화 N» + «+» (a new room) + «⋯». Everything that used to sit above the rooms and eat ~230 px —
           the «지금» strip and the project card, the project filter, the «내 대화 / 에이전트 대화» tabs — lives in the «⋯» popover now (none is removed); a narrowing that is ON shows as one chip under the head so it is never forgotten. */}
-      <div className="flex flex-shrink-0 items-center gap-2 border-b border-ds-line px-4 py-1" data-testid="chat-list-head">
+      <div className="@container flex flex-shrink-0 items-center gap-2 border-b border-ds-line px-4 py-1" data-testid="chat-list-head">
         {/* one h1 per page: the list owns it on /chats only; beside an open room the room head owns it and this is an h2 (codex round 1) */}
-        {headingLevel === 2 ? <h2 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h2> : <h1 id="chat-rail-heading" className="text-ds-body font-semibold text-ds-ink">{t('title')}</h1>}
-        <span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
+        {headingLevel === 2 ? <h2 id="chat-rail-heading" className="shrink-0 whitespace-nowrap text-ds-body font-semibold text-ds-ink">{t('title')}</h2> : <h1 id="chat-rail-heading" className="shrink-0 whitespace-nowrap text-ds-body font-semibold text-ds-ink">{t('title')}</h1>}
+        <span className="shrink-0 text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
         <div className="ml-auto flex items-center gap-1">
+          {/* story 5161 — the «에이전트 N» button (the person's choice of place) and the window it opens */}
+          <AgentsEntry />
           {canStartRoom ? <IconButton icon="add" label={t('newConversation')} data-testid="chat-list-new" onClick={() => setShowModal(true)} /> : null}
           <Popover>
             <PopoverTrigger render={<IconButton icon="more_horiz" label={t('listOptions')} data-testid="chat-list-options" />} />

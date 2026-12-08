@@ -80,7 +80,7 @@ export function ProfileMenu({ name, avatarUrl, triggerClassName }: ProfileMenuPr
 
   return (
     <DropdownMenu onOpenChange={(open) => { if (open) void load(); }}>
-      <DropdownMenuTrigger className={triggerClassName ?? 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition hover:bg-sidebar-accent'}>
+      <DropdownMenuTrigger className={triggerClassName ?? 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition hover:bg-muted'}>
         <Avatar url={triggerAvatar} label={triggerName} className="size-7" />
         <span className={cn('min-w-0 flex-1 truncate text-sm font-medium', triggerClassName ? 'text-foreground' : 'text-sidebar-foreground')}>{triggerName}</span>
         {/* 3826-pre — 알파 합성(text-sidebar-foreground/60) → solid text-muted-foreground. */}

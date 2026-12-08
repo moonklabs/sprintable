@@ -60,6 +60,9 @@ const MOVED: readonly string[] = [
   'meetings/route.ts POST',
   'notification-preferences/route.ts GET',
   'notification-preferences/route.ts PUT',
+  // story 5157 — moved: the home read this list 5 times per opening and each read asked the backend `/me` (the backend takes the person from the token)
+  'notifications/count/route.ts GET',
+  'notifications/route.ts GET',
   'project-settings/route.ts GET',
   'project-settings/route.ts PATCH',
   'projects/[id]/route.ts GET',
@@ -134,10 +137,10 @@ beforeEach(() => {
 
 describe('story #4347 — 옮긴 BFF 핸들러 75곳의 /me 왕복', () => {
   // story #4450 — `tasks/route.ts POST` (one of the 74 moved) was later removed (no caller · always 422), so 73 remain.
-  it('목록이 75곳이다(옛 톱니 가드 목록 = 옮긴 74 + 유지 1 · 그 뒤 #4450이 옮긴 하나를 지움 → 73)', () => {
-    expect(MOVED.length).toBe(73);
+  it('목록이 75곳이다(옛 톱니 가드 목록 = 옮긴 74 + 유지 1 · 그 뒤 #4450이 옮긴 하나를 지움 → 73 · story 5157이 알림 목록 · 개수 둘을 더 옮김 → 75)', () => {
+    expect(MOVED.length).toBe(75);
     expect(MOVED.filter((e) => KEPT.includes(e))).toEqual([]);
-    expect(MOVED.length + KEPT.length).toBe(74);
+    expect(MOVED.length + KEPT.length).toBe(76);
   });
 
   it.each(KEPT)('%s — 유지: 사람 세션 + claim이어도 /me 1(스토리지 직접 쓰기 전 재인가)', async (entry) => {

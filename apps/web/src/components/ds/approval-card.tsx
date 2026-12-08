@@ -22,7 +22,7 @@ const RESOLUTION: Record<ApprovalResolution, { icon: IconName; text: string }> =
   expired: { icon: 'schedule', text: 'text-ds-ink-2' },
 };
 
-/** 보는 사람이 «지금 결정해야 하는» 대기 — 내 손이 필요한 카드(왼쪽 호박 막대). 안 보이는 이름 `needsHandLabel`이 필수다. */
+/** 보는 사람이 «지금 결정해야 하는» 대기 — 내 손이 필요한 카드(머리의 «손 필요» 칩). 칩 글 `needsHandLabel`이 필수다. */
 export interface ApprovalPendingAct {
   kind: 'pending';
   view: 'act';
@@ -87,13 +87,14 @@ export interface ApprovalCardProps {
 /**
  * UI-3(a9d56577) ApprovalCard — doc §4 #10. «결재 요청» 라벨 · «무엇을 승인하나» 한 줄 · 요청자 · 결정 재료 · 허용 / 거부 · 사유 · 결과(허용됨 · 거부됨 · 만료됨).
  * 모양만 맡는다 — 게이트 조회 · SSE · 서명 흐름 · 되돌리기 같은 동작은 호출부(지금의 `ApprovalRequestCard`)가 그대로 맡고, 글(i18n)도 호출부가 만들어 넣는다.
- * 내 손이 필요한 대기(`pending/act`)만 왼쪽 호박 막대 + 안 보이는 이름이 붙고, 결과는 아이콘 + 글로 말한다.
+ * 내 손이 필요한 대기(`pending/act`)만 머리에 «손 필요» 칩(색 + 글)이 붙고(옆줄 막대는 걷음 · 5158), 결과는 아이콘 + 글로 말한다.
  */
 export function ApprovalCard({ label, title, onTitleClick, level = 3, requester, risk, notice, children, error, state, className }: ApprovalCardProps) {
   const Heading = `h${level}` as 'h2' | 'h3' | 'h4';
   const body = (
     <div className="flex min-w-0 flex-col gap-2 p-3" data-state={state.kind} data-view={state.kind === 'pending' ? state.view : undefined} aria-busy={state.kind === 'loading' || undefined}>
-      <div className="flex items-center gap-1.5 text-ds-small font-semibold text-ds-ink-2">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-ds-small font-semibold text-ds-ink-2">
+        {state.kind === 'pending' && state.view === 'act' ? <Chip tone="needs-hand" dot data-needs-hand="true">{state.needsHandLabel}</Chip> : null}
         <Icon name="fact_check" className="shrink-0" />
         <span>{label}</span>
         {risk && state.kind === 'pending' ? (
@@ -120,7 +121,7 @@ export function ApprovalCard({ label, title, onTitleClick, level = 3, requester,
             )}
           </Heading>
           {requester ? <p className="text-ds-small text-ds-ink-3">{requester}</p> : null}
-          {children ? <div className="min-w-0 rounded-ds-control bg-ds-surface-sunk p-2 text-ds-body text-ds-ink [overflow-wrap:anywhere]">{children}</div> : null}
+          {children ? <div className="min-w-0 rounded-ds-control p-2 text-ds-body text-ds-ink dark:bg-ds-surface-sunk [overflow-wrap:anywhere]">{children}</div> : null}
           {notice && state.kind === 'pending' ? <p className="flex items-start gap-1.5 text-ds-small text-ds-ink-2"><Icon name="forum" className="mt-0.5 shrink-0" />{notice}</p> : null}
           {error ? (
             <p role="alert" className="flex items-start gap-1.5 text-ds-small text-ds-failed">
@@ -157,13 +158,6 @@ export function ApprovalCard({ label, title, onTitleClick, level = 3, requester,
     </div>
   );
 
-  if (state.kind === 'pending' && state.view === 'act') {
-    return (
-      <Card tone="needs-hand" toneLabel={state.needsHandLabel} data-slot="ds-approval-card" className={cn('min-w-0 max-w-full', className)}>
-        {body}
-      </Card>
-    );
-  }
   return (
     <Card data-slot="ds-approval-card" className={cn('min-w-0 max-w-full', className)}>
       {body}

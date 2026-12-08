@@ -1515,6 +1515,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     "agent_action.result.changed": {"ko": "그새 바뀌어서 실행하지 않았어요 — {what} ({reason})", "en": "It changed in the meantime, so nothing was done — {what} ({reason})"},
     "agent_action.target.goal_with_stories": {"ko": "{title} (안의 스토리 {n}개도 함께 지워져요)", "en": "{title} (its {n} stories go with it)"},
     "agent_action.result.unfinished": {"ko": "눌렀지만 끝나지 않았어요 — {what}. 다시 누르면 이어서 처리해요(같은 요청은 두 번 처리되지 않아요)", "en": "It was pressed but did not finish — {what}. Pressing again continues it (the same request is never done twice)"},
+    "ai.not_connected": {"ko": "이 서버에는 AI가 연결되어 있지 않아요", "en": "No AI is connected to this server"},
 }
 
 

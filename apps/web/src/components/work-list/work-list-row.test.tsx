@@ -160,10 +160,10 @@ describe('WorkListRowView', () => {
     expect(onSelect).toHaveBeenCalledWith('row-42');
   });
 
-  it('isSelected=true면 선택 하이라이트(bg-muted 토큰 — hover:bg-muted와는 다른 자리)가 붙는다', async () => {
+  it('isSelected=true면 선택 하이라이트(bg-accent 토큰 — hover:bg-muted와는 다른 값: 5158)가 붙는다', async () => {
     await act(async () => { root.render(wrap(<WorkListRowView row={baseRow()} onSelect={() => {}} isSelected />)); });
     const rowEl = container.firstElementChild as HTMLElement;
-    expect(rowEl.classList.contains('bg-muted')).toBe(true);
+    expect(rowEl.classList.contains('bg-accent')).toBe(true);
 
     await act(async () => { root.render(wrap(<WorkListRowView row={baseRow()} onSelect={() => {}} isSelected={false} />)); });
     const rowEl2 = container.firstElementChild as HTMLElement;

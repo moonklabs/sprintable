@@ -20,7 +20,7 @@ let root: Root;
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.useRealTimers(); });
 
-function mount(onGenerateSynthesis: () => Promise<boolean>) {
+function mount(onGenerateSynthesis: () => Promise<boolean | 'AI_NOT_CONNECTED'>) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -49,5 +49,45 @@ describe('SprintCloseCockpit — 종합 작업 대기 줄(#4336 PR2 ②)', () =>
     await act(async () => { finish(false); });
     expect(container.textContent).not.toContain('창을 닫아도 계속 처리돼요');
     expect(container.textContent).toContain('종합 생성에 실패했어요');
+  });
+
+  it('⭐story 5164 — 이 서버에 AI가 없으면 «이 서버에는 AI가 연결되어 있지 않아요» 한 문장 · 실패 문장(다시 시도해 주세요)은 안 뜸', async () => {
+    mount(async () => 'AI_NOT_CONNECTED');
+    const cta = [...container.querySelectorAll('button')].find((b) => b.textContent === '종합 생성');
+    await act(async () => { cta!.click(); });
+    expect(container.querySelector('[data-testid="synthesis-ai-not-connected"]')?.textContent).toBe('이 서버에는 AI가 연결되어 있지 않아요');
+    expect(container.textContent).not.toContain('종합 생성에 실패했어요');
+    expect(container.textContent).not.toContain('다시 시도');
+  });
+
+  it('story 5164 — AI는 있는데 실패(false)면 예전 그대로 실패 문장 · «AI 없음» 문장은 안 뜸', async () => {
+    mount(async () => false);
+    const cta = [...container.querySelectorAll('button')].find((b) => b.textContent === '종합 생성');
+    await act(async () => { cta!.click(); });
+    expect(container.textContent).toContain('종합 생성에 실패했어요');
+    expect(container.querySelector('[data-testid="synthesis-ai-not-connected"]')).toBeNull();
+  });
+
+  it('story 5164 — 이미 종합이 있는 채로 다시 만들기를 눌러 «AI 없음»이면 그 한 문장이 종합 위에 뜬다(가려지지 않음)', async () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
+          <SprintCloseCockpit
+            hypotheses={[]} nextHypotheses={[]} onAdoptRecommendation={async () => false}
+            synthesis={{ learned: [{ text: '배운 것 하나', source: '가설 1' }], generated_at: '2026-12-08T00:00:00Z', source: 'ai_draft' }}
+            onGenerateSynthesis={async () => 'AI_NOT_CONNECTED'}
+          />
+        </NextIntlClientProvider>,
+      );
+    });
+    expect(container.textContent).toContain('배운 것 하나');
+    const again = [...container.querySelectorAll('button')].find((b) => b.textContent === '다시 생성');
+    expect(again).toBeTruthy();
+    await act(async () => { again!.click(); });
+    expect(container.querySelector('[data-testid="synthesis-ai-not-connected"]')?.textContent).toBe('이 서버에는 AI가 연결되어 있지 않아요');
+    expect(container.textContent).toContain('배운 것 하나');
   });
 });
