@@ -77,7 +77,7 @@ describe('RecipeList — 행 목록(story #4048 AC1 계약 + 4913 C2)', () => {
     const row = rowOf('mkt-1');
     expect(row.textContent).toContain(koMessages.recipePreset.videoProductionName);
     expect(row.textContent).toMatch(/단계\s*3/);
-    expect(row.textContent).toMatch(/게이트\s*1/);
+    expect(row.textContent).toMatch(/결재\s*1/);
     // story #4173 — 역할 수 배지는 뺐다(역할 이름 행과 중복, 유나 앵커 §1).
     expect(row.textContent).not.toMatch(/역할\s*3/);
     // 옛 격자는 없다.

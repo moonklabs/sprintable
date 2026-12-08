@@ -207,7 +207,7 @@ describe('CommandPalette — navigate 목적지 = NAV_GROUPS 파생(story #3698 
 describe('CommandPalette — action commands (story 4f991165)', () => {
   it('without story context, only the 2 project-scoped commands render (delegate omitted — no valid target)', async () => {
     await mount();
-    expect(document.body.textContent).toContain('게이트 결재하기');
+    expect(document.body.textContent).toContain('결재하기');
     expect(document.body.textContent).toContain('에이전트 모집하기');
     expect(document.body.textContent).not.toContain('위임하기');
   });
