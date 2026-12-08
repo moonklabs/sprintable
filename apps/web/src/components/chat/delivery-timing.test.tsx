@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story 5046 (C13) — WHEN a working agent gets a message: the choice above the input and the line under the sender's bubble.
-// Red when: «지금» stops being the pressed default · the one-line «cannot interrupt» is missing (or drawn when «끝나고 이어서» is on) · the line under the bubble is drawn for someone else's message, for an old message,
+// Red when: «지금» stops being the pressed default · the one-line «cannot interrupt» is missing (or drawn when «작업이 끝난 뒤 전달» is on) · the line under the bubble is drawn for someone else's message, for an old message,
 // or invents a record · the wire parsers accept anything but the exact words · the message from the wire loses (or invents) the two fields.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -25,17 +25,17 @@ const A2 = '22222222-2222-4222-8222-222222222222';
 const nameOf = (id: string) => ({ [A1]: '미르코', [A2]: '카디르' })[id];
 
 describe('the choice', () => {
-  it('«지금 끼어들기» is the pressed one by default; pressing «끝나고 이어서» says so and calls back', async () => {
+  it('«바로 전달» is the pressed one by default; pressing «작업이 끝난 뒤 전달» says so and calls back', async () => {
     const onChange = vi.fn();
     await draw(<DeliveryChoice value="now" onChange={onChange} cannotInterject={[]} />);
-    expect(btn('지금 끼어들기').getAttribute('aria-pressed')).toBe('true'); expect(btn('끝나고 이어서').getAttribute('aria-pressed')).toBe('false');
-    await act(async () => { btn('끝나고 이어서').click(); });
+    expect(btn('바로 전달').getAttribute('aria-pressed')).toBe('true'); expect(btn('작업이 끝난 뒤 전달').getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { btn('작업이 끝난 뒤 전달').click(); });
     expect(onChange).toHaveBeenCalledWith('after_turn');
   });
-  it('a runtime that cannot be interrupted says so in ONE line while «지금» is on — and not once «끝나고 이어서» is chosen', async () => {
+  it('a runtime that cannot be interrupted says so in ONE line while «지금» is on — and not once «작업이 끝난 뒤 전달» is chosen', async () => {
     await draw(<DeliveryChoice value="now" onChange={() => {}} cannotInterject={['미르코', '카디르']} />);
     const note = container.querySelector('[data-testid="delivery-choice-note"]')!;
-    expect(note.textContent).toBe('지금 끼어들 수 없는 에이전트: 미르코 · 카디르 — 끝난 뒤 전해요');
+    expect(note.textContent).toBe('바로 보낼 수 없는 에이전트: 미르코 · 카디르 — 작업이 끝나면 전해요');
     await draw(<DeliveryChoice value="after_turn" onChange={() => {}} cannotInterject={['미르코']} />);
     expect(container.querySelector('[data-testid="delivery-choice-note"]')).toBeNull();
     await draw(<DeliveryChoice value="now" onChange={() => {}} cannotInterject={[]} />);
@@ -50,23 +50,23 @@ describe('the line under the sender\'s bubble', () => {
     await draw(<DeliveryTimingLine mode={undefined} log={undefined} isMine nameOf={nameOf} />);
     expect(container.querySelector('[data-testid="delivery-timing-line"]')).toBeNull();
   });
-  it('«끝나고 이어서» with no record yet says it is waiting', async () => {
+  it('«작업이 끝난 뒤 전달» with no record yet says it is waiting', async () => {
     await draw(<DeliveryTimingLine mode="after_turn" log={undefined} isMine nameOf={nameOf} />);
-    expect(container.textContent).toBe('끝나고 이어서 보내요 — 턴이 끝나면 들어가요');
+    expect(container.textContent).toBe('작업이 끝난 뒤에 보내요 — 작업이 끝나면 전달돼요');
   });
   it('a record names HOW it went in, per agent: into the running turn · after the turn ended', async () => {
     await draw(<DeliveryTimingLine mode="after_turn" log={{ [A1]: { via: 'turn', at: 'x' }, [A2]: { via: 'next_turn', at: 'y' } }} isMine nameOf={nameOf} />);
-    expect(container.textContent).toContain('미르코 · 하던 턴에 바로 들어갔어요'); expect(container.textContent).toContain('카디르 · 턴이 끝난 뒤 들어갔어요');
+    expect(container.textContent).toContain('미르코 · 하던 작업에 바로 전달됐어요'); expect(container.textContent).toContain('카디르 · 작업이 끝난 뒤 전달됐어요');
   });
   it('a record shows even for a message sent «지금» (the old way): the server\'s word on how it went in', async () => {
     await draw(<DeliveryTimingLine mode={undefined} log={{ [A1]: { via: 'turn', at: 'x' } }} isMine nameOf={nameOf} />);
-    expect(container.textContent).toBe('미르코 · 하던 턴에 바로 들어갔어요');
+    expect(container.textContent).toBe('미르코 · 하던 작업에 바로 전달됐어요');
   });
   it('more than three agents: the first three and «… 외 N»; an agent the room does not name is «이름 없는 구성원», never an id', async () => {
     const log = Object.fromEntries(['a1', 'a2', 'a3', 'a4', 'a5'].map((k, i) => [`${k}-0000-4000-8000-00000000000${i}`, { via: 'turn' as const, at: 'x' }]));
     await draw(<DeliveryTimingLine mode="after_turn" log={log} isMine nameOf={() => undefined} />);
     expect(container.textContent).toContain('… 외 2'); expect(container.textContent).not.toMatch(/a1-0000/);
-    expect(container.textContent).toContain('이름 없는 구성원 · 하던 턴에 바로 들어갔어요');
+    expect(container.textContent).toContain('이름 없는 구성원 · 하던 작업에 바로 전달됐어요');
   });
 });
 

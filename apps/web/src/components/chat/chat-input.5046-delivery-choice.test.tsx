@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 5046 (C13) — the choice «지금 끼어들기 / 끝나고 이어서» above the input. Red when: it is drawn without a working agent the message would reach (a group line that calls nobody · nothing typed · an agent that
+// story 5046 (C13) — the choice «바로 전달 / 작업이 끝난 뒤 전달» above the input. Red when: it is drawn without a working agent the message would reach (a group line that calls nobody · nothing typed · an agent that
 // is not working · steer mode) · «지금» stops being the default · the send carries the word for the default · an after-turn pick is not sent (or is sent when the choice is not drawn any more) · a pick outlives its send ·
 // the one-line «cannot interrupt» (OpenCode) is missing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +63,7 @@ describe('when the choice is drawn', () => {
     expect(choice()).toBeNull(); // nothing typed yet
     await type('이것도 봐 줘');
     expect(choice()).not.toBeNull();
-    expect(btn('지금 끼어들기').getAttribute('aria-pressed')).toBe('true');
+    expect(btn('바로 전달').getAttribute('aria-pressed')).toBe('true');
   });
   it('not drawn for an agent that is NOT working, nor for a room with no working-agent list', async () => {
     await mount({ participants: [ME, A1], working: [] });
@@ -84,15 +84,15 @@ describe('what the send carries', () => {
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend.mock.calls[0]![3]).toBeUndefined();
   });
-  it('«끝나고 이어서» sends `after_turn` — and the pick is for ONE message: «지금» is back after the send', async () => {
+  it('«작업이 끝난 뒤 전달» sends `after_turn` — and the pick is for ONE message: «지금» is back after the send', async () => {
     const onSend = await mount({ participants: [ME, A1], working: WORKING });
     await type('later please');
-    await act(async () => { btn('끝나고 이어서').click(); });
-    expect(btn('끝나고 이어서').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => { btn('작업이 끝난 뒤 전달').click(); });
+    expect(btn('작업이 끝난 뒤 전달').getAttribute('aria-pressed')).toBe('true');
     await send();
     expect(onSend.mock.calls[0]![3]).toBe('after_turn');
     await type('and now this');
-    expect(btn('지금 끼어들기').getAttribute('aria-pressed')).toBe('true');
+    expect(btn('바로 전달').getAttribute('aria-pressed')).toBe('true');
     await send();
     expect(onSend.mock.calls[1]![3]).toBeUndefined();
   });
@@ -100,7 +100,7 @@ describe('what the send carries', () => {
     const onSend = newSpy();
     await mount({ participants: [ME, A1], working: WORKING, onSend });
     await type('later please');
-    await act(async () => { btn('끝나고 이어서').click(); });
+    await act(async () => { btn('작업이 끝난 뒤 전달').click(); });
     await mount({ participants: [ME, A1], working: [], onSend }); // the same composer, the agent is idle now
     expect(choice()).toBeNull();
     await send();
@@ -109,11 +109,11 @@ describe('what the send carries', () => {
 });
 
 describe('the one-line «cannot interrupt»', () => {
-  it('OpenCode while «지금» is on: one line naming it; «끝나고 이어서» takes it away', async () => {
+  it('OpenCode while «지금» is on: one line naming it; «작업이 끝난 뒤 전달» takes it away', async () => {
     await mount({ participants: [ME, A1], working: [{ id: 'a-1', name: '미르코', runtimeType: 'opencode', hostRun: true }] });
     await type('hi');
-    expect(container.querySelector('[data-testid="delivery-choice-note"]')!.textContent).toBe('지금 끼어들 수 없는 에이전트: 미르코 — 끝난 뒤 전해요');
-    await act(async () => { btn('끝나고 이어서').click(); });
+    expect(container.querySelector('[data-testid="delivery-choice-note"]')!.textContent).toBe('바로 보낼 수 없는 에이전트: 미르코 — 작업이 끝나면 전해요');
+    await act(async () => { btn('작업이 끝난 뒤 전달').click(); });
     expect(container.querySelector('[data-testid="delivery-choice-note"]')).toBeNull();
   });
   it('another runtime: no line', async () => {
@@ -143,7 +143,7 @@ describe('story 5046 (C13): the choice is for agents a HOST runs — nothing els
     expect(choiceDrawnFor([])).toBe(false);
     expect(choiceDrawnFor([{}])).toBe(false);                                  // unknown (an old server)
     expect(choiceDrawnFor([{ hostRun: false }])).toBe(false);
-    expect(choiceDrawnFor([{ hostRun: true }, { hostRun: false }])).toBe(false); // a mix: «끝나고 이어서» would be kept for one and broken for the other
+    expect(choiceDrawnFor([{ hostRun: true }, { hostRun: false }])).toBe(false); // a mix: «작업이 끝난 뒤 전달» would be kept for one and broken for the other
     expect(choiceDrawnFor([{ hostRun: true }, {}])).toBe(false);
     expect(choiceDrawnFor([{ hostRun: true }])).toBe(true);
     expect(choiceDrawnFor([{ hostRun: true }, { hostRun: true }])).toBe(true);
@@ -168,7 +168,7 @@ describe('story 5046 (C13): the choice is for agents a HOST runs — nothing els
     };
     await render(true, { nonce: 1, files: [new File(['x'], 'a.txt', { type: 'text/plain' })] });
     await type('hi');
-    await act(async () => { btn('끝나고 이어서').click(); });
+    await act(async () => { btn('작업이 끝난 뒤 전달').click(); });
     expect(choice()).not.toBeNull();
     await act(async () => { (container.querySelector('[data-testid="chat-send"]') as HTMLButtonElement).click(); });   // the upload starts and is held
     await render(false);                                   // …the agent is not a host any more: the choice goes from the screen

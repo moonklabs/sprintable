@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// story 5046 (C13) — the room: the choice «지금 끼어들기 / 끝나고 이어서» above the input reaches the SEND BODY, and the server's record of how an «끝나고 이어서» message went in reaches the screen.
+// story 5046 (C13) — the room: the choice «바로 전달 / 작업이 끝난 뒤 전달» above the input reaches the SEND BODY, and the server's record of how an «작업이 끝난 뒤 전달» message went in reaches the screen.
 // Harness as chat-view.4440.test.tsx (the real SSE hook over a fake EventSource, a stubbed fetch). Red when: the default send carries the word (`delivery_mode` must be absent — «지금» is the server's default) ·
-// «끝나고 이어서» is not in the body · the working agent of a 1:1 does not make the choice appear · a message waiting for its record is not read again (and one that has its record keeps being read) ·
+// «작업이 끝난 뒤 전달» is not in the body · the working agent of a 1:1 does not make the choice appear · a message waiting for its record is not read again (and one that has its record keeps being read) ·
 // the line under the bubble is drawn for the record.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -125,11 +125,11 @@ describe('the choice reaches the send body', () => {
     expect(posts()).toHaveLength(1);
     expect('delivery_mode' in posts()[0]!.body!).toBe(false);
   });
-  it('«끝나고 이어서» puts `delivery_mode: "after_turn"` in the body', async () => {
+  it('«작업이 끝난 뒤 전달» puts `delivery_mode: "after_turn"` in the body', async () => {
     stubFetch(true);
     await mount();
     await type('끝나면 해 줘');
-    await act(async () => { btn('끝나고 이어서').click(); });
+    await act(async () => { btn('작업이 끝난 뒤 전달').click(); });
     await send();
     expect(posts()[0]!.body!.delivery_mode).toBe('after_turn');
   });
@@ -431,12 +431,12 @@ describe('story 5046 (C13): the choice is only for agents a HOST runs — the se
 });
 
 describe('the record of how it went in reaches the screen', () => {
-  it('a message of mine sent «끝나고 이어서» says it is waiting, and the list is read again until the record arrives — then the line names how it went in', async () => {
+  it('a message of mine sent «작업이 끝난 뒤 전달» says it is waiting, and the list is read again until the record arrives — then the line names how it went in', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stubFetch(true);
     listAnswer = () => [mine({ delivery_mode: 'after_turn' })];
     await mount();
-    expect(container.querySelector('[data-testid="delivery-timing-line"]')!.textContent).toContain('끝나고 이어서 보내요');
+    expect(container.querySelector('[data-testid="delivery-timing-line"]')!.textContent).toContain('작업이 끝난 뒤에 보내요');
     const before = listReads();
     await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
     await settle();
@@ -445,7 +445,7 @@ describe('the record of how it went in reaches the screen', () => {
     listAnswer = () => [mine({ delivery_mode: 'after_turn', delivery_log: { [A1]: { via: 'next_turn', at: '2026-11-26T12:00:00+00:00' } } })];
     await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
     await settle();
-    expect(container.querySelector('[data-testid="delivery-timing-line"]')!.textContent).toBe('미르코 · 턴이 끝난 뒤 들어갔어요');
+    expect(container.querySelector('[data-testid="delivery-timing-line"]')!.textContent).toBe('미르코 · 작업이 끝난 뒤 전달됐어요');
     // …and once it has its record the 5 s poll is gone (only the stream's own, slower fallback may still read)
     const after = listReads();
     await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
