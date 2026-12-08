@@ -737,7 +737,7 @@ describe('GateEvidence — 레시피 approve 게이트 승인 대상 실물 렌�
   // 글 관리 승인 요청이 채우는 봉인 필드. draft_doc_summary(300자 절단, 접힘 기본)와 달리
   // 이쪽은 "전문"이라 접힘 없이 항상 보인다. ⚠️BE 계약 정정(S2 실물, PR#3733) —
   // neutral_facts가 아니라 Gate 전용 컬럼(sealed_content_*, GateItem top-level)이다.
-  it('⭐S4 §6-3 — content_body는 접힘 없이 항상 전문이 보이고, 버전·승인한 본문 확인값 앞 12자가 나란히 뜬다', async () => {
+  it('⭐S4 §6-3 — content_body는 접힘 없이 항상 전문이 보이고, 버전·본문 확인값 앞 12자가 나란히 뜬다', async () => {
     const gate = recipeApprovalGate(
       { channel: 'hosted_site', stage: 'approve' },
       {

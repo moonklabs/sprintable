@@ -309,11 +309,11 @@ test.describe('글 관리 화면 — S4 AC8 다섯 상태 캡처(sellerking 전�
   }
 
   // ── S6 — 승인 카드(S2 착지 후 fixture만 채우면 실행) ───────────────────
-  test.skip('S6 — 승인 카드: 본문 전문·버전·승인한 본문 확인값이 카드에 보인다', () => {
+  test.skip('S6 — 승인 카드: 본문 전문·버전·본문 확인값이 카드에 보인다', () => {
     // TODO(S2 착지 후): 아래 값을 실 fixture로 채우고 이 test.skip을 test로 바꾼다.
     //   1) draftId — content_sha256/content_version이 채워진 실 게이트를 낳은 초안 id
     //   2) 그 초안을 승인 요청까지 진행(§handleSubmitForApproval)해 gate_id 확보
-    //   3) page.goto(`/gates/${gateId}`) → getByText('버전')·getByText('승인한 본문 확인값') 확인
+    //   3) page.goto(`/gates/${gateId}`) → getByText('버전')·getByText('본문 확인값') 확인
   });
 
   // ── S8 — 발행 URL(S2+S3 착지 후 fixture만 채우면 실행) ─────────────────

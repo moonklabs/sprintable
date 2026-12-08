@@ -609,7 +609,7 @@ describe('[4714] branch 5 — the result lines', () => {
     world.poll = json({ state: 'rejected', result_code: 'already_running' });
     await start();
     expect(line()?.getAttribute('role')).toBe('status');
-    expect(line()?.textContent).toBe('이미 돌고 있는 에이전트예요 — 대화에서 이어 가세요');
+    expect(line()?.textContent).toBe('이미 실행 중인 에이전트예요 — 대화에서 이어 가 주세요');
     expect(byId('onboarding-phone-open-chat')?.textContent).toBe('대화 열기');
     expect(byId('onboarding-phone-open-chat')?.getAttribute('href')).toBe('/chats'); // the page's own resolved destination
   });

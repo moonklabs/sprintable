@@ -77,7 +77,7 @@ describe('[SID:4681] ProjectAccessPicker', () => {
     fetchWithAuth.mockResolvedValue({ ok: false, json: async () => ({}) });
     await draw([]);
     const line = host.querySelector('[data-testid="project-access-load-error"]');
-    expect(line?.querySelector('span')?.textContent).toBe('에이전트 목록을 읽지 못했어요 — 팀은 나중에 설정 › 사람과 역할 › 프로젝트 구성원과 접근에서 넣을 수 있어요.'); // §G-3
+    expect(line?.querySelector('span')?.textContent).toBe('에이전트 목록을 읽지 못했어요 — 나중에 설정 › 사람과 역할 › 프로젝트 구성원과 접근에서 추가할 수 있어요.'); // §G-3
     expect(host.querySelectorAll('[data-testid="project-access-checkbox"]').length).toBe(0);
     // Yuna §F (non-blocking): [다시 시도] reads once more — and the list comes
     fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: AGENTS }) });
