@@ -38,8 +38,8 @@ export interface NavRailProps {
 }
 
 // 막대 단추 공통 모양(모서리 control · 호버 surface-high · 초점 링 action). 링크는 RAIL_LINK, 눌러서 여는 단추는 디자인 Button 위에 RAIL_BUTTON.
-const RAIL_LINK = 'relative block rounded-ds-control hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-ds-action';
-const RAIL_BUTTON = 'relative block h-auto min-h-0 min-w-0 rounded-ds-control p-0 hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-ds-action';
+const RAIL_LINK = 'relative block rounded-ds-control hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-ds-action';
+const RAIL_BUTTON = 'relative block h-auto min-h-0 min-w-0 rounded-ds-control p-0 hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-ds-action';
 // 건수 배지 자리: 오른쪽 위에 얹되 아이콘 상자를 가리지 않게(배지 아래 끝 = 아이콘 위 끝). 낮은 창(아이콘 칸 32px)에선 더 위로.
 const BADGE_PLACE = 'absolute -right-0.5 -top-1.5 [@media(max-height:520px)]:-top-2.5';
 

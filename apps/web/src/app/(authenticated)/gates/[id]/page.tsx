@@ -506,7 +506,7 @@ export default function GateDetailPage() {
                             {decisionFacts.options.map((option) => (
                               <label
                                 key={option}
-                                className="flex cursor-pointer items-start gap-1.5 rounded-md p-1 text-xs text-foreground hover:bg-ds-surface-high"
+                                className="flex cursor-pointer items-start gap-1.5 rounded-md p-1 text-xs text-foreground hover:bg-ds-surface-soft"
                               >
                                 <RadioGroupItem value={option} className="mt-0.5" />
                                 <span>{option}</span>

@@ -776,7 +776,7 @@ export function BubbleButton({
       className={`rounded-md p-1.5 transition-colors touch:min-h-ds-touch touch:min-w-ds-touch ${
         active
           ? 'bg-ds-action-soft text-primary'
-          : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
       }`}
     >
       {children}

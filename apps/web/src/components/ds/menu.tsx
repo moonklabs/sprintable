@@ -65,7 +65,7 @@ export function MenuItem({ className, children, icon, shortcut, variant = 'defau
       data-variant={variant}
       className={cn(
         'relative flex min-h-ds-compact cursor-default select-none items-center gap-2 rounded-ds-control px-2 text-ds-body outline-none touch:min-h-ds-touch',
-        'data-highlighted:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action',
+        'data-highlighted:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action',
         'data-disabled:pointer-events-none data-disabled:text-ds-ink-3',
         variant === 'danger' ? 'text-ds-failed' : 'text-ds-ink',
         className,

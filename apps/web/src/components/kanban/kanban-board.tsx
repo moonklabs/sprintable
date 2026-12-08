@@ -1581,7 +1581,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               className={`h-auto min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-md px-3 py-1.5 text-xs font-medium ${
                 assigneeTypeFilter === id
                   ? 'bg-foreground/10 text-foreground'
-                  : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
+                  : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-foreground'
               }`}
             >
               {label}
@@ -1875,7 +1875,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               aria-label={t('searchPlaceholder')}
               onClick={() => setShowSearch(true)}
               className={`size-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-md ${
-                searchQuery ? 'bg-ds-action-soft text-primary' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
+                searchQuery ? 'bg-ds-action-soft text-primary' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-foreground'
               }`}
             >
               <Search className="size-ds-icon-sm" />
@@ -1892,7 +1892,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               aria-label={t('boardViewLabel')}
               title={t('boardViewLabel')}
               className={`size-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-none ${
-                viewMode === 'board' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-muted-foreground'
+                viewMode === 'board' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-muted-foreground'
               }`}
             >
               <LayoutGrid className="size-ds-icon-sm" />
@@ -1905,7 +1905,7 @@ export function KanbanBoard({ projectId, wsSlug, projSlug, headLead }: KanbanBoa
               aria-label={t('listViewLabel')}
               title={t('listViewLabel')}
               className={`size-7 min-h-0 min-w-0 touch:min-h-11 touch:min-w-11 rounded-none ${
-                viewMode === 'list' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-muted-foreground'
+                viewMode === 'list' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-muted-foreground'
               }`}
             >
               <LayoutList className="size-ds-icon-sm" />

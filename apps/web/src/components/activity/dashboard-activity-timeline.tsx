@@ -175,7 +175,7 @@ export function DashboardActivityTimeline({ projectId }: DashboardActivityTimeli
           items.map((item) => (
             <div
               key={item.id}
-              className="flex items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-ds-surface-high"
+              className="flex items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-ds-surface-soft"
             >
               <span
                 className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarClass(item.actor_type)}`}

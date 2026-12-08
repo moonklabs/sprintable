@@ -130,7 +130,9 @@ for (const width of [390, 1440]) {
           const one = (scene: string, sel: string) => {
             const btn = document.querySelector(`[data-case="${scene}"] ${sel}`) as HTMLElement;
             const card = document.querySelector(`[data-case="${scene}"]`)!.firstElementChild as HTMLElement;
-            return contrast(rgb(getComputedStyle(btn).borderTopColor), rgb(getComputedStyle(card).backgroundColor));
+            const bc = getComputedStyle(btn).borderTopColor;
+            if (/^rgba\(.*,\s*0\)$/.test(bc) || bc === 'transparent') return 1; // story 5158: an answer row with no line has no edge at all (contrast 1)
+            return contrast(rgb(bc), rgb(getComputedStyle(card).backgroundColor));
           };
           return { recommended: one('choices-open', 'li:first-child button'), chosen: one('choices-chosen', 'button[aria-pressed="true"]'), plain: one('choices-open', 'li:last-child button') };
         });

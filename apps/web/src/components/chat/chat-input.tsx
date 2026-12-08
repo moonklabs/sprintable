@@ -1031,7 +1031,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   role="option"
                   aria-selected={idx === mentionIndex}
                   onMouseDown={(e) => { e.preventDefault(); selectMention(member); }}
-                  className={`w-full px-3 py-2 text-left text-sm transition ${idx === mentionIndex ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                  className={`w-full px-3 py-2 text-left text-sm transition ${idx === mentionIndex ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                 >
                   <span className="font-medium text-primary">@</span>{member.label}
                   {member.role ? <span className="ml-2 text-xs opacity-60">{mentionMemberRoleLabel(member, tSettings, tOrg)}</span> : null}
@@ -1069,7 +1069,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                      "선택 안 됨" 상태라야 Enter=전송이 놀라움 없다. */
                   aria-selected={shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated)}
                   onMouseDown={(e) => { e.preventDefault(); selectEntity(entity); }}
-                  className={`flex min-w-0 flex-1 items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                  className={`flex min-w-0 flex-1 items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                 >
                   {/* ㉠: 종류는 위 머리글의 «글자»가 1차 신호 — 이 아이콘은 어디까지나 보조. */}
                   <EntityIcon className="mr-1.5 size-ds-icon-sm shrink-0" aria-hidden />
@@ -1120,7 +1120,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               data-testid="chat-attach-more"
               disabled={disabled}
               aria-label={t('attachMenuLabel')}
-              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-high hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
+              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-soft hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
             >
               <ChevronDown className="size-ds-icon-sm" aria-hidden />
             </DropdownMenuTrigger>
@@ -1153,7 +1153,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
             }}
             // a 44 × 44 press on a touch screen (it was 28 × 28 — the phone-bar spec's «every press ≥ 44» found it)
             className={`flex-shrink-0 rounded-md p-1.5 transition-colors disabled:opacity-40 touch:inline-flex touch:min-h-11 touch:min-w-11 touch:items-center touch:justify-center ${toolsOpen ? '' : 'kbd:hidden'} ${
-              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
+              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-foreground'
             }`}
           >
             <Compass className="size-ds-icon-sm" />

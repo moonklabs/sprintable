@@ -91,7 +91,7 @@ export function PulseCard({ expanded: expandedProp, onExpandedChange }: PulseCar
         type="button"
         variant="ghost"
         onClick={() => setExpanded(!expanded)}
-        className="h-auto w-full items-center justify-start gap-2.5 rounded-b-none px-3 py-2.5 text-left font-normal hover:bg-ds-surface-high"
+        className="h-auto w-full items-center justify-start gap-2.5 rounded-b-none px-3 py-2.5 text-left font-normal hover:bg-ds-surface-soft"
         aria-expanded={expanded}
       >
         <span className="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">

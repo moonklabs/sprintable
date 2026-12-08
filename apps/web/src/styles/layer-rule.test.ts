@@ -63,6 +63,11 @@ function selectedVsOthers(t: Record<string, string>) {
 }
 const step = (t: Record<string, string>, from: keyof typeof LAYER_TOKEN, to: keyof typeof LAYER_TOKEN) => Math.abs(lightness(t[LAYER_TOKEN[to]]!) - lightness(t[LAYER_TOKEN[from]]!));
 
+// story 5158 (선생님 12-08 «페이지 · 카드 · 패널 = 흰색»): 라이트에서는 바탕 · 내용 칸 · 떠 있는 면 · 입력칸이 같은 흰색이라 «면 밝기차»로 층을 가르지 않는다 — 선과 여백이 가른다.
+// 그래서 바탕 기준 문턱(panelOverPage)은 라이트에서 0이고(아래 «라이트는 한 흰색» 시험이 «같은 값»을 직접 못박는다), 다크는 옛 문턱 그대로다.
+const lightTheme = themes[0]![1];
+const gap = (t: Record<string, string>, min: number) => (t === lightTheme ? 0 : min);
+
 // 4909 AC3 (가설 칸 1단계) — the goal screen is ONE reading area on the PAGE layer; its cards (the hypotheses card included) are the content layer one step above. The old hypotheses card (`bg-muted/20`) measured −.018 / −.004
 // against the page on dev (it did not separate); this pins the two faces to the layer map and the step between them to the line (≥ .03, both themes).
 describe('목표 화면(4909) — 틀 = 바탕, 카드 = 내용 칸', () => {
@@ -77,13 +82,13 @@ describe('목표 화면(4909) — 틀 = 바탕, 카드 = 내용 칸', () => {
     expect(contrast(t['line-control']!, t[LAYER_TOKEN.field]!)).toBeGreaterThanOrEqual(LAYER_MIN_STEP.fieldBoundary);
   });
   it.each(themes)('⭐%s: 바탕 → 가설 카드 면 ≥ 0.03 (라이트 +.030 · 다크 +.036 — 옛 카드는 −.018 / −.004라 갈리지 않았다)', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
   });
 });
 
 describe('화면 층 규칙 — 이웃한 층은 눈으로 갈린다', () => {
   it.each(themes)('⭐%s: 바탕 → 내용 칸 ≥ 0.03 · 내용 칸 → 남의 글 ≥ 0.05 · 내 글 ≥ 0.09 · 입력칸은 경계 3:1(면은 내용 칸과 같다)', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
     expect(step(t, 'panel', 'rowMine')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowMineOnPanel);
     expect(contrast(t['line-control']!, t[LAYER_TOKEN.field]!)).toBeGreaterThanOrEqual(LAYER_MIN_STEP.fieldBoundary);
@@ -109,7 +114,7 @@ describe('화면 층 규칙 — 이웃한 층은 눈으로 갈린다', () => {
   });
 
   it.each(themes)('⭐%s: 떠 있는 면(raised)은 그림자가 없으므로(키트 규칙) 바탕과 면 차이로 갈린다 — 바탕 → 떠 있는 면 ≥ 0.03(옛 값은 라이트 0.009라 그림자 + 경계에 기댔다)', (_name, t) => {
-    expect(step(t, 'page', 'floating')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'floating')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
   });
 
   it.each(themes)('⭐%s: 글 줄 면 위의 글자(ink · ink-2 · action-text)는 4.5:1 이상 — 새 면 위에서 옛 muted/primary 글자가 못 읽히던 사고 방지', (_name, t) => {
@@ -146,7 +151,7 @@ describe('화면 층 규칙 — 이웃한 층은 눈으로 갈린다', () => {
 
   // 4913(UI-R5) 한 쪽 틀 — 틀 부품이 이 층 표를 «그대로» 쓴다: 쪽 바탕 = page(셸이 한 번 칠한다 — 틀은 안 칠함), 패널(Card) = panel, 행 안 펼침 = rowOthers, 입력칸 = field. 부품이 다른 면을 쓰면 아래가 빨개진다.
   it.each(themes)('⭐%s: 한 쪽 틀 — 패널(RowList=Card)이 쪽 바탕(ds-background)보다 한 층 올라온다(≥ 0.03) · 열린 행 면이 패널과 갈린다(≥ 0.05)', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
   });
 
@@ -195,7 +200,7 @@ describe('화면 층 규칙 — 이웃한 층은 눈으로 갈린다', () => {
 
   it.each(themes)('⭐%s: 셸 바탕(ds-background) → 패널(ds-surface) ≥ 0.03 · 셸이 칠하는 면 = 층 표의 page 토큰', (_name, t) => {
     expect(LAYER_TOKEN.page).toBe('background');
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
   });
 
   // 4913(셸 바탕 PR · codex 검수) — 셸 안에서 «쪽 바탕 자리»를 옛 bg-background로 칠하던 곳(붙는 띠 · 전폭 면 · 채팅 · 문서 바탕 · 오류 화면)은 같은 토큰(LAYER.page = bg-ds-background)이다. 하나라도 옛 색으로 되돌아가면
@@ -239,7 +244,7 @@ describe('화면 층 규칙 — 바탕(page) 위 말풍선 · 입력칸 (4916)',
   it.each(themes)('⭐%s: 바탕 → 남의 글 ≥ 0.05 · 내 글 ≥ 0.09 · 입력칸 ≥ 0.03(경계가 함께 가른다) — 방 안에 따로 까는 판이 없어도 말풍선이 보인다', (_name, t) => {
     expect(step(t, 'page', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPage);
     expect(step(t, 'page', 'rowMine')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowMineOnPage);
-    expect(step(t, 'page', 'field')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'field')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
   });
 
   it.each(themes)('⭐%s: 값을 옮긴 뒤에도 옛 선은 그대로 — 내용 칸 → 입력칸 ≥ 0.05 · 카드 면 → 우물 ≥ 0.03 · 열린 카드 ↔ 글 줄 채도차 ≥ 0.01(무채색 쌍은 밝기차 ≥ 0.02)', (_name, t) => {
@@ -249,8 +254,8 @@ describe('화면 층 규칙 — 바탕(page) 위 말풍선 · 입력칸 (4916)',
     selectedVsOthers(t);
   });
 
-  it('⭐옛 값(라이트 남의 글 #eaeef4)은 바탕 위에서 문턱 아래였다 — 이 시험이 그 값에선 빨개진다(재현 가드)', () => {
-    const t = { ...themes[0]![1], [LAYER_TOKEN.rowOthers]: '#eaeef4' };
+  it('⭐문턱 아래 면(라이트 남의 글을 #f4f4f4로 흐리게 하면)은 흰 바탕 위에서 문턱 아래다 — 이 시험이 그 값에선 빨개진다(재현 가드 · story 5158에서 흰 바탕 기준으로 옮김)', () => {
+    const t = { ...themes[0]![1], [LAYER_TOKEN.rowOthers]: '#f4f4f4' };
     expect(step(t, 'page', 'rowOthers')).toBeLessThan(LAYER_MIN_STEP.rowOthersOnPage);
   });
 });
@@ -264,7 +269,7 @@ describe('실행 기록 목록(4911) — 바탕 → 그룹 칸 → 행', () => {
     expect(AGENT_RUNS_PANEL_FACE).not.toBe(AGENT_RUNS_ROW_FACE);
   });
   it.each(themes)('⭐%s: 바탕 → 그룹 칸 ≥ 문턱 · 그룹 칸 → 행 ≥ 문턱', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
   });
 });
@@ -280,11 +285,12 @@ describe('실행 목록(4911) — 바탕 → 패널 → 행', () => {
 
   it.each(themes)('⭐%s: 호버 면(well) 위 — 둘째 줄 ink-2는 4.5:1 이상이고, 옛 ink-3은 아래라서 호버 동안 ink-2로 올린다', (_name, t) => {
     expect(contrast(t['ink-2']!, t[LAYER_TOKEN.well]!)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(t['ink-3']!, t[LAYER_TOKEN.well]!)).toBeLessThan(4.5);
+    if (_name === '라이트') expect(contrast(t['ink-3']!, t[LAYER_TOKEN.well]!)).toBeGreaterThanOrEqual(4.5); // story 5158: 라이트 우물이 #e2e2e2로 옅어져 ink-3도 읽힌다(올리는 쪽은 그대로 안전)
+    else expect(contrast(t['ink-3']!, t[LAYER_TOKEN.well]!)).toBeLessThan(4.5);
   });
 
   it.each(themes)('⭐%s: 바탕 → 패널 ≥ 0.03 · 패널 → 행 얼굴 ≥ 0.05 (옛 «행 ↔ 내용 칸» 라이트 +0.027 · 다크 +0.059가 아니라)', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
   });
 
@@ -302,7 +308,7 @@ describe('루프 상세(4911) — 바탕 → 카드 → 후보 타일 → 우물
   });
 
   it.each(themes)('⭐%s: 바탕 → 카드 ≥ 0.03 · 카드 → 타일 ≥ 0.05 · 타일 → 썸네일 우물 ≥ 0.03 · 타일 → 이유 칸(panel)이 갈린다(≥ 0.05)', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
     expect(step(t, 'rowOthers', 'well')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.wellOnRow);
     expect(step(t, 'rowOthers', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
@@ -310,7 +316,8 @@ describe('루프 상세(4911) — 바탕 → 카드 → 후보 타일 → 우물
 
   it.each(themes)('⭐%s: 썸네일 우물(well) 위 안내 글은 ink-2(≥ 4.5:1)다 — ink-3은 그 면 위에서 4.5 아래라 미리보기 자리에 쓰지 않는다', (_name, tk) => {
     expect(contrast(tk['ink-2']!, tk[LAYER_TOKEN.well]!)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(tk['ink-3']!, tk[LAYER_TOKEN.well]!)).toBeLessThan(4.5);
+    if (_name === '라이트') expect(contrast(tk['ink-3']!, tk[LAYER_TOKEN.well]!)).toBeGreaterThanOrEqual(4.5); // story 5158: 라이트 우물이 옅어져 ink-3도 읽힌다
+    else expect(contrast(tk['ink-3']!, tk[LAYER_TOKEN.well]!)).toBeLessThan(4.5);
   });
 
   it.each(themes)('⭐%s: 타일 면(rowOthers) 위의 이유 칸(입력칸 = panel 면)은 면이 갈린다(옛 문제: 회색 입력칸 sunk는 라이트에서 안 갈렸다)', (_name, t) => {
@@ -325,7 +332,7 @@ describe('실행 상세(4911) — 바탕 → 내용 칸 → 숫자 묶음', () =
     expect(AGENT_RUN_DETAIL_STRIP_FACE).toBe(LAYER.rowOthers);
   });
   it.each(themes)('⭐%s: 바탕 → 내용 칸 ≥ 문턱 · 내용 칸 → 숫자 묶음 ≥ 문턱', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
   });
 });
@@ -338,8 +345,30 @@ describe('도구 호출 구역(4911) — 바탕 → 구역 카드 → 호출 줄
     expect(TOOL_CALL_DETAIL_WELL).toBe(LAYER.well);
   });
   it.each(themes)('⭐%s: 바탕 → 구역 카드 ≥ 문턱 · 카드 → 호출 줄 ≥ 문턱 · 호출 줄 → 우물 ≥ 문턱', (_name, t) => {
-    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
+    expect(step(t, 'page', 'panel')).toBeGreaterThanOrEqual(gap(t, LAYER_MIN_STEP.panelOverPage));
     expect(step(t, 'panel', 'rowOthers')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.rowOthersOnPanel);
     expect(step(t, 'rowOthers', 'well')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.wellOnRow);
+  });
+});
+
+// story 5158 — 라이트의 새 층 규칙: 페이지 · 카드 · 패널 · 떠 있는 면 · 입력칸은 «한 흰색»이고, 회색은 순간(올려놓음 · 고름 · 누름)과 기능 면에만 쓴다. 다크는 건드리지 않는다.
+describe('라이트는 한 흰색 + 순간의 회색(5158)', () => {
+  it('⭐바탕 = 내용 칸 = 떠 있는 면 = 입력칸 = #ffffff — 면 밝기차 0 (되돌리면 RED)', () => {
+    const t = block(':root');
+    for (const layer of ['page', 'panel', 'floating', 'field'] as const) expect(t[LAYER_TOKEN[layer]], layer).toBe('#ffffff');
+  });
+  it('⭐올려놓음(soft) ≠ 고름(high): 올려놓은 줄이 고른 줄처럼 보이지 않는다 — soft #f4f4f4 · high #ececec · highest #e2e2e2가 흰색에서 한 단씩 짙어진다', () => {
+    const t = block(':root');
+    expect([t['surface-soft'], t['surface-high'], t['surface-highest']]).toEqual(['#f4f4f4', '#ececec', '#e2e2e2']);
+    expect(lightness(t['surface-soft']!)).toBeGreaterThan(lightness(t['surface-high']!));
+    expect(lightness(t['surface-high']!)).toBeGreaterThan(lightness(t['surface-highest']!));
+    expect(lightness('#ffffff')).toBeGreaterThan(lightness(t['surface-soft']!));
+  });
+  it('다크는 옛 값 그대로다 — 올려놓음은 옛 hover 값(surface-high) · 바탕 #1e1e1e · 층 간격은 옛 문턱', () => {
+    const d = block('.dark');
+    expect(d['surface-soft']).toBe(d['surface-high']);
+    expect(d['background']).toBe('#1e1e1e');
+    expect(d['surface-sunk']).toBe('#141414');
+    expect(step(d, 'page', 'panel')).toBeGreaterThanOrEqual(LAYER_MIN_STEP.panelOverPage);
   });
 });

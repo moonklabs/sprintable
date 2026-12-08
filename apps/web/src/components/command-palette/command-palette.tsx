@@ -468,7 +468,7 @@ interface PaletteGroup {
   items: PaletteEntry[];
 }
 
-const ITEM_CLASS = 'flex w-full cursor-default items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-foreground transition-colors data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground';
+const ITEM_CLASS = 'flex w-full cursor-default items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-foreground transition-colors data-[highlighted]:bg-muted data-[highlighted]:text-accent-foreground';
 
 interface PaletteGroupViewProps {
   group: PaletteGroup;
@@ -544,7 +544,7 @@ function ActionRow({ item, highlighted, dangerPillLabel }: { item: ActionCommand
   const Icon = ACTION_ICONS[item.labelKey];
   return (
     <>
-      <span className={cn('flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors', highlighted ? 'bg-accent text-accent-foreground' : 'text-foreground')}>
+      <span className={cn('flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors', highlighted ? 'bg-muted text-accent-foreground' : 'text-foreground')}>
         <Icon className="size-ds-icon-sm shrink-0 text-muted-foreground" />
         <span className="flex-1 truncate">{item.label}</span>
         {item.danger ? (

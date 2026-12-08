@@ -78,7 +78,7 @@ export function SwitcherMenuContent({ s, align = 'start', className }: { s: Retu
           <button
             type="button"
             onClick={() => { window.location.href = flatHref('/settings?tab=organization'); }}
-            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label={t('switcherOrgSettingsAria')}
           >
             <Settings className="h-3 w-3" />

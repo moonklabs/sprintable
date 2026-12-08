@@ -185,7 +185,7 @@ function RunRow({ run, active, onOpen, onActive }: { run: AgentRun; active: bool
               href={memoHref}
               data-memo-link
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex h-ds-compact items-center rounded-ds-control border border-ds-line-control px-2 text-ds-small font-medium text-ds-ink hover:bg-ds-surface-high touch:min-h-ds-touch"
+              className="inline-flex h-ds-compact items-center rounded-ds-control border border-ds-line-control px-2 text-ds-small font-medium text-ds-ink hover:bg-ds-surface-soft touch:min-h-ds-touch"
             >
               {t('openMemo')}
             </Link>

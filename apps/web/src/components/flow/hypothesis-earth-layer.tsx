@@ -120,7 +120,7 @@ function ConcludedRow({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(hypothesis.id); }
       }}
-      className="flex cursor-pointer items-center gap-2 px-3 py-2 text-left transition hover:bg-ds-surface-high"
+      className="flex cursor-pointer items-center gap-2 px-3 py-2 text-left transition hover:bg-ds-surface-soft"
     >
       <HypothesisStatusBadge status={hypothesis.status} />
       <p className="min-w-0 flex-1 truncate text-sm text-foreground">{hypothesis.statement}</p>

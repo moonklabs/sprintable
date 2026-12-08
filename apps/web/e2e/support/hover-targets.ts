@@ -34,14 +34,14 @@ export const SHELL_HOVER_TARGETS: readonly HoverTargetDef[] = [
   {
     id: 'rail-link',
     label: 'rail link «Agents» (icon only — never the active one on a guarded page)',
-    face: 'hover:bg-ds-surface-high',
+    face: 'hover:bg-ds-surface-soft',
     source: 'apps/web/src/components/nav/nav-rail.tsx:41',
     locate: (p) => p.locator('[data-rail-item="depth1-agents"]'),
   },
   {
     id: 'top-bar-search-field',
-    label: 'top bar search field (a TEXT on the same surface-high — the only target that puts words on that face)',
-    face: 'hover:bg-ds-surface-high',
+    label: 'top bar search field (a TEXT on the same surface-soft — the only target that puts words on that face)',
+    face: 'hover:bg-ds-surface-soft',
     source: 'apps/web/src/components/nav/top-bar-search.tsx:32',
     locate: (p) => p.getByTestId('top-bar-search-field'),
   },
@@ -54,8 +54,8 @@ export const SHELL_HOVER_TARGETS: readonly HoverTargetDef[] = [
   },
   {
     id: 'notification-bell',
-    label: 'top bar notification bell (the legacy accent face: bg-accent · text-foreground)',
-    face: 'hover:bg-accent hover:text-foreground',
+    label: 'top bar notification bell (the hover face bg-muted · text-foreground — story 5158 moved hover off bg-accent, which is now the selected value)',
+    face: 'hover:bg-muted hover:text-foreground',
     source: 'apps/web/src/components/nav/notification-bell.tsx:725',
     locate: (p) => p.getByTestId('top-bar-buttons').getByRole('button', { name: /notification|알림/i }),
   },

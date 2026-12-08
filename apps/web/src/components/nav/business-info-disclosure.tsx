@@ -27,7 +27,7 @@ export function BusinessInfoDisclosure() {
         aria-controls={panelId}
         // 3826-pre — text-sidebar-foreground/60(알파 합성) → solid text-muted-foreground.
         // v3 ink 재조정 후 실 대비 미달 실측(#777776/#ffffff=4.49:1, 순백 사이드바 배경).
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-foreground"
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition hover:bg-muted hover:text-sidebar-foreground"
       >
         <Building2 className="size-ds-icon-sm shrink-0" />
         <span className="flex-1 truncate text-xs">{t('businessInfoHeading')}</span>
