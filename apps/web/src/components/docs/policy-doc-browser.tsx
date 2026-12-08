@@ -118,7 +118,7 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
   const policyPanelToggleLabel = policyPanelInlineOpen || policyPanelDrawerOpen ? t('hidePolicySprints') : t('openPolicySprints');
 
   const renderSprintSidebar = ({ mode, closePanel }: { mode: 'inline' | 'drawer'; closePanel: () => void }) => (
-    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-overlay-line-1 bg-muted">
+    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-overlay-line-1 dark:bg-muted">
       <div className="space-y-4 overflow-y-auto p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -202,7 +202,7 @@ export function PolicyDocBrowser({ projectId, t }: PolicyDocBrowserProps) {
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder={t('policySearchPlaceholder')}
-                  className="h-auto border-overlay-line-1 bg-muted px-4 py-2.5 dark:bg-muted"
+                  className="h-auto border-overlay-line-1 px-4 py-2.5 dark:bg-muted"
                 />
               </div>
             </div>
