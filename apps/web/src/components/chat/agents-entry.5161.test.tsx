@@ -9,7 +9,7 @@ import koMessages from '../../../messages/ko.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ search: '', replace: vi.fn(), windowProps: null as null | Record<string, unknown> }));
+const h = vi.hoisted(() => ({ count: 2, search: '', replace: vi.fn(), windowProps: null as null | Record<string, unknown> }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: h.replace }),
   useSearchParams: () => new URLSearchParams(h.search),
@@ -30,9 +30,13 @@ const team = [
   { id: 's', name: '시스템 발행', role: 'member', is_active: true, runtime_type: 'system-publisher' },
 ];
 beforeEach(() => {
-  h.search = ''; h.replace.mockClear(); h.windowProps = null;
+  h.count = 2; h.search = ''; h.replace.mockClear(); h.windowProps = null;
   window.history.replaceState({}, '', '/chats');
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.startsWith('/api/team-members?') ? new Response(JSON.stringify({ data: team }), { status: 200 }) : new Response('{}', { status: 404 }))));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.startsWith('/api/team-members?')) return new Response(JSON.stringify({ data: team }), { status: 200 });
+    if (url === '/api/team-members/agent-count') return new Response(JSON.stringify({ data: { active: h.count } }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  }));
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
@@ -58,6 +62,25 @@ describe('채팅 목록 머리의 «에이전트 N» 단추', () => {
     expect(q('window-stub')).toBeNull();
     await act(async () => { q('chat-list-agents')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(h.windowProps).toMatchObject({ resume: false });
+  });
+
+  it('⭐목록은 창을 열 때 읽는다 — 열기 前엔 서버가 센 수만 받는다', async () => {
+    await mount();
+    const asked = () => (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => c[0]);
+    expect(asked()).toEqual(['/api/team-members/agent-count']);
+    await act(async () => { q('chat-list-agents')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+    expect(asked()).toContain('/api/team-members?type=agent&include_inactive=true');
+    expect(h.windowProps).toMatchObject({ state: 'ready' });
+  });
+
+  it('⭐창이 목록을 읽은 뒤엔 숫자가 목록의 것이다(창 안에서 바뀐 것이 바로 보인다)', async () => {
+    h.count = 7; // the count read before the window opened is older than the list
+    await mount();
+    expect(q('chat-list-agents')!.textContent).toContain('에이전트 7');
+    await act(async () => { q('chat-list-agents')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+    expect(q('chat-list-agents')!.textContent).toContain('에이전트 2');
   });
 
   it('누르기 前엔 창이 없고, 누르면 열린다', async () => {

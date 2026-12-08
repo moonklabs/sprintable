@@ -28,6 +28,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 
 async function mount(canStartRoom: boolean) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/team-members/agent-count') return { ok: true, json: async () => ({ data: { active: 3 } }) };
     if (url.startsWith('/api/team-members?')) return { ok: true, json: async () => ({ data: [{ id: 'a', name: 'A', is_active: true }, { id: 'b', name: 'B', is_active: false }, { id: 'c', name: 'C', is_active: true }, { id: 'd', name: 'D', is_active: true }] }) };
     if (url.includes('/api/conversations/recent-outside-project')) return { ok: true, json: async () => ({ data: [] }) };
     if (url.includes('/api/conversations?')) return { ok: true, json: async () => ({ data: [], total: 0 }) };

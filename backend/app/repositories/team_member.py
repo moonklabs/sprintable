@@ -89,6 +89,19 @@ class TeamMemberRepository(BaseRepository[TeamMember]):
             last_seen_at=None, active_story_id=None, agent_status=None, can_manage_members=False, created_at=member.created_at, updated_at=member.updated_at,
         )
 
+    async def count_active_agents(self) -> int:
+        """The switched-on agents the org list (`?type=agent`, view + projectless) would return, counted in the database, without the
+        server's own publisher («시스템 발행» is no one's hire). The chat list's «에이전트 N» button reads this instead of the whole list."""
+        not_publisher_view = or_(TeamMember.runtime_type.is_(None), TeamMember.runtime_type != "system-publisher")
+        in_view = select(func.count(func.distinct(TeamMember.id))).where(
+            self._org_filter(), TeamMember.type == "agent", TeamMember.is_active == True, not_publisher_view  # noqa: E712
+        )
+        not_publisher = or_(Member.runtime_type.is_(None), Member.runtime_type != "system-publisher")
+        projectless = select(func.count()).select_from(
+            self._projectless_agent_query().where(Member.is_active.is_(True), not_publisher).subquery()
+        )
+        return int((await self.session.execute(in_view)).scalar_one()) + int((await self.session.execute(projectless)).scalar_one())
+
     async def get_projectless_agent(self, id: uuid.UUID) -> TeamMember | None:
         row = (await self.session.execute(self._projectless_agent_query().where(Member.id == id).limit(1))).first()
         return None if row is None else self._as_projectless_team_member(row[0], row[1])

@@ -308,6 +308,18 @@ async def list_team_members(
     return await _inject_active_stories(members, session, accessible_project_ids=accessible, org_id=org_id)
 
 
+# Declared before `/{id}` so the path is not read as a member id.
+@router.get("/agent-count")
+async def count_active_agents(
+    repo: TeamMemberRepository = Depends(_get_repo_read),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user),
+) -> dict[str, int]:
+    """The number on the chat list's «에이전트 N» button: switched-on agents of the org, the same rows `?type=agent` lists, counted in the
+    database. The list itself is read only when the window opens (1,000 agents: the whole list cost the backend 21–26 ms on every chat list open)."""
+    return {"active": await repo.count_active_agents()}
+
+
 _ROLE_RANK: dict[str, int] = {"owner": 4, "admin": 3, "manager": 2, "member": 1}
 
 
