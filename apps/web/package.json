@@ -57,6 +57,7 @@
     "verify:no-hanja-in-i18n": "tsx scripts/verify-no-hanja-in-i18n.ts",
     "verify:no-agent-tone-korean-ui-text": "tsx scripts/verify-no-agent-tone-korean-ui-text.ts",
     "verify:no-team-word-korean-ui-text": "tsx scripts/verify-no-team-word-korean-ui-text.ts",
+    "find:pinned-old-copy": "tsx scripts/find-pinned-old-copy.ts",
     "verify:scoped-i18n-honorific-tone": "tsx scripts/verify-scoped-i18n-honorific-tone.ts",
     "verify:i18n-keys-exist": "tsx scripts/verify-i18n-keys-exist.ts",
     "verify:i18n-namespace-referenced": "tsx scripts/verify-i18n-namespace-referenced.ts",
