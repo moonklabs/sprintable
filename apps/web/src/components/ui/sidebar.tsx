@@ -503,7 +503,7 @@ function SidebarGroupAction({
     props: mergeProps<"button">(
       {
         className: cn(
-          "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 lg:after:hidden [&>svg]:size-ds-icon-sm [&>svg]:shrink-0",
+          "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-muted hover:text-sidebar-accent-foreground focus-visible:ring-2 lg:after:hidden [&>svg]:size-ds-icon-sm [&>svg]:shrink-0",
           className
         ),
       },
@@ -558,16 +558,16 @@ const sidebarMenuButtonVariants = cva(
   // 테마 무관 고정 다크 톤)+시트론 좌측 엣지(PR-3, border-l-2 border-l-proof-citron)+light
   // 텍스트(sidebar-active-fill-foreground). "generic shadcn 결"이던 bg-sidebar-accent
   // 갈음을 대체 — hover/열림 상태는 기존 sidebar-accent 그대로(활성 상태만 시그니처).
-  "peer/menu-button group/menu-button flex w-full items-center gap-ds-2 overflow-hidden rounded-ds-control border-l-2 border-l-transparent px-ds-4 py-ds-2 text-left text-ds-body font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:border-l-ds-action data-active:bg-sidebar-active-fill data-active:font-semibold data-active:text-sidebar-active-fill-foreground [&_svg]:size-ds-icon-sm [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button flex w-full items-center gap-ds-2 overflow-hidden rounded-ds-control border-l-2 border-l-transparent px-ds-4 py-ds-2 text-left text-ds-body font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-muted hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:border-l-ds-action data-active:bg-sidebar-active-fill data-active:font-semibold data-active:text-sidebar-active-fill-foreground [&_svg]:size-ds-icon-sm [&_svg]:shrink-0 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {
-        default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        default: "hover:bg-muted hover:text-sidebar-accent-foreground",
         // story 5048 T0 ②b(민 C1 요청): 평평한 «줄만 있는 칸» — 모서리 · 면 없이 아래 1px 선으로 칸을 가른다(활성은 왼쪽 막대 + 옅은 면)
-        flat: "rounded-none border-b border-b-ds-line hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        flat: "rounded-none border-b border-b-ds-line hover:bg-muted hover:text-sidebar-accent-foreground",
         outline:
           // story #4325 — 토큰은 완성된 색이라 hsl()로 감싸면 그림자 값 전체가 무효(링이 안 보임) → var() 그대로.
-          "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
+          "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-muted hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
       },
       size: {
         // story 5048 T0 ②b(키트): 탐색 항목 = 높이 40 · 좌우 16 · 글자 16 Medium(가장 작은 글자도 16)
@@ -651,7 +651,7 @@ function SidebarMenuAction({
     props: mergeProps<"button">(
       {
         className: cn(
-          "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 lg:after:hidden [&>svg]:size-ds-icon-sm [&>svg]:shrink-0",
+          "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-muted hover:text-sidebar-accent-foreground focus-visible:ring-2 lg:after:hidden [&>svg]:size-ds-icon-sm [&>svg]:shrink-0",
           // story #4345 — 숨김 기준을 폭(lg:)만이 아니라 «호버가 되는가»(mouse:)로: lg 이상 터치 태블릿에서 늘 투명하던 것을 닫는다.
           showOnHover &&
             "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 mouse:lg:opacity-0",

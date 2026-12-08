@@ -786,10 +786,11 @@ describe('ChatBubble — story #2604 P2 결재 요청(approval_target) 카드', 
     await act(async () => {
       root.render(wrap(<ChatBubble message={approvalMessage} isMine={false} />));
     });
-    // story 4887 (UI-4 P4-c) — the card is the ds ApprovalCard: its label is «결재 요청», and a card that needs MY hand carries the amber bar + the off-screen name
-    // «내 결재가 필요해요» (the ProofCapsule's visible «결재 대기» state word is not part of the new part).
+    // story 4887 (UI-4 P4-c) — the card is the ds ApprovalCard: its label is «결재 요청», and a card that needs MY hand carries the «내 결재가 필요해요» chip in its head
+    // (5158: a chip of colour + word, no amber bar down the card's side; the ProofCapsule's visible «결재 대기» state word is not part of the new part).
     expect(container.textContent).toContain('결재 요청');
-    expect(container.querySelector('[data-slot="ds-approval-card"][data-tone="needs-hand"]')?.textContent).toContain('내 결재가 필요해요');
+    expect(container.querySelector('[data-slot="ds-approval-card"] [data-needs-hand="true"]')?.textContent).toContain('내 결재가 필요해요');
+    expect(container.querySelector('[data-slot="ds-approval-card"]')?.className).not.toMatch(/border-l-/);
     expect(container.textContent).toContain('제안서.md');
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('승인'))).toBe(true);
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('반려'))).toBe(true);
@@ -2180,6 +2181,55 @@ describe('ChatBubble — story #ec57c80c report성 메시지 밀도(kicker+리�
     expect(kicker?.className).not.toContain('bg-proof-blue-soft');
   });
 
+  // story 5150 — the bubble hands the card its message id: a row that is drawn again (a list that unmounts the row · the thread panel) comes up as the person left it; and a long plain text is not folded at all
+  it('⭐story 5150: a message the person opened stays open when its bubble is drawn again (same id) — another message is folded', async () => {
+    try { window.sessionStorage.clear(); } catch { /* none */ }
+    const msg = (id: string) => ({ ...baseMessage, id, content: REPORT_CONTENT, message_kind: 'result', references: [] });
+    await act(async () => { root.render(wrap(<ChatBubble message={msg('m-5150-a')} isMine={false} />)); });
+    const viewFull = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('전문 보기'));
+    await act(async () => { viewFull!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(container.textContent).toContain('인라인 카드 elev-card 토큰 확認');
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ChatBubble message={msg('m-5150-a')} isMine={false} />)); });
+    expect(container.textContent, 'the same message comes back open').toContain('인라인 카드 elev-card 토큰 확認');
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await act(async () => { root.render(wrap(<ChatBubble message={msg('m-5150-b')} isMine={false} />)); });
+    expect(container.textContent, 'another message is folded').not.toContain('인라인 카드 elev-card 토큰 확認');
+  });
+  it('⭐story 5150: a long plain agent text (nothing to summarize) is drawn whole — every line is on the screen, no «전문 보기»', async () => {
+    const prose = Array.from({ length: 10 }, (_, i) => `공지 줄 ${i + 1} 입니다.`).join('\n');
+    await act(async () => { root.render(wrap(<ChatBubble message={{ ...baseMessage, content: prose, message_kind: null, references: [] }} isMine={false} />)); });
+    expect(container.textContent).not.toContain('전문 보기');
+    expect(container.textContent).toContain('공지 줄 6 입니다');
+    expect(container.textContent).toContain('공지 줄 10 입니다');
+  });
+
+  // story 5150 (PO 12-07: no extra button on the card) — the way to the WHOLE message from a folded card is the menu's «메시지 전체 복사»: it must give the message as written (the source), not the summary lines
+  it('⭐story 5150: on a FOLDED card, the menu\'s «메시지 전체 복사» puts the whole source on the clipboard (every line, also the ones the card hides) — and the card stays folded', async () => {
+    const written: string[] = [];
+    const saved = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s: string) => { written.push(s); } } });
+    try {
+      await act(async () => { root.render(wrap(<ChatBubble message={{ ...baseMessage, id: 'm-5150-copy', content: REPORT_CONTENT, message_kind: 'result', references: [] }} isMine={false} />)); });
+      expect(container.textContent, 'folded: the detail line is not on the screen').not.toContain('인라인 카드 elev-card 토큰 확認');
+      const bubbleRoot = container.querySelector('[id^="msg-"]');
+      await act(async () => { bubbleRoot!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })); });
+      const item = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent?.includes('메시지 전체 복사'));
+      expect(item, 'the menu offers the whole-message copy').toBeTruthy();
+      await act(async () => { (item as HTMLElement).click(); });
+      expect(written).toEqual([REPORT_CONTENT]);
+      expect(container.textContent).not.toContain('인라인 카드 elev-card 토큰 확認');
+    } finally { if (saved) Object.defineProperty(navigator, 'clipboard', saved); else delete (navigator as unknown as { clipboard?: unknown }).clipboard; }
+  });
+  it('story 5150: on a touch screen the same menu opens from the «⋯» button (a long press on the text is the platform\'s own selection) — the button is on a folded card too', async () => {
+    await act(async () => { root.render(wrap(<ChatBubble message={{ ...baseMessage, id: 'm-5150-dots', content: REPORT_CONTENT, message_kind: 'result', references: [] }} isMine={false} />)); });
+    const more = container.querySelector('button[aria-label="메시지 메뉴"]');
+    expect(more, 'the touch «⋯» button is drawn').toBeTruthy();
+    await act(async () => { (more as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(Array.from(document.body.querySelectorAll('[role="menuitem"]')).some((el) => el.textContent?.includes('메시지 전체 복사'))).toBe(true);
+  });
   it('「전문 보기」 클릭 시 실제로 펼쳐져 하위 상세까지 전부 보인다(정보 소실 0) — 실 클릭 시뮬레이션', async () => {
     await act(async () => {
       root.render(wrap(

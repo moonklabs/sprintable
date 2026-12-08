@@ -17,7 +17,7 @@ describe('computeAccentColorContrasts (story #4128 — accent-color 회귀 대�
     const light = results.find((r) => r.theme === 'light')!;
     const dark = results.find((r) => r.theme === 'dark')!;
 
-    expect(light.fillOnBackgroundRatio).toBeCloseTo(19.09, 1);
+    expect(light.fillOnBackgroundRatio).toBeCloseTo(21, 1); // story 5158: 라이트 바탕이 흰색(#ffffff)이 돼 검정 채움 대비가 19.09 → 21.00
     expect(light.checkOnFillRatio).toBeCloseTo(21, 1);
     expect(dark.fillOnBackgroundRatio).toBeCloseTo(16.67, 1);
     expect(dark.checkOnFillRatio).toBeCloseTo(21, 1);

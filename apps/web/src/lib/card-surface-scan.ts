@@ -11,7 +11,14 @@
 //   ③ 모서리가 둥글다 — border-radius > 0(네 모서리 中 하나라도).
 //   ④ 컨테이너다 — 폼 컨트롤/버튼/링크(및 그 자손)가 아니고 w ≥ 160·h ≥ 48.
 //   ⑤ 바로 페이지 배경 위다 — 가장 가까운 «불투명 배경» 조상의 배경색 == body의 배경색.
-export function countSurfacelessBoxes(): number {
+//
+// story 5158 — light mode is ONE white (page = card = panel), so «the face differs from the page» can no longer tell a card from a bare outline there. Two rules, picked by the caller:
+//   'face' (default · dark) — the five conditions above, unchanged.
+//   'face-or-line' (light) — a card is a box that has a face off the page colour OR a visible line (at least one side ≥ 1 px, drawn in a colour that differs from the page). What is counted is a box with
+//     NEITHER: rounded, ≥ 160×48, not a control, directly on the page (no ancestor that is itself bounded by a face or a visible line), with no face (transparent / the page colour) and no visible line
+//     — a border of 0 px, a transparent border colour or a border painted in the page colour all count as «no line».
+export type SurfaceRule = 'face' | 'face-or-line';
+export function countSurfacelessBoxes(rule: SurfaceRule = 'face'): number {
   function parseColor(str: string): { r: number; g: number; b: number; a: number } | null {
     // "transparent" 키워드 — 실 브라우저는 rgba(0, 0, 0, 0)으로 정규화하지만(getComputedStyle),
     // 이 키워드 그대로 돌려주는 엔진(jsdom 등)도 있어 명시적으로 걷는다.
@@ -73,15 +80,51 @@ export function countSurfacelessBoxes(): number {
     return true;
   }
 
+  // 'face-or-line' helpers
+  function visibleLine(el: Element): boolean {
+    // one side is enough (a panel may carry only a top and a bottom rule): ≥ 1 px wide, drawn in a colour that differs from the page by ≥ 8 once composited over it
+    const cs = getComputedStyle(el);
+    return (['Top', 'Right', 'Bottom', 'Left'] as const).some((side) => {
+      if (parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) < 1) return false;
+      const c = parseColor(cs.getPropertyValue(`border-${side.toLowerCase()}-color`));
+      if (!c || c.a < 0.05) return false;
+      const mix = (ch: 'r' | 'g' | 'b') => c[ch] * c.a + bodyColor![ch] * (1 - c.a);
+      return Math.max(Math.abs(mix('r') - bodyColor!.r), Math.abs(mix('g') - bodyColor!.g), Math.abs(mix('b') - bodyColor!.b)) >= 8;
+    });
+  }
+  function boundedByFaceOrLine(el: Element): boolean {
+    const c = parseColor(getComputedStyle(el).backgroundColor);
+    if (c && c.a >= 0.99 && !sameAsBody(c)) return true;
+    return visibleLine(el);
+  }
+  function directlyOnPage(el: Element): boolean {
+    let cur = el.parentElement;
+    while (cur && cur !== document.documentElement) {
+      if (cur !== document.body && boundedByFaceOrLine(cur)) return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
   let count = 0;
   // 진단용: 잡힌 상자의 «태그.클래스 w×h»를 window에 남긴다(e2e가 실패 메시지에 붙임 — CI에서 어느 자리인지 바로 보이게. 판정에는 안 쓰임).
   const found: string[] = [];
   for (const el of Array.from(document.querySelectorAll('*'))) {
     if (!hasNoOwnSurface(el)) continue;
-    if (!hasFullBorder(el)) continue;
-    if (!hasRoundedCorner(el)) continue;
-    if (!isContainer(el)) continue;
-    if (!nearestOpaqueAncestorIsBody(el)) continue;
+    if (rule === 'face-or-line') {
+      // the page canvas itself — the shell's ONE body panel (SidebarInset, rounded by the inset layout) — is the page, not a card ON the page: what lies behind it is the shell chrome (the sidebar rail), which has
+      // its own line. Only that shell marker is skipped: a <main> a screen puts inside the shell (or any rounded box) is still judged.
+      if (el.matches('[data-slot="sidebar-inset"]')) continue;
+      if (visibleLine(el)) continue;
+      if (!hasRoundedCorner(el)) continue;
+      if (!isContainer(el)) continue;
+      if (!directlyOnPage(el)) continue;
+    } else {
+      if (!hasFullBorder(el)) continue;
+      if (!hasRoundedCorner(el)) continue;
+      if (!isContainer(el)) continue;
+      if (!nearestOpaqueAncestorIsBody(el)) continue;
+    }
     count += 1;
     const r = el.getBoundingClientRect();
     found.push(`${el.tagName.toLowerCase()}.${String(el.getAttribute('class') ?? '').slice(0, 160)} ${Math.round(r.width)}x${Math.round(r.height)}`);

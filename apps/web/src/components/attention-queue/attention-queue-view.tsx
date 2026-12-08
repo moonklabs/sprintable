@@ -269,7 +269,7 @@ export function AttentionQueueView({ projectId }: { projectId: string }) {
       ) : (
         <div>
           {loadFailed ? (
-            <div role="alert" data-testid="attention-load-stale" className="flex items-center gap-3 border-b border-ds-line bg-ds-surface-sunk px-4 py-2.5 text-ds-small text-ds-ink-2">
+            <div role="alert" data-testid="attention-load-stale" className="flex items-center gap-3 border-b border-ds-line dark:bg-ds-surface-sunk px-4 py-2.5 text-ds-small text-ds-ink-2">
               <span className="flex-1 break-keep">{t('loadStaleLine')}</span>
               {retryButton}
             </div>
@@ -286,7 +286,7 @@ export function AttentionQueueView({ projectId }: { projectId: string }) {
             <button
               type="button"
               onClick={() => router.push(flatHref('/inbox?tab=gates'))}
-              className="flex w-full items-center gap-1.5 border-t border-ds-line bg-ds-surface-sunk px-4 py-2.5 text-left text-ds-small text-ds-ink-3 transition-colors hover:bg-ds-surface-high hover:text-ds-ink-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action focus-visible:outline-none"
+              className="flex w-full items-center gap-1.5 border-t border-ds-line dark:bg-ds-surface-sunk px-4 py-2.5 text-left text-ds-small text-ds-ink-3 transition-colors hover:bg-ds-surface-high hover:text-ds-ink-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ds-action focus-visible:outline-none"
             >
               <span className="size-1 rounded-full bg-ds-ink-3" aria-hidden="true" />
               <span className="flex-1 break-keep">{overflowLine}</span>
@@ -294,7 +294,7 @@ export function AttentionQueueView({ projectId }: { projectId: string }) {
             </button>
           ) : overflowLine ? (
             // story #4382(까디르 메모 ①) — 스토리로 묶여 넘침이 0이어도 BE가 잘랐으면 줄이 선다(수는 «더 있을 수 있어요»).
-            <div className="flex items-center gap-1.5 border-t border-ds-line bg-ds-surface-sunk px-4 py-2.5 text-ds-small text-ds-ink-3">
+            <div className="flex items-center gap-1.5 border-t border-ds-line dark:bg-ds-surface-sunk px-4 py-2.5 text-ds-small text-ds-ink-3">
               <span className="size-1 rounded-full bg-ds-ink-3" aria-hidden="true" />
               <span className="break-keep">{overflowLine}</span>
             </div>

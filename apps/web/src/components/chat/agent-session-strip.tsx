@@ -226,7 +226,8 @@ export function AgentSessionStrip({ agentId, conversationId, head, onRecordsOpen
 
 /** the strip's outer box: the strip as it was (below lg · a person who is not at the head) — or, lg up, the ROOM HEAD (`room-head`, which the page tests and the pair list look for) with the strip inside it */
 function StripRoot({ head, children }: { head?: StripHead; children: ReactNode }) {
-  const inner = 'text-xs [&>a]:mt-1 [&>a]:block [&>p]:mt-1';
+  // story 5148: while the soft keyboard is up the strip is its one row — the notes under it (the line · the inbox · the work hold · …) come back with the keyboard's going
+  const inner = 'text-xs [&>a]:mt-1 [&>a]:block [&>p]:mt-1 kbd:[&>a]:hidden kbd:[&>p]:hidden';
   return head ? (
     <header className="flex-shrink-0 border-b border-ds-line px-6 py-2" data-testid="room-head"><div className={inner} data-testid="agent-session-strip">{children}</div></header>
   ) : (

@@ -161,3 +161,23 @@ describe('ApiStoryRepository.list — priority · no_assignee(story #4329)가 �
     expect(requestedUrl).not.toContain('no_assignee=');
   });
 });
+
+describe('ApiStoryRepository.list — slim(story 5157 K2)이 실제 요청 URL에 실린다', () => {
+  // a list that only draws rows asks the server to leave the long text columns out — the flag must reach the URL, and must be absent for everyone who did not ask
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })) as unknown as ReturnType<typeof vi.fn>;
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('puts slim=true in the outgoing query string when filters.slim is true', async () => {
+    await new ApiStoryRepository('token').list({ project_id: 'proj-1', slim: true });
+    expect((fetchMock.mock.calls[0]![0] as URL | string).toString()).toContain('slim=true');
+  });
+
+  it('leaves slim out of the query string when it is not asked for (every other list keeps its URL)', async () => {
+    await new ApiStoryRepository('token').list({ project_id: 'proj-1' });
+    expect((fetchMock.mock.calls[0]![0] as URL | string).toString()).not.toContain('slim');
+  });
+});

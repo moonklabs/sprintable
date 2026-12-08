@@ -26,10 +26,11 @@ describe('ds Card', () => {
     expect(card().className).not.toContain('shadow');
   });
 
-  it('⭐손 필요 카드는 왼쪽 4px 막대', async () => {
-    await act(async () => { root.render(<Card tone="needs-hand" toneLabel="내 손이 필요">내용</Card>); });
-    expect(card().className).toContain('border-l-4');
-    expect(card().className).toContain('border-l-ds-needs-hand-bar');
+  it('⭐카드 옆줄(왼쪽 막대)이 없다 — 손 필요는 머리의 칩이 말한다(5158)', async () => {
+    await act(async () => { root.render(<Card>내용</Card>); });
+    expect(card().className).not.toContain('border-l-4');
+    expect(card().className).not.toMatch(/border-l-ds-/);
+    expect(card().getAttribute('data-tone')).toBeNull();
   });
 
   it('선택: action 윤곽 + aria-current', async () => {
@@ -45,18 +46,9 @@ describe('ds Card', () => {
     expect(i.className).toContain('font-mono');
   });
 
-  it('⭐손 필요 카드는 막대 색 말고 읽히는 이름도 가진다 · 기본 카드는 없다', async () => {
-    await act(async () => { root.render(<Card tone="needs-hand" toneLabel="내 손이 필요">내용</Card>); });
-    expect(card().querySelector('.sr-only')?.textContent).toBe('내 손이 필요');
-    expect(card().getAttribute('toneLabel')).toBeNull();
-    await act(async () => { root.render(<Card>내용</Card>); });
-    expect(card().querySelector('.sr-only')).toBeNull();
-  });
-
-  it('⭐선택 + 손 필요를 같이 줘도 왼쪽 막대와 선택 윤곽이 둘 다 남는다', async () => {
-    await act(async () => { root.render(<Card tone="needs-hand" toneLabel="내 손이 필요" selected>내용</Card>); });
-    expect(card().className).toContain('border-l-ds-needs-hand-bar');
-    expect(card().className).toContain('border-l-4');
+  it('선택한 카드는 옆줄 없이 선택 윤곽만 가진다', async () => {
+    await act(async () => { root.render(<Card selected>내용</Card>); });
+    expect(card().className).not.toContain('border-l-4');
     expect(card().className).toContain('ring-ds-action');
     expect(card().getAttribute('aria-current')).toBe('true');
   });

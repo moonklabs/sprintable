@@ -429,6 +429,7 @@ async def get_device_sessions(
 async def post_presence(
     setup: DesktopSetup = Depends(_device), db: AsyncSession = Depends(get_db),
     x_desktop_device_token: str | None = Header(default=None, alias="x-desktop-device-token"),
+    x_desktop_app_version: str | None = Header(default=None, alias="x-desktop-app-version"),
 ) -> dict:
     """story 4979 (PO 11-18): the computer's own «I am here», sent every ~60 s by a host that has this line. No body. The device is the token's own device (`_device`) — a presence can never stamp another device — and the
     UPDATE names the very token the request came with. Counted per VERIFIED device (never per an unverified header — the 4828 trap): over PRESENCE_LIMIT a request is answered 429 before anything is written. What it writes:
@@ -439,6 +440,9 @@ async def post_presence(
     retry = hit_person_limits("desktop-presence", str(setup.id), relay.PRESENCE_LIMIT)
     if retry is not None:
         raise HTTPException(status_code=429, detail={"code": "RATE_LIMITED", "message": "Too many requests"}, headers={"Retry-After": str(retry)})
+    # story 5141: the app version the computer says it runs (an optional header: an app from before this line sends none — nothing is written, and the read says «모름 (오래된 앱)»). Bounded text, dropped silently when it is not one.
+    await relay.record_app_version(db, setup.id, x_desktop_app_version)
+    # story 5157 (H): the stamp first (skip-locked, takes no waiting), then the token touch — which takes the setup row's lock first (relay.lock_device_row): one lock order for every route
     await relay.touch_presence(db, setup.id, x_desktop_device_token)
     await db.commit()
     return {"ok": True}

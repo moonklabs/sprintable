@@ -137,7 +137,7 @@ export function ShowcaseTokens() {
             <span aria-hidden="true" className="size-2 rounded-full bg-ds-action motion-safe:animate-ds-pulse" />
             불러오는 중 숨쉬기
           </span>
-          <span className="rounded-ds-control border border-ds-line-control px-3 py-1 text-ds-small text-ds-ink transition-colors duration-(--ds-duration-fast) motion-reduce:transition-none hover:bg-ds-surface-high">올려 보기 (100ms)</span>
+          <span className="rounded-ds-control border border-ds-line-control px-3 py-1 text-ds-small text-ds-ink transition-colors duration-(--ds-duration-fast) motion-reduce:transition-none hover:bg-ds-surface-soft">올려 보기 (100ms)</span>
         </Row>
       </Block>
     </>

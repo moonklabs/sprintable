@@ -52,6 +52,7 @@ describe('HighlightedJson — 두 면 위 글자색 대비(story 4912 · C2a)', 
 
   it('재현 가드: 옛 색(text-success ≈ ds done · 라이트)은 상세 눌린 면 위에서 4.5:1 아래였다 — 이 계산이 그것을 잡는다', () => {
     const t = dsBlock(':root');
-    expect(contrast(hex(t['done']!), hex(t['surface-sunk']!))).toBeLessThan(4.5);
+    // story 5158: the detail face (surface-sunk) is #f4f4f4 now and the old green reads 4.82 on it. The control keeps the face this guard was written against — the old sunk value #e9e9e9 — so it can still fail.
+    expect(contrast(hex(t['done']!), hex('#e9e9e9'))).toBeLessThan(4.5);
   });
 });

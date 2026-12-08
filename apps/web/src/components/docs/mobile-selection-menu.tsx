@@ -111,7 +111,7 @@ export function MobileSelectionMenu({ editor }: { editor: Editor | null }) {
           className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors ${
             active
               ? 'bg-ds-action-soft text-primary'
-              : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
           }`}
         >
           <Icon className="size-ds-icon-md" />

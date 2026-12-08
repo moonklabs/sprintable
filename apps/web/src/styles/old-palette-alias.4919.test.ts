@@ -141,7 +141,9 @@ describe('옛 별칭 · --proof-* → ds 토큰 (4919 AC2 표 1 · 2)', () => {
       for (const [name, ref] of Object.entries(ALIAS_DIRECT)) expect(d[name] ?? light[name], `${label} ${name}`).toBe(ref); // 활성 알약 두 줄은 :root 한 곳에만 선언(다크는 ds 토큰이 바꾼다)
     });
     it(`${label}: proof를 거쳐 가는 별칭 ${Object.keys(ALIAS_VIA_PROOF).length}줄은 그대로 proof를 가리킨다(부품이 읽는 이름은 안 바뀜)`, () => {
-      for (const [name, ref] of Object.entries(ALIAS_VIA_PROOF)) expect(d[name], `${label} ${name}`).toBe(ref);
+      // story 5158: 라이트의 «고른 줄»(accent · sidebar-accent)은 한 단 짙은 high를 가리키고(올려놓음은 muted = sunk), 다크는 옛 sunk 그대로다.
+      const SELECTED_LIGHT = new Set(['--accent', '--sidebar-accent']);
+      for (const [name, ref] of Object.entries(ALIAS_VIA_PROOF)) expect(d[name], `${label} ${name}`).toBe(label === '라이트' && SELECTED_LIGHT.has(name) ? 'var(--ds-surface-high)' : ref);
     });
   }
 
@@ -216,8 +218,14 @@ describe('이은 값이 층 규칙 · 대비 선을 지킨다(풀어 쓴 실제 
       const bg = lightness(resolvedHex(key, '--background'));
       const card = lightness(resolvedHex(key, '--card'));
       const muted = lightness(resolvedHex(key, '--muted'));
-      expect(Math.abs(card - bg), `${label} card−background`).toBeGreaterThanOrEqual(0.03);
-      expect(Math.abs(card - muted), `${label} card−muted`).toBeGreaterThanOrEqual(0.05);
+      // story 5158: 라이트는 바탕 = 내용 칸(한 흰색 · 선과 여백이 가른다)이고 들어간 칸(muted #f4f4f4)은 옅은 기능 면이라 문턱이 .03이다. 다크는 옛 문턱 그대로.
+      if (label === '라이트') {
+        expect(card, `${label} card = background`).toBe(bg);
+        expect(Math.abs(card - muted), `${label} card−muted`).toBeGreaterThanOrEqual(0.03);
+      } else {
+        expect(Math.abs(card - bg), `${label} card−background`).toBeGreaterThanOrEqual(0.03);
+        expect(Math.abs(card - muted), `${label} card−muted`).toBeGreaterThanOrEqual(0.05);
+      }
     });
     it(`${label}: 보조 글(muted-foreground)은 들어간 칸 · 내용 칸 · 바탕 위에서 4.5:1 이상`, () => {
       const fg = resolvedHex(key, '--muted-foreground');

@@ -139,3 +139,15 @@ describe('fetchWorkList — the inbox answer is a bare array and drives the row 
     await expect(fetchWorkList('proj-1')).rejects.toThrow(/not an array/);
   });
 });
+
+
+// story 5157 (K2) — the work list draws id · title · epic · status of a story and nothing else; its list asks for rows only (the long text columns were ~65% of the body).
+describe('fetchWorkList — the story list is asked for rows only (5157 K2)', () => {
+  it('⭐ the /api/stories request carries slim=true — remove it and this goes RED', async () => {
+    mockFetchWorkListSources();
+    await fetchWorkList('proj-1');
+    const storyUrls = fetchWithAuthMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/api/stories'));
+    expect(storyUrls.length).toBe(1);
+    expect(new URL(storyUrls[0]!, 'http://x').searchParams.get('slim')).toBe('true');
+  });
+});

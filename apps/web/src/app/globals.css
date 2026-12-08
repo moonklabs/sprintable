@@ -4,6 +4,14 @@
 @import "../styles/design-system.css";
 
 @custom-variant dark (&:is(.dark *));
+/* story 5148: while the soft keyboard is up (`<html data-keyboard-open>` — lib/keyboard-open.ts) */
+@custom-variant kbd {
+  @media (max-width: 1023px) {
+    &:is(html[data-keyboard-open] *) {
+      @slot;
+    }
+  }
+}
 
 /* story #2026: Pretendard variable 서브셋 3벌(유나 규격 v2, doc 6b3cc81f). 순서를 바꾸면
    깨진다 — 확장(넓게 U+AC00-D7A3)을 먼저, 코어(좁게 1,617구간)를 나중에 선언해 겹치는
@@ -349,7 +357,8 @@
   --secondary-foreground: var(--proof-ink-2);
   --muted: var(--proof-sunk);
   --muted-foreground: var(--proof-ink-3);
-  --accent: var(--proof-sunk);
+  /* story 5158: «고른 줄»은 올려놓은 줄보다 한 단 짙다 — light에서 accent는 high(#ececec), hover는 muted(sunk #f4f4f4) · dark는 그대로 sunk. */
+  --accent: var(--ds-surface-high);
   --accent-foreground: var(--proof-ink-2);
   --destructive: var(--ds-failed);
   --border: var(--proof-line);
@@ -373,7 +382,7 @@
   --sidebar-foreground: var(--proof-ink);
   --sidebar-primary: var(--ds-action);
   --sidebar-primary-foreground: var(--ds-on-action);
-  --sidebar-accent: var(--proof-sunk);
+  --sidebar-accent: var(--ds-surface-high);
   --sidebar-accent-foreground: var(--proof-ink-2);
   --sidebar-border: var(--proof-line);
   --sidebar-ring: var(--ds-action);
@@ -507,9 +516,9 @@
   --tiptap-code-bg: oklch(0.22 0 0);
   --tiptap-pre-bg: oklch(0.14 0 0);
   --tiptap-blockquote-border: var(--ds-action); /* story 4930: 옛 파랑(258) → ds action */
-  --tiptap-blockquote-bg: oklch(0.97 0 0);
+  --tiptap-blockquote-bg: transparent; /* story 5158: light = the page white + the left line */
   --tiptap-table-border: oklch(0.88 0 0);
-  --tiptap-th-bg: oklch(0.96 0 0);
+  --tiptap-th-bg: transparent; /* story 5158: light table head = lines + weight only */
   --tiptap-hr-border: oklch(0.88 0 0);
   --tiptap-placeholder: oklch(0.60 0 0);
   --tiptap-selection: var(--ds-action);
@@ -1076,6 +1085,11 @@
     .dashboard-shell-root,
     .v3-shell-root {
       --bottom-dock-inset: calc(var(--mobile-tab-bar-h) + env(safe-area-inset-bottom));
+    }
+    /* story 5148: the tab bar is not drawn while the soft keyboard is up (`kbd:hidden` on it) — the height the screens count for it goes with it */
+    html[data-keyboard-open] .dashboard-shell-root,
+    html[data-keyboard-open] .v3-shell-root {
+      --mobile-tab-bar-h: 0px;
     }
   }
 }

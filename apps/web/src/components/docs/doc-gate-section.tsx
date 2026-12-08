@@ -293,7 +293,7 @@ export function DocGateSection({
   if (!isDraft && !state && !hasHistory) return null;
 
   return (
-    <section aria-label={t('docGateLabel')} className="mb-4 max-h-[40vh] space-y-2 overflow-y-auto rounded-ds-panel border border-ds-line bg-ds-surface-sunk p-3">
+    <section aria-label={t('docGateLabel')} className="mb-4 max-h-[40vh] space-y-2 overflow-y-auto rounded-ds-panel border border-ds-line dark:bg-ds-surface-sunk p-3">
       {/* (34360c54) draft = "검토 요청" 상시 entry(Shield + 안내 + primary 버튼 → draft→pending). 저자 자기승인 아님. */}
       {isDraft && !approverPickerOpen ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -441,7 +441,7 @@ export function DocGateSection({
                       </p>
                       <p className="mt-px font-mono text-ds-mono-md text-ds-ink-3">{fmtDate(ev.at)}</p>
                       {ev.note?.trim() ? (
-                        <p className="mt-1 whitespace-pre-wrap break-keep [overflow-wrap:anywhere] rounded-ds-control border-l-2 border-ds-failed bg-ds-surface-high px-2 py-1 text-ds-small text-ds-ink-2">{ev.note}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-keep [overflow-wrap:anywhere] rounded-ds-control border-l-2 border-ds-failed dark:bg-ds-surface-high px-2 py-1 text-ds-small text-ds-ink-2">{ev.note}</p>
                       ) : null}
                     </div>
                   </li>

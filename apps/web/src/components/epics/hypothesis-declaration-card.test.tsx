@@ -73,4 +73,19 @@ describe('HypothesisDeclarationCard(epics) — L1 선례 조회 실패(story #36
 
     expect(container.textContent).not.toContain('비슷한 가설을 불러오지 못했어요');
   });
+
+  it('story 5164 — 서버가 «AI 없음»(503 AI_NOT_CONNECTED)이면 «이 서버에는 AI가 연결되어 있지 않아요» · «불러오지 못했어요»는 안 뜸', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'AI_NOT_CONNECTED', message: 'x' } }), { status: 503 })));
+    await act(async () => {
+      root.render(wrap(
+        <HypothesisDeclarationCard projectId="proj-1" contextTitle="에픽 제목" value={FILLED_VALUE} onChange={() => {}} linkableHypotheses={null} />,
+      ));
+    });
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => { textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    expect(container.querySelector('[data-testid="precedents-ai-not-connected"]')?.textContent).toBe('이 서버에는 AI가 연결되어 있지 않아요');
+    expect(container.textContent).not.toContain('비슷한 가설을 불러오지 못했어요');
+  });
 });

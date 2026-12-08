@@ -39,6 +39,7 @@ import { EvidenceStrip } from '@/components/retro/evidence-strip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWithAuth } from '@/lib/db/client';
 import { copyTextSafely } from '@/lib/clipboard';
+import { AI_NOT_CONNECTED_CODE } from '@/lib/ai-not-connected';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 
 type RetroItemCategory = 'good' | 'bad' | 'improve';
@@ -289,7 +290,7 @@ export default function RetroSessionPage() {
   const synthesisJobAbortRef = useRef<AbortController | null>(null);
   useEffect(() => () => synthesisJobAbortRef.current?.abort(), []);
 
-  const handleGenerateSynthesis = useCallback(async (): Promise<boolean> => {
+  const handleGenerateSynthesis = useCallback(async (): Promise<boolean | typeof AI_NOT_CONNECTED_CODE> => {
     if (!projectId) return false;
     synthesisJobAbortRef.current?.abort();
     const controller = new AbortController();
@@ -297,6 +298,7 @@ export default function RetroSessionPage() {
     try {
       const result = await requestRetroSynthesis({ sessionId, projectId, orgId, signal: controller.signal });
       if (!result) return false;
+      if (result === AI_NOT_CONNECTED_CODE) return AI_NOT_CONNECTED_CODE; // story 5164: no AI on this server — the cockpit says so (one sentence, no «try again»)
       setSynthesis(result.synthesis);
       setNextHypotheses(result.next_hypotheses);
       return true;

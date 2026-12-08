@@ -64,6 +64,10 @@ async def build_loop_context_pack(
 ) -> ContextPackResponse:
     """`generate_on_miss=False`(요청 경로): 임베드 · 검색 · 캐시 확인(최악 ≈ 임베드 10s)까지만 하고, 캐시 미스면 LLM을 부르지 않고
     `ContextPackCacheMiss`. 워커(작업)는 True로 불러 끝까지 만들고 캐시를 채운다(둘 다 성공했을 때만 — 아래 기존 규칙)."""
+    from app.services.ai_availability import ai_connected_async
+
+    if not await ai_connected_async():  # story 5164: the one question first — no AI on this server → answer at once, no ~3 s credential wait and no embed attempt
+        return ContextPackResponse(items=[], embed_available=False, ai_connected=False)
     vector = None
     try:
         from app.services.embedding_client import embed_text

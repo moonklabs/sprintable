@@ -292,7 +292,7 @@ export function DocEvidenceRail({ docId, status }: { docId: string; status: stri
                 <span className="shrink-0 whitespace-pre">{` · ${fmtDate(ev.at)}`}</span>
               </div>
               {ev.note?.trim() ? (
-                <p className="mt-1 whitespace-pre-wrap break-keep border-l-2 border-ds-failed bg-ds-surface-sunk px-2 py-1 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">{ev.note}</p>
+                <p className="mt-1 whitespace-pre-wrap break-keep border-l-2 border-ds-failed dark:bg-ds-surface-sunk px-2 py-1 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">{ev.note}</p>
               ) : null}
             </div>
           </li>

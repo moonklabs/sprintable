@@ -13,13 +13,18 @@ export interface DesktopRuntimeFound { runtime: DesktopRuntimeInApp; version: st
 
 /** story 4971 ③: the build the app offers as an update, and how far it is — the app's own closed shape (a canonical N.N.N and one of four phases) */
 export const APP_UPDATE_PHASES = ['available', 'downloading', 'installing', 'failed'] as const;
-export interface AppUpdateOffer { readonly version: string; readonly phase: (typeof APP_UPDATE_PHASES)[number] }
+/** story 5145: `why` · `todo` = the two plain sentences the APP made (in its language) for an update that cannot go or failed — both or neither; the page draws them as they are */
+export interface AppUpdateOffer { readonly version: string; readonly phase: (typeof APP_UPDATE_PHASES)[number]; readonly why?: string; readonly todo?: string;
+  /** story 5142: `download` = the customer's app only TELLS a newer build is out (it does not update itself) — the press opens the download page; the button says «받기», not «업데이트» */
+  readonly mode?: 'download' }
 const OFFER_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 /** the offer when it fits the closed shape — anything else (extra keys are dropped, a bad version or phase is no offer) is null */
 export function appUpdateOfferOf(raw: unknown): AppUpdateOffer | null {
   const o = raw as Partial<AppUpdateOffer> | null | undefined;
   if (!o || typeof o !== 'object' || typeof o.version !== 'string' || !OFFER_VERSION.test(o.version) || !(APP_UPDATE_PHASES as readonly string[]).includes(o.phase as string)) return null;
-  return Object.freeze({ version: o.version, phase: o.phase as AppUpdateOffer['phase'] });
+  const line = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : null);
+  const why = line(o.why); const todo = line(o.todo);
+  return Object.freeze({ version: o.version, phase: o.phase as AppUpdateOffer['phase'], ...(why && todo ? { why, todo } : {}), ...(o.mode === 'download' ? { mode: 'download' as const } : {}) });
 }
 
 /** story 5038 (C8 · B 설정 칸): the app's own settings as the page sees them — the app's closed shape (the three notices outside the window, «this computer only», the Dock badge, the menu-bar icon, «keep the app when the window closes»). Booleans only. */
@@ -31,6 +36,8 @@ export interface DesktopSettings {
   readonly dockBadge: boolean;
   readonly trayIcon: boolean;
   readonly keepRunning: boolean;
+  /** story 5140: «에이전트가 쉴 때 자동으로 업데이트» — present only when the app gives it (an older app has no such setting: no switch is drawn) */
+  readonly autoUpdateWhenIdle?: boolean;
 }
 /** a write: only the keys it names change (`kinds` may name one kind) */
 export interface DesktopSettingsPatch {
@@ -39,6 +46,7 @@ export interface DesktopSettingsPatch {
   dockBadge?: boolean;
   trayIcon?: boolean;
   keepRunning?: boolean;
+  autoUpdateWhenIdle?: boolean;
 }
 const SETTINGS_FLAGS = ['thisComputerOff', 'dockBadge', 'trayIcon', 'keepRunning'] as const;
 
@@ -53,6 +61,7 @@ export function desktopSettingsOf(raw: unknown): DesktopSettings | null {
   return Object.freeze({
     kinds: Object.freeze({ needs_hand: k.needs_hand as boolean, finished: k.finished as boolean, failed: k.failed as boolean }),
     thisComputerOff: o.thisComputerOff as boolean, dockBadge: o.dockBadge as boolean, trayIcon: o.trayIcon as boolean, keepRunning: o.keepRunning as boolean,
+    ...(typeof o.autoUpdateWhenIdle === 'boolean' ? { autoUpdateWhenIdle: o.autoUpdateWhenIdle } : {}), // (story 5140: optional — only an app that has the setting gives it)
   });
 }
 
@@ -274,7 +283,7 @@ let pushedOffer: AppUpdateOffer | null | undefined; // undefined = nothing pushe
 let offerNow: AppUpdateOffer | null = null;
 const offerListeners = new Set<() => void>();
 let stopOffer: (() => void) | null = null;
-const sameOffer = (a: AppUpdateOffer | null, b: AppUpdateOffer | null) => (a === null || b === null ? a === b : a.version === b.version && a.phase === b.phase);
+const sameOffer = (a: AppUpdateOffer | null, b: AppUpdateOffer | null) => (a === null || b === null ? a === b : a.version === b.version && a.phase === b.phase && a.why === b.why && a.todo === b.todo && a.mode === b.mode);
 
 /** the build the app offers as an update right now, or null (a browser · an older app · nothing on offer) */
 export function appUpdate(): AppUpdateOffer | null {

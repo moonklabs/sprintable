@@ -62,11 +62,11 @@ function GateGroup({ refs, eventDefinitionsByKey }: { refs: EmbedGroupProps['ref
 
   return (
     // story 4855 — a gate group is a card (header · approve / reject buttons), not text: whole-message copy takes the message's source
-    <div data-copy-source="" className="rounded-lg border border-border bg-ds-surface-sunk">
+    <div data-copy-source="" className="rounded-lg border border-border dark:bg-ds-surface-sunk">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-foreground transition hover:bg-ds-surface-high touch:min-h-ds-touch"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-foreground transition hover:bg-ds-surface-soft touch:min-h-ds-touch"
       >
         {/* story 5079 — the approval group's head is a 36 px high button: on a touch screen it is a 44 high press (the drawn size stays on a mouse) */}
         <ShieldCheck className="size-ds-icon-sm shrink-0 text-ds-ink-2" />

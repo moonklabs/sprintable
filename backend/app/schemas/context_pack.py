@@ -71,6 +71,7 @@ class ContextPackResponse(BaseModel):
     items 수로 결정론적 산출(LLM 산출물 아님) — "과거 N건 기준" FE 표시 소스."""
     items: list[ContextPackItem]
     embed_available: bool
+    ai_connected: bool = True  # story 5164: False = this server has no AI at all (the screen says so in one sentence, instead of «skipped» / «try later»)
     synthesis: str | None = None
     synthesis_confidence: str | None = None
     recommendation: str | None = None

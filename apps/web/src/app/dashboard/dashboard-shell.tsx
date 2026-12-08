@@ -26,6 +26,7 @@ import { screenOwnsListColumn } from '@/lib/nav-active';
 import { CommandPaletteProvider, useCommandPalette } from '@/components/command-palette/command-palette-context';
 import { resolveChatsHref, resolveConnectRulesHref, type NavV3Flags, livePathProject, navProjectSlug } from '@/lib/nav-v3-destinations';
 import { MobileTabBar } from '@/components/nav/mobile-tab-bar';
+import { KeyboardOpenWatcher } from '@/components/nav/keyboard-open-watcher';
 import { TopBar } from '@/components/nav/top-bar';
 import { TopBarProvider, useTopBar } from '@/components/nav/top-bar-context';
 import { BAR_HIDDEN_ON_PHONE_CLASS, barHiddenOnPhone } from '@/lib/top-bar-phone';
@@ -660,6 +661,7 @@ export function DashboardShell({
                 BottomDock 하나가 소유한 컬럼 안에 산다(각자 fixed 좌표 계산 0). 런처
                 가시성 플래그(isSupportWidgetEnabled)도 BottomDock이 자체 판단. */}
             <BottomDock />
+            <KeyboardOpenWatcher /> {/* story 5148: `<html data-keyboard-open>` while the soft keyboard is up */}
           </SidebarProvider>
         </TopBarProvider>
         <SessionExpiredDialog />

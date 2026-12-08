@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { AttachmentNeedsProjectError } from '@/lib/chat-attachment-error';
 import Link from 'next/link';
 import { AlertTriangle, ChevronDown, Compass, FolderOpen, Loader2, Terminal, Type, X, Hash } from 'lucide-react';
+import { getKeyboardOpen, subscribeKeyboardOpen } from '@/lib/keyboard-open-store';
 import { useLocale, useTranslations } from 'next-intl';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
 import { useOrgDomainLabels } from '@/hooks/use-org-domain-labels';
@@ -299,6 +300,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // 목록(props, 신규 fetch 0)에서 직접 고르고, work item 피커는 useEntityPicker를 독립
   // 인스턴스로 재사용(같은 참조 코어 — #2264가 이미 "새 자리 비용=설정 한 줄"로 증명한 것).
   const [steerMode, setSteerMode] = useState(false);
+  // story 5148: while the soft keyboard is up the tools (clip · picker · compass) fold into ONE button beside the field — pressed, they come back (the field takes a row again); the keyboard going folds them again
+  const keyboardUp = useSyncExternalStore(subscribeKeyboardOpen, getKeyboardOpen, () => false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  useEffect(() => { if (!keyboardUp) setToolsOpen(false); }, [keyboardUp]);
   const [steerTargetId, setSteerTargetId] = useState('');
   const [steerWorkItem, setSteerWorkItem] = useState<{ entity_type: string; entity_id: string; title: string } | null>(null);
   const [steerWorkItemQuery, setSteerWorkItemQuery] = useState('');
@@ -1026,7 +1031,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   role="option"
                   aria-selected={idx === mentionIndex}
                   onMouseDown={(e) => { e.preventDefault(); selectMention(member); }}
-                  className={`w-full px-3 py-2 text-left text-sm transition ${idx === mentionIndex ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                  className={`w-full px-3 py-2 text-left text-sm transition ${idx === mentionIndex ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                 >
                   <span className="font-medium text-primary">@</span>{member.label}
                   {member.role ? <span className="ml-2 text-xs opacity-60">{mentionMemberRoleLabel(member, tSettings, tOrg)}</span> : null}
@@ -1064,7 +1069,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                      "선택 안 됨" 상태라야 Enter=전송이 놀라움 없다. */
                   aria-selected={shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated)}
                   onMouseDown={(e) => { e.preventDefault(); selectEntity(entity); }}
-                  className={`flex min-w-0 flex-1 items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                  className={`flex min-w-0 flex-1 items-center px-3 py-2 text-left text-sm transition ${shouldHighlightEntityCandidate(idx, entityPicker.entityIndex, entityPicker.hasNavigated) ? 'bg-muted text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
                 >
                   {/* ㉠: 종류는 위 머리글의 «글자»가 1차 신호 — 이 아이콘은 어디까지나 보조. */}
                   <EntityIcon className="mr-1.5 size-ds-icon-sm shrink-0" aria-hidden />
@@ -1095,7 +1100,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         {/* Attach — story 4887 (UI-4 P5-a · AC3 «클립 분할»): the clip opens the file window AT ONCE (one action — a click, a tap, Enter or Space on the focused button: it is a native button element), and the ▾ beside it holds the other way in, «스토리지에서 선택». It was a menu first — clip → «파일 업로드» → file window: one hand more for the common case. The info tint (목업 .iconbtn.on) follows the storage picker being open. */}
         <div
           data-testid="chat-attach-split"
-          className={`flex flex-shrink-0 items-center rounded-md transition-colors ${
+          className={`flex flex-shrink-0 items-center rounded-md transition-colors ${toolsOpen ? '' : 'kbd:hidden'} ${
             attachMenuOpen || pickerOpen ? 'bg-info-tint text-foreground' : 'text-muted-foreground'
           }`}
         >
@@ -1115,7 +1120,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               data-testid="chat-attach-more"
               disabled={disabled}
               aria-label={t('attachMenuLabel')}
-              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-high hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
+              className="inline-flex items-center justify-center rounded-r-md px-1.5 py-1.5 transition-colors hover:bg-ds-surface-soft hover:text-foreground disabled:opacity-40 touch:min-h-11 touch:min-w-11"
             >
               <ChevronDown className="size-ds-icon-sm" aria-hidden />
             </DropdownMenuTrigger>
@@ -1147,13 +1152,25 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               setSteerError(null);
             }}
             // a 44 × 44 press on a touch screen (it was 28 × 28 — the phone-bar spec's «every press ≥ 44» found it)
-            className={`flex-shrink-0 rounded-md p-1.5 transition-colors disabled:opacity-40 touch:inline-flex touch:min-h-11 touch:min-w-11 touch:items-center touch:justify-center ${
-              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-high hover:text-foreground'
+            className={`flex-shrink-0 rounded-md p-1.5 transition-colors disabled:opacity-40 touch:inline-flex touch:min-h-11 touch:min-w-11 touch:items-center touch:justify-center ${toolsOpen ? '' : 'kbd:hidden'} ${
+              steerMode ? 'bg-info-tint text-foreground' : 'text-muted-foreground hover:bg-ds-surface-soft hover:text-foreground'
             }`}
           >
             <Compass className="size-ds-icon-sm" />
           </button>
         )}
+        {/* story 5148 — while the soft keyboard is up: the tools (clip · ▾ · compass) are ONE button beside the field. Pressed, they come back in their own row (the field takes its full row again); the keyboard going folds them again.
+            The press must not take the focus from the field (it would close the keyboard): the same guard as the send button's. Drawn only while folded-capable (`hidden kbd:inline-flex`). */}
+        <IconButton
+          icon="add"
+          label={t('inputToolsToggle')}
+          data-testid="chat-tools-fold"
+          aria-expanded={toolsOpen}
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setToolsOpen((v) => !v)}
+          className={`hidden kbd:inline-flex ${toolsOpen ? 'bg-info-tint text-foreground' : ''}`}
+        />
         {/* story #2805 — accept로 확장자를 좁혀도 실제 게이트가 아니다(드래그앤드롭·붙여넣기는
             원래 accept를 안 타 이미 임의 파일 첨부가 가능했고, 서버도 타입 allowlist가 없다).
             좁은 accept는 그저 "피커 버튼으로 고를 수 있는 파일"만 실제와 불일치시켰다 — docx/pptx
@@ -1199,7 +1216,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           placeholder={steerMode ? t('steerPanelInstructionPlaceholder') : (placeholder ?? t('inputPlaceholderMobile'))}
           // story 5031 (C1 2b): the same two-row layout applies in a NARROW CONTAINER (`@max-2xs` = under 288 px — the kit's 256 thread slot, whose slot wrapper is the `@container`): a 256 px slot left the field 87 px wide beside the buttons.
           // story 4906 (Yuna lap 3): on a phone the text is written FROM THE LEFT AT THE TOP of the box — the field takes the whole first row (`max-sm:order-first` + `flex-[1_1_100%]`) and the clip · ▾ · compass row sits under it with the send button at the right end; from `sm` up the one row is as before
-          className="min-h-9 touch:min-h-ds-touch max-h-40 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%] @max-2xs:order-first @max-2xs:flex-[1_1_100%]"
+          className={`min-h-9 touch:min-h-ds-touch max-h-40 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%] ${toolsOpen ? '' : 'max-sm:kbd:flex-[1_1_0%]'} @max-2xs:order-first @max-2xs:flex-[1_1_100%]`}
         />
 
         {/* Send — a words button at the right end of the box (the Enter key still sends; Shift+Enter breaks the line) */}

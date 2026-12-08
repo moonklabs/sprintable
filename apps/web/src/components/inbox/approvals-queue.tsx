@@ -548,7 +548,7 @@ export function ApprovalsQueue() {
       <>
         {perm.offLine}
         {goneLine}
-        <div className="rounded-xl border border-dashed border-border bg-ds-surface-sunk px-4 py-5 text-center">
+        <div className="rounded-xl px-4 py-5 text-center dark:border dark:border-dashed dark:border-border dark:bg-ds-surface-sunk">
           <p className="text-sm text-muted-foreground">{t('gateInboxEmpty')}</p>
         </div>
       </>
@@ -886,7 +886,7 @@ export function ApprovalsQueue() {
               // story #3806(정정3, 페드루 PO 리뷰 2026-09-11 13:00Z) — 「작성자가 본문을
               // 수정해...」는 글 게이트(doc/content) 전용 문장이다. ads_boost는 본문이
               // 아니라 예산·기간이 바뀌는 축이라 §1 원문 그대로 별도 문장을 쓴다.
-              <p className="mt-2 rounded-lg bg-ds-surface-sunk px-2.5 py-1.5 text-editorial-meta text-muted-foreground">
+              <p className="mt-2 rounded-lg dark:bg-ds-surface-sunk px-2.5 py-1.5 text-editorial-meta text-muted-foreground">
                 {gate.gate_type === 'ads_boost' ? t('adsBoostReapprovalWaiting') : t('gateReapprovalResubmitWaiting')}
               </p>
             ) : null}

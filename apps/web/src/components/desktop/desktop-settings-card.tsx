@@ -47,6 +47,8 @@ export function DesktopSettingsCard() {
         {sw('dockBadge', t('dockBadge'), settings.dockBadge, (on) => ({ dockBadge: on }))}
         {sw('trayIcon', t('trayIcon'), settings.trayIcon, (on) => ({ trayIcon: on }))}
         {sw('keepRunning', t('keepRunning'), settings.keepRunning, (on) => ({ keepRunning: on }), t('keepRunningNote'))}
+        {/* story 5140: only an app that has the setting gives its value (an older app: no switch) — it shows what the app KEPT, like the others */}
+        {settings.autoUpdateWhenIdle !== undefined ? sw('autoUpdateWhenIdle', t('autoUpdateWhenIdle'), settings.autoUpdateWhenIdle, (on) => ({ autoUpdateWhenIdle: on }), t('autoUpdateWhenIdleNote')) : null}
       </ul>
       {/* story 5047 (C14): the quick-ask shortcut — a row only when the app gives the value AND the hand (an older app · a test build: none) */}
       <QuickAskShortcutRow bridge={bridge} />
