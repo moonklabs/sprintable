@@ -1,0 +1,56 @@
+# Overlay on top of compose.laptop.yml: the same laptop, with the streams in their own process (app.realtime_main, the entrypoint the dev
+# realtime service runs). The people's API then no longer waits behind 2,000 agent streams on one core (docs/scale-test-100-people-2000-agents-log.md).
+#   docker compose -f docker-compose.yml -f .../compose.prodlike.yml -f .../compose.laptop.yml -f .../compose.laptop-split.yml up -d
+# The browsers' streams reach it through the web app (REALTIME_URL, apps/web/src/app/api/event-stream/route.ts); the agents' streams and
+# their acks are sent to it by the load generator (FLEET_STREAM_BASE=http://realtime:8000) — an install would route
+# /api/v2/agent/stream* there in its front door.
+# Budgets that change with a second process:
+# - memory: still 8 GB in all (db 3 + backend 2 + realtime 2 + frontend 1).
+# - database connections (max_connections=60): backend 20 + 10 + the worker pool 3 = 33 (no LISTEN); realtime 10 + 5 + 3 + LISTEN 1 = 19; 52 in all.
+# - stream caps: Redis is off, so each cap is counted inside one process; every stream is in the realtime process, so the caps mean what
+#   they meant with one process. The backend keeps the same values (it serves no stream).
+# - LISTEN: only in the realtime process (one). Events the API makes reach the streams over Postgres NOTIFY, as between the dev services.
+services:
+  backend:
+    mem_limit: 2g
+    memswap_limit: 2g
+    environment:
+      # the API process serves no stream here: what LISTEN brings it only feeds stream queues it does not have (pg_pubsub._dispatch_received
+      # → _push_to_agent), and it parsed every notification of the install to drop it. Its own pg_notify sends are not LISTEN and stay.
+      PG_LISTEN_ENABLED: "false"
+  realtime:
+    image: sprintable-load-backend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    cpuset: "0-3"
+    mem_limit: 2g
+    memswap_limit: 2g
+    ulimits:
+      nofile: {soft: "${BACKEND_NOFILE:-65536}", hard: "${BACKEND_NOFILE:-65536}"}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sprintable}:${POSTGRES_PASSWORD:-sprintable}@db:5432/${POSTGRES_DB:-sprintable}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-min-32-chars}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-min-32-chars}
+      DEBUG: "False"
+      H1_MERGE_GATE_ENABLED: "True"
+      REQUIRE_VERIFIED_EMAIL_FOR_ORG_CREATE: "False"
+      NEXT_PUBLIC_APP_URL: ${APP_BASE_URL:-http://localhost:3108}
+      SPRINTABLE_LOCAL_DEV: "1"
+      DB_POOL_SIZE: "10"
+      DB_MAX_OVERFLOW: "5"
+      DB_PGBOUNCER: "false"
+      PG_LISTEN_ENABLED: "true"
+      MAX_AGENT_SSE_CONNECTIONS: "${MAX_AGENT_SSE_CONNECTIONS:-3000}"
+      MAX_SSE_CONNECTIONS: "${MAX_SSE_CONNECTIONS:-300}"
+    command: ["uvicorn", "app.realtime_main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/health')\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+  frontend:
+    environment:
+      REALTIME_URL: http://realtime:8000
