@@ -71,7 +71,7 @@ function NowStripCard({ item }: { item: NowStripItem }) {
       )}
     >
       <span className={cn('h-full w-[3px] shrink-0 self-stretch rounded-full', SEVERITY_SOLID_BG[item.severity])} aria-hidden="true" />
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground dark:bg-muted">
         <Icon className="size-ds-icon-sm" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
