@@ -183,9 +183,9 @@ describe("countSurfacelessBoxes('face-or-line') — story 5158 (light: page = ca
     applyBoxStyle(inset, { borderWidth: '0px' });
     document.body.appendChild(inset);
     expect(countSurfacelessBoxes(LIGHT)).toBe(0);
-    const innerMain = document.createElement('main'); // a screen's own <main> — no shell marker
+    const innerMain = document.createElement('main'); // a screen's own <main> INSIDE the shell body panel — no shell marker
     applyBoxStyle(innerMain, { borderWidth: '0px' });
-    document.body.appendChild(innerMain);
+    inset.appendChild(innerMain);
     expect(countSurfacelessBoxes(LIGHT)).toBe(1);
     lightBox(document.body);
     expect(countSurfacelessBoxes(LIGHT)).toBe(2);

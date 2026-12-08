@@ -46,8 +46,8 @@ const ROUTES: Array<{ path: string; label: string }> = [
 
 /** 합성 카드를 document.body 직계 자식으로 주입한다(조건 ⑤가 항상 성립하도록 — nearest
  * opaque ancestor가 정확히 body가 되게). id로 반환해 호출부가 지운다. */
-async function injectSyntheticBox(page: Page, background: string, border = '1px solid rgba(0,0,0,0.2)', tag = 'div', slot = ''): Promise<string> {
-  return page.evaluate(([bg, bd, tg, sl]) => {
+async function injectSyntheticBox(page: Page, background: string, border = '1px solid rgba(0,0,0,0.2)', tag = 'div', slot = '', inside = ''): Promise<string> {
+  return page.evaluate(([bg, bd, tg, sl, ins]) => {
     const el = document.createElement(tg!);
     if (sl) el.setAttribute('data-slot', sl);
     const id = `card-surface-guard-probe-${Math.random().toString(36).slice(2)}`;
@@ -60,9 +60,11 @@ async function injectSyntheticBox(page: Page, background: string, border = '1px 
     el.style.borderRadius = '8px';
     el.style.border = bd;
     el.style.background = bg;
-    document.body.appendChild(el);
+    const host = ins ? document.querySelector(ins) : document.body;
+    if (!host) throw new Error(`card-surface-guard: the host ${ins} for the synthetic box is not on the page`); // a missing host must fail loudly, never fall back to body (a vacuous control)
+    host.appendChild(el);
     return id;
-  }, [background, border, tag, slot] as const);
+  }, [background, border, tag, slot, inside] as const);
 }
 
 async function removeSyntheticBox(page: Page, id: string): Promise<void> {
@@ -92,8 +94,8 @@ for (const theme of ['light', 'dark'] as const) {
       const boxesAtBaseline = await page.evaluate(() => (window as unknown as { __surfacelessBoxes?: string[] }).__surfacelessBoxes ?? []);
 
       // 양성대조 — 이 자가 실제로 무는지 매 라우트 · 매 테마에서 확認한다. 주입 상자는 body 직계 · 200×60 · 둥근 모서리.
-      const probe = async (background: string, border: string | undefined, tag?: string, slot?: string) => {
-        const id = await injectSyntheticBox(page, background, border, tag, slot);
+      const probe = async (background: string, border: string | undefined, tag?: string, slot?: string, inside?: string) => {
+        const id = await injectSyntheticBox(page, background, border, tag, slot, inside);
         const n = await count();
         await removeSyntheticBox(page, id);
         return n;
@@ -111,7 +113,7 @@ for (const theme of ['light', 'dark'] as const) {
         expect(await probe('#f4f4f4', '0'), `${routePath} — 양성대조(d) 실패: 바탕과 다른 면 카드가 거짓양성을 냈다(baseline ${baseline})`).toBe(baseline);
         // (e) only the shell's own body panel (data-slot=sidebar-inset) is the page itself: a box carrying that marker with neither face nor line → unchanged; a plain <main> a screen puts inside the shell (no marker) with the same look → +1
         expect(await probe('transparent', '0', 'main', 'sidebar-inset'), `${routePath} — 양성대조(e1) 실패: 셸 본문 판(sidebar-inset)을 카드로 셌다(baseline ${baseline})`).toBe(baseline);
-        expect(await probe('transparent', '0', 'main'), `${routePath} — 양성대조(e2) 실패: 셸 안의 일반 <main> 상자(표식 없음)를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
+        expect(await probe('transparent', '0', 'main', undefined, '[data-slot="sidebar-inset"]'), `${routePath} — 양성대조(e2) 실패: 셸 본문 판 안에 넣은 일반 <main> 상자(표식 없음)를 못 잡음(baseline ${baseline})`).toBe(baseline + 1);
       }
 
       // 양성대조를 통과한 라우트의 실측치만 판정에 쓴다.
