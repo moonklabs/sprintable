@@ -5891,8 +5891,8 @@
         "count": "{count}",
         "lead": "Files changed in this session's folder on {device} — only names and line counts are shown (no content is sent)",
         "leadNoDevice": "Files changed in this session's folder — only names and line counts are shown (no content is sent)",
-        "leadProject": "Files changed in this project's folders on {device} — only names and line counts are shown (no content is sent)",
-        "leadProjectNoDevice": "Files changed in this project's folders — only names and line counts are shown (no content is sent)",
+        "leadProject": "Files changed in this project's folder on {device} — only file names and line counts are shown (no content is sent)",
+        "leadProjectNoDevice": "Files changed in this project's folder — only file names and line counts are shown (no content is sent)",
         "group": {
           "project": "Project folder",
           "worktree": "Working folder",
