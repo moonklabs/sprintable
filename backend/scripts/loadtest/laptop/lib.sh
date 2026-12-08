@@ -16,7 +16,7 @@ PERF_VM=${PERF_VM:-sprintable-perf}
 PERF_KEEP=${PERF_KEEP:-$PERF_MAIN/.claude/worktree-keep/perf}
 PERF_RUNS=$PERF_KEEP/runs
 PERF_ENV=${PERF_ENV:-$PERF_KEEP/perf.env}
-PERF_PROJECT=sprintable-load
+PERF_PROJECT=${PERF_PROJECT:-sprintable-load}  # lan_pair.sh runs a second stack under another name
 mkdir -p "$PERF_RUNS" "$PERF_KEEP/.dockercfg/cli-plugins"
 # a docker config of our own: the user's may point at Docker Desktop's credential helper or another context; compose comes from wherever it is installed
 [[ -f "$PERF_KEEP/.dockercfg/config.json" ]] || echo '{"auths": {}}' > "$PERF_KEEP/.dockercfg/config.json"
@@ -26,7 +26,7 @@ for p in /opt/homebrew/lib/docker/cli-plugins/docker-compose "$HOME/.docker/cli-
 done
 export DOCKER_CONFIG=$PERF_KEEP/.dockercfg DOCKER_HOST=unix://$HOME/.colima/$PERF_VM/docker.sock
 # the agents' load generator: inside the VM on the cores the server does not have (the VM's port forwarding stops near 1,000 connections)
-PERF_FLEET="docker run --rm --network ${PERF_PROJECT}_default --cpuset-cpus 4,5 -v $PERF_LT:$PERF_LT -v $PERF_RUNS:$PERF_RUNS sprintable-fleet python"
+PERF_FLEET="docker run --rm --network ${PERF_PROJECT}_default --cpuset-cpus ${PERF_FLEET_CPUS:-4,5} -v $PERF_LT:$PERF_LT -v $PERF_RUNS:$PERF_RUNS sprintable-fleet python"
 
 perf_dc() {  # docker compose for the test stack; overlays from env: SPLIT=1 (streams in their own process), WORKERS2=1 (two API workers), PGSS=1 (pg_stat_statements)
   local f=(-f "$PERF_REPO/docker-compose.yml" -f "$PERF_LT/compose.prodlike.yml" -f "$PERF_LT/compose.laptop.yml")
