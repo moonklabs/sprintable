@@ -33,6 +33,7 @@ from app.models.user import User
 # 여러 모듈에서 재사용돼 member_resolver.py(그 규칙의 원 자리)로 옮겼다(_is_human_member
 # 사설 사본 폐기, 새 판정자 발명 0 원칙을 이 모듈 간 이관에도 그대로 적용).
 from app.services.member_resolver import is_human_member_condition as _is_human_member
+from app.services.member_resolver import org_human_member_ids
 
 logger = logging.getLogger(__name__)
 
@@ -103,15 +104,14 @@ async def is_org_agent_connected(db: AsyncSession, org_id: uuid.UUID, *, roundtr
 
 
 async def _org_senders(db: AsyncSession, org_id: uuid.UUID) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
-    """`(person ids, agent ids)` of the organization: who may be the sender of a line in one of its rooms. A few dozen of each, read once (two small statements) so the line queries can say
+    """`(person ids, agent ids)` of the organization: who may be the sender of a line in one of its rooms. A few dozen of each, read once (a few small statements) so the line queries can say
     `sender_id IN (…)` instead of asking every line «is its sender a person / an agent?».
 
-    A person = the rule of `member_resolver.is_human_member_condition` (a live `org_members` seat, or a legacy `team_members` row of type human); an agent = a `team_members` row of type agent (the
-    view: an agent with no project profile is not in it — as before). Both limited to this organization: a room's lines are written by its organization's members."""
-    people = set((await db.execute(select(OrgMember.id).where(OrgMember.org_id == org_id, OrgMember.deleted_at.is_(None)))).scalars().all())
-    people |= set((await db.execute(select(TeamMember.id).where(TeamMember.org_id == org_id, TeamMember.type == "human"))).scalars().all())
+    A person = `member_resolver.org_human_member_ids` (the rule of `is_human_member_condition`, from the same filter list); an agent = a `team_members` row of type agent (the view: an agent with no
+    project profile is not in it — as before). Both limited to this organization: a room's lines are written by its organization's members."""
+    people = await org_human_member_ids(db, org_id)
     agents = set((await db.execute(select(TeamMember.id).where(TeamMember.org_id == org_id, TeamMember.type == "agent"))).scalars().all())
-    return sorted(people), sorted(agents)
+    return people, sorted(agents)
 
 
 def _org_first_person_lines(org_id: uuid.UUID, person_ids: list[uuid.UUID], *only_rooms):

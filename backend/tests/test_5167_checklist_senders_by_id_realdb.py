@@ -134,3 +134,43 @@ async def test_a_checklist_read_asks_the_first_round_trip_once():
         assert await _count_line_statements(engine, Session, ask) == 2, "a round trip: one statement for the organization, one to pick the requester's room"
     finally:
         await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_the_organizations_person_ids_and_the_one_id_person_rule_say_the_same():
+    """«a person» is judged in ONE place (`member_resolver._human_row_filters`): `is_human_member_condition` asks it of one id, `org_human_member_ids` lists the organization's people from the same filters.
+    Change the rule in one and not the other and this goes red — a soft-deleted org_member is no person in either."""
+    import uuid
+
+    from sqlalchemy import literal, select
+    from sqlalchemy.dialects.postgresql import UUID
+
+    from app.models.project import OrgMember
+    from app.models.user import User
+    from app.services.member_resolver import is_human_member_condition, org_human_member_ids
+    from tests.test_5041_agent_action_realdb import _seed
+
+    engine, Session = await _session_factory()
+    try:
+        async with Session() as s:
+            d = await _seed(s)
+            live_only, deleted = uuid.uuid4(), uuid.uuid4()
+            for om_id, soft_deleted in ((live_only, False), (deleted, True)):   # org_members rows with no members / team_members row at all
+                uid = uuid.uuid4()
+                s.add(User(id=uid, email=f"u-{uid.hex[:8]}@test.com", hashed_password="x"))
+                await s.commit()
+                om = OrgMember(id=om_id, org_id=d["org_id"], user_id=uid, role="member")
+                if soft_deleted:
+                    from datetime import datetime, timezone
+
+                    om.deleted_at = datetime.now(timezone.utc)
+                s.add(om)
+                await s.commit()
+            listed = set(await org_human_member_ids(s, d["org_id"]))
+            expected = {d["admin_om"]: True, d["member_om"]: True, live_only: True, deleted: False, d["agent_id"]: False}
+            for member_id, is_person in expected.items():
+                asked = (await s.execute(select(literal(1)).where(is_human_member_condition(literal(member_id, UUID(as_uuid=True)))))).first() is not None
+                assert asked is is_person, f"is_human_member_condition({member_id}) = {asked}, expected {is_person}"
+                assert (member_id in listed) is is_person, f"org_human_member_ids lists {member_id}: {member_id in listed}, expected {is_person}"
+    finally:
+        await engine.dispose()
