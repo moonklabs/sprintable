@@ -103,7 +103,7 @@ describe('ChatInput — two presses of the STEER send publish ONCE (5043)', () =
         </NextIntlClientProvider>,
       );
     });
-    const toggle = [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '방향 전환') as HTMLButtonElement;
+    const toggle = [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '작업 지시') as HTMLButtonElement;
     await act(async () => { toggle.click(); });
     const setter = (el: HTMLElement, v: string) => { const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLTextAreaElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, v); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); };
     await act(async () => { setter(textarea(), 'go to A'); });

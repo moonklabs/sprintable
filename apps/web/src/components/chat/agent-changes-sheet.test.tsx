@@ -155,7 +155,7 @@ describe('AgentChangesSheet (story 4951 ①c)', () => {
     expect(rows()[0]!.textContent).toContain('바뀜');
     expect(rows()[1]!.textContent).toContain('docs/old.md → docs/new.md');
     expect(rows()[1]!.textContent).toContain('이름 바뀜');
-    expect(rows()[2]!.textContent).toContain('이진 파일');
+    expect(rows()[2]!.textContent).toContain('바이너리 파일');
     expect(rows()[3]!.getAttribute('data-hidden')).toBe('true');
     expect(rows()[3]!.textContent).toContain('가려진 파일 1개');
     expect(rows()[3]!.textContent).toContain('이름도 보내지 않아요');

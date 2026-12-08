@@ -109,7 +109,7 @@ for (const width of [390, 1440]) {
         expect(m.out, `running past the column: ${m.out.join(' | ')}`).toEqual([]);
         expect(m.scroll[0], 'no horizontal overflow').toBeLessThanOrEqual(m.scroll[1]);
         if (width === 390) {
-          for (const name of ['지금 끼어들기', '끝나고 이어서']) {
+          for (const name of ['바로 전달', '작업이 끝난 뒤 전달']) {
             const box = await page.locator('[data-case="choice"]').getByRole('button', { name, exact: true }).boundingBox();
             expect(box!.height, `${name} on touch is at least 44 high`).toBeGreaterThanOrEqual(44);
           }

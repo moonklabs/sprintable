@@ -347,7 +347,7 @@ describe('ChatInput — STEER 모드(story #2942)', () => {
   ];
 
   function toggleBtn(): HTMLButtonElement | null {
-    return [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '방향 전환') as HTMLButtonElement | undefined ?? null;
+    return [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '작업 지시') as HTMLButtonElement | undefined ?? null;
   }
 
   function setValue(el: HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement, value: string) {
@@ -376,7 +376,7 @@ describe('ChatInput — STEER 모드(story #2942)', () => {
     });
     expect(toggleBtn()).not.toBeNull();
     await act(async () => { toggleBtn()!.click(); });
-    expect(container.textContent).toContain('방향 전환 지시');
+    expect(container.textContent).toContain('작업 지시');
     expect(textarea().placeholder).toBe('지시 내용을 입력하세요');
     // 본인(me)은 대상 select에 없다 — 본인에게 STEER를 보내는 건 무의미.
     const select = container.querySelector('select') as HTMLSelectElement;
@@ -459,7 +459,7 @@ describe('ChatInput — STEER 모드(story #2942)', () => {
       },
     });
     // 성공 後 패널이 닫힌다(steerMode=false) — placeholder가 원래대로 돌아온다.
-    expect(container.textContent).not.toContain('방향 전환 지시');
+    expect(container.textContent).not.toContain('작업 지시');
   });
 
   it('422 conversation_target_mismatch — 명시 한국어 에러 카피가 뜨고 패널은 열린 채 유지된다', async () => {
@@ -493,9 +493,9 @@ describe('ChatInput — STEER 모드(story #2942)', () => {
 
     // BE 원문 메시지가 아니라 doc §4가 요구하는 명시 카피로 교체돼야 한다.
     expect(container.textContent).not.toContain('internal BE msg');
-    expect(container.textContent).toContain('이 스레드에 없는 사람에게는 여기서 방향 전환 지시를 보낼 수 없어요');
+    expect(container.textContent).toContain('이 스레드에 없는 사람에게는 여기서 작업 지시를 보낼 수 없어요');
     // 패널은 열린 채 유지(재시도 가능 — 대상 재선택 등).
-    expect(container.textContent).toContain('방향 전환 지시');
+    expect(container.textContent).toContain('작업 지시');
   });
 
   // story #3601(디디 전수 표 2026-09-07) — 실 BE 봉투({data:null,error:{code,message},
@@ -532,7 +532,7 @@ describe('ChatInput — STEER 모드(story #2942)', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
     expect(container.textContent).not.toContain('internal BE msg');
-    expect(container.textContent).toContain('이 스레드에 없는 사람에게는 여기서 방향 전환 지시를 보낼 수 없어요');
+    expect(container.textContent).toContain('이 스레드에 없는 사람에게는 여기서 작업 지시를 보낼 수 없어요');
   });
 
   // story #3203(카디르 QA 블로킹·2026-08-29) — BE가 orphan participant.name을 이제 null로
@@ -584,9 +584,9 @@ describe('ChatInput — 로드맵 PR-B L1(floating elev-overlay)', () => {
   });
 });
 
-// story #92f00dc4(Chat ②층 FE, doc exec-command-final-spec-92f00dc4 §①) — 서버 집행
+// story #92f00dc4(Chat ②층 FE, doc exec-command-final-spec-92f00dc4 §①) — 서버에서 실행
 // 카탈로그(done/assign/priority) 자동완성 회귀가드.
-describe('ChatInput — 서버 집행 커맨드 자동완성(story #92f00dc4 §①)', () => {
+describe('ChatInput — 서버에서 실행 커맨드 자동완성(story #92f00dc4 §①)', () => {
   // story 4887 (UI-4 P1) — a long argument hint (`/priority ‹스토리#› ‹critical|high|medium|low›`) ran past the 320 px list and was cut mid-word on dev. The hint must be the part that
   // gives way (min-w-0 + truncate, the whole hint on the title), the list must not scroll sideways, and the name and the description must keep their room (shrink-0).
   it('4887 ⭐ a long argument hint truncates (title = the whole hint); the list does not scroll sideways; name and description keep their room', async () => {

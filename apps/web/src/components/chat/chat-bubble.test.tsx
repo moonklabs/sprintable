@@ -1914,7 +1914,7 @@ describe('ChatBubble — story #2671 EmbedCard 단독 참조 문단 카드 렌�
     expect(container.querySelector('button[aria-label="미리보기"]')).toBeNull();
     expect(container.querySelector('.rounded-md')).not.toBeNull();
     // AssetEmbedCard의 실 렌더 마커(자산 조회 실패 폴백 문구) — EmbedCard로 샜다면 절대 안 뜬다.
-    expect(container.textContent).toContain('자산을 찾을 수 없어요');
+    expect(container.textContent).toContain('파일을 찾을 수 없어요');
   });
 
   it('같은 문단에 참조 외 텍스트가 섞여 있으면(단독 아님) 카드가 아니라 인라인 칩이다(회귀 0)', async () => {
@@ -2371,11 +2371,11 @@ describe('ChatBubble — story #92f00dc4 server_command 카드 라우팅', () =>
     server_command: { command: 'done', outcome: 'executed' },
   };
 
-  it('server_command가 있으면 ⚡ 서버 집행 배지가 뜬다(isCmd 분기·ReportMessageSummary보다 우선)', async () => {
+  it('server_command가 있으면 ⚡ 서버에서 실행 배지가 뜬다(isCmd 분기·ReportMessageSummary보다 우선)', async () => {
     await act(async () => {
       root.render(wrap(<ChatBubble message={serverCmdMessage} isMine={false} />));
     });
-    expect(container.textContent).toContain('서버 집행');
+    expect(container.textContent).toContain('서버에서 실행');
   });
 
   it('content가 "/"로 시작하지 않아 isCmd가 아니어도(사람이 아니라 서버가 회신) 서버 카드로 뜬다', async () => {
@@ -2388,11 +2388,11 @@ describe('ChatBubble — story #92f00dc4 server_command 카드 라우팅', () =>
     expect(container.textContent).toContain("'/done' 완료");
   });
 
-  it('server_command 없는 일반 에이전트 메시지는 서버 집행 배지가 안 뜬다(회귀 0)', async () => {
+  it('server_command 없는 일반 에이전트 메시지는 서버에서 실행 배지가 안 뜬다(회귀 0)', async () => {
     await act(async () => {
       root.render(wrap(<ChatBubble message={{ ...baseMessage, server_command: null }} isMine={false} />));
     });
-    expect(container.textContent).not.toContain('서버 집행');
+    expect(container.textContent).not.toContain('서버에서 실행');
   });
 
   it('onFillComposer가 결과 카드의 후보 클릭까지 그대로 배선된다(모호 상태)', async () => {
@@ -2430,7 +2430,7 @@ describe('ChatBubble — story #92f00dc4 server_command 카드 라우팅', () =>
     await act(async () => {
       root.render(wrap(<ChatBubble message={{ ...serverCmdMessage, content: '', deleted_at: '2026-08-27T00:00:00.000Z' }} isMine={false} />));
     });
-    expect(container.textContent).not.toContain('서버 집행');
+    expect(container.textContent).not.toContain('서버에서 실행');
   });
 });
 

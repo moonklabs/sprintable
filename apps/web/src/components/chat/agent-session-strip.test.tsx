@@ -166,7 +166,7 @@ describe('AgentSessionStrip — the board\'s own words (story #4534 · contract 
     // story #4599 (contract v1.13 · Yuna ①): held by a macOS window — a reader from before sees `working`; this page sees the word; the
     // folder named only when the daemon read it (macOS's own «데스크탑» · «네트워크 볼륨을» without «폴더»)
     [{ state: 'working', activity: 'waiting_system' }, 'macOS 창 대기', 'macOS가 그 컴퓨터 화면에서 폴더를 쓸지 묻고 있어요 — 여기서는 답할 수 없어요. 그 컴퓨터 앞에서 창에 답하거나, 폰에서 [인계 없이 끝내기]를 누르거나, 데스크톱 앱에서 [끝내기]를 눌러 주세요', 'text-warning'],
-    [{ state: 'working', activity: 'waiting_system', system: { folder: 'desktop' } }, 'macOS 창 대기', 'macOS가 그 컴퓨터 화면에서 데스크탑 폴더를 쓸지 묻고 있어요 — 여기서는 답할 수 없어요. 그 컴퓨터 앞에서 창에 답하거나, 폰에서 [인계 없이 끝내기]를 누르거나, 데스크톱 앱에서 [끝내기]를 눌러 주세요', 'text-warning'],
+    [{ state: 'working', activity: 'waiting_system', system: { folder: 'desktop' } }, 'macOS 창 대기', 'macOS가 그 컴퓨터 화면에서 데스크톱 폴더를 쓸지 묻고 있어요 — 여기서는 답할 수 없어요. 그 컴퓨터 앞에서 창에 답하거나, 폰에서 [인계 없이 끝내기]를 누르거나, 데스크톱 앱에서 [끝내기]를 눌러 주세요', 'text-warning'],
     [{ state: 'working', activity: 'waiting_system', system: { folder: 'network_volume' } }, 'macOS 창 대기', 'macOS가 그 컴퓨터 화면에서 네트워크 볼륨을 쓸지 묻고 있어요 — 여기서는 답할 수 없어요. 그 컴퓨터 앞에서 창에 답하거나, 폰에서 [인계 없이 끝내기]를 누르거나, 데스크톱 앱에서 [끝내기]를 눌러 주세요', 'text-warning'],
     [{ state: 'working', activity: 'waiting_system', system: { folder: null } }, 'macOS 창 대기', 'macOS가 그 컴퓨터 화면에서 폴더를 쓸지 묻고 있어요 — 여기서는 답할 수 없어요. 그 컴퓨터 앞에서 창에 답하거나, 폰에서 [인계 없이 끝내기]를 누르거나, 데스크톱 앱에서 [끝내기]를 눌러 주세요', 'text-warning'],
     // story #4560 (Yuna `4560-limit-resume-copy.md` §③ · contract v2.1 §5): the app held off at the limit's end — «사용 한도» · its line ·
@@ -377,7 +377,7 @@ describe('AgentSessionStrip — why this computer receives no new work (story 46
   it('② another place is receiving: the muted fact line with the computer\'s name — under the status line, no button', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'working', inbox: { stream: 'stopped_other_receiver' } }));  // working has a status line to sit under
     await render();
-    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 일을 받고 있어 SYJ-MacBook-Pro에서는 새 일을 받지 않아요');
+    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 작업을 받고 있어 SYJ-MacBook-Pro에서는 새 작업을 받지 않아요');
     expect(inboxLine()?.getAttribute('data-stop')).toBe('other_receiver');
     expect(inboxLine()?.className).toContain('text-muted-foreground');
     expect(inboxLine()?.className).not.toContain('text-warning');
@@ -401,13 +401,13 @@ describe('AgentSessionStrip — why this computer receives no new work (story 46
   it('②′ no computer name → «this session» wording', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'idle', device_name: null, inbox: { stream: 'stopped_other_receiver' } }));
     await render();
-    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 일을 받고 있어 이 세션에는 새 일이 오지 않아요');
+    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 작업을 받고 있어 이 세션에는 새 작업이 오지 않아요');
   });
 
   it('③ taken over: the warning tone, names the computer twice and where to press — still no button here', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'idle', inbox: { stream: 'stopped_taken_over' } }));
     await render();
-    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 일을 넘겨받아 SYJ-MacBook-Pro에서는 새 일을 받지 않아요 — 되돌리려면 SYJ-MacBook-Pro의 앱에서 [여기서 받기]를 눌러 주세요');
+    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 작업을 이어받아 SYJ-MacBook-Pro에서는 새 작업을 받지 않아요 — 되돌리려면 SYJ-MacBook-Pro의 앱에서 [여기서 받기]를 눌러 주세요');
     expect(inboxLine()?.getAttribute('data-stop')).toBe('taken_over');
     expect(inboxLine()?.className).toContain('text-warning');
     expect(takeBackButtons()).toHaveLength(0);
@@ -416,7 +416,7 @@ describe('AgentSessionStrip — why this computer receives no new work (story 46
   it('③′ no computer name → the session\'s own computer wording', async () => {
     fetchWithAuth.mockResolvedValueOnce(view({ state: 'idle', device_name: '   ', inbox: { stream: 'stopped_taken_over' } }));
     await render();
-    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 일을 넘겨받아 이 세션에는 새 일이 오지 않아요 — 되돌리려면 이 세션이 도는 컴퓨터의 앱에서 [여기서 받기]를 눌러 주세요');
+    expect(inboxLine()?.textContent).toBe('다른 곳에서 이 에이전트의 작업을 이어받아 이 세션에는 새 작업이 오지 않아요 — 되돌리려면 이 세션이 실행 중인 컴퓨터의 앱에서 [여기서 받기]를 눌러 주세요');
   });
 
   it('English words for both', async () => {
