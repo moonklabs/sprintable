@@ -56,7 +56,7 @@ const ANCHORS: Record<string, { anchor: string; nth: number; of: number }> = {
   "components/nav/context-switcher-chip.tsx:199": { anchor: "hover:text-brand-text\"", nth: 0, of: 1 },
   "components/nav/context-switcher-chip.tsx:239": { anchor: "w-full justify-start", nth: 2, of: 9 },
   "components/nav/context-switcher-chip.tsx:251": { anchor: "hover:text-muted-foreground", nth: 0, of: 1 },
-  "components/nav/context-switcher-chip.tsx:266": { anchor: "hover:bg-accent\"", nth: 0, of: 1 },
+  "components/nav/context-switcher-chip.tsx:266": { anchor: "font-normal hover:bg-muted\"", nth: 0, of: 1 },
   "components/nav/context-switcher-chip.tsx:321": { anchor: "w-full justify-start", nth: 6, of: 9 },
   "components/nav/context-switcher-chip.tsx:332": { anchor: "w-full justify-start", nth: 7, of: 9 },
   "components/nav/context-switcher-chip.tsx:343": { anchor: "w-full justify-start", nth: 8, of: 9 },

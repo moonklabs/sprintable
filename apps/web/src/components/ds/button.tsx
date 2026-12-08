@@ -27,7 +27,7 @@ export const buttonVariants = cva(
       variant: {
         primary: 'border-ds-action bg-ds-action text-ds-on-action hover:brightness-95',
         secondary: 'border-transparent bg-ds-surface-sunk text-ds-ink hover:bg-ds-surface-high', // 키트: 보조 단추 = 옅은 회색 채움(윤곽 없음)
-        quiet: 'border-transparent bg-transparent text-ds-ink-2 hover:bg-ds-surface-high hover:text-ds-ink',
+        quiet: 'border-transparent bg-transparent text-ds-ink-2 hover:bg-ds-surface-soft hover:text-ds-ink',
         danger: 'border-ds-failed bg-transparent text-ds-failed hover:bg-ds-failed-soft',
       },
       size: {

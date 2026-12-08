@@ -103,7 +103,7 @@ function VerificationSheetRow({
   const items = asVerificationSheet(item.payload) ?? [];
   const hasNoteColumn = items.some((i) => i.note);
   return (
-    <li className="rounded-md px-1.5 py-1 hover:bg-ds-surface-high">
+    <li className="rounded-md px-1.5 py-1 hover:bg-ds-surface-soft">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}
@@ -355,7 +355,7 @@ export function EvidenceSection({
                       ? { id: item.artifact_id, versionNumber: item.artifact_version_number }
                       : null;
                     return (
-                      <li key={item.id} className="flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-ds-surface-high">
+                      <li key={item.id} className="flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-ds-surface-soft">
                         <Icon className="mt-0.5 size-ds-icon-sm shrink-0 text-muted-foreground" aria-hidden />
                         <div className="min-w-0 flex-1">
                           {pinnedArtifact ? (

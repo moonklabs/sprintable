@@ -192,7 +192,7 @@ export function DocsIndex() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((doc) => (
               <Card key={doc.id} className="p-0">
-                <button type="button" onClick={() => goToDoc(doc.slug)} className="flex h-full w-full flex-col items-start gap-2 rounded-ds-control p-4 text-left outline-none transition-colors hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-ds-action touch:min-h-11">
+                <button type="button" onClick={() => goToDoc(doc.slug)} className="flex h-full w-full flex-col items-start gap-2 rounded-ds-control p-4 text-left outline-none transition-colors hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-ds-action touch:min-h-11">
                   <DocStatusChip status={doc.status} />
                   <span className="line-clamp-2 text-ds-card-title font-semibold text-ds-ink">{doc.title}</span>
                   <span className="mt-auto font-sans tabular-nums text-ds-mono-md text-ds-ink-3">{formatDate(doc.updated_at)}</span>
@@ -204,7 +204,7 @@ export function DocsIndex() {
           <>
             {lead ? (
               <Card className="mb-3 border-l-4 border-l-ds-line-strong p-0">
-                <button type="button" onClick={() => goToDoc(lead.slug)} className="flex w-full flex-col items-start gap-2 rounded-ds-control px-5 py-4 text-left outline-none transition-colors hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-ds-action touch:min-h-11">
+                <button type="button" onClick={() => goToDoc(lead.slug)} className="flex w-full flex-col items-start gap-2 rounded-ds-control px-5 py-4 text-left outline-none transition-colors hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-ds-action touch:min-h-11">
                   <div className="flex items-center gap-2.5">
                     <DocStatusChip status={lead.status} />
                     <span className="text-ds-small text-ds-ink-3">{t('indexLeadBadge')}</span>

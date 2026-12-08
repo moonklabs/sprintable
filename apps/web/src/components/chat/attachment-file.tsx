@@ -68,7 +68,7 @@ export function AttachmentFile({ storedUrl, conversationId, storyId, label, Icon
       type="button"
       onClick={() => void open()}
       disabled={loading}
-      className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs hover:bg-ds-surface-high disabled:opacity-60 touch:min-h-ds-touch touch:min-w-ds-touch"
+      className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs hover:bg-ds-surface-soft disabled:opacity-60 touch:min-h-ds-touch touch:min-w-ds-touch"
     >
       {loading ? <Loader2 className="size-ds-icon-sm flex-shrink-0 animate-spin text-muted-foreground" /> : <Icon className="size-ds-icon-sm flex-shrink-0 text-muted-foreground" />}
       <span className="truncate text-foreground">{label}</span>

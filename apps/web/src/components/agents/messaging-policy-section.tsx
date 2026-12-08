@@ -206,7 +206,7 @@ export function MessagingPolicySection({ agentId, creatorUserId }: MessagingPoli
                 onClick={() => setStagedMode(m)}
                 onKeyDown={(e) => handleRadioKeyDown(e, i)}
                 className={`flex flex-col items-start gap-0.5 rounded-ds-control border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ds-action ${
-                  selected ? 'border-ds-action bg-ds-action-soft' : 'border-ds-line hover:bg-ds-surface-high'
+                  selected ? 'border-ds-action bg-ds-action-soft' : 'border-ds-line hover:bg-ds-surface-soft'
                 }`}
               >
                 <div className="flex w-full items-center justify-between gap-2">
@@ -278,7 +278,7 @@ export function MessagingPolicySection({ agentId, creatorUserId }: MessagingPoli
                           type="button"
                           onClick={() => void handleAddMember(m.id)}
                           disabled={pendingId === m.id}
-                          className="flex w-full items-center gap-3 rounded-ds-control px-3 py-2 text-left text-ds-body text-ds-ink transition hover:bg-ds-surface-high disabled:opacity-50"
+                          className="flex w-full items-center gap-3 rounded-ds-control px-3 py-2 text-left text-ds-body text-ds-ink transition hover:bg-ds-surface-soft disabled:opacity-50"
                         >
                           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ds-surface-high text-ds-small font-medium text-ds-ink-2">
                             {/* [SID:4286 · 유나 결정 2] 이름이 없으면 날것 «?» 대신 사람 아이콘 — 4646 공용 표식(UnnamedMemberIcon · 이 목록은 사람만). */}

@@ -131,7 +131,7 @@ export function ReleaseNotesDialog({ open, onClose, notes }: ReleaseNotesDialogP
                       setSelectedId(n.id);
                       setView('latest');
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition hover:bg-accent"
+                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition hover:bg-muted"
                   >
                     <Badge variant="outline" className="shrink-0 text-xs">{n.version}</Badge>
                     <span className="min-w-0 flex-1 truncate text-sm">{n.title}</span>

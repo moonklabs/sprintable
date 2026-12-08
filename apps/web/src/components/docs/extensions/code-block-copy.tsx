@@ -195,7 +195,7 @@ function ShikiBlockView({ node, editor, selected, updateAttributes }: ReactNodeV
               {...(isEditable ? langKeys.triggerProps : {})}
               className={`flex items-center gap-1 rounded px-2 py-0.5 text-editorial-meta font-medium transition ${
                 isEditable
-                  ? 'text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer'
+                  ? 'text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer'
                   : 'text-muted-foreground cursor-default'
               }`}
             >
@@ -211,7 +211,7 @@ function ShikiBlockView({ node, editor, selected, updateAttributes }: ReactNodeV
                     role="menuitemradio"
                     aria-checked={lang === language}
                     onClick={() => handleLangSelect(lang)}
-                    className={`flex w-full items-center px-3 py-1.5 text-left text-xs transition hover:bg-accent ${
+                    className={`flex w-full items-center px-3 py-1.5 text-left text-xs transition hover:bg-muted ${
                       lang === language ? 'text-primary' : 'text-foreground'
                     }`}
                   >

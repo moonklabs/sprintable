@@ -153,7 +153,7 @@ function FeedRow({
     : null;
 
   return (
-    <li className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition hover:bg-ds-surface-high">
+    <li className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition hover:bg-ds-surface-soft">
       <ActorAvatar name={actorName} isSystem={item.actor_id === null} />
       <div className="min-w-0 flex-1">
         {/* [SID:4311 PR 3 · 유나 잘림 순서] 곁글(동사) → 이름 순으로 잘리고 꼬리는 늘 보인다 — 동사는 `flex-1`(바탕 0 · 남는 폭만 차지) ·

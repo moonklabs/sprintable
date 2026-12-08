@@ -187,7 +187,7 @@ export function StorageAssetList({
         />
 
         <Menu>
-          <MenuTrigger className="inline-flex h-ds-control-sm shrink-0 items-center gap-1.5 rounded-ds-control border border-ds-line-control px-2.5 text-ds-small text-ds-ink-2 outline-none hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-ds-action touch:min-h-ds-touch">
+          <MenuTrigger className="inline-flex h-ds-control-sm shrink-0 items-center gap-1.5 rounded-ds-control border border-ds-line-control px-2.5 text-ds-small text-ds-ink-2 outline-none hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-ds-action touch:min-h-ds-touch">
             {t('sortPrefix')} {sortLabel[sort]}
             <Icon name="expand_more" size="md" />
           </MenuTrigger>

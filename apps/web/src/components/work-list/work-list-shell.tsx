@@ -53,7 +53,7 @@ function FilterDropdown({
             size="sm"
             className={cn(
               'h-8 gap-1.5 font-medium',
-              isSelected && 'border-primary bg-ds-surface-sunk text-foreground',
+              isSelected && 'border-primary bg-accent text-foreground',
             )}
           >
             {icon}

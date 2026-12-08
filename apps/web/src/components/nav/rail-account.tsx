@@ -33,7 +33,7 @@ export function RailAccount({ orgId, orgMemberships, projectId, projectMembershi
       <PopoverTrigger
         aria-label={label}
         title={label}
-        className={cn('block rounded-ds-control hover:bg-ds-surface-high focus-visible:ring-2 focus-visible:ring-ds-action', className)}
+        className={cn('block rounded-ds-control hover:bg-ds-surface-soft focus-visible:ring-2 focus-visible:ring-ds-action', className)}
         data-rail-item="account"
       >
         <span className="flex size-10 items-center justify-center rounded-ds-control text-ds-ink-3 transition-colors [@media(max-height:520px)]:size-8">

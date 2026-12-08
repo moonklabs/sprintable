@@ -29,7 +29,7 @@ export function TopBarSearch({ onOpen, className }: { onOpen: () => void; classN
       onClick={onOpen}
       className={cn(
         'flex h-ds-control w-full min-w-0 items-center gap-ds-3 rounded-ds-control border border-ds-line-control bg-ds-surface pl-ds-3 pr-ds-4 text-left text-base font-normal text-ds-ink-3 outline-none',
-        'transition-colors duration-(--ds-duration-fast) motion-reduce:transition-none hover:bg-ds-surface-high',
+        'transition-colors duration-(--ds-duration-fast) motion-reduce:transition-none hover:bg-ds-surface-soft',
         'focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background',
         className,
       )}

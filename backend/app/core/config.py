@@ -563,6 +563,17 @@ class Settings(BaseSettings):
     # N=180초(3분)는 선생님 확定값(2026-08-04, PR #2839 머지 게이트 통과).
     auth_refresh_chain_resolve_window_seconds: int = 180
 
+    # story 5162 — «a refresh token that was already rotated, presented again» is a thief's signature only once its SUCCESSOR has been used (the real holder is on the new one). While the successor was NEVER
+    # used, the rotation's answer was lost on its way (the page moved on and the request was cancelled — measured on dev 12-08: the same key rotated twice 1.5 s apart and the window's cookie did not
+    # change; real auth.py + real DB: replay at 3 s → 401 TOKEN_REVOKED → the BFF clears both cookies → the sign-in page, on a session that was alive). Such a replay continues the session: the unused
+    # successor is spent (rotated) and a new pair takes its place, so the session has ONE live token. No age number of its own: the bound is the successor's own lifetime (it must still be alive —
+    # `REFRESH_TOKEN_EXPIRE_DAYS` = 30 in security.py), so a hand that sleeps over a weekend comes back. Not opened by it: a token whose successor was used · an explicit revoke (logout · password change ·
+    # switch: `expires_at` is lowered) · a successor that was ended or has expired. False = off (back to the 180 s window alone).
+    auth_refresh_lost_answer_continuation: bool = True
+    # story 5162 — a spent token (ended by a rotation, not an explicit end) shown again after its successor was USED by a rotation = the reuse the rotation scheme exists to catch: the family ends (every token of
+    # that sign-in). Only past the 180 s window (inside it a straggler forks); explicit ends (logout · switch · orphan clean-up · password change) and expired tokens never reach it. False = off.
+    auth_refresh_reuse_ends_family: bool = True
+
     # story 4915 — a rotation race LOSER's fork (and an unused winner of a lost answer) is a live token nothing points at and nobody may ever use: 30 days of life, one more road in for whoever holds it. The next refresh
     # WINNER of the same sign-in (family) ends the live, never-rotated tokens of that family that are OLDER than this age. A younger one may still be the cookie of a SECOND hand, so it is left alone. The age is
     # 24 h because the data says a second hand rests long: of the 4 «both hands went on using their token» pairs in 30 days on dev (PO read, 2026-12-03) the longest rest was 125 minutes,

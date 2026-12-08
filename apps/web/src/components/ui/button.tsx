@@ -19,7 +19,7 @@ const buttonVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-ds-surface-high aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
-          "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-ds-surface-high",
+          "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-ds-surface-soft",
         // story #2419 — rest 상태 bg-destructive-tint 위 text-destructive는 3.97(AA 4.5 미달).
         // story #2420 v3 — text-foreground로 교체(정의 시점 검증은
         // scripts/verify-tint-foreground-contrast.ts). story #2420 AC4/AC7(사용처 스윕) — rest
@@ -33,7 +33,7 @@ const buttonVariants = cva(
         // 이 자리는 "색"으로 대응 — hover:bg-ds-ink-2(기존)이 이미 그 축을 맡고 있어
         // 별도 hairline 없이 이 변경만으로 §1.2 원칙을 만족한다(신규 색 발명 없음).
         hero: "bg-primary text-primary-foreground hover:bg-ds-ink-2",
-        glass: "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
+        glass: "border border-input bg-background hover:bg-muted hover:text-accent-foreground",
       },
       // story 5099 — the PRESS floor is the phone's: default · lg · icon · icon-lg are the desktop control height 40 on a mouse (`h-ds-control` · `size-ds-control` — the same value as the ds Button) and 44 on a finger (`touch:`). They used to be
       // `h-9 min-h-11 min-w-11` / `size-11`: a 36 that every pointer got lifted to 44. xs · sm · icon-xs · icon-sm are the dense sizes: they keep their own small size on a mouse (24 · 28 · 24 · 28) and, since story 5105, are a 44 press on a finger too (`touch:min-h-ds-touch touch:min-w-ds-touch` · `touch:size-ds-touch`).

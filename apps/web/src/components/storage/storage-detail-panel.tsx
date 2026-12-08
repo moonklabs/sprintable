@@ -75,7 +75,7 @@ export function StorageDetailPanel({ asset, folderLabel, onDownload, onRequestDe
             type="button"
             onClick={onClose}
             aria-label={t('cancel')}
-            className="absolute right-2 top-2 z-10 grid size-7 touch:size-ds-touch place-items-center rounded-md bg-ds-surface/70 text-ds-ink-3 backdrop-blur-sm hover:bg-ds-surface-high"
+            className="absolute right-2 top-2 z-10 grid size-7 touch:size-ds-touch place-items-center rounded-md bg-ds-surface/70 text-ds-ink-3 backdrop-blur-sm hover:bg-ds-surface-soft"
           >
             <X className="size-ds-icon-sm" />
           </button>

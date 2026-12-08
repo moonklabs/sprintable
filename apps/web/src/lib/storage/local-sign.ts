@@ -11,8 +11,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 // 못하게). 그런데 이 FE 파일의 payload()는 method를 아예 몰라 GET/PUT을 구분 못 했다 — BE가
 // 발급한 write 서명은 여기서 절대 검증을 통과할 수 없는 상태였다(payload 문자열 자체가
 // 다르므로). method를 명시 인자로 받아 BE와 동일한 접두어 규칙을 따르게 한다.
-function payload(container: string, objectPath: string, exp: number, method: 'GET' | 'PUT' = 'GET'): string {
+// 'PUT_NEW' = «이미 있으면 거절»(create_only). BE는 payload 접두어 `PUT-NEW:`로 따로 서명한다 —
+// 서명 공간이 달라서 일반 PUT URL을 create_only로, create_only URL을 일반 PUT으로 바꿔도 검증이 깨진다.
+export type LocalSignMethod = 'GET' | 'PUT' | 'PUT_NEW';
+
+function payload(container: string, objectPath: string, exp: number, method: LocalSignMethod = 'GET'): string {
   const base = `${container}/${objectPath}:${exp}`;
+  if (method === 'PUT_NEW') return `PUT-NEW:${base}`;
   return method === 'PUT' ? `PUT:${base}` : base;
 }
 
@@ -22,7 +27,7 @@ export function signLocalObject(
   container: string,
   objectPath: string,
   exp: number,
-  method: 'GET' | 'PUT' = 'GET',
+  method: LocalSignMethod = 'GET',
 ): string {
   return createHmac('sha256', secret).update(payload(container, objectPath, exp, method)).digest('hex');
 }
@@ -35,7 +40,7 @@ export function verifyLocalObject(
   objectPath: string,
   exp: number,
   sig: string,
-  method: 'GET' | 'PUT' = 'GET',
+  method: LocalSignMethod = 'GET',
 ): boolean {
   if (!secret || !sig) return false;
   if (!Number.isFinite(exp) || exp < Date.now()) return false;

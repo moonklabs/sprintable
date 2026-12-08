@@ -517,7 +517,7 @@ async def run(only: set[str], out_file: str | None) -> None:
 
     out["uvicorn"] = uvicorn.__version__
     out["websockets"] = websockets.__version__
-    out["start_command"] = "uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5   (backend/Dockerfile:68; no override in deploy/ or .github/)"
+    out["start_command"] = "uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5   (backend/Dockerfile as it was when this was measured, every ws setting at uvicorn's default; the ws size limits were set afterwards — see scripts/wp_ws_limits_measure.py. Other start paths without them: docker-compose.yml, the CI E2E job, the retired deploy_realtime_gce.sh)"
     print("start command (container):", out["start_command"], flush=True)
     for key, fn in (("1", m1), ("2", m2), ("3", m3), ("4", m4), ("5", m5), ("6", m6)):
         if key in only:

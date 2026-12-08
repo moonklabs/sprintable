@@ -71,6 +71,6 @@ describe('real repo globals.css — story #2480: muted-foreground가 muted/backg
   // 위 「every combination passes 4.5」 테스트가 계속 지킨다.
   it('light on bg-muted lands at ~4.87 (story 5048 T0 ① — muted-foreground=ds-ink-3 #646464 on muted=ds-surface-sunk #e9e9e9 · 이전 5.10(보라 결 #586274 on #e6eaf1) · 회귀 시 4.5 쪽으로 움직인다)', () => {
     const lightOnMuted = results.find((r) => r.theme === 'light' && r.bgVar === 'muted')!;
-    expect(lightOnMuted.ratio).toBeCloseTo(4.87, 1);
+    expect(lightOnMuted.ratio).toBeCloseTo(5.38, 1); // story 5158: muted(sunk)가 #e9e9e9 → #f4f4f4로 옅어져 4.87 → 5.38
   });
 });

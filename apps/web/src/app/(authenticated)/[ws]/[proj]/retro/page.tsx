@@ -234,7 +234,7 @@ export default function RetroPage() {
                 <Link
                   key={session.id}
                   href={`/${wsSlug}/${projSlug}/retro/${session.id}`}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3 transition hover:bg-ds-surface-high"
+                  className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3 transition hover:bg-ds-surface-soft"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-foreground">{session.title}</p>

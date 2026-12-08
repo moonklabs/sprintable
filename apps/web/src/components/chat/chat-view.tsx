@@ -1592,7 +1592,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               <button
                 type="button"
                 onClick={() => { setShowNewIndicator(false); scrollToBottom(true); }}
-                className="rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-primary shadow-sm transition-colors hover:bg-ds-surface-high"
+                className="rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-primary shadow-sm transition-colors hover:bg-ds-surface-soft"
               >
                 {t('newMessagesIndicator')}
               </button>
