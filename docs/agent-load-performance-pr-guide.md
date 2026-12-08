@@ -51,6 +51,10 @@
 
 ## 3. 검증
 
+기존 테스트의 기대값을 바꾼 곳은 두 군데다. 나머지는 새로 추가했거나, 확인하는 위치만 옮긴 것이다.
+- `test_2139_presence_recipient_source_realdb.py`: «에이전트도 presence를 받는다»를 «받지 않는다»로 바꿨다(위 표 1번).
+- `test_4774_person_stream_recheck.py`, `test_4774_open_connections_recheck_realdb.py`: «구성원 확인을 매번 한다»를 «1초 동안 재사용하고, 1초가 지나면 다시 확인해 제거를 본다»로 바꿨다(위 표 6번). 4774는 조직에서 빠진 사람의 연결을 끊는 스토리다.
+
 - 백엔드: `-m "not destructive_schema"`로 돌린다. 이 PR이 추가한 실 DB 테스트:
   - `test_team_members_id_filter_realdb.py`
   - `test_team_members_agent_count_realdb.py`

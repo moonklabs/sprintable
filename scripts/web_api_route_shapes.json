@@ -3945,6 +3945,11 @@
 "kind": "unknown"
 },
 {
+"method": "GET",
+"path": "/api/v2/team-members/agent-count",
+"kind": "unknown"
+},
+{
 "method": "DELETE",
 "path": "/api/v2/team-members/{}",
 "kind": "unknown"
