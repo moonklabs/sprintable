@@ -152,10 +152,11 @@ async def test_06_a_group_shows_its_last_folder_name_only_and_a_secret_directory
             _group("C:\\Users\\bob\\work\\repo", [_file("b.ts")]),
             _group("/home/me/.ssh", [_file("c.ts")]),
             _group(".aws", [_file("d.ts")]),
+            _group("/home/me／.ssh", [_file("e.ts")]),  # a full-width slash is a slash: the last name is `.ssh`
         ]}
         assert (await _put(c, device, cid, body)).status_code == 200
         got = (await _get(c, agent, cid)).json()
-        assert [(g["name"], g["hidden"]) for g in got["groups"]] == [("feature-x", False), ("repo", False), (None, True), (None, True)]
+        assert [(g["name"], g["hidden"]) for g in got["groups"]] == [("feature-x", False), ("repo", False), (None, True), (None, True), (None, True)]
         assert "alice" not in str(got) and "bob" not in str(got) and "/home" not in str(got) and ".ssh" not in str(got) and ".aws" not in str(got)
 
 

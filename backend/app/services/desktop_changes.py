@@ -193,7 +193,7 @@ def _rows_of(files: list[ChangedFileReport]) -> list[dict]:
 
 
 def _group_leaf(shown: str) -> str:
-    parts = [p for p in shown.replace("\\", "/").split("/") if p.strip()]
+    parts = [p for p in unicodedata.normalize("NFKC", shown).replace("\\", "/").split("/") if p.strip()]  # the same folding the sensitivity rule uses: a full-width slash is a slash here too
     return parts[-1] if parts else ""
 
 
