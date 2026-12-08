@@ -50,7 +50,10 @@ async def open_once(pw, base: str, token: str, path: str, settle: float) -> tupl
         t = r.timing
         u = r.url.split("?")[0].replace(base, "")
         if not u.startswith("/_next/static") and t and t.get("responseEnd", -1) >= 0:
-            reqs.append([re.sub(r"[0-9a-f-]{36}", ":id", u), round(t["responseEnd"]), r.url, r.method])
+            # the query is kept (ids → :id): one path asked two ways (the whole list · a few ids) is two different costs
+            q = r.url.split("?", 1)[1] if "?" in r.url else ""
+            key = re.sub(r"[0-9a-f-]{36}", ":id", u + ("?" + q if q else ""))
+            reqs.append([key, round(t["responseEnd"]), r.url, r.method])
 
     page.on("requestfinished", done)
     c0 = cpu_ms()
