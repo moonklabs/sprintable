@@ -14,6 +14,14 @@ Fixes #(issue number)
 - [ ] Change 1
 - [ ] Change 2
 
+## UI copy
+<!-- Only if user-facing text changes (apps/web/messages/*.json or text written directly in a component).
+     Delete this section otherwise. List every changed string so a reviewer can read the new wording
+     without opening the diff. Use words people already see in products like Notion, Slack or Linear. -->
+| Key | Before | After |
+| --- | --- | --- |
+| `namespace.key` | current text | new text |
+
 ## Checklist
 - [ ] `pnpm lint` passes
 - [ ] `pnpm type-check` passes
