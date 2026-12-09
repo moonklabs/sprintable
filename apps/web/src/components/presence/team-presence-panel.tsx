@@ -91,9 +91,9 @@ function PresenceRow({ item, authFailure }: { item: TeamPresenceItem; authFailur
             <span className="inline-flex max-w-full items-center gap-1 text-info">
               <span className="shrink-0">{t('working')}</span>
               <span className="inline-flex shrink-0 gap-0.5" aria-hidden>
-                <span className="size-1 rounded-full bg-info motion-safe:animate-bounce" />
-                <span className="size-1 rounded-full bg-info motion-safe:animate-bounce [animation-delay:150ms]" />
-                <span className="size-1 rounded-full bg-info motion-safe:animate-bounce [animation-delay:300ms]" />
+                <span className="size-1 rounded-full bg-info motion-safe:animate-pulse" />
+                <span className="size-1 rounded-full bg-info motion-safe:animate-pulse [animation-delay:150ms]" />
+                <span className="size-1 rounded-full bg-info motion-safe:animate-pulse [animation-delay:300ms]" />
               </span>
               {item.active_story ? (
                 <span className="truncate text-muted-foreground">· {t('assignedStory', { title: item.active_story.title })}</span>

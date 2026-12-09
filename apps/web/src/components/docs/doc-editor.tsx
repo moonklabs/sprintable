@@ -806,7 +806,7 @@ export function ToolbarButton({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-pressed={active}
-      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition touch:min-h-ds-touch touch:min-w-ds-touch ${
+      className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-ds-body transition touch:min-h-ds-touch touch:min-w-ds-touch ${
         disabled
           ? 'cursor-not-allowed border-border bg-card text-muted-foreground opacity-50'
           : active
