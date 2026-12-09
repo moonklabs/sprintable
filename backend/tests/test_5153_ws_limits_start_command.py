@@ -217,3 +217,8 @@ async def test_a_pipe_message_over_the_registry_limit_but_under_the_ws_limit_clo
 def test_the_cmd_line_is_one_json_array_with_the_flags_in_it():
     text = DOCKERFILE.read_text()
     assert re.search(r'^CMD \["uvicorn", "app\.main:app", .*"--ws-max-size", "\d+", "--ws-max-queue", "\d+"\]$', text, re.M), "CMD line is not the expected one-line array"
+
+
+def test_the_start_command_names_the_protocol_that_refuses_compression_on_the_pipe_route():
+    assert ws_settings().get("ws") == "app.core.ws_protocol:PipeAwareWebSocketProtocol", "the CMD does not select the pipe-aware WebSocket protocol (the pipe route would negotiate compression)"
+    assert ws_settings().get("ws_per_message_deflate", True) is True  # every other route keeps uvicorn's default

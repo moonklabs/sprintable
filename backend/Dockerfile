@@ -72,7 +72,8 @@ EXPOSE 8000
 # below the same 16 sockets held +17 MiB. 512 KiB is 1.33 × the biggest line a normal client writes (393,290 B: a 128 KiB message content of 4-byte
 # characters, written by a client that escapes them as \uXXXX, with a conversation_id; a line padded or escaped beyond that is refused on purpose) and
 # 8 × the pipe's biggest message (65,540 B); queue 8 is 2 × the smallest queue (4) that kept a burst of 50 chat lines as fast as the default.
-# Compression (--ws-per-message-deflate) stays at uvicorn's default (on) — PO ruling; the pipe's own clients will not ask for it.
+# Compression (--ws-per-message-deflate) stays at uvicorn's default (on) for every route EXCEPT the pipe's: `--ws app.core.ws_protocol:PipeAwareWebSocketProtocol` makes
+# the pipe route refuse the extension (PO ruling 12-09: it carries only encrypted bytes, and Android's OkHttp offers compression on every upgrade, which the app cannot turn off).
 # tests/test_5153_ws_limits_start_command.py reads THIS line and runs it. Other ways this app is started do NOT carry these flags: docker-compose.yml
 # (local development), the E2E job in .github/workflows/ci.yml, and backend/scripts/deploy_realtime_gce.sh (retired by story 4786).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5", "--ws-max-size", "524288", "--ws-max-queue", "8"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5", "--ws", "app.core.ws_protocol:PipeAwareWebSocketProtocol", "--ws-max-size", "524288", "--ws-max-queue", "8"]
