@@ -105,9 +105,9 @@ describe('MorePage — story #2682 GNB 미러 그룹형 허브(AC1·AC3)', () =>
     expect([...container.querySelectorAll('[data-legacy-group]')]).toHaveLength(0);
   });
 
-  it('「그 밖의 화면」 묶음(레시피·구성원)과 결재가 포함된다(AC1 — 기존 stub의 핵심 결함 수복 · 결재 탭이 없어져 «전체»가 결재의 입구 중 하나) · 에이전트 화면 입구(/organization/workforce)는 탭이라 여기 없다', async () => {
+  it('「그 밖의 화면」 묶음(워크플로우·구성원)과 결재가 포함된다(AC1 — 기존 stub의 핵심 결함 수복 · 결재 탭이 없어져 «전체»가 결재의 입구 중 하나) · 에이전트 화면 입구(/organization/workforce)는 탭이라 여기 없다', async () => {
     await mount();
-    expect(container.textContent).toContain('레시피');
+    expect(container.textContent).toContain('워크플로우');
     expect(container.textContent).toContain('구성원');
     expect([...container.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/organization/workforce')).toBe(false);
     const approvalsLink = [...container.querySelectorAll('a')].find((a) => (a.getAttribute('href') ?? '').startsWith('/inbox'));
@@ -136,7 +136,7 @@ describe('MorePage — story #2682 GNB 미러 그룹형 허브(AC1·AC3)', () =>
     // story #4043(«이벤트»→«레시피» 낱말 통일) — 조직 그룹, 목록 순서상 뒤쪽 섹션이
     // 별도 조작 없이 이미 렌더돼 있다. 텍스트는 orgEvents 값을 따라 레시피로 바뀌었지만
     // href/route(/organization/events)는 이 카드 범위 밖(Tier2)이라 그대로.
-    const eventsLink = [...container.querySelectorAll('a')].find((a) => a.textContent?.includes('레시피'));
+    const eventsLink = [...container.querySelectorAll('a')].find((a) => a.textContent?.includes('워크플로우'));
     expect(eventsLink?.getAttribute('href')).toBe('/organization/events');
   });
 
@@ -216,10 +216,10 @@ describe('MorePage — story #fddd0e6b(IA ⑦ 전체 메뉴)', () => {
   // 설명과 안 겹침).
   it('⭐찾기 — 입력값이 이름에 매치하면 그 행만 남고 나머지 구역은 숨는다', async () => {
     await mount();
-    await typeQuery('레시피');
+    await typeQuery('워크플로우');
     const links = [...container.querySelectorAll('a')];
     expect(links).toHaveLength(1);
-    expect(links[0]?.textContent).toContain('레시피');
+    expect(links[0]?.textContent).toContain('워크플로우');
   });
 
   it('⭐찾기 — 입력값이 설명에만 매치해도 걸린다(이름+설명 둘 다 부분일치)', async () => {
@@ -243,7 +243,7 @@ describe('MorePage — story #fddd0e6b(IA ⑦ 전체 메뉴)', () => {
 
   it('⭐찾기 — 지우면 전량 복귀한다(story #3824로 총 링크 수 변동, 리터럴 수 대신 >1로 검증)', async () => {
     await mount();
-    await typeQuery('레시피');
+    await typeQuery('워크플로우');
     expect(container.querySelectorAll('a')).toHaveLength(1);
     await typeQuery('');
     expect(container.querySelectorAll('a').length).toBeGreaterThan(1);

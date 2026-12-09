@@ -324,7 +324,7 @@ describe('StoryDetailPanel — Workcell pipelineStage = story.trust_stage 직결
 
   it('trust_stage="verified" → Verified(gate fetch 응답과 무관 — BE 판정값 그대로)', async () => {
     await mountWithTrustStage('verified');
-    expect(currentStageLabel()).toBe('검증됨');
+    expect(currentStageLabel()).toBe('확인됨');
   });
 
   it('trust_stage="needs_input" → Needs input', async () => {
@@ -740,7 +740,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       resolveSecondCall!({ ok: true, json: async () => ({ data: { ...story, trust_stage: 'verified' } }) });
       await Promise.resolve(); await Promise.resolve();
     });
-    expect(currentStageLabel()).toBe('검증됨');
+    expect(currentStageLabel()).toBe('확인됨');
 
     // ③fetchA(먼저 쏜 옛 fetch)를 성공 응답으로 resolve — 진짜 역순 «성공» 도착 재현(수동
     // reject 없음). 진짜 abort됐다면(firstSignal.aborted===true, 위에서 이미 확認) 이
@@ -750,7 +750,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       await Promise.resolve(); await Promise.resolve();
     });
     // ②늦은 «성공» 응답이 부당 반영되지 않았는지 — Verified 유지.
-    expect(currentStageLabel()).toBe('검증됨');
+    expect(currentStageLabel()).toBe('확인됨');
   });
 });
 

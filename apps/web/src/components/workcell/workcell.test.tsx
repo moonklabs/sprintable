@@ -197,7 +197,7 @@ describe('Workcell — story #2922 W6 스테퍼 트러스트-시맨틱 컬러(�
   it('라벨 텍스트는 상태와 무관하게 항상 중립(text-ds-ink) — 색 신호는 텍스트가 아니라 dot이 싣는다(AA 미달 방지)', () => {
     const markup = renderKo(<Workcell {...BASE} pipelineStage="merge_ready" bentoLayout={false} />);
     // story #3880 — pipeline 스테이지 라벨 ko 값 정본화.
-    for (const label of ['진행 중', '입력 필요', '완료 보고됨', '검증됨', '병합 준비']) {
+    for (const label of ['진행 중', '입력 필요', '완료 보고됨', '확인됨', '병합 준비']) {
       const cls = stageWrapperClass(markup, label).split(/\s+/);
       expect(cls).toContain('text-ds-ink');
       expect(cls).not.toEqual(expect.arrayContaining(['text-proof-blue', 'text-proof-amber', 'text-proof-green']));
@@ -213,9 +213,9 @@ describe('Workcell — story #2922 W6 스테퍼 트러스트-시맨틱 컬러(�
 
   it('verified가 current일 때 그 자신은 green(자기 색이 진짜 green이므로) — dot 기준', () => {
     const markup = renderKo(<Workcell {...BASE} pipelineStage="verified" bentoLayout={false} />);
-    const verifiedDotClass = stageDotClass(markup, '검증됨');
+    const verifiedDotClass = stageDotClass(markup, '확인됨');
     expect(verifiedDotClass.split(/\s+/)).toContain('bg-ds-done');
-    const verifiedWrapperClass = stageWrapperClass(markup, '검증됨');
+    const verifiedWrapperClass = stageWrapperClass(markup, '확인됨');
     expect(verifiedWrapperClass.split(/\s+/)).toContain('font-bold');
   });
 
@@ -233,7 +233,7 @@ describe('Workcell — story #2922 W1 신뢰 파이프라인 헤더 스테퍼(6�
     expect(markup).toContain('진행 중');
     expect(markup).toContain('입력 필요');
     expect(markup).toContain('완료 보고됨');
-    expect(markup).toContain('검증됨');
+    expect(markup).toContain('확인됨');
     expect(markup).toContain('병합 준비');
   });
 

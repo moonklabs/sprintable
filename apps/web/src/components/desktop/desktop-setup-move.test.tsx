@@ -155,16 +155,16 @@ describe('[SID:4576] the two ways · the move list', () => {
     expect(button('시작')).toBeDefined();
   });
 
-  it('agents to move + an app that can → «레시피로 시작» chosen by default; «옮기기» hides recipe · roles · folder and lists the agents, movable first, none ticked', async () => {
+  it('agents to move + an app that can → «워크플로우로 시작» chosen by default; «옮기기» hides recipe · roles · folder and lists the agents, movable first, none ticked', async () => {
     stub(() => new Response('{}'));
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove />);
     const kinds = container.querySelector('[data-testid=setup-kind]') as HTMLElement;
     expect(kinds.textContent).toContain('시작 방법');
-    expect(kinds.textContent).toContain('레시피로 시작레시피의 역할을 에이전트에게 맡기고 첫 작업으로 바로 시작해요');
+    expect(kinds.textContent).toContain('워크플로우로 시작워크플로우의 역할을 에이전트에게 맡기고 첫 작업으로 바로 시작해요');
     expect(kinds.textContent).toContain('이미 있는 에이전트 옮기기이 조직에서 일하던 에이전트를 이 컴퓨터로 옮겨요');
     expect(isOn(kindRadio('recipe'))).toBe(true);
     // the recipe way's head line stays as it was
-    expect(text()).toContain('레시피를 고르면 이 컴퓨터의 에이전트가 역할을 맡아 바로 첫 작업을 시작해요.');
+    expect(text()).toContain('워크플로우를 고르면 이 컴퓨터의 에이전트가 역할을 맡아 바로 첫 작업을 시작해요.');
     await chooseMove();
     expect(text()).toContain('옮길 에이전트를 고르면 이 컴퓨터의 앱이 가져가요 — 맡은 역할 · 작업 · 프로젝트 설정은 그대로이고, 첫 작업은 따로 만들지 않아요.');
     expect(container.querySelector('[data-testid=setup-recipe-chosen]')).toBeNull();
@@ -348,7 +348,7 @@ describe('[SID:4576] the move refused', () => {
       stub(refuse(status, code));
       await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove />);
       await pressMove();
-      expect(text()).not.toContain('레시피가 달라졌어요');
+      expect(text()).not.toContain('워크플로우가 달라졌어요');
       expect(text()).toContain(koMessages.desktop.setup.genericError);
     }
   });
@@ -854,7 +854,7 @@ describe('[SID:4670] «폰으로도 에이전트 다루기» on the move road (t
     expect(puts()[0]!.body).toEqual({ enabled: true });
   });
 
-  it('the row follows the way: there on «레시피로 시작» and on «옮기기» (one row, not two)', async () => {
+  it('the row follows the way: there on «워크플로우로 시작» and on «옮기기» (one row, not two)', async () => {
     remoteGet = () => new Response(JSON.stringify({ data: REMOTE_OFF_OWNER }), { status: 200 });
     stub(confirmOk);
     await mount(<DesktopSetup code={CODE} runtimes={['claude', 'codex']} canMove />);

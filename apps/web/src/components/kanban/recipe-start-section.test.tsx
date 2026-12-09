@@ -45,7 +45,7 @@ afterEach(async () => {
 
 function candidateStub(overrides: Partial<RecipeStartCandidate> = {}): RecipeStartCandidate {
   return {
-    definition_id: 'def-1', key: 'org.acme.recipe', name: '테스트 레시피', org_id: 'org-acme', first_stage: 'draft',
+    definition_id: 'def-1', key: 'org.acme.recipe', name: '테스트 워크플로우', org_id: 'org-acme', first_stage: 'draft',
     role_bound: true, started: false, conversation_id: null, message_id: null,
     current_stage: null, current_role: null, next_stage: null, next_role: null, last_published_at: null,
     current_stage_position: null, total_stages: null,
@@ -72,18 +72,18 @@ async function render(candidates: RecipeStartCandidate[], opts: { onPublish?: ()
 }
 
 describe('RecipeStartSection', () => {
-  it('story #4075 AC1(유나 design CHANGES) — 적용 레시피가 0개면 섹션 자체를 렌더하지 않는다(모든 스토리 패널 노이즈 방지)', async () => {
+  it('story #4075 AC1(유나 design CHANGES) — 적용 워크플로우가 0개면 섹션 자체를 렌더하지 않는다(모든 스토리 패널 노이즈 방지)', async () => {
     await render([]);
     expect(container.textContent).toBe('');
   });
 
-  it('AC1 — 레시피는 적용됐지만 첫 단계 역할 미배정이면 그 이유를 보여준다', async () => {
+  it('AC1 — 워크플로우는 적용됐지만 첫 단계 역할 미배정이면 그 이유를 보여준다', async () => {
     await render([candidateStub({ role_bound: false })]);
     expect(container.textContent).toContain('첫 단계 담당자가 아직 없어요');
     expect(container.querySelector('a[href="/organization/events"]')).not.toBeNull();
   });
 
-  it('활성 레시피 1개면 바로 시작 버튼 — 클릭하면 POST publish 후 상태를 새로고침한다(AC2)', async () => {
+  it('활성 워크플로우 1개면 바로 시작 버튼 — 클릭하면 POST publish 후 상태를 새로고침한다(AC2)', async () => {
     let callCount = 0;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/events/definitions/start-candidates')) {
@@ -114,7 +114,7 @@ describe('RecipeStartSection', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
     const button = container.querySelector('button');
-    expect(button?.textContent).toContain('레시피 시작');
+    expect(button?.textContent).toContain('워크플로우 시작');
 
     await act(async () => { button!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
@@ -175,13 +175,13 @@ describe('RecipeStartSection', () => {
     expect(container.textContent).not.toContain('another_future_stage');
   });
 
-  it('적용 레시피가 2개 이상이면 고르게 한다(선택 전엔 시작 버튼 없음)', async () => {
+  it('적용 워크플로우가 2개 이상이면 고르게 한다(선택 전엔 시작 버튼 없음)', async () => {
     await render([
-      candidateStub({ key: 'org.acme.a', name: '레시피 A' }),
-      candidateStub({ key: 'org.acme.b', name: '레시피 B' }),
+      candidateStub({ key: 'org.acme.a', name: '워크플로우 A' }),
+      candidateStub({ key: 'org.acme.b', name: '워크플로우 B' }),
     ]);
-    expect(container.textContent).toContain('레시피 A');
-    expect(container.textContent).toContain('레시피 B');
+    expect(container.textContent).toContain('워크플로우 A');
+    expect(container.textContent).toContain('워크플로우 B');
     expect(container.querySelectorAll('[role="radio"]').length).toBe(2);
     expect(container.querySelector('button')).toBeNull();
 
@@ -194,17 +194,17 @@ describe('RecipeStartSection', () => {
   // story #4091(유나 design 라이브 관찰 ①, PO 확定 2026-09-21) — «켜면 보게» 미충족 처방:
   // 시작된 레시피가 2개 이상 적용된 상태 중 하나여도, 라디오 선택 없이 그 진행 3줄이
   // 바로 보인다(선택은 «아직 안 시작한 것을 골라 시작»에만 관여).
-  it('적용 레시피 2개 중 1개가 이미 시작됐으면, 선택 없이도 그 항목 아래 진행 3줄이 바로 보인다(story #4091 AC1)', async () => {
+  it('적용 워크플로우 2개 중 1개가 이미 시작됐으면, 선택 없이도 그 항목 아래 진행 3줄이 바로 보인다(story #4091 AC1)', async () => {
     await render([
       candidateStub({
-        key: 'org.acme.a', name: '레시피 A', started: true, conversation_id: 'conv-a', message_id: 'msg-a',
+        key: 'org.acme.a', name: '워크플로우 A', started: true, conversation_id: 'conv-a', message_id: 'msg-a',
         current_stage: 'draft', current_role: 'Creator', next_stage: 'concept_confirmed', next_role: 'Director',
         last_published_at: '2026-09-21T00:00:00Z', current_stage_position: 1, total_stages: 9,
       }),
-      candidateStub({ key: 'org.acme.b', name: '레시피 B' }),
+      candidateStub({ key: 'org.acme.b', name: '워크플로우 B' }),
     ]);
     // 시작된 레시피 A의 진행 3줄 — 라디오를 하나도 안 눌렀는데 바로 보인다.
-    expect(container.textContent).toContain('레시피 A');
+    expect(container.textContent).toContain('워크플로우 A');
     expect(container.textContent).toContain('초안');
     expect(container.textContent).toContain('컨셉 확정');
     const conversationLink = container.querySelector('a[href^="/chats/conv-a"]');
@@ -212,26 +212,26 @@ describe('RecipeStartSection', () => {
     // 시작 안 한 후보가 레시피 B 하나뿐이라 라디오 없이 자동 선택(#4075 단일 후보 관례,
     // 시작된 A는 애초 라디오 목록 대상이 아니다) — 시작 버튼이 바로 뜬다.
     expect(container.querySelectorAll('[role="radio"]').length).toBe(0);
-    expect(container.querySelector('button')?.textContent).toContain('레시피 시작');
+    expect(container.querySelector('button')?.textContent).toContain('워크플로우 시작');
   });
 
-  it('적용 레시피 2개가 전부 이미 시작됐으면 라디오 없이 둘 다 진행 3줄이 각각 보인다(story #4091 AC1)', async () => {
+  it('적용 워크플로우 2개가 전부 이미 시작됐으면 라디오 없이 둘 다 진행 3줄이 각각 보인다(story #4091 AC1)', async () => {
     await render([
       candidateStub({
-        key: 'org.acme.a', name: '레시피 A', started: true, conversation_id: 'conv-a', message_id: 'msg-a',
+        key: 'org.acme.a', name: '워크플로우 A', started: true, conversation_id: 'conv-a', message_id: 'msg-a',
         current_stage: 'draft', current_role: 'Creator', next_stage: 'concept_confirmed', next_role: 'Director',
         last_published_at: '2026-09-21T00:00:00Z', current_stage_position: 1, total_stages: 9,
       }),
       candidateStub({
-        key: 'org.acme.b', name: '레시피 B', started: true, conversation_id: 'conv-b', message_id: 'msg-b',
+        key: 'org.acme.b', name: '워크플로우 B', started: true, conversation_id: 'conv-b', message_id: 'msg-b',
         current_stage: 'animatic', current_role: 'Creator', next_stage: 'structure_passed', next_role: 'Director',
         last_published_at: '2026-09-21T00:00:00Z', current_stage_position: 3, total_stages: 9,
       }),
     ]);
     expect(container.querySelectorAll('[role="radio"]').length).toBe(0);
     expect(container.querySelector('button')).toBeNull();
-    expect(container.textContent).toContain('레시피 A');
-    expect(container.textContent).toContain('레시피 B');
+    expect(container.textContent).toContain('워크플로우 A');
+    expect(container.textContent).toContain('워크플로우 B');
     expect(container.querySelector('a[href^="/chats/conv-a"]')).not.toBeNull();
     expect(container.querySelector('a[href^="/chats/conv-b"]')).not.toBeNull();
   });
@@ -258,7 +258,7 @@ describe('RecipeStartSection', () => {
         // 실제 봉투(유나 측정 · 까디르 P2와 같은 부류): /api/events/publish는 proxyToFastapi → BE http_exception_handler가
         // HTTPException(detail=dict)을 {data: null, error: {code, message, …}, meta: null}로 싼다 — {detail} 모양이 아니다.
         return new Response(JSON.stringify({ data: null, error: {
-          code: 'RECIPE_ALREADY_STARTED', reason: 'already_started', message: '이 스토리에서 이 레시피는 이미 시작됐어요.', conversation_id: 'conv-1', message_id: 'msg-1',
+          code: 'RECIPE_ALREADY_STARTED', reason: 'already_started', message: '이 스토리에서 이 워크플로우는 이미 시작됐어요.', conversation_id: 'conv-1', message_id: 'msg-1',
           current_stage: 'draft', is_last_stage: false,
         }, meta: null }), { status: 409 });
       }
@@ -326,7 +326,7 @@ describe('RecipeStartSection — 플랫폼 프리셋 이름 로케일(story #420
   });
 
   // story #4273(유나 처방) — 시작 전 후보가 하나여도 버튼 바로 위에 그 레시피 이름(여럿일 때 라디오 라벨과 같은 presetName).
-  it('⭐진행 중 레시피 아래 시작 전 후보가 하나면 — 버튼 바로 위에 그 후보 이름(위 진행 레시피를 다시 시작으로 읽히지 않게 · 4167 자리)', async () => {
+  it('⭐진행 중 워크플로우 아래 시작 전 후보가 하나면 — 버튼 바로 위에 그 후보 이름(위 진행 워크플로우를 다시 시작으로 읽히지 않게 · 4167 자리)', async () => {
     await render([
       candidateStub({ definition_id: 'p1', ...PLATFORM, started: true, current_stage: 'draft', current_role: '크리에이터', current_stage_position: 1, total_stages: 3 }),
       candidateStub({ definition_id: 'o1', key: 'org.acme.pipeline', name: '마케팅 콘텐츠 파이프라인', org_id: 'org-acme' }),
@@ -339,7 +339,7 @@ describe('RecipeStartSection — 플랫폼 프리셋 이름 로케일(story #420
 
   it('시작 전 후보 하나뿐(진행 중 없음)이어도 이름 — ko 원문 · en은 플랫폼 영어 이름', async () => {
     await render([candidateStub()]);
-    expect(container.querySelector('[data-testid="recipe-start-name"]')?.textContent).toBe('테스트 레시피');
+    expect(container.querySelector('[data-testid="recipe-start-name"]')?.textContent).toBe('테스트 워크플로우');
     await act(async () => { root.unmount(); });
     root = createRoot(container);
     await render([candidateStub({ definition_id: 'p1', ...PLATFORM })], { locale: 'en' });
@@ -348,7 +348,7 @@ describe('RecipeStartSection — 플랫폼 프리셋 이름 로케일(story #420
   });
 
   it('시작 전 후보가 여럿이면 이름 줄 대신 라디오 라벨(규칙 하나 · 이름이 두 번 뜨지 않음)', async () => {
-    await render([candidateStub({ key: 'org.acme.a', name: '레시피 A' }), candidateStub({ key: 'org.acme.b', name: '레시피 B' })]);
+    await render([candidateStub({ key: 'org.acme.a', name: '워크플로우 A' }), candidateStub({ key: 'org.acme.b', name: '워크플로우 B' })]);
     expect(container.querySelector('[data-testid="recipe-start-name"]')).toBeNull();
     expect(container.querySelectorAll('[role="radio"]').length).toBe(2);
   });
@@ -457,9 +457,9 @@ describe('RecipeStartSection — 이 단계 완료(story #4249)', () => {
   });
 });
 
-describe('4908 레시피 고르기 라디오 — 경계가 보인다(ds Radio · line-control)', () => {
+describe('4908 워크플로우 고르기 라디오 — 경계가 보인다(ds Radio · line-control)', () => {
   it('⭐동그라미 경계는 border-ds-line-control(비글자 3:1 이상 · layer-rule.test가 값으로 잰다)이고 옛 border-input이 아니다', async () => {
-    await render([candidateStub({ key: 'org.acme.a', name: '레시피 A' }), candidateStub({ key: 'org.acme.b', name: '레시피 B' })]);
+    await render([candidateStub({ key: 'org.acme.a', name: '워크플로우 A' }), candidateStub({ key: 'org.acme.b', name: '워크플로우 B' })]);
     for (const r of container.querySelectorAll<HTMLElement>('[role="radio"]')) {
       const c = r.className.split(/\s+/);
       expect(c).toContain('border-ds-line-control');
@@ -467,17 +467,17 @@ describe('4908 레시피 고르기 라디오 — 경계가 보인다(ds Radio ·
     }
   });
 
-  it('묶음에 보이는 이름이 있다(스크린리더: «레시피 시작» 안에서 고른다)', async () => {
-    await render([candidateStub({ key: 'org.acme.a', name: '레시피 A' }), candidateStub({ key: 'org.acme.b', name: '레시피 B' })]);
+  it('묶음에 보이는 이름이 있다(스크린리더: «워크플로우 시작» 안에서 고른다)', async () => {
+    await render([candidateStub({ key: 'org.acme.a', name: '워크플로우 A' }), candidateStub({ key: 'org.acme.b', name: '워크플로우 B' })]);
     expect(container.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe(koMessages.board.recipeStart);
   });
 });
 
-describe('[SID:4831] 레시피 고르기 라디오(바탕 부품)', () => {
-  it('카드(라벨) 글자를 누르면 그 레시피가 골라져 시작 버튼이 나타나고 하나만 골라진다 · 스페이스로도 고른다', async () => {
+describe('[SID:4831] 워크플로우 고르기 라디오(바탕 부품)', () => {
+  it('카드(라벨) 글자를 누르면 그 워크플로우가 골라져 시작 버튼이 나타나고 하나만 골라진다 · 스페이스로도 고른다', async () => {
     await render([
-      candidateStub({ key: 'org.acme.a', name: '레시피 A' }),
-      candidateStub({ key: 'org.acme.b', name: '레시피 B' }),
+      candidateStub({ key: 'org.acme.a', name: '워크플로우 A' }),
+      candidateStub({ key: 'org.acme.b', name: '워크플로우 B' }),
     ]);
     const radios = () => [...container.querySelectorAll('[role="radio"]')] as HTMLElement[];
     const checked = () => radios().map((r) => r.getAttribute('aria-checked'));

@@ -51,7 +51,7 @@ async function build() {
               React.createElement('div', { className: 'h-5 w-px shrink-0 bg-border/80', 'aria-hidden': 'true' }),
               React.createElement(HeadFilterFold, { folded, count: 2, label: '거르기', labelActive: '거르기 · 2', popoverLabel: '필터 조건' },
                 React.createElement('div', { style: { display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'nowrap', width: 460 } }, // the real filter group is 460px wide on dev (tabs · dividers · chips)
-                  ['전체', '멤버', '에이전트', '전체 스프린트', '전체 목표', '전체 담당자'].map((l, i) => {
+                  ['전체', '구성원', '에이전트', '전체 스프린트', '전체 목표', '전체 담당자'].map((l, i) => {
                     const style = { height: 28, width: [47, 47, 67, 99, 78, 89][i], flexShrink: 0 };
                     // the three chips are REAL DropdownMenus (the board's own part), as on the board; the tabs are plain buttons
                     if (i < 3) return React.createElement('button', { key: l, type: 'button', 'data-testid': 'ctl-' + i, style }, l);

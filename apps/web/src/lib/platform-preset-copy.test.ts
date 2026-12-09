@@ -38,7 +38,7 @@ describe('시스템(신호형) 이벤트 정의 8종 이름(story #4233 · #4258
     ['preset.steer.instruct', '방향 전환', 'Direction change', '방향 전환'],
     ['preset.agent_run.cancel_requested', '에이전트 실행 중단 요청', 'Agent run stop request', '에이전트 실행 중단 요청'],
     // story #4258 — 레시피 비동기 발행 멈춤 통지.
-    ['preset.recipe.publish_failed', '레시피 발행 멈춤', 'Recipe publishing stopped', '레시피 발행 멈춤'],
+    ['preset.recipe.publish_failed', '레시피 발행 멈춤', 'Recipe publishing stopped', '워크플로우 발행 멈춤'],
   ];
 
   it('⭐en은 영어 · ko는 유나 문안(«측정 기한 도과» → «측정 기한 지남») · 시드 원문과 무관', () => {

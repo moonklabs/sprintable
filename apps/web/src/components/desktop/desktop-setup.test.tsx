@@ -383,12 +383,12 @@ describe('[SID:4427] desktop setup page', () => {
     } finally { RECIPES.splice(RECIPES.length - extra.length, extra.length); }
   });
 
-  it('an empty list → «이 컴퓨터에서 시작할 수 있는 레시피가 없어요» · [다시 확인] reads the list again (Yuna 00:25Z); a failed read → «레시피 목록을 불러오지 못했어요» (not ⑤) · [다시 시도] reads the list again (not «시작»)', async () => {
+  it('an empty list → «이 컴퓨터에서 시작할 수 있는 워크플로우가 없어요» · [다시 확인] reads the list again (Yuna 00:25Z); a failed read → «워크플로우 목록을 불러오지 못했어요» (not ⑤) · [다시 시도] reads the list again (not «시작»)', async () => {
     recipesNow = () => new Response(JSON.stringify({ recipes: [] }), { status: 200 });
     stub(() => new Response('{}'));
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
-    expect(text()).toContain('이 컴퓨터에서 시작할 수 있는 레시피가 없어요');
-    expect(text()).toContain('조직의 레시피에서 그런 레시피를 켠 뒤 다시 확인해 주세요');
+    expect(text()).toContain('이 컴퓨터에서 시작할 수 있는 워크플로우가 없어요');
+    expect(text()).toContain('조직의 워크플로우에서 그런 워크플로우를 켠 뒤 다시 확인해 주세요');
     expect(container.querySelectorAll('a').length).toBe(0); // no link away (the code is in memory only)
     recipesNow = () => new Response(JSON.stringify({ recipes: RECIPES }), { status: 200 });
     await act(async () => { ([...container.querySelectorAll('button')].find((b) => b.textContent === '다시 확인') as HTMLButtonElement).click(); });
@@ -400,9 +400,9 @@ describe('[SID:4427] desktop setup page', () => {
     stub(() => new Response('{}'));
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     // its own card: nothing is chosen yet, so ⑤'s «고른 레시피와 설정은 그대로» would be false (PO 01:00Z · Yuna v18)
-    expect(text()).toContain('레시피 목록을 불러오지 못했어요');
+    expect(text()).toContain('워크플로우 목록을 불러오지 못했어요');
     expect(text()).toContain('인터넷 연결을 확인하거나 잠시 뒤 다시 시도해 주세요.');
-    expect(text()).not.toContain('고른 레시피와 설정은 그대로');
+    expect(text()).not.toContain('고른 워크플로우와 설정은 그대로');
     recipesNow = () => new Response(JSON.stringify({ recipes: RECIPES }), { status: 200 });
     const before = calls.filter((c) => c.url.includes('/api/desktop/recipes')).length;
     await act(async () => { ([...container.querySelectorAll('button')].find((b) => b.textContent === '다시 시도') as HTMLButtonElement).click(); });
@@ -1199,7 +1199,7 @@ describe('[SID:4427] either rows can be «나» · no agent row · the recipe ov
     const sel = container.querySelector(`select[aria-label*="${role}"]`) as HTMLSelectElement;
     await act(async () => { sel.value = value; sel.dispatchEvent(new Event('change', { bubbles: true })); });
   };
-  const chooseLabel = '레시피 다시 고르기';
+  const chooseLabel = '워크플로우 다시 고르기';
 
   it('an either row set to «나» goes in the body as {role, owner: me}; the human-only row still is not sent', async () => {
     stub(() => new Response('{}', { status: 200 }));
@@ -1225,21 +1225,21 @@ describe('[SID:4427] either rows can be «나» · no agent row · the recipe ov
     expect(startButton().disabled).toBe(false);
   });
 
-  it('the server still says no_agent_role → «레시피가 달라졌어요» (agents were found, so ① would be false · Yuna · PO 06:52Z)', async () => {
+  it('the server still says no_agent_role → «워크플로우가 달라졌어요» (agents were found, so ① would be false · Yuna · PO 06:52Z)', async () => {
     stub(() => new Response(JSON.stringify({ data: null, error: { code: 'no_agent_role' } }), { status: 422 }));
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     await act(async () => { startButton().click(); });
-    expect(text()).toContain('레시피가 달라졌어요');
+    expect(text()).toContain('워크플로우가 달라졌어요');
     expect(text()).not.toContain('이 컴퓨터에서 에이전트를 찾지 못했어요');
-    expect([...container.querySelectorAll('button')].map((x) => x.textContent)).toEqual(['레시피 다시 불러오기']);
+    expect([...container.querySelectorAll('button')].map((x) => x.textContent)).toEqual(['워크플로우 다시 불러오기']);
   });
 
-  it('a recipe over the request limits (422 recipe_too_large) → «이 레시피는 여기서 시작할 수 없어요» [레시피 다시 고르기] back to the choice; no retry, no «잠시 뒤»; another 422 body fault is not this card', async () => {
+  it('a recipe over the request limits (422 recipe_too_large) → «이 워크플로우는 여기서 시작할 수 없어요» [워크플로우 다시 고르기] back to the choice; no retry, no «잠시 뒤»; another 422 body fault is not this card', async () => {
     stub(() => new Response(JSON.stringify({ data: null, error: { code: 'recipe_too_large' } }), { status: 422 }));
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     await act(async () => { startButton().click(); });
-    expect(text()).toContain('이 레시피는 여기서 시작할 수 없어요');
-    expect(text()).toContain('역할이 너무 많거나 역할 이름이 너무 길어요. 다른 레시피를 골라 주세요.');
+    expect(text()).toContain('이 워크플로우는 여기서 시작할 수 없어요');
+    expect(text()).toContain('역할이 너무 많거나 역할 이름이 너무 길어요. 다른 워크플로우를 골라 주세요.');
     expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual([chooseLabel]);
     await act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent === chooseLabel)!.click(); });
     await openRecipes();
@@ -1251,20 +1251,20 @@ describe('[SID:4427] either rows can be «나» · no agent row · the recipe ov
       stub(() => new Response(JSON.stringify(body), { status: 422 }));
       await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
       await act(async () => { startButton().click(); });
-      expect(text()).not.toContain('이 레시피는 여기서 시작할 수 없어요');
+      expect(text()).not.toContain('이 워크플로우는 여기서 시작할 수 없어요');
     }
   });
 
-  it('roles_invalid → «레시피가 달라졌어요» [레시피 다시 불러오기]: the list is read again and the choice comes back; the same confirm is not sent again (Yuna v22 · PO 06:08Z)', async () => {
+  it('roles_invalid → «워크플로우가 달라졌어요» [워크플로우 다시 불러오기]: the list is read again and the choice comes back; the same confirm is not sent again (Yuna v22 · PO 06:08Z)', async () => {
     stub(() => new Response(JSON.stringify({ data: null, error: { code: 'roles_invalid' } }), { status: 422 }));
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     await act(async () => { startButton().click(); });
-    expect(text()).toContain('레시피가 달라졌어요');
-    expect(text()).toContain('이 페이지를 연 뒤 레시피나 역할이 바뀌어 지금 고른 대로는 시작할 수 없어요. 목록을 다시 불러와 골라 주세요.');
+    expect(text()).toContain('워크플로우가 달라졌어요');
+    expect(text()).toContain('이 페이지를 연 뒤 워크플로우나 역할이 바뀌어 지금 고른 대로는 시작할 수 없어요. 목록을 다시 불러와 골라 주세요.');
     expect(text()).not.toContain('잠시 뒤');
-    expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['레시피 다시 불러오기']);
+    expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['워크플로우 다시 불러오기']);
     calls = [];
-    await act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent === '레시피 다시 불러오기')!.click(); });
+    await act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent === '워크플로우 다시 불러오기')!.click(); });
     for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); });
     expect(calls.map((c) => c.url)).toEqual(['/api/desktop/recipes']);
     await openRecipes();
@@ -1925,7 +1925,7 @@ describe('[SID:4427] ③ limit and the recipe line (Yuna table)', () => {
     await act(async () => { startButton().click(); });
     for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
     // story 4717 AC2: «새 에이전트» · no limit in this answer → no plan line (the number-less «모두 만들었어요» would contradict «1개만 더»)
-    expect(text()).toContain('이 레시피는 새 에이전트 2개가 필요한데, 지금 1개만 더 만들 수 있어요. 쓰지 않는 에이전트를 정리하거나');
+    expect(text()).toContain('이 워크플로우는 새 에이전트 2개가 필요한데, 지금 1개만 더 만들 수 있어요. 쓰지 않는 에이전트를 정리하거나');
     expect(text()).not.toContain('모두 만들었어요');
     expect(([...container.querySelectorAll('a')].find((a) => a.textContent === '에이전트 정리하기') as HTMLAnchorElement).getAttribute('href')).toContain('/organization/workforce');
     await act(async () => { root.unmount(); }); root = createRoot(container);
@@ -1939,7 +1939,7 @@ describe('[SID:4427] ③ limit and the recipe line (Yuna table)', () => {
     expect(text()).toContain('무료 플랜은 에이전트를 5개까지 만들 수 있어요.');
     expect(text()).not.toContain('필요한데');
     expect(text()).not.toContain('요금제 업그레이드');
-    await act(async () => { ([...container.querySelectorAll('button')].find((b) => b.textContent === '레시피 다시 고르기') as HTMLButtonElement).click(); });
+    await act(async () => { ([...container.querySelectorAll('button')].find((b) => b.textContent === '워크플로우 다시 고르기') as HTMLButtonElement).click(); });
     expect(startButton()).toBeTruthy(); // back to the choices
   });
 
@@ -2073,7 +2073,7 @@ describe('[SID:4427] (나) no organization yet — «시작» also makes the org
     const changes = [...container.querySelectorAll('button')].filter((b) => b.textContent === '바꾸기');
     expect(changes).toHaveLength(3);
     const names = changes.map((b) => b.getAttribute('aria-label') ?? '');
-    expect(names).toEqual(['새 조직 · 프로젝트 이름 바꾸기', '레시피 바꾸기', '작업 폴더 바꾸기']);
+    expect(names).toEqual(['새 조직 · 프로젝트 이름 바꾸기', '워크플로우 바꾸기', '작업 폴더 바꾸기']);
     expect(new Set(names).size).toBe(3);
     for (const n of names) expect(n).toContain('바꾸기'); // the spoken name holds the shown word (label in name)
   });
@@ -2182,7 +2182,7 @@ describe('[SID:4427] (나) no organization yet — «시작» also makes the org
     const card = container.querySelector('[data-testid=setup-invited]')!;
     expect(card.textContent).toContain('초대받은 조직이 있어요');
     expect(card.textContent).toContain('뭉클랩에서 관리자로 초대했어요 · 10월 6일까지'); // this year: no year (Yuna 02:46Z)
-    expect(card.textContent).toContain('다른 팀에서 멤버로 초대했어요');
+    expect(card.textContent).toContain('다른 팀에서 구성원으로 초대했어요');
     expect(card.textContent).not.toContain('메일의 링크로'); // 4711 AC4 덧: the mail-link line is gone — the card has its own buttons now
     expect(container.querySelectorAll('[data-testid=setup-invited-join]')).toHaveLength(2); // a [들어가기] per line
     expect(container.querySelector('[data-testid=setup-invited-own-org]')!.textContent).toBe('내 조직을 새로 만들기');
@@ -3147,7 +3147,7 @@ describe('[SID:4717] the plan\'s agent room before «시작» (AC1) and one way 
     recipesNow = withRoom({ limit: 3, current: 2, available: 1, tier: 'free' });
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
     const short = container.querySelector('[data-testid=setup-room-short]') as HTMLElement;
-    expect(short.textContent).toContain('이 레시피는 새 에이전트 2개가 필요한데, 지금 1개만 더 만들 수 있어요. 무료 플랜은 에이전트를 3개까지 만들 수 있어요.');
+    expect(short.textContent).toContain('이 워크플로우는 새 에이전트 2개가 필요한데, 지금 1개만 더 만들 수 있어요. 무료 플랜은 에이전트를 3개까지 만들 수 있어요.');
     expect(startButton().disabled).toBe(true);
     await act(async () => { startButton().click(); });
     expect(confirms()).toHaveLength(0);
@@ -3160,7 +3160,7 @@ describe('[SID:4717] the plan\'s agent room before «시작» (AC1) and one way 
     stub(() => new Response('{}', { status: 200 }));
     recipesNow = withRoom({ limit: 3, current: 3, available: 0, tier: 'free' });
     await mount(<DesktopSetup code={CODE} runtimes={['claude']} />);
-    expect(text()).toContain('이 레시피는 새 에이전트 2개가 필요한데, 지금은 더 만들 수 없어요.');
+    expect(text()).toContain('이 워크플로우는 새 에이전트 2개가 필요한데, 지금은 더 만들 수 없어요.');
     expect(text()).not.toContain('0개만');
     expect(startButton().disabled).toBe(true);
   });

@@ -57,7 +57,7 @@ describe('HypothesisDeclarationSection (E-SPRINT-LOOP sprint-open 278314e9)', ()
       <HypothesisDeclarationSection projectId="p1" contextTitle="스프린트 A" declarations={declarations} onChange={() => {}} />,
     ));
     expect(markup).toContain('새로 정의');
-    expect(markup).toContain('기존 연결');
+    expect(markup).toContain('기존 가설 연결');
     expect(markup).not.toContain('이 스프린트로 무엇을 검증하나요?');
   });
 
