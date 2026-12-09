@@ -747,6 +747,102 @@ def _no_idle_in_transaction_after_destructive_test(request):
         check_no_idle_in_transaction(url, request.node.nodeid)
 
 
+# story 5153 (PR 6293: test_5139 red on CI run 48176430712 — an «idle in transaction» session 18 s old, last statement `SELECT conversation_webhook_deliveries…`,
+# left by a test that ran BEFORE it; nothing on the failing test said which). This is the NAMING step, not a fix: after every NON-destructive test that has
+# a real database, ONE statement looks for sessions still «idle in transaction» on it; if some remain (after a 0.3 s second look, so a commit that is
+# just crossing the wire is not named) ONE line is recorded — the test, each holder's statement and age, and the names of the `fire_and_forget` tasks
+# still alive — and printed in the terminal summary of the run (it never fails a test, never ends a session). Tests that hold a transaction on purpose
+# are named below and left out. Cost: one statement per test on one kept connection (measured in the PR text).
+_IDLE_TX_NAMED_HOLDERS = (
+    "tests/test_4752_account_delete_realdb.py",  # two owners deleting at once: the second waits on the first's row lock on purpose
+    "tests/test_4791_sse_lease_postgres_realdb.py",  # an acquire that waits on the advisory lock on purpose
+)
+_IDLE_TX_SEEN: list[str] = []
+_IDLE_TX_NAMED: set = set()  # (pid, transaction start) of every holder already named: a session that stays open is named ONCE, by the first test after which it was seen
+_IDLE_TX_PROBE: dict = {"engine": None, "url": None}
+_IDLE_TX_BOUND_S = 3  # connect and statement bound: a database that does not answer must not hold a test's teardown
+
+
+def _idle_tx_probe_engine(url: str):
+    from sqlalchemy.pool import StaticPool
+
+    if _IDLE_TX_PROBE["engine"] is None or _IDLE_TX_PROBE["url"] != url:
+        if _IDLE_TX_PROBE["engine"] is not None:
+            _IDLE_TX_PROBE["engine"].dispose()
+        from sqlalchemy.engine import make_url
+
+        parsed = make_url(_sync_url(url))
+        existing = parsed.query.get("options")  # a URL's own `options=` is kept and ours is added after it, not instead of it
+        existing = " ".join(existing) if isinstance(existing, tuple) else (existing or "")
+        _IDLE_TX_PROBE["engine"] = create_engine(
+            parsed.difference_update_query(["options"]), poolclass=StaticPool, isolation_level="AUTOCOMMIT",
+            connect_args={"connect_timeout": _IDLE_TX_BOUND_S, "options": f"{existing} -c statement_timeout={_IDLE_TX_BOUND_S * 1000}".strip()},
+        )
+        _IDLE_TX_PROBE["url"] = url
+    return _IDLE_TX_PROBE["engine"]
+
+
+def _idle_tx_rows(engine) -> list[tuple]:
+    with engine.connect() as conn:
+        return conn.execute(text(
+            "SELECT pid, COALESCE(application_name, ''), state, xact_start::text, now() - state_change, left(regexp_replace(query, '\\s+', ' ', 'g'), 200) "
+            "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%' ORDER BY pid"
+        )).all()
+
+
+def _leftover_background_task_names() -> list[str]:
+    try:
+        from app.services import pg_pubsub
+
+        return sorted({t.get_coro().__qualname__ for t in pg_pubsub._background_tasks if not t.done()})
+    except Exception:  # noqa: BLE001 — naming must never be the thing that fails
+        return []
+
+
+def note_idle_in_transaction_after_test(url: str, nodeid: str, second_look_s: float = 0.3) -> str | None:
+    """the line for one test (also recorded in `_IDLE_TX_SEEN`), or None when nothing is left open or the test is one that holds a transaction on purpose"""
+    import time
+
+    if any(nodeid.startswith(name) for name in _IDLE_TX_NAMED_HOLDERS):
+        return None
+    try:
+        engine = _idle_tx_probe_engine(url)
+        rows = [r for r in _idle_tx_rows(engine) if (r[0], r[3]) not in _IDLE_TX_NAMED]  # a holder named after an earlier test is not looked at (or waited for) again
+        if rows:
+            time.sleep(second_look_s)
+            rows = [r for r in _idle_tx_rows(engine) if (r[0], r[3]) not in _IDLE_TX_NAMED]
+    except Exception:  # noqa: BLE001 — a probe that cannot look says nothing and fails nothing
+        return None
+    if not rows:
+        return None
+    _IDLE_TX_NAMED.update((r[0], r[3]) for r in rows)
+    holders = "; ".join(f"pid={pid} app={app!r} state={state} idle_for={idle_for} query={query[:120]!r}" for pid, app, state, _started, idle_for, query in rows)
+    line = f"{nodeid} left {len(rows)} session(s) idle in transaction: {holders} | fire_and_forget tasks alive: {_leftover_background_task_names() or 'none'}"
+    _IDLE_TX_SEEN.append(line)
+    return line
+
+
+@pytest.fixture(autouse=True)
+def _name_an_idle_in_transaction_session_left_by_a_non_destructive_test(request):
+    yield
+    if request.node.get_closest_marker(_MARKER_NAME) is not None:
+        return  # the destructive tests have their own guard above (and fail on it)
+    url = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
+    if url:
+        note_idle_in_transaction_after_test(url, request.node.nodeid)
+
+
+def pytest_terminal_summary(terminalreporter):
+    if _IDLE_TX_SEEN:
+        terminalreporter.section("story 5153: tests that left a session idle in transaction")
+        for line in _IDLE_TX_SEEN:
+            terminalreporter.write_line(line)
+    engine = _IDLE_TX_PROBE["engine"]
+    if engine is not None:
+        engine.dispose()
+        _IDLE_TX_PROBE["engine"] = None
+
+
 # story 8236bbc3: destructive_schema 마커 drift 자기표면화 가드(PO crux 게이트②, 2026-07-03).
 # 마커 부여 자체는 수동이라(하드코딩 파일리스트와 동일 클래스의 drift 위험) 이 가드가 없으면
 # "새 create_all/drop_all 테스트가 마커 없이 들어오면?" 질문에 "alembic-fresh-db job에서 공유
