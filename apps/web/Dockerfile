@@ -47,7 +47,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # of memory`로 죽었다(123초 · old space 1715/2018MB). Node는 힙 상한을 지정하지 않으면 머신 메모리로 정한다 —
 # Cloud Build E2_HIGHCPU_8(8GB)에선 ≈2GB(node:20-alpine 실측 2096MB)라, 코드가 늘며 그 선에 닿았다. 8GB 머신에서
 # 6GB를 준다. 이 builder 스테이지의 ENV라 아래 runner 이미지엔 안 실린다(런타임 힙은 Cloud Run 메모리 기준 그대로).
-ENV NODE_OPTIONS=--max-old-space-size=6144
+# story 5171 — the same limit as a build argument; the DEFAULT is unchanged (6144), and Cloud Build (cloudbuild.yaml, cloudbuild-vm.yaml) passes nothing, so it builds exactly as before. A machine whose
+# Docker VM is smaller than 8 GB builds with `--build-arg NEXT_BUILD_HEAP_MB=4096` (story 5156: on a 7.75 GiB Docker VM 6144 made the VM itself run out of memory, «cannot allocate memory», exit 137).
+# The shared Mac's dev deployer (a team tool, not in this repository) passes it; so does anyone who builds this image on a small machine.
+ARG NEXT_BUILD_HEAP_MB=6144
+ENV NODE_OPTIONS=--max-old-space-size=${NEXT_BUILD_HEAP_MB}
 # rewrites()가 빌드 시점에 routes-manifest.json으로 베이크인되므로 ARG로 주입 필요
 ARG NEXT_PUBLIC_FASTAPI_URL
 ENV NEXT_PUBLIC_FASTAPI_URL=${NEXT_PUBLIC_FASTAPI_URL}

@@ -32,18 +32,35 @@ describe('frontend Dockerfile 빌드 힙 상한(story #4225)', () => {
 
   it('⭐builder 스테이지가 `pnpm build` 전에 힙 상한을 정한다(기본 ≈2GB보다 크고 8GB 머신에 여유를 남기는 값)', () => {
     const builder = s['builder'] ?? [];
-    const envIdx = builder.findIndex((l) => /^ENV\s+NODE_OPTIONS=.*--max-old-space-size=\d+/.test(l));
+    const argIdx = builder.findIndex((l) => /^ARG\s+NEXT_BUILD_HEAP_MB=\d+$/.test(l));
+    const envIdx = builder.findIndex((l) => /^ENV\s+NODE_OPTIONS=.*--max-old-space-size=/.test(l));
     const buildIdx = builder.findIndex((l) => l === 'RUN pnpm build');
-    expect(envIdx).toBeGreaterThanOrEqual(0);
+    expect(argIdx).toBeGreaterThanOrEqual(0);
+    expect(envIdx).toBeGreaterThan(argIdx);
     expect(buildIdx).toBeGreaterThan(envIdx);
-    const mb = Number(/--max-old-space-size=(\d+)/.exec(builder[envIdx]!)![1]);
+    const mb = Number(/=(\d+)$/.exec(builder[argIdx]!)![1]);
     expect(mb).toBeGreaterThan(4096);
     expect(mb).toBeLessThanOrEqual(7168);
+    // story 5171: the DEFAULT is what Cloud Build has always used — passing a smaller one is for small machines only
+    expect(mb).toBe(6144);
+  });
+
+  // story 5171 — the limit is a build argument (small Docker VMs build with 4096) and the ENV must TAKE it: a second constant next to the ARG would make the argument do nothing.
+  it('⭐ENV의 힙 값은 빌드 인자 NEXT_BUILD_HEAP_MB에서 온다(상수가 따로 있으면 인자가 아무 일도 안 한다)', () => {
+    const builder = s['builder'] ?? [];
+    const env = builder.find((l) => /^ENV\s+NODE_OPTIONS=/.test(l)) ?? '';
+    expect(env).toBe('ENV NODE_OPTIONS=--max-old-space-size=${NEXT_BUILD_HEAP_MB}');
+  });
+
+  it('Cloud Build는 이 인자를 넘기지 않는다 — 기본값 그대로 빌드(story 5171: 클라우드 빌드 무변화)', () => {
+    expect(cloudbuild).not.toMatch(/NEXT_BUILD_HEAP_MB/);
+    expect(readFileSync(path.join(repoRoot, 'cloudbuild-vm.yaml'), 'utf8')).not.toMatch(/NEXT_BUILD_HEAP_MB/);
+    expect(readFileSync(path.join(repoRoot, 'deploy/vm/bin/build-frontend-vm.sh'), 'utf8')).not.toMatch(/NEXT_BUILD_HEAP_MB/);
   });
 
   it('⭐런타임(runner) 이미지엔 NODE_OPTIONS가 없다(빌드용 상한이 서버 프로세스에 새지 않음)', () => {
     expect(s['runner']).toBeDefined();
-    expect((s['runner'] ?? []).filter((l) => /NODE_OPTIONS/.test(l))).toEqual([]);
+    expect((s['runner'] ?? []).filter((l) => /NODE_OPTIONS|NEXT_BUILD_HEAP_MB/.test(l))).toEqual([]);
     // runner는 builder에서 파생되지 않는 별도 FROM이어야 ENV가 안 물려받아진다.
     expect(dockerfile).toMatch(/^FROM\s+mirror\.gcr\.io\/library\/node:\S+\s+AS runner$/m);
   });
