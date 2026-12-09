@@ -105,17 +105,62 @@ async def pump(a, h, seconds: float, paced: bool, counters: dict, rate: float = 
     await asyncio.gather(send(a, 0), send(h, 1), recv(a, 1), recv(h, 0))
 
 
-async def one(n: int, paced: bool, seconds: float, queue: int | None = None, rate: float = 1.0) -> dict:
+async def drive(port: int, n: int, seconds: float, paced: bool, rate: float) -> None:
+    """ONE DRIVER PROCESS of a split load: opens its own `n` pairs on the server, says «ready», waits for a line on stdin, pumps both ends of every pair, prints its counters as one JSON line"""
+    import types
+
+    srv = types.SimpleNamespace(port=port)
+    pairs = []
+    for i in range(0, n, 4):  # (4 at a time per driver: 4 drivers together open as many at once as the single driver's 16)
+        pairs += await asyncio.gather(*[pm.open_pair(srv) for _ in range(min(4, n - i))])
+    print("ready", flush=True)
+    await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)
+    counters = {"sent": 0, "got": 0, "bad": 0, "closed": 0, "recv_errors": 0, "sent_by": [0, 0], "got_from": [0, 0]}
+    await asyncio.gather(*[pump(a, h, seconds, paced, counters, rate) for _, a, h in pairs])
+    print(json.dumps(counters), flush=True)
+    for _, a, h in pairs:
+        for ws in (a, h):
+            try:
+                await ws.close()
+            except Exception:  # noqa: BLE001 — already closed by the server in a failing run
+                pass
+
+
+def merge(into: dict, other: dict) -> None:
+    for k in ("sent", "got", "bad", "closed", "recv_errors"):
+        into[k] += other.get(k, 0)
+    for k in ("sent_by", "got_from"):
+        into[k] = [x + y for x, y in zip(into[k], other[k])]
+    for k in ("why", "recv_error_kinds"):
+        for kk, v in (other.get(k) or {}).items():
+            into.setdefault(k, {})
+            into[k][kk] = into[k].get(kk, 0) + v
+    if "first_close_s" in other:
+        into["first_close_s"] = min(into.get("first_close_s", 1e9), other["first_close_s"])
+
+
+async def one(n: int, paced: bool, seconds: float, queue: int | None = None, rate: float = 1.0, drivers: int = 1) -> dict:
     srv = pm.Server(**{**CMD_SETTINGS, **({"ws_max_queue": queue} if queue is not None else {})})
-    res: dict = {"ws_max_queue": queue if queue is not None else CMD_SETTINGS["ws_max_queue"], "n": n, "load": f"paced ({rate:g} full frame(s) per direction per second)" if paced else "saturated (back to back, both directions)"}
+    res: dict = {"ws_max_queue": queue if queue is not None else CMD_SETTINGS["ws_max_queue"], "n": n, "load": f"paced ({rate:g} full frame(s) per direction per second)" if paced else "saturated (back to back, both directions)", "driver_processes": drivers}
     try:
         await pm.wait_ready(srv.port)
         await pm.warm(srv)
         base = await pm.snap(srv, "baseline")
         res["server_baseline_mib"] = base["rss_mib"]
         pairs = []
-        for i in range(0, n, 16):
-            pairs += await asyncio.gather(*[pm.open_pair(srv) for _ in range(min(16, n - i))])
+        kids = []
+        if drivers > 1:
+            share = [n // drivers + (1 if k < n % drivers else 0) for k in range(drivers)]
+            for k in range(drivers):
+                kids.append(subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "drive", "--port", str(srv.port), "--pairs", str(share[k]), "--seconds", str(seconds), "--rate", str(rate)] + (["--paced"] if paced else []),
+                                             cwd=str(pm.BACKEND), env={**os.environ, "PYTHONPATH": str(pm.BACKEND)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+            for kid in kids:
+                line = await asyncio.get_running_loop().run_in_executor(None, kid.stdout.readline)
+                if line.strip() != "ready":
+                    raise RuntimeError("a driver process did not get ready")
+        else:
+            for i in range(0, n, 16):
+                pairs += await asyncio.gather(*[pm.open_pair(srv) for _ in range(min(16, n - i))])
         await asyncio.sleep(1.0)
         idle = await pm.snap(srv, "paired idle")
         res["idle_growth_mib"] = round(idle["rss_mib"] - base["rss_mib"], 1)
@@ -134,7 +179,15 @@ async def one(n: int, paced: bool, seconds: float, queue: int | None = None, rat
                 peak = max(peak, srv.rss_mib())
 
         w = asyncio.create_task(watch())
-        await asyncio.gather(*[pump(a, h, seconds, paced, counters, rate) for _, a, h in pairs])
+        if kids:
+            for kid in kids:
+                kid.stdin.write("go\n")
+                kid.stdin.flush()
+            for kid in kids:
+                out = await asyncio.get_running_loop().run_in_executor(None, kid.stdout.readline)
+                merge(counters, json.loads(out))
+        else:
+            await asyncio.gather(*[pump(a, h, seconds, paced, counters, rate) for _, a, h in pairs])
         sampler_error = None
         if w.done() and not w.cancelled():
             sampler_error = f"{type(w.exception()).__name__}: {w.exception()}"  # the sampler died during the load: the peak is incomplete
@@ -166,6 +219,8 @@ async def one(n: int, paced: bool, seconds: float, queue: int | None = None, rat
         for _, a, h in pairs:
             await a.close()
             await h.close()
+        for kid in kids:
+            kid.wait(timeout=60)
         after = await pm.settle(srv)
         res["after_close_mib"] = after["rss_mib"]
         res["after_close_pipes"] = after["pipes"]
@@ -174,7 +229,7 @@ async def one(n: int, paced: bool, seconds: float, queue: int | None = None, rat
     return res
 
 
-async def seats(ns: list[int], seconds: float, out_path: str | None, only_saturated: bool = False, rate10: bool = False) -> None:
+async def seats(ns: list[int], seconds: float, out_path: str | None, only_saturated: bool = False, rate10: bool = False, drivers: int = 1) -> None:
     out: dict = {"where": "LOCAL · MAC (loopback · this machine's CPU and memory — not the dev server's)", "settings": CMD_SETTINGS, "frame_bytes": FRAME, "limits": LIMITS}
     out["app_main_imported_baseline_mib"] = real_app_baseline_mib()
     print("real-app baseline (app.main imported, idle):", out["app_main_imported_baseline_mib"], "MiB", flush=True)
@@ -186,7 +241,7 @@ async def seats(ns: list[int], seconds: float, out_path: str | None, only_satura
     if rate10:
         plan = [(True, n, None, 10.0) for n in ns]
     for paced, n, queue, rate in plan:
-        r = await one(n, paced, seconds, queue, rate)
+        r = await one(n, paced, seconds, queue, rate, drivers)
         runs.append(r)
         print(json.dumps(r), flush=True)
     out["runs"] = runs
@@ -245,15 +300,27 @@ def main() -> None:
     s.add_argument("--seconds", type=float, default=15.0)
     s.add_argument("--out")
     s.add_argument("--only-saturated", action="store_true")
+    s.add_argument("--drivers", type=int, default=1, help="split the client side over this many processes (pairs shared out evenly) — tells a driver's one core from a server limit")
+    d = sub.add_parser("drive")
+    d.add_argument("--port", type=int, required=True)
+    d.add_argument("--pairs", type=int, required=True)
+    d.add_argument("--seconds", type=float, required=True)
+    d.add_argument("--rate", type=float, default=1.0)
+    d.add_argument("--paced", action="store_true")
     s.add_argument("--rate10", action="store_true", help="paced at 10 full frames per direction per second (a heavy but realistic steady load)")
     a = ap.parse_args()
+    if a.cmd == "drive":
+        asyncio.run(drive(a.port, a.pairs, a.seconds, a.paced, a.rate))
+        return
     ns = [int(x) for x in a.ns.split(",")]
+    if a.drivers < 1 or a.drivers > min(ns):
+        sys.exit("refused: --drivers must be between 1 and the smallest N")
     if not math.isfinite(a.seconds) or a.seconds <= 0 or not ns or min(ns) <= 0:
         sys.exit("refused: --seconds and every N must be positive (an empty load proves nothing)")
     if max(ns) > 256:
         sys.exit("refused: N cannot be more than 256 pairs (the registry's pipe budget): the 257th offer is refused by design")
     if a.cmd == "seats":
-        asyncio.run(seats([int(x) for x in a.ns.split(",")], a.seconds, a.out, a.only_saturated, a.rate10))
+        asyncio.run(seats([int(x) for x in a.ns.split(",")], a.seconds, a.out, a.only_saturated, a.rate10, a.drivers))
 
 
 if __name__ == "__main__":
