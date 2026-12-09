@@ -42,6 +42,8 @@ ALLOWED = {
     # story 4844: the relay of `/api/v2/*` at the same door (installed only when the switch is set, inside the guard), and its test
     "apps/web/embedded-api-relay.cjs",
     "apps/web/embedded-api-relay.test.ts",
+    # story 5172: the storage route (left out of the proxy, so it runs the same Host refusal itself) — a test that must SET the switch to show a foreign Host refused on an embedded server and let through on a hosted one (the route names nothing: it calls `embeddedHostRefusal`)
+    "apps/web/src/app/api/storage/local/[...path]/route.embedded-host.5172.test.ts",
     "apps/web/next.config.ts",
     "apps/web/next.config.embedded.test.ts",
     "turbo.json",
