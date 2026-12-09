@@ -409,6 +409,61 @@ describe('the relay behind the TLS front of a server host (SPRINTABLE_PUBLIC_ORI
       expect(h['x-forwarded-for'], `${peer} ${host} ${JSON.stringify(env)}`).toBe(peer); expect(h['x-forwarded-proto']).toBe('http');
     }
   });
+  // story 5171 — a server app whose port Docker Desktop publishes sees every connection come from the bridge gateway (172.18.0.1), not from loopback: every person behind the front was one address (one rate-limit bucket). The deployment says «there is a front that writes the address» with the backend's own switch, TRUST_FORWARDED_FOR (off unless set) — a private-range peer alone is not believed.
+  const GATEWAY = '172.18.0.1';
+  const withTrust = (v: string | undefined): Record<string, string | undefined> => ({ SPRINTABLE_PUBLIC_ORIGIN: PUBLIC, TRUST_FORWARDED_FOR: v });
+  it('TRUST_FORWARDED_FOR off (unset · false · 0 · no · off · anything that is not a yes): a peer that is not this computer is its own address and http — a forged header gets nothing, a gateway-range peer included', () => {
+    for (const v of [undefined, '', 'false', '0', 'no', 'off', 'maybe', 'truee']) {
+      const h = hdr(GATEWAY, { host: 'team.example.com', 'x-forwarded-for': '203.0.113.9' }, withTrust(v));
+      expect(h['x-forwarded-for'], String(v)).toBe(GATEWAY); expect(h['x-forwarded-proto'], String(v)).toBe('http');
+    }
+  });
+  it('TRUST_FORWARDED_FOR on (1 · true · yes · on, any letter case, spaces around): a peer that is not this computer is still «the front» for the public Host — the person\'s address is the RIGHTMOST entry, and the scheme is https', () => {
+    for (const v of ['1', 'true', 'TRUE', 'Yes', 'on', ' true ']) {
+      const h = hdr(GATEWAY, { host: 'team.example.com', 'x-forwarded-for': '203.0.113.9' }, withTrust(v));
+      expect(h['x-forwarded-for'], v).toBe('203.0.113.9'); expect(h['x-forwarded-proto'], v).toBe('https'); expect(h['x-forwarded-host'], v).toBe('team.example.com');
+    }
+    expect(hdr('192.0.2.77', { host: 'team.example.com', 'x-forwarded-for': '2001:db8::7' }, withTrust('true'))['x-forwarded-for']).toBe('2001:db8::7');
+  });
+  it('TRUST_FORWARDED_FOR on: what a person wrote in front is ignored (only the end of the chain counts), and an end that is not an address falls back to the connection — never a made-up one', () => {
+    expect(hdr(GATEWAY, { host: 'team.example.com', 'x-forwarded-for': '6.6.6.6, 7.7.7.7, 203.0.113.9' }, withTrust('true'))['x-forwarded-for']).toBe('203.0.113.9');
+    for (const x of ['6.6.6.6, not-an-ip', '203.0.113.9,', '', 'nope']) {
+      expect(hdr(GATEWAY, { host: 'team.example.com', 'x-forwarded-for': x }, withTrust('true'))['x-forwarded-for'], JSON.stringify(x)).toBe(GATEWAY);
+    }
+    expect(hdr(GATEWAY, { host: 'team.example.com' }, withTrust('true'))['x-forwarded-for']).toBe(GATEWAY);
+  });
+  it('TRUST_FORWARDED_FOR on is not enough alone: the Host must still be the public name, and the public origin must be set and usable — otherwise the connection\'s own address and http', () => {
+    for (const [host, env] of [
+      ['127.0.0.1:41000', withTrust('true')],
+      ['other.example.com', withTrust('true')],
+      ['', withTrust('true')],
+      ['team.example.com', { TRUST_FORWARDED_FOR: 'true' }],
+      ['team.example.com', { SPRINTABLE_PUBLIC_ORIGIN: 'http://team.example.com', TRUST_FORWARDED_FOR: 'true' }],
+    ] as Array<[string, Record<string, string | undefined>]>) {
+      const h = hdr(GATEWAY, { host, 'x-forwarded-for': '203.0.113.9' }, env);
+      expect(h['x-forwarded-for'], `${host} ${JSON.stringify(env)}`).toBe(GATEWAY); expect(h['x-forwarded-proto']).toBe('http');
+    }
+  });
+  it('a peer that IS this computer is the front with the switch off or on, exactly as before (the switch only adds the other peers)', () => {
+    for (const v of [undefined, 'false', 'true']) {
+      for (const peer of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+        const h = hdr(peer, { host: 'team.example.com', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' }, withTrust(v));
+        expect(h['x-forwarded-for'], `${peer} ${v}`).toBe('203.0.113.9'); expect(h['x-forwarded-proto']).toBe('https');
+      }
+    }
+  });
+  it('end to end, the header written in TWO lines: the last line\'s end is the person (the one the front appended), whatever came first; the switch on or off', async () => {
+    const be = await backend();
+    process.env['SPRINTABLE_API_ORIGIN'] = `http://127.0.0.1:${be.port}`;
+    process.env['SPRINTABLE_PUBLIC_ORIGIN'] = PUBLIC;
+    process.env['TRUST_FORWARDED_FOR'] = 'true';
+    cleanups.push(() => { delete process.env['SPRINTABLE_PUBLIC_ORIGIN']; delete process.env['TRUST_FORWARDED_FOR']; });
+    const d = await door(['relay', 'guard'], { SPRINTABLE_PUBLIC_ORIGIN: PUBLIC, TRUST_FORWARDED_FOR: 'true' });
+    expect(status(await raw(d.port, get(d.port, '/api/v2/things', 'X-Forwarded-For: 6.6.6.6\r\nX-Forwarded-For: 198.51.100.7, 203.0.113.9\r\n', 'team.example.com')))).toBe('201');
+    expect(be.seen[0]?.headers['x-forwarded-for']).toBe('203.0.113.9'); expect(be.seen[0]?.headers['x-forwarded-proto']).toBe('https');
+    expect(status(await raw(d.port, get(d.port, '/api/v2/things', 'X-Forwarded-For: 198.51.100.8\r\n', 'team.example.com')))).toBe('201');
+    expect(be.seen[1]?.headers['x-forwarded-for']).toBe('198.51.100.8'); // two different people, two different addresses at the backend
+  });
   it('a forwarded header is ALWAYS set (the backend\'s loopback-only routes refuse any request that carries one): even for a connection that has no address', () => {
     const h = relay.upstreamHeaders(fake('127.0.0.1', { host: 'team.example.com' }), target, { SPRINTABLE_PUBLIC_ORIGIN: PUBLIC });
     expect(h['x-forwarded-for']).toBeTruthy();
