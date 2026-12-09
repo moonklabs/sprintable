@@ -40,7 +40,7 @@ BACKEND = HERE.parent
 CONFIG: dict = {}
 
 
-def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
+def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None, ws_class: str | None = None) -> None:
     sys.path.insert(0, str(BACKEND))
     import resource
 
@@ -63,6 +63,19 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
     app = FastAPI()
     app.include_router(route.router)
 
+    # measurement-only: the exception (if any) behind each pipe end — the registry turns a failed transport into the word «transport» and keeps nothing else
+    drop_exceptions: dict = {}
+    _orig_drop = regmod.PipeRegistry._drop
+
+    def _noting_drop(self, pipe, *a, **kw):
+        exc = sys.exc_info()[1]
+        if exc is not None:
+            key = f"{type(exc).__name__}:{getattr(exc, 'errno', '')}:{str(exc)[:60]}"
+            drop_exceptions[key] = drop_exceptions.get(key, 0) + 1
+        return _orig_drop(self, pipe, *a, **kw)
+
+    regmod.PipeRegistry._drop = _noting_drop
+
     @app.post("/_m/offer")
     async def offer(org: str = "org1", a: str = "devA", h: str = "devH"):  # measurement-only; the product has no such route
         caps = {"a": os.urandom(32), "h": os.urandom(32)}
@@ -71,6 +84,30 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
         except Exception as e:  # PipeLimit
             return {"ok": False, "why": type(e).__name__}
         return {"ok": True, "pipe": pid.hex(), "cap_a": caps["a"].hex(), "cap_h": caps["h"].hex()}
+
+    lag: dict = {"task": None, "samples": []}
+
+    @app.get("/_m/lag")
+    async def lag_stat(start: int = 0, reset: int = 0):
+        """event-loop lag: a task that sleeps 10 ms and records how late it woke (3c: the loop-delay of a loaded pipe process). `start=1` begins sampling; `reset=1` clears the samples after reading"""
+        loop = asyncio.get_running_loop()
+
+        async def sampler() -> None:
+            while True:
+                t0 = loop.time()
+                await asyncio.sleep(0.01)
+                if len(lag["samples"]) < 400_000:
+                    lag["samples"].append(max(0.0, loop.time() - t0 - 0.01))
+
+        if start and lag["task"] is None:
+            lag["task"] = loop.create_task(sampler())
+        xs = sorted(lag["samples"])
+        out = {"n": len(xs)}
+        if xs:
+            out.update({"p50_ms": round(xs[len(xs) // 2] * 1000, 1), "p99_ms": round(xs[int(len(xs) * 0.99)] * 1000, 1), "max_ms": round(xs[-1] * 1000, 1)})
+        if reset:
+            lag["samples"].clear()
+        return out
 
     @app.get("/_m/stat")
     async def stat(gc_count: int = 0):
@@ -91,7 +128,7 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
             mine["gc_objects_total"] = total
         return {"own_objects": mine,
             "pid": os.getpid(), "fds": len(os.listdir("/dev/fd")), "loop_tasks": len(asyncio.all_tasks()),
-            "threads": __import__("threading").active_count(), "uvicorn_config": CONFIG, **reg.snapshot(), "closed": dict(reg.closed_words), "refused": dict(reg.refused),
+            "threads": __import__("threading").active_count(), "uvicorn_config": CONFIG, **reg.snapshot(), "closed": dict(reg.closed_words), "refused": dict(reg.refused), "drop_exceptions": dict(drop_exceptions),
         }
 
     kw: dict = {}
@@ -99,6 +136,8 @@ def serve(port: int, ws_max_size: int | None, ws_max_queue: int | None) -> None:
         kw["ws_max_size"] = ws_max_size
     if ws_max_queue is not None:
         kw["ws_max_queue"] = ws_max_queue
+    if ws_class is not None:
+        kw["ws"] = ws_class  # the protocol class the Dockerfile CMD names (the pipe route then refuses compression, as in production)
     # the container's start command is `uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5` (backend/Dockerfile:68; no
     # override in deploy/ or the workflows: one worker, every ws setting at uvicorn's default). Here the same settings, on loopback; only the app is the
     # route alone (not `app.main:app`), so absolute memory is lower than the real server's — the per-pipe numbers are differences and carry over.
@@ -125,12 +164,14 @@ def hold(port: int, pipe: str, cap_a: str, cap_h: str) -> None:
 
 # ───────────────────────────── the driver ─────────────────────────────
 class Server:
-    def __init__(self, ws_max_size: int | None = None, ws_max_queue: int | None = None) -> None:
+    def __init__(self, ws_max_size: int | None = None, ws_max_queue: int | None = None, ws_class: str | None = None) -> None:
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         self.port = s.getsockname()[1]
         s.close()
         cmd = [sys.executable, str(Path(__file__).resolve()), "serve", "--port", str(self.port)]
+        if ws_class is not None:
+            cmd += ["--ws-class", ws_class]
         if ws_max_size is not None:
             cmd += ["--ws-max-size", str(ws_max_size)]
         if ws_max_queue is not None:
@@ -153,8 +194,7 @@ class Server:
                 num, unit = line.split("Footprint:")[1].split()[:2]
                 f = float(num)
                 return round(f / 1024 if unit.upper().startswith("K") else f * 1024 if unit.upper().startswith("G") else f, 1)
-        out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.proc.pid)], capture_output=True, text=True).stdout.strip()
-        return round(int(out) / 1024, 1) if out else -1.0
+        raise RuntimeError("footprint gave no number for the server process: the memory measurement failed and nothing is claimed (no fallback to ps)")
 
 
 async def http(port: int, method: str, path: str) -> dict:
@@ -536,6 +576,7 @@ def main() -> None:
     s.add_argument("--port", type=int, required=True)
     s.add_argument("--ws-max-size", type=int)
     s.add_argument("--ws-max-queue", type=int)
+    s.add_argument("--ws-class")
     h = sub.add_parser("hold")
     h.add_argument("--port", type=int, required=True)
     h.add_argument("--pipe", required=True)
@@ -546,7 +587,7 @@ def main() -> None:
     r.add_argument("--out")
     a = ap.parse_args()
     if a.cmd == "serve":
-        serve(a.port, a.ws_max_size, a.ws_max_queue)
+        serve(a.port, a.ws_max_size, a.ws_max_queue, a.ws_class)
     elif a.cmd == "hold":
         hold(a.port, a.pipe, a.cap_a, a.cap_h)
     else:
