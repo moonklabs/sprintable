@@ -15,7 +15,7 @@ from app.models.desktop_setup import DesktopSetup
 from app.models.desktop_setup_closure import DesktopSetupClosure
 from app.models.remote_control_audit_log import OrgRemoteControlAuditLog
 from app.models.agent_permission import AgentPermissionRequest, RemoteDevice, RemoteDevicePairing, RemoteDevicePairingOffer
-from app.models.wp_exchange import WpExchangeId
+from app.models.wp_exchange import WpExchangeId, WpSession
 from app.models.agent_allowed_host import AgentAllowedHost
 from app.models.session_record import SessionRecord  # story 4977 B2 (0493)
 from app.models.agent_run_profile import AgentRunProfile
@@ -193,6 +193,7 @@ __all__ = [
     "RemoteDevicePairing",
     "RemoteDevicePairingOffer",
     "WpExchangeId",
+    "WpSession",
     "AgentAllowedHost",
     "AgentRunProfile",
     "DesktopSession",
