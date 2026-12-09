@@ -80,14 +80,23 @@ function publicHostOf(env) {
 }
 
 /**
- * Did this request come through the server host's TLS front? Yes only when the public host is set, the connection is from THIS computer (the front runs here) and the `Host` is exactly the public name. Then — and only then — the front's own
+ * story 5171 — does this deployment SAY there is a front that writes the connecting address at the END of `X-Forwarded-For`? The same switch, name and words as the backend's `TRUST_FORWARDED_FOR` (off unless set): one trust rule for the whole stack, not two. A server app whose port Docker Desktop publishes sees every connection come from the bridge gateway, not from loopback — without this switch every person behind the front was counted as one address (one rate-limit bucket).
+ * A private-range peer is NOT taken as «the front»: whoever can reach a port that is open on 0.0.0.0 could write the header. The deployment has to say it.
+ */
+function trustsForwardedFor(env) {
+  const v = env && typeof env['TRUST_FORWARDED_FOR'] === 'string' ? env['TRUST_FORWARDED_FOR'].trim().toLowerCase() : '';
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on';
+}
+
+/**
+ * Did this request come through the server host's TLS front? Yes only when the public host is set, the `Host` is exactly the public name, and the connection is from THIS computer (the front runs here) — or from anywhere when the deployment says it has a front (`TRUST_FORWARDED_FOR`, story 5171). Then — and only then — the front's own
  * `X-Forwarded-For` is the person's address: the rightmost entry (the one the front itself wrote; Caddy replaces what a client sent, and a longer chain still ends in the front's entry). Anything else: the address of the connection, as before.
  */
 function throughFront(req, env) {
   const publicHost = publicHostOf(env);
   if (publicHost === null) return false;
   const peer = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
-  if (peer !== '127.0.0.1' && peer !== '::1' && peer !== '::ffff:127.0.0.1') return false;
+  if (peer !== '127.0.0.1' && peer !== '::1' && peer !== '::ffff:127.0.0.1' && !trustsForwardedFor(env)) return false;
   return String(req.headers['host'] || '').toLowerCase() === publicHost;
 }
 
@@ -178,4 +187,4 @@ function install(env = process.env, target = http.Server.prototype) {
   return true;
 }
 
-module.exports = { install, relayTarget, upstreamHeaders, publicHostOf };
+module.exports = { install, relayTarget, upstreamHeaders, publicHostOf, trustsForwardedFor };
