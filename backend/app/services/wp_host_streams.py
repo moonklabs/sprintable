@@ -233,6 +233,14 @@ class HostStreams:
             self._box.pop(setup_id, None)
         return keep
 
+    def withdraw(self, setup_id: str, pipe_id: bytes) -> None:
+        """take this pipe's frame (and its plaintext `cap_host`) out of the computer's box now — for an offer whose answer could not be delivered"""
+        keep = [b for b in self._box.get(setup_id, []) if b.pipe_id != pipe_id]
+        if keep:
+            self._box[setup_id] = keep
+        else:
+            self._box.pop(setup_id, None)
+
     def box_size(self, setup_id: str) -> int:
         return len(self._purged(setup_id))
 
