@@ -44,6 +44,8 @@ ALLOWED = {
     "apps/web/embedded-api-relay.test.ts",
     # story 5172: the storage route (left out of the proxy, so it runs the same Host refusal itself) — a test that must SET the switch to show a foreign Host refused on an embedded server and let through on a hosted one (the route names nothing: it calls `embeddedHostRefusal`)
     "apps/web/src/app/api/storage/local/[...path]/route.embedded-host.5172.test.ts",
+    # story 5171: the pin test of the web image's door files (the Dockerfile itself names nothing) — it sets the switch to show the guard and the relay install nothing without it
+    "apps/web/dockerfile-door-files.5171.test.ts",
     "apps/web/next.config.ts",
     "apps/web/next.config.embedded.test.ts",
     "turbo.json",

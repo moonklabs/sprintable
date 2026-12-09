@@ -122,6 +122,11 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
 
+# story 5171 — the door files. A server host (the Mac dev copy, a person's own computer) starts the same image with `node apps/web/embedded-entry.cjs` (the API relay, then the Host / cross-site /
+# body-budget guard, then server.js) and the embedded switch set. The files are plain CommonJS with no dependencies, next to the standalone server.js. CMD below stays server.js: on a hosted build
+# the switch is not set, nothing here is loaded and nothing changes (apps/web/dockerfile-door-files.5171.test.ts pins both). This file must not name the switch (backend test_4825 scans every deployment file for it).
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/embedded-entry.cjs /app/apps/web/embedded-host-guard.cjs /app/apps/web/embedded-api-relay.cjs ./apps/web/
+
 # story #4513: what this image is — the commit (cloudbuild --build-arg APP_COMMIT_SHA=${COMMIT_SHA}) and the build time, read by
 # /api/health. The layer uses the build-arg, so a new commit always rebuilds it (never a cached layer's time).
 ARG APP_COMMIT_SHA=unknown
