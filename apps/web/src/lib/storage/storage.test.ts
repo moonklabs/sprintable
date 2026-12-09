@@ -101,6 +101,7 @@ describe('LocalDiskStorageService roundtrip', () => {
     ['chat/p/c/u-photo.JPG', 'image/jpeg'],
     ['chat/p/c/u-doc.pdf', 'application/pdf'],
     ['chat/p/c/u-note.txt', 'text/plain; charset=utf-8'],
+    ['chat/p/c/u-notes.md', 'text/plain; charset=utf-8'],
     ['chat/p/c/u-page.html', null],
     ['chat/p/c/u-art.svg', null],
     ['chat/p/c/u-noext', null],

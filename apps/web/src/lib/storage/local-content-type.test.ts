@@ -5,7 +5,7 @@ import { isSafeInlineType } from './sign-disposition';
 // story 5170 — the allow list behind the local disk's content type.
 describe('local-content-type', () => {
   it.each([
-    ['a/b/x.png', 'image/png'], ['x.jpeg', 'image/jpeg'], ['x.PDF', 'application/pdf'], ['u-n.txt', 'text/plain; charset=utf-8'], ['x.webm', 'video/webm'],
+    ['a/b/x.png', 'image/png'], ['x.jpeg', 'image/jpeg'], ['x.PDF', 'application/pdf'], ['u-n.txt', 'text/plain; charset=utf-8'], ['README.md', 'text/plain; charset=utf-8'], ['x.webm', 'video/webm'],
   ])('%s → %s', (path, want) => {
     expect(localKnownContentType(path)).toBe(want);
     expect(localServedContentType(path)).toBe(want);
@@ -20,7 +20,7 @@ describe('local-content-type', () => {
   );
 
   it('every type on the list is one the inline rule already trusts (nothing here can be opened as a script-capable document)', () => {
-    for (const ext of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'pdf', 'txt', 'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm', 'mov']) {
+    for (const ext of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'pdf', 'txt', 'md', 'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm', 'mov']) {
       expect(isSafeInlineType(localKnownContentType(`x.${ext}`)), ext).toBe(true);
     }
   });

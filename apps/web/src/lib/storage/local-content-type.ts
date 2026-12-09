@@ -15,6 +15,8 @@ const LOCAL_TYPES: Record<string, string> = {
   bmp: 'image/bmp',
   pdf: 'application/pdf',
   txt: 'text/plain; charset=utf-8',
+  // markdown: agents upload it often (dev holds many). It is served as PLAIN TEXT — `text/markdown` is not a type a browser draws, and plain text with `nosniff` has no way to run anything.
+  md: 'text/plain; charset=utf-8',
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
   ogg: 'audio/ogg',

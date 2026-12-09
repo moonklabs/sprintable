@@ -161,6 +161,7 @@ describe('/api/storage/local/[...path]', () => {
     ['photo.jpeg', 'image/jpeg'],
     ['doc.pdf', 'application/pdf'],
     ['note.txt', 'text/plain; charset=utf-8'],
+    ['notes.md', 'text/plain; charset=utf-8'],   // markdown goes out as plain text (never text/markdown or html)
     ['clip.mp4', 'video/mp4'],
     ['voice.m4a', 'audio/mp4'],
     ['11111111-2222-3333-4444-555555555555-my_file.v2.png', 'image/png'],
