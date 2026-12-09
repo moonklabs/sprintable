@@ -5,7 +5,9 @@
 #   • the candidate is validated by the running Caddy container itself (`caddy validate`) BEFORE it replaces anything; a reload that fails puts the old file back and reloads again;
 #   • the replacement is atomic (write next to the file, rename): a crash leaves the old or the new file, never half of one;
 #   • the release's own file is kept as Caddyfile.release for `off`; a second `on` never overwrites it with the door file;
-#   • the VM's deploy timer is stopped while door mode is on (a deploy would put the release's Caddyfile back and send people to this VM's stale app) and started again by `off` — only if `on` stopped it.
+#   • the VM's deploy timer is stopped while door mode is on (a deploy would put the release's Caddyfile back and send people to this VM's stale app) and started again by `off` — only if `on` stopped it;
+#   • one door-mode run at a time (its own lock), and `on` / `off` wait for a deploy that is running right now (the deployer's own lock) before they change anything — a deploy that is half way
+#     would otherwise install the release's Caddyfile after the swap. Never run deployer.py by hand while door mode is on (RUNBOOK §14).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -16,6 +18,7 @@ install_dir="$(cfg_opt install_dir /opt/sprintable)"
 dir="$install_dir/runtime/caddy"            # the folder the stack's Caddy mounts as /etc/caddy (read-only inside); the host side writes it
 door_src="${DOOR_CADDYFILE:-$install_dir/bin/Caddyfile.door}"
 stopped_marker="$install_dir/runtime/door-mode.timer-stopped"
+state_dir="$(cfg_opt state_dir /var/lib/sprintable-deploy)"
 
 usage() { echo "usage: $0 on | off | status" >&2; exit 2; }
 [ "$#" -eq 1 ] || usage
@@ -33,6 +36,40 @@ place() { # place <source file> — atomic replace of the live Caddyfile
   cp "$1" "$tmp" && chmod 0644 "$tmp" && sync "$tmp" && mv -f "$tmp" "$dir/Caddyfile"
 }
 
+# locks: held by file descriptors 8 (this script) and 9 (the deployer's lock file) until the script ends. A lock taken by the python child stays: it belongs to the open file, which this shell keeps open.
+lock_wait() { # lock_wait <fd> <seconds> — wait up to <seconds> for an exclusive lock on the file open as <fd>
+  python3 -c '
+import fcntl, sys, time
+fd, limit = int(sys.argv[1]), float(sys.argv[2])
+end = time.monotonic() + limit
+while True:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if time.monotonic() >= end:
+            sys.exit(1)
+        time.sleep(0.5)
+' "$1" "$2"
+}
+timer_stopped_by_me=no; committed=no
+cleanup() { # an `on` that stops half way gives the timer back (the marker is made BEFORE the stop, so every way out of it is covered)
+  local rc=$?
+  if [ "$committed" != yes ] && [ "$timer_stopped_by_me" = yes ]; then
+    systemctl start sprintable-deploy.timer || true
+    rm -f "$stopped_marker"
+  fi
+  exit "$rc"
+}
+if [ "$1" = on ] || [ "$1" = off ]; then
+  trap cleanup EXIT
+  mkdir -p "$install_dir/runtime" "$state_dir"
+  exec 8> "$install_dir/runtime/door-mode.lock"
+  lock_wait 8 0 || { echo "another door-mode.sh is running" >&2; exit 1; }
+  exec 9> "$state_dir/lock"
+  lock_wait 9 "${DOOR_DEPLOY_WAIT:-900}" || { echo "a deploy is still running after ${DOOR_DEPLOY_WAIT:-900} s — nothing changed" >&2; exit 1; }
+fi
+
 case "$1" in
   on)
     [ -f "$door_src" ] || { echo "$door_src is missing (re-run bootstrap.sh)" >&2; exit 1; }
@@ -44,16 +81,20 @@ case "$1" in
     was_on=no; ! in_door_mode || was_on=yes
     if [ "$was_on" = no ]; then cp "$dir/Caddyfile" "$dir/Caddyfile.release"; fi
     prev="$dir/.Caddyfile.prev"; cp "$dir/Caddyfile" "$prev"
-    if [ "$(systemctl is-active sprintable-deploy.timer || true)" = active ]; then systemctl stop sprintable-deploy.timer && : > "$stopped_marker"; fi
+    if [ "$(systemctl is-active sprintable-deploy.timer || true)" = active ]; then
+      : > "$stopped_marker"; timer_stopped_by_me=yes   # the record first, the stop after it
+      systemctl stop sprintable-deploy.timer
+    fi
     place "$door_src"
     if ! reload "$cid"; then
       echo "reload failed — putting the previous Caddyfile back" >&2
       place "$prev"; reload "$cid" > /dev/null || true
       rm -f "$prev"
-      if [ "$was_on" = no ]; then rm -f "$dir/Caddyfile.release"; if [ -f "$stopped_marker" ]; then systemctl start sprintable-deploy.timer && rm -f "$stopped_marker"; fi; fi
+      if [ "$was_on" = no ]; then rm -f "$dir/Caddyfile.release"; fi   # the timer is given back by the exit trap
       exit 1
     fi
     rm -f "$prev"
+    committed=yes
     echo "door mode ON — the app name, the API name and the realtime name now go to 172.17.0.1:18053 / :18058 (the Mac). The VM deploy timer is stopped." ;;
   off)
     in_door_mode || { echo "door mode is not on (no Caddyfile.release) — nothing to do"; exit 0; }

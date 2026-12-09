@@ -132,7 +132,7 @@ _FAKE_SYSTEMCTL = r"""#!/bin/sh
 echo "systemctl $*" >> "$FAKE_LOG"
 case "$1" in
   is-active) cat "$FAKE_TIMER" ;;
-  stop) echo inactive > "$FAKE_TIMER" ;;
+  stop) [ -z "${FAKE_STOP_FAIL:-}" ] || exit 1; echo inactive > "$FAKE_TIMER" ;;
   start) echo active > "$FAKE_TIMER" ;;
 esac
 """
@@ -154,7 +154,9 @@ class _Door:
         (self.dir / "Caddyfile").write_text(self.release_text)
         shutil.copytree(_VM / "bin", tmp / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
         self.cfg = tmp / "deployer.json"
-        self.cfg.write_text(json.dumps({"install_dir": str(self.install)}))
+        self.state = tmp / "state"
+        self.state.mkdir()
+        self.cfg.write_text(json.dumps({"install_dir": str(self.install), "state_dir": str(self.state)}))
         self.fakes = tmp / "fakes"
         self.fakes.mkdir()
         for name, body in (("docker", _FAKE_DOCKER), ("systemctl", _FAKE_SYSTEMCTL), ("ss", _FAKE_SS)):
@@ -263,3 +265,60 @@ def test_bad_arguments_and_a_missing_door_file_are_refused(door: _Door) -> None:
     door.door.unlink()
     p = door.run("on")
     assert p.returncode == 1 and "Caddyfile.door is missing" in p.stderr and door.live() == door.release_text
+
+
+# ───────────────────────── locks and the timer marker (codex review of PR 6315) ─────────────────────────
+
+
+def _hold(path: Path) -> subprocess.Popen[str]:
+    """another process holding an exclusive lock on <path> until its stdin closes"""
+    p = subprocess.Popen(["python3", "-c", "import fcntl,sys;f=open(sys.argv[1],'w');fcntl.flock(f,fcntl.LOCK_EX);print('held',flush=True);sys.stdin.read()", str(path)],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert p.stdout is not None and p.stdout.readline().strip() == "held"
+    return p
+
+
+def _release(p: subprocess.Popen[str]) -> None:
+    assert p.stdin is not None
+    p.stdin.close()
+    p.wait(timeout=10)
+
+
+def test_a_deploy_that_is_running_right_now_holds_door_mode_back_and_nothing_changes(door: _Door) -> None:
+    deploy = _hold(door.state / "lock")
+    try:
+        p = door.run("on", DOOR_DEPLOY_WAIT="1")
+    finally:
+        _release(deploy)
+    assert p.returncode == 1 and "a deploy is still running" in p.stderr
+    assert door.live() == door.release_text and not (door.dir / "Caddyfile.release").exists() and door.timer.read_text().strip() == "active"
+    assert "caddy reload" not in door.logged() and "systemctl stop" not in door.logged()
+    assert door.run("on").returncode == 0, "with the deploy over it goes through"
+
+
+def test_off_waits_for_a_running_deploy_too(door: _Door) -> None:
+    assert door.run("on").returncode == 0
+    deploy = _hold(door.state / "lock")
+    try:
+        p = door.run("off", DOOR_DEPLOY_WAIT="1")
+    finally:
+        _release(deploy)
+    assert p.returncode == 1 and door.live() == (_VM / "Caddyfile.door").read_text()
+
+
+def test_two_door_mode_runs_never_overlap(door: _Door) -> None:
+    other = _hold(door.install / "runtime" / "door-mode.lock")
+    try:
+        p = door.run("on")
+    finally:
+        _release(other)
+    assert p.returncode == 1 and "another door-mode.sh is running" in p.stderr
+    assert door.live() == door.release_text and not (door.dir / "Caddyfile.release").exists() and "caddy" not in door.logged()
+
+
+def test_a_stop_of_the_timer_that_fails_leaves_the_timer_running_and_no_marker(door: _Door) -> None:
+    p = door.run("on", FAKE_STOP_FAIL="1")
+    assert p.returncode != 0
+    assert door.timer.read_text().strip() == "active" and "systemctl start sprintable-deploy.timer" in door.logged()
+    assert not (door.install / "runtime" / "door-mode.timer-stopped").exists()
+    assert door.live() == door.release_text
