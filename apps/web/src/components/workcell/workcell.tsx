@@ -33,7 +33,7 @@ export interface WorkcellBrief {
    * i18n·"본문 AC 보기" 링크 배선이 한 곳에 모인다. */
   dod: string | null;
   /** story #2993(PO 확定①) — 에이전트 단독배정 스토리도 Workcell을 렌더한다(허구 human
-   * 금지 원칙은 유지 — 없으면 null로 정직하게 "책임자 미지정" 표시, 지어내지 않음). */
+   * 금지 원칙은 유지 — 없으면 null로 정직하게 "담당자 없음" 표시, 지어내지 않음). */
   owner: WorkcellOwner | null;
   agent?: WorkcellAgent;
   scopes?: string[];
@@ -287,7 +287,7 @@ export function Workcell({ title, pipelineStage, brief, run, evidence, conversat
               보임). #3339(2921 아바타 단일통합)가 ProofAvatar를 폐기·Avatar로 수렴시켰다 —
               여기도 그 정본을 그대로 소비(신규 변형 0). Brief 구획의 중복 표기는 제거(SSOT=
               헤더 이 한 자리). story #2993(PO 확定①) — owner=null(에이전트 단독배정)이면
-              지어내지 않고 "책임자 미지정" 정직 표시(muted). */}
+              지어내지 않고 "담당자 없음" 정직 표시(muted). */}
           <div className={cn('flex flex-wrap items-center gap-3.5 text-editorial-meta text-ds-ink-3', headerOwns ? 'mt-0' : 'mt-2')}>
             <span className="inline-flex items-center gap-1.5">
               {brief.owner ? (

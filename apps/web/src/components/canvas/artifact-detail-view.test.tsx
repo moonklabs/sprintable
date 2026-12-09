@@ -161,7 +161,7 @@ describe('ArtifactDetailView — 새 좌표 코멘트 생성(story #2725, standa
       setter.call(textarea, '여기 확인 부탁');
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const submitButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '코멘트')!;
+    const submitButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '댓글')!;
     await act(async () => { submitButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -174,7 +174,7 @@ describe('ArtifactDetailView — 새 좌표 코멘트 생성(story #2725, standa
   });
 });
 
-// story #4343 — «버전 계보» 레일이 버전이 몇 개든 늘 한 줄(현재)만 보였다: 상세 응답은 현재 버전 하나뿐이고(`adaptArtifactDetail` → [version]),
+// story #4343 — «버전 기록» 레일이 버전이 몇 개든 늘 한 줄(현재)만 보였다: 상세 응답은 현재 버전 하나뿐이고(`adaptArtifactDetail` → [version]),
 // 같은 화면이 이미 받는 버전 목록(`GET /{id}/versions`)은 코멘트에만 썼다(dev 60e7e6cf 실측: 목록 8 · 레일 1).
 // 이제 레일 줄 = 목록 수 · 현재/기준/선택 표시 · 이전 버전을 고르면 그 버전 실물(`GET /{id}/versions/{n}`)이 뷰어에 뜬다.
 // `versions: [version]`로 되돌리면(목록 안 합침) 레일이 한 줄이 되어 RED.

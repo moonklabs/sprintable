@@ -1375,7 +1375,7 @@ describe('GateDetailPage — 결정 패널 낱말 하나 «반려» · 눈썹 �
     expect(container.textContent).not.toContain(claim.label);
   });
 
-  it('눈썹: 완료 주장(qa) → 기본 «에이전트 주장 · 완료했다고 말해요»', async () => {
+  it('눈썹: 완료 주장(qa) → 기본 «에이전트 보고 · 끝냈다고 말해요»', async () => {
     await mount(gate({ can_approve: true, gate_type: 'qa' }));
     expect(eyebrow()).toBe(claim.label);
   });

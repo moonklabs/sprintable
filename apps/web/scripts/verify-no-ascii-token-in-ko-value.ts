@@ -112,7 +112,7 @@ export const ALLOWLIST: ReadonlySet<string> = new Set<string>([
 //    전환 — 값이 사라져 이 축엔 안 남음.
 export const TOKEN_ALLOWLIST: ReadonlySet<string> = new Set<string>([
   'API', 'AI', 'URL', 'MCP', 'ID', 'SSE', 'UTM', 'HTML', 'JSON', 'LLM', 'CI', 'SHA', 'DM',
-  'STT', 'CSV', 'SLA', 'PDF', 'HTTP', 'SDK', 'HTTPS', 'POST', 'BYOM', 'PC',
+  'STT', 'CSV', 'SLA', 'PDF', 'HTTP', 'SDK', 'HTTPS', 'POST', 'PC',
   'UI', 'PNG', 'CTA', 'SNS', 'GB', 'SSO', 'BYO', 'TOTP', 'QR', 'MB', 'PR',
   'QA', 'PO', 'AU',
   // story #4427(유나 ⑥ 문구 채택 2026-09-29 07:16Z) — «회사 IT 관리자»(데스크톱 첫 실행 설정 실패 ⑥ · 유나 확정 문구). 한국어에서 굳은

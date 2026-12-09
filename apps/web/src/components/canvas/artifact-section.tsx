@@ -50,7 +50,7 @@ export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T |
   }
 }
 
-/** story #4343 — 코멘트(결과 연결 ↳ vN)와 «버전 계보» 레일이 같은 버전 목록을 쓴다 — 한 번 받아 둘 다에 넘긴다(같은 GET 두 번 0). */
+/** story #4343 — 코멘트(결과 연결 ↳ vN)와 «버전 기록» 레일이 같은 버전 목록을 쓴다 — 한 번 받아 둘 다에 넘긴다(같은 GET 두 번 0). */
 export async function loadArtifactThreadsAndVersions(
   artifactId: string, nodes: ArtifactNode[],
 ): Promise<{ threads: CommentThread[]; versionSummaries: BeArtifactVersionSummary[] | null }> {

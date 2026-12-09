@@ -380,8 +380,8 @@ describe('[SID:4542] the tool by its name · the computer once', () => {
     await render();
     const box = container.querySelector('[data-testid="agent-permission-net-confirm"]');
     expect(box?.textContent).toContain('gitlab.com 연결을 허용하고 이어 갈까요');
-    expect(box?.textContent).toContain('에이전트가 이 주소에 연결하려다 멈췄어요. 허용하면 이 에이전트의 허용 주소에 더하고, 에이전트에게 다시 해 보라고 넘겨요.');
-    expect(box?.textContent).toContain('이 에이전트에만 · 이 주소만 허용돼요 — 에이전트 설정에서 뺄 수 있어요');
+    expect(box?.textContent).toContain('에이전트가 이 주소에 연결하려다 멈췄어요. 허용하면 이 에이전트의 허용 주소에 추가하고, 에이전트가 다시 시도하게 해요.');
+    expect(box?.textContent).toContain('이 에이전트에만 · 이 주소만 허용돼요 — 에이전트 설정에서 삭제할 수 있어요');
     expect(container.querySelector('p.font-mono')).toBeNull();
     expect(container.querySelector('[data-testid="agent-permission-net"]')).toBeNull();
   });

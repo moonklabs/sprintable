@@ -165,7 +165,7 @@ interface EvidenceSectionProps {
  * 배선. 유나 S4 핸드오프 §3/§4 + claimed-vs-verified-spec-handoff §3 준수.
  * "근거 보기" 클릭 시에만 evidence 리스트를 호출한다(디디 BE 가이드 — 리스트 렌더 시 카드마다
  * 부르지 않는 게 정합, self_reported 하나로 Lv0 씰 표시는 충분). 그래서 fetch 전엔 건수를 모른다 —
- * Lv1 라벨은 펼치기 전엔 카운트 없이 "증명된 완결"만, 펼친 후 실 카운트로 채워진다.
+ * Lv1 라벨은 펼치기 전엔 카운트 없이 "검증된 완료"만, 펼친 후 실 카운트로 채워진다.
  *
  * Lv0/Lv1 씰은 story/task 응답에 이미 동봉된 human_verified_by/at으로 즉시 정확하게 렌더된다
  * (evidence 리스트 fetch를 기다릴 필요 없음 — verified 여부/who/when은 집계 필드).
@@ -289,10 +289,10 @@ export function EvidenceSection({
   // story #4284 — 실존인데 이름 없는 구성원은 «이름 없는 구성원»(목록에 없으면 예전처럼 표시 안 함).
   const signerName = signerId && memberMap[signerId] ? memberDisplayLabel(memberMap[signerId].name, tCommon) : null;
   // E-VERIFY P0-04 — Lv0/Lv1 씰은 이 자리에서 즉시 정확하게(evidence fetch 대기 없이): verified는
-  // human_verified_by 실명(who), claimed는 "에이전트 주장"(self_reported엔 who가 없어 일반화,
+  // human_verified_by 실명(who), claimed는 "에이전트 보고"(self_reported엔 who가 없어 일반화,
   // §3 계약 그대로). 과거 무조건 초록 체크였던 자리 — human 미검증 건은 여기서 amber로 정정된다.
   // [SID:4286] 검증자 id 조각(앞 6자)을 이름 칸에 싣지 않는다 — 표에 없음 → «알 수 없는 구성원».
-  // [SID:4300] 표 = 프로젝트 범위 + 없을 때 조직 범위(스토리 패널이 채워 넘김). 받는 동안(null)은 이름 없이 «증명된 완결»만 —
+  // [SID:4300] 표 = 프로젝트 범위 + 없을 때 조직 범위(스토리 패널이 채워 넘김). 받는 동안(null)은 이름 없이 «검증된 완료»만 —
   // «알 수 없는 구성원 검증»이 먼저 섰다가 이름으로 바뀌는 거짓을 안 만든다.
   const verifiedByName = humanVerifiedBy
     ? memberLookup(memberMap, humanVerifiedBy, tCommon, { loaded: memberNamesLoaded })?.label ?? null

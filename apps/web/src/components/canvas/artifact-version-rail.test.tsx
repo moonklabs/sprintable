@@ -49,7 +49,7 @@ describe('ArtifactVersionRail (C1 Lv1 — lineage, raw 편집 나열 금지·의
       ),
     );
     expect(markup).toContain('지금');
-    expect(markup).toContain('정본');
+    expect(markup).toContain('원본');
   });
 
   it('renders the description slot toggle but keeps it collapsed by default (no slot content leaks into initial SSR markup)', () => {

@@ -365,7 +365,7 @@ describe('StoryDetailPanel — Workcell pipelineStage = story.trust_stage 직결
     expect(countOf(koMessages.workcell.pipelineQueued)).toBe(0);
   });
 
-  it('⭐story 4906 ⑩ + 4908: status in-review (stage claimed_done) → «리뷰 중» once, «완료 주장» never', async () => {
+  it('⭐story 4906 ⑩ + 4908: status in-review (stage claimed_done) → «리뷰 중» once, «완료 보고됨» never', async () => {
     await mountWithStatusAndStage('in-review', 'claimed_done');
     expect(currentStageLabel()).toBeNull();
     expect(countOf(koMessages.board.inReview)).toBe(1);
@@ -409,15 +409,15 @@ describe('StoryDetailPanel — Workcell 항상 렌더(story #2993)', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   }
 
-  it('에이전트만 배정(human 0)이어도 Workcell이 렌더되고 "책임자 미지정"이 정직하게 뜬다', async () => {
+  it('에이전트만 배정(human 0)이어도 Workcell이 렌더되고 "담당자 없음"이 정직하게 뜬다', async () => {
     await mount({ trust_stage: 'running', assignee_id: AGENT_ID, assignee_ids: [AGENT_ID] });
-    expect(container.textContent).toContain('책임자 미지정');
+    expect(container.textContent).toContain('담당자 없음');
     expect(container.textContent).toContain('에이전트군');
   });
 
   it('status=done(trust_stage=null)이어도 Workcell이 렌더되고 "파이프라인 범위 밖"이 정직하게 뜬다(합성 stage 없음)', async () => {
     await mount({ status: 'done', trust_stage: null, assignee_id: HUMAN_ID, assignee_ids: [HUMAN_ID] });
-    expect(container.textContent).toContain('완료 — 신뢰 파이프라인 범위 밖');
+    expect(container.textContent).toContain('완료 — 단계 표시 대상이 아니에요');
   });
 
   it('human_owner_member_id가 있으면 assigneeIds 스캔보다 우선한다(PO 확定③, 실데이터 우선)', async () => {
@@ -438,7 +438,7 @@ describe('StoryDetailPanel — Workcell 항상 렌더(story #2993)', () => {
     });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(container.textContent).toContain('진짜책임자');
-    expect(container.textContent).not.toContain('책임자 미지정');
+    expect(container.textContent).not.toContain('담당자 없음');
   });
 
   it('human_owner_member_id가 memberMap에 없으면(미해결 참조) 지어내지 않고 다음 우선순위(assigneeIds)로 폴백한다', async () => {
@@ -446,7 +446,7 @@ describe('StoryDetailPanel — Workcell 항상 렌더(story #2993)', () => {
       trust_stage: 'running', assignee_id: HUMAN_ID, assignee_ids: [HUMAN_ID],
       human_owner_member_id: 'unresolvable-ghost-id',
     });
-    expect(container.textContent).toContain('책임 책임자');
+    expect(container.textContent).toContain('담당자 책임자');
   });
 });
 
@@ -661,7 +661,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       root.render(wrap(<StoryDetailPanel story={storyB} tasks={[]} onClose={() => {}} memberMap={memberMap} />));
     });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 주장»)
+    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 보고됨»)
 
     // 이제야 story-a의 응답이 늦게 도착 — story-b 패널에 새면 안 된다.
     await act(async () => {
@@ -669,7 +669,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     });
 
-    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 주장»)
+    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 보고됨»)
   });
 
   // PO 리뷰 확장(PR#3363 codex 교차모델, 2026-08-22) — 위 두 테스트가 덮는 "다른 story로
@@ -811,7 +811,7 @@ describe('StoryDetailPanel — Workcell Evidence 구획 실배선(story #2922 W2
 
   it('신호가 하나도 없으면(게이트 0·self_reported/human_verified 둘 다 false) 정직한 빈 상태 그대로다', async () => {
     await mountEvidence({}, []);
-    expect(container.textContent).toContain('아직 증거 없음');
+    expect(container.textContent).toContain('아직 근거 없음');
   });
 });
 
