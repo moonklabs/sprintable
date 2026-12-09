@@ -138,7 +138,7 @@ describe('/organization/events — 마케팅 탭(AC1·AC2)', () => {
     await flush();
 
     // 4슬롯 다이얼로그가 열렸는지 — 계약 문구로 확認.
-    expect(document.body.textContent).toContain('워크플로우의 역할 자리마다 담당을 연결하세요.');
+    expect(document.body.textContent).toContain('워크플로우의 역할마다 담당을 연결해 주세요.');
 
     const projectSelect = document.body.querySelector<HTMLSelectElement>('#marketing-recipe-apply-project')!;
     await act(async () => {
@@ -364,7 +364,7 @@ describe('/organization/events — 마케팅 탭(AC1·AC2)', () => {
     await act(async () => { submitBtn.click(); });
     await flush();
 
-    expect(addToastMock).toHaveBeenCalledWith({ type: 'success', title: '배정 5건 저장 완료' });
+    expect(addToastMock).toHaveBeenCalledWith({ type: 'success', title: '배정 5건을 저장했어요' });
   });
 
   // story #4118 — 경고 확認 후 이어지는 «보류된» 성공 토스트(onOpenChange 자리, page.tsx
@@ -415,6 +415,6 @@ describe('/organization/events — 마케팅 탭(AC1·AC2)', () => {
     await act(async () => { confirmBtn.click(); });
     await flush();
 
-    expect(addToastMock).toHaveBeenCalledWith({ type: 'success', title: '배정 3건 저장 완료' });
+    expect(addToastMock).toHaveBeenCalledWith({ type: 'success', title: '배정 3건을 저장했어요' });
   });
 });

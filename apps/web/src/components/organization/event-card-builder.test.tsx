@@ -210,7 +210,7 @@ describe('the event card builder', () => {
     await draw(JSON.stringify({ blocks: [{ type: 'actions', actions: [{ label: '하나', action: 'publish', definition_key: 'org.acme.ok', auth: { role: ['pm'] } }, { label: '둘', action: 'publish', definition_key: 'org.acme.ok', auth: { role: ['qa'] } }] }] }));
     const all = () => Array.from(container.querySelectorAll(`input[aria-label="${T.actionRoles}"]`)) as HTMLInputElement[];
     expect(all().map((i) => i.value)).toEqual(['pm', 'qa']);
-    await act(async () => { (container.querySelector('button[aria-label="1번째 단추 빼기"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('button[aria-label="1번째 단추 삭제"]') as HTMLButtonElement).click(); });
     expect(all().map((i) => i.value)).toEqual(['qa']);
   });
 
