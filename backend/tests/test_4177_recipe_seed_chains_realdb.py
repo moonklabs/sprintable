@@ -68,7 +68,7 @@ _SNS_TEXT = "preset.marketing.social_text_post"
 
 _VERSIONS_DIR = Path(__file__).resolve().parents[1] / "alembic" / "versions"
 # 이 세 레시피의 시드 행을 만들거나 바꾸는 마이그레이션 — 리비전 순서 그대로.
-_SEED_MIGRATIONS = ("0396", "0398", "0399", "0400", "0401", "0402")
+_SEED_MIGRATIONS = ("0396", "0398", "0399", "0400", "0401", "0402", "0516")
 
 # story #4256 — 블로그 `verification` 멘션의 `pending_approval` 예시는 이 스토리의 초안이 하나면 그 실제 id를 싣는다(events.py ·
 # 발행 전 초안 1건 → 실제 id · 0건/2건 이상 → 자리 표시). 이 체인은 작성 단계가 초안 하나를 만드므로 예시를 고칠 곳이 없다.
