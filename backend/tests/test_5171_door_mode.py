@@ -136,6 +136,11 @@ case "$1" in
   start) [ -z "${FAKE_START_FAIL:-}" ] || exit 1; echo active > "$FAKE_TIMER" ;;
 esac
 """
+_FAKE_RM = r"""#!/bin/sh
+# a rm that refuses the one file named in FAKE_RM_FAIL (housekeeping deletes that fail), and is the real rm for everything else
+for a in "$@"; do case "$a" in *"${FAKE_RM_FAIL:-@@none@@}") echo "rm: $a: Permission denied" >&2; exit 1 ;; esac; done
+exec /bin/rm "$@"
+"""
 _FAKE_SS = r"""#!/bin/sh
 for p in $FAKE_PORTS; do echo "LISTEN 0 128 172.17.0.1:$p 0.0.0.0:*"; done
 """
@@ -159,7 +164,7 @@ class _Door:
         self.cfg.write_text(json.dumps({"install_dir": str(self.install), "state_dir": str(self.state)}))
         self.fakes = tmp / "fakes"
         self.fakes.mkdir()
-        for name, body in (("docker", _FAKE_DOCKER), ("systemctl", _FAKE_SYSTEMCTL), ("ss", _FAKE_SS)):
+        for name, body in (("docker", _FAKE_DOCKER), ("systemctl", _FAKE_SYSTEMCTL), ("ss", _FAKE_SS), ("rm", _FAKE_RM)):
             f = self.fakes / name
             f.write_text(body)
             f.chmod(0o755)
@@ -362,3 +367,18 @@ def test_the_exit_trap_is_best_effort_so_a_failing_cleanup_step_cannot_stop_the_
     """`set -e` is on for the script and the trap runs under it: the trap turns it off first (pinned as text — a failing rm cannot be staged portably)"""
     body = re.search(r"(?ms)^cleanup\(\) \{.*?^\}", (_VM / "bin/door-mode.sh").read_text()).group(0)  # type: ignore[union-attr]
     assert re.search(r"(?m)^\s*set \+e\b", body) and body.index("set +e") < body.index("systemctl start")
+
+
+def test_a_housekeeping_delete_that_fails_after_the_reload_does_not_undo_a_committed_on(door: _Door) -> None:
+    p = door.run("on", FAKE_RM_FAIL=".Caddyfile.prev")
+    assert p.returncode == 0, p.stderr
+    assert door.live() == (_VM / "Caddyfile.door").read_text() and (door.dir / "Caddyfile.release").read_text() == door.release_text
+    assert door.timer.read_text().strip() == "inactive", "Caddy serves the Mac: the deploy timer stays stopped"
+    assert door.logged().count("caddy reload") == 1, "nothing was rolled back, so nothing was reloaded again"
+
+
+def test_a_housekeeping_delete_that_fails_after_the_reload_does_not_undo_a_committed_off(door: _Door) -> None:
+    assert door.run("on").returncode == 0
+    p = door.run("off", FAKE_RM_FAIL="Caddyfile.release")
+    assert p.returncode == 0 and "could not remove" in p.stderr, p.stderr
+    assert door.live() == door.release_text and door.timer.read_text().strip() == "active", "the mode is off and the timer is back even though one file could not be removed"

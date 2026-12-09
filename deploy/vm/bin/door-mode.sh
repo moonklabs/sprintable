@@ -97,8 +97,8 @@ case "$1" in
       place "$prev"; reload "$cid" > /dev/null || true
       exit 1   # the exit trap removes the previous-file copy and the saved release file (this run's) and gives the timer back
     fi
-    rm -f "$prev"
-    committed=yes
+    committed=yes   # Caddy took the door file: from here nothing is rolled back; the copy below is housekeeping
+    rm -f "$prev" || echo "warning: could not remove $prev (harmless: a later run ignores a copy it did not make)" >&2
     echo "door mode ON — the app name, the API name and the realtime name now go to 172.17.0.1:18053 / :18058 (the Mac). The VM deploy timer is stopped." ;;
   off)
     if ! in_door_mode; then
@@ -112,7 +112,8 @@ case "$1" in
     cid="$(caddy_id)"
     place "$dir/Caddyfile.release"
     reload "$cid" || { echo "reload failed — the release's Caddyfile IS in place but Caddy did not take it; run: docker exec $cid caddy reload --config /etc/caddy/Caddyfile" >&2; exit 1; }
-    rm -f "$dir/Caddyfile.release"
+    committed=yes   # Caddy took the release's file: the mode IS off now, whatever the housekeeping below does
+    rm -f "$dir/Caddyfile.release" || echo "warning: could not remove $dir/Caddyfile.release — the live file IS the release's; remove that file by hand (status says «ON» until then)" >&2
     if [ -f "$stopped_marker" ]; then
       if systemctl start sprintable-deploy.timer; then rm -f "$stopped_marker"
       else echo "door mode is OFF (the release's Caddyfile is back) but sprintable-deploy.timer COULD NOT be started — the marker stays; run door-mode.sh off again" >&2; exit 1; fi
