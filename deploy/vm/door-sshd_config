@@ -1,0 +1,28 @@
+# story 5171 — the door link's own sshd (bootstrap.sh installs this as /etc/ssh/sshd_door_config; sprintable-door-sshd.service runs it; the VM's admin sshd on port 22 is untouched).
+# One user, one key, two remote ports on the docker bridge, nothing else: no shell, no local forward, no other port. The Mac's key line (authorized_keys of `tunnel`) repeats the two
+# ports with permitlisten=, so an edit of this file alone cannot widen them. The firewall lets only the Mac's two public addresses reach port 2222 (RUNBOOK «door mode»).
+Port 2222
+ListenAddress 0.0.0.0
+HostKey /etc/ssh/door_host_ed25519_key
+PidFile /run/sshd-door.pid
+AuthorizedKeysFile /var/lib/door-tunnel/.ssh/authorized_keys
+AllowUsers tunnel
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+UsePAM no
+X11Forwarding no
+AllowAgentForwarding no
+PermitTTY no
+PermitTunnel no
+AllowTcpForwarding remote
+GatewayPorts clientspecified
+PermitListen 172.17.0.1:18053 172.17.0.1:18058
+MaxAuthTries 2
+LoginGraceTime 10
+MaxStartups 3:50:10
+ClientAliveInterval 5
+ClientAliveCountMax 3
+LogLevel VERBOSE

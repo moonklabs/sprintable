@@ -1,0 +1,110 @@
+# story 5171 — DOOR MODE front door (bin/door-mode.sh puts this file in place of the release's Caddyfile; `door-mode.sh off` puts the release's back).
+# Same file as ./Caddyfile in every line except the three upstreams and two header_up lines (a test derives one from the other, so every pin of the standard file — retries,
+# unbuffered streams, filtered access log, no trusted proxies — holds here too): the app and the database run on the Mac behind NAT, and the Mac holds ONE outbound ssh connection
+# to this VM that opens two ports on the docker bridge address (172.17.0.1): 18053 → the Mac's door (the web app), 18058 → the Mac's backend. Nothing on this VM listens for them from outside.
+# The backend is told Host 127.0.0.1 (as every request of the Mac's own web server to its backend); the app name's Host stays what the browser sent (the door relay checks it).
+# While the Mac is away (its address changed, it sleeps, the link is down) nothing listens on those ports: the dial is refused, Caddy retries for 60 s (lb_try_duration), then the client gets a 502 — it is
+# meant to fail loudly; there is no fall-back to the VM's own app (its database is stale after the switch).
+# story 4796 — front door. Certificates are issued and renewed by Caddy itself (ports 80/443 must reach it).
+# Caddy overwrites any X-Forwarded-For a client sends (no trusted proxies are configured), so the backend's TRUST_FORWARDED_FOR sees the real peer.
+# The browser-facing API/MCP/realtime hosts are DNS-only (not behind the Cloudflare proxy) because long-lived SSE is buffered there (design doc §front door).
+{
+	email {$ACME_EMAIL}
+	# the default log of Caddy (its stream of errors, stderr): the same filter as the access log of the two sites below.
+	log {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+				request>uri delete
+			}
+		}
+	}
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$API_HOST}, {$REALTIME_HOST} {
+	# the access log, to stdout (docker logs; the compose logging limit applies: 5 files of 10 MB): it is how the VM's request rate is measured (story 4796: the machine traffic of the prod move, RUNBOOK §12).
+	# No credential is kept: the request headers and the response headers are removed (Caddy hides Authorization and Cookie by default, this keeps the rest of them out too) and so is the whole URI
+	# (one-time codes of OAuth callbacks travel in the query string, invitation and public-document tokens in the path: /api/v2/invites/{token}, /api/v2/public/docs/{token}). What is left: time, host, method, status, size, duration,
+	# and the client address (Caddy's remote_ip / client_ip, the same as Cloud Run's remoteIp in its request log): an address is personal data, so this log is read for its counts and is not shipped anywhere.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+				request>uri delete
+			}
+		}
+	}
+
+	# no `encode`: compressing would hold SSE frames back. flush_interval -1 sends every chunk as it arrives.
+	reverse_proxy 172.17.0.1:18058 {
+		header_up Host 127.0.0.1
+		flush_interval -1
+		# story 4947 — a deploy replaces `backend` / `frontend`; for ~25 s the name does not answer (dev 11-14, deploy-81: 491 × 502 → Cloudflare's error page). Hold the request and try the upstream again instead of a 502:
+		# a dial that fails (refused / unreachable — Caddy takes it that no byte of the request left) is tried again every 250 ms for at most 60 s (> twice the measured gap, < Cloudflare's 100 s proxy limit). A live upstream answers
+		# at once; the wait exists only while there is none; while the backend is really down a request waits the 60 s, then gets the 502. request_buffers: a retried request must still have its body — without it the second
+		# try goes out with an EMPTY body (measured, Caddy 2.8.4 "invalid Read on closed Body"). Up to 1 MiB is kept for that; the request is read in full before it is sent on (a slow upload waits here, not at the app). A body
+		# BIGGER than that is also tried again but arrives cut short — the app sees an aborted upload and the answer is the 502, as before this change (measured; pinned in test_4947). The same three lines on every
+		# reverse_proxy here; no host or path is named, so the production VM reads the same file.
+		lb_try_duration 60s
+		lb_try_interval 250ms
+		request_buffers 1MiB
+	}
+}
+
+{$APP_HOST} {
+	# the access log, to stdout (docker logs; the compose logging limit applies: 5 files of 10 MB): it is how the VM's request rate is measured (story 4796: the machine traffic of the prod move, RUNBOOK §12).
+	# No credential is kept: the request headers and the response headers are removed (Caddy hides Authorization and Cookie by default, this keeps the rest of them out too) and so is the whole URI
+	# (one-time codes of OAuth callbacks travel in the query string, invitation and public-document tokens in the path: /api/v2/invites/{token}, /api/v2/public/docs/{token}). What is left: time, host, method, status, size, duration,
+	# and the client address (Caddy's remote_ip / client_ip, the same as Cloud Run's remoteIp in its request log): an address is personal data, so this log is read for its counts and is not shipped anywhere.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+				request>uri delete
+			}
+		}
+	}
+
+	# story 4843 — `/api/v2/*` on the app name goes STRAIGHT to the backend, not through the web server's rewrite (next.config.ts `rewrites()` -> the API name -> this front door a second time). The agents' clients
+	# (a Bearer key, no cookie) reach the API on this name too, and their stream (`GET /api/v2/agent/stream`, ended by the backend every ~5 minutes on purpose) went through that rewrite: measured on dev, when the
+	# upstream of a rewritten response is cut the web server never ends the client's side of it (locally, Next 16.2.2: 20 of 20 left open, `head sent`, for good), so ~36 an hour piled up in `next-server` and in
+	# this front door (168 requests in flight here against 62 at the backend), and both processes grew by the day (prod 2026-11-01 -> 11-03: next-server 689 -> 1021 MB, caddy 327 -> 663 MB; the VM stopped answering
+	# on 11-04). Here a cut upstream ends the client's connection, and the response is not compressed (`encode` would hold back and re-encode an event stream: the API name has none either).
+	# The web UI does not use this path with its cookie (its calls go through its own `/api/...` routes, never `/api/v2/...` directly: the backend would answer 401 to a cookie), so nothing it depends on skips the web server.
+	handle /api/v2/* {
+		reverse_proxy 172.17.0.1:18058 {
+			header_up Host 127.0.0.1
+			flush_interval -1
+			# story 4947 — same retry lines as the first reverse_proxy of this file (see its comment)
+			lb_try_duration 60s
+			lb_try_interval 250ms
+			request_buffers 1MiB
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy 172.17.0.1:18053 {
+			flush_interval -1
+			# story 4947 — same retry lines as the first reverse_proxy of this file (see its comment)
+			lb_try_duration 60s
+			lb_try_interval 250ms
+			request_buffers 1MiB
+		}
+	}
+}
