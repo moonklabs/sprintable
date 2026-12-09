@@ -173,7 +173,7 @@ def build() -> dict:
             "hostkey_proof": "the computer signs (label.hostkey || setup_id || pubH_raw || u64 ts_ms) with its signing key; the server refuses a ts more than 60 s from its clock",
             "small_order": "an X25519 public key that, with its top bit cleared and reduced mod 2^255-19, is one of the five u-coordinates {0, 1, p-1, 325606250916557431795983626356110631294008115727848805560023387167927233504, 39382357235489614581723060781553021112529911719440698176882885853963445705823} is refused, and so is an all-zero shared secret",
         },
-        "secrets": {"sk_A_scalar": "0x" + "11" * 32, "sk_H_scalar": "0x" + "22" * 32, "eph_A_secret": X(EPH_A_SECRET), "eph_H_secret": X(EPH_H_SECRET)},
+        "secrets": {"A_scalar": "0x" + "11" * 32, "H_scalar": "0x" + "22" * 32, "eph_A_secret": X(EPH_A_SECRET), "eph_H_secret": X(EPH_H_SECRET)},
         "positive": {
             "inputs": {"pipe_id": X(PIPE_ID), "A_id": X(A_ID), "setup_id": X(SETUP_ID), "x_id": X(X_ID), "gen": GEN, "n_A": X(N_A), "n_H": X(N_H), "ts_A_ms": TS_A, "ts_H_ms": TS_H, "now_ms": NOW_MS,
                        "pubA_raw": X(pub_a), "pubH_raw": X(pub_h), "E_A": X(e_a), "E_H": X(e_h)},
@@ -333,5 +333,5 @@ def test_the_two_contract_files_are_the_bytes_the_app_repository_pins():
     import hashlib
 
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
-    assert sha(CONTRACT) == "4e0de1fe2f734f13ef18d97e34be6332dbb8b36ca8eb0fb8b5547f1e4197cfa3"
+    assert sha(CONTRACT) == "c8ae274e57d653a8fc8fc374dd3f68b47ee636778b32160811833453ad17c996"
     assert sha(CONTRACT.parent / "verify-wp-handshake-v1.mjs") == "41b47d22e2aa4f30fb73afa161f86186291749dd09513960e23f5e13df7732bb"
