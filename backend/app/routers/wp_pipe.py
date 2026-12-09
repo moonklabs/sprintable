@@ -12,7 +12,9 @@ the caller. The server reads no record: after the capability it copies bytes; be
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import re
 import time
 
 from fastapi import APIRouter, WebSocket
@@ -30,6 +32,9 @@ router = APIRouter(tags=["wp-pipe"])
 _NO_BODY_HEADERS = {"cache-control": "no-store"}
 LOOKUP_BUDGET_S = 0.25  # the device-token lookup (a database read) may take this long and no longer: a slow database must not make a refusal take longer than the floor, which would tell it apart
 _BEARER = "bearer "
+# A phone's ticket as the offer door hands it out: 32 random bytes as 64 lower-case hex. It can never be a device token: the one place that makes a device token is `desktop_relay.issue_device_token`
+# (`"sdt_" + token_urlsafe(32)`, 47 characters, and `s` `t` `_` are not hex digits), and `device_for_token` refuses anything that does not start with `sdt_` — the two shapes cannot overlap, and a test pins it.
+_TICKET = re.compile(r"[0-9a-f]{64}")
 
 
 async def _floor(started: float) -> None:
@@ -58,10 +63,18 @@ async def _device(token_header: str | None) -> tuple[str, str] | None:
 
 async def _credential(token_header: str | None) -> tuple[str, str, str] | None:
     """(organization, KIND, id) of what the caller authenticated as — None for anything else. Today the route knows one credential, a computer's
-    device token, so the kind is `computer` (the host role); a phone gets its own credential in session exchange 10b. The kind comes from HOW the
+    device token, so the kind is `computer` (the host role); a phone does not come through here — its ticket is judged by `connect` itself, from memory. The kind comes from HOW the
     caller was authenticated, never from anything the client sent."""
     who = await _device(token_header)
     return None if who is None else (who[0], "computer", who[1])
+
+
+def _ticket_of(token_header: str | None) -> bytes | None:
+    """the 32 ticket bytes when the header is `Bearer <64 lower-case hex>` — None for anything else (then the header is judged as a device token, as before). Looks at the SHAPE only: no database, no secret compared here"""
+    if not token_header or token_header[: len(_BEARER)].lower() != _BEARER:
+        return None
+    text = token_header[len(_BEARER):].strip()
+    return bytes.fromhex(text) if _TICKET.fullmatch(text) else None
 
 
 def _pipe_id(hex_id: str) -> bytes | None:
@@ -85,13 +98,19 @@ async def connect(ws: WebSocket, pipe_id_hex: str) -> None:
         pid = _pipe_id(pipe_id_hex)
         who = None
         why = "no_pipe"
-        if pid is not None:
-            try:
-                who = await asyncio.wait_for(_credential(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
-            except Exception:  # a database error or a lookup that took too long is a refusal like any other (the same 404), never a 500
-                who = None
-                why = "lookup_failed"
-        found = reg.find(pid, *who) if (pid is not None and who is not None) else None
+        ticket = _ticket_of(ws.headers.get("authorization"))
+        if pid is not None and ticket is not None:
+            # THE PHONE (session exchange 10b-3b-ii): its ticket opens only the phone side of the pipe it was made for. Memory only — not one database line on this path; a wrong ticket, a spent
+            # pipe, another pipe's ticket and a pipe that is not here are the same answer (the 404 below, after the same floor). The ticket is not spent here: the capability frame and `claim` spend it.
+            found = reg.find_by_ticket(pid, hashlib.sha256(ticket).digest())
+        else:
+            if pid is not None:
+                try:
+                    who = await asyncio.wait_for(_credential(ws.headers.get("authorization")), LOOKUP_BUDGET_S)
+                except Exception:  # a database error or a lookup that took too long is a refusal like any other (the same 404), never a 500
+                    who = None
+                    why = "lookup_failed"
+            found = reg.find(pid, *who) if (pid is not None and who is not None) else None
         if found is None:
             await _deny(ws, started, why)
             return

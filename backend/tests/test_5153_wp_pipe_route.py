@@ -12,7 +12,7 @@ import socket
 import pytest
 import uvicorn
 import websockets
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 
 from app.core.config import settings
 from app.routers import wp_pipe as route
@@ -77,10 +77,16 @@ async def rig(monkeypatch):
     monkeypatch.setattr(route, "REFUSAL_DELAY_S", 0.05)
     app = FastAPI()
     app.include_router(route.router)
+
+    @app.websocket("/other/echo")  # a stand-in for every other WebSocket route (the chat hub): the compression refusal must be the pipe's alone
+    async def other(ws: WebSocket):
+        await ws.accept()
+        await ws.close()
+
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     sock.listen(256)
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off"))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off", ws="app.core.ws_protocol:PipeAwareWebSocketProtocol"))  # the protocol the Dockerfile CMD names
     task = asyncio.create_task(server.serve(sockets=[sock]))
     while not server.started:
         await asyncio.sleep(0.01)
@@ -577,7 +583,7 @@ def test_the_route_is_registered_exactly_when_the_flag_is_on_in_the_real_app():
     import subprocess
     import sys
 
-    code = "from app.main import app; print(any('/wp/v1/pipe' in getattr(r, 'path', '') for r in app.routes))"
+    code = "from app.main import app; print(any(getattr(r, 'path', '').startswith('/wp/v1/pipe/') for r in app.routes))  # a top-level route: not under a mount or a prefix (the compression refusal in app/core/ws_protocol.py matches the path as it arrives)"
     for flag, expect in (("false", "False"), ("true", "True")):
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), env={**os.environ, "WP_PIPE_ENABLED": flag, "PYTHONPATH": "."})
         assert out.stdout.strip().splitlines()[-1] == expect, out.stderr[-500:]
@@ -699,3 +705,265 @@ async def test_a_socket_the_registry_would_not_hold_is_counted_by_its_own_word_n
         await asyncio.wait_for(c.recv(), 2)
     await rig.settle()
     assert rig.reg.refused == {"pending_full": 1} and rig.reg.snapshot()["preauth"] == 0
+
+
+# ───────────────────────── [SID:5153 · 10b-3b-ii] the phone's connect door: its ticket in the Authorization header, judged from memory ─────────────────────────
+# The header form was chosen by measurement on the iOS simulator (SocketRocket 0.7.1) and the Android emulator (OkHttp 4.9.2) — both carry `Authorization` to the upgrade untouched.
+
+
+def offer_with_ticket(rig: Rig, org="org1"):
+    ticket = os.urandom(32)
+    caps = {"a": os.urandom(32), "h": os.urandom(32)}
+    rig.kinds["devH"] = "computer"
+    pid = rig.reg.offer(org_id=org, member_id="member1", principals={"a": ("phone", "devA"), "h": ("computer", "devH")},
+                        cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()}, ticket_hash=hashlib.sha256(ticket).digest())
+    return pid, caps, ticket
+
+
+async def phone_connect(rig: Rig, pid, ticket: bytes, cap: bytes | None):
+    c = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer " + ticket.hex()}, max_size=None)
+    if cap is not None:
+        await c.send(cap)
+    return c
+
+
+@pytest.fixture
+def credential_calls(monkeypatch):
+    """counts every device-token lookup (the only place the route touches the database) — the phone's path must leave it at 0"""
+    calls = []
+    real = route._credential
+
+    async def counting(header):
+        calls.append(header)
+        return await real(header)
+
+    monkeypatch.setattr(route, "_credential", counting)
+    return calls
+
+
+async def test_a_phone_with_its_ticket_pairs_with_the_computer_and_bytes_go_both_ways_without_one_database_lookup(rig, credential_calls):
+    pid, caps, ticket = offer_with_ticket(rig)
+    a = await phone_connect(rig, pid, ticket, caps["a"])
+    assert credential_calls == []  # the phone's connect read no database line
+    h = await rig.connect(pid, "org1:devH", caps["h"])
+    await rig.settle()
+    assert len(credential_calls) == 1  # only the computer's token was looked up
+    await a.send(b"from phone")
+    assert await asyncio.wait_for(h.recv(), 3) == b"from phone"
+    await h.send(b"from computer")
+    assert await asyncio.wait_for(a.recv(), 3) == b"from computer"
+    await a.close()
+    await h.close()
+
+
+async def test_every_pre_upgrade_failure_of_the_ticket_path_is_the_same_404_as_the_device_path_and_reads_no_database(rig, credential_calls):
+    pid, caps, ticket = offer_with_ticket(rig)
+    other_pid, other_caps, other_ticket = offer_with_ticket(rig)
+    closed_pid, closed_caps, closed_ticket = offer_with_ticket(rig)
+    rig.reg.drop_device("phone", "devA")  # closes BOTH of the phone's pipes: «pid» and «other_pid» are gone now; the one made next is the only open pipe
+    live_pid, live_caps, live_ticket = offer_with_ticket(rig)
+    rig.kinds["devA"] = "phone"
+    cases = {
+        "the right ticket of a closed pipe": (pid.hex(), "Bearer " + ticket.hex()),
+        "the ticket of another pipe": (live_pid.hex(), "Bearer " + other_ticket.hex()),
+        "a random ticket": (live_pid.hex(), "Bearer " + os.urandom(32).hex()),
+        "a ticket for an unknown pipe": (os.urandom(16).hex(), "Bearer " + live_ticket.hex()),
+        "another process's pipe id": ((bytes(8) + live_pid[8:]).hex(), "Bearer " + live_ticket.hex()),
+        "an upper-case ticket (not a ticket shape: judged as a device token)": (live_pid.hex(), "Bearer " + live_ticket.hex().upper()),
+        "a ticket with a short body": (live_pid.hex(), "Bearer " + live_ticket.hex()[:62]),
+        "a ticket with an odd-length body": (live_pid.hex(), "Bearer " + live_ticket.hex()[:63]),
+        "a ticket without the bearer word": (live_pid.hex(), live_ticket.hex()),
+        "a ticket under another scheme": (live_pid.hex(), "Digest " + live_ticket.hex()),  # 7 characters like «Bearer »: only the scheme word tells it from a ticket
+        "a ticket with a long body": (live_pid.hex(), "Bearer " + live_ticket.hex() + "00"),
+        "no header": (live_pid.hex(), None),
+        "the ticket only in the query": (live_pid.hex() + "?ticket=" + live_ticket.hex(), None),
+        "a device token on a pipe it has no role in": (live_pid.hex(), "Bearer org1:stranger"),
+    }
+    seen = set()
+    for name, (target, header) in cases.items():
+        url = rig.url(target.split("?")[0]) + ("?" + target.split("?")[1] if "?" in target else "")
+        with pytest.raises(websockets.exceptions.InvalidStatus) as e:
+            await websockets.connect(url, additional_headers={"Authorization": header} if header else {})
+        r = e.value.response
+        seen.add((r.status_code, bytes(r.body), tuple(sorted((k.lower(), v) for k, v in r.headers.raw_items() if k.lower() in ("cache-control", "content-length")))))
+        assert name
+    assert len(seen) == 1 and next(iter(seen))[:2] == (404, b"")
+    assert rig.reg.open_pipes == 1  # the one open pipe was never touched
+    assert not any(h and h.lower().startswith("bearer ") and len(h) == 7 + 64 and h[7:].islower() for h in credential_calls)  # no ticket-shaped header went to the device-token lookup
+    assert ("Bearer " + live_ticket.hex()[:62]) in credential_calls and ("Bearer " + live_ticket.hex()[:63]) in credential_calls  # and anything that is NOT the ticket shape is judged as a device token, as before
+
+
+async def test_the_ticket_path_refusal_takes_at_least_the_floor_of_time(rig, monkeypatch):
+    pid, caps, ticket = offer_with_ticket(rig)
+    monkeypatch.setattr(route, "REFUSAL_DELAY_S", 0.3)
+    loop = asyncio.get_running_loop()
+    t0 = loop.time()
+    with pytest.raises(websockets.exceptions.InvalidStatus):
+        await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer " + os.urandom(32).hex()})
+    assert loop.time() - t0 >= 0.29
+
+
+async def test_a_wrong_capability_does_not_burn_the_ticket(rig):
+    pid, caps, ticket = offer_with_ticket(rig)
+    for bad in (os.urandom(32), os.urandom(31), b"", caps["h"]):
+        c = await phone_connect(rig, pid, ticket, bad)
+        with pytest.raises(websockets.exceptions.ConnectionClosed) as e:
+            await asyncio.wait_for(c.recv(), 3)
+        assert e.value.rcvd is not None and e.value.rcvd.code == 1000 and e.value.rcvd.reason == ""
+    assert rig.reg.counters.as_dict() == {"pipes": 1, "half": 0, "buffers": 0, "timers": 1}
+    a = await phone_connect(rig, pid, ticket, caps["a"])  # the same ticket with the right capability still opens it
+    await rig.settle()
+    assert rig.reg.counters.half == 1
+    await a.close()
+
+
+async def test_two_valid_connects_with_one_ticket_exactly_one_claims(rig):
+    pid, caps, ticket = offer_with_ticket(rig)
+    first, second = await asyncio.gather(phone_connect(rig, pid, ticket, caps["a"]), phone_connect(rig, pid, ticket, caps["a"]))
+    await rig.settle(10)
+    assert rig.reg.counters.half == 1  # one took the phone side
+    outcomes = []
+    for c in (first, second):
+        try:
+            await asyncio.wait_for(c.recv(), 0.5)
+            outcomes.append("data")
+        except asyncio.TimeoutError:
+            outcomes.append("held")
+        except websockets.exceptions.ConnectionClosed as e:
+            assert e.rcvd is not None and e.rcvd.code == 1000 and e.rcvd.reason == ""
+            outcomes.append("closed")
+    assert sorted(outcomes) == ["closed", "held"]
+    for c in (first, second):
+        await c.close()
+
+
+async def test_a_used_ticket_is_refused_after_the_pipe_has_ended_and_while_it_lives(rig):
+    pid, caps, ticket = offer_with_ticket(rig)
+    a = await phone_connect(rig, pid, ticket, caps["a"])
+    await rig.settle()
+    again = await phone_connect(rig, pid, ticket, caps["a"])  # the phone side is taken: closed, nothing changes
+    with pytest.raises(websockets.exceptions.ConnectionClosed):
+        await asyncio.wait_for(again.recv(), 3)
+    assert rig.reg.counters.half == 1
+    await a.close()
+    for _ in range(50):
+        if rig.reg.open_pipes == 0:
+            break
+        await asyncio.sleep(0.05)
+    assert rig.reg.open_pipes == 0
+    with pytest.raises(websockets.exceptions.InvalidStatus) as e:
+        await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer " + ticket.hex()})
+    assert e.value.response.status_code == 404 and bytes(e.value.response.body) == b""
+
+
+async def test_a_ticket_is_not_a_host_credential_and_a_ticket_of_pipe_a_does_not_open_pipe_b(rig):
+    pid, caps, ticket = offer_with_ticket(rig)
+    pid_b, caps_b, ticket_b = offer_with_ticket(rig)
+    host_cap_with_the_ticket = await phone_connect(rig, pid, ticket, caps["h"])  # the ticket only ever claims the phone side: the host's capability does not fit it
+    with pytest.raises(websockets.exceptions.ConnectionClosed):
+        await asyncio.wait_for(host_cap_with_the_ticket.recv(), 3)
+    with pytest.raises(websockets.exceptions.InvalidStatus) as e:
+        await websockets.connect(rig.url(pid_b), additional_headers={"Authorization": "Bearer " + ticket.hex()})
+    assert e.value.response.status_code == 404
+    assert rig.reg.counters.half == 0 and rig.reg.open_pipes == 2
+
+
+async def test_a_device_token_shaped_like_a_ticket_never_leaks_into_the_phone_path_and_is_the_same_404(rig, monkeypatch):
+    pid, caps, ticket = offer_with_ticket(rig)
+    looked_up = []
+
+    async def accept_anything(header):  # even a lookup that would accept EVERY header as the computer's own device
+        looked_up.append(header)
+        return ("org1", "computer", "devH")
+
+    monkeypatch.setattr(route, "_credential", accept_anything)
+    lookalike = os.urandom(32).hex()  # 64 lower-case hex: the shape of a ticket, not the hash of this pipe's one
+    with pytest.raises(websockets.exceptions.InvalidStatus) as e:
+        await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer " + lookalike})
+    assert e.value.response.status_code == 404 and bytes(e.value.response.body) == b""
+    assert looked_up == []  # judged as a ticket, found nothing, and never handed on as a device token
+
+
+def test_a_real_device_token_can_never_have_the_ticket_shape():
+    import secrets
+
+    from app.services.desktop_relay import TOKEN_PREFIX
+
+    assert TOKEN_PREFIX == "sdt_" and not set(TOKEN_PREFIX) <= set("0123456789abcdef")  # `s` `t` `_` are no hex digits: the prefix alone rules every device token out
+    for _ in range(2000):
+        token = TOKEN_PREFIX + secrets.token_urlsafe(32)  # exactly how `issue_device_token` makes one
+        assert route._ticket_of("Bearer " + token) is None and len(token) != 64
+
+
+async def test_a_ticket_and_a_capability_never_appear_in_logs_errors_or_metrics(rig, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    pid, caps, ticket = offer_with_ticket(rig)
+    secrets_ = [ticket.hex(), caps["a"].hex(), caps["h"].hex(), (hashlib.sha256(ticket).hexdigest())]
+    wrong = os.urandom(32)
+    bad = await phone_connect(rig, pid, ticket, wrong)
+    with pytest.raises(websockets.exceptions.ConnectionClosed):
+        await asyncio.wait_for(bad.recv(), 3)
+    with pytest.raises(websockets.exceptions.InvalidStatus):
+        await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer " + wrong.hex()})
+    a = await phone_connect(rig, pid, ticket, caps["a"])
+    await rig.settle()
+    secrets_ += [wrong.hex()]
+    await a.close()
+    for _ in range(50):  # the pipe's end is what makes the registry log
+        if rig.reg.open_pipes == 0:
+            break
+        await asyncio.sleep(0.05)
+    # everything OUR code logged (the websockets library's own wire trace — both the test client's and uvicorn's — prints headers at DEBUG and is not ours; production runs at INFO)
+    ours = "\n".join(r.getMessage() for r in caplog.records if not r.name.startswith("websockets"))
+    assert "wp_pipe closed" in ours  # the capture did see our own log lines
+    seen_text = ours + repr(rig.reg.snapshot()) + repr(rig.reg.refused) + repr(rig.reg.counters.as_dict())
+    for s in secrets_:
+        assert s not in seen_text
+    assert "Bearer" not in ours
+
+
+async def test_the_pipe_refuses_a_compression_offer_on_both_ways_in_and_every_other_route_still_negotiates(rig):
+    """Android's OkHttp offers `permessage-deflate` on every upgrade and React Native cannot turn it off. The pipe carries only encrypted bytes: its 101 answer must carry NO
+    `Sec-WebSocket-Extensions`, for a phone (ticket) and for a computer (device token); the chat hub's route is untouched (PO ruling 2026-12-09)."""
+    from app.core.ws_protocol import PIPE_PATH_PREFIX
+
+    assert route.router.routes[0].path.startswith(PIPE_PATH_PREFIX)  # the class and the route agree on where the pipe lives
+    pid, caps, ticket = offer_with_ticket(rig)
+    offer = {"Sec-WebSocket-Extensions": "permessage-deflate"}  # the shape OkHttp sends, set by hand
+    a = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer " + ticket.hex(), **offer}, compression=None, max_size=None)
+    h = await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devH", **offer}, compression=None, max_size=None)
+    assert "Sec-WebSocket-Extensions" not in a.response.headers and "Sec-WebSocket-Extensions" not in h.response.headers
+    await a.send(caps["a"])
+    await h.send(caps["h"])
+    await rig.settle()
+    await a.send(b"x" * 4000)  # and it still works, uncompressed
+    assert await asyncio.wait_for(h.recv(), 3) == b"x" * 4000
+    # and the library's own client, which offers compression by default, ends with none negotiated
+    pid2, caps2, ticket2 = offer_with_ticket(rig)
+    d = await websockets.connect(rig.url(pid2), additional_headers={"Authorization": "Bearer " + ticket2.hex()}, max_size=None)
+    assert list(d.protocol.extensions) == []
+    # the same pipe reached by a path that is spelled differently (percent-escaped letters, a query): decoded the way the router decodes it, so it is the pipe's and refuses too
+    for spelled in (rig.url(pid2).replace("/wp/", "/%77p/"), rig.url(pid2).replace("/pipe/", "/%70ipe/"), rig.url(pid2) + "?x=1"):
+        pid3, caps3, ticket3 = offer_with_ticket(rig)
+        spelled = spelled.replace(pid2.hex(), pid3.hex())
+        e = await websockets.connect(spelled, additional_headers={"Authorization": "Bearer " + ticket3.hex(), **offer}, compression=None, max_size=None)
+        assert "Sec-WebSocket-Extensions" not in e.response.headers, spelled
+        await e.close()
+    # the contrast: any other route accepts the same offer
+    other = await websockets.connect(f"ws://127.0.0.1:{rig.port}/other/echo")  # the same default client: here the server DOES settle on permessage-deflate
+    assert [type(x).__name__ for x in other.protocol.extensions] == ["PerMessageDeflate"] and "Sec-WebSocket-Extensions" in other.response.headers
+    for c in (a, h, d, other):
+        await c.close()
+
+
+def test_the_compression_refusal_recognises_every_spelling_the_router_sends_to_the_pipe_and_nothing_else():
+    from app.core.ws_protocol import is_pipe_target
+
+    pid = "ab" * 16
+    for yes in (f"/wp/v1/pipe/{pid}", f"/wp/v1/pipe/{pid}?x=1", f"/%77p/v1/pipe/{pid}", f"/wp/v1/%70ipe/{pid}", f"/wp/v1/pipe/{pid[:-1]}%61", f"/wp/v1/pipe%2F{pid}"):  # the last: uvicorn decodes the whole path, so an escaped slash IS the pipe's slash
+        assert is_pipe_target(yes), yes
+    assert is_pipe_target(f"/wp/v1/pipe/{pid}/")  # a deliberate false positive: a trailing slash is a 404 at the router (exact match, no redirect), but refusing compression there costs nothing
+    for no in ("/ws", "/api/v2/chat/ws", "/wp/v1/pipes/x", "/wp/v1/pipe", "/x/wp/v1/pipe/" + pid, "//wp/v1/pipe/" + pid, "/WP/v1/pipe/" + pid, "/wp/v1/pipe?/" + pid, ""):
+        assert not is_pipe_target(no), no  # none of these reaches the pipe route (Starlette matches the decoded path literally, with case, and does not fold slashes or dots)
