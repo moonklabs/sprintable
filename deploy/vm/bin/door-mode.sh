@@ -87,7 +87,10 @@ case "$1" in
     was_on=no; ! in_door_mode || was_on=yes
     if [ "$was_on" = no ]; then cp "$dir/Caddyfile" "$dir/Caddyfile.release"; release_saved_by_me=yes; fi
     cp "$dir/Caddyfile" "$prev"; prev_made_by_me=yes
-    if [ "$(systemctl is-active sprintable-deploy.timer || true)" = active ]; then
+    # the timer's state must be KNOWN before anything changes: «active» is stopped (marker first), «inactive» / «failed» is not running; anything else (systemd not answering) aborts
+    timer_state="$(systemctl is-active sprintable-deploy.timer || true)"
+    case "$timer_state" in active | inactive | failed) ;; *) echo "cannot tell whether sprintable-deploy.timer is running (systemctl said: «${timer_state:-nothing}») — nothing changed" >&2; exit 1 ;; esac
+    if [ "$timer_state" = active ]; then
       : > "$stopped_marker"; timer_stopped_by_me=yes   # the record first, the stop after it
       systemctl stop sprintable-deploy.timer
     fi

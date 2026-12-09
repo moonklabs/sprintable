@@ -382,3 +382,18 @@ def test_a_housekeeping_delete_that_fails_after_the_reload_does_not_undo_a_commi
     p = door.run("off", FAKE_RM_FAIL="Caddyfile.release")
     assert p.returncode == 0 and "could not remove" in p.stderr, p.stderr
     assert door.live() == door.release_text and door.timer.read_text().strip() == "active", "the mode is off and the timer is back even though one file could not be removed"
+
+
+@pytest.mark.parametrize("answer", ["unknown", "", "activating"])
+def test_a_timer_state_that_cannot_be_told_aborts_before_anything_is_committed(door: _Door, answer: str) -> None:
+    door.timer.write_text(answer + "\n")
+    p = door.run("on")
+    assert p.returncode == 1 and "cannot tell whether sprintable-deploy.timer is running" in p.stderr
+    assert door.live() == door.release_text and not (door.dir / "Caddyfile.release").exists() and "caddy reload" not in door.logged()
+    assert "door mode: off" in door.run("status").stdout
+
+
+@pytest.mark.parametrize("state", ["inactive", "failed"])
+def test_a_timer_that_is_not_running_is_left_alone(door: _Door, state: str) -> None:
+    door.timer.write_text(state + "\n")
+    assert door.run("on").returncode == 0 and "systemctl stop" not in door.logged()
