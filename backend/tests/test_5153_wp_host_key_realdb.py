@@ -111,8 +111,8 @@ async def test_a_proof_that_is_not_for_this_key_this_computer_and_this_time_is_r
         bad = {
             "signed by another key": _body(w.sid, SK, signer=SK2),
             "made for another computer": _body(w.sid, SK, for_setup=other.sid),
-            "a time outside the window (past)": _body(w.sid, SK, ts=now - 61_000),
-            "a time outside the window (future)": _body(w.sid, SK, ts=now + 61_000),
+            "a time outside the window (past)": lambda: _body(w.sid, SK, ts=int(time.time() * 1000) - 61_000),  # read when SENT, not when listed
+            "a time outside the window (future)": lambda: _body(w.sid, SK, ts=int(time.time() * 1000) + 61_000),
             "a signature of 63 bytes": {**_body(w.sid), "sig": _b(bytes(63))},
             "a key that is not on the curve": {**_body(w.sid), "public_key": _b(b"\x04" + bytes(64))},
             "a compressed key": {**_body(w.sid), "public_key": _b(b"\x02" + bytes(32))},
@@ -122,7 +122,7 @@ async def test_a_proof_that_is_not_for_this_key_this_computer_and_this_time_is_r
         }
         seen = set()
         for name, body in bad.items():
-            r = await _put(c, w, body)
+            r = await _put(c, w, body() if callable(body) else body)
             assert r.status_code == 422, (name, r.status_code, r.text)
             seen.add(r.text)
         assert len(seen) == 1  # the same bytes for every reason: it says nothing of what was wrong or sent

@@ -8,7 +8,7 @@ WHERE THIS DIFFERS FROM THE DESIGN TEXT (said once, here; the JSON repeats it in
   · `x_id` is 32 bytes in M1 (the offer made 256-bit values; the design said 16);
   · `gen` in M1 is the PAIRING's generation (u32; a generation beyond 2^32-1 cannot be put on the wire and is refused at the offer's side of the contract, never wrapped);
   · T2 carries `setup_id` once and no `host_id`: a computer is identified by its setup (design R1 had both);
-  · the AEAD's AAD carries the PLAINTEXT length.
+  · the AEAD's AAD carries the length of the SEALED record (ciphertext ‖ tag — the number the outer record carries).
 
 Encodings: integers are big-endian; every field has a fixed length (the table is all there is: no option, no variable order); a message whose length is not the table's is refused. A signature is raw `r ‖ s`, 64 bytes
 (P-256, SHA-256), never DER; signing is deterministic (RFC 6979) wherever the vectors are made. A public key on the wire is the uncompressed point, 65 bytes (0x04 ‖ X ‖ Y).
@@ -275,7 +275,7 @@ def _direction(direction: int) -> bytes:
 
 
 def seal_record(key: bytes, direction: int, sid: bytes, counter: int, plaintext: bytes) -> bytes:
-    return ChaCha20Poly1305(key).encrypt(record_nonce(counter), plaintext, _direction(direction) + u32(len(plaintext)) + sid)
+    return ChaCha20Poly1305(key).encrypt(record_nonce(counter), plaintext, _direction(direction) + u32(len(plaintext) + 16) + sid)  # the AAD carries the length of the SEALED record (ciphertext + tag): the number the outer record carries
 
 
 def open_record(key: bytes, direction: int, sid: bytes, counter: int, sealed: bytes) -> bytes:
@@ -284,6 +284,6 @@ def open_record(key: bytes, direction: int, sid: bytes, counter: int, sealed: by
     if len(sealed) < 16:
         raise HandshakeError("record")
     try:
-        return ChaCha20Poly1305(key).decrypt(nonce, sealed, aad_direction + u32(len(sealed) - 16) + sid)
+        return ChaCha20Poly1305(key).decrypt(nonce, sealed, aad_direction + u32(len(sealed)) + sid)
     except Exception as exc:  # noqa: BLE001 — any failure ends the connection; nothing says why
         raise HandshakeError("record") from exc
