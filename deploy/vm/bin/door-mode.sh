@@ -56,6 +56,7 @@ timer_stopped_by_me=no; committed=no; release_saved_by_me=no; prev_made_by_me=no
 prev="$dir/.Caddyfile.prev"
 cleanup() { # an `on` that stops half way puts everything back in this order: the live file, the saved release file, then the timer (and its marker only after the timer is really started)
   local rc=$?
+  set +e   # every step below is best-effort: a failing `rm` must not stop the timer from being started again
   if [ "$committed" != yes ]; then
     if [ "$prev_made_by_me" = yes ]; then place "$prev" || rc=1; rm -f "$prev"; fi   # only a copy THIS run made: a left-over one of a killed run is never put over the live file
     if [ "$release_saved_by_me" = yes ]; then rm -f "$dir/Caddyfile.release"; fi
@@ -100,12 +101,22 @@ case "$1" in
     committed=yes
     echo "door mode ON — the app name, the API name and the realtime name now go to 172.17.0.1:18053 / :18058 (the Mac). The VM deploy timer is stopped." ;;
   off)
-    in_door_mode || { echo "door mode is not on (no Caddyfile.release) — nothing to do"; exit 0; }
+    if ! in_door_mode; then
+      # a timer that an earlier `off` could not start again is started here (the marker says that `on` stopped it)
+      if [ -f "$stopped_marker" ]; then
+        systemctl start sprintable-deploy.timer && rm -f "$stopped_marker" && { echo "door mode is not on; the deploy timer is started again"; exit 0; }
+        echo "COULD NOT START sprintable-deploy.timer — the marker stays; try again" >&2; exit 1
+      fi
+      echo "door mode is not on (no Caddyfile.release) — nothing to do"; exit 0
+    fi
     cid="$(caddy_id)"
     place "$dir/Caddyfile.release"
     reload "$cid" || { echo "reload failed — the release's Caddyfile IS in place but Caddy did not take it; run: docker exec $cid caddy reload --config /etc/caddy/Caddyfile" >&2; exit 1; }
     rm -f "$dir/Caddyfile.release"
-    if [ -f "$stopped_marker" ]; then systemctl start sprintable-deploy.timer && rm -f "$stopped_marker"; fi
+    if [ -f "$stopped_marker" ]; then
+      if systemctl start sprintable-deploy.timer; then rm -f "$stopped_marker"
+      else echo "door mode is OFF (the release's Caddyfile is back) but sprintable-deploy.timer COULD NOT be started — the marker stays; run door-mode.sh off again" >&2; exit 1; fi
+    fi
     echo "door mode OFF — the release's Caddyfile is back (the stack's own backend and frontend answer again)." ;;
   status)
     if in_door_mode; then echo "door mode: ON"; else echo "door mode: off"; fi

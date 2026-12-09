@@ -344,3 +344,21 @@ def test_a_left_over_previous_file_of_a_killed_run_is_never_put_over_the_live_fi
     (door.dir / ".Caddyfile.prev").write_text("# stale copy of a run that was killed\n")
     p = door.run("off")
     assert p.returncode == 0 and door.live() == door.release_text
+
+
+def test_an_off_whose_timer_start_fails_says_so_and_a_second_off_starts_it(door: _Door) -> None:
+    assert door.run("on").returncode == 0
+    p = door.run("off", FAKE_START_FAIL="1")
+    marker = door.install / "runtime" / "door-mode.timer-stopped"
+    assert p.returncode == 1 and "COULD NOT be started" in p.stderr
+    assert door.live() == door.release_text and marker.exists() and door.timer.read_text().strip() == "inactive"
+    again = door.run("off")
+    assert again.returncode == 0 and "timer is started again" in again.stdout
+    assert door.timer.read_text().strip() == "active" and not marker.exists()
+
+
+
+def test_the_exit_trap_is_best_effort_so_a_failing_cleanup_step_cannot_stop_the_timer_from_coming_back() -> None:
+    """`set -e` is on for the script and the trap runs under it: the trap turns it off first (pinned as text — a failing rm cannot be staged portably)"""
+    body = re.search(r"(?ms)^cleanup\(\) \{.*?^\}", (_VM / "bin/door-mode.sh").read_text()).group(0)  # type: ignore[union-attr]
+    assert re.search(r"(?m)^\s*set \+e\b", body) and body.index("set +e") < body.index("systemctl start")
