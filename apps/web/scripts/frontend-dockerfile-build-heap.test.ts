@@ -50,6 +50,8 @@ describe('frontend Dockerfile 빌드 힙 상한(story #4225)', () => {
     const builder = s['builder'] ?? [];
     const env = builder.find((l) => /^ENV\s+NODE_OPTIONS=/.test(l)) ?? '';
     expect(env).toBe('ENV NODE_OPTIONS=--max-old-space-size=${NEXT_BUILD_HEAP_MB}');
+    // nothing later in the builder may set the limit again (`RUN NODE_OPTIONS=… pnpm build`, a second ENV): the argument would pass the test and do nothing
+    expect(builder.filter((l) => /NODE_OPTIONS|max-old-space-size/.test(l))).toEqual([env]);
   });
 
   it('Cloud Build는 이 인자를 넘기지 않는다 — 기본값 그대로 빌드(story 5171: 클라우드 빌드 무변화)', () => {
