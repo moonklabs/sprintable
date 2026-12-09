@@ -915,7 +915,7 @@ export function ApprovalsQueue() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="order-1 h-8 flex-1 gap-1 text-muted-foreground hover:text-destructive hover:ring-1 hover:ring-inset hover:ring-destructive sm:order-1 sm:flex-none"
+                  className="order-1 h-8 flex-1 gap-1 text-ds-body text-muted-foreground hover:text-destructive hover:ring-1 hover:ring-inset hover:ring-destructive sm:order-1 sm:flex-none"
                   disabled={disabled}
                   onClick={rejectOnClick}
                   aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: t('sigReject') })}
@@ -928,7 +928,7 @@ export function ApprovalsQueue() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="order-2 h-8 flex-1 text-muted-foreground sm:order-2 sm:flex-none"
+                  className="order-2 h-8 flex-1 text-ds-body text-muted-foreground sm:order-2 sm:flex-none"
                   disabled={disabled}
                   onClick={() => setDiscussTargetId(gate.id)}
                   aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: t('gateDiscussSubmit') })}
@@ -938,7 +938,7 @@ export function ApprovalsQueue() {
               </div>
               <Button
                 size="sm"
-                className="order-1 h-9 w-full gap-1.5 sm:order-3 sm:h-8 sm:w-auto"
+                className="order-1 h-9 w-full gap-1.5 text-ds-body sm:order-3 sm:h-8 sm:w-auto"
                 disabled={disabled || (requiresOptionChoice && !selectedOption)}
                 onClick={primaryOnClick}
                 aria-label={t('gateRowActionAriaLabel', { n: index + 1, label: disabled && !isSigFlow ? t('gateApproving') : primaryLabel })}

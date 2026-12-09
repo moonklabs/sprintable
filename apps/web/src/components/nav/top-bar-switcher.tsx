@@ -43,14 +43,14 @@ export function TopBarSwitcherHost({ orgs, currentOrgId, projects, currentProjec
 }
 
 const TRIGGER =
-  'inline-flex min-w-0 max-w-full items-center gap-ds-1 rounded-ds-tag text-ds-small text-ds-ink-3 outline-none hover:text-ds-ink data-[popup-open]:text-ds-ink disabled:pointer-events-none ' +
+  'inline-flex min-w-0 max-w-full items-center gap-ds-1 rounded-ds-tag text-ds-body font-normal text-ds-ink-3 outline-none hover:text-ds-ink data-[popup-open]:text-ds-ink disabled:pointer-events-none ' +
   'focus-visible:text-ds-ink focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background';
 
 /** A crumb that opens the project switcher's menu. Outside a host (a bare test of the path) it is the crumb's plain words. */
 export function TopBarSwitcherTrigger({ kind, label }: { kind: Kind; label: string }) {
   const t = useTranslations('nav');
   const ctx = useContext(SwitcherCtx);
-  if (!ctx) return <span className="min-w-0 truncate text-ds-small text-ds-ink-3">{label}</span>;
+  if (!ctx) return <span className="min-w-0 truncate text-ds-body font-normal text-ds-ink-3">{label}</span>;
   const { s, anchor, setAnchor } = ctx;
   const open = s.open && anchor === kind;
   return (

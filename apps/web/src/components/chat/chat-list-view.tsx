@@ -1091,7 +1091,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           variant="ghost"
           onClick={() => { setLoadingMore(true); void fetchConversations(myOffset, true); }}
           disabled={loadingMore}
-          className="h-auto w-full rounded-lg py-2 text-xs font-normal text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+          className="h-auto w-full rounded-lg py-2 text-ds-body font-normal text-muted-foreground transition hover:text-foreground disabled:opacity-50"
         >
           {loadingMore ? (
             tc('loading')
@@ -1153,7 +1153,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           type="button"
           variant="ghost"
           onClick={() => void fetchAllConversations(agentOffset, true)}
-          className="h-auto w-full rounded-lg py-2 text-xs font-normal text-muted-foreground transition hover:text-foreground"
+          className="h-auto w-full rounded-lg py-2 text-ds-body font-normal text-muted-foreground transition hover:text-foreground"
         >
           <span className="inline-flex items-center gap-1.5">
             {tc('loadMore')}

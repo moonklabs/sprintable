@@ -38,6 +38,7 @@ export function AgentIdentity({ className }: { className?: string }) {
   const t = useTranslations('chats');
   return (
     <span
+      data-slot="agent-identity"
       className={cn(
         'inline-flex items-center gap-1 rounded-sm border border-proof-line px-1 py-0.5 text-micro font-medium text-muted-foreground',
         className,
