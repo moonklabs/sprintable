@@ -1,7 +1,7 @@
 """[SID:5153 · session exchange 10b-3b] the offer door — `POST /api/v2/desktop/computers/{id}/wp/pipes` — on a real database, through the real app's auth.
 
 What holds, and the test that goes RED when the line is taken out (the PR lists the mutations):
-  the answer carries `pipe_id` · `ticket` · `cap_phone`; the computer's box gets `cap_host` · `x_id`; the registry holds the HASHES that match; the x_id row keeps a hash and the pairing identity      → `test_an_offer_…happy`
+  the answer carries `pipe_id` · `ticket` · `cap_phone` · `x_id` · `gen` (C2); the computer's box gets `cap_host` · `x_id`; the registry holds the HASHES that match; the x_id row keeps a hash and the pairing identity      → `test_an_offer_…happy`
   a credential leaves only after the commit; a failure after the registry `offer` ends the pipe and nothing has left (design §3 · order 2 → 3 → 4)                                                      → `test_…order…` · `test_a_commit_that_fails_…` · `test_an_insert_that_fails_…`
   every refusal is before any pipe or row exists: phone not paired · not the person's computer · the switch off · the computer not listening · the owner's slots full                              → `test_a_refusal_…`
   a full box ends the pipe again; no secret reaches a log; the answer is `no-store`; no command table is read or written                                                                               → `test_…`
@@ -42,6 +42,7 @@ from tests.test_4533_agent_permissions_realdb import (  # noqa: F401 — the aut
     _remote_control_on,
 )
 from tests.test_5153_wp_guard_core import Clock, FakeConn, guarded, ready
+from tests.wp_c2_actors import new_signing_key, raw_pub
 
 _REAL_DB = os.environ.get("ALEMBIC_DATABASE_URL") or os.environ.get("PARITY_TEST_DATABASE_URL")
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(not _REAL_DB, reason="real Postgres needed (ALEMBIC/PARITY_TEST_DATABASE_URL)")]
@@ -93,11 +94,13 @@ async def _token_id(setup_id):
     return str((await _sql(fetch=f"SELECT id FROM desktop_device_tokens WHERE setup_id = '{setup_id}' AND revoked_at IS NULL"))[0][0])
 
 
-async def _world(c, name, *, listening=True, svc=None):
+async def _world(c, name, *, listening=True, svc=None, hostkey=True):
     device = await _device(c, name=name)
     phone_id, der = await _register(c)
     await _pair(c, device["device_token"], der)
     sid = await _setup_id(name)
+    if hostkey:  # [C2] a computer that has registered no signing key is offered no pipe: here it has one, as after a registration
+        await _sql(f"UPDATE desktop_setups SET wp_host_sign_pub = decode('{raw_pub(new_signing_key()).hex()}', 'hex'), wp_host_key_at = now() WHERE id = '{sid}'")
     stream = svc.open(str(sid), await _token_id(sid)) if listening and svc is not None else None
     return sid, phone_id, stream
 
@@ -137,9 +140,10 @@ async def test_an_offer_gives_the_phone_its_place_and_the_computer_its_part_and_
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         body = r.json()
-        assert set(body) == {"pipe_id", "ticket", "cap_phone"} and len(body["pipe_id"]) == 32 and len(body["ticket"]) == 64 and len(body["cap_phone"]) == 64
+        assert set(body) == {"pipe_id", "ticket", "cap_phone", "x_id", "gen"} and len(body["pipe_id"]) == 32 and len(body["ticket"]) == 64 and len(body["cap_phone"]) == 64
         pipe_id, cap_host, x_id = frame_of(svc, stream)
         assert pipe_id == body["pipe_id"] and len(cap_host) == 64 and len(x_id) == 64
+        assert body["x_id"] == x_id and isinstance(body["gen"], int) and 0 <= body["gen"] < 2**32  # [C2] the phone puts these into its first handshake message
         assert len({body["ticket"], body["cap_phone"], cap_host, x_id}) == 4  # four independent secrets
         # the registry holds the hashes of exactly these secrets
         found = reg.find_by_ticket(bytes.fromhex(pipe_id), hashlib.sha256(bytes.fromhex(body["ticket"])).digest())
@@ -691,3 +695,14 @@ async def test_a_sweep_cancelled_before_its_first_step_does_not_leave_the_runnin
     assert door._sweeping[0] is True
     await door._sweep_task[0]
     assert door._last_purge[0] > float("-inf")
+
+
+async def test_a_computer_that_has_registered_no_signing_key_is_offered_no_pipe_and_nothing_is_made(_the_line):
+    reg, svc, _ = _the_line
+    async with _client() as c:
+        sid, phone_id, stream = await _world(c, "d5153 mac nokey", svc=svc, hostkey=False)
+        before = await _rows()
+        r = await _offer(c, sid, phone_id)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "computer_not_ready", r.text
+        assert await _rows() == before and not [f for f in svc.drain(stream) if b"wp_offer" in f]
+        assert reg.open_pipes == 0

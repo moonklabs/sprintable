@@ -6,7 +6,7 @@ The order is the design's §3 and it is the point — «a credential leaves only
   1. the transaction reads the pairing identity (the person's own phone key, paired with that computer now) and holds the key row, the pairing row and the computer's row with a SHARE lock;
   2. the registry `offer` (memory only, undoable; every limit refuses HERE, before any database write);
   3. the x_id row is inserted and COMMITTED (hash only — the plaintext `x_id` is kept nowhere);
-  4. only after the commit: (a) the computer's stream box gets `cap_host` and `x_id`, (b) the answer gives the phone `pipe_id`, `ticket`, `cap_phone`.
+  4. only after the commit: (a) the computer's stream box gets `cap_host` and `x_id`, (b) the answer gives the phone `pipe_id`, `ticket`, `cap_phone` and — [C2] — the `x_id` and the pairing's `gen` it puts into its first handshake message (M1; contracts/wp-handshake-v1.json). The phone holding the x_id gives it no power to spend it: the exchange needs the computer's device token, the computer's signature and the phone's own.
   Anything that fails after 2 ends the pipe again (`registry.cancel`, synchronous) — so no credential has left, because 4 had not run yet. A process that dies between 2 and 4 loses the memory; the row expires in 20 s.
 
 The three secrets are 32 random bytes each, made here, in this process; the registry gets their hashes only (`ticket_hash` · `cap_hash` ×2). The answer is `Cache-Control: no-store`; nothing in this module logs a secret, the body or the headers.
@@ -179,6 +179,7 @@ def _refusal(word: str) -> JSONResponse:
         "computer_not_listening": (409, "computer_not_listening", "the computer is not connected to the server right now"),
         "slots_full": (429, "pipe_slots_full", "too many pipes are open for this phone, person or computer — try again in a moment"),
         "capacity": (503, "pipe_capacity", "the server has no free place for a pipe right now — try again in a moment"),
+        "computer_not_ready": (409, "computer_not_ready", "the computer has not finished setting up the work-space pipe — update its app and try again"),
         "generation_range": (409, "pairing_generation_out_of_range", "this pairing cannot be used for a pipe — set the phone up again"),
         "box_full": (503, "computer_busy", "the computer has not taken its earlier requests yet — try again in a moment"),
     }
@@ -223,7 +224,10 @@ async def offer_pipe(
         await db.rollback()
         return _refusal("generation_range")
     setup_key, member_key, org_key = str(setup.id), str(member.id), str(org_id)  # read now: after the commit the rows are expired and are not read again
-    host_key_hash = _h(bytes(setup.wp_host_sign_pub)) if setup.wp_host_sign_pub else None  # the key the computer has NOW (write-once): the exchange compares it with the key then
+    if not setup.wp_host_sign_pub:  # [C2] the exchange checks the computer's signature: a computer that has registered no signing key cannot be offered a pipe (nothing is made for it)
+        await db.rollback()
+        return _refusal("computer_not_ready")
+    host_key_hash = _h(bytes(setup.wp_host_sign_pub))  # the key the computer has NOW (write-once): the exchange compares it with the key then
     if not streams.has_stream(setup_key):
         await db.rollback()
         return _refusal("computer_not_listening")  # asked before anything is made: a pipe nobody can be told about is not offered
@@ -257,4 +261,4 @@ async def offer_pipe(
         reg.cancel(pipe_id)
         raise
     # (4b) the phone's answer — if it cannot be delivered, the pipe is ended and the computer's frame is taken back
-    return _Delivered({"pipe_id": pipe_id.hex(), "ticket": ticket.hex(), "cap_phone": cap_phone.hex()}, lambda: _undo(reg, streams, setup_key, pipe_id), status_code=200, headers=_NO_STORE)
+    return _Delivered({"pipe_id": pipe_id.hex(), "ticket": ticket.hex(), "cap_phone": cap_phone.hex(), "x_id": x_id.hex(), "gen": int(identity.pairing_generation)}, lambda: _undo(reg, streams, setup_key, pipe_id), status_code=200, headers=_NO_STORE)

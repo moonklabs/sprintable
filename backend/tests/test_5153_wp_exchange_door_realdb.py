@@ -46,11 +46,13 @@ from tests.test_4424_desktop_setup_realdb import (  # noqa: F401 — fixtures (a
 )
 from tests.test_4529_desktop_relay_realdb import _device
 from tests.test_4533_agent_permissions_realdb import (  # noqa: F401 — the autouse remote-control fixture applies here too
+    PHONES,
     _pair,
     _register,
     _remote_control_on,
 )
 from tests.test_5153_wp_guard_core import Clock, FakeConn, guarded, ready
+from tests.wp_c2_actors import body_of, new_signing_key, raw_pub, signed_fields, spki_b64
 
 _REAL_DB = os.environ.get("ALEMBIC_DATABASE_URL") or os.environ.get("PARITY_TEST_DATABASE_URL")
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(not _REAL_DB, reason="real Postgres needed (ALEMBIC/PARITY_TEST_DATABASE_URL)")]
@@ -116,13 +118,29 @@ class W:
         return {"authorization": f"Bearer {self.token}"}
 
 
-async def _world(c, name, svc, reg, *, offer=True) -> W:
+async def _register_key(c, sk, who=OWNER, label="iPhone"):
+    """a phone whose private key THIS test holds (the exchange checks the phone's signature)"""
+    key, der = spki_b64(sk)
+    r = await c.post(PHONES, json={"label": label, "public_key": key}, headers=_person(who))
+    assert r.status_code == 201, r.text
+    return r.json()["id"], der
+
+
+async def _set_host_key(sid, sk):
+    """the computer's signing key on its row (the registration route has its own tests; here the key is just there, as after a registration)"""
+    await _sql(f"UPDATE desktop_setups SET wp_host_sign_pub = decode('{raw_pub(sk).hex()}', 'hex'), wp_host_key_at = now() WHERE id = '{sid}'")
+
+
+async def _world(c, name, svc, reg, *, offer=True, hostkey=True) -> W:
     device = await _device(c, name=name)
-    phone_id, der = await _register(c)
+    sk_a, sk_h = new_signing_key(), new_signing_key()
+    phone_id, der = await _register_key(c, sk_a)
     await _pair(c, device["device_token"], der)
     sid = await _setup_id(name)
+    if hostkey:
+        await _set_host_key(sid, sk_h)
     stream = svc.open(str(sid), await _token_id(sid))
-    w = W(sid=sid, phone_id=phone_id, token=device["device_token"], stream=stream, pipe_id=None, x_id=None, c=c, reg=reg, svc=svc)
+    w = W(sid=sid, phone_id=phone_id, token=device["device_token"], stream=stream, pipe_id=None, x_id=None, c=c, reg=reg, svc=svc, sk_a=sk_a, sk_h=sk_h, eph_a=os.urandom(32), eph_h=os.urandom(32))
     if offer:
         await _make_offer(w)
     return w
@@ -144,8 +162,22 @@ async def _verify(w):
     w.reg.guard_apply(w.reg._now(), {bytes.fromhex(w.pipe_id)}, {bytes.fromhex(w.pipe_id)})
 
 
-async def _exchange(w, x_id=None, headers=None):
-    return await w.c.post(EXCHANGE, json={"x_id": x_id or w.x_id}, headers=headers if headers is not None else w.headers)
+async def _exchange(w, x_id=None, headers=None, *, fields=None, body=None, **kw):
+    """the exchange request an honest pair would make for `w` (`fields`/`kw` change it; `body` replaces the JSON)"""
+    raw_x = None
+    if isinstance(x_id, bytes):
+        kw["x_id"] = x_id
+    elif x_id is not None:
+        try:
+            if len(x_id) != 64:
+                raise ValueError
+            kw["x_id"] = bytes.fromhex(x_id)
+        except ValueError:
+            raw_x = x_id  # not a 32-byte hex value: it goes into the body as it is
+    payload = body if body is not None else body_of(fields if fields is not None else signed_fields(w, **kw))
+    if raw_x is not None:
+        payload = {**payload, "x_id": raw_x}
+    return await w.c.post(EXCHANGE, json=payload, headers=headers if headers is not None else w.headers)
 
 
 async def _sessions():
@@ -177,7 +209,7 @@ async def test_an_x_id_is_spent_for_a_session_made_from_its_record_and_only_hash
         rec = (await _sql(fetch="SELECT org_id, member_id, phone_key_id, setup_id, pairing_id, pairing_generation, device_generation, consumed_at FROM wp_exchange_ids"))[0]
         assert bytes(row[0]) == hashlib.sha256(bytes.fromhex(body["session"])).digest() and bytes(row[1]) == bytes.fromhex(w.pipe_id)
         assert tuple(map(str, row[2:9])) == tuple(map(str, rec[:7]))  # who it is for, and the two generations: the x_id's record, field for field
-        assert row[9] == "none" and row[10] is None and row[11].total_seconds() == 1800 and rec[7] is not None
+        assert row[9] == "sig_v1" and row[10] is None and row[11].total_seconds() == 1800 and rec[7] is not None
         dump = json.dumps([[str(x) for x in r_] for r_ in await _sql(fetch="SELECT * FROM wp_sessions")] + [[str(x) for x in r_] for r_ in await _sql(fetch="SELECT * FROM wp_exchange_ids")])
         assert body["session"] not in dump and w.x_id not in dump
         # the reading side takes it, and a token it was not given is nothing
@@ -263,11 +295,11 @@ async def _token_id_any(setup_id):
     return str((await _sql(fetch=f"SELECT id FROM desktop_device_tokens WHERE setup_id = '{setup_id}'"))[0][0])
 
 
-_NONE = frozenset({"none"})
+_SIG = frozenset({"sig_v1"})
 
 
-async def session_current(db, token, *, alive=True, accepted=_NONE):
-    """the reader as the gateway step will call it; `accepted` is what the test says the reader takes (production takes NOTHING today)"""
+async def session_current(db, token, *, alive=True, accepted=_SIG):
+    """the reader as the gateway step will call it; `accepted` is what the test says the reader takes (production takes `sig_v1`)"""
     return await spend_mod.session_current(db, token, pipe_alive=lambda *a: alive, accepted_proofs=accepted)
 
 
@@ -299,7 +331,7 @@ async def test_every_fact_the_answer_rests_on_refuses_when_it_changes(_the_line)
                 assert (await _exchange(w)).status_code == 404, name
                 # … and the spend, asked directly, as a call that got past the door a moment BEFORE the change, refuses on its own
                 async with spend_mod_session() as db:
-                    got = await spend_mod.spend(db, x_id=bytes.fromhex(w.x_id), setup_id=w.sid, token_id=uuid.UUID(await _token_id_any(w.sid)), device_token=w.token, pipe_alive=lambda *a: True)
+                    got = await spend_mod.spend(db, **signed_fields(w), setup_id=w.sid, token_id=uuid.UUID(await _token_id_any(w.sid)), device_token=w.token, pipe_alive=lambda *a: True)
                     await db.rollback()
                 assert isinstance(got, spend_mod.Refused) and got.reason == "moved", (name, got)
             else:
@@ -327,7 +359,7 @@ async def test_an_x_id_is_spent_once_for_its_own_computer_before_it_expires_for_
         again = await _exchange(a)
         assert again.status_code == 409 and again.json() == REFUSED and await _sessions() == 1
         async with spend_mod_session() as db:  # asked directly, the second spend says WHY: the x_id is not there to spend (not «a database error stopped the second session»)
-            second = await spend_mod.spend(db, x_id=bytes.fromhex(a.x_id), setup_id=a.sid, token_id=uuid.UUID(await _token_id(a.sid)), device_token=a.token, pipe_alive=lambda *x: True)
+            second = await spend_mod.spend(db, **signed_fields(a), setup_id=a.sid, token_id=uuid.UUID(await _token_id(a.sid)), device_token=a.token, pipe_alive=lambda *x: True)
             await db.rollback()
         assert isinstance(second, spend_mod.Refused) and second.reason == "unknown", second
         # an unknown x_id
@@ -391,13 +423,18 @@ async def test_no_secret_of_an_exchange_reaches_a_log(_the_line, caplog):
     async with _client() as c:
         w = await _world(c, "d5153 mac 10c log", svc, reg)
         await _verify(w)
-        r = await _exchange(w)
+        bad = signed_fields(w, tamper={"sig_a": lambda b: bytes([b[0] ^ 1]) + b[1:]})
+        await _exchange(w, fields=bad)  # a signature that does not hold: it reaches the signature step and is logged there (the x_id is not spent)
+        fields = signed_fields(w)
+        r = await _exchange(w, fields=fields)
         session = r.json()["session"]
-        await _exchange(w)  # a refusal too
+        await _exchange(w, fields=fields)  # a refusal too (spent)
         await _exchange(w, x_id="g" * 64)
         text = "\n".join(rec.getMessage() for rec in caplog.records)
-        for secret in (session, w.x_id, w.token):
-            assert secret not in text
+        every = [session, w.x_id, w.token] + [v.hex() for k, v in {**fields, **{"bad_" + k: v for k, v in bad.items()}}.items() if isinstance(v, bytes)]
+        assert len(every) >= 3 + 6 + 6
+        for secret in every:
+            assert secret not in text, secret[:8]
 
 
 async def test_the_exchange_gives_up_within_its_lock_timeout_when_a_writer_holds_a_row_the_other_way_round(_the_line):
@@ -452,7 +489,7 @@ async def test_an_exchange_that_finds_a_row_held_waits_for_it_and_its_own_four_l
         w2 = await _world(c, "d5153 mac 10c held", svc, reg)
         await _verify(w2)
         async with spend_mod_session() as db:
-            got = await spend_mod.spend(db, x_id=bytes.fromhex(w2.x_id), setup_id=w2.sid, token_id=uuid.UUID(await _token_id(w2.sid)), device_token=w2.token, pipe_alive=lambda *a: True)
+            got = await spend_mod.spend(db, **signed_fields(w2), setup_id=w2.sid, token_id=uuid.UUID(await _token_id(w2.sid)), device_token=w2.token, pipe_alive=lambda *a: True)
             assert isinstance(got, spend_mod.Issued)
             for table, where in (("desktop_setups", f"id = '{w2.sid}'"), ("desktop_device_tokens", f"setup_id = '{w2.sid}'"),
                                  ("remote_devices", f"id = '{w2.phone_id}'"), ("remote_device_pairings", f"setup_id = '{w2.sid}'")):
@@ -499,7 +536,7 @@ def test_the_door_is_mounted_only_with_the_line_on_and_reads_no_command_row_and_
         code = open(path).read()
         assert not re.search(r"DesktopCommand|relay_command|desktop_relay_command|command_queue|enqueue|\bcmd\b", code)
     code = open("app/routers/wp_exchange.py").read()
-    assert 'set(data) == {"x_id"}' in code  # the body names the x_id and nothing else: no person, no organization, no role
+    assert 'set(data) != set(_FIELDS) | {"ts_h_ms"}' in code and set(xdoor._FIELDS) == {"x_id", "m1", "e_h", "n_h", "sig_h", "sig_a"}  # the body names the x_id, the handshake and the clock, and nothing else: no person, no organization, no role
     # the spend is the ONLY writer of the spent mark and of a session row
     for root, _dirs, files in os.walk("app"):
         for f in files:
@@ -509,21 +546,21 @@ def test_the_door_is_mounted_only_with_the_line_on_and_reads_no_command_row_and_
                 assert not re.search(r"consumed_at\s*=", text) or "wp_exchange_ids" not in text or f == "wp_pipe_db.py", f
 
 
-async def test_the_reader_takes_no_session_today_and_none_for_a_pipe_that_is_gone(_the_line):
-    """PO 12-09, condition 2: a session made without the signatures is no authority later. The reader's accepted set is EMPTY in production code; a test has to name «none» to get anything. And a token that comes for a
+async def test_the_reader_takes_only_a_signed_session_and_none_for_a_pipe_that_is_gone(_the_line):
+    """PO 12-09, condition 2: a session made without the signatures is no authority. The reader's accepted set is {sig_v1} in production code and a proof the row does not carry takes nothing. And a token that comes for a
     pipe the registry no longer has is nothing (the answer may have been sent after the pipe closed)"""
     reg, svc, _ = _the_line
-    assert spend_mod.ACCEPTED_PROOFS == frozenset()
+    assert spend_mod.ACCEPTED_PROOFS == frozenset({"sig_v1"}) and spend_mod.PROOF_SIG == "sig_v1"
     async with _client() as c:
         w = await _world(c, "d5153 mac 10c reader", svc, reg)
         await _verify(w)
         token = bytes.fromhex((await _exchange(w)).json()["session"])
         async with spend_mod_session() as db:
-            none_accepted = await spend_mod.session_current(db, token, pipe_alive=lambda *a: True)  # the production default
-            assert none_accepted is None
+            assert await spend_mod.session_current(db, token, pipe_alive=lambda *a: True) is not None  # the production default
             assert await session_current(db, token) is not None
             assert await session_current(db, token, alive=False) is None
-            assert await session_current(db, token, accepted=frozenset({"signed"})) is None  # a proof the row does not carry
+            assert await session_current(db, token, accepted=frozenset({"none"})) is None  # a proof the row does not carry
+            assert await session_current(db, token, accepted=frozenset()) is None  # nothing accepted, nothing taken
 
 
 async def test_a_spend_that_waits_for_a_pairing_row_re_reads_it_after_the_wait(_the_line):

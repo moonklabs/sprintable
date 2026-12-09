@@ -47,7 +47,7 @@ class WpExchangeId(Base):
 
 
 class WpSession(Base):
-    """[SID:5153 · 10c-1 · alembic 0517] what the exchange issues when an x_id is spent (see the migration text). Only the SHA-256 of the token is kept; `proof` is «none» until the connect step brings the signatures."""
+    """[SID:5153 · 10c-1 · alembic 0517] what the exchange issues when an x_id is spent (see the migration text). Only the SHA-256 of the token is kept; `proof` is `sig_v1` (alembic 0519: the exchange checks both ends' signatures; the sessions of 10c-1, made without them, were revoked and the CHECK keeps any such row void)."""
 
     __tablename__ = "wp_sessions"
     __table_args__ = (
@@ -55,7 +55,8 @@ class WpSession(Base):
         CheckConstraint("octet_length(pipe_id) = 16", name="ck_wp_sessions_pipe_size"),
         CheckConstraint("pairing_generation >= 0 AND device_generation >= 0", name="ck_wp_sessions_generation"),
         CheckConstraint("expires_at > created_at", name="ck_wp_sessions_window"),
-        CheckConstraint("proof IN ('none')", name="ck_wp_sessions_proof"),
+        CheckConstraint("proof IN ('none', 'sig_v1')", name="ck_wp_sessions_proof"),  # alembic 0519
+        CheckConstraint("proof <> 'none' OR revoked_at IS NOT NULL", name="ck_wp_sessions_none_is_void"),  # alembic 0519: a session made without the signatures is only ever a voided record
         UniqueConstraint("token_hash", name="uq_wp_sessions_hash"),
         UniqueConstraint("pipe_id", name="uq_wp_sessions_pipe"),
         Index("ix_wp_sessions_expires_at", "expires_at"),
