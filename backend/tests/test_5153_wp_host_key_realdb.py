@@ -88,7 +88,7 @@ async def _stored(sid):
 async def test_the_first_key_wins_the_same_key_is_answered_the_same_and_another_is_refused_with_a_word(_the_line):
     reg, svc, _ = _the_line
     async with _client() as c:
-        w = await _world(c, "d5153 mac c1 key", svc, reg, offer=False)
+        w = await _world(c, "d5153 mac c1 key", svc, reg, offer=False, hostkey=False)
         assert (await _stored(w.sid)) == (None, None)
         r = await _put(c, w, _body(w.sid))
         assert r.status_code == 200 and r.json()["data"] == {"registered": True, "already": False}, r.text
@@ -105,8 +105,8 @@ async def test_the_first_key_wins_the_same_key_is_answered_the_same_and_another_
 async def test_a_proof_that_is_not_for_this_key_this_computer_and_this_time_is_refused_the_same_way(_the_line):
     reg, svc, _ = _the_line
     async with _client() as c:
-        w = await _world(c, "d5153 mac c1 proof", svc, reg, offer=False)
-        other = await _world(c, "d5153 mac c1 proof other", svc, reg, offer=False)
+        w = await _world(c, "d5153 mac c1 proof", svc, reg, offer=False, hostkey=False)
+        other = await _world(c, "d5153 mac c1 proof other", svc, reg, offer=False, hostkey=False)
         now = int(time.time() * 1000)
         bad = {
             "signed by another key": _body(w.sid, SK, signer=SK2),
@@ -136,7 +136,7 @@ async def test_a_caller_without_a_live_token_gets_the_answer_of_a_path_that_does
 
     reg, svc, _ = _the_line
     async with _client() as c:
-        w = await _world(c, "d5153 mac c1 auth", svc, reg, offer=False)
+        w = await _world(c, "d5153 mac c1 auth", svc, reg, offer=False, hostkey=False)
         for h in ({}, {"authorization": "Bearer nope"}, {"authorization": "Basic abc"}):
             r = await _put(c, w, _body(w.sid), headers=h)
             assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
@@ -144,7 +144,7 @@ async def test_a_caller_without_a_live_token_gets_the_answer_of_a_path_that_does
         r = await _put(c, w, _body(w.sid))
         assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
         assert (await _stored(w.sid)) == (None, None)
-        w2 = await _world(c, "d5153 mac c1 auth2", svc, reg, offer=False)
+        w2 = await _world(c, "d5153 mac c1 auth2", svc, reg, offer=False, hostkey=False)
         wiring._streams = None  # the line did not start
         r = await _put(c, w2, _body(w2.sid))
         assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
@@ -154,7 +154,7 @@ async def test_a_caller_without_a_live_token_gets_the_answer_of_a_path_that_does
 async def test_the_database_refuses_to_change_a_key_that_is_set_and_to_set_a_key_of_the_wrong_shape(_the_line):
     reg, svc, _ = _the_line
     async with _client() as c:
-        w = await _world(c, "d5153 mac c1 trigger", svc, reg, offer=False)
+        w = await _world(c, "d5153 mac c1 trigger", svc, reg, offer=False, hostkey=False)
         with pytest.raises(Exception, match="check|constraint"):
             await _sql(f"UPDATE desktop_setups SET wp_host_sign_pub = '\\x04'::bytea, wp_host_key_at = now() WHERE id = '{w.sid}'")  # the wrong length
         assert (await _put(c, w, _body(w.sid))).status_code == 200
@@ -166,36 +166,36 @@ async def test_the_database_refuses_to_change_a_key_that_is_set_and_to_set_a_key
         assert bytes((await _stored(w.sid))[0]) == _raw(SK)
 
 
-async def test_the_exchange_compares_the_key_the_offer_saw_with_the_key_now(_the_line):
-    from tests.test_5153_wp_exchange_door_realdb import _make_offer
+async def test_the_offer_records_the_hash_of_the_key_the_computer_has_and_the_exchange_compares_it_with_the_key_now(_the_line):
+    from tests.test_5153_wp_exchange_door_realdb import _consumed, _exchange, _make_offer, _sessions, _verify
 
     reg, svc, _ = _the_line
     async with _client() as c:
-        # (1) a computer with no key: the offer records none; a key registered AFTER the offer refuses the exchange
-        w = await _world(c, "d5153 mac c1 cmp a", svc, reg)
-        assert (await _sql(fetch=f"SELECT host_key_hash FROM wp_exchange_ids WHERE setup_id = '{w.sid}'"))[0][0] is None
-        await _verify(w)
-        assert (await _put(c, w, _body(w.sid))).status_code == 200
-        r = await _exchange(w)
-        assert r.status_code == 409 and await _sessions() == 0 and await _consumed() == 0
-        # (2) the next offer records the hash of the key the computer has, and the exchange passes
+        # (1) a computer with no key is offered nothing (C2): there is nothing to check a signature against
+        w = await _w(c, "d5153 mac c1 cmp a", svc, reg)
+        r = await c.post(f"/api/v2/desktop/computers/{w.sid}/wp/pipes", json={"phone_key_id": w.phone_id}, headers=_person(OWNER))
+        assert r.status_code == 409 and r.json()["error"]["code"] == "computer_not_ready", r.text
+        assert (await _sql(fetch=f"SELECT count(*) FROM wp_exchange_ids WHERE setup_id = '{w.sid}'"))[0][0] == 0
+        # (2) the key is registered; the next offer records its hash and the exchange passes with signatures made by the keys on file
+        assert (await _put(c, w, _body(w.sid, w.sk_h))).status_code == 200
         await _make_offer(w)
-        assert bytes((await _sql(fetch=f"SELECT host_key_hash FROM wp_exchange_ids WHERE setup_id = '{w.sid}' AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1"))[0][0]) == hashlib.sha256(_raw(SK)).digest()
+        assert bytes((await _sql(fetch=f"SELECT host_key_hash FROM wp_exchange_ids WHERE setup_id = '{w.sid}' AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1"))[0][0]) == hashlib.sha256(_raw(w.sk_h)).digest()
         await _verify(w)
         assert (await _exchange(w)).status_code == 200
-        # (3) a record that says another key: refused (what a changed key would look like — the trigger forbids making one)
-        await _make_offer(w)
-        await _sql(f"UPDATE wp_exchange_ids SET host_key_hash = decode(repeat('ab', 32), 'hex') WHERE setup_id = '{w.sid}' AND consumed_at IS NULL")
-        await _verify(w)
-        r = await _exchange(w)
-        assert r.status_code == 409 and await _sessions() == 1
+        # (3) a record that says another key is refused (what a changed key would look like — the trigger forbids making one) — and a record with NO hash (an offer from before the key existed) is refused too
+        for altered in ("decode(repeat('ab', 32), 'hex')", "NULL"):
+            await _make_offer(w)
+            await _sql(f"UPDATE wp_exchange_ids SET host_key_hash = {altered} WHERE setup_id = '{w.sid}' AND consumed_at IS NULL")
+            await _verify(w)
+            r = await _exchange(w)
+            assert r.status_code == 409 and await _sessions() == 1, altered
 
 
 # ---- codex round 1 (HIGH: the registration was not tied to the token's liveness; MED: the pair invariant; MED: no race tests) --------------------------------------------------------------------------------
 
 async def _w(c, name, svc, reg):
     await _sql("DELETE FROM remote_devices")  # a person may hold only three phone keys: every world starts from none
-    return await _world(c, name, svc, reg, offer=False)
+    return await _world(c, name, svc, reg, offer=False, hostkey=False)
 
 
 async def _register_direct(w, pub: bytes, *, token: str | None = None):
@@ -356,7 +356,8 @@ async def test_an_offer_for_a_pairing_whose_generation_does_not_fit_32_bits_is_r
 
     reg, svc, _ = _the_line
     async with _client() as c:
-        w = await _w(c, "d5153 mac c1 gen range", svc, reg)
+        await _sql("DELETE FROM remote_devices")
+        w = await _world(c, "d5153 mac c1 gen range", svc, reg, offer=False)  # (with its signing key: a computer without one is offered nothing)
         await _sql(f"UPDATE remote_device_pairings SET generation = 4294967296 WHERE setup_id = '{w.sid}'")
         r = await c.post(f"/api/v2/desktop/computers/{w.sid}/wp/pipes", json={"phone_key_id": w.phone_id}, headers=_person(OWNER))
         assert r.status_code == 409 and r.json()["error"]["code"] == "pairing_generation_out_of_range", r.text

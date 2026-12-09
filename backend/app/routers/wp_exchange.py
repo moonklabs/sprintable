@@ -1,13 +1,17 @@
-"""[SID:5153 · session exchange 10c-1] THE EXCHANGE DOOR — `POST /api/v2/desktop/relay/wp/exchange`: the main computer (device token) hands in the x_id it was given with an offer and gets a work-space session.
+"""[SID:5153 · session exchange 10c-1 · connect step C2] THE EXCHANGE DOOR — `POST /api/v2/desktop/relay/wp/exchange`: the main computer (device token) hands in the x_id it was given with an offer, the phone's first message
+and the two signatures of the handshake (contracts/wp-handshake-v1.json), and gets a work-space session.
 
 Registered only while the pipe line is on (`WP_PIPE_ENABLED` and one worker certain — the same condition as the offer door and the computer's stream); off, the path does not exist. NOTHING READS A SESSION YET (no gateway):
-this door is built so that the day one does, a session means what it says. It is on the list of paths that no computer-side product code may call until the connect step stands (the signature fields of design R6 come
-with that step, which also voids every session made without them: `wp_sessions.proof`).
+this door is built so that the day one does, a session means what it says. There is NO list of forbidden paths and no check of who the caller is beyond the computer's device token; such a list is an acceptance criterion of
+the gateway PR. Until then what protects the door is only what a test pins: it exists only with the line on (test_the_door_is_mounted_only_with_the_line_on…), a session is made only after BOTH signatures held against the registered
+keys (test_5153_wp_exchange_signature_realdb.py), and the reader takes only `sig_v1` sessions.
+
+The body is exactly `{"x_id", "m1", "e_h", "n_h", "ts_h_ms", "sig_h", "sig_a"}`: lower-case hex of the fixed lengths of the contract (32 · 141 · 32 · 32 bytes; two 64-byte signatures) and the computer's clock in
+milliseconds. The server compares M1 with the x_id's record, recomputes the transcript from the two REGISTERED public keys and checks both signatures; who the session is for still comes from the x_id's record only.
 
 An UNauthenticated caller — no token, a token that is not live, the switch off, a slow lookup — gets the same answer as for a path the server does not have (404). A caller whose token IS live gets: 200 with the
-session; 422 for a body that is not exactly `{"x_id": "<64 hex>"}` (said without a word of what was sent); or ONE refusal, 409 `exchange_refused`, the same bytes for every reason (an x_id that is unknown · spent · expired ·
-another computer's, a pairing that moved, a pipe that has closed, a database that was busy). Who the session is for is read from the x_id's record, never from the request. `Cache-Control: no-store`; nothing here logs a
-secret, the body or a header.
+session; 422 for a body that is not exactly the one above (said without a word of what was sent); or ONE refusal, 409 `exchange_refused`, the same bytes for every reason (an x_id that is unknown · spent · expired ·
+another computer's, a pairing that moved, a signature or a clock that does not hold, a pipe that has closed, a database that was busy). Every answer of a live token carries `Cache-Control: no-store` (the 404 for an unauthenticated caller is the one the app gives for a path it does not have, and is the same bytes); nothing here logs a secret, the body or a header.
 """
 from __future__ import annotations
 
@@ -28,7 +32,7 @@ from app.services.wp_pipe_registry import registry
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v2/desktop", tags=["wp-pipe"])
 
-BODY_MAX = 128  # `{"x_id": "<64 hex>"}` is 78 bytes
+BODY_MAX = 1200  # the seven fields are about 900 bytes of JSON (hex: 64 + 282 + 64 + 64 + 128 + 128, a 13-digit clock, the keys)
 BODY_WAIT_S = 3.0
 SPEND_BUDGET_S = 4.0  # the whole transaction (the statement timeout and the lock timeout are inside it)
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -46,15 +50,29 @@ def _refused() -> JSONResponse:
     return JSONResponse(status_code=409, content=_REFUSED_BODY, headers=_NO_STORE)
 
 
-def _parse(raw: bytes) -> bytes | None:
-    """the x_id (32 bytes), or None for anything else. Read by hand: a validation error of a model carries the INPUT it refused, and the body is where a secret is."""
+_FIELDS = {"x_id": 32, "m1": 141, "e_h": 32, "n_h": 32, "sig_h": 64, "sig_a": 64}  # byte lengths: the contract's layout (contracts/wp-handshake-v1.json)
+_HEX = frozenset("0123456789abcdef")
+
+
+def _parse(raw: bytes) -> dict | None:
+    """the seven fields decoded, or None for anything else. Read by hand: a validation error of a model carries the INPUT it refused, and the body is where a secret is."""
     try:
         data = json.loads(raw)
-        if isinstance(data, dict) and set(data) == {"x_id"} and isinstance(data["x_id"], str) and len(data["x_id"]) == 64:
-            return bytes.fromhex(data["x_id"])
-    except (ValueError, TypeError, RecursionError):
-        pass
-    return None
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or set(data) != set(_FIELDS) | {"ts_h_ms"}:
+        return None
+    out: dict = {}
+    for name, size in _FIELDS.items():
+        v = data[name]
+        if not isinstance(v, str) or len(v) != 2 * size or not _HEX.issuperset(v):
+            return None
+        out[name] = bytes.fromhex(v)
+    ts = data["ts_h_ms"]
+    if not isinstance(ts, int) or isinstance(ts, bool) or not 0 <= ts < 2**63:
+        return None
+    out["ts_h_ms"] = ts
+    return out
 
 
 @router.post("/relay/wp/exchange", include_in_schema=False)
@@ -80,8 +98,8 @@ async def wp_exchange(request: Request) -> Response:
                 raw += chunk
     except TimeoutError:
         return _invalid()
-    x_id = _parse(raw)
-    if x_id is None:
+    fields = _parse(raw)
+    if fields is None:
         return _invalid()
     setup_id, token_id = who
     device_token = header.split(None, 1)[1].strip()  # (`_host` accepted it: «Bearer <token>»)
@@ -94,7 +112,7 @@ async def wp_exchange(request: Request) -> Response:
         async with asyncio.timeout(SPEND_BUDGET_S):
             async with async_session_factory() as db:
                 try:
-                    result = await spend(db, x_id=x_id, setup_id=uuid.UUID(setup_id), token_id=uuid.UUID(token_id), device_token=device_token, pipe_alive=pipe_alive)
+                    result = await spend(db, **fields, setup_id=uuid.UUID(setup_id), token_id=uuid.UUID(token_id), device_token=device_token, pipe_alive=pipe_alive)
                     if not isinstance(result, Issued):
                         await db.rollback()
                         if result.reason == "moved" and result.pipe_id is not None:
