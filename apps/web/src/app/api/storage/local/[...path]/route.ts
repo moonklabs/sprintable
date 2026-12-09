@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { STORAGE_PROVIDER, resolveLocalSigningSecret } from '@/lib/storage/config';
 import { verifyLocalObject } from '@/lib/storage/local-sign';
 import { localPublicContentType } from '@/lib/storage/local-public';
+import { localServedContentType } from '@/lib/storage/local-content-type';
 import { LocalDiskStorageService } from '@/lib/storage/providers/local';
 
 // E-STORAGE-SSOT S1 (D2): local provider 의 capability-URL serve.
@@ -65,7 +66,9 @@ export async function GET(
   // S3: disposition(inline|attachment) — GCS responseDisposition / S3 ResponseContentDisposition 와 동치.
   const disposition = searchParams.get('disposition') === 'attachment' ? 'attachment' : 'inline';
   const headers: Record<string, string> = {
-    'content-type': 'application/octet-stream',
+    // story 5170: the file's own type when it is on the safe list (local-content-type.ts), else octet-stream as before.
+    'content-type': localServedContentType(objectPath),
+    'x-content-type-options': 'nosniff',
     'cache-control': 'private, no-store',
     'content-disposition': disposition,
   };

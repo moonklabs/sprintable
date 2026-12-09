@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signLocalObject, verifyLocalObject } from './local-sign';
 import { LocalDiskStorageService, isInside } from './providers/local';
+import { resolveReadDisposition, resetSignDispositionCache } from './sign-disposition';
 
 // E-STORAGE-SSOT S1 — provider 추상 + 팩토리 셀렉션 + local roundtrip.
 
@@ -91,6 +92,24 @@ describe('LocalDiskStorageService roundtrip', () => {
 
     await svc.deleteObject(container, objectPath);
     expect(await svc.headObject(container, objectPath)).toBeNull();
+  });
+
+  // story 5170 — the local disk keeps no declared type: head answers the safe type judged from the file name (null when it is not on the list), so a signed read for a picture is
+  // `inline` and for anything else `attachment` (sign-disposition.ts). Before: always null → every local read was a download.
+  it.each([
+    ['chat/p/c/u-pic.png', 'image/png'],
+    ['chat/p/c/u-photo.JPG', 'image/jpeg'],
+    ['chat/p/c/u-doc.pdf', 'application/pdf'],
+    ['chat/p/c/u-note.txt', 'text/plain; charset=utf-8'],
+    ['chat/p/c/u-page.html', null],
+    ['chat/p/c/u-art.svg', null],
+    ['chat/p/c/u-noext', null],
+  ])('head %s → contentType %s, and the disposition follows it', async (path, want) => {
+    await svc.putObject(container, path, Buffer.from('x'), 'text/html');   // the declared type is never what decides it
+    const head = await svc.headObject(container, path);
+    expect(head?.contentType).toBe(want);
+    expect(await resolveReadDisposition(svc, container, path, 'inline')).toBe(want ? 'inline' : 'attachment');
+    resetSignDispositionCache();
   });
 
   it('없는 객체 head → null', async () => {
