@@ -20,6 +20,7 @@ A refusal ends the transaction with a ROLLBACK: the x_id is not spent by a refus
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import secrets
 import uuid
@@ -99,6 +100,10 @@ async def spend(
         # (3) the generations, then everything else the answer rests on
         if int(pairing.generation) != int(rec.pairing_generation) or int(device.generation) != int(rec.device_generation):
             return Refused("moved", rec.pipe_id)
+        now_hash = hashlib.sha256(bytes(setup.wp_host_sign_pub)).digest() if setup.wp_host_sign_pub else None
+        then_hash = bytes(rec.host_key_hash) if rec.host_key_hash else None
+        if (now_hash is None) != (then_hash is None) or (now_hash is not None and not hmac.compare_digest(now_hash, then_hash)):
+            return Refused("moved", rec.pipe_id)  # the computer's signing key is not the one it had when the offer was made (registered or — impossible today — changed since)
         if (pairing.removed_at is not None or pairing.remote_device_id != device.id or pairing.setup_id != setup.id
                 or device.revoked_at is not None or device.member_id != rec.member_id or device.org_id != rec.org_id
                 or setup.org_id != rec.org_id or setup.revoked_at is not None or token_row.revoked_at is not None):

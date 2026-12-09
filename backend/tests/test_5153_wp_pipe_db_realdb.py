@@ -89,7 +89,7 @@ async def test_the_migration_made_the_columns_the_triggers_and_the_table(world):
     fn = await _sql(fetch="SELECT proconfig FROM pg_proc WHERE proname = 'wp_generation_bump'")
     assert fn and any("search_path" in x for x in fn[0][0])  # a trigger function must not resolve names through the caller's path
     names = await _sql(fetch="SELECT conname FROM pg_constraint WHERE conrelid = 'wp_exchange_ids'::regclass AND contype IN ('c','u') ORDER BY 1")
-    assert {r[0] for r in names} == {"ck_wp_exchange_ids_hash_size", "ck_wp_exchange_ids_pipe_size", "ck_wp_exchange_ids_generation", "ck_wp_exchange_ids_window", "uq_wp_exchange_ids_hash", "uq_wp_exchange_ids_pipe"}
+    assert {r[0] for r in names} == {"ck_wp_exchange_ids_hash_size", "ck_wp_exchange_ids_host_key_hash", "ck_wp_exchange_ids_pipe_size", "ck_wp_exchange_ids_generation", "ck_wp_exchange_ids_window", "uq_wp_exchange_ids_hash", "uq_wp_exchange_ids_pipe"}
 
 
 # ══ the generation ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
