@@ -84,14 +84,14 @@ describe('[SID:4911] 루프 상세 — 틀 · 속성 칸', () => {
     expect(split.contains(q('h1'))).toBe(false);
   });
 
-  it('속성 칸 = 단계 · 결정 진행 · 레시피 · 계보 · 브리프 · 성과 · 태그 — 값이 있는 것만, 이 순서로', async () => {
+  it('속성 칸 = 단계 · 결정 진행 · 워크플로우 · 계보 · 브리프 · 성과 · 태그 — 값이 있는 것만, 이 순서로', async () => {
     await mount({
       loop: { status: 'closed', parent_loop_id: '1234567890abcdef', recipe_slug: 'weekly-signup', goal_tags: ['retention', 'growth'], hypothesis_id: 'h1', brief_doc_id: 'd1',
         outcome_snapshot: { hypothesis_id: 'h1', hypothesis_status: 'verified', outcome_result: { metric: 'signup', target: 10, actual: 12, direction: 'up', scored_at: '' }, attributed_at: '' } },
       groups: [{ variant_group: 'headline', artifacts: [art('a1', 'chosen', { choose_reason: '숫자' }), art('a2', 'rejected', { rejection_reason: '길어' })] }],
       hypothesis: '가입 비율을 올린다', brief: { id: 'd1', title: '주간 브리프', slug: 'weekly' },
     });
-    expect(railLabels()).toEqual(['단계', '결정 진행', '레시피', '이어진 실행', '브리프 문서', '성과', '태그']);
+    expect(railLabels()).toEqual(['단계', '결정 진행', '워크플로우', '이어진 실행', '브리프 문서', '성과', '태그']);
     const text = q('[data-slot="ds-summary-card"]')!.textContent!;
     expect(text).toContain('1/1 결정');
     expect(text).toContain('weekly-signup');
@@ -115,7 +115,7 @@ describe('[SID:4911] 루프 상세 — 틀 · 속성 칸', () => {
     expect(stage.querySelector('[data-loop-status="draft"]')!.textContent).toBe('초안');
   });
 
-  it('머리에 상태 배지 · 계보 · 레시피 · 태그 줄이 다시 서지 않는다(같은 말 반복 0): 본문 쪽에는 상태 칩이 없다', async () => {
+  it('머리에 상태 배지 · 계보 · 워크플로우 · 태그 줄이 다시 서지 않는다(같은 말 반복 0): 본문 쪽에는 상태 칩이 없다', async () => {
     await mount({ loop: { status: 'executing', recipe_slug: 'r1', goal_tags: ['t1'] } });
     const main = q('[data-testid="loop-detail-main"]')!;
     expect(main.querySelector('[data-loop-status]')).toBeNull();
@@ -139,12 +139,12 @@ describe('[SID:4911] 루프 상세 — 본문(띠 · 목표 · 후보 · 과거 
     await mount({ loop: { status: 'deciding' }, groups: [{ variant_group: 'headline', artifacts: [art('a1', 'pending'), art('a2', 'pending')] }] });
     const banners = qa('[data-slot="ds-banner"]').map((b) => b.textContent);
     expect(banners.some((b) => b!.includes('결정 이유는 다음 실행에 쓰여요') && b!.includes('왜 골랐고 왜 아닌지가 쌓여서 다음 실행에 도움이 돼요.'))).toBe(true);
-    expect(banners.some((b) => b!.includes('실행 결정은 사람 멤버만 할 수 있어요'))).toBe(false);
+    expect(banners.some((b) => b!.includes('실행 결정은 사람 구성원만 할 수 있어요'))).toBe(false);
   });
 
   it('에이전트가 결정 중 실행을 보면 «사람 전용» 띠가 선다(문구 그대로)', async () => {
     await mount({ loop: { status: 'deciding' }, human: false, groups: [{ variant_group: 'headline', artifacts: [art('a1', 'pending')] }] });
-    expect(qa('[data-slot="ds-banner"]').some((b) => b.textContent!.includes('실행 결정은 사람 멤버만 할 수 있어요(에이전트 불가).'))).toBe(true);
+    expect(qa('[data-slot="ds-banner"]').some((b) => b.textContent!.includes('실행 결정은 사람 구성원만 할 수 있어요(에이전트 불가).'))).toBe(true);
   });
 
   it('결정 단계가 아닌데 후보가 있으면 «후보만 볼 수 있어요» 한 줄', async () => {

@@ -21,7 +21,7 @@ export const BLOG_ARTICLE_RECIPE: EventDefinitionResponse & { id: string } = {
       gate: { type: 'concept_approval', approver: 'org_owner' },
     },
     writing: { role: 'Creator', action: '블로그 초안 작성', capability: { kind: 'draft_site_post' } },
-    verification: { role: 'Creator', action: '콘텐츠 규칙 검수 후 초안 제출', capability: { kind: 'submit_site_post' } },
+    verification: { role: 'Creator', action: '콘텐츠 규칙 검토 후 초안 제출', capability: { kind: 'submit_site_post' } },
     pending_approval: {
       role: 'Director', action: '제출한 초안이 발행 승인을 받을 때까지 기다리기(승인은 결재함의 초안에서)',
       approval: { surface: 'draft_gate' },

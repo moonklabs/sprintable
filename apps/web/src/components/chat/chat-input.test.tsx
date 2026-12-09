@@ -639,7 +639,7 @@ describe('ChatInput — 서버에서 실행 커맨드 자동완성(story #92f00d
     expect(text).toContain('/assign');
     expect(text).toContain('/priority');
     expect(text).toContain('‹스토리#›'); // done 인자 힌트
-    expect(text).toContain('‹스토리#› ‹멤버명›'); // assign 인자 힌트
+    expect(text).toContain('‹스토리#› ‹구성원 이름›'); // assign 인자 힌트
     // 회귀가드 — commandArgHintPriority는 `<critical|high|medium|low>`처럼 `<...>`를 쓰면
     // next-intl이 rich-text 태그 문법으로 오인해 파싱 실패, 화면에 "chats.commandArgHintPriority"
     // 원시 키가 그대로 새는 실사고가 있었다(스크린샷 검증으로 발견). guillemet(‹›)로 우회.

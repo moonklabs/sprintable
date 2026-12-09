@@ -1275,7 +1275,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
     stubFetch([{ id: 's1', title: 'S1', status: 'backlog', priority: 'medium', trust_stage: 'queued' }]);
     await mount();
     await toggleToTrustAxis();
-    for (const label of ['대기', '실행 중', '입력 필요', '완료 보고', '검증됨', '병합 준비', '완료']) {
+    for (const label of ['대기', '실행 중', '입력 필요', '완료 보고', '확인됨', '병합 준비', '완료']) {
       expect(container.textContent, `"${label}" 컬럼 라벨 부재`).toContain(label);
     }
   });
@@ -1311,7 +1311,7 @@ describe('KanbanBoard — 6단계 신뢰축 뷰(story #2933 H4)', () => {
     await mount();
     const strips = [...container.querySelectorAll<HTMLElement>('[data-testid^="trust-column-strip-"]')];
     expect(strips.map((e) => e.getAttribute('data-trust-column')).sort()).toEqual(['merge_ready', 'needs_input', 'verified']);
-    for (const label of ['입력 필요', '검증됨', '병합 준비']) expect(container.textContent).toContain(label);
+    for (const label of ['입력 필요', '확인됨', '병합 준비']) expect(container.textContent).toContain(label);
     // 비어 있는 settable 열은 띠가 아니다 — 칸(280px)으로 선다.
     expect(container.querySelectorAll('[class~="w-70"]').length).toBeGreaterThanOrEqual(4);
   });
