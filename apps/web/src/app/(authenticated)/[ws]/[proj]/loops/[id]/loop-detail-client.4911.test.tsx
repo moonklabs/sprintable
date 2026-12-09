@@ -91,11 +91,11 @@ describe('[SID:4911] 루프 상세 — 틀 · 속성 칸', () => {
       groups: [{ variant_group: 'headline', artifacts: [art('a1', 'chosen', { choose_reason: '숫자' }), art('a2', 'rejected', { rejection_reason: '길어' })] }],
       hypothesis: '가입 비율을 올린다', brief: { id: 'd1', title: '주간 브리프', slug: 'weekly' },
     });
-    expect(railLabels()).toEqual(['단계', '결정 진행', '레시피', '계보', '브리프 문서', '성과', '태그']);
+    expect(railLabels()).toEqual(['단계', '결정 진행', '레시피', '이어진 실행', '브리프 문서', '성과', '태그']);
     const text = q('[data-slot="ds-summary-card"]')!.textContent!;
-    expect(text).toContain('1/1 슬롯');
+    expect(text).toContain('1/1 결정');
     expect(text).toContain('weekly-signup');
-    expect(text).toContain('#12345678에서 파생');
+    expect(text).toContain('이전 12345678에서 이어졌어요');
     expect(text).toContain('retention');
     // 긴 태그가 16rem 칸을 밀지 않는다: 칩이 칸 폭까지만 늘고 글은 줄임(title에 전문)
     const tagChip = Array.from(q('[data-slot="ds-summary-card"]')!.querySelectorAll('[data-slot="ds-chip"]')).find((c) => c.textContent === 'retention')!;
@@ -103,7 +103,7 @@ describe('[SID:4911] 루프 상세 — 틀 · 속성 칸', () => {
     expect(tagChip.querySelector('.truncate')!.textContent).toBe('retention');
     expect(tagChip.getAttribute('title')).toBe('retention');
     expect(q('[data-slot="ds-summary-card"] a')!.getAttribute('href')).toBe('/docs/weekly');
-    expect(q('[data-slot="ds-summary-card"] [data-outcome="hit"]')!.textContent).toContain('적중');
+    expect(q('[data-slot="ds-summary-card"] [data-outcome="hit"]')!.textContent).toContain('검증됨');
     expect(text).toContain('signup: 실제 12');
   });
 
@@ -138,7 +138,7 @@ describe('[SID:4911] 루프 상세 — 본문(띠 · 목표 · 후보 · 과거 
   it('결정 중 + 슬롯 있음: «이유가 다음 실행을 학습한다» 안내 띠(문구 그대로) · 사람이면 «사람 전용» 띠는 없다', async () => {
     await mount({ loop: { status: 'deciding' }, groups: [{ variant_group: 'headline', artifacts: [art('a1', 'pending'), art('a2', 'pending')] }] });
     const banners = qa('[data-slot="ds-banner"]').map((b) => b.textContent);
-    expect(banners.some((b) => b!.includes('결정 이유는 다음 실행이 학습해요') && b!.includes('왜 골랐고 왜 아닌지가 복리 조직기억의 신호예요.'))).toBe(true);
+    expect(banners.some((b) => b!.includes('결정 이유는 다음 실행에 쓰여요') && b!.includes('왜 골랐고 왜 아닌지가 쌓여서 다음 실행에 도움이 돼요.'))).toBe(true);
     expect(banners.some((b) => b!.includes('실행 결정은 사람 멤버만 할 수 있어요'))).toBe(false);
   });
 
@@ -213,7 +213,7 @@ describe('[SID:4911] 루프 상세 — 본문(띠 · 목표 · 후보 · 과거 
     await mount({ pack: PACK });
     const pack = q('[data-slot="context-pack"]')!;
     expect(pack.getAttribute('data-collapsed')).toBe('false');
-    expect(pack.textContent).toContain('유사 항목 1건');
+    expect(pack.textContent).toContain('비슷한 항목 1건');
     expect(pack.textContent).toContain('배운 것 요약');
     expect(pack.textContent).toContain('이번엔 짧게');
     expect(pack.textContent).toContain('예전 가입 실험');

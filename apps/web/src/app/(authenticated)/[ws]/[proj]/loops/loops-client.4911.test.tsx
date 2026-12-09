@@ -97,10 +97,10 @@ describe('[SID:4911] 실행 목록 — 구획 · 행', () => {
     expect(b.querySelector('[data-slot="loop-stage-bar"]')).not.toBeNull();
     expect(b.querySelector('[data-loop-status="deciding"]')!.textContent).toBe('결정 중');
     expect(Array.from(b.querySelectorAll('[data-slot="ds-chip"]')).map((c) => c.textContent)).toEqual(expect.arrayContaining(['retention', 'growth']));
-    expect(b.textContent).toContain('#12345678에서 파생');
+    expect(b.textContent).toContain('이전 12345678에서 이어졌어요');
     expect(b.textContent).toContain('weekly-signup');
     const c = q('[data-testid="loop-row-c"]')!;
-    expect(c.querySelector('[data-outcome="hit"]')!.textContent).toContain('적중');
+    expect(c.querySelector('[data-outcome="hit"]')!.textContent).toContain('검증됨');
     expect(q('[data-testid="loop-row-a"]')!.querySelector('[data-outcome]')).toBeNull();
   });
 

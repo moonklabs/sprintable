@@ -466,7 +466,7 @@ describe('목표 화면 — 있던 동작이 그대로', () => {
     expect(btn.querySelector('span.hidden')!.textContent).toBe('목표 추가');
     await click(btn);
     expect(pushMock).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('목표 생성'); // 만들기 창의 단추
+    expect(document.body.textContent).toContain('목표 만들기'); // 만들기 창의 단추
   });
 
   it('en 로케일에서도 머리와 행 · 상세 글이 나온다(ko/en 파리티)', async () => {

@@ -15,18 +15,18 @@ function renderMarkup(node: React.ReactElement): string {
 }
 
 const SYNTHESIS_STEPS = [
-  { label: '과거 루프에서 유사 선례 회수', desc: '비슷한 가설·결정·성과를 조직 기억에서 찾음' },
-  { label: '이번 스프린트 결과 종합', desc: '가설별 검증/반증 + 상위 회고 신호에서 배운 것 도출' },
+  { label: '과거 루프에서 유사 선례 회수', desc: '비슷한 가설·결정·성과를 지난 기록에서 찾아요' },
+  { label: '이번 스프린트 결과 종합', desc: '가설별 검증·반증 결과와 많이 나온 회고 의견에서 배운 점 정리' },
   { label: '다음 검증 가설 도출', desc: '다음 스프린트에서 검증해볼 만한 방향 제안' },
 ];
 
 describe('AiGenerationLoading (E-SPRINT-LOOP 81b0d17e — honest indeterminate)', () => {
   it('renders the brand header, all step labels, and the transparency line', () => {
     const markup = renderMarkup(
-      <AiGenerationLoading headline="가 이번 스프린트를 훑는 중…" steps={SYNTHESIS_STEPS} activeIndex={1} skeleton="synthesis" transline="판단은 당신이 합니다." />,
+      <AiGenerationLoading headline="가 이번 스프린트를 살펴보는 중…" steps={SYNTHESIS_STEPS} activeIndex={1} skeleton="synthesis" transline="판단은 당신이 합니다." />,
     );
     expect(markup).toContain('Sprintable AI');
-    expect(markup).toContain('가 이번 스프린트를 훑는 중…');
+    expect(markup).toContain('가 이번 스프린트를 살펴보는 중…');
     for (const step of SYNTHESIS_STEPS) expect(markup).toContain(step.label);
     expect(markup).toContain('판단은 당신이 합니다.');
   });
@@ -57,9 +57,9 @@ describe('AiGenerationLoading (E-SPRINT-LOOP 81b0d17e — honest indeterminate)'
 
   it('a single-step surface (sprint-open L3 draft) renders one active node with no connector line', () => {
     const markup = renderMarkup(
-      <AiGenerationLoading headline="가 초안을 짓는 중…" steps={[{ label: '가설 초안 짓는 중', desc: '한 번에 제안' }]} activeIndex={0} skeleton="draft" transline="확정은 당신이." />,
+      <AiGenerationLoading headline="가 초안을 쓰는 중…" steps={[{ label: '가설 초안 쓰는 중', desc: '한 번에 제안' }]} activeIndex={0} skeleton="draft" transline="확정은 당신이." />,
     );
-    expect(markup).toContain('가설 초안 짓는 중');
+    expect(markup).toContain('가설 초안 쓰는 중');
     expect(markup).not.toContain('✓'); // nothing "done" yet in a 1-step pipeline
   });
 

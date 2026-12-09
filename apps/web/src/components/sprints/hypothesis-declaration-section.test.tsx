@@ -57,7 +57,7 @@ describe('HypothesisDeclarationSection (E-SPRINT-LOOP sprint-open 278314e9)', ()
       <HypothesisDeclarationSection projectId="p1" contextTitle="스프린트 A" declarations={declarations} onChange={() => {}} />,
     ));
     expect(markup).toContain('새로 정의');
-    expect(markup).toContain('기존 링크');
+    expect(markup).toContain('기존 연결');
     expect(markup).not.toContain('이 스프린트로 무엇을 검증하나요?');
   });
 
@@ -71,7 +71,7 @@ describe('HypothesisDeclarationSection (E-SPRINT-LOOP sprint-open 278314e9)', ()
     const markup = renderToStaticMarkup(wrap(
       <HypothesisDeclarationSection projectId="p1" contextTitle="스프린트 A" declarations={declarations} onChange={() => {}} />,
     ));
-    expect(markup).toContain('1 선언됨');
+    expect(markup).toContain('1개 세움');
   });
 
   // story #2760(PO 라이브 실측 2026-08-18) — statement·지표·target을 다 채워도 measureAfter가
@@ -87,8 +87,8 @@ describe('HypothesisDeclarationSection (E-SPRINT-LOOP sprint-open 278314e9)', ()
     const markup = renderToStaticMarkup(wrap(
       <HypothesisDeclarationSection projectId="p1" contextTitle="스프린트 A" declarations={declarations} onChange={() => {}} />,
     ));
-    expect(markup).toContain('0 선언됨');
-    expect(markup).toContain('선언되려면 필요: 측정 시점');
+    expect(markup).toContain('0개 세움');
+    expect(markup).toContain('가설을 세우려면 더 필요해요: 측정 시점');
   });
 
   it('완결된 카드는 부족 항목 캡션이 안 보인다', () => {
@@ -101,6 +101,6 @@ describe('HypothesisDeclarationSection (E-SPRINT-LOOP sprint-open 278314e9)', ()
     const markup = renderToStaticMarkup(wrap(
       <HypothesisDeclarationSection projectId="p1" contextTitle="스프린트 A" declarations={declarations} onChange={() => {}} />,
     ));
-    expect(markup).not.toContain('선언되려면 필요');
+    expect(markup).not.toContain('가설을 세우려면 더 필요해요');
   });
 });

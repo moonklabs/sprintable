@@ -18,7 +18,7 @@ import { Input as DsInput } from '@/components/ds/input';
 import { EmptyState } from '@/components/ui/empty-state';
 import { TopBarSlot } from '@/components/nav/top-bar-slot';
 import { WorkspaceFrameLoading } from '@/components/workspace/workspace-frame-loading';
-// story #3845(§① 2026-09-14) — 「하루 체크인」 절. 독립 /standup 라우트가 은퇴(legacy-
+// story #3845(§① 2026-09-14) — 「오늘의 스탠드업」 절. 독립 /standup 라우트가 은퇴(legacy-
 // resource-tables.ts RENAMED_RESOURCES 참고)하며 이 컴포넌트의 유일한 마운트 지점이
 // 됐다 — 경로는 그대로 두고(비route 파일로 남김, 파일 이동에 따른 import 처짐 회피)
 // embedded=true로만 소비한다.
@@ -496,7 +496,7 @@ export function SprintsClient({ projectId }: SprintsClientProps) {
     }
   }, []);
 
-  // story #4328 — 첫 물결 선출발: 스프린트 목록 + 아래 「하루 체크인」(embedded 스탠드업 · 목록이 온 뒤에야 마운트된다)의 요청 여섯을 **같이**
+  // story #4328 — 첫 물결 선출발: 스프린트 목록 + 아래 「오늘의 스탠드업」(embedded 스탠드업 · 목록이 온 뒤에야 마운트된다)의 요청 여섯을 **같이**
   // 출발시키고 각자 넘겨받는다(로딩 경계에서 이미 출발했으면 규칙상 다시 안 보냄). 목록 effect보다 **먼저** 선언 — effect는 선언 순서로 돈다
   // (뒤에 두면 목록이 먼저 새로 요청하고 선출발이 또 보내 두 번 간다).
   const prefetchViewerTz = useViewerTimeZone();
@@ -799,7 +799,7 @@ export function SprintsClient({ projectId }: SprintsClientProps) {
         }
         showContextChip
       />
-      {/* story #3845(§① 2026-09-14) — 「하루 체크인」 절을 이 페이지에 추가하며 리스트/상세
+      {/* story #3845(§① 2026-09-14) — 「오늘의 스탠드업」 절을 이 페이지에 추가하며 리스트/상세
           split(원래 flex-1로 남은 세로 공간 전부를 차지·각 컬럼이 자체 overflow-y-auto로
           내부 스크롤)이 더 이상 페이지의 유일한 콘텐츠가 아니게 됐다 — 바깥을 세로 스크롤
           컬럼으로 바꾸고(retro/page.tsx·docs 등 다른 [ws]/[proj] 페이지가 이미 쓰는
@@ -1116,7 +1116,7 @@ export function SprintsClient({ projectId }: SprintsClientProps) {
   ) : null}
       </div>
 
-      {/* story #3845(§① 2026-09-14) — 「하루 체크인」 절. StandupPage는 embedded=true일 때
+      {/* story #3845(§① 2026-09-14) — 「오늘의 스탠드업」 절. StandupPage는 embedded=true일 때
           자체 TopBarSlot을 생략하고 이 페이지의 TopBarSlot(제목 "스프린트")과 충돌하지
           않는다(standup-client.tsx embedded prop 주석 참고). */}
       <div className="shrink-0">
