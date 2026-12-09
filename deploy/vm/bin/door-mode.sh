@@ -52,12 +52,17 @@ while True:
         time.sleep(0.5)
 ' "$1" "$2"
 }
-timer_stopped_by_me=no; committed=no
-cleanup() { # an `on` that stops half way gives the timer back (the marker is made BEFORE the stop, so every way out of it is covered)
+timer_stopped_by_me=no; committed=no; release_saved_by_me=no; prev_made_by_me=no
+prev="$dir/.Caddyfile.prev"
+cleanup() { # an `on` that stops half way puts everything back in this order: the live file, the saved release file, then the timer (and its marker only after the timer is really started)
   local rc=$?
-  if [ "$committed" != yes ] && [ "$timer_stopped_by_me" = yes ]; then
-    systemctl start sprintable-deploy.timer || true
-    rm -f "$stopped_marker"
+  if [ "$committed" != yes ]; then
+    if [ "$prev_made_by_me" = yes ]; then place "$prev" || rc=1; rm -f "$prev"; fi   # only a copy THIS run made: a left-over one of a killed run is never put over the live file
+    if [ "$release_saved_by_me" = yes ]; then rm -f "$dir/Caddyfile.release"; fi
+    if [ "$timer_stopped_by_me" = yes ]; then
+      if systemctl start sprintable-deploy.timer; then rm -f "$stopped_marker"
+      else echo "COULD NOT START sprintable-deploy.timer again — the marker stays, so door-mode.sh off starts it" >&2; rc=1; fi
+    fi
   fi
   exit "$rc"
 }
@@ -79,8 +84,8 @@ case "$1" in
     docker exec "$cid" caddy validate --config /etc/caddy/.Caddyfile.door-candidate --adapter caddyfile > /dev/null || { rm -f "$cand"; echo "the door Caddyfile does not validate — nothing changed" >&2; exit 1; }
     rm -f "$cand"
     was_on=no; ! in_door_mode || was_on=yes
-    if [ "$was_on" = no ]; then cp "$dir/Caddyfile" "$dir/Caddyfile.release"; fi
-    prev="$dir/.Caddyfile.prev"; cp "$dir/Caddyfile" "$prev"
+    if [ "$was_on" = no ]; then cp "$dir/Caddyfile" "$dir/Caddyfile.release"; release_saved_by_me=yes; fi
+    cp "$dir/Caddyfile" "$prev"; prev_made_by_me=yes
     if [ "$(systemctl is-active sprintable-deploy.timer || true)" = active ]; then
       : > "$stopped_marker"; timer_stopped_by_me=yes   # the record first, the stop after it
       systemctl stop sprintable-deploy.timer
@@ -89,9 +94,7 @@ case "$1" in
     if ! reload "$cid"; then
       echo "reload failed — putting the previous Caddyfile back" >&2
       place "$prev"; reload "$cid" > /dev/null || true
-      rm -f "$prev"
-      if [ "$was_on" = no ]; then rm -f "$dir/Caddyfile.release"; fi   # the timer is given back by the exit trap
-      exit 1
+      exit 1   # the exit trap removes the previous-file copy and the saved release file (this run's) and gives the timer back
     fi
     rm -f "$prev"
     committed=yes

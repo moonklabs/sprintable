@@ -133,7 +133,7 @@ echo "systemctl $*" >> "$FAKE_LOG"
 case "$1" in
   is-active) cat "$FAKE_TIMER" ;;
   stop) [ -z "${FAKE_STOP_FAIL:-}" ] || exit 1; echo inactive > "$FAKE_TIMER" ;;
-  start) echo active > "$FAKE_TIMER" ;;
+  start) [ -z "${FAKE_START_FAIL:-}" ] || exit 1; echo active > "$FAKE_TIMER" ;;
 esac
 """
 _FAKE_SS = r"""#!/bin/sh
@@ -322,3 +322,25 @@ def test_a_stop_of_the_timer_that_fails_leaves_the_timer_running_and_no_marker(d
     assert door.timer.read_text().strip() == "active" and "systemctl start sprintable-deploy.timer" in door.logged()
     assert not (door.install / "runtime" / "door-mode.timer-stopped").exists()
     assert door.live() == door.release_text
+
+
+def test_a_timer_that_cannot_be_started_again_keeps_its_marker_so_off_starts_it(door: _Door) -> None:
+    p = door.run("on", FAKE_RELOAD_FAIL_ON_DOOR="1", FAKE_START_FAIL="1")
+    assert p.returncode == 1 and "COULD NOT START" in p.stderr
+    assert (door.install / "runtime" / "door-mode.timer-stopped").exists() and door.live() == door.release_text
+    assert door.timer.read_text().strip() == "inactive"
+
+
+def test_an_on_that_dies_after_saving_the_release_file_leaves_no_door_mode_behind(door: _Door) -> None:
+    """a failure between «release saved» and «committed» (here: the timer stop) must not leave Caddyfile.release behind: `status` would say ON while the live file is the release's"""
+    p = door.run("on", FAKE_STOP_FAIL="1")
+    assert p.returncode != 0
+    assert not (door.dir / "Caddyfile.release").exists() and not (door.dir / ".Caddyfile.prev").exists() and door.live() == door.release_text
+    assert "door mode: off" in door.run("status").stdout
+
+
+def test_a_left_over_previous_file_of_a_killed_run_is_never_put_over_the_live_file(door: _Door) -> None:
+    assert door.run("on").returncode == 0
+    (door.dir / ".Caddyfile.prev").write_text("# stale copy of a run that was killed\n")
+    p = door.run("off")
+    assert p.returncode == 0 and door.live() == door.release_text
