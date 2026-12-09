@@ -139,12 +139,44 @@ describe('/api/storage/local/[...path]', () => {
   it.each([
     ['page.html', '<!doctype html><script>document.title = "ran"</script>'],
     ['pic.svg', '<svg xmlns="http://www.w3.org/2000/svg" onload="document.title = 1"><script>1</script></svg>'],
-    ['note.txt', 'plain'],
+    ['data.xml', '<?xml version="1.0"?><x/>'],
+    ['PAGE.HTML', '<script>1</script>'],
+    ['noextension', 'plain'],
+    ['dot-at-end.', 'plain'],
+    ['.html', '<script>1</script>'],
+    ['evil.png.html', '<script>1</script>'],
   ])('GET: %s는 저장된 모양과 상관없이 application/octet-stream으로만 내려간다(우리 출처에서 그려지지 않음)', async (name, content) => {
     const res = await putThenGet(`chat/p1/c1/${name}`, content);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/octet-stream');
     expect(Buffer.from(await res.arrayBuffer()).toString('utf8')).toBe(content);   // the bytes themselves are untouched
+  });
+
+  // story 5170 — on the local disk the type is judged from the file name against an allow list (lib/storage/local-content-type.ts): a picture / PDF / plain text comes back with its
+  // own type (it opened as a download before), and anything else stays octet-stream. Bytes untouched; `nosniff` on every signed read.
+  it.each([
+    ['pic.png', 'image/png'],
+    ['pic.PNG', 'image/png'],
+    ['photo.jpg', 'image/jpeg'],
+    ['photo.jpeg', 'image/jpeg'],
+    ['doc.pdf', 'application/pdf'],
+    ['note.txt', 'text/plain; charset=utf-8'],
+    ['notes.md', 'text/plain; charset=utf-8'],   // markdown goes out as plain text (never text/markdown or html)
+    ['clip.mp4', 'video/mp4'],
+    ['voice.m4a', 'audio/mp4'],
+    ['11111111-2222-3333-4444-555555555555-my_file.v2.png', 'image/png'],
+  ])('GET: %s는 자기 형식(%s)으로 내려가고 nosniff가 붙는다', async (name, want) => {
+    const res = await putThenGet(`chat/p1/c1/${name}`, 'bytes-xyz');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe(want);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(Buffer.from(await res.arrayBuffer()).toString('utf8')).toBe('bytes-xyz');
+  });
+
+  it('GET: 안전 목록 밖 형식에도 nosniff가 붙는다', async () => {
+    const res = await putThenGet('chat/p1/c1/page.html', '<script>1</script>');
+    expect(res.headers.get('content-type')).toBe('application/octet-stream');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
   it.each([
