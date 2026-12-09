@@ -794,6 +794,9 @@ if _wp_pipe_line_on():  # story 5153 — the work-space pipe connect route; not 
     from app.routers import wp_exchange as _wp_exchange  # story 5153 10c-1 — the exchange door (`POST /api/v2/desktop/relay/wp/exchange`, the computer's device token): an x_id is spent for a session; with the line off the path does not exist
 
     app.include_router(_wp_exchange.router)
+    from app.routers import wp_host_key as _wp_host_key  # story 5153 connect step C1 — the computer registers its signing key (`PUT /api/v2/desktop/relay/wp/host-key`, device token, write-once); with the line off the path does not exist
+
+    app.include_router(_wp_host_key.router)
 app.include_router(remote_control.router)  # story #4535 — the org's «원격 제어» switch
 app.include_router(desktop_endpoints.router)  # story #4801 — the addresses a device's agents use now (the app refreshes its stored ones)
 app.include_router(agent_permissions.router)  # story #4533 — an agent's permission request · the phones that answer

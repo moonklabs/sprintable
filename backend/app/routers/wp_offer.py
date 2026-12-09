@@ -179,6 +179,7 @@ def _refusal(word: str) -> JSONResponse:
         "computer_not_listening": (409, "computer_not_listening", "the computer is not connected to the server right now"),
         "slots_full": (429, "pipe_slots_full", "too many pipes are open for this phone, person or computer — try again in a moment"),
         "capacity": (503, "pipe_capacity", "the server has no free place for a pipe right now — try again in a moment"),
+        "generation_range": (409, "pairing_generation_out_of_range", "this pairing cannot be used for a pipe — set the phone up again"),
         "box_full": (503, "computer_busy", "the computer has not taken its earlier requests yet — try again in a moment"),
     }
     status, code, message = table[word]
@@ -218,7 +219,11 @@ async def offer_pipe(
     except DesktopRelayError as exc:
         await db.rollback()
         return _no_store(_error(exc))
+    if not 0 <= int(identity.pairing_generation) < 2**32:  # the handshake carries the generation as u32 (contracts/wp-handshake-v1.json): a larger one is never cut to fit
+        await db.rollback()
+        return _refusal("generation_range")
     setup_key, member_key, org_key = str(setup.id), str(member.id), str(org_id)  # read now: after the commit the rows are expired and are not read again
+    host_key_hash = _h(bytes(setup.wp_host_sign_pub)) if setup.wp_host_sign_pub else None  # the key the computer has NOW (write-once): the exchange compares it with the key then
     if not streams.has_stream(setup_key):
         await db.rollback()
         return _refusal("computer_not_listening")  # asked before anything is made: a pipe nobody can be told about is not offered
@@ -237,7 +242,7 @@ async def offer_pipe(
         await db.rollback()
         return _refusal("capacity" if isinstance(exc, PipeLimit) else "line_off")
     try:  # (3) the x_id row, committed: the credentials leave only after this
-        x_id = await record_exchange_id(db, pipe_id=pipe_id, identity=identity)
+        x_id = await record_exchange_id(db, pipe_id=pipe_id, identity=identity, host_key_hash=host_key_hash)
         await db.commit()
     except BaseException:
         reg.cancel(pipe_id)  # nothing has left: no credential was released yet

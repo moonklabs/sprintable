@@ -154,14 +154,14 @@ def hash_x_id(x_id: bytes) -> bytes:
     return hashlib.sha256(x_id).digest()
 
 
-async def record_exchange_id(db: AsyncSession, *, pipe_id: bytes, identity: PairIdentity, now: datetime | None = None, ttl_s: int = EXCHANGE_TTL_S) -> bytes:
+async def record_exchange_id(db: AsyncSession, *, pipe_id: bytes, identity: PairIdentity, host_key_hash: bytes | None = None, now: datetime | None = None, ttl_s: int = EXCHANGE_TTL_S) -> bytes:
     """step 3 of an offer: insert the x_id row (the caller commits — credentials leave only after the commit) and return the plaintext x_id; only its hash is stored."""
     now = now or datetime.now(timezone.utc)
     x_id = new_x_id()
     db.add(WpExchangeId(
         id=uuid.uuid4(), x_id_hash=hash_x_id(x_id), pipe_id=pipe_id, org_id=uuid.UUID(identity.org_id), member_id=uuid.UUID(identity.member_id),
         phone_key_id=uuid.UUID(identity.phone_key_id), setup_id=uuid.UUID(identity.setup_id), pairing_id=uuid.UUID(identity.pairing_id),
-        pairing_generation=identity.pairing_generation, device_generation=identity.device_generation, created_at=now, expires_at=now + timedelta(seconds=ttl_s),
+        pairing_generation=identity.pairing_generation, device_generation=identity.device_generation, host_key_hash=host_key_hash, created_at=now, expires_at=now + timedelta(seconds=ttl_s),
     ))
     await db.flush()
     return x_id

@@ -19,6 +19,7 @@ class WpExchangeId(Base):
         CheckConstraint("octet_length(pipe_id) = 16", name="ck_wp_exchange_ids_pipe_size"),
         CheckConstraint("pairing_generation >= 0 AND device_generation >= 0", name="ck_wp_exchange_ids_generation"),
         CheckConstraint("expires_at > created_at", name="ck_wp_exchange_ids_window"),
+        CheckConstraint("host_key_hash IS NULL OR octet_length(host_key_hash) = 32", name="ck_wp_exchange_ids_host_key_hash"),
         UniqueConstraint("x_id_hash", name="uq_wp_exchange_ids_hash"),
         UniqueConstraint("pipe_id", name="uq_wp_exchange_ids_pipe"),
         Index("ix_wp_exchange_ids_expires_at", "expires_at"),
@@ -42,6 +43,7 @@ class WpExchangeId(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    host_key_hash: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # alembic 0518: SHA-256 of the computer's signing key when the offer was made (NULL = none yet)
 
 
 class WpSession(Base):

@@ -1,0 +1,611 @@
+{
+  "about": "story 5153 · connect step C1: the work-space handshake v1 — bytes, transcript hashes, signatures and key schedule that the PHONE (A), the COMPUTER (H) and the SERVER share. Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the plaintext length.",
+  "version": 1,
+  "ts_window_ms": 30000,
+  "labels": {
+    "t1": "sprintable/wp/v1/t1",
+    "t2": "sprintable/wp/v1/t2",
+    "t3": "sprintable/wp/v1/t3",
+    "sigH": "sprintable/wp/v1/sigH",
+    "sigA": "sprintable/wp/v1/sigA",
+    "macA": "sprintable/wp/v1/macA",
+    "macH": "sprintable/wp/v1/macH",
+    "hostkey": "sprintable/wp/v1/hostkey",
+    "kdf": {
+      "a2h": "wp1 a2h",
+      "h2a": "wp1 h2a",
+      "cfA": "wp1 cfA",
+      "cfH": "wp1 cfH",
+      "sid": "wp1 sid"
+    }
+  },
+  "normative": [
+    "Every message of this contract is the plain concatenation of the fields of its `layout` row, in that order, each of exactly the listed length. There is no length prefix, no padding, no optional field and no other order. A message whose total length differs from its row is refused and the pipe is closed.",
+    "Integers are unsigned and big-endian: u32 is 4 bytes, u64 is 8 bytes (ts_*_ms are milliseconds since the Unix epoch).",
+    "If a field of variable length is ever added to a message or to a hash input, it carries a u32 length prefix and `ver` is raised. No version-1 message or hash input gets a variable-length field by any other means.",
+    "`gen` is the pairing's generation as u32. A generation that does not fit 32 bits is never truncated: the offer is refused instead (design ac0 v2.1 R1 said x_id 16 bytes, host_id and u32-prefixed bytes fields; this contract replaces those three lines by the three below).",
+    "x_id is 32 bytes (the server makes 256-bit values; the same as the merged exchange record).",
+    "There is no host_id. The computer is bound into the signed transcript by two inputs of T2: setup_id (16 bytes) and SHA-256(pubH_raw), the computer's signing key, which is registered once for a setup and cannot be changed.",
+    "A public key on the wire and in a hash input is the uncompressed point: 0x04 || X (32 bytes, big-endian) || Y (32 bytes, big-endian), 65 bytes. A point that is not on the curve P-256 is refused. SPKI/DER is a storage form and never appears in a message or a hash input.",
+    "A signature is exactly 64 bytes: r (32 bytes, big-endian) || s (32 bytes, big-endian). It is valid only if 1 <= r < n and 1 <= s < n (n = the group order 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551) and ECDSA-P256-SHA256 verifies it. DER, 63 or 65 bytes, and a second encoding of the same (r, s) are refused before any verification. A high s is not refused (sigH is part of T3, which sigA signs, so a malleated sigH changes T3).",
+    "A signer may sign deterministically (RFC 6979); a verifier must accept any valid signature.",
+    "X25519 public keys are 32 bytes. A peer key whose value, with the top bit cleared and reduced modulo 2^255-19, is one of the five small-order u-coordinates (the u-coordinates of the eight small-order points) listed under `definitions.small_order`, and a key of any other length, is refused; so is an all-zero shared secret.",
+    "A sealed record is ciphertext || 16-byte tag; one shorter than 16 bytes is refused. The nonce is 4 zero bytes || u64 counter, the counter starts at 0 for each direction and a counter that reaches 2^32 ends the connection. The AAD is one direction byte (0x01 phone to computer, 0x02 computer to phone) || u32 plaintext length || sid. Any other direction byte is refused before anything is decrypted. A record that fails to open ends the connection; no counter is retried.",
+    "Comparison of macs, hashes and keys is constant-time.",
+    "A negative vector names the refusal word an implementation must reach; implementations may use their own error types but the same cause."
+  ],
+  "layout": {
+    "M1": {
+      "length": 141,
+      "fields": [
+        [
+          "ver",
+          1
+        ],
+        [
+          "pipe_id",
+          16
+        ],
+        [
+          "A_id",
+          16
+        ],
+        [
+          "gen_u32",
+          4
+        ],
+        [
+          "E_A",
+          32
+        ],
+        [
+          "n_A",
+          32
+        ],
+        [
+          "ts_A_ms_u64",
+          8
+        ],
+        [
+          "x_id",
+          32
+        ]
+      ]
+    },
+    "M2": {
+      "length": 137,
+      "fields": [
+        [
+          "ver",
+          1
+        ],
+        [
+          "E_H",
+          32
+        ],
+        [
+          "n_H",
+          32
+        ],
+        [
+          "ts_H_ms_u64",
+          8
+        ],
+        [
+          "sigH",
+          64
+        ]
+      ]
+    },
+    "M3": {
+      "length": 96,
+      "fields": [
+        [
+          "sigA",
+          64
+        ],
+        [
+          "mac_A",
+          32
+        ]
+      ]
+    },
+    "M4": {
+      "length": 32,
+      "fields": [
+        [
+          "mac_H",
+          32
+        ]
+      ]
+    }
+  },
+  "definitions": {
+    "T1": "SHA-256(label.t1 || M1)",
+    "T2": "SHA-256(label.t2 || T1 || E_H || n_H || SHA-256(pubA_raw) || SHA-256(pubH_raw) || setup_id || u64(ts_H_ms))",
+    "T3": "SHA-256(label.t3 || T2 || sigH)",
+    "sigH": "ECDSA-P256-SHA256 over (label.sigH || T2), raw r||s 64 bytes, RFC 6979",
+    "sigA": "ECDSA-P256-SHA256 over (label.sigA || T3), raw r||s 64 bytes, RFC 6979",
+    "prk": "HMAC-SHA256(key = T2, data = X25519 shared secret)",
+    "expand": "HKDF-Expand(SHA-256, prk, info = kdf label || 0x00 || T2, length 32; 16 for sid)",
+    "mac_A": "HMAC-SHA256(k_cfA, label.macA || T3 || 0x01)",
+    "mac_H": "HMAC-SHA256(k_cfH, label.macH || T3 || 0x02)",
+    "record": "ChaCha20-Poly1305, key k_a2h (phone to computer) or k_h2a, nonce = 4 zero bytes || u64 counter, AAD = direction byte (0x01 a2h, 0x02 h2a) || u32 plaintext length || sid",
+    "hostkey_proof": "the computer signs (label.hostkey || setup_id || pubH_raw || u64 ts_ms) with its signing key; the server refuses a ts more than 60 s from its clock",
+    "small_order": "an X25519 public key that, with its top bit cleared and reduced mod 2^255-19, is one of the five u-coordinates {0, 1, p-1, 325606250916557431795983626356110631294008115727848805560023387167927233504, 39382357235489614581723060781553021112529911719440698176882885853963445705823} is refused, and so is an all-zero shared secret"
+  },
+  "secrets": {
+    "sk_A_scalar": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "sk_H_scalar": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "eph_A_secret": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "eph_H_secret": "65666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081828384"
+  },
+  "positive": {
+    "inputs": {
+      "pipe_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "A_id": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "setup_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "x_id": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+      "gen": 7,
+      "n_A": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+      "n_H": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "ts_A_ms": 1799999999000,
+      "ts_H_ms": 1799999999500,
+      "now_ms": 1800000000000,
+      "pubA_raw": "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
+      "pubH_raw": "04d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285",
+      "E_A": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+      "E_H": "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36"
+    },
+    "M1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+    "T1": "77a499ef927d73d1810c263c99c16d2efb7a7a520ace7f8d7dbb1771fb81d09c",
+    "T2": "f7aeb689d71fde14fc39df48b4d5b5bf00b9c0f76ab8f16ed48a54406362e2f3",
+    "sigH": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc",
+    "T3": "6c68b4a23c659b9960361b7b01b5f32aafa12bc606b23d3d06b3f3e38099e6b1",
+    "sigA": "c9efa97ed0a046583c2a728fc71a9356eeb93c1ef5b1c901f219aba7d5bc1e0bb9304b0ade7a272392dafcbcc3472be6a93120aeb715d9c256f2c7071c9ba839",
+    "M2": "015714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6000001a3185c4e0c4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc",
+    "M3": "c9efa97ed0a046583c2a728fc71a9356eeb93c1ef5b1c901f219aba7d5bc1e0bb9304b0ade7a272392dafcbcc3472be6a93120aeb715d9c256f2c7071c9ba839fecaa30c6ed5f07e010edfd44a9c862eab497323e4b11c9ffb827e86bfb5e32d",
+    "M4": "fba03228a519d886d9fab742f63c53cc04c63e4719aab7aa41fb2497433ccc62",
+    "keys": {
+      "k_a2h": "2786c69299b8c36687452dd9d9c218a4331ab45b06b19bcfe70f3058a30ff2d0",
+      "k_h2a": "d14c7999ffe597cb0169bfc149bcb0d3cf3364d16fc3fad8e2931d597abd8f9c",
+      "k_cfA": "0d8a4956bf76639f38ec283aecfed73ba9b443959a5f993c4b9048b3c9c5bb31",
+      "k_cfH": "c6c476ec64a66dc29a2ed29608f4f330f1c9af01a366db43d4560d7b16e9b924",
+      "sid": "91d6034910b0d1a40650004247bd459f"
+    },
+    "mac_A": "fecaa30c6ed5f07e010edfd44a9c862eab497323e4b11c9ffb827e86bfb5e32d",
+    "mac_H": "fba03228a519d886d9fab742f63c53cc04c63e4719aab7aa41fb2497433ccc62",
+    "records": {
+      "a2h_0": {
+        "plaintext": "68656c6c6f20686f7374",
+        "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c"
+      },
+      "h2a_0": {
+        "plaintext": "68656c6c6f2070686f6e65",
+        "sealed": "fe9af0157e8cb33f7af5b2211a64f576bc9a33218e388d2ad84133"
+      }
+    },
+    "server_look": {
+      "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+      "e_h": "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36",
+      "n_h": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "ts_h_ms": 1799999999500,
+      "sig_h": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc",
+      "sig_a": "c9efa97ed0a046583c2a728fc71a9356eeb93c1ef5b1c901f219aba7d5bc1e0bb9304b0ade7a272392dafcbcc3472be6a93120aeb715d9c256f2c7071c9ba839",
+      "pub_h_raw": "04d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285",
+      "pub_a_raw": "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
+      "setup_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "now_ms": 1800000000000,
+      "record": {
+        "pipe_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "a_id": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "gen": 7,
+        "x_id": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    }
+  },
+  "hostkey_proof": {
+    "setup_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "pubH_raw": "04d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285",
+    "ts_ms": 1800000000000,
+    "message": "737072696e7461626c652f77702f76312f686f73746b6579c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c304d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285000001a3185c5000",
+    "sig": "2bd4e23a11c2368da88d4208d430a5f738c3b2c08b184383a3e03818ab8fb3ea1f45113438afa0744dcec88c3f601a3b0dd452151956f15d94b559720816c4b4"
+  },
+  "negatives": [
+    {
+      "name": "M1 one byte short",
+      "expect": "m1_length",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "M1 one byte long",
+      "expect": "m1_length",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d400"
+      }
+    },
+    {
+      "name": "M1 version 2",
+      "expect": "m1_version",
+      "replace": {
+        "m1": "02a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "M1 names another pipe",
+      "expect": "m1_record",
+      "replace": {
+        "m1": "01a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "M1 names another phone key",
+      "expect": "m1_record",
+      "replace": {
+        "record_a_id": "b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3"
+      }
+    },
+    {
+      "name": "M1 carries another generation",
+      "expect": "m1_record",
+      "replace": {
+        "record_gen": 8
+      }
+    },
+    {
+      "name": "M1 carries another x_id",
+      "expect": "m1_record",
+      "replace": {
+        "record_x_id": "d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5"
+      }
+    },
+    {
+      "name": "M1 clock too early",
+      "expect": "clock",
+      "replace": {
+        "now_ms": 1800000029001
+      }
+    },
+    {
+      "name": "M1 clock too late",
+      "expect": "clock",
+      "replace": {
+        "now_ms": 1799999968999
+      }
+    },
+    {
+      "name": "M2 clock outside the window",
+      "expect": "clock",
+      "replace": {
+        "ts_h_ms": 1800000030001
+      }
+    },
+    {
+      "name": "sigH one bit flipped",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "4700b94be848d294bf4a4faa0f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc"
+      }
+    },
+    {
+      "name": "sigH 63 bytes",
+      "expect": "signature_length",
+      "replace": {
+        "sig_h": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7"
+      }
+    },
+    {
+      "name": "sigH 65 bytes",
+      "expect": "signature_length",
+      "replace": {
+        "sig_h": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc00"
+      }
+    },
+    {
+      "name": "sigH in DER",
+      "expect": "signature_length",
+      "replace": {
+        "sig_h": "304502204700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf002210088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc"
+      }
+    },
+    {
+      "name": "sigH with r = 0",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "000000000000000000000000000000000000000000000000000000000000000088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc"
+      }
+    },
+    {
+      "name": "sigH with s = 0",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf00000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "sigH with r = n (the group order)",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255188daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc"
+      }
+    },
+    {
+      "name": "sigH with s = n (the group order)",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf0ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+      }
+    },
+    {
+      "name": "sigH with r = 2^256 - 1",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff88daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc"
+      }
+    },
+    {
+      "name": "sigH padded to 65 bytes with the same value",
+      "expect": "signature_length",
+      "replace": {
+        "sig_h": "4700b94be848d294bf4a4faa1f21bf26f6cce1c49e2583b0fb12e7d1fe9bddf00088daea23ed2fd923a87b39e36ac8adb25b19399942c757d36641707ae259d7bc"
+      }
+    },
+    {
+      "name": "sigH by the wrong key",
+      "expect": "sig_h",
+      "replace": {
+        "sig_h": "544242bc538fdbb0cd1030be189d825ba3323779e2f6712cc0c7296abfc57145ba0f6d9f1dbb1044b352415c371698ae578eb323002ae87a62b534b36d4fb82e"
+      }
+    },
+    {
+      "name": "sigA one bit flipped",
+      "expect": "sig_a",
+      "replace": {
+        "sig_a": "c1efa97ed0a046583c2a728fc71a9356eeb93c1ef5b1c901f219aba7d5bc1e0bb9304b0ade7a272392dafcbcc3472be6a93120aeb715d9c256f2c7071c9ba839"
+      }
+    },
+    {
+      "name": "sigA 63 bytes",
+      "expect": "signature_length",
+      "replace": {
+        "sig_a": "c9efa97ed0a046583c2a728fc71a9356eeb93c1ef5b1c901f219aba7d5bc1e0bb9304b0ade7a272392dafcbcc3472be6a93120aeb715d9c256f2c7071c9ba8"
+      }
+    },
+    {
+      "name": "sigA over T2 instead of T3",
+      "expect": "sig_a",
+      "replace": {
+        "sig_a": "889d34aa7d2cab8be6ab7eeebda84c38e79a859ee143237182a13a13389207b712b0ecf02e1c43f8aebed663cdd46e2714d5a8598ae7b778642cb247a5171f50"
+      }
+    },
+    {
+      "name": "sigA by the wrong key",
+      "expect": "sig_a",
+      "replace": {
+        "sig_a": "6eee929c9c26950e971e35498d354806791912413b2113d33a3062b23f84d616324a962e8398366b4aacd01ba266724075ba128ec35c1543a986d4dd3a552333"
+      }
+    },
+    {
+      "name": "host key of another computer",
+      "expect": "sig_h",
+      "replace": {
+        "pub_h_raw": "0451a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d0110522712b0b5a7cff081685486984a94e6831edac46e7360fa9d834a7a81a1"
+      }
+    },
+    {
+      "name": "phone key of another phone",
+      "expect": "sig_h",
+      "replace": {
+        "pub_a_raw": "0451a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d0110522712b0b5a7cff081685486984a94e6831edac46e7360fa9d834a7a81a1"
+      }
+    },
+    {
+      "name": "another setup id",
+      "expect": "sig_h",
+      "replace": {
+        "setup_id": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"
+      }
+    },
+    {
+      "name": "E_H one bit flipped",
+      "expect": "sig_h",
+      "replace": {
+        "e_h": "5614769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36"
+      }
+    },
+    {
+      "name": "n_H one bit flipped",
+      "expect": "sig_h",
+      "replace": {
+        "n_h": "f7f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+      }
+    },
+    {
+      "name": "E_H 31 bytes",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (0)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (1)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "0100000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (2)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (3)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (4)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (5)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (6)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      }
+    },
+    {
+      "name": "E_H is a small-order point (7)",
+      "expect": "ephemeral",
+      "replace": {
+        "e_h": "0000000000000000000000000000000000000000000000000000000000000080"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (0)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2000000070000000000000000000000000000000000000000000000000000000000000000e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (1)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2000000070100000000000000000000000000000000000000000000000000000000000000e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (2)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b200000007e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (3)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2000000075f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (4)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b200000007ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (5)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b200000007edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (6)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b200000007eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    },
+    {
+      "name": "E_A is a small-order point (7)",
+      "expect": "ephemeral",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2000000070000000000000000000000000000000000000000000000000000000000000080e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+      }
+    }
+  ],
+  "record_negatives": [
+    {
+      "name": "one bit of the sealed record flipped",
+      "key": "k_a2h",
+      "direction": 1,
+      "counter": 0,
+      "sealed": "9a94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "record"
+    },
+    {
+      "name": "the record opened with the other direction's byte",
+      "key": "k_a2h",
+      "direction": 2,
+      "counter": 0,
+      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "record"
+    },
+    {
+      "name": "the record opened with direction 0",
+      "key": "k_a2h",
+      "direction": 0,
+      "counter": 0,
+      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "direction"
+    },
+    {
+      "name": "the record opened with direction 3",
+      "key": "k_a2h",
+      "direction": 3,
+      "counter": 0,
+      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "direction"
+    },
+    {
+      "name": "the record opened at counter 2^32 (the connection has ended)",
+      "key": "k_a2h",
+      "direction": 1,
+      "counter": 4294967296,
+      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "counter"
+    },
+    {
+      "name": "a sealed record shorter than the 16-byte tag",
+      "key": "k_a2h",
+      "direction": 1,
+      "counter": 0,
+      "sealed": "ba94dff811cdbf8788698ebce2927d",
+      "expect": "record"
+    },
+    {
+      "name": "the record opened at counter 1",
+      "key": "k_a2h",
+      "direction": 1,
+      "counter": 1,
+      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "record"
+    },
+    {
+      "name": "the record opened with the other direction's key",
+      "key": "k_h2a",
+      "direction": 1,
+      "counter": 0,
+      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "expect": "record"
+    }
+  ]
+}
