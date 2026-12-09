@@ -118,7 +118,7 @@ case "$1" in
     committed=yes   # Caddy took the release's file: the mode IS off now, whatever the housekeeping below does
     rm -f "$dir/Caddyfile.release" || echo "warning: could not remove $dir/Caddyfile.release — the live file IS the release's; remove that file by hand (status says «ON» until then)" >&2
     if [ -f "$stopped_marker" ]; then
-      if systemctl start sprintable-deploy.timer; then rm -f "$stopped_marker"
+      if systemctl start sprintable-deploy.timer; then rm -f "$stopped_marker" || echo "warning: could not remove $stopped_marker (harmless: the timer is running; a later off only starts it again)" >&2
       else echo "door mode is OFF (the release's Caddyfile is back) but sprintable-deploy.timer COULD NOT be started — the marker stays; run door-mode.sh off again" >&2; exit 1; fi
     fi
     echo "door mode OFF — the release's Caddyfile is back (the stack's own backend and frontend answer again)." ;;

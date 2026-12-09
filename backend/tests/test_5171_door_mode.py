@@ -397,3 +397,10 @@ def test_a_timer_state_that_cannot_be_told_aborts_before_anything_is_committed(d
 def test_a_timer_that_is_not_running_is_left_alone(door: _Door, state: str) -> None:
     door.timer.write_text(state + "\n")
     assert door.run("on").returncode == 0 and "systemctl stop" not in door.logged()
+
+
+def test_an_off_that_cannot_remove_the_timer_marker_after_starting_the_timer_still_succeeds(door: _Door) -> None:
+    assert door.run("on").returncode == 0
+    p = door.run("off", FAKE_RM_FAIL="door-mode.timer-stopped")
+    assert p.returncode == 0 and "could not remove" in p.stderr, p.stderr
+    assert door.live() == door.release_text and door.timer.read_text().strip() == "active"
