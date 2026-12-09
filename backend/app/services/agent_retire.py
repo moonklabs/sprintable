@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# the decision for every table that points at an agent (develop after 6096: 33 tables · + wp_exchange_ids of story 5153 = 34) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# the decision for every table that points at an agent (develop after 6096: 33 tables · + wp_exchange_ids and wp_sessions of story 5153 = 35) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 #   strip : the agent's live surface — keys · access · profiles · devices · watches · state — deleted with the retirement
 #   keep  : a record of what happened / was asked, or the copy that resolves an old id — stays
 #   other : not an agent's own surface (`members` itself; a PERSON's keys)
@@ -37,6 +37,7 @@ _STRIP_COLUMNS: dict[str, tuple[str, ...]] = {
     "agent_allowed_hosts": ("member_id",),
     "remote_devices": ("member_id",),
     "wp_exchange_ids": ("member_id",),   # story 5153: a 20-second record of a pipe offered to a phone key's person — live state, never a record to keep (a person's phone key is not an agent's, so this deletes nothing today)
+    "wp_sessions": ("member_id",),   # story 5153 10c-1: the session an exchange made for a person's phone key — live state (30 minutes), never a record to keep (a person's phone key is not an agent's, so this deletes nothing today)
     "agent_watches": ("agent_member_id",),
     "agent_event_cursors": ("agent_id",),
     "agent_gateway_sessions": ("agent_id",),
