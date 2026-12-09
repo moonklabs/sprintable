@@ -1,5 +1,5 @@
 {
-  "about": "story 5153 · connect step C1: the work-space handshake v1 — bytes, transcript hashes, signatures and key schedule that the PHONE (A), the COMPUTER (H) and the SERVER share. Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the plaintext length.",
+  "about": "story 5153 · connect step C1: the work-space handshake v1 — bytes, transcript hashes, signatures and key schedule that the PHONE (A), the COMPUTER (H) and the SERVER share. Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the length of the sealed record (ciphertext ‖ tag).",
   "version": 1,
   "ts_window_ms": 30000,
   "labels": {
@@ -30,7 +30,7 @@
     "A signature is exactly 64 bytes: r (32 bytes, big-endian) || s (32 bytes, big-endian). It is valid only if 1 <= r < n and 1 <= s < n (n = the group order 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551) and ECDSA-P256-SHA256 verifies it. DER, 63 or 65 bytes, and a second encoding of the same (r, s) are refused before any verification. A high s is not refused (sigH is part of T3, which sigA signs, so a malleated sigH changes T3).",
     "A signer may sign deterministically (RFC 6979); a verifier must accept any valid signature.",
     "X25519 public keys are 32 bytes. A peer key whose value, with the top bit cleared and reduced modulo 2^255-19, is one of the five small-order u-coordinates (the u-coordinates of the eight small-order points) listed under `definitions.small_order`, and a key of any other length, is refused; so is an all-zero shared secret.",
-    "A sealed record is ciphertext || 16-byte tag; one shorter than 16 bytes is refused. The nonce is 4 zero bytes || u64 counter, the counter starts at 0 for each direction and a counter that reaches 2^32 ends the connection. The AAD is one direction byte (0x01 phone to computer, 0x02 computer to phone) || u32 plaintext length || sid. Any other direction byte is refused before anything is decrypted. A record that fails to open ends the connection; no counter is retried.",
+    "A sealed record is ciphertext || 16-byte tag; one shorter than 16 bytes is refused. The nonce is 4 zero bytes || u64 counter, the counter starts at 0 for each direction and a counter that reaches 2^32 ends the connection. The AAD is one direction byte (0x01 phone to computer, 0x02 computer to phone) || u32 length of the sealed record (ciphertext || tag, the number the outer record carries) || sid. Any other direction byte is refused before anything is decrypted. A record that fails to open ends the connection; no counter is retried.",
     "Comparison of macs, hashes and keys is constant-time.",
     "A negative vector names the refusal word an implementation must reach; implementations may use their own error types but the same cause."
   ],
@@ -130,7 +130,7 @@
     "expand": "HKDF-Expand(SHA-256, prk, info = kdf label || 0x00 || T2, length 32; 16 for sid)",
     "mac_A": "HMAC-SHA256(k_cfA, label.macA || T3 || 0x01)",
     "mac_H": "HMAC-SHA256(k_cfH, label.macH || T3 || 0x02)",
-    "record": "ChaCha20-Poly1305, key k_a2h (phone to computer) or k_h2a, nonce = 4 zero bytes || u64 counter, AAD = direction byte (0x01 a2h, 0x02 h2a) || u32 plaintext length || sid",
+    "record": "ChaCha20-Poly1305, key k_a2h (phone to computer) or k_h2a, nonce = 4 zero bytes || u64 counter, AAD = direction byte (0x01 a2h, 0x02 h2a) || u32 length of the sealed record (ciphertext || tag, the number the outer record carries) || sid",
     "hostkey_proof": "the computer signs (label.hostkey || setup_id || pubH_raw || u64 ts_ms) with its signing key; the server refuses a ts more than 60 s from its clock",
     "small_order": "an X25519 public key that, with its top bit cleared and reduced mod 2^255-19, is one of the five u-coordinates {0, 1, p-1, 325606250916557431795983626356110631294008115727848805560023387167927233504, 39382357235489614581723060781553021112529911719440698176882885853963445705823} is refused, and so is an all-zero shared secret"
   },
@@ -178,11 +178,11 @@
     "records": {
       "a2h_0": {
         "plaintext": "68656c6c6f20686f7374",
-        "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c"
+        "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1"
       },
       "h2a_0": {
         "plaintext": "68656c6c6f2070686f6e65",
-        "sealed": "fe9af0157e8cb33f7af5b2211a64f576bc9a33218e388d2ad84133"
+        "sealed": "fe9af0157e8cb33f7af5b20499009186187646f61331f2ca8b13ca"
       }
     },
     "server_look": {
@@ -548,7 +548,7 @@
       "key": "k_a2h",
       "direction": 1,
       "counter": 0,
-      "sealed": "9a94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "9a94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "record"
     },
     {
@@ -556,7 +556,7 @@
       "key": "k_a2h",
       "direction": 2,
       "counter": 0,
-      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "record"
     },
     {
@@ -564,7 +564,7 @@
       "key": "k_a2h",
       "direction": 0,
       "counter": 0,
-      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "direction"
     },
     {
@@ -572,7 +572,7 @@
       "key": "k_a2h",
       "direction": 3,
       "counter": 0,
-      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "direction"
     },
     {
@@ -580,7 +580,7 @@
       "key": "k_a2h",
       "direction": 1,
       "counter": 4294967296,
-      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "counter"
     },
     {
@@ -588,7 +588,7 @@
       "key": "k_a2h",
       "direction": 1,
       "counter": 0,
-      "sealed": "ba94dff811cdbf8788698ebce2927d",
+      "sealed": "ba94dff811cdbf878869e2dcd10648",
       "expect": "record"
     },
     {
@@ -596,7 +596,7 @@
       "key": "k_a2h",
       "direction": 1,
       "counter": 1,
-      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "record"
     },
     {
@@ -604,7 +604,7 @@
       "key": "k_h2a",
       "direction": 1,
       "counter": 0,
-      "sealed": "ba94dff811cdbf8788698ebce2927d3f1c765fe7f1133c8cbb1c",
+      "sealed": "ba94dff811cdbf878869e2dcd1064884b6cf416a6fa835b777f1",
       "expect": "record"
     }
   ]

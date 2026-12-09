@@ -112,7 +112,7 @@ const open = (key, direction, counter, sealed) => {
   if (sealed.length < 16) throw new Refused('record')
   const nonce = Buffer.concat([Buffer.alloc(4), u64(counter)])
   const d = createDecipheriv('chacha20-poly1305', key, nonce, { authTagLength: 16 })
-  d.setAAD(Buffer.concat([Buffer.from([direction]), u32(sealed.length - 16), keys.sid]))
+  d.setAAD(Buffer.concat([Buffer.from([direction]), u32(sealed.length), keys.sid]))
   d.setAuthTag(sealed.subarray(sealed.length - 16))
   try { return Buffer.concat([d.update(sealed.subarray(0, sealed.length - 16)), d.final()]) } catch { throw new Refused('record') }
 }

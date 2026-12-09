@@ -138,7 +138,7 @@ def build() -> dict:
     return {
         "about": ("story 5153 · connect step C1: the work-space handshake v1 — bytes, transcript hashes, signatures and key schedule that the PHONE (A), the COMPUTER (H) and the SERVER share. "
                   "Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, "
-                  "a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the plaintext length."),
+                  "a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the length of the sealed record (ciphertext ‖ tag)."),
         "version": hs.VER,
         "ts_window_ms": hs.TS_WINDOW_MS,
         "labels": {"t1": hs.LABEL_T1.decode(), "t2": hs.LABEL_T2.decode(), "t3": hs.LABEL_T3.decode(), "sigH": hs.LABEL_SIG_H.decode(), "sigA": hs.LABEL_SIG_A.decode(),
@@ -154,7 +154,7 @@ def build() -> dict:
             "A signature is exactly 64 bytes: r (32 bytes, big-endian) || s (32 bytes, big-endian). It is valid only if 1 <= r < n and 1 <= s < n (n = the group order 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551) and ECDSA-P256-SHA256 verifies it. DER, 63 or 65 bytes, and a second encoding of the same (r, s) are refused before any verification. A high s is not refused (sigH is part of T3, which sigA signs, so a malleated sigH changes T3).",
             "A signer may sign deterministically (RFC 6979); a verifier must accept any valid signature.",
             "X25519 public keys are 32 bytes. A peer key whose value, with the top bit cleared and reduced modulo 2^255-19, is one of the five small-order u-coordinates (the u-coordinates of the eight small-order points) listed under `definitions.small_order`, and a key of any other length, is refused; so is an all-zero shared secret.",
-            "A sealed record is ciphertext || 16-byte tag; one shorter than 16 bytes is refused. The nonce is 4 zero bytes || u64 counter, the counter starts at 0 for each direction and a counter that reaches 2^32 ends the connection. The AAD is one direction byte (0x01 phone to computer, 0x02 computer to phone) || u32 plaintext length || sid. Any other direction byte is refused before anything is decrypted. A record that fails to open ends the connection; no counter is retried.",
+            "A sealed record is ciphertext || 16-byte tag; one shorter than 16 bytes is refused. The nonce is 4 zero bytes || u64 counter, the counter starts at 0 for each direction and a counter that reaches 2^32 ends the connection. The AAD is one direction byte (0x01 phone to computer, 0x02 computer to phone) || u32 length of the sealed record (ciphertext || tag, the number the outer record carries) || sid. Any other direction byte is refused before anything is decrypted. A record that fails to open ends the connection; no counter is retried.",
             "Comparison of macs, hashes and keys is constant-time.",
             "A negative vector names the refusal word an implementation must reach; implementations may use their own error types but the same cause."
         ],
@@ -169,7 +169,7 @@ def build() -> dict:
             "sigH": "ECDSA-P256-SHA256 over (label.sigH || T2), raw r||s 64 bytes, RFC 6979", "sigA": "ECDSA-P256-SHA256 over (label.sigA || T3), raw r||s 64 bytes, RFC 6979",
             "prk": "HMAC-SHA256(key = T2, data = X25519 shared secret)", "expand": "HKDF-Expand(SHA-256, prk, info = kdf label || 0x00 || T2, length 32; 16 for sid)",
             "mac_A": "HMAC-SHA256(k_cfA, label.macA || T3 || 0x01)", "mac_H": "HMAC-SHA256(k_cfH, label.macH || T3 || 0x02)",
-            "record": "ChaCha20-Poly1305, key k_a2h (phone to computer) or k_h2a, nonce = 4 zero bytes || u64 counter, AAD = direction byte (0x01 a2h, 0x02 h2a) || u32 plaintext length || sid",
+            "record": "ChaCha20-Poly1305, key k_a2h (phone to computer) or k_h2a, nonce = 4 zero bytes || u64 counter, AAD = direction byte (0x01 a2h, 0x02 h2a) || u32 length of the sealed record (ciphertext || tag, the number the outer record carries) || sid",
             "hostkey_proof": "the computer signs (label.hostkey || setup_id || pubH_raw || u64 ts_ms) with its signing key; the server refuses a ts more than 60 s from its clock",
             "small_order": "an X25519 public key that, with its top bit cleared and reduced mod 2^255-19, is one of the five u-coordinates {0, 1, p-1, 325606250916557431795983626356110631294008115727848805560023387167927233504, 39382357235489614581723060781553021112529911719440698176882885853963445705823} is refused, and so is an all-zero shared secret",
         },
@@ -323,3 +323,15 @@ def test_an_independent_node_implementation_reads_the_contract_and_reaches_every
     script = CONTRACT.parent / "verify-wp-handshake-v1.mjs"
     done = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0 and done.stdout.startswith("ok "), (done.stdout[-300:], done.stderr[-600:])
+
+
+def test_the_two_contract_files_are_the_bytes_the_app_repository_pins():
+    """The contract and the node verifier are ALSO read by the app repository (sprintable-mobile: `contracts/wp-handshake-v1.json` · `contracts/verify-wp-handshake-v1.mjs`, the same bytes), whose host and phone machines are
+    checked against them. Each repository pins the sha256 of both files in its own tests, and the two pins hold the same values. This test only proves that the files HERE are the pinned bytes: an edit here is RED here, and the app's
+    pins are red only once its copy is changed too. So a change to either file is made in both repositories in the same breath — copy the new bytes over, then update the two constants in this test, in
+    desktop-host/test/wp-handshake-contract.test.ts and in lib/wpHandshakeContract.test.js there."""
+    import hashlib
+
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
+    assert sha(CONTRACT) == "4e0de1fe2f734f13ef18d97e34be6332dbb8b36ca8eb0fb8b5547f1e4197cfa3"
+    assert sha(CONTRACT.parent / "verify-wp-handshake-v1.mjs") == "41b47d22e2aa4f30fb73afa161f86186291749dd09513960e23f5e13df7732bb"
