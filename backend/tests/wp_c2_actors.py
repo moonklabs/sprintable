@@ -35,10 +35,11 @@ def _x25519_public(secret: bytes) -> bytes:
     return X25519PrivateKey.from_private_bytes(secret).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
-def signed_fields(w, *, x_id: bytes | None = None, pipe_id: bytes | None = None, a_id: bytes | None = None, gen: int | None = None, ts_a_ms: int | None = None, ts_h_ms: int | None = None,
+def signed_fields(w, *, x_id: bytes | None = None, pipe_id: bytes | None = None, a_id: bytes | None = None, gen: int | None = None, ts_a_ms: int | None = None, ts_h_ms: int | None = None, ts_a_off_ms: int | None = None, ts_h_off_ms: int | None = None,
                   sk_h=None, sk_a=None, pub_h_for_t2: bytes | None = None, pub_a_for_t2: bytes | None = None, setup_id: bytes | None = None, e_a: bytes | None = None, e_h: bytes | None = None,
                   tamper: dict | None = None) -> dict:
-    """the seven fields of an exchange request, as bytes (and `ts_h_ms` as an int)"""
+    """the seven fields of an exchange request, as bytes (and `ts_h_ms` as an int). `ts_a_off_ms` / `ts_h_off_ms` put a time RELATIVE to the moment the request is built (the wall clock is read here, per request): a case
+    that says «31 s ahead» is 31 s ahead of the server when it is sent, however long the earlier cases took."""
     answer = w.phone_answer
     x = x_id if x_id is not None else bytes.fromhex(answer["x_id"])
     now = int(time.time() * 1000)
@@ -46,10 +47,10 @@ def signed_fields(w, *, x_id: bytes | None = None, pipe_id: bytes | None = None,
     e_h_ = e_h if e_h is not None else _x25519_public(w.eph_h)
     m1 = hs.M1(
         pipe_id=pipe_id if pipe_id is not None else bytes.fromhex(answer["pipe_id"]), a_id=a_id if a_id is not None else uuid.UUID(str(w.phone_id)).bytes,
-        gen=gen if gen is not None else int(answer["gen"]), e_a=e_a_, n_a=os.urandom(32), ts_a_ms=ts_a_ms if ts_a_ms is not None else now, x_id=x,
+        gen=gen if gen is not None else int(answer["gen"]), e_a=e_a_, n_a=os.urandom(32), ts_a_ms=ts_a_ms if ts_a_ms is not None else now + (ts_a_off_ms or 0), x_id=x,
     ).encode()
     n_h = os.urandom(32)
-    ts_h = ts_h_ms if ts_h_ms is not None else now
+    ts_h = ts_h_ms if ts_h_ms is not None else now + (ts_h_off_ms or 0)
     t2 = hs.t2(hs.t1(m1), e_h_, n_h, pub_a_for_t2 or raw_pub(w.sk_a), pub_h_for_t2 or raw_pub(w.sk_h), setup_id or uuid.UUID(str(w.sid)).bytes, ts_h)
     sig_h = hs.sign(sk_h or w.sk_h, hs.sig_h_input(t2))
     t3 = hs.t3(t2, sig_h)

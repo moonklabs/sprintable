@@ -62,7 +62,6 @@ async def test_every_dishonest_request_is_the_same_refusal_spends_nothing_and_le
     async with _client() as c:
         w = await _world(c, "d5153 mac c2 dishonest", svc, reg)
         await _verify(w)
-        now = int(time.time() * 1000)
         other = new_signing_key()
         real_x = bytes.fromhex(w.x_id)
         cases = {
@@ -80,10 +79,10 @@ async def test_every_dishonest_request_is_the_same_refusal_spends_nothing_and_le
             "M1 carries another generation": dict(gen=int(w.phone_answer["gen"]) + 1),
             "M1 carries another x_id than the request": dict(x_id=os.urandom(32), tamper={"x_id": real_x}),
             "M1 version 2": dict(tamper={"m1": lambda m: bytes([2]) + m[1:]}),
-            "M1 clock 31 s in the past": dict(ts_a_ms=now - 31_000),
-            "M1 clock 31 s ahead": dict(ts_a_ms=now + 31_000),
-            "the computer's clock 31 s in the past": dict(ts_h_ms=now - 31_000),
-            "the computer's clock 31 s ahead": dict(ts_h_ms=now + 31_000),
+            "M1 clock 31 s in the past": dict(ts_a_off_ms=-31_000),
+            "M1 clock 31 s ahead": dict(ts_a_off_ms=31_000),
+            "the computer's clock 31 s in the past": dict(ts_h_off_ms=-31_000),
+            "the computer's clock 31 s ahead": dict(ts_h_off_ms=31_000),
             "the phone's ephemeral key is a small-order point": dict(e_a=bytes(32)),
             "the computer's ephemeral key is a small-order point": dict(e_h=bytes(32)),
             "the computer's ephemeral key is the point 1": dict(e_h=bytes([1]) + bytes(31)),
