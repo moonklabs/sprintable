@@ -68,9 +68,9 @@ describe('ArtifactSection — 빈 상태 1급화 (story 9449da0e)', () => {
     expect(container.textContent).toContain('산출물'); // 섹션 라벨 상시 노출
     expect(container.textContent).toContain('아직 산출물이 없어요');
     // story 64010b05 — 임포트 co-located 이후 카피 갱신(doc SSOT).
-    expect(container.textContent).toContain('직접 그리거나, 이미지·HTML을 임포트해 시작할 수 있어요');
+    expect(container.textContent).toContain('직접 그리거나, 이미지·HTML을 가져와 시작할 수 있어요');
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent);
-    expect(buttons).toEqual(['산출물 그리기', '임포트']);
+    expect(buttons).toEqual(['산출물 그리기', '가져오기']);
   });
 
   it('renders the same empty state in English (ko/en parity, AC3)', async () => {
@@ -94,10 +94,10 @@ describe('ArtifactSection — 빈 상태 1급화 (story 9449da0e)', () => {
 
   it('clicking "임포트" opens the import dialog — co-located 2번째 입구(story 64010b05)', async () => {
     await mount('ko');
-    const importButton = [...container.querySelectorAll('button')].find((b) => b.textContent === '임포트')!;
+    const importButton = [...container.querySelectorAll('button')].find((b) => b.textContent === '가져오기')!;
     await act(async () => { importButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     // base-ui Dialog는 document.body에 포탈.
-    expect(document.body.textContent).toContain('산출물 임포트');
+    expect(document.body.textContent).toContain('산출물 가져오기');
     expect(document.body.textContent).toContain('이미지');
     expect(document.body.textContent).toContain('HTML 붙여넣기');
   });
@@ -198,7 +198,7 @@ describe('ArtifactSection — 새 좌표 코멘트 생성(story #2725, story-lin
       setter.call(textarea, '여기 확인 부탁');
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const submitButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '코멘트')!;
+    const submitButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '댓글')!;
     await act(async () => { submitButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -211,7 +211,7 @@ describe('ArtifactSection — 새 좌표 코멘트 생성(story #2725, story-lin
   });
 });
 
-// story #4343 — 스토리 패널(스토리에 붙은 산출물)의 «버전 계보» 레일도 버전 목록 전부. 상세 표면과 같은 로더(`loadArtifactThreadsAndVersions` →
+// story #4343 — 스토리 패널(스토리에 붙은 산출물)의 «버전 기록» 레일도 버전 목록 전부. 상세 표면과 같은 로더(`loadArtifactThreadsAndVersions` →
 // `mergeVersionSummaries`)를 쓰고, 버전 목록 GET은 코멘트와 함께 한 번만 받는다(같은 GET 두 번 0).
 describe('ArtifactSection — 버전 계보 레일 = 버전 목록 전부(story #4343, story-linked 표면)', () => {
   it('버전 셋 → 레일 셋 줄 · 기준(v1) 표시 · v2를 고르면 그 실물 · 버전 목록 GET 한 번', async () => {

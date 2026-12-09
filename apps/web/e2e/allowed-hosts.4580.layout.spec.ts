@@ -174,12 +174,12 @@ for (const theme of ['L', 'D'] as const) {
     await open(page, { kind: 'inbox', width: 390, theme, api: second, phone: true });
     await expect(card).toContainText('gitlab.com 연결을 허용하고 이어 갈까요');
     await expect(card).toContainText('에이전트가 이 주소에 연결하려다 멈췄어요.');
-    await expect(card).toContainText('이 에이전트에만 · 이 주소만 허용돼요 — 에이전트 설정에서 뺄 수 있어요');
+    await expect(card).toContainText('이 에이전트에만 · 이 주소만 허용돼요 — 에이전트 설정에서 삭제할 수 있어요');
     await expect(card.getByRole('button', { name: '허용하지 않기' })).toBeFocused(); // first focus (배치 ②)
     await expect(page.getByTestId('agent-permission-card')).toHaveCount(1); // the same card, not a new one
     await shot(page, card, `4580-ac2-2-3-confirm-${theme}-390`);
     await card.getByRole('button', { name: '허용하고 이어 가기' }).click();
-    await expect(card).toContainText('허용됐어요 · gitlab.com — 에이전트에게 다시 해 보라고 넘겼어요');
+    await expect(card).toContainText('허용됐어요 · gitlab.com — 에이전트가 다시 시도해요');
     await shot(page, card, `4580-ac2-2-5-allowed-${theme}-390`);
 
     await open(page, { kind: 'inbox', width: 390, theme, api: second, phone: true });

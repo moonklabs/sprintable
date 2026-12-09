@@ -106,7 +106,7 @@ describe('HypothesisRow — story #2053 active→measuring 동선', () => {
     });
     const startButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('측정 시작'));
     expect(startButton).toBeUndefined();
-    const activateButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('활성화'));
+    const activateButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('검증 시작'));
     expect(activateButton).not.toBeUndefined();
   });
 

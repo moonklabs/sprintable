@@ -943,7 +943,7 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
   //   evidence.autoVerify(merge 게이트 neutral_facts.ci_result)+gate(그 게이트 자체)만 real signal.
   // - story #2993(PO 확定①) — human assignee 없어도 Workcell은 렌더한다(2993 이전엔 여기서
   //   전체 생략했으나 "주전장이 안 보인다" 실사고 근본원인 중 하나였다). owner 자리는 정직한
-  //   "책임자 미지정"으로 대체(허구 human 여전히 금지 — ProofCapsule 배선 규율 그대로).
+  //   "담당자 없음"으로 대체(허구 human 여전히 금지 — ProofCapsule 배선 규율 그대로).
   // story #2933 H1(P0-H) — 구 FE 재파생(PIPELINE_STAGE_BY_STATUS+trustChip 조합, #3336
   // 드리프트 실사례로 이미 1회 버그난 그 로직)을 폐기하고 BE derive_trust_stage() 판정값을
   // story.trust_stage로 직접 소비한다(get_story/list_stories 둘 다 배선됨). PO 조건①(2933) —
@@ -1816,12 +1816,12 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
           {/* 4908 — 첫 화면 위는 제목 · 상태(머리) 바로 아래 속성 칸이다. lg 이상: 왼쪽 열 = 작업 칸 줄(접힘) · 본문, 오른쪽 열 = 속성 칸(스크롤해도 따라오는 sticky). 좁은 폭: 작업 칸 한 줄 → 속성 칸 → 본문(담당 · 상태가 첫 화면 안에 든다). DOM 순서 = 작업 칸 줄 → 속성 칸 → 본문(초점 순서도 같다). */}
           <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_16rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
             {/* E-UI-DAEGBYEON P0 — Workcell 데뷔(최소 실화면 배선, story `e5310d1b`) + story #2922
-                W1 2×2 재설계. Evidence는 null(정직한 "아직 증거 없음" — EvidenceSection/
+                W1 2×2 재설계. Evidence는 null(정직한 "아직 근거 없음" — EvidenceSection/
                 StoryMergeGate 실데이터 매핑은 후속 스코프, 대체 아님).
                 story #2993(PO 확定①②) — 이전엔 pipelineStage(done=null)·proofHuman(에이전트
                 단독배정=null) 둘 중 하나만 없어도 Workcell 전체가 사라져 "주전장이 안
                 보인다" 실사고로 이어졌다. 이제 무조건 렌더 — 각자 정직한 빈 상태로 대체
-                (owner=null→"책임자 미지정", pipelineStage=null→"파이프라인 범위 밖"). 지어낸
+                (owner=null→"담당자 없음", pipelineStage=null→"파이프라인 범위 밖"). 지어낸
                 값은 여전히 0(no-fiction 원칙 유지). */}
             <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
             <WorkcellFold

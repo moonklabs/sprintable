@@ -58,7 +58,7 @@ describe('Workcell (4층 — Brief/Run/Evidence/Conversation)', () => {
     const markup = renderKo(<Workcell {...BASE} />);
     expect(markup).toContain('실패한 결제를 재시도로 복구');
     expect(markup).toContain('AC 4 충족');
-    expect(markup).toContain('책임 윤재');
+    expect(markup).toContain('담당자 윤재');
     expect(markup).toContain('실행 미르코군');
   });
 });
@@ -118,13 +118,13 @@ describe('Workcell — story #2922 W4 책임자/실행자 헤더 승격(중복 �
     // 이름 substring 단독 카운트는 그 aria-label과 겹쳐 거짓 "2회"로 보이므로, 실제
     // 헤더가 렌더하는 "라벨+이름" 조합 문구로 좁혀서 정확히 1회임을 확인한다.
     const markup = renderKo(<Workcell {...BASE} />);
-    expect(markup.split('책임 윤재').length - 1).toBe(1);
+    expect(markup.split('담당자 윤재').length - 1).toBe(1);
     expect(markup.split('실행 미르코군').length - 1).toBe(1);
   });
 
   it('agent 없으면(브리핑에 실행자 미배정) 실행 라벨 자체가 안 뜬다(no-fiction)', () => {
     const markup = renderKo(<Workcell {...BASE} brief={{ ...BASE.brief, agent: undefined }} />);
-    expect(markup).toContain('책임 윤재');
+    expect(markup).toContain('담당자 윤재');
     expect(markup).not.toContain('실행 미르코군');
   });
 });
@@ -197,7 +197,7 @@ describe('Workcell — story #2922 W6 스테퍼 트러스트-시맨틱 컬러(�
   it('라벨 텍스트는 상태와 무관하게 항상 중립(text-ds-ink) — 색 신호는 텍스트가 아니라 dot이 싣는다(AA 미달 방지)', () => {
     const markup = renderKo(<Workcell {...BASE} pipelineStage="merge_ready" bentoLayout={false} />);
     // story #3880 — pipeline 스테이지 라벨 ko 값 정본화.
-    for (const label of ['진행 중', '입력 필요', '완료 주장', '검증됨', '병합 준비']) {
+    for (const label of ['진행 중', '입력 필요', '완료 보고됨', '검증됨', '병합 준비']) {
       const cls = stageWrapperClass(markup, label).split(/\s+/);
       expect(cls).toContain('text-ds-ink');
       expect(cls).not.toEqual(expect.arrayContaining(['text-proof-blue', 'text-proof-amber', 'text-proof-green']));
@@ -221,7 +221,7 @@ describe('Workcell — story #2922 W6 스테퍼 트러스트-시맨틱 컬러(�
 
   it('claimed_done이 current일 때 그 자신은 blue(주장·미검증 — 아직 green 아님) — dot 기준', () => {
     const markup = renderKo(<Workcell {...BASE} pipelineStage="claimed_done" bentoLayout={false} />);
-    const claimedDotClass = stageDotClass(markup, '완료 주장');
+    const claimedDotClass = stageDotClass(markup, '완료 보고됨');
     expect(claimedDotClass.split(/\s+/)).toContain('bg-ds-action');
   });
 });
@@ -232,7 +232,7 @@ describe('Workcell — story #2922 W1 신뢰 파이프라인 헤더 스테퍼(6�
     expect(markup).toContain('대기 중');
     expect(markup).toContain('진행 중');
     expect(markup).toContain('입력 필요');
-    expect(markup).toContain('완료 주장');
+    expect(markup).toContain('완료 보고됨');
     expect(markup).toContain('검증됨');
     expect(markup).toContain('병합 준비');
   });
@@ -303,10 +303,10 @@ describe('Workcell — story #2984 §1~§4 bento 기본 레이아웃(bentoLayout
 });
 
 describe('Workcell Run layer (진행률바 0 — 현재행위+다음요구만)', () => {
-  it('renders "지금:" current action and "다음 요구" next-need, never a percentage progress bar', () => {
+  it('renders "지금:" current action and "다음에 필요한 것" next-need, never a percentage progress bar', () => {
     const markup = renderKo(<Workcell {...BASE} />);
     expect(markup).toContain('지금: 재시도 로직 검증 테스트 작성 중');
-    expect(markup).toContain('다음 요구');
+    expect(markup).toContain('다음에 필요한 것');
     expect(markup).toContain('까심군 QA 리뷰 대기');
     // story #2984 §3 — 헤더 Confidence 게이지는 물리량 채움 %를 의도적으로 쓴다(전혀 다른
     // 계약, 위 "§3" 테스트가 고정). 이 안티패턴 검사는 Run 레이어 자신의 마크업(LayerLabel
@@ -332,7 +332,7 @@ describe('Workcell Run layer (진행률바 0 — 현재행위+다음요구만)',
 describe('Workcell Evidence layer (Proof Capsule 재사용 · null=정직한 빈 상태)', () => {
   it('shows an honest empty state when evidence is null (no fabricated claim)', () => {
     const markup = renderKo(<Workcell {...BASE} evidence={null} />);
-    expect(markup).toContain('아직 증거 없음');
+    expect(markup).toContain('아직 근거 없음');
   });
 
   it('renders the actual ProofCapsule component when evidence is provided', () => {
@@ -379,7 +379,7 @@ describe('Workcell Conversation layer (작업-귀속 · 전역 chat과 분리 ·
     );
     expect(markup).toContain('<details');
     expect(markup).toContain('실행');
-    expect(markup).toContain('증거');
+    expect(markup).toContain('근거');
     expect(markup).toContain('결정');
     expect(markup).toContain('유나양');
     expect(markup).toContain('위계 낮음');
@@ -471,7 +471,7 @@ describe('Workcell — story #2922 W5 Conversation 구획 = ChatProofSection 요
 describe('Workcell — story #2993 pipelineStage/owner null 정직 빈 상태(합성 금지)', () => {
   it('pipelineStage=null이면 게이지/스테퍼 대신 "파이프라인 범위 밖" 표시, role=progressbar/listitem 렌더 안 함', () => {
     const markup = renderKo(<Workcell {...BASE} pipelineStage={null} />);
-    expect(markup).toContain('완료 — 신뢰 파이프라인 범위 밖');
+    expect(markup).toContain('완료 — 단계 표시 대상이 아니에요');
     expect(markup).not.toContain('role="progressbar"');
     expect(markup).not.toContain('role="listitem"');
   });
@@ -484,10 +484,10 @@ describe('Workcell — story #2993 pipelineStage/owner null 정직 빈 상태(�
     expect(markup).toContain('대화');
   });
 
-  it('brief.owner=null이면 "책임자 미지정" 정직 표시(허구 human 이름 없음)', () => {
+  it('brief.owner=null이면 "담당자 없음" 정직 표시(허구 human 이름 없음)', () => {
     const markup = renderKo(<Workcell {...BASE} brief={{ ...BASE.brief, owner: null }} />);
-    expect(markup).toContain('책임자 미지정');
-    expect(markup).not.toContain('책임 윤재');
+    expect(markup).toContain('담당자 없음');
+    expect(markup).not.toContain('담당자 윤재');
   });
 
   it('agent만 있고 owner=null이어도 agent 표기는 정상 렌더(둘은 독립 축)', () => {
@@ -537,14 +537,14 @@ describe('Workcell — story #5b3aea5e Brief 콘텐츠 층(마크다운 스트�
 
   it('dod=null이면 "완료 조건 미기재 · 본문 완료 기준 보기"를 정직 표시한다(onDodMore 제공 시)', () => {
     const markup = renderKo(<Workcell {...BASE} brief={{ ...BASE.brief, dod: null, onDodMore: () => {} }} />);
-    expect(markup).toContain('완료 조건 미기재');
-    expect(markup).toContain('본문 완료 기준 보기');
+    expect(markup).toContain('완료 조건 없음');
+    expect(markup).toContain('본문에서 완료 조건 보기');
   });
 
-  it('dod=null·onDodMore 없으면 "본문 완료 기준 보기" 링크 없이 "완료 조건 미기재"만 뜬다', () => {
+  it('dod=null·onDodMore 없으면 "본문에서 완료 조건 보기" 링크 없이 "완료 조건 없음"만 뜬다', () => {
     const markup = renderKo(<Workcell {...BASE} brief={{ ...BASE.brief, dod: null }} />);
-    expect(markup).toContain('완료 조건 미기재');
-    expect(markup).not.toContain('본문 완료 기준 보기');
+    expect(markup).toContain('완료 조건 없음');
+    expect(markup).not.toContain('본문에서 완료 조건 보기');
   });
 
   it('dod가 있으면 goal과 동형으로 스트립+리드+클램프 처리된다(마크다운 노출 0)', () => {
@@ -601,21 +601,21 @@ describe('Workcell — 4908 headerOwns(같은 말 한 자리)', () => {
     expect(markup).toContain('까심군 QA 리뷰 대기');
     expect(markup).toContain('막힘');
     expect(markup).toContain('role="progressbar"');
-    expect(markup).toContain('책임 윤재');
+    expect(markup).toContain('담당자 윤재');
   });
   it('⭐true여도 상태 글자가 없는 파생 단계(currentStageLabel 없음)의 게이지 밑 글자는 남는다', () => {
     const markup = renderKo(<Workcell {...BASE} pipelineStage="needs_input" headerOwns />);
     expect(markup).toContain('data-testid="workcell-current-stage"');
     expect(markup).toContain('입력 필요');
   });
-  it('goal=null이면 «설명 미기재», 제목을 대신 넣지 않는다', () => {
+  it('goal=null이면 «설명 없음», 제목을 대신 넣지 않는다', () => {
     const markup = renderKo(<Workcell {...BASE} headerOwns brief={{ ...BASE.brief, goal: null }} />);
-    expect(markup).toContain('설명 미기재');
+    expect(markup).toContain('설명 없음');
     expect(markup).not.toContain(BASE.title);
   });
-  it('⭐nextNeed=null이면 «다음 요구» 칸을 그리지 않는다 — 상태 글자를 대신 넣어 같은 말을 한 번 더 찍지 않는다', () => {
+  it('⭐nextNeed=null이면 «다음에 필요한 것» 칸을 그리지 않는다 — 상태 글자를 대신 넣어 같은 말을 한 번 더 찍지 않는다', () => {
     const markup = renderKo(<Workcell {...BASE} run={{ ...BASE.run, nextNeed: null }} />);
-    expect(markup).not.toContain('다음 요구');
-    expect(renderKo(<Workcell {...BASE} />)).toContain('다음 요구');
+    expect(markup).not.toContain('다음에 필요한 것');
+    expect(renderKo(<Workcell {...BASE} />)).toContain('다음에 필요한 것');
   });
 });

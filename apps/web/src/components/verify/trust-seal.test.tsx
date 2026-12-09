@@ -35,15 +35,15 @@ describe('TrustSeal (claimed — Green 무결성 SOUL-LOCK, claimed-vs-verified-
     const markup = render({ variant: 'claimed', agentInitial: '미' });
     expect(markup).toContain('text-proof-ink');
     expect(markup).not.toContain('proof-amber');
-    expect(markup).toContain('에이전트 주장');
-    expect(markup).toContain('인간 검증 대기');
+    expect(markup).toContain('에이전트 보고');
+    expect(markup).toContain('사람 검증 대기');
     expect(markup).toContain('>미<');
   });
 
   it('falls back to a generic bot glyph when no specific agent identity is known (no-fiction — self_reported has no "who" signal)', () => {
     const markup = render({ variant: 'claimed' });
     expect(markup).toContain('svg'); // Bot icon
-    expect(markup).toContain('에이전트 주장');
+    expect(markup).toContain('에이전트 보고');
     expect(markup).not.toContain('undefined');
   });
 
@@ -64,7 +64,7 @@ describe('TrustSeal (verified — 인간 책임자 서명, spec §1.2)', () => {
     expect(markup).toContain('proof-green');
     expect(markup).toContain('김민서');
     expect(markup).toContain('2시간 전');
-    expect(markup).toContain('책임 서명');
+    expect(markup).toContain('서명함');
   });
 
   it('never falls back to the claimed amber framing when verified', () => {

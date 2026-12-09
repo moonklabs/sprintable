@@ -224,7 +224,7 @@ describe('MorePage — story #fddd0e6b(IA ⑦ 전체 메뉴)', () => {
 
   it('⭐찾기 — 입력값이 설명에만 매치해도 걸린다(이름+설명 둘 다 부분일치)', async () => {
     await mount();
-    // '문서'(docs) 설명 = "우리가 쓴 글 — 규격·회의록·정본" — '회의록'은 설명에만 있다.
+    // '문서'(docs) 설명 = "우리가 쓴 글 — 규격·회의록·원본" — '회의록'은 설명에만 있다.
     await typeQuery('회의록');
     const links = [...container.querySelectorAll('a')];
     expect(links).toHaveLength(1);

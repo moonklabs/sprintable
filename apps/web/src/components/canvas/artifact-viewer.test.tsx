@@ -31,7 +31,7 @@ describe('ArtifactViewer (SSR snapshot)', () => {
       wrap(<ArtifactViewer artifact={MOCK_ARTIFACT} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} />),
     );
     // MOCK_ARTIFACT.anchor_version = 3 — badge shows "정본 v3" regardless of current_version=4 being selected by default.
-    expect(markup).toContain('정본 v3');
+    expect(markup).toContain('원본 v3');
   });
 
   it('runs scripts but never grants allow-same-origin on the inline stage (story #3377 — sandbox=""가 스크립트까지 막던 결함 수정, 유나 디자인 가디언 보안 지적은 same-origin 미부여로 유지)', () => {
@@ -59,7 +59,7 @@ describe('ArtifactViewer (SSR snapshot)', () => {
     const markup = renderToStaticMarkup(
       wrap(<ArtifactViewer artifact={draftArtifact} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} />),
     );
-    expect(markup).not.toContain('정본 v');
+    expect(markup).not.toContain('원본 v');
   });
 
   it('renders every thread as a comment card when threads is passed (C2 — 지금까지 핀/카운트 배지만 있고 실제 카드 목록이 없던 갭)', () => {
@@ -87,7 +87,7 @@ describe('ArtifactViewer (SSR snapshot)', () => {
       // MOCK_ARTIFACT.current_version=4 is selected by default, anchor_version=3 — non-anchor.
       wrap(<ArtifactViewer artifact={MOCK_ARTIFACT} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} onProposeCanonical={() => {}} />),
     );
-    expect(markup).toContain('정본으로 제안');
+    expect(markup).toContain('원본으로 제안');
   });
 
   it('shows a pending badge instead of the propose button when the selected version already has a pending proposal', () => {
@@ -102,16 +102,16 @@ describe('ArtifactViewer (SSR snapshot)', () => {
         />,
       ),
     );
-    expect(markup).toContain('정본 제안 대기 중');
-    expect(markup).not.toContain('정본으로 제안');
+    expect(markup).toContain('원본 제안 대기 중');
+    expect(markup).not.toContain('원본으로 제안');
   });
 
   it('omits both the propose button and pending badge without onProposeCanonical (읽기전용 폴백)', () => {
     const markup = renderToStaticMarkup(
       wrap(<ArtifactViewer artifact={MOCK_ARTIFACT} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} />),
     );
-    expect(markup).not.toContain('정본으로 제안');
-    expect(markup).not.toContain('정본 제안 대기 중');
+    expect(markup).not.toContain('원본으로 제안');
+    expect(markup).not.toContain('원본 제안 대기 중');
   });
 
   describe('story 1948d19d — 캔버스 뷰포트 재설계(v1~v2.1 스크롤/오버레이 모델 전면 폐기)', () => {
@@ -128,7 +128,7 @@ describe('ArtifactViewer (SSR snapshot)', () => {
       const markup = renderToStaticMarkup(
         wrap(<ArtifactViewer artifact={MOCK_EDITABLE_ARTIFACT} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} />),
       );
-      expect(markup).toContain('트리 렌더는 준비 중');
+      expect(markup).toContain('이 산출물을 화면으로 그리지 못했어요');
       expect(markup).toContain('data-artifact-canvas-viewport');
     });
 
@@ -195,7 +195,7 @@ describe('ArtifactViewer (SSR snapshot)', () => {
       const toggle = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('설명 패널'))!;
       await act(async () => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-      expect(container.textContent).toContain('보이는 문서');
+      expect(container.textContent).toContain('설명');
       expect(container.textContent).not.toContain('C2에서 제공 예정');
 
       await act(async () => { root.unmount(); });
@@ -247,19 +247,19 @@ describe('ArtifactViewer (SSR snapshot)', () => {
 });
 
 describe('ArtifactViewer — provenance 중립 라벨(story 64010b05, §5 감시금지·낙인0)', () => {
-  it('shows the neutral "임포트됨" badge when source is imported', () => {
+  it('shows the neutral "가져옴" badge when source is imported', () => {
     const importedArtifact = { ...MOCK_ARTIFACT, source: 'imported' as const };
     const markup = renderToStaticMarkup(
       wrap(<ArtifactViewer artifact={importedArtifact} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} />),
     );
-    expect(markup).toContain('임포트됨');
+    expect(markup).toContain('가져옴');
   });
 
   it('shows no provenance label at all when source is created (무표시=디폴트, 낙인 0)', () => {
     const markup = renderToStaticMarkup(
       wrap(<ArtifactViewer artifact={MOCK_ARTIFACT} versions={MOCK_VERSIONS} memberMap={MOCK_MEMBERS} />),
     );
-    expect(markup).not.toContain('임포트됨');
+    expect(markup).not.toContain('가져옴');
   });
 });
 
@@ -329,7 +329,7 @@ describe('ArtifactViewer — 새 좌표 코멘트 생성(story #2725, commentsCo
     expect(toggle.getAttribute('aria-pressed')).toBe('false'); // 픽 즉시 모드 종료
     const textarea = document.querySelector('textarea');
     expect(textarea).not.toBeNull();
-    expect(textarea!.placeholder).toBe('이 지점에 코멘트를 남기세요');
+    expect(textarea!.placeholder).toBe('이 지점에 댓글을 남겨요');
   });
 
   it('submitting the compose popover calls onCreateThread with the picked % and typed body, then clears the draft', async () => {
@@ -349,7 +349,7 @@ describe('ArtifactViewer — 새 좌표 코멘트 생성(story #2725, commentsCo
       setter.call(textarea, '여기가 어색해요');
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const submitButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '코멘트')!;
+    const submitButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '댓글')!;
     await act(async () => { submitButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
     expect(onCreateThread).toHaveBeenCalledTimes(1);

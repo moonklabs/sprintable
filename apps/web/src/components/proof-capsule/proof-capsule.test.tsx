@@ -370,8 +370,8 @@ describe('ProofCapsule (trustSeal slot — claimed-vs-verified-spec-handoff, ful
       />,
     );
     expect(markup).toContain('주장됨');
-    expect(markup).toContain('에이전트 주장');
-    expect(markup).toContain('인간 검증 대기');
+    expect(markup).toContain('에이전트 보고');
+    expect(markup).toContain('사람 검증 대기');
   });
 
   it('renders the verified strip (green, human subject) when trustSeal.variant is "verified"', () => {
@@ -386,7 +386,7 @@ describe('ProofCapsule (trustSeal slot — claimed-vs-verified-spec-handoff, ful
     );
     expect(markup).toContain('검증됨');
     expect(markup).toContain('김민서');
-    expect(markup).toContain('책임 서명');
+    expect(markup).toContain('서명함');
   });
 
   it('Green 무결성 SOUL-LOCK — claimed trustSeal composed into ProofCapsule never leaks a green token', () => {
@@ -404,7 +404,7 @@ describe('ProofCapsule (trustSeal slot — claimed-vs-verified-spec-handoff, ful
 
   it('omits the trustSeal block entirely when not provided (무증거=무표시, 기존 호출부 무변경)', () => {
     const markup = renderWithIntl(<ProofCapsule {...BASE} density="full" />);
-    expect(markup).not.toContain('책임 서명');
+    expect(markup).not.toContain('서명함');
     expect(markup).not.toContain('검증 대기');
   });
 });
@@ -589,7 +589,7 @@ describe('ProofCapsule — story #3054 serif 포인트(claim→Verified 전이�
   });
 });
 
-// story #4336(PO 03:55Z) — «에이전트 주장 · 완료했다고 말해요» 눈썹이 게이트 종류와 무관하게 늘 붙어, 사람이 상신한 외부 발행 게이트에도 떴다.
+// story #4336(PO 03:55Z) — «에이전트 보고 · 끝냈다고 말해요» 눈썹이 게이트 종류와 무관하게 늘 붙어, 사람이 상신한 외부 발행 게이트에도 떴다.
 // 호출부가 claimLabel로 가른다: 생략 = 기본 눈썹(에이전트 완료 주장 자리 그대로) · null = 눈썹 없음(낱말은 유나가 정할 때까지 비움).
 describe('ProofCapsule full — claim 눈썹(claimLabel)', () => {
   const EYEBROW = (koMessages.proofCapsule as { claim: { label: string } }).claim.label;

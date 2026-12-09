@@ -3,7 +3,7 @@ import { GATE_CLAIM_GROUPS, GATE_TYPE_LABEL_KEYS, gateClaimGroup, gateClaimLabel
 
 // story #4558(유나 AC0 정본 §2 · 2026-10-07) — 게이트 머리 눈썹 글은 gate_type → 세 묶음. 판단 요청 넷은 «에이전트 질문 · 판단을
 // 기다려요», 진행 승인 여섯은 «진행 승인 · …»(external_publish만 «발행 승인 · …» 유지), 완료 주장 여섯은 기본값, 맵 밖은 «완료» 단정 없이
-// 진행 승인 글. 묶음 표를 지우거나 기본값을 «완료 주장»으로 되돌리면 RED. (t = 키를 그대로 돌려주는 번역자 — 어느 키를 불렀는지 본다)
+// 진행 승인 글. 묶음 표를 지우거나 기본값을 «완료 보고됨»으로 되돌리면 RED. (t = 키를 그대로 돌려주는 번역자 — 어느 키를 불렀는지 본다)
 describe('gateClaimLabel — story #4558 눈썹 세 묶음', () => {
   const key = (k: string) => k;
 

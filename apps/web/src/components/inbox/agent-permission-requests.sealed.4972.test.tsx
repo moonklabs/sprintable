@@ -187,7 +187,7 @@ describe('[4972] a sealed card', () => {
     installShell();
     await render([sealedReq({ answerable: false, terminal_only: true, input_hash: null, session_key: null })]);
     expect(buttons()).toEqual(['앱에서 열기']);
-    expect(container.querySelector('[data-testid="agent-permission-line"]')!.textContent).toBe('이 물음은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-line"]')!.textContent).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
     await press('앱에서 열기');
     expect(sent.find((s) => s.type === 'approval.view')).toEqual({ type: 'approval.view', args: { id: 'r1' } });
     expect(sent.some((s) => s.type === 'approval.sign')).toBe(false);

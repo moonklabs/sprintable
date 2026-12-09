@@ -145,7 +145,7 @@ describe('ArtifactGalleryView (story a15cea4f)', () => {
 
   it('shows the anchor pill only for artifacts that actually have an anchor version (no fabricated anchors)', async () => {
     await mount();
-    expect(container.textContent).toContain('정본 v3');
+    expect(container.textContent).toContain('원본 v3');
   });
 
   // story #2724(2026-08-17) — 카드 레벨 미연결 배지. 기본 픽스처(ARTIFACTS)는 둘 다
@@ -237,8 +237,8 @@ describe('ArtifactGalleryView (story a15cea4f)', () => {
   it('4910 — «산출물 그리기 · 임포트» stand in the head even when artifacts exist (they used to exist only in the empty state)', async () => {
     await mount();
     expect(container.querySelectorAll('[data-testid="artifact-card"]').length).toBeGreaterThan(0);
-    const head = [...container.querySelectorAll('button')].filter((b) => b.textContent === '산출물 그리기' || b.textContent === '임포트');
-    expect(head.map((b) => b.textContent)).toEqual(['산출물 그리기', '임포트']);
+    const head = [...container.querySelectorAll('button')].filter((b) => b.textContent === '산출물 그리기' || b.textContent === '가져오기');
+    expect(head.map((b) => b.textContent)).toEqual(['산출물 그리기', '가져오기']);
   });
 
   it('4910 — layer faces: the panel is LAYER.panel, a card is LAYER.rowOthers, its thumbnail well is LAYER.well (the three differ — styles/layer-rule.test.ts measures the steps)', async () => {
@@ -427,7 +427,7 @@ describe('ArtifactGalleryView — 상세 페이지 진입(story #3378)', () => {
   it('the badge row (anchor/latest chips) sits inside the same detail link — no dead-click area below the title (design verdict)', async () => {
     await mount();
     const titleLink = container.querySelector('a[href="/artifacts/a1"]');
-    expect(titleLink?.textContent).toContain('v3까지'); // galleryLatestChip
+    expect(titleLink?.textContent).toContain('최신 v3'); // galleryLatestChip
   });
 
   it('the expand dialog carries a 「상세 페이지로」 link so it is no longer a dead end', async () => {
@@ -452,9 +452,9 @@ describe('ArtifactGalleryView 빈상태 — 그리기|임포트 co-located 진�
     await mount();
 
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent);
-    expect(buttons).toEqual(['산출물 그리기', '임포트']);
+    expect(buttons).toEqual(['산출물 그리기', '가져오기']);
 
-    const importButton = [...container.querySelectorAll('button')].find((b) => b.textContent === '임포트')!;
+    const importButton = [...container.querySelectorAll('button')].find((b) => b.textContent === '가져오기')!;
     await act(async () => { importButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
     // 피커(base-ui Dialog, document.body 포탈)가 뜬다 — 스토리 선택 전까진 임포트 다이얼로그 아님.
@@ -466,7 +466,7 @@ describe('ArtifactGalleryView 빈상태 — 그리기|임포트 co-located 진�
 
     // 스토리 선택 후 — "그리기"였다면 ArtifactEditor(버전으로 저장)가 떴겠지만, intent=import라
     // ImportArtifactDialog(산출물 임포트)가 대신 뜬다.
-    expect(document.body.textContent).toContain('산출물 임포트');
+    expect(document.body.textContent).toContain('산출물 가져오기');
     expect(document.body.textContent).not.toContain('버전으로 저장');
   });
 
@@ -481,6 +481,6 @@ describe('ArtifactGalleryView 빈상태 — 그리기|임포트 co-located 진�
     await act(async () => { storyButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
     expect(container.textContent).toContain('버전으로 저장');
-    expect(document.body.textContent).not.toContain('산출물 임포트');
+    expect(document.body.textContent).not.toContain('산출물 가져오기');
   });
 });

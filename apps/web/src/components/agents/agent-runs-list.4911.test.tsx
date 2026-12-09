@@ -254,7 +254,7 @@ describe('AgentRunsList — 키 · 우클릭(story 4911, PO Q3: 열기 · 메모
     }
   });
 
-  it('⭐우클릭 메뉴: «열기» + (메모가 있는 줄만) «트리거 메모 열기» — 그 밖의 항목 없음', async () => {
+  it('⭐우클릭 메뉴: «열기» + (메모가 있는 줄만) «이 실행을 시작한 메모 열기» — 그 밖의 항목 없음', async () => {
     const a = run('failed', { memo_id: 'memo-9' }); const b = run('completed');
     stubRuns((s) => ({ status: 200, items: s === 'failed' ? [a] : s === 'hitl_pending' ? [] : [b, a] }));
     await act(async () => { root.render(wrap(<AgentRunsList />)); });

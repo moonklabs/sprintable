@@ -410,7 +410,7 @@ describe('[4580 AC2] the network question on the phone', () => {
       expect(touchHeights(['허용하고 이어 가기', '허용하지 않기'])).toEqual([true, true]); // [SID:4949] and the second stage's too
       expect(document.activeElement?.textContent).toBe('허용하지 않기'); // first focus: the side that keeps it closed
       await press('허용하고 이어 가기');
-      expect(phoneLines()).toEqual(['허용됐어요 · gitlab.com — 에이전트에게 다시 해 보라고 넘겼어요']);
+      expect(phoneLines()).toEqual(['허용됐어요 · gitlab.com — 에이전트가 다시 시도해요']);
     } finally {
       vi.useRealTimers();
     }
@@ -549,7 +549,7 @@ describe('[4610] when each card was asked', () => {
   const past = () => new Date(Date.now() - 60_000).toISOString();
   const remount = async () => { await act(async () => { root.unmount(); }); root = createRoot(container); };
 
-  it('each card shape: waiting → the chip only · expired · withdrawn · no word from the computer → «{n}분 전에 물음» — the phone app and a browser alike', async () => {
+  it('each card shape: waiting → the chip only · expired · withdrawn · no word from the computer → «{n}분 전 요청» — the phone app and a browser alike', async () => {
     for (const phone of [true, false]) {
       await remount();
       if (phone) installShell();
@@ -561,31 +561,31 @@ describe('[4610] when each card was asked', () => {
       ]);
       expect(head(), `phone=${phone}`).toEqual([
         { waited: '3분째 기다림', asked: null }, // mutant: the time on every card → RED (two lines saying one thing)
-        { waited: null, asked: '7분 전에 물음' }, // mutant: no asked line → RED
-        { waited: null, asked: '12분 전에 물음' },
-        { waited: null, asked: '20분 전에 물음' },
+        { waited: null, asked: '7분 전 요청' }, // mutant: no asked line → RED
+        { waited: null, asked: '12분 전 요청' },
+        { waited: null, asked: '20분 전 요청' },
       ]);
       __resetPhoneBridgeForTest();
     }
   });
 
-  it('answered here: the chip gives way to «{n}분 전에 물음» at once · in English «Asked {n} min ago»', async () => {
+  it('answered here: the chip gives way to «{n}분 전 요청» at once · in English «Asked {n} min ago»', async () => {
     installShell();
     await render([req({ created_at: ago(4) })]);
     expect(head()).toEqual([{ waited: '4분째 기다림', asked: null }]);
     await press('거부');
-    expect(head()).toEqual([{ waited: null, asked: '4분 전에 물음' }]);
+    expect(head()).toEqual([{ waited: null, asked: '4분 전 요청' }]);
     await remount();
     await render([req({ state: 'expired', expires_at: past(), created_at: ago(2) })], 'en');
     expect(head()).toEqual([{ waited: null, asked: 'Asked 2 min ago' }]);
   });
 
-  it('(Yuna 4990) under a minute: «방금 물음» · «Asked just now», never «0분 전에 물음»', async () => {
+  it('(Yuna 4990) under a minute: «방금 요청» · «Asked just now», never «0분 전 요청»', async () => {
     const now = new Date(Date.now() - 5_000).toISOString();
-    for (const [locale, says] of [['ko', '방금 물음'], ['en', 'Asked just now']] as const) {
+    for (const [locale, says] of [['ko', '방금 요청'], ['en', 'Asked just now']] as const) {
       await remount();
       await render([req({ state: 'expired', expires_at: past(), created_at: now })], locale);
-      expect(head(), locale).toEqual([{ waited: null, asked: says }]); // mutant: the plain «{n}분 전에 물음» → «0분 전에 물음» → RED
+      expect(head(), locale).toEqual([{ waited: null, asked: says }]); // mutant: the plain «{n}분 전 요청» → «0분 전 요청» → RED
     }
   });
 });
@@ -597,15 +597,15 @@ describe('[4610] time in steps (Yuna time-words.md §3)', () => {
   const S = 1000, M = 60 * S, H = 60 * M, D = 24 * H;
   // [age ms, ko waited, en waited, ko asked, en asked]
   const ROWS: Array<[number, string, string, string, string]> = [
-    [5 * S, '방금 물음', 'Asked just now', '방금 물음', 'Asked just now'],
-    [59 * S, '방금 물음', 'Asked just now', '방금 물음', 'Asked just now'],
-    [1 * M, '1분째 기다림', 'Waiting 1 min', '1분 전에 물음', 'Asked 1 min ago'],
-    [59 * M + 59 * S, '59분째 기다림', 'Waiting 59 min', '59분 전에 물음', 'Asked 59 min ago'],
-    [1 * H, '1시간째 기다림', 'Waiting 1 h', '1시간 전에 물음', 'Asked 1 h ago'],
-    [11 * H + 24 * M, '11시간째 기다림', 'Waiting 11 h', '11시간 전에 물음', 'Asked 11 h ago'], // run 13's «684분째»
-    [23 * H + 59 * M, '23시간째 기다림', 'Waiting 23 h', '23시간 전에 물음', 'Asked 23 h ago'],
-    [24 * H, '1일째 기다림', 'Waiting 1 d', '1일 전에 물음', 'Asked 1 d ago'],
-    [3 * D + 5 * H, '3일째 기다림', 'Waiting 3 d', '3일 전에 물음', 'Asked 3 d ago'],
+    [5 * S, '방금 요청', 'Asked just now', '방금 요청', 'Asked just now'],
+    [59 * S, '방금 요청', 'Asked just now', '방금 요청', 'Asked just now'],
+    [1 * M, '1분째 기다림', 'Waiting 1 min', '1분 전 요청', 'Asked 1 min ago'],
+    [59 * M + 59 * S, '59분째 기다림', 'Waiting 59 min', '59분 전 요청', 'Asked 59 min ago'],
+    [1 * H, '1시간째 기다림', 'Waiting 1 h', '1시간 전 요청', 'Asked 1 h ago'],
+    [11 * H + 24 * M, '11시간째 기다림', 'Waiting 11 h', '11시간 전 요청', 'Asked 11 h ago'], // run 13's «684분째»
+    [23 * H + 59 * M, '23시간째 기다림', 'Waiting 23 h', '23시간 전 요청', 'Asked 23 h ago'],
+    [24 * H, '1일째 기다림', 'Waiting 1 d', '1일 전 요청', 'Asked 1 d ago'],
+    [3 * D + 5 * H, '3일째 기다림', 'Waiting 3 d', '3일 전 요청', 'Asked 3 d ago'],
   ];
 
   it('each row, at its exact age: ageParts → the ko · en copy of both keys (the real message files, parsed)', async () => {
@@ -663,7 +663,7 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
     expect(buttons()).toEqual([]);
     expect(container.querySelector('[data-testid="agent-permission-card"]')?.textContent).toContain('권한 요청');
     expect(container.querySelector('[data-testid="agent-permission-waited"]')?.textContent).toBe('1분째 기다림');
-    expect(line()).toBe('이 물음은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
     expect(container.textContent).not.toContain('페어링된 폰');
     expect(container.querySelector('[data-testid="agent-permission-tool"]')?.textContent).toBe('Bash'); // read: named as ever
     expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')).toBeNull();
@@ -688,9 +688,9 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
   it('a tool not read: where to see it in its place, no summary box, no made-up name', async () => {
     await render([terminal({ tool: null, tool_name: null, summary: null })]);
     expect(container.querySelector('[data-testid="agent-permission-tool"]')).toBeNull();
-    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 묻는지는 그 컴퓨터의 터미널에서 볼 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터의 터미널에서 볼 수 있어요');
     expect(container.querySelector('.font-mono')).toBeNull();
-    expect(line()).toBe('이 물음은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
   });
 
   it('reads in English', async () => {

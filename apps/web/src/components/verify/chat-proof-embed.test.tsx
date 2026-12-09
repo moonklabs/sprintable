@@ -70,7 +70,7 @@ describe('ChatProofEmbed — story #2265(C-7) PR1a 4상태', () => {
     expect(html).toContain('인용 시점');
   });
 
-  it('권한없음 — 내용·출처줄 전부 안 보이고 «볼 수 없어요 · 권한»만 선다(삭제됨과 다른 문구)', () => {
+  it('권한없음 — 내용·출처줄 전부 안 보이고 «권한이 없어 볼 수 없어요»만 선다(삭제됨과 다른 문구)', () => {
     const html = renderToStaticMarkup(wrap(
       <ChatProofEmbed
         sourceLabel="채팅 · 7/26 · 오르테가군 외 2명"
