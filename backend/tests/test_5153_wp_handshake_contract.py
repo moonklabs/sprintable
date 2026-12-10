@@ -163,9 +163,9 @@ def build() -> dict:
                   "Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, "
                   "a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the length of the sealed record (ciphertext ‖ tag)."),
         "version": hs.VER,
-        "clock_rule": ("M5 (contracts/wp-handshake-m5-clock-contract.md R1-R3 · R8): there is NO clock window. ts_A (M1) and ts_H (M2) are u64 big-endian milliseconds written by their sender's own clock, which may be wrong; they are bound into T1 / T2 "
+        "clock_rule": ("M5 (the app's clock contract, rules R1-R3 · R8): there is NO clock window. ts_A (M1) and ts_H (M2) are u64 big-endian milliseconds written by their sender's own clock, which may be wrong; they are bound into T1 / T2 "
                        "and are never compared with any clock by the phone, the computer or the server. Freshness is the attempt's own random values (n_A · n_H · E_A · E_H · pipe_id) bound into the transcript; replay of an exchange is stopped by the "
-                       "one-time x_id. The only value check left is on the computer: a ts_A above 2^53 - 1 cannot be handed to its registry as a number and is refused (`clock`) by the machine — the server's look reads u64 and has no such limit. "
+                       "one-time x_id. The only value check left is on the computer: a ts_A above 2^53 - 1 cannot be handed to its registry as a number and is refused (`clock`) by the machine — the server's look reads u64 and has no such limit. The server as a whole has exactly one limit on the value, and it is a shape check, not a clock comparison: the exchange route accepts `ts_h_ms` only as a JSON integer with 0 <= ts < 2^63 (a value outside it is the route's one 422), so an honest computer never reaches it; ts_A is inside M1 as 8 bytes and has no limit at all. "
                        "`positive.server_look.now_ms` is kept only as the clock the machines' tests run at; the server's look does not read it. `clock_positives` lists clock situations that the old window refused and that now pass, each with the T3 it must return."),
         "labels": {"t1": hs.LABEL_T1.decode(), "t2": hs.LABEL_T2.decode(), "t3": hs.LABEL_T3.decode(), "sigH": hs.LABEL_SIG_H.decode(), "sigA": hs.LABEL_SIG_A.decode(),
                    "macA": hs.LABEL_MAC_A.decode(), "macH": hs.LABEL_MAC_H.decode(), "hostkey": hs.LABEL_HOSTKEY.decode(), "kdf": {k_: v.decode() for k_, v in hs.KDF_LABELS.items()}},
@@ -379,5 +379,5 @@ def test_the_two_contract_files_are_the_bytes_the_app_repository_pins():
     import hashlib
 
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
-    assert sha(CONTRACT) == "31b4bc0b30018f228ec8acf1d03701126ef6c475078f938d60bfc7bd55c8e710"
+    assert sha(CONTRACT) == "440013ad93275a286ddb2746d90aee6805b27066d269b5feaf2c74b2d7ed1e58"
     assert sha(CONTRACT.parent / "verify-wp-handshake-v1.mjs") == "346a52127c6b4c1b899ce0b3158cdfbbb0db604044714542420cb8f4da35af7e"

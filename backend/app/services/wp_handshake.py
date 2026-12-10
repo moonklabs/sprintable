@@ -2,7 +2,7 @@
 
 Three programs speak this: the phone (A), the main computer (H) and the server (which cannot read the pipe, and does not know the shared key, but RECOMPUTES the transcript and checks both signatures before it issues a
 session). The words they all follow are `contracts/wp-handshake-v1.json`; this module builds that file (`backend/tests/test_5153_wp_handshake_contract.py` fails when the two differ) and the server's exchange door (C2) calls
-`verify_exchange`. Nothing here touches a database, a socket or a clock — and since M5 (`contracts/wp-handshake-m5-clock-contract.md`) nothing here COMPARES a clock either: `ts_A` and `ts_H` are values the transcript binds, not times anyone is checked against.
+`verify_exchange`. Nothing here touches a database, a socket or a clock — and since M5 (the app's clock contract, rules R1–R3 · R8) nothing here COMPARES a clock either: `ts_A` and `ts_H` are values the transcript binds, not times anyone is checked against.
 
 WHERE THIS DIFFERS FROM THE DESIGN TEXT (said once, here; the JSON repeats it in `about`):
   · `x_id` is 32 bytes in M1 (the offer made 256-bit values; the design said 16);
