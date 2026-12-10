@@ -2,7 +2,7 @@
 
 What holds, and the test that goes RED when the line is taken out:
   an honest pair gets a session whose proof is `sig_v1`; the request names no key: the transcript is recomputed from the two REGISTERED keys                    → test_an_honest_pair_…
-  every way a signature, a transcript input, a clock or an ephemeral key can be wrong is the SAME refusal (409, the same bytes), spends nothing, and the          → test_every_dishonest_…
+  every way a signature, a transcript input or an ephemeral key can be wrong (a far-off clock is NOT one since M5 — see the positive clock test) is the SAME refusal (409, the same bytes), spends nothing, and the          → test_every_dishonest_…
     x_id is still there for an honest retry
   a body that is not exactly the seven fields (an old `{"x_id"}` body among them) is 422 and spends nothing                                                      → test_a_body_that_is_not_…
   a signed request is not a ticket: the same bytes a second time are refused; another computer's token with these bytes is refused                              → test_the_same_signed_request_…
@@ -79,10 +79,6 @@ async def test_every_dishonest_request_is_the_same_refusal_spends_nothing_and_le
             "M1 carries another generation": dict(gen=int(w.phone_answer["gen"]) + 1),
             "M1 carries another x_id than the request": dict(x_id=os.urandom(32), tamper={"x_id": real_x}),
             "M1 version 2": dict(tamper={"m1": lambda m: bytes([2]) + m[1:]}),
-            "M1 clock 31 s in the past": dict(ts_a_off_ms=-31_000),
-            "M1 clock 31 s ahead": dict(ts_a_off_ms=31_000),
-            "the computer's clock 31 s in the past": dict(ts_h_off_ms=-31_000),
-            "the computer's clock 31 s ahead": dict(ts_h_off_ms=31_000),
             "the phone's ephemeral key is a small-order point": dict(e_a=bytes(32)),
             "the computer's ephemeral key is a small-order point": dict(e_h=bytes(32)),
             "the computer's ephemeral key is the point 1": dict(e_h=bytes([1]) + bytes(31)),
@@ -96,6 +92,34 @@ async def test_every_dishonest_request_is_the_same_refusal_spends_nothing_and_le
         assert len(seen) == 1  # the same bytes for every reason
         r = await _exchange(w)  # the honest request, after all of that
         assert r.status_code == 200 and await _sessions() == 1 and await _consumed() == 1
+
+
+_YEAR_MS = 365 * 24 * 3600 * 1000
+
+
+@pytest.mark.parametrize(
+    "name, kw",
+    [
+        ("M1 clock 31 s in the past", dict(ts_a_off_ms=-31_000)),
+        ("M1 clock 31 s ahead", dict(ts_a_off_ms=31_000)),
+        ("the computer's clock 31 s in the past", dict(ts_h_off_ms=-31_000)),
+        ("the computer's clock 31 s ahead", dict(ts_h_off_ms=31_000)),
+        ("both clocks a year in the past", dict(ts_a_off_ms=-_YEAR_MS, ts_h_off_ms=-_YEAR_MS)),
+        ("both clocks a year ahead", dict(ts_a_off_ms=_YEAR_MS, ts_h_off_ms=_YEAR_MS)),
+        ("both clocks at 0", dict(ts_a_ms=0, ts_h_ms=0)),
+        ("both clocks at 2^53 - 1", dict(ts_a_ms=2**53 - 1, ts_h_ms=2**53 - 1)),
+    ],
+)
+async def test_a_clock_far_from_the_servers_is_not_a_reason_to_refuse_a_signed_exchange(_the_line, name, kw):
+    """M5 (no clock window): the old 30 s rule refused the first four with the same 409 as a bad signature; now the ts values are only what the signatures bind. Each case is a fresh pair, signed for exactly the ts it carries, and gets its
+    session — RED if a window is put back in `verify_exchange` (the old refusal returns for every row)."""
+    reg, svc, _ = _the_line
+    async with _client() as c:
+        w = await _world(c, "d5153 mac c2 clock " + os.urandom(3).hex(), svc, reg)
+        await _verify(w)
+        r = await _exchange(w, **kw)
+        assert r.status_code == 200, (name, r.status_code, r.text)
+        assert await _sessions() == 1 and await _consumed() == 1
 
 
 async def test_a_body_that_is_not_exactly_the_seven_fields_is_invalid_and_spends_nothing(_the_line):

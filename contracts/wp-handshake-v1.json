@@ -1,7 +1,7 @@
 {
   "about": "story 5153 · connect step C1: the work-space handshake v1 — bytes, transcript hashes, signatures and key schedule that the PHONE (A), the COMPUTER (H) and the SERVER share. Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the length of the sealed record (ciphertext ‖ tag).",
   "version": 1,
-  "ts_window_ms": 30000,
+  "clock_rule": "M5 (the app's clock contract, rules R1-R3 · R8): there is NO clock window. ts_A (M1) and ts_H (M2) are u64 big-endian milliseconds written by their sender's own clock, which may be wrong; they are bound into T1 / T2 and are never compared with any clock by the phone, the computer or the server. Freshness is the attempt's own random values (n_A · n_H · E_A · E_H · pipe_id) bound into the transcript; replay of an exchange is stopped by the one-time x_id. The only value check left is on the computer: a ts_A above 2^53 - 1 cannot be handed to its registry as a number and is refused (`clock`) by the machine — the server's look reads u64 and has no such limit. The server as a whole has exactly one limit on the value, and it is a shape check, not a clock comparison: the exchange route accepts `ts_h_ms` only as a JSON integer with 0 <= ts < 2^63 (a value outside it is the route's one 422), so an honest computer never reaches it; ts_A is inside M1 as 8 bytes and has no limit beyond that u64 encoding (0 <= ts_A < 2^64). `positive.server_look.now_ms` is kept only as the clock the machines' tests run at; the server's look does not read it. `clock_positives` lists clock situations that the old window refused and that now pass, each with the T3 it must return.",
   "labels": {
     "t1": "sprintable/wp/v1/t1",
     "t2": "sprintable/wp/v1/t2",
@@ -262,27 +262,6 @@
       }
     },
     {
-      "name": "M1 clock too early",
-      "expect": "clock",
-      "replace": {
-        "now_ms": 1800000029001
-      }
-    },
-    {
-      "name": "M1 clock too late",
-      "expect": "clock",
-      "replace": {
-        "now_ms": 1799999968999
-      }
-    },
-    {
-      "name": "M2 clock outside the window",
-      "expect": "clock",
-      "replace": {
-        "ts_h_ms": 1800000030001
-      }
-    },
-    {
       "name": "sigH one bit flipped",
       "expect": "sig_h",
       "replace": {
@@ -540,6 +519,101 @@
       "replace": {
         "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2000000070000000000000000000000000000000000000000000000000000000000000080e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
       }
+    }
+  ],
+  "clock_positives": [
+    {
+      "name": "the server's clock is 30,001 ms after the M1's ts_A (the old «M1 clock too early»)",
+      "expect": "ok",
+      "replace": {
+        "now_ms": 1800000029001
+      },
+      "T3": "6c68b4a23c659b9960361b7b01b5f32aafa12bc606b23d3d06b3f3e38099e6b1"
+    },
+    {
+      "name": "the server's clock is 30,001 ms before the M1's ts_A (the old «M1 clock too late»)",
+      "expect": "ok",
+      "replace": {
+        "now_ms": 1799999968999
+      },
+      "T3": "6c68b4a23c659b9960361b7b01b5f32aafa12bc606b23d3d06b3f3e38099e6b1"
+    },
+    {
+      "name": "the M2's ts_H is 30,001 ms ahead of the server's clock, signed for that ts (the old «M2 clock outside the window»)",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001a3185c4c18d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": 1800000030001,
+        "sig_h": "e9dc2c2414dea5f26545356ae2fb372f1b4f42e985a62eb7b980e81d70bd2f3fcb413ce67ecd462afabad4a8a19bb3478266e02e08d8b53424807cc08de8ded4",
+        "sig_a": "0a91bc4c4512c9781b188999c3094f3892c817015ca483f874eec9cb9e1926ac8c2dbfb4285053c5915a2b0eb2802dc0e5d40987d307898797c1a6ac1557c03c"
+      },
+      "T3": "c251bcfe011b3c6938d888cb4f94b80f4fb10c90e203f360cf509acaf7ebfd78"
+    },
+    {
+      "name": "ts_A and ts_H a year before the server's clock",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e50000019bc0ab2400d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": 1768464000000,
+        "sig_h": "68a613b04d2eb0bbae80b027db8e364b31071c42cbff42c69099aac692280e95086d67f4579dfb97ba92b2b47d7f3172d535992ba962fbdf18bc655ab85a113f",
+        "sig_a": "dc38b182c9ddea43e4d7457cc9598ba0877f600409d0f746b8d1fa530251639ceaa0359bc1b7b9f0f14f50e7765568ab2eb5e53b4117df61cdb60135e25adc4e"
+      },
+      "T3": "7f53cff0dfb08828b63baf65229af71f19a06ad00cca94f13c27a6a7be5bf106"
+    },
+    {
+      "name": "ts_A and ts_H a year after the server's clock",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5000001aa700d7c00d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": 1831536000000,
+        "sig_h": "cd1428b5274a88e632c644d4f7fa12335bf7315b50678af6861df3233e1f3945f7cecc6fc8a1d42cdf56cdf0a4a43c60dbaa96da1e3a49da850910e2be576c81",
+        "sig_a": "3675f0fffea702b424daaea52cd84d97a49c10931e7915314db28ecfadeba0df72302f8bd4f3ce9e557d66672f330c4fd9800372a5f2128e2452abc3a37dd62e"
+      },
+      "T3": "27abf516896e656fb799246c5704d3d6154a60206a422c624b589b5a60bcd007"
+    },
+    {
+      "name": "ts_A = 0 and ts_H = 0",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e50000000000000000d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": 0,
+        "sig_h": "26de2793f9d0e2007e7d0ac281cb6db4af4174cc1b44250eacae0a075c61b94651f9a7161063e1effe436eb4e6ff778d87c26eab460cb1eff7e713df26ca9af5",
+        "sig_a": "6aedfe3ccd7b7e56aae64e4f6a1b5b412e37e26382a61b7a8e460eaf66d2893efbd7b71f92da5410115eb1ae0394a766c7b3a16e5f2a4f013491908b073a9560"
+      },
+      "T3": "b40c5e2a35228aebaf165960e8db9c4335e8c1586d847309f355412207fc1818"
+    },
+    {
+      "name": "ts_A = 1 and ts_H = 1",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e50000000000000001d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": 1,
+        "sig_h": "e9057b025f21eca895c0a08f4dab2cf241fce9362aa0d1b80227efc69753b10984de213d56eb3a686d3b2f6a9bc25f37445579daba931308c0eacf74c41f0837",
+        "sig_a": "3dc658568c3da94b9c6620d53e3e6b9c572e12beb7c7a05fcf131b66b191d225b816ead3b8a8e27b0fa1d5ba61d9413db3dee6c2b6d72a869004b27467e6fcfe"
+      },
+      "T3": "e5ec9a8737607a709e5f049c88f64bbbe143acb3f3ce444a693400e907c50d7c"
+    },
+    {
+      "name": "ts_A = 2^53 - 1 and ts_H = 2^53 - 1",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5001fffffffffffffd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": 9007199254740991,
+        "sig_h": "b44ae6b61fd73b10025370ee6e52b2132ba69e58ca91199ac894e958ce8618cb90a06e31c42c0114cb12e5e09f664e5d42ec62924644d8b354f854ed51caad69",
+        "sig_a": "59cde0a3213674e3f5e62478269e2f791d5945ef54626b9041c9c2e2cef40363572553c1b46bd30feadb0678a4c269655c175c5fc44a39b13966e054c5961e05"
+      },
+      "T3": "4e150e8ec3a9232dbe2153ec35f7e5febb0fff3b1cad44b452626a0558f4a6ed"
+    },
+    {
+      "name": "ts_A = 2^64 - 1 and ts_H = 2^64 - 1 (u64 maximum: the server's look reads u64)",
+      "expect": "ok",
+      "replace": {
+        "m1": "01a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b20000000707a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7ce5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5ffffffffffffffffd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "ts_h_ms": "18446744073709551615",
+        "sig_h": "706fee52fd82268b5803289fc334370751ac84e0494046e9bdae80a5aeb0f9ff06127cef2bd28cb0872ed7437d33c31ac1945576aee4e8e1e8e5b107525cfe7a",
+        "sig_a": "e3512bfa09ed5951406c807aa412201342420ea771e2779830540ccb9e785269521bad3621d4b4c8e8fdf205c1fd81779f55070c9dc4d35ebc37203088e960aa"
+      },
+      "T3": "a5f22c08ee4fde70698ae536549a94c3128c041dedee3fac25698349177aae71"
     }
   ],
   "record_negatives": [

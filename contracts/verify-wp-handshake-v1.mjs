@@ -56,9 +56,7 @@ function look(d) {
   const f = { pipe: m1.subarray(1, 17), a: m1.subarray(17, 33), gen: m1.readUInt32BE(33), eA: m1.subarray(37, 69), tsA: m1.readBigUInt64BE(101), x: m1.subarray(109, 141) }
   const rec = d.record
   if (hex(f.pipe) !== rec.pipe_id || hex(f.a) !== rec.a_id || f.gen !== rec.gen || hex(f.x) !== rec.x_id) throw new Refused('m1_record')
-  const win = BigInt(contract.ts_window_ms), now = BigInt(d.now_ms)
-  const abs = (v) => (v < 0n ? -v : v)
-  if (abs(f.tsA - now) > win || abs(BigInt(d.ts_h_ms) - now) > win) throw new Refused('clock')
+  // M5: no clock window — ts_A and ts_H are transcript-bound values, compared with no clock (the file's `clock_rule`)
   const eH = unhex(d.e_h), nH = unhex(d.n_h)
   if (eH.length !== 32 || nH.length !== 32 || smallOrder(f.eA) || smallOrder(eH)) throw new Refused('ephemeral')
   const sigH = unhex(d.sig_h), sigA = unhex(d.sig_a)
@@ -141,5 +139,18 @@ for (const v of contract.negatives) {
   let word = null
   try { look(input) } catch (e) { if (e instanceof Refused) word = e.word; else throw e }
   same(`negative «${v.name}»`, word, v.expect)
+}
+// ---- M5: every clock situation the old window refused passes, and returns exactly the T3 the file says ----
+same('the file has no ts_window_ms', 'ts_window_ms' in contract, false)
+same('the file lists clock positives', contract.clock_positives.length > 0, true)
+for (const v of contract.clock_positives) {
+  const input = JSON.parse(JSON.stringify(pos.server_look))
+  for (const [k, val] of Object.entries(v.replace)) {
+    if (k.startsWith('record_')) input.record[k.slice('record_'.length)] = val
+    else input[k] = val
+  }
+  let t3 = null
+  try { t3 = hex(look(input)) } catch (e) { if (e instanceof Refused) t3 = 'refused:' + e.word; else throw e }
+  same(`clock positive «${v.name}»`, t3, v.T3)
 }
 console.log(`ok ${checks} checks`)
