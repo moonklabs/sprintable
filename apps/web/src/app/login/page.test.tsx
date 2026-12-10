@@ -205,10 +205,10 @@ async function mountWithOffer(enabled: boolean, ua = MAC) {
 }
 const offer = () => container.querySelector('[data-testid="login-mac-app-offer"]');
 
-describe('LoginPage — 첫 화면의 «Mac 앱 받기» (story #4763 AC6)', () => {
+describe('LoginPage — 첫 화면의 «Mac 앱 다운로드» (story #4763 AC6)', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('받기가 있는 배포 · Mac: 제품 한 문장 + «Mac 앱 받기» = 가입 없이 파일로 가는 공개 링크(가입은 앱에서 이어짐) + 웹 가입은 둘째 링크로 남음 (story #4763 · PO 10-26)', async () => {
+  it('받기가 있는 배포 · Mac: 제품 한 문장 + «Mac 앱 다운로드» = 가입 없이 파일로 가는 공개 링크(가입은 앱에서 이어짐) + 웹 가입은 둘째 링크로 남음 (story #4763 · PO 10-26)', async () => {
     await mountWithOffer(true);
     expect(offer()).not.toBeNull();
     expect(offer()?.textContent).toContain(koMessages.login.macAppPitch);

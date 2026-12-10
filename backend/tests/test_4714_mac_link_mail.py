@@ -205,6 +205,9 @@ def test_the_mail_words_are_in_the_catalog_in_both_languages_with_the_sheets_key
     # change if one is ever added)
     assert "계정 정보가 들어 있지 않아요" in t("mac_link_mail.security_note", "ko")
     assert "holds no account information" in t("mac_link_mail.security_note", "en")
+    # the button says the same word as the web and the Mac app's download card (story 5173 piece 7): a direct download of the dmg
+    assert t("mac_link_mail.cta_label", "ko") == "Mac 앱 다운로드"
+    assert t("mac_link_mail.cta_label", "en") == "Get the Mac app"
 
 
 def test_the_route_is_one_post_and_takes_no_body():
