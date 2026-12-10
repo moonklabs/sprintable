@@ -90,8 +90,9 @@ describe('[SID:5024] /desktop — a server host', () => {
     const { PhoneRelayLocalNotice } = await import('@/components/desktop/phone-relay-local-notice');
     const { DesktopPageHead } = await import('@/components/desktop/desktop-page-head');
     const { ServerHostAgentCard } = await import('@/components/desktop/server-host-agent-card');
+    const { DesktopSettingsCard } = await import('@/components/desktop/desktop-settings-card');
     // story 5024 (AC4): a server host has no app to open or download — its left column is the one «이 서버에 에이전트 붙이기» card
-    expect(types).toEqual([DesktopPageHead, ServerHostAgentCard, DesktopRemoteControlCard]);
+    expect(types).toEqual([DesktopPageHead, ServerHostAgentCard, DesktopSettingsCard, DesktopRemoteControlCard]);
     expect(types).not.toContain(DesktopOpenAppCard);
     expect(types).not.toContain(DesktopDownloadCard);
     expect(types).not.toContain(PhoneRelayLocalNotice);
@@ -155,8 +156,9 @@ describe('[SID:5024 F1] /desktop — a server host that has no public address ye
     const { DesktopPageHead } = await import('@/components/desktop/desktop-page-head');
     const { ServerHostAgentCard } = await import('@/components/desktop/server-host-agent-card');
     const { DesktopOpenAppCard } = await import('@/components/desktop/desktop-open-app-card');
+    const { DesktopSettingsCard } = await import('@/components/desktop/desktop-settings-card');
     expect(redirect).not.toHaveBeenCalled();
-    expect(types).toEqual([DesktopPageHead, ServerHostAgentCard, DesktopRemoteControlCard]);
+    expect(types).toEqual([DesktopPageHead, ServerHostAgentCard, DesktopSettingsCard, DesktopRemoteControlCard]);
     expect(types).not.toContain(DesktopOpenAppCard);
     expect(asked.map((u) => new URL(u).pathname)).toEqual(['/api/v2/server-setup/state']); // the backend's own address (never the browser's)
   });
