@@ -169,7 +169,7 @@ for (const width of [1440, 390]) {
       const primaries = page.locator('a[class~="bg-ds-action"], button[class~="bg-ds-action"]');
       await expect(primaries).toHaveCount(1);
       await expect(primaries.first()).toHaveAttribute('data-testid', 'desktop-download-button');
-      await expect(primaries.first()).toHaveText('Mac 앱 받기');
+      await expect(primaries.first()).toHaveText('Mac 앱 다운로드');
       // story 4891: which organization the app attaches to stays — as «시작 조직 [이름 칩]», not a sentence
       await expect(page.getByTestId('onboarding-first-org')).toHaveText('시작 조직 송윤재의 조직');
       await expect(page.getByTestId('onboarding-first-org').locator('[data-slot="ds-chip"]')).toHaveText('송윤재의 조직');
@@ -272,7 +272,7 @@ async function expectFirstClean(page: Page, label: string) {
 test.describe('the first screen on a touch phone (390 × 844) — story 4891', () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  test('a Mac: [Mac 앱 받기] · the two «앱에서 …» links · the key way\'s press · the way out are all ≥44 (story 5036: nothing is folded)', async ({ page }) => {
+  test('a Mac: [Mac 앱 다운로드] · the two «앱에서 …» links · the key way\'s press · the way out are all ≥44 (story 5036: nothing is folded)', async ({ page }) => {
     await open(page, { width: 390, theme: 'L' });
     await toFirst(page);
     // the card's download button comes with the manifest answer (an async read) — measure after it is drawn (a slower runner counted the page before it, 2 presses)

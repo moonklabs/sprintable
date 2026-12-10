@@ -161,7 +161,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "ko": "Mac에서 이 메일을 열고 아래 버튼을 눌러 주세요. 로그인한 뒤 앱을 받고 첫 에이전트를 시작할 수 있어요.",
         "en": "Open this email on your Mac and click the button below. After you sign in, you can get the app and start your first agent.",
     },
-    "mac_link_mail.cta_label": {"ko": "Mac 앱 받기", "en": "Get the Mac app"},
+    "mac_link_mail.cta_label": {"ko": "Mac 앱 다운로드", "en": "Get the Mac app"},
     "mac_link_mail.expiry_note": {
         "ko": "이 링크는 계속 쓸 수 있어요. 열어도 로그인해야 계정에 들어가요.",
         "en": "This link doesn't expire. You still have to sign in to get into your account.",

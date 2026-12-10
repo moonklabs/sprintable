@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story 4715 (UX-1 · plan yuna/4715-plan-1016.md §4) — the web first screens: no organization-name step (the organization is made with a
-// made name), no fork (one screen: on a Mac [Mac 앱 받기] · elsewhere «지금은 Mac 앱만 있어요»), pending invites first (no organization
+// made name), no fork (one screen: on a Mac [Mac 앱 다운로드] · elsewhere «지금은 Mac 앱만 있어요»), pending invites first (no organization
 // made while invites exist or cannot be read), the web way behind a link with project → agent → connect at 1/3 · 2/3 · 3/3.
 // story 5036 (C6): what the arrival ends on is now the straight line's step ② — «에이전트를 연결해요», the three ways side by side (the organization here has a project); the «고급» fold and the three-screen
 // wizard are gone (their structure is pinned in onboarding-line.5036.test.tsx). The arrival logic below — no name step, no fork, invites first, an unreadable answer is not «none» — is unchanged.
@@ -240,7 +240,7 @@ describe('[SID:4715] self-QA — the phone app card stays on the first screen (s
 });
 
 describe('[SID:4715] AC2 · AC3 — one screen in place of the fork and the download screen', () => {
-  it('T3 a Mac: title · lead · [Mac 앱 받기] is the one primary · the web way is a card of its own (no fold) · no fork radios', async () => {
+  it('T3 a Mac: title · lead · [Mac 앱 다운로드] is the one primary · the web way is a card of its own (no fold) · no fork radios', async () => {
     await mount();
     expect(container.textContent).toContain(line.connectLead);
     expect(byTestId('desktop-download-button')?.textContent).toBe(first.macCta);
