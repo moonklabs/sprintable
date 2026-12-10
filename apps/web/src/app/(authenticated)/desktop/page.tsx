@@ -66,8 +66,13 @@ export default async function DesktopPage() {
         <div className="grid items-start gap-4 lg:grid-cols-2" data-testid="desktop-columns">
           <div className="min-w-0 space-y-4 empty:hidden" data-testid="desktop-col-app">
             {serverHost ? (
-              /* story 5024 (AC4): a server host has no app to open or download — the way to attach an agent to THIS server is the one card */
-              <ServerHostAgentCard origin={origin} />
+              <>
+                {/* story 5024 (AC4): a server host has no app to open or download — the way to attach an agent to THIS server is the one card */}
+                <ServerHostAgentCard origin={origin} />
+                {/* story 5171 (live walk C14): the desktop app's own switches (notices · Dock badge · menu-bar icon · the quick-ask key) are the APP's, not the server's — a window of the app that shows a server host's
+                    /desktop (the dev web is one since the Mac move) must still reach them. The card draws itself only inside the app, and only when the app gives its settings: in a browser it draws nothing, so a person at a server host's page sees exactly what they saw. */}
+                <DesktopSettingsCard />
+              </>
             ) : (
               <>
                 {/* story #4763 AC5: «앱 열기» first on a Mac, the download right under it */}
