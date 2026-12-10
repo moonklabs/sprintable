@@ -2,7 +2,7 @@
 
 Three programs speak this: the phone (A), the main computer (H) and the server (which cannot read the pipe, and does not know the shared key, but RECOMPUTES the transcript and checks both signatures before it issues a
 session). The words they all follow are `contracts/wp-handshake-v1.json`; this module builds that file (`backend/tests/test_5153_wp_handshake_contract.py` fails when the two differ) and the server's exchange door (C2) calls
-`verify_exchange`. Nothing here touches a database, a socket or a clock (the caller passes «now»).
+`verify_exchange`. Nothing here touches a database, a socket or a clock — and since M5 (`contracts/wp-handshake-m5-clock-contract.md`) nothing here COMPARES a clock either: `ts_A` and `ts_H` are values the transcript binds, not times anyone is checked against.
 
 WHERE THIS DIFFERS FROM THE DESIGN TEXT (said once, here; the JSON repeats it in `about`):
   · `x_id` is 32 bytes in M1 (the offer made 256-bit values; the design said 16);
@@ -27,7 +27,8 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 
 VER = 1
-TS_WINDOW_MS = 30_000  # the clocks of the three programs must agree this closely (design T7)
+# M5 (12-10): there is NO clock window. The three programs no longer have to agree on the time; freshness is the attempt's own random values (n_A · n_H · E_A · E_H · pipe_id) bound into T1/T2, and replay of an exchange is
+# stopped by the ONE-TIME x_id (spent in `wp_exchange_spend`) — not by a clock. `ts_A` / `ts_H` stay in the bytes as transcript-bound values (u64, any value).
 PREFIX = b"sprintable/wp/v1/"
 LABEL_T1, LABEL_T2, LABEL_T3 = PREFIX + b"t1", PREFIX + b"t2", PREFIX + b"t3"
 LABEL_SIG_H, LABEL_SIG_A = PREFIX + b"sigH", PREFIX + b"sigA"
@@ -201,16 +202,14 @@ class ExchangeRecord:
 
 
 def verify_exchange(*, m1: bytes, e_h: bytes, n_h: bytes, ts_h_ms: int, sig_h: bytes, sig_a: bytes, pub_h_raw: bytes, pub_a_raw: bytes,
-                    setup_id: bytes, record: ExchangeRecord, now_ms: int) -> bytes:
-    """THE SERVER'S LOOK at an exchange (design R6-2): M1 is the one the record says (pipe · phone key · generation · x_id), both clocks are inside the window, neither ephemeral key is a small-order point,
+                    setup_id: bytes, record: ExchangeRecord) -> bytes:
+    """THE SERVER'S LOOK at an exchange (design R6-2): M1 is the one the record says (pipe · phone key · generation · x_id), neither ephemeral key is a small-order point,
     the transcript is RECOMPUTED from the two registered public keys (never from keys the message carries), and both signatures hold: sigH over T2 with the computer's key, sigA over T3 (which contains sigH)
     with the phone's. Returns T3. Refuses with a fixed word; the caller answers every word the same way."""
     parsed = parse_m1(m1)
     if not (hmac.compare_digest(parsed.pipe_id, record.pipe_id) and hmac.compare_digest(parsed.a_id, record.a_id) and parsed.gen == record.gen
             and hmac.compare_digest(parsed.x_id, record.x_id)):
         raise HandshakeError("m1_record")
-    if abs(parsed.ts_a_ms - now_ms) > TS_WINDOW_MS or abs(ts_h_ms - now_ms) > TS_WINDOW_MS:
-        raise HandshakeError("clock")
     if len(e_h) != 32 or len(n_h) != 32 or is_small_order(parsed.e_a) or is_small_order(e_h):
         raise HandshakeError("ephemeral")
     if len(sig_h) != 64 or len(sig_a) != 64:

@@ -98,6 +98,32 @@ def build() -> dict:
     def m1_with_e_a(point: bytes) -> bytes:
         return hs.M1(pipe_id=PIPE_ID, a_id=A_ID, gen=GEN, e_a=point, n_a=N_A, ts_a_ms=TS_A, x_id=X_ID).encode()
 
+    YEAR_MS = 365 * 24 * 3600 * 1000
+
+    def clock_positive(name: str, ts_a: int | None = None, ts_h: int | None = None, **replace) -> dict:
+        """a positive vector that the old 30 s window refused: the `server_look` with a clock context and/or ts values replaced and EVERY dependent value re-signed (M1 → T1 → T2 → sigH → T3 → sigA); `T3` is what the look must return"""
+        ta, th = TS_A if ts_a is None else ts_a, TS_H if ts_h is None else ts_h
+        m1_ = hs.M1(pipe_id=PIPE_ID, a_id=A_ID, gen=GEN, e_a=e_a, n_a=N_A, ts_a_ms=ta, x_id=X_ID).encode()
+        t2_ = hs.t2(hs.t1(m1_), e_h, N_H, pub_a, pub_h, SETUP_ID, th)
+        sh = hs.sign(SK_H, hs.sig_h_input(t2_))
+        t3_ = hs.t3(t2_, sh)
+        sa = hs.sign(SK_A, hs.sig_a_input(t3_))
+        rep = dict(replace)
+        if ts_a is not None or ts_h is not None:
+            rep.update(m1=X(m1_), ts_h_ms=th if th < 2**53 else str(th), sig_h=X(sh), sig_a=X(sa))  # a JSON number cannot carry a u64 above 2^53 to a JavaScript reader: those travel as a decimal string
+        return {"name": name, "expect": "ok", "replace": rep, "T3": X(t3_)}
+
+    clock_positives = [
+        clock_positive("the server's clock is 30,001 ms after the M1's ts_A (the old «M1 clock too early»)", now_ms=TS_A + 30_001),
+        clock_positive("the server's clock is 30,001 ms before the M1's ts_A (the old «M1 clock too late»)", now_ms=TS_A - 30_001),
+        clock_positive("the M2's ts_H is 30,001 ms ahead of the server's clock, signed for that ts (the old «M2 clock outside the window»)", ts_h=NOW_MS + 30_001),
+        clock_positive("ts_A and ts_H a year before the server's clock", ts_a=NOW_MS - YEAR_MS, ts_h=NOW_MS - YEAR_MS),
+        clock_positive("ts_A and ts_H a year after the server's clock", ts_a=NOW_MS + YEAR_MS, ts_h=NOW_MS + YEAR_MS),
+        clock_positive("ts_A = 0 and ts_H = 0", ts_a=0, ts_h=0),
+        clock_positive("ts_A = 1 and ts_H = 1", ts_a=1, ts_h=1),
+        clock_positive("ts_A = 2^53 - 1 and ts_H = 2^53 - 1", ts_a=2**53 - 1, ts_h=2**53 - 1),
+        clock_positive("ts_A = 2^64 - 1 and ts_H = 2^64 - 1 (u64 maximum: the server's look reads u64)", ts_a=2**64 - 1, ts_h=2**64 - 1),
+    ]
     der = __import__("cryptography.hazmat.primitives.asymmetric.utils", fromlist=["x"]).encode_dss_signature(int.from_bytes(sig_h[:32], "big"), int.from_bytes(sig_h[32:], "big"))
     negatives = [
         neg("M1 one byte short", "m1_length", m1=X(m1[:-1])),
@@ -107,9 +133,6 @@ def build() -> dict:
         neg("M1 names another phone key", "m1_record", record_a_id=X(bytes.fromhex("b3" * 16))),
         neg("M1 carries another generation", "m1_record", record_gen=GEN + 1),
         neg("M1 carries another x_id", "m1_record", record_x_id=X(bytes.fromhex("d5" * 32))),
-        neg("M1 clock too early", "clock", now_ms=TS_A + hs.TS_WINDOW_MS + 1),
-        neg("M1 clock too late", "clock", now_ms=TS_A - hs.TS_WINDOW_MS - 1),
-        neg("M2 clock outside the window", "clock", ts_h_ms=NOW_MS + hs.TS_WINDOW_MS + 1),
         neg("sigH one bit flipped", "sig_h", sig_h=X(_flip(sig_h, 100))),
         neg("sigH 63 bytes", "signature_length", sig_h=X(sig_h[:-1])),
         neg("sigH 65 bytes", "signature_length", sig_h=X(sig_h + b"\x00")),
@@ -140,7 +163,10 @@ def build() -> dict:
                   "Built by backend/tests/test_5153_wp_handshake_contract.py from fixed secrets; the reference module is backend/app/services/wp_handshake.py. Every integer is big-endian, every field has a fixed length, "
                   "a message of any other length is refused. Differences from the design text (ac0 v2.1 R1): x_id is 32 bytes; gen is the pairing's generation (u32); T2 carries setup_id once and no host_id; the record AAD carries the length of the sealed record (ciphertext ‖ tag)."),
         "version": hs.VER,
-        "ts_window_ms": hs.TS_WINDOW_MS,
+        "clock_rule": ("M5 (contracts/wp-handshake-m5-clock-contract.md R1-R3 · R8): there is NO clock window. ts_A (M1) and ts_H (M2) are u64 big-endian milliseconds written by their sender's own clock, which may be wrong; they are bound into T1 / T2 "
+                       "and are never compared with any clock by the phone, the computer or the server. Freshness is the attempt's own random values (n_A · n_H · E_A · E_H · pipe_id) bound into the transcript; replay of an exchange is stopped by the "
+                       "one-time x_id. The only value check left is on the computer: a ts_A above 2^53 - 1 cannot be handed to its registry as a number and is refused (`clock`) by the machine — the server's look reads u64 and has no such limit. "
+                       "`positive.server_look.now_ms` is kept only as the clock the machines' tests run at; the server's look does not read it. `clock_positives` lists clock situations that the old window refused and that now pass, each with the T3 it must return."),
         "labels": {"t1": hs.LABEL_T1.decode(), "t2": hs.LABEL_T2.decode(), "t3": hs.LABEL_T3.decode(), "sigH": hs.LABEL_SIG_H.decode(), "sigA": hs.LABEL_SIG_A.decode(),
                    "macA": hs.LABEL_MAC_A.decode(), "macH": hs.LABEL_MAC_H.decode(), "hostkey": hs.LABEL_HOSTKEY.decode(), "kdf": {k_: v.decode() for k_, v in hs.KDF_LABELS.items()}},
         "normative": [
@@ -184,6 +210,7 @@ def build() -> dict:
         },
         "hostkey_proof": {"setup_id": X(SETUP_ID), "pubH_raw": X(pub_h), "ts_ms": host_key_ts, "message": X(host_key_msg), "sig": X(host_key_sig)},
         "negatives": negatives,
+        "clock_positives": clock_positives,
         "record_negatives": [
             {"name": "one bit of the sealed record flipped", "key": "k_a2h", "direction": 1, "counter": 0, "sealed": X(_flip(sealed_a2h, 5)), "expect": "record"},
             {"name": "the record opened with the other direction's byte", "key": "k_a2h", "direction": 2, "counter": 0, "sealed": X(sealed_a2h), "expect": "record"},
@@ -224,9 +251,9 @@ def _apply(base: dict, replace: dict) -> dict:
 
 def _look(d: dict) -> bytes:
     return hs.verify_exchange(
-        m1=bytes.fromhex(d["m1"]), e_h=bytes.fromhex(d["e_h"]), n_h=bytes.fromhex(d["n_h"]), ts_h_ms=d["ts_h_ms"], sig_h=bytes.fromhex(d["sig_h"]), sig_a=bytes.fromhex(d["sig_a"]),
+        m1=bytes.fromhex(d["m1"]), e_h=bytes.fromhex(d["e_h"]), n_h=bytes.fromhex(d["n_h"]), ts_h_ms=int(d["ts_h_ms"]), sig_h=bytes.fromhex(d["sig_h"]), sig_a=bytes.fromhex(d["sig_a"]),
         pub_h_raw=bytes.fromhex(d["pub_h_raw"]), pub_a_raw=bytes.fromhex(d["pub_a_raw"]), setup_id=bytes.fromhex(d["setup_id"]),
-        record=hs.ExchangeRecord(pipe_id=bytes.fromhex(d["record"]["pipe_id"]), a_id=bytes.fromhex(d["record"]["a_id"]), gen=d["record"]["gen"], x_id=bytes.fromhex(d["record"]["x_id"])), now_ms=d["now_ms"])
+        record=hs.ExchangeRecord(pipe_id=bytes.fromhex(d["record"]["pipe_id"]), a_id=bytes.fromhex(d["record"]["a_id"]), gen=d["record"]["gen"], x_id=bytes.fromhex(d["record"]["x_id"])))
 
 
 def test_the_positive_vector_passes_the_servers_look_and_every_value_in_it_is_what_the_file_says():
@@ -263,6 +290,25 @@ def test_every_negative_vector_is_refused_with_its_word(vector):
     with pytest.raises(hs.HandshakeError) as exc:
         _look(_apply(_load()["positive"]["server_look"], vector["replace"]))
     assert exc.value.word == vector["expect"], (vector["name"], exc.value.word)
+
+
+@pytest.mark.parametrize("vector", _load().get("clock_positives", []), ids=lambda v: v["name"])  # (.get: the regeneration run reads the file BEFORE it has the key; the next test fails if the list is empty)
+def test_every_clock_situation_the_old_window_refused_now_passes_the_servers_look(vector):
+    """M5: no clock window. Every vector here is a clock situation the old 30 s rule refused (clock context far from ts, ts a year either side, 0, 1, 2^53 - 1, 2^64 - 1); the look must return exactly the T3 the file says —
+    a window put back (or a `now` read again) turns each of them red."""
+    assert _look(_apply(_load()["positive"]["server_look"], vector["replace"])).hex() == vector["T3"], vector["name"]
+
+
+def test_the_servers_look_has_no_clock_in_it_at_all():
+    """the word `clock` is not one of the look's refusals any more, and the look takes no «now»"""
+    import inspect
+
+    assert "now_ms" not in inspect.signature(hs.verify_exchange).parameters
+    assert not hasattr(hs, "TS_WINDOW_MS")
+    words = {v["expect"] for v in _load()["negatives"]}
+    assert "clock" not in words
+    assert _load()["clock_positives"], "the file lists the clock situations that pass"
+    assert "ts_window_ms" not in _load()
 
 
 @pytest.mark.parametrize("vector", _load()["record_negatives"], ids=lambda v: v["name"])
@@ -333,5 +379,5 @@ def test_the_two_contract_files_are_the_bytes_the_app_repository_pins():
     import hashlib
 
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
-    assert sha(CONTRACT) == "c8ae274e57d653a8fc8fc374dd3f68b47ee636778b32160811833453ad17c996"
-    assert sha(CONTRACT.parent / "verify-wp-handshake-v1.mjs") == "41b47d22e2aa4f30fb73afa161f86186291749dd09513960e23f5e13df7732bb"
+    assert sha(CONTRACT) == "31b4bc0b30018f228ec8acf1d03701126ef6c475078f938d60bfc7bd55c8e710"
+    assert sha(CONTRACT.parent / "verify-wp-handshake-v1.mjs") == "346a52127c6b4c1b899ce0b3158cdfbbb0db604044714542420cb8f4da35af7e"

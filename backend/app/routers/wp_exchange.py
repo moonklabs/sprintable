@@ -11,7 +11,7 @@ milliseconds. The server compares M1 with the x_id's record, recomputes the tran
 
 An UNauthenticated caller — no token, a token that is not live, the switch off, a slow lookup — gets the same answer as for a path the server does not have (404). A caller whose token IS live gets: 200 with the
 session; 422 for a body that is not exactly the one above (said without a word of what was sent); or ONE refusal, 409 `exchange_refused`, the same bytes for every reason (an x_id that is unknown · spent · expired ·
-another computer's, a pairing that moved, a signature or a clock that does not hold, a pipe that has closed, a database that was busy). Every answer of a live token carries `Cache-Control: no-store` (the 404 for an unauthenticated caller is the one the app gives for a path it does not have, and is the same bytes); nothing here logs a secret, the body or a header.
+another computer's, a pairing that moved, a signature that does not hold (there is no clock check since M5), a pipe that has closed, a database that was busy). Every answer of a live token carries `Cache-Control: no-store` (the 404 for an unauthenticated caller is the one the app gives for a path it does not have, and is the same bytes); nothing here logs a secret, the body or a header.
 """
 from __future__ import annotations
 

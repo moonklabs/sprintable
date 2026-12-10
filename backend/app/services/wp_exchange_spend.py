@@ -10,7 +10,7 @@
      · the organization's switch on). The window between a guard check and a claim (design v3 §11: revocation + ≤ one period + 1 s) therefore carries NO authority: a pairing that moved in it gets no session;
   4. [C2] THE SIGNATURES: the request carries M1 (the phone's first message), the computer's ephemeral key, nonce and time, and the two signatures. The server RECOMPUTES the transcript T1 → T2 → T3 from the two REGISTERED
      public keys (the computer's from `desktop_setups.wp_host_sign_pub`, the phone's from `remote_devices.public_key` — never from a key the request carries) and checks M1 against the x_id record (pipe · phone key · generation ·
-     x_id · clock), `sigH` with the computer's key and `sigA` (over T3, which contains `sigH`) with the phone's key (`wp_handshake.verify_exchange`). A computer with no registered key, or one that is not the key the offer saw, spends
+     x_id; no clock — M5), `sigH` with the computer's key and `sigA` (over T3, which contains `sigH`) with the phone's key (`wp_handshake.verify_exchange`). A computer with no registered key, or one that is not the key the offer saw, spends
      nothing. A bad signature refuses and spends nothing (the x_id stays for a corrected retry until its own 20 s end);
   5. the pipe must be alive in the registry NOW for this computer (v3 §4.5): an x_id of a pipe that has closed spends nothing;
   6. only then: `consumed_at` is set, and the session row is inserted with the person, organization, phone key, computer and pairing taken FROM THE X_ID RECORD — nothing of who the session is for comes from the request.
@@ -123,7 +123,7 @@ async def spend(
             phone_pub = hs.raw_from_spki(base64.urlsafe_b64decode(device.public_key + "=" * (-len(device.public_key) % 4)))
             hs.verify_exchange(
                 m1=m1, e_h=e_h, n_h=n_h, ts_h_ms=ts_h_ms, sig_h=sig_h, sig_a=sig_a, pub_h_raw=bytes(setup.wp_host_sign_pub), pub_a_raw=phone_pub, setup_id=rec.setup_id.bytes,
-                record=hs.ExchangeRecord(pipe_id=bytes(rec.pipe_id), a_id=rec.phone_key_id.bytes, gen=int(rec.pairing_generation), x_id=x_id), now_ms=int(now.timestamp() * 1000),
+                record=hs.ExchangeRecord(pipe_id=bytes(rec.pipe_id), a_id=rec.phone_key_id.bytes, gen=int(rec.pairing_generation), x_id=x_id),
             )
         except (hs.HandshakeError, binascii.Error, ValueError) as exc:
             logger.info("wp exchange: the handshake was refused (%s)", getattr(exc, "word", type(exc).__name__))  # the fixed word — never a value that was sent
