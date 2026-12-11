@@ -79,6 +79,17 @@ export function quickShortcutOf(raw: unknown): QuickShortcutView | null {
   return Object.freeze({ accelerator: o.accelerator, label: o.label, status: o.status as QuickShortcutView['status'] });
 }
 
+/** story 5185: the relay address of this computer's own server — the address in force, whether it is the person's own, and our public one (the default to go back to). The app made these; a shape that is not this is no hand at all. */
+export interface RelayAddressView { readonly address: string; readonly own: boolean; readonly default: string }
+export type RelayAddressAnswer = ({ ok: true } & RelayAddressView) | ({ ok: false; code: string } & Partial<RelayAddressView>);
+export function relayAddressOf(raw: unknown): RelayAddressView | null {
+  const o = raw as Record<string, unknown> | null | undefined;
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const ok = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64 && !/[^\x21-\x7e]/.test(v);
+  if (!ok(o.address) || !ok(o.default) || typeof o.own !== 'boolean') return null;
+  return Object.freeze({ address: o.address, own: o.own, default: o.default });
+}
+
 export interface SprintableDesktop {
   readonly inApp: true;
   readonly device: { readonly name: string };
@@ -119,6 +130,10 @@ export interface SprintableDesktop {
   readonly quickAskShortcut?: QuickShortcutView;
   /** story 5047: change it — the key as text («Alt+Space»); the app checks it, tries it, and keeps the old key when the new one is refused. Answers the shortcut as KEPT, or `{ ok:false, code, shortcut }` (`invalid` · `conflict` · `failed` · `bad_request`). Absent in an older app. Call it through `writeQuickShortcut`. */
   setQuickAskShortcut?(accelerator: string): Promise<QuickShortcutAnswer>;
+  /** story 5185: the relay address of this computer's own server when the page loaded — present ONLY in the window of the app's own server (a hosted server's window · an older app: absent → no row). Read it through `relayAddressNow`. */
+  readonly relayAddress?: RelayAddressView;
+  /** story 5185: change it — the address as text (`null` = back to the default). The app asks the person in its own box, judges the text, keeps the OLD address when refused, and answers the address AS KEPT. Call it through `writeRelayAddress`. */
+  setRelayAddress?(address: string | null): Promise<RelayAddressAnswer>;
 }
 
 /** story 4693: the two files the app looks for, and the runtime each one means (the app's own table — design 4693 §2) */
@@ -176,6 +191,7 @@ export function desktopAppOf(candidate: unknown): SprintableDesktop | undefined 
   if (d.setSettings !== undefined && typeof d.setSettings !== 'function') return undefined;
   if (d.subscribeSettings !== undefined && typeof d.subscribeSettings !== 'function') return undefined;
   if (d.setQuickAskShortcut !== undefined && typeof d.setQuickAskShortcut !== 'function') return undefined; // 5047: the same way
+  if (d.setRelayAddress !== undefined && typeof d.setRelayAddress !== 'function') return undefined; // 5185: the same way
   if (readable.length === (d.runtimes as unknown[]).length) return d as SprintableDesktop;
   // a name this web does not know was left out: the same bridge, without it — ONE copy per (bridge · list the app gave): `desktopApp()` is read by useSyncExternalStore, which wants the same object while nothing changed
   const hit = trimmed.get(d as object);
@@ -457,5 +473,41 @@ export async function writeQuickShortcut(accelerator: string, bridge: Sprintable
   const kept = quickShortcutOf(a.shortcut);
   if (a.ok === true) return kept ? { kind: 'ok', shortcut: kept } : { kind: 'error' };
   if (a.ok === false) return { kind: 'refused', code: a.code === 'invalid' || a.code === 'conflict' ? a.code : 'failed', shortcut: kept };
+  return { kind: 'error' };
+}
+
+
+// ── story 5185 (relay stage 2, computer side): the relay address of this computer's own server — read at load; a write answers with the address AS KEPT. Drawn ONLY when the app gives the value AND the hand. ───────
+/** the address right now, or null (a browser · a hosted server's window · an older app · a value that is not the fixed shape · no write hand — then there is nothing the page may offer) */
+export function relayAddressNow(bridge: SprintableDesktop | undefined = rawBridge()): RelayAddressView | null {
+  if (!bridge || typeof bridge.setRelayAddress !== 'function') return null;
+  return relayAddressOf(bridge.relayAddress);
+}
+
+export type RelayAddressWrite =
+  | { kind: 'ok'; address: RelayAddressView }
+  /** the app answered no: `invalid` (not a relay name) · `declined` (the person said no in the app's box) · `busy` (another question is open) · `failed` (anything else) — and the address as kept, when it said */
+  | { kind: 'refused'; code: 'invalid' | 'declined' | 'busy' | 'failed'; address: RelayAddressView | null }
+  /** nothing usable came back (the call threw · no answer in time · an answer in no known shape) */
+  | { kind: 'error' };
+
+/** how long the page waits for the app's answer: the app first asks the PERSON in its own box, so this is a person's time (a hand that never answers must not leave the row busy for good) */
+export const RELAY_ADDRESS_WAIT_MS = 120_000;
+
+export async function writeRelayAddress(address: string | null, bridge: SprintableDesktop | undefined = rawBridge()): Promise<RelayAddressWrite> {
+  if (!bridge || typeof bridge.setRelayAddress !== 'function') return { kind: 'error' };
+  let answer: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    answer = await Promise.race([
+      Promise.resolve(bridge.setRelayAddress(address)),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), RELAY_ADDRESS_WAIT_MS); }),
+    ]);
+  } catch { return { kind: 'error' }; } finally { clearTimeout(timer); }
+  const a = answer as { ok?: unknown; code?: unknown } | null;
+  if (!a || typeof a !== 'object') return { kind: 'error' };
+  const kept = relayAddressOf(a);
+  if (a.ok === true) return kept ? { kind: 'ok', address: kept } : { kind: 'error' };
+  if (a.ok === false) return { kind: 'refused', code: a.code === 'invalid' || a.code === 'declined' || a.code === 'busy' ? a.code : 'failed', address: kept };
   return { kind: 'error' };
 }

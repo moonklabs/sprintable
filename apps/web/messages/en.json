@@ -8361,6 +8361,24 @@
         "invalid": "That key cannot be used — it needs one modifier (⌘ ⌥ ⌃)",
         "conflictTried": "This key cannot be used right now — pick another key · the key now is unchanged",
         "failedTried": "The shortcut cannot be changed right now · the key now is unchanged"
+      },
+      "relayAddress": {
+        "title": "Relay server address",
+        "note": "The address phones go through to reach this Mac's server. With the default address there is nothing to set",
+        "current": "Current address: {address}",
+        "isDefault": "Default address",
+        "isOwn": "Set by you",
+        "inputLabel": "New address",
+        "hint": "Just the server name (for example relay.example.com or relay.example.com:8443)",
+        "change": "Change",
+        "changeAria": "Change the relay server address",
+        "reset": "Back to the default address",
+        "busy": "Changing… please answer the question the app is asking",
+        "saved": "Changed · phones already paired may need to pair again with the new address",
+        "invalid": "This address cannot be used · the current address stays",
+        "declined": "Not changed · the current address stays",
+        "busyOther": "The app has another question open · answer it, then press again",
+        "failed": "Cannot change it right now · the current address stays"
       }
     },
     "remoteControl": {
