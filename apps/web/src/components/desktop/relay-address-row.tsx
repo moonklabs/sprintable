@@ -9,7 +9,7 @@ import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { Field } from '@/components/ds/field';
 import { Input } from '@/components/ds/input';
-import { relayAddressNow, writeRelayAddress, type RelayAddressView, type SprintableDesktop } from '@/lib/desktop-app';
+import { relayAddressNow, writeRelayAddress, type RelayAddressView, type RelayAddressWrite, type SprintableDesktop } from '@/lib/desktop-app';
 
 type Line = null | 'saved' | 'invalid' | 'declined' | 'busy' | 'failed';
 
@@ -20,18 +20,24 @@ export function RelayAddressRow({ bridge }: { bridge: SprintableDesktop }) {
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState<Line>(null);
   const alive = useRef(true);
+  const inFlight = useRef(false); // (state is read after a render: two presses in one tick would both see «not busy»)
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   if (!view) return null;
 
   const send = async (next: string | null): Promise<void> => {
-    if (busy) return;
-    setBusy(true); setLine(null);
-    const r = await writeRelayAddress(next, bridge);
+    if (inFlight.current) return;
+    inFlight.current = true; setBusy(true); setLine(null);
+    const draw = (r: RelayAddressWrite): void => {
+      if (r.kind === 'ok') { setView(r.address); setText(''); setLine('saved'); }
+      else if (r.kind === 'refused') { if (r.address) setView(r.address); setLine(r.code); }
+      else setLine('failed');
+    };
+    // an answer that comes after the wait ran out is drawn too (the app may have changed the address then)
+    const r = await writeRelayAddress(next, bridge, (late) => { if (alive.current && late.kind === 'ok') draw(late); });
+    inFlight.current = false;
     if (!alive.current) return; // the row is gone: nothing to draw
-    if (r.kind === 'ok') { setView(r.address); setText(''); setLine('saved'); }
-    else if (r.kind === 'refused') { if (r.address) setView(r.address); setLine(r.code); }
-    else setLine('failed');
+    draw(r);
     setBusy(false);
   };
   const submit = (e: FormEvent): void => { e.preventDefault(); if (text.trim() !== '') void send(text.trim()); };

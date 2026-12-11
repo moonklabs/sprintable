@@ -8364,7 +8364,7 @@
       },
       "relayAddress": {
         "title": "Relay server address",
-        "note": "The address phones go through to reach this Mac's server. With the default address there is nothing to set",
+        "note": "The address phones go through to reach this computer's server. With the default address there is nothing to set",
         "current": "Current address: {address}",
         "isDefault": "Default address",
         "isOwn": "Set by you",

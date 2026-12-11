@@ -494,20 +494,22 @@ export type RelayAddressWrite =
 /** how long the page waits for the app's answer: the app first asks the PERSON in its own box, so this is a person's time (a hand that never answers must not leave the row busy for good) */
 export const RELAY_ADDRESS_WAIT_MS = 120_000;
 
-export async function writeRelayAddress(address: string | null, bridge: SprintableDesktop | undefined = rawBridge()): Promise<RelayAddressWrite> {
-  if (!bridge || typeof bridge.setRelayAddress !== 'function') return { kind: 'error' };
-  let answer: unknown;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    answer = await Promise.race([
-      Promise.resolve(bridge.setRelayAddress(address)),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), RELAY_ADDRESS_WAIT_MS); }),
-    ]);
-  } catch { return { kind: 'error' }; } finally { clearTimeout(timer); }
+const relayAnswerOf = (answer: unknown): RelayAddressWrite => {
   const a = answer as { ok?: unknown; code?: unknown } | null;
   if (!a || typeof a !== 'object') return { kind: 'error' };
   const kept = relayAddressOf(a);
   if (a.ok === true) return kept ? { kind: 'ok', address: kept } : { kind: 'error' };
   if (a.ok === false) return { kind: 'refused', code: a.code === 'invalid' || a.code === 'declined' || a.code === 'busy' ? a.code : 'failed', address: kept };
   return { kind: 'error' };
+};
+
+/** `onLate` hears the app's answer if it comes AFTER the wait ran out (the person answered the app's box late): the app may then have changed the address, and the page must not go on showing the old one */
+export async function writeRelayAddress(address: string | null, bridge: SprintableDesktop | undefined = rawBridge(), onLate?: (r: RelayAddressWrite) => void): Promise<RelayAddressWrite> {
+  if (!bridge || typeof bridge.setRelayAddress !== 'function') return { kind: 'error' };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const call: Promise<RelayAddressWrite> = Promise.resolve().then(() => bridge.setRelayAddress!(address)).then(relayAnswerOf, (): RelayAddressWrite => ({ kind: 'error' }));
+  void call.then((r) => { if (timedOut) onLate?.(r); });
+  const wait = new Promise<RelayAddressWrite>((res) => { timer = setTimeout(() => { timedOut = true; res({ kind: 'error' }); }, RELAY_ADDRESS_WAIT_MS); });
+  try { return await Promise.race([call, wait]); } finally { clearTimeout(timer); }
 }

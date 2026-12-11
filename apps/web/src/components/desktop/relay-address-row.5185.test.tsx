@@ -83,6 +83,30 @@ describe('[SID:5185] changing it', () => {
   });
 });
 
+describe('[SID:5185 · codex round] two presses in one tick · a late answer · the row after the wait', () => {
+  it('two presses in the same tick send ONE write', async () => {
+    const b = bridgeOf(() => new Promise(() => undefined));
+    await mount(b); await type('wss://x.example.com');
+    await act(async () => { el('relay-address-change')!.click(); el('relay-address-change')!.click(); });
+    expect(b.setRelayAddress).toHaveBeenCalledTimes(1);
+  });
+  it('after the wait ran out the row is free again and says «failed»; an answer that comes later is drawn (the app changed the address)', async () => {
+    vi.useFakeTimers();
+    let release: (v: unknown) => void = () => undefined;
+    const b = bridgeOf(() => new Promise((res) => { release = res; }));
+    await mount(b); await type('wss://x.example.com');
+    await act(async () => { el('relay-address-change')!.click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(RELAY_ADDRESS_WAIT_MS + 1); });
+    expect(el('relay-address-busy')).toBeNull(); expect(el('relay-address-line')!.textContent).toContain(k.failed); expect(el('relay-address-kind')!.textContent).toBe(k.isDefault);
+    await act(async () => { release({ ok: true, address: 'wss://x.example.com', own: true, default: DEFAULT }); await Promise.resolve(); });
+    expect(el('relay-address-kind')!.textContent).toBe(k.isOwn); expect(el('relay-address-current')!.textContent).toContain('wss://x.example.com'); expect(el('relay-address-line')!.textContent).toContain(k.saved);
+  });
+  it('the 64-character address is the longest the shape takes', () => {
+    const at = (n: number) => relayAddressNow(Object.freeze({ inApp: true, relayAddress: { address: 'a'.repeat(n), own: true, default: DEFAULT }, setRelayAddress: async () => ({}) }) as unknown as SprintableDesktop);
+    expect(at(64)).not.toBeNull(); expect(at(65)).toBeNull();
+  });
+});
+
 describe('[SID:5185] the wait for the app\'s answer', () => {
   it('a hand that never answers ends as «no answer» after a person\'s time, never busy for good', async () => {
     vi.useFakeTimers();
