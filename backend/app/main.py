@@ -684,6 +684,9 @@ app.include_router(public_pageview.router)
 app.include_router(public_site_posts.router)
 app.include_router(meetings.router)
 app.include_router(stories.router)
+from app.routers import cross_review as _cross_review  # noqa: E402 — harness P1, reviewer runtime ≠ author runtime
+
+app.include_router(_cross_review.router)
 app.include_router(projects.router)
 app.include_router(project_access.router)
 app.include_router(team_members.router)

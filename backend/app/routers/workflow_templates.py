@@ -120,13 +120,18 @@ async def apply_template(
 
     agent_ids = [uuid.UUID(v) for v in body.role_mapping.values()]
     agents_result = await db.execute(
-        select(TeamMember.id, TeamMember.name, TeamMember.role).where(
+        select(TeamMember.id, TeamMember.name, TeamMember.role, TeamMember.runtime_type).where(
             TeamMember.id.in_(agent_ids),
             TeamMember.org_id == org_id,
         )
     )
     agent_info_by_id: dict[uuid.UUID, dict] = {
-        row.id: {"agent_id": str(row.id), "agent_name": row.name or str(row.id), "role": row.role or ""}
+        row.id: {
+            "agent_id": str(row.id),
+            "agent_name": row.name or str(row.id),
+            "role": row.role or "",
+            "runtime_type": getattr(row, "runtime_type", None),
+        }
         for row in agents_result.all()
     }
 
@@ -137,6 +142,23 @@ async def apply_template(
             status_code=422,
             detail=f"agent(s) not found in this org: {missing_agents}",
         )
+
+    if slug == "two-step" and "step_1" in body.role_mapping and "step_2" in body.role_mapping:
+        from app.services.cross_runtime_review import review_pair_problem
+        maker = agent_info_by_id[uuid.UUID(body.role_mapping["step_1"])]
+        reviewer = agent_info_by_id[uuid.UUID(body.role_mapping["step_2"])]
+        problem = review_pair_problem(maker.get("runtime_type"), reviewer.get("runtime_type"))
+        if problem:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": problem,
+                    "message": (
+                        "two-step review must use a different runtime from the author; "
+                        "claude-code and codex review each other."
+                    ),
+                },
+            )
 
     custom_labels = body.custom_labels or {}
     role_map: dict[str, dict[str, Any]] = {}
