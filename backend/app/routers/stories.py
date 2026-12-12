@@ -929,6 +929,11 @@ async def create_story(
         else (effective_ids[0] if effective_ids else None)
     )
     await _assert_assignees_in_org(session, org_id, [*effective_ids, primary_assignee])
+    from app.services.temp_qa import TempQaExcludedRequired, assert_temp_qa_excluded
+    try:
+        assert_temp_qa_excluded(body.title, body.is_excluded)
+    except TempQaExcludedRequired as exc:
+        raise HTTPException(status_code=422, detail={"code": "temp_qa_must_be_excluded", "message": str(exc)}) from exc
     if body.attachments:
         # story #2055 AC1: 이미지 첨부 픽셀 크기를 서버가 측정해 채운다 — client 제공 width/height는
         # asset_id와 동일하게 위조 가능하므로 신뢰하지 않고 항상 서버 측정값으로 덮어쓴다(server
@@ -956,6 +961,7 @@ async def create_story(
         description=body.description,
         acceptance_criteria=body.acceptance_criteria,
         position=body.position,
+        is_excluded=body.is_excluded,
         success_hypothesis=body.success_hypothesis,
         metric_definition=body.metric_definition,
         measure_after=body.measure_after,
@@ -2389,6 +2395,13 @@ async def update_story(
         await _assert_human_owner(db, repo.org_id, body.human_owner_member_id)
 
     data = body.model_dump(exclude_unset=True)
+    from app.services.temp_qa import TempQaExcludedRequired, assert_temp_qa_excluded
+    _next_title = data["title"] if "title" in data else _story_for_access.title
+    _next_excluded = data["is_excluded"] if "is_excluded" in data else _story_for_access.is_excluded
+    try:
+        assert_temp_qa_excluded(_next_title, bool(_next_excluded))
+    except TempQaExcludedRequired as exc:
+        raise HTTPException(status_code=422, detail={"code": "temp_qa_must_be_excluded", "message": str(exc)}) from exc
     # story #2868(P0, 실사고 — 2752 본문 유실): docs.py의 낙관적 동시성(151e05f1)을 stories에도
     # 동형 이식 — expected_updated_at은 stories 컬럼이 아니므로 repo.update 前에 분리.
     expected_updated_at = data.pop("expected_updated_at", None)

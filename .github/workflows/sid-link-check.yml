@@ -1,0 +1,32 @@
+name: SID link check
+
+# Advisory only. AGENTS.md points here: a story-backed PR should carry a full story UUID
+# on the head branch (sid-<uuid>) or in the body ([SID:<uuid>]). CI webhooks see only the
+# branch, so the branch is the carrier for the CI verdict. This job never blocks merge —
+# the step is continue-on-error, and the script exits 2 (not a hard failure of the job)
+# when the link is missing. Human PRs stay a warning.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  sid-link:
+    name: SID link (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Write PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$PR_BODY" > /tmp/pr-body.txt
+
+      - name: Check branch or body for a story id
+        continue-on-error: true
+        run: python3 scripts/check_sid_link.py --branch "${{ github.head_ref }}" --body-file /tmp/pr-body.txt
