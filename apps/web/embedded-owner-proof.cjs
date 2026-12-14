@@ -26,6 +26,7 @@ const PROOF_HEADER = 'x-sprintable-owner';
 const HANDSHAKE_TYPE = 'sprintable-owner-proof/v1';
 const LOOPBACK = '127.0.0.1';
 const INSTALLED = Symbol.for('sprintable.embeddedOwnerProof');
+const ANSWERED = Symbol('sprintable.ownerProofAnswered'); // on a socket that has been given its one proof
 
 /** the one message the app sends: `{ type, key (64 lower-case hex = 32 bytes), boot_id (printable, 1..128), port (1..65535) }` — anything else is no message of ours */
 function parseHandshake(m) {
@@ -88,6 +89,9 @@ function answer(server, req, res, held) {
   if (req.httpVersion !== '1.1' || !Array.isArray(raw) || raw.length !== 2 || String(raw[0]).toLowerCase() !== 'host') return finish(res, 400);
   const m = /^\/__owner-proof\/v1\?n=([0-9a-f]{32})$/.exec(req.url);
   if (!m) return finish(res, 400);
+  // ONE proof per connection (the gateway asks once on a new connection, then sends its real request on it): a second challenge on a connection that has been answered is not the gateway
+  if (req.socket[ANSWERED] === true) return finish(res, 400);
+  req.socket[ANSWERED] = true;
   res.setHeader(PROOF_HEADER, proofMac(held.key, held.bootId, LOOPBACK, port, m[1]));
   finish(res, 200);
 }

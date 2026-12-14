@@ -151,6 +151,21 @@ describe('the door answers for the key it was given (story 5152)', () => {
     expect(r.hits).toEqual([]);
   });
 
+  it('ONE proof per connection: a second challenge on a connection that was answered (keep-alive · pipelined) gets none', async () => {
+    const r = await rig();
+    give(r, message(r.port));
+    const one = `GET ${proof.PROOF_PATH}?n=${NONCE} HTTP/1.1\r\nHost: 127.0.0.1:${r.port}\r\n\r\n`;
+    const text = await new Promise<string>((res, rej) => {
+      const s = net.connect(r.port, '127.0.0.1', () => s.write(one + one.replace(NONCE, 'f'.repeat(32))));
+      let buf = ''; const t = setTimeout(() => { s.destroy(); res(buf); }, 1500);
+      s.on('data', (d) => { buf += d.toString('latin1'); if ((buf.match(/HTTP\/1\.1 \d{3}/g) ?? []).length >= 2) { clearTimeout(t); s.destroy(); res(buf); } });
+      s.on('error', (e) => { clearTimeout(t); rej(e); });
+    });
+    expect(text.match(/x-sprintable-owner:/gi)).toHaveLength(1); // the first answered
+    expect(text).toContain('HTTP/1.1 200');
+    expect(text).toContain('HTTP/1.1 400'); // the second did not
+  });
+
   it('a challenge in the absolute form (a full URL as the target) is not the proof path: it goes on to the next layer and gets no proof', async () => {
     const r = await rig();
     give(r, message(r.port));
@@ -223,7 +238,7 @@ describe('the entry installs it first, and a real child keeps the key it was sen
     // a stand-in for Next's server.js: it listens on PORT and answers «next»; it is slow to start on purpose (a late `listen` must not lose the key)
     writeFileSync(join(dir, 'server.js'), "const http=require('node:http');setTimeout(()=>{http.createServer((q,r)=>r.end('next')).listen(Number(process.env.PORT),'127.0.0.1',()=>console.log('LISTENING'));},300);\n");
     const port = await freePort();
-    const child = spawn(process.execPath, [join(dir, 'embedded-entry.cjs')], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { PATH: process.env['PATH'] ?? '', SPRINTABLE_EMBEDDED: '1', PORT: String(port) } });
+    const child = spawn(process.execPath, [join(dir, 'embedded-entry.cjs')], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] as ['ignore', 'pipe', 'pipe', 'ipc'], env: { PATH: process.env['PATH'] ?? '', SPRINTABLE_EMBEDDED: '1', PORT: String(port) } as unknown as NodeJS.ProcessEnv });
     children.push(() => child.kill('SIGKILL'));
     child.send(message(port)); // right after the spawn — before the child has run a line
     let out = '';
@@ -249,7 +264,7 @@ describe('the entry installs it first, and a real child keeps the key it was sen
     for (const f of ['embedded-entry.cjs', 'embedded-host-guard.cjs', 'embedded-api-relay.cjs', 'embedded-owner-proof.cjs']) copyFileSync(resolve(__dirname, f), join(dir, f));
     writeFileSync(join(dir, 'server.js'), "const http=require('node:http');http.createServer((q,r)=>r.end('next')).listen(Number(process.env.PORT),'127.0.0.1',()=>console.log('LISTENING'));\n");
     const port = await freePort();
-    const child = spawn(process.execPath, [join(dir, 'embedded-entry.cjs')], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { PATH: process.env['PATH'] ?? '', SPRINTABLE_EMBEDDED: '1', PORT: String(port) } });
+    const child = spawn(process.execPath, [join(dir, 'embedded-entry.cjs')], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] as ['ignore', 'pipe', 'pipe', 'ipc'], env: { PATH: process.env['PATH'] ?? '', SPRINTABLE_EMBEDDED: '1', PORT: String(port) } as unknown as NodeJS.ProcessEnv });
     children.push(() => child.kill('SIGKILL'));
     let out = '';
     child.stdout?.on('data', (d) => { out += d.toString(); });
