@@ -7758,6 +7758,7 @@
     "pageTitle": "Desktop app",
     "pageNote": "Open or get the app, control it from your phone, and see connected devices — all on one screen.",
     "pageNoteInApp": "Control it from your phone and see connected devices — all on one screen.",
+    "pageNoteOwnServer": "See here whether a phone can remote-control your agents.",
     "pageTitleServerHost": "Connect agents",
     "pageNoteServerHost": "Attaching agents to this server and controlling them from a phone, on one screen.",
     "serverHostAgent": {
