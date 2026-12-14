@@ -66,7 +66,7 @@ export default async function DesktopPage() {
       {/* 4913: the title is on the app frame's top bar (the org-screen frame rule), the body starts with the note */}
       <DesktopScreenTitle serverHost={serverHost} />
       <PageFrame width="wide">
-        <DesktopPageHead serverHost={serverHost} />
+        <DesktopPageHead serverHost={serverHost} ownServer={embedded && !serverHost} />
         <div className="grid items-start gap-4 lg:grid-cols-2" data-testid="desktop-columns">
           <div className="min-w-0 space-y-4 empty:hidden" data-testid="desktop-col-app">
             {serverHost ? (

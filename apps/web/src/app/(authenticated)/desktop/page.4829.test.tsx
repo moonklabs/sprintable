@@ -116,12 +116,12 @@ describe('[SID:5024] /desktop — a server host', () => {
         return [...(el.type === type ? [el as { props: Record<string, unknown> }] : []), ...find(el.props?.children, type)];
       };
       const { ServerHostAgentCard } = await import('@/components/desktop/server-host-agent-card');
-      return { title: title!.props.serverHost, head: head.props.serverHost, cards: find(frame!.props.children, ServerHostAgentCard).map((c) => c.props.origin) };
+      return { title: title!.props.serverHost, head: head.props.serverHost, ownServer: head.props.ownServer, cards: find(frame!.props.children, ServerHostAgentCard).map((c) => c.props.origin) };
     };
-    expect(await heads('1', PUBLIC)).toEqual({ title: true, head: true, cards: [PUBLIC] });
-    for (const [embedded, origin] of [['1', undefined], [undefined, undefined]] as const) {
-      expect(await heads(embedded, origin), `embedded ${String(embedded)}`).toEqual({ title: false, head: false, cards: [] });
-    }
+    expect(await heads('1', PUBLIC)).toEqual({ title: true, head: true, ownServer: false, cards: [PUBLIC] });
+    // story 5185: the app's own server's head says what that screen holds (`ownServer`); hosted does not
+    expect(await heads('1', undefined)).toEqual({ title: false, head: false, ownServer: true, cards: [] });
+    expect(await heads(undefined, undefined)).toEqual({ title: false, head: false, ownServer: false, cards: [] });
   });
 
   it('a server host opens /desktop WITHOUT the download switch (a headless server has none): no redirect; any other server with the switch off still redirects', async () => {
