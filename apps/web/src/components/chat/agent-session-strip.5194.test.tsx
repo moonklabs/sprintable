@@ -82,10 +82,12 @@ const ko = koMessages.chats.agentSession;
 const enMessagesAgent = enMessages.chats.agentSession;
 
 const SESSION = 'sess-5194';
+const REREAD_MS = 30_000; // (the strip's own re-read of the session: agent-session-strip.tsx)
 const line = () => container.querySelector('[data-testid="agent-session-line"]');
 const text = () => line()?.textContent ?? null;
 /** the phone's answer to `arrival.state` (changed by the test); every other bridge call is refused as an older app would */
-let arrival: 'yes' | 'no' | 'unsure' | 'refused' | 'throws' | 'throws-now' | 'pending' = 'no';
+let arrival: 'yes' | 'no' | 'unsure' | 'refused' | 'throws' | 'throws-now' | 'pending' | 'manual' = 'no';
+const manual: Array<(v: unknown) => void> = []; // answers the test settles by hand (out of order)
 const asked = () => phoneCall.mock.calls.filter((c) => c[0] === 'arrival.state');
 function bridge() {
   phoneCall.mockImplementation((type: string) => {
@@ -98,13 +100,14 @@ async function answer(type: string): Promise<unknown> {
     if (arrival === 'refused') return { ok: false, code: 'bad_request' };
     if (arrival === 'throws') throw new Error('bridge down');
     if (arrival === 'pending') return new Promise(() => undefined); // never answers
+    if (arrival === 'manual') return new Promise((resolve) => { manual.push(resolve); });
     return { ok: true, card: arrival };
 }
 const waiting = (over: Record<string, unknown> = {}) => { sessionView = { ...sessionView, state: 'waiting_permission', session_key: SESSION, pending_permission_request_id: null, ...over }; };
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
 
 describe('[5194] the permission-wait line inside the phone app', () => {
-  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: false }); arrival = 'no'; bridge(); server(res(201, {})); });
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: false }); arrival = 'no'; manual.length = 0; bridge(); server(res(201, {})); });
   afterEach(() => { vi.useRealTimers(); });
 
   it('the phone holds a live card of this session (the QR road: no server row) → today\'s promise, a link', async () => {
@@ -153,6 +156,35 @@ describe('[5194] the permission-wait line inside the phone app', () => {
     expect(text()).toBe(ko.line.notPairedPhone);
     arrival = 'yes'; await tick(CARD_ASK_EVERY_MS);
     expect(text()).toBe(ko.line.inboxPhone);
+  });
+
+  it('the numbers are the PO\'s: 15 s of grace, asked again every 4 s', () => {
+    expect(CARD_GRACE_MS).toBe(15_000);
+    expect(CARD_ASK_EVERY_MS).toBe(4_000);
+  });
+
+  it('the same session waits AGAIN: the old «no» and the old grace are not carried into the new spell', async () => {
+    arrival = 'no'; waiting();
+    await render(); await tick(CARD_GRACE_MS + 1_000);
+    expect(text()).toBe(ko.line.notPairedPhone);
+    sessionView = { ...sessionView, state: 'working' };
+    await tick(REREAD_MS); // the strip reads the session again: no longer waiting
+    expect(text()).not.toBe(ko.line.notPairedPhone);
+    arrival = 'pending'; waiting(); // waits again, same session key; the phone has not answered yet
+    await tick(REREAD_MS);
+    expect(text(), 'the new spell starts at «checking», not at the old warning').toBe(ko.line.inboxChecking);
+  });
+
+  it('answers that come out of order: a slow earlier «no» never overwrites a later «yes»', async () => {
+    arrival = 'manual'; waiting();
+    await render(); // ask 1 is out
+    await tick(CARD_ASK_EVERY_MS); // ask 2 is out
+    expect(manual.length).toBe(2);
+    await act(async () => { manual[1]!({ ok: true, card: 'yes' }); }); await settle();
+    expect(text()).toBe(ko.line.inboxPhone);
+    await act(async () => { manual[0]!({ ok: true, card: 'no' }); }); await settle();
+    await tick(CARD_GRACE_MS);
+    expect(text(), 'the older «no» is dropped').toBe(ko.line.inboxPhone);
   });
 
   it('«unsure» (a list not settled) and an older app (the call refused) and a throwing bridge keep today\'s promise — a warning is never made of «I do not know»', async () => {

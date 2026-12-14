@@ -693,16 +693,23 @@ function usePhoneCardWord(view: View & { state: SessionState }, on: boolean): 'y
   const hasRow = typeof view.pending_permission_request_id === 'string' && view.pending_permission_request_id !== '';
   const key = typeof view.session_key === 'string' && view.session_key !== '' ? view.session_key : null;
   const asks = on && !hasRow && key !== null;
-  // the answer belongs to the key it was asked for: a new session never reads the old one's word (no reset inside the effect)
+  // the answer belongs to ONE waiting cycle of ONE session: a new session — or the same one waiting again — never reads the old word nor the old grace
+  // (reset while rendering, the React way: no state set inside the effect)
+  const cycle = asks ? key : null;
+  const [cycleSeen, setCycleSeen] = useState<string | null>(cycle);
   const [got, setGot] = useState<{ key: string; card: 'yes' | 'no' | 'unsure' } | null>(null);
   const [graceOver, setGraceOver] = useState<string | null>(null);
+  if (cycleSeen !== cycle) { setCycleSeen(cycle); setGot(null); setGraceOver(null); }
   useEffect(() => {
     if (!asks || key === null) return undefined;
     let live = true;
+    let asked = 0; let taken = 0; // answers can come out of order: only one newer than the last taken counts
     const ask = () => {
+      const mine = ++asked;
       let call: Promise<{ ok?: unknown; card?: unknown }>;
       try { call = Promise.resolve(callRef.current('arrival.state', { session_key: key })) as Promise<{ ok?: unknown; card?: unknown }>; } catch { call = Promise.resolve({}); }
-      void call.then((a) => { if (live) setGot({ key, card: a && a.ok === true && (a.card === 'yes' || a.card === 'no') ? a.card : 'unsure' }); }, () => { if (live) setGot({ key, card: 'unsure' }); });
+      const take = (card: 'yes' | 'no' | 'unsure') => { if (live && mine > taken) { taken = mine; setGot({ key, card }); } };
+      void call.then((a) => take(a && a.ok === true && (a.card === 'yes' || a.card === 'no') ? a.card : 'unsure'), () => take('unsure'));
     };
     ask();
     const poll = setInterval(ask, CARD_ASK_EVERY_MS);
