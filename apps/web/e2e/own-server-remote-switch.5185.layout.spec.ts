@@ -141,25 +141,28 @@ for (const scene of SCENES) {
 }
 
 // ── the full pages (PO 12-14) ─────────────────────────────────────────────────────────────────────────────────────────────
-async function openPage(page: Page, o: { kind: 'desktop' | 'remote-on'; width: number; theme: 'L' | 'D'; owner: boolean; on: boolean; hash?: string }): Promise<string[]> {
+async function openPage(page: Page, o: { kind: 'desktop' | 'remote-on'; width: number; theme: 'L' | 'D'; owner: boolean; on: boolean; hash?: string }): Promise<{ thrown: string[]; puts: Array<{ method: string; body: string }> }> {
   const { js, css } = await buildPages();
   const state = { on: o.on };
+  const puts: Array<{ method: string; body: string }> = [];
   await page.setViewportSize({ width: o.width, height: o.width < 500 ? 844 : 900 });
   await page.unrouteAll();
+  // the page asks its own backend whether this is a server host (`serverHostMode()`): answered here — «no» — so the result never depends on what listens on this machine's port 8000
+  await page.route('http://api.preview.test/**', (route) => route.fulfill({ status: 404, body: '{}' }));
   await page.route('http://preview.test/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/') {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ko" class="${o.theme === 'D' ? 'dark' : ''}"><head><meta charset="utf-8"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div></body></html>` });
     }
     if (url.pathname === '/api/organizations/org-1/remote-control') {
-      if (route.request().method() === 'PUT') state.on = true;
+      if (route.request().method() === 'PUT') { state.on = true; puts.push({ method: 'PUT', body: route.request().postData() ?? '' }); }
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: org({ owner: o.owner, on: state.on }) }) });
     }
     return route.fulfill({ status: 404, body: '{}' });
   });
   // the app's own server: the marker the page reads (`isEmbeddedServer()`), no public address (not a server host), the download switch on
   await page.addInitScript(() => {
-    (window as unknown as { process: unknown }).process = { env: { SPRINTABLE_EMBEDDED: '1', DESKTOP_DOWNLOAD_ENABLED: 'true' } };
+    (window as unknown as { process: unknown }).process = { env: { SPRINTABLE_EMBEDDED: '1', DESKTOP_DOWNLOAD_ENABLED: 'true', SPRINTABLE_API_ORIGIN: 'http://api.preview.test' } };
     (window as unknown as { __dashboardCtx: unknown }).__dashboardCtx = { orgMemberships: [{ orgId: 'org-1', orgName: '문클랩스' }] };
   });
   await page.goto('about:blank');
@@ -169,12 +172,12 @@ async function openPage(page: Page, o: { kind: 'desktop' | 'remote-on'; width: n
   await page.addScriptTag({ content: js });
   if (!(await page.evaluate(() => typeof (window as unknown as { __mountPage?: unknown }).__mountPage === 'function'))) throw new Error(`the page bundle did not start: ${thrown.join(' | ') || 'no page error'}`);
   await page.evaluate((k) => (window as unknown as { __mountPage: (k: string) => Promise<void> }).__mountPage(k), o.kind);
-  return thrown;
+  return { thrown, puts };
 }
 
 for (const [theme, width] of [['L', 1440], ['L', 390], ['D', 1440], ['D', 390]] as const) {
   test(`[5185] own server /desktop FULL page · owner · off · ${theme} · ${width}: the card sits in the phone column, no gap where the guidance was`, async ({ page }) => {
-    const thrown = await openPage(page, { kind: 'desktop', width, theme, owner: true, on: false });
+    const { thrown } = await openPage(page, { kind: 'desktop', width, theme, owner: true, on: false });
     const col = page.getByTestId('desktop-col-phone');
     await expect(col.getByTestId('desktop-remote-control'), `page text: ${(await page.locator('body').innerText()).slice(0, 300)} · errors: ${thrown.join(' | ').slice(0, 600)}`).toBeVisible();
     await expect(col.getByRole('switch')).toHaveCount(1);
@@ -192,14 +195,16 @@ for (const [theme, width] of [['L', 1440], ['L', 390], ['D', 1440], ['D', 390]] 
 
 for (const [theme, width] of [['L', 1440], ['L', 390], ['D', 1440], ['D', 390]] as const) {
   test(`[5185] own server /desktop/remote-on FULL page (#then=pair) · owner · before and after [켜기] · ${theme} · ${width}`, async ({ page }) => {
-    await openPage(page, { kind: 'remote-on', width, theme, owner: true, on: false, hash: '#then=pair' });
+    const { puts } = await openPage(page, { kind: 'remote-on', width, theme, owner: true, on: false, hash: '#then=pair' });
     const turnOn = page.getByRole('button', { name: '켜기' });
     await expect(turnOn).toBeVisible();
     await expect(page.locator('body')).not.toContainText('호스팅 모드'); // not the guidance line any more
     await page.mouse.move(0, 0); await frames(page);
     await page.screenshot({ path: path.join(outDir(), `5185-own-remoteon-full-before-${theme}-${width}.png`), fullPage: true });
+    expect(puts, 'nothing was sent before [켜기]').toEqual([]);
     await turnOn.click();
     await expect(page.getByTestId('remote-on-done')).toBeVisible();
+    expect(puts, '[켜기] sent exactly one PUT with enabled:true').toEqual([{ method: 'PUT', body: JSON.stringify({ enabled: true }) }]);
     await page.mouse.move(0, 0); await frames(page);
     await page.screenshot({ path: path.join(outDir(), `5185-own-remoteon-full-after-${theme}-${width}.png`), fullPage: true });
     // [켜기] was the only thing that switched it on, and it hands back to the app's pairing (the link is recorded here, never followed)
