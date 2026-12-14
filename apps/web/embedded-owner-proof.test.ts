@@ -106,7 +106,7 @@ describe('the door answers for the key it was given (story 5152)', () => {
       expect(a.rawHead.length).toBeLessThanOrEqual(1024); // the app refuses a longer head
       for (const banned of ['set-cookie', 'transfer-encoding', 'upgrade']) expect(a.headers[banned]).toBeUndefined();
       expect(r.hits).toEqual([]);
-      // another nonce, another answer; the same connection can go on to a real request afterwards
+      // another nonce, another answer; each challenge is on a new connection (the app asks once per connection)
       const b = await challenge(r.port, 'f'.repeat(32));
       expect(b.headers['x-sprintable-owner']).toBe(expected(r.port, 'f'.repeat(32)));
       expect(b.headers['x-sprintable-owner']).not.toBe(a.headers['x-sprintable-owner']);
@@ -118,8 +118,9 @@ describe('the door answers for the key it was given (story 5152)', () => {
     const r = await rig();
     give(r, message(r.port));
     const seen = [await challenge(r.port), await challenge(r.port, 'zz'), await challenge(r.port, NONCE, 'evil.example'), await challenge(r.port, NONCE, undefined, '', 'POST')];
-    for (const a of seen) expect(`${a.rawHead}${a.rest}`).not.toContain(KEY_HEX);
-    for (const s of spies) expect(JSON.stringify(s.mock.calls)).not.toContain(KEY_HEX);
+    const spellings = [KEY_HEX, Buffer.from(KEY_HEX, 'hex').toString('base64'), Buffer.from(KEY_HEX, 'hex').toString('base64url'), Buffer.from(KEY_HEX, 'hex').toString('latin1'), Buffer.from(KEY_HEX, 'hex').reverse().toString('hex')];
+    for (const a of seen) for (const k of spellings) expect(`${a.rawHead}${a.rest}`).not.toContain(k);
+    for (const s of spies) for (const k of spellings) expect(JSON.stringify(s.mock.calls)).not.toContain(k);
     const src = readFileSync(resolve(__dirname, 'embedded-owner-proof.cjs'), 'utf8').replace(/\/\/.*$/gm, '');
     expect(src).not.toMatch(/console\.|process\.std(out|err)|writeFile|appendFile|\.write\(/); // the file cannot print or save anything
   });
@@ -142,7 +143,20 @@ describe('the door answers for the key it was given (story 5152)', () => {
     await none(challenge(r.port, NONCE, undefined, '', 'GET', `${proof.PROOF_PATH}`), 400); // no query
     await none(challenge(r.port, NONCE, undefined, '', 'GET', `${proof.PROOF_PATH}?x=${NONCE}`), 400);
     await none(challenge(r.port, NONCE, undefined, '', 'GET', `${proof.PROOF_PATH}?n=${NONCE}#frag`), 400);
+    // the challenge is ONE exact shape (HTTP/1.1 · the Host header and nothing else): anything more is not the gateway
+    await none(raw(r.port, `GET ${proof.PROOF_PATH}?n=${NONCE} HTTP/1.0\r\nHost: 127.0.0.1:${r.port}\r\n\r\n`), 400);
+    await none(raw(r.port, `GET ${proof.PROOF_PATH}?n=${NONCE} HTTP/1.1\r\nHost: 127.0.0.1:${r.port}\r\nHost: evil.example\r\n\r\n`), 400); // Node keeps the FIRST Host: a second one must not be let through
+    await none(raw(r.port, `GET ${proof.PROOF_PATH}?n=${NONCE} HTTP/1.1\r\nHost: evil.example\r\nHost: 127.0.0.1:${r.port}\r\n\r\n`), 400);
+    for (const extra of ['Cookie: session=secret\r\n', 'Authorization: Bearer x\r\n', 'X-Org-Id: o\r\n', 'Content-Length: 0\r\n', 'Connection: close\r\n', 'User-Agent: x\r\n']) await none(challenge(r.port, NONCE, undefined, extra), 400);
     expect(r.hits).toEqual([]);
+  });
+
+  it('a challenge in the absolute form (a full URL as the target) is not the proof path: it goes on to the next layer and gets no proof', async () => {
+    const r = await rig();
+    give(r, message(r.port));
+    const a = await challenge(r.port, NONCE, undefined, '', 'GET', `http://127.0.0.1:${r.port}${proof.PROOF_PATH}?n=${NONCE}`);
+    expect(a.headers['x-sprintable-owner']).toBeUndefined();
+    expect(r.hits).toHaveLength(1);
   });
 
   it('a message that names another port than the one this server is bound to proves nothing', async () => {

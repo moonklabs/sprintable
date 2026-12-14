@@ -83,6 +83,9 @@ function answer(server, req, res, held) {
   if (req.method !== 'GET') return finish(res, 405);
   if (port === 0 || port !== held.port || local !== LOOPBACK || req.headers['host'] !== `${LOOPBACK}:${port}`) return finish(res, 400);
   if (req.headers['origin'] !== undefined || req.headers['sec-fetch-site'] !== undefined) return finish(res, 403);
+  // the gateway's challenge is ONE exact shape: HTTP/1.1 and ONE header, `Host` — so a request with a second Host (Node keeps the first), a credential, a body header or any other header is not the gateway and gets no proof
+  const raw = req.rawHeaders;
+  if (req.httpVersion !== '1.1' || !Array.isArray(raw) || raw.length !== 2 || String(raw[0]).toLowerCase() !== 'host') return finish(res, 400);
   const m = /^\/__owner-proof\/v1\?n=([0-9a-f]{32})$/.exec(req.url);
   if (!m) return finish(res, 400);
   res.setHeader(PROOF_HEADER, proofMac(held.key, held.bootId, LOOPBACK, port, m[1]));
