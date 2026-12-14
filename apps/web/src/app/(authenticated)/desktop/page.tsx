@@ -9,7 +9,6 @@ import { DesktopOpenAppCard } from '@/components/desktop/desktop-open-app-card';
 import { DesktopRemoteControlCard } from '@/components/desktop/desktop-remote-control-card';
 import { DesktopRemoteDevices } from '@/components/desktop/desktop-remote-devices';
 import { PhoneSessionManagement } from '@/components/desktop/phone-session-management';
-import { PhoneRelayLocalNotice } from '@/components/desktop/phone-relay-local-notice';
 import { isDesktopDownloadEnabled } from '@/lib/desktop-download-gate';
 import { isEmbeddedServer } from '@/lib/embedded-api-origin';
 import { serverHostMode } from '@/lib/server-host-mode';
@@ -36,14 +35,15 @@ import { resolveNavV3Destinations } from '@/lib/nav-v3-destinations';
  * 같이 resolveNavV3Destinations(readNavV3FlagsFromEnv()).today.path로 — 하드코딩
  * '/org-briefing'은 TODAY_V3_ENABLED가 나중에 ON이 되면 목적지가 갈리는 조용한 드리프트였다.
  *
- * story 4829 (공개 2-⑥ (나)) — the phone relay needs the Sprintable server on the internet, which the app's own server (local mode, `isEmbeddedServer()`) does not have: there the three phone
- * cards («원격 제어» · «원격 기기» · «세션 관리») are one line of guidance. Hosted mode draws them as before — each card has its own condition, so the hosted children are
- * exactly what they were.
+ * story 4829 (공개 2-⑥ (나)) — the phone relay needed the Sprintable server on the internet, which the app's own server (local mode, `isEmbeddedServer()`) did not have: there the three phone
+ * cards («원격 제어» · «원격 기기» · «세션 관리») were one line of guidance (commit a179a51f8). Hosted mode draws them as before — each card has its own condition, so the hosted children are
+ * exactly what they were. story 5185 (12-14): the app's own server now has its own phone relay (relay2), and that relay is paused while the org's «원격 제어» is off — so on the app's own
+ * server the «원격 제어» card is drawn (the owner's switch), and the guidance line is gone; «원격 기기» and «세션 관리» stay out (they read the hosted server's relay devices).
  *
  * story 5024 (AC2) — a workspace SERVER HOST (`isServerHost()`: an embedded server with a public address) is the app's own server too, but it IS the middle server a phone relays through, and this page
  * is where its OWNER turns the org's «원격 제어» on (the card's own rule: the switch only for an owner — the server's `can_change` — everyone else reads the state). So there: the page opens
  * without the download switch (a headless server has none), and the phone column draws the «원격 제어» card and nothing else of the phone cards (those wait for the lap on a real
- * server host). The desktop app's own loopback server (`isEmbeddedServer()` without a public address) is exactly as before.
+ * server host). The desktop app's own loopback server (`isEmbeddedServer()` without a public address) draws the same one card (story 5185 above).
  */
 export default async function DesktopPage() {
   const embedded = isEmbeddedServer();
@@ -53,7 +53,6 @@ export default async function DesktopPage() {
     redirect(resolveNavV3Destinations(readNavV3FlagsFromEnv()).today.path);
   }
 
-  const local = embedded && !serverHost; // the app's own loopback server: no middle server at all
   const origin = mode.host ? mode.origin : null; // story 5024 (AC4): the address the card's command gives `--server` — this server's own, from the server's own setting (null: not set yet — the card then says to set it first)
   // story 4889 (W7~W10): the screen is one composition — a head, two columns (left: the app on this Mac · right: the phone), then the connected computers across the full width.
   // Each card keeps its own condition (a card that says nothing draws nothing), so the columns are plain stacks.
@@ -79,10 +78,9 @@ export default async function DesktopPage() {
             )}
           </div>
           <div className="min-w-0 space-y-4 empty:hidden" data-testid="desktop-col-phone">
-            {/* story 4829: local mode has no phone relay — the three phone cards are one line of guidance */}
-            {local ? <PhoneRelayLocalNotice /> : null}
-            {/* story #4535 — the org's «원격 제어» (an owner switches it; everyone else reads its state) */}
-            {local ? null : <DesktopRemoteControlCard />}
+            {/* story #4535 — the org's «원격 제어» (an owner switches it; everyone else reads its state). story 5185: also on the app's own server — its own phone relay (relay2) is paused while this switch is off, so the
+                owner of the app's own server needs the switch HERE (the old «local mode has no phone relay» guidance, story 4829, stopped being true when the own server got its own relay) */}
+            <DesktopRemoteControlCard />
             {/* story 5024 AC2: …and on a server host (the only phone card drawn there) — an owner switches it on, the server decides who may */}
             {/* story #4533 — «원격 기기»: my phones as pairs, [빼기] only (the web never pairs) */}
             {embedded ? null : <DesktopRemoteDevices />}

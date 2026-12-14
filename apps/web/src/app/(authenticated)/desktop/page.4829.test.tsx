@@ -55,9 +55,12 @@ describe('[SID:4829] /desktop — the phone cards in local mode', () => {
     const { DesktopSettingsCard } = await import('@/components/desktop/desktop-settings-card');
     const { DesktopDevices } = await import('@/components/desktop/desktop-devices');
     const { PhoneRelayLocalNotice } = await import('@/components/desktop/phone-relay-local-notice');
+    const { DesktopRemoteControlCard } = await import('@/components/desktop/desktop-remote-control-card');
     const { DesktopPageHead } = await import('@/components/desktop/desktop-page-head');
+    // story 5185: the one phone card on the app's own server is the org's «원격 제어» (its own phone relay is paused while the switch is off); the guidance line «no phone relay» (a179a51f8) is gone
     // story 4832: and no «연결된 기기» list — a local install has one computer, nothing to list or disconnect
-    expect(types).toEqual([DesktopPageHead, DesktopOpenAppCard, DesktopDownloadCard, DesktopSettingsCard, PhoneRelayLocalNotice]);
+    expect(types).toEqual([DesktopPageHead, DesktopOpenAppCard, DesktopDownloadCard, DesktopSettingsCard, DesktopRemoteControlCard]);
+    expect(types).not.toContain(PhoneRelayLocalNotice);
     expect(types).not.toContain(DesktopDevices);
   });
 
@@ -134,11 +137,11 @@ describe('[SID:5024] /desktop — a server host', () => {
     }
   });
 
-  it('a public address alone is not a server host, and an unusable address is not either: the app\'s own server keeps its guidance card', async () => {
+  it('a public address alone is not a server host, and an unusable address is not either: the app\'s own server draws the same one «원격 제어» card', async () => {
     for (const bad of ['http://team.example.com', 'https://localhost', 'https://127.0.0.1', 'https://team.example.com/app', 'team.example.com', '']) {
       const types = await cardsWith('1', bad);
-      const { PhoneRelayLocalNotice } = await import('@/components/desktop/phone-relay-local-notice'); // (after the page's own module reset: the same instance the page drew)
-      expect(types, `public origin ${JSON.stringify(bad)}`).toContain(PhoneRelayLocalNotice);
+      const { DesktopRemoteControlCard } = await import('@/components/desktop/desktop-remote-control-card'); // (after the page's own module reset: the same instance the page drew)
+      expect(types, `public origin ${JSON.stringify(bad)}`).toContain(DesktopRemoteControlCard);
     }
   });
 });
@@ -173,8 +176,8 @@ describe('[SID:5024 F1] /desktop — a server host that has no public address ye
     stateAnswer = { owner_exists: true, signup_open: true };
     process.env.DESKTOP_DOWNLOAD_ENABLED = 'true';
     const types = await cardsWith('1');
-    const { PhoneRelayLocalNotice } = await import('@/components/desktop/phone-relay-local-notice');
-    expect(types).toContain(PhoneRelayLocalNotice);
+    const { DesktopRemoteControlCard } = await import('@/components/desktop/desktop-remote-control-card');
+    expect(types).toContain(DesktopRemoteControlCard);
   });
 
   it('the question is asked only by an embedded server: a hosted deployment (no marker) never asks, and a server that already has its address does not need to', async () => {

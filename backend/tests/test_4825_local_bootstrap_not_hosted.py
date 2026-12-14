@@ -49,6 +49,8 @@ ALLOWED = {
     "apps/web/src/app/(authenticated)/desktop/page.4829.test.tsx",
     "apps/web/src/app/(authenticated)/desktop/page.4889.test.tsx",  # story 4889: the «이 컴퓨터» page shape in local and in hosted mode (same reason)
     "apps/web/src/app/(authenticated)/desktop/pair/page.4829.test.tsx",
+    # story 5185: the layout spec that draws the REAL /desktop and /desktop/remote-on pages as the app's own server draws them — it must SET the switch in the browser bundle's process.env (the pages ask `isEmbeddedServer()` and name nothing); a test file, never a deployment file
+    "apps/web/e2e/own-server-remote-switch.5185.layout.spec.ts",
     # story 5024 (F1): tests that must SET the switch to show how a page and `serverHostMode` tell a server host from the desktop app's own server and from a hosted deployment (the code itself asks `isEmbeddedServer()` and names nothing)
     "apps/web/src/lib/server-host-mode.test.ts",
     "apps/web/src/app/onboarding/page.5024.f1.test.tsx",
