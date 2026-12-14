@@ -7758,6 +7758,7 @@
     "pageTitle": "데스크톱 앱",
     "pageNote": "앱을 열고 받는 일, 폰으로 원격 제어하는 일, 연결된 기기를 보는 일을 한 화면에 모았어요.",
     "pageNoteInApp": "폰으로 원격 제어하는 일, 연결된 기기를 보는 일을 한 화면에 모았어요.",
+    "pageNoteOwnServer": "폰으로 에이전트를 원격 제어할 수 있는지 여기서 확인해요.",
     "pageTitleServerHost": "에이전트 연결",
     "pageNoteServerHost": "이 서버에 에이전트를 연결하는 일, 폰으로 원격 제어하는 일을 한 화면에 모았어요.",
     "serverHostAgent": {

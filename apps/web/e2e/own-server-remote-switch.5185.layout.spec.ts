@@ -17,6 +17,19 @@ const req = createRequire(__filename);
 const WEB = path.join(__dirname, '..');
 const APP = path.join(WEB, 'src', 'app');
 
+/** story 5185 (PO 12-14): the shared layout stubs make `redirect()` a no-op, so a page that redirects away from the card still «rendered» here and the spec could not see it. On THIS spec `next/navigation`'s `redirect` throws like Next's does — a page that leaves for the briefing is a red scene, not a green one */
+function redirectThrows(): import('esbuild').Plugin {
+  return {
+    name: 'redirect-throws',
+    setup(b) {
+      b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'next/navigation', namespace: 'redirect-throws' }));
+      b.onLoad({ filter: /.*/, namespace: 'redirect-throws' }, () => ({
+        loader: 'js',
+        contents: "export const redirect = (u) => { throw new Error('NEXT_REDIRECT ' + u); }; export const usePathname = () => '/desktop'; export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} }); export const useSearchParams = () => new URLSearchParams(); export const notFound = () => { throw new Error('NEXT_NOT_FOUND'); };",
+      }));
+    },
+  };
+}
 let built: { js: string; css: string } | null = null;
 let builtPage: { js: string; css: string } | null = null;
 /** the FULL pages (PO 12-14: a card cut out of its page says nothing about the page): the real `/desktop` page function and the real `/desktop/remote-on` page, bundled as they are, with the own server's marker in `process.env` */
@@ -43,7 +56,7 @@ async function buildPages() {
     bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent', jsx: 'automatic',
     tsconfig: path.join(WEB, 'tsconfig.json'),
     define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"' },
-    plugins: [layoutStubPlugin()],
+    plugins: [redirectThrows(), layoutStubPlugin()],
   });
   const js = out.outputFiles[0]!.text;
   const compiler = await compile(readFileSync(path.join(APP, 'globals.css'), 'utf8'), { base: APP, onDependency: () => {} });
@@ -160,9 +173,9 @@ async function openPage(page: Page, o: { kind: 'desktop' | 'remote-on'; width: n
     }
     return route.fulfill({ status: 404, body: '{}' });
   });
-  // the app's own server: the marker the page reads (`isEmbeddedServer()`), no public address (not a server host), the download switch on
+  // the app's own server: the marker the page reads (`isEmbeddedServer()`), no public address (not a server host), NO download switch (the app's own server never has one — with it set the redirect hid the card, PO 12-14)
   await page.addInitScript(() => {
-    (window as unknown as { process: unknown }).process = { env: { SPRINTABLE_EMBEDDED: '1', DESKTOP_DOWNLOAD_ENABLED: 'true', SPRINTABLE_API_ORIGIN: 'http://api.preview.test' } };
+    (window as unknown as { process: unknown }).process = { env: { SPRINTABLE_EMBEDDED: '1', SPRINTABLE_API_ORIGIN: 'http://api.preview.test' } };
     (window as unknown as { __dashboardCtx: unknown }).__dashboardCtx = { orgMemberships: [{ orgId: 'org-1', orgName: '문클랩스' }] };
   });
   await page.goto('about:blank');
