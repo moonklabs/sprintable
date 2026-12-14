@@ -5796,6 +5796,8 @@
         "disconnectedSeenMin": "Disconnected · last seen {n} min ago",
         "disconnectedSeenHour": "Disconnected · last seen {n} h ago",
         "disconnectedSeenDay": "Disconnected · last seen {n} d ago",
+        "notPairedPhone": "This computer isn't paired with this phone, so you can't answer here. Answer on the computer, or press [Pair phone] on the computer",
+        "inboxChecking": "Checking whether the approval request reaches this phone",
         "inboxPhone": "You can answer it in Approvals",
         "waitingInput": "It's waiting for an answer in that computer's terminal — answer it there",
         "error": "The agent stopped with an error — the reason is in the desktop app on that computer",

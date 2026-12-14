@@ -5796,6 +5796,8 @@
         "disconnectedSeenMin": "연결이 끊겼어요 · 마지막 연결 {n}분 전",
         "disconnectedSeenHour": "연결이 끊겼어요 · 마지막 연결 {n}시간 전",
         "disconnectedSeenDay": "연결이 끊겼어요 · 마지막 연결 {n}일 전",
+        "notPairedPhone": "이 컴퓨터는 이 폰과 페어링되어 있지 않아 여기서는 답할 수 없어요. 컴퓨터에서 답하거나 컴퓨터의 [폰 페어링]을 눌러 주세요",
+        "inboxChecking": "승인 요청이 폰에 오는지 확인하고 있어요",
         "inboxPhone": "결재함에서 답할 수 있어요",
         "waitingInput": "그 컴퓨터의 터미널에서 답을 기다리고 있어요 — 그 컴퓨터에서 답해 주세요",
         "error": "에이전트가 오류로 멈췄어요 — 까닭은 그 컴퓨터의 데스크톱 앱에서 볼 수 있어요",
