@@ -77,10 +77,11 @@ describe('[SID:4889] /desktop — the screen is one composition', () => {
     expect(comps(page.props?.children).at(-1)).toBe(DesktopDevices);
   });
 
-  it('local mode: the phone column is the one guidance card, and no connected-computers list', async () => {
+  it('local mode: the phone column is the one «원격 제어» card (story 5185), and no connected-computers list', async () => {
     const page = await pageWith('1');
-    const { PhoneRelayLocalNotice } = await import('@/components/desktop/phone-relay-local-notice');
-    expect(comps(byId(page, 'desktop-col-phone')!.props?.children)).toEqual([PhoneRelayLocalNotice]);
+    // story 5185: the app's own server draws the org's «원격 제어» card here (its own phone relay is paused while the switch is off) — and no guidance line
+    const { DesktopRemoteControlCard } = await import('@/components/desktop/desktop-remote-control-card');
+    expect(comps(byId(page, 'desktop-col-phone')!.props?.children)).toEqual([DesktopRemoteControlCard]);
     const { DesktopDevices } = await import('@/components/desktop/desktop-devices');
     expect(comps(page.props?.children)).not.toContain(DesktopDevices);
   });
