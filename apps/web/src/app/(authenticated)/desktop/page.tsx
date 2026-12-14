@@ -49,9 +49,14 @@ export default async function DesktopPage() {
   const embedded = isEmbeddedServer();
   const mode = embedded ? await serverHostMode() : ({ host: false } as const); // story 5024 F1: a server host is known by its backend's own answer too — it may not have its public address yet
   const serverHost = mode.host;
-  if (!serverHost && !isDesktopDownloadEnabled(process.env.DESKTOP_DOWNLOAD_ENABLED)) {
+  // story 5185 (PO 12-14): the app's own server (`isEmbeddedServer()`) has no download switch — its web process is started by the app, which never sets DESKTOP_DOWNLOAD_ENABLED (measured on the Lane: the person who
+  // opened the app landed on the org briefing and never saw the «원격 제어» card, the only place the owner turns the phone relay on). The gate guards the hosted deployment's download cards; on the app's own server the
+  // person already HAS the app, so the page opens — with the phone column's switch and the app's own settings, and without the open/download cards unless the switch is on.
+  const downloadOn = isDesktopDownloadEnabled(process.env.DESKTOP_DOWNLOAD_ENABLED);
+  if (!serverHost && !embedded && !downloadOn) {
     redirect(resolveNavV3Destinations(readNavV3FlagsFromEnv()).today.path);
   }
+  const appCards = !embedded || downloadOn; // (a hosted deployment is past the gate only with the switch on, so for it this is always true: unchanged)
 
   const origin = mode.host ? mode.origin : null; // story 5024 (AC4): the address the card's command gives `--server` — this server's own, from the server's own setting (null: not set yet — the card then says to set it first)
   // story 4889 (W7~W10): the screen is one composition — a head, two columns (left: the app on this Mac · right: the phone), then the connected computers across the full width.
@@ -74,9 +79,13 @@ export default async function DesktopPage() {
               </>
             ) : (
               <>
-                {/* story #4763 AC5: «앱 열기» first on a Mac, the download right under it */}
-                <DesktopOpenAppCard />
-                <DesktopDownloadCard />
+                {/* story #4763 AC5: «앱 열기» first on a Mac, the download right under it (story 5185: not on the app's own server without the download switch — the person has the app) */}
+                {appCards ? (
+                  <>
+                    <DesktopOpenAppCard />
+                    <DesktopDownloadCard />
+                  </>
+                ) : null}
                 {/* story 5038 (C8 · B 설정 칸): inside the desktop app only, and only when the app gives its settings — the app's own switches (notices · Dock badge · menu-bar icon · keep the app on); a browser and an older app draw nothing */}
                 <DesktopSettingsCard />
               </>

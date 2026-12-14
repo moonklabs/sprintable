@@ -130,12 +130,28 @@ describe('[SID:5024] /desktop — a server host', () => {
     delete process.env.DESKTOP_DOWNLOAD_ENABLED;
     await cardsWith('1', PUBLIC);
     expect(redirect).not.toHaveBeenCalled();
-    for (const [embedded, origin] of [['1', undefined], [undefined, undefined], [undefined, PUBLIC]] as const) { // the app's own server · hosted · a public address WITHOUT the embedded marker (not a server host)
+    for (const [embedded, origin] of [[undefined, undefined], [undefined, PUBLIC]] as const) { // hosted · a public address WITHOUT the embedded marker (not a server host)
       vi.mocked(redirect).mockClear();
       delete process.env.DESKTOP_DOWNLOAD_ENABLED;
       await cardsWith(embedded, origin);
       expect(redirect, `embedded ${String(embedded)} · public ${String(origin)}`).toHaveBeenCalledTimes(1);
     }
+  });
+
+  // story 5185 (PO 12-14): the app's own server's web process never has DESKTOP_DOWNLOAD_ENABLED — the same environment as here (the variable is DELETED): no redirect, the «원격 제어» card is drawn, the open/download cards are not
+  it('[SID:5185] the app\'s own server WITHOUT the download switch (its real environment): no redirect, the «원격 제어» card is drawn, no open/download cards', async () => {
+    const { redirect } = await import('next/navigation');
+    vi.mocked(redirect).mockClear();
+    delete process.env.DESKTOP_DOWNLOAD_ENABLED;
+    const types = await cardsWith('1');
+    expect(redirect).not.toHaveBeenCalled();
+    const { DesktopRemoteControlCard } = await import('@/components/desktop/desktop-remote-control-card');
+    const { DesktopOpenAppCard } = await import('@/components/desktop/desktop-open-app-card');
+    const { DesktopDownloadCard } = await import('@/components/desktop/desktop-download-card');
+    const { DesktopSettingsCard } = await import('@/components/desktop/desktop-settings-card');
+    const { DesktopPageHead } = await import('@/components/desktop/desktop-page-head');
+    expect(types).toEqual([DesktopPageHead, DesktopSettingsCard, DesktopRemoteControlCard]);
+    expect(types).not.toContain(DesktopOpenAppCard); expect(types).not.toContain(DesktopDownloadCard);
   });
 
   it('a public address alone is not a server host, and an unusable address is not either: the app\'s own server draws the same one «원격 제어» card', async () => {
@@ -166,14 +182,16 @@ describe('[SID:5024 F1] /desktop — a server host that has no public address ye
     expect(asked.map((u) => new URL(u).pathname)).toEqual(['/api/v2/server-setup/state']); // the backend's own address (never the browser's)
   });
 
-  it('the app\'s own server (sign-up stays open), a server with no owner yet, an unreadable answer and a refusal are all NOT a server host: the guidance card and the redirect rules are exactly as before', async () => {
+  it('the app\'s own server (sign-up stays open), a server with no owner yet, an unreadable answer and a refusal are all NOT a server host: the page is the app\'s own server\'s (story 5185: no redirect without the download switch, the «원격 제어» card drawn)', async () => {
     const { redirect } = await import('next/navigation');
     for (const answer of [{ owner_exists: true, signup_open: true }, { owner_exists: false, signup_open: false }, { owner_exists: 'yes', signup_open: false }, { signup_open: false }, [], 'x', null]) {
       stateAnswer = answer;
       vi.mocked(redirect).mockClear();
       delete process.env.DESKTOP_DOWNLOAD_ENABLED;
-      await cardsWith('1');
-      expect(redirect, JSON.stringify(answer)).toHaveBeenCalledTimes(1);
+      const types = await cardsWith('1');
+      expect(redirect, JSON.stringify(answer)).not.toHaveBeenCalled(); // story 5185: the app's own server opens /desktop without the download switch
+      const { DesktopRemoteControlCard: Card } = await import('@/components/desktop/desktop-remote-control-card');
+      expect(types, JSON.stringify(answer)).toContain(Card);
     }
     stateAnswer = { owner_exists: true, signup_open: true };
     process.env.DESKTOP_DOWNLOAD_ENABLED = 'true';
