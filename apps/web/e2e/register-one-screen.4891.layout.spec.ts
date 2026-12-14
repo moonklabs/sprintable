@@ -63,6 +63,7 @@ async function open(page: Page, width: number, height: number, locale: 'ko' | 'e
     if (url.pathname === '/') {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div></body></html>` });
     }
+    if (url.pathname === '/api/auth/providers') return route.fulfill({ contentType: 'application/json', body: '{"data":{"google":true,"apple":true}}' }); // story 5182 AC3: the page draws Google only after the server says it works
     return route.fulfill({ status: 404, body: '{}' });
   });
   await page.goto('about:blank');
@@ -70,6 +71,7 @@ async function open(page: Page, width: number, height: number, locale: 'ko' | 'e
   await page.addScriptTag({ content: js });
   await page.evaluate((l) => (window as unknown as { __mount: (l: string) => void }).__mount(l), locale);
   await page.getByTestId('register-submit').waitFor();
+  await page.getByTestId('register-google').waitFor(); // (drawn once the server has answered)
 }
 
 /** where each part of the page sits, in page pixels from the top (the page scrolls as a whole) */

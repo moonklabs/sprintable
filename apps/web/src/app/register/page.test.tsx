@@ -20,6 +20,9 @@ const { pushMock, refreshMock, searchParamsRef } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   searchParamsRef: { current: new URLSearchParams() },
 }));
+// story 5182 AC3: the pages draw a social button only when the SERVER says that sign-in works (lib/auth/auth-providers.ts) — these tests stand for «the server says yes» (`on`) or «says nothing / no» (off)
+const providersMock = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/auth/auth-providers', () => ({ useAuthProviders: () => ({ google: providersMock.on, apple: providersMock.on }), NO_PROVIDERS: { google: false, apple: false }, fetchAuthProviders: async () => ({ google: providersMock.on, apple: providersMock.on }) }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock, refresh: refreshMock }),
   useSearchParams: () => searchParamsRef.current,
@@ -272,11 +275,10 @@ describe('RegisterPage — next 우선 복귀(story #3220, 초대수락 여정 �
 });
 
 // story #3220(fix-on-sight) — Google OAuth 버튼도 login 페이지의 OAuth 버튼들과 같은
-// 결함(next 미전파)이 있었다. NEXT_PUBLIC_OAUTH_ENABLED가 있어야 버튼 자체가 렌더된다.
+// 결함(next 미전파)이 있었다. 서버가 «구글 로그인 됨»이라 답해야 버튼 자체가 렌더된다(story 5182).
 describe('RegisterPage — Google OAuth 링크 next 전파(story #3220)', () => {
-  const originalOauthEnabled = process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
-  beforeEach(() => { process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true'; });
-  afterEach(() => { process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = originalOauthEnabled; });
+  beforeEach(() => { providersMock.on = true; });
+  afterEach(() => { providersMock.on = false; });
 
   it('next가 있고 ToS 동의 상태면 Google 링크가 next를 실어 나른다', async () => {
     searchParamsRef.current = new URLSearchParams(

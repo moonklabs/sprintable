@@ -16,6 +16,7 @@ import { inviteTokenOf } from '@/lib/auth/invite-token-of';
 import { isImeComposing } from '@/lib/ime-composition';
 import { useAdoptPrehydrationValues } from '@/hooks/use-adopt-prehydration-values';
 import { useSubmitLatch } from '@/hooks/use-submit-latch';
+import { useAuthProviders } from '@/lib/auth/auth-providers';
 
 function checkPasswordRules(pw: string) {
   return {
@@ -68,7 +69,8 @@ export default function RegisterPage() {
   // story 4669 (U6 · Yuna A-5): with Google on, Google leads — the way with no mail round trip (email-verify-gate treats a social sign-in as verified).
   // story 4891 (UI-8 U1 · PO 11-10): the e-mail form is NOT folded behind a second press any more — one screen: the terms line, Google, the three fields, [가입]. The terms
   // checkbox (unticked by default, AUTH-07) still gates BOTH ways: Google goes nowhere until it is ticked and [가입] stays off; the server still refuses `tos_accepted=false`.
-  const googleEnabled = process.env.NEXT_PUBLIC_OAUTH_ENABLED === 'true';
+  // story 5182 AC3: Google is drawn only when Google sign-in works on THIS server (the server says so — lib/auth/auth-providers.ts); until it has answered, and when it cannot, there is no Google button
+  const googleEnabled = useAuthProviders().google;
 
   // story 4960 (the 4959 lap · PO rule 11-13: a block says WHY, in place): while [가입] is off for a reason the person can fix, the reason is one line under it — the empty field first, then the terms (the same sentence the Google press says)
   // (a screen nothing has been put into yet says nothing: an empty form needs no line to be read as «fill me» — and the first screen keeps its room on a phone)

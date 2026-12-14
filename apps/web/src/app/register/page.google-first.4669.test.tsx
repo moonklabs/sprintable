@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 4669 (U6 · AC1 · Yuna A-5) — with Google on (NEXT_PUBLIC_OAUTH_ENABLED=true) the sign-up page leads with [Google로 계속];
+// story 4669 (U6 · AC1 · Yuna A-5) — with Google on (the server says its Google sign-in works — story 5182) the sign-up page leads with [Google로 계속];
 // story 4891 (UI-8 U1 · PO 11-10): the e-mail form is on the same screen under it (it was folded behind [이메일로 가입]) — one screen, the terms checkbox still gating both ways. Harness as
 // page.test.tsx (next/navigation mocked · the flag set per test). Reverted (the form open and Google below it) → T1 red.
 
@@ -15,6 +15,9 @@ const { pushMock, refreshMock, searchParamsRef } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   searchParamsRef: { current: new URLSearchParams() },
 }));
+// story 5182 AC3: the pages draw a social button only when the SERVER says that sign-in works (lib/auth/auth-providers.ts) — these tests stand for «the server says yes» (`on`) or «says nothing / no» (off)
+const providersMock = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/auth/auth-providers', () => ({ useAuthProviders: () => ({ google: providersMock.on, apple: providersMock.on }), NO_PROVIDERS: { google: false, apple: false }, fetchAuthProviders: async () => ({ google: providersMock.on, apple: providersMock.on }) }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock, refresh: refreshMock }),
   useSearchParams: () => searchParamsRef.current,
@@ -24,7 +27,6 @@ vi.mock('next/navigation', () => ({
 
 let container: HTMLDivElement;
 let root: Root;
-const originalFlag = process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
 
 beforeEach(() => {
   container = document.createElement('div');
@@ -36,8 +38,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount(); });
   container.remove();
-  if (originalFlag === undefined) delete process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
-  else process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = originalFlag;
+  providersMock.on = false;
   vi.resetModules();
 });
 
@@ -53,7 +54,7 @@ const inputs = () => [...container.querySelectorAll('input')];
 
 describe('[SID:4669 · 4891] RegisterPage — Google first, the e-mail form on the same screen', () => {
   it('T1 OAuth on: ONE screen — the terms line, then [Google로 계속] (the brand button, first control after the terms), then the three e-mail fields and [회원가입] — nothing folded, nothing to open', async () => {
-    process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true';
+    providersMock.on = true;
     await mount();
     const google = byTestId('register-google') as HTMLAnchorElement;
     expect(google?.textContent?.trim()).toBe(koMessages.register.continueWithGoogle);
@@ -72,7 +73,7 @@ describe('[SID:4669 · 4891] RegisterPage — Google first, the e-mail form on t
   });
 
   it('T2 OAuth on, the terms gate BOTH ways (AUTH-07): unticked by default · [Google로 계속] goes nowhere and [회원가입] is off · ticking opens both · the e-mail request carries tos_accepted:true', async () => {
-    process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true';
+    providersMock.on = true;
     const fetchMock = vi.fn(async (url: string) => {
       if (url === '/api/auth/register') return { ok: true, json: async () => ({ data: { ok: true } }) };
       return { ok: true, json: async () => ({ data: {} }) };
@@ -100,7 +101,7 @@ describe('[SID:4669 · 4891] RegisterPage — Google first, the e-mail form on t
   });
 
   it('T2b the terms also gate the keyboard: Enter in a field while unticked sends nothing · the unticked Google is reachable by keyboard (focusable, aria-disabled) and Enter / Space on it says why', async () => {
-    process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true';
+    providersMock.on = true;
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ data: { ok: true } }) }));
     vi.stubGlobal('fetch', fetchMock);
     await mount();
@@ -123,7 +124,7 @@ describe('[SID:4669 · 4891] RegisterPage — Google first, the e-mail form on t
   });
 
   it('T3 OAuth off (OSS · local): the e-mail form is open as before · no Google · no fold button · [회원가입] is the brand button', async () => {
-    delete process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
+    providersMock.on = false;
     await mount();
     expect(byTestId('register-google')).toBeNull();
     expect(byTestId('register-email-open')).toBeNull();
@@ -134,7 +135,7 @@ describe('[SID:4669 · 4891] RegisterPage — Google first, the e-mail form on t
   });
 
   it('T4 OAuth on: Google without the terms ticked says why and goes nowhere (as before) · ticked → the link carries next', async () => {
-    process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true';
+    providersMock.on = true;
     searchParamsRef.current = new URLSearchParams('next=%2Fdesktop%2Fsetup');
     await mount();
     const google = byTestId('register-google') as HTMLAnchorElement;

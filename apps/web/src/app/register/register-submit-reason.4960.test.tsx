@@ -9,6 +9,9 @@ import { NextIntlClientProvider } from 'next-intl';
 import koMessages from '../../../messages/ko.json';
 import enMessages from '../../../messages/en.json';
 
+// story 5182 AC3: the pages draw a social button only when the SERVER says that sign-in works (lib/auth/auth-providers.ts) — these tests stand for «the server says yes» (`on`) or «says nothing / no» (off)
+const providersMock = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/auth/auth-providers', () => ({ useAuthProviders: () => ({ google: providersMock.on, apple: providersMock.on }), NO_PROVIDERS: { google: false, apple: false }, fetchAuthProviders: async () => ({ google: providersMock.on, apple: providersMock.on }) }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -97,14 +100,14 @@ describe.each([['ko', koMessages.register], ['en', enMessages.register]] as cons
   });
 
   it('⭐after the Google press the terms sentence is in the banner: the line does not say it a second time', async () => {
-    process.env.NEXT_PUBLIC_OAUTH_ENABLED = 'true';
+    providersMock.on = true;
     await mount(locale);
     await fill('Test User', 'a@b.com', 'Abc123!!');
     expect(container.textContent!.split(T.tosRequiredError).length - 1, 'before the press: the line only').toBe(1);
     await act(async () => { (container.querySelector('[data-testid="register-google"]') as HTMLElement).click(); });
     expect(container.textContent!.split(T.tosRequiredError).length - 1, 'after the press: said once (the banner)').toBe(1);
     expect(reason(), 'the line gives way to the banner').toBeNull();
-    delete process.env.NEXT_PUBLIC_OAUTH_ENABLED;
+    providersMock.on = false;
   });
 
   it('the two sentences exist in both languages and are not empty', () => {
