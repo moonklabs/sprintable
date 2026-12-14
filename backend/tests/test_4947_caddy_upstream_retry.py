@@ -80,6 +80,24 @@ def test_the_file_has_three_reverse_proxies_and_each_one_retries_an_upstream_tha
         assert "flush_interval -1" in b, f"{head}: an event stream must still be flushed as it comes"
 
 
+UPSTREAM_IDLE_CLOSE_S = 5   # the shortest idle close among the upstreams: uvicorn's default (the web server's Node 22 closes at ~6 s: keepAliveTimeout 5 s + a 1 s buffer)
+
+
+def test_every_reverse_proxy_closes_its_own_idle_upstream_connection_before_the_upstream_does_story_5190() -> None:
+    """a POST sent down an idle upstream connection that the upstream is closing at that moment gets EOF with no byte back, and Caddy does not send a POST again: a 502
+    (reproduced with this block, Caddy 2.8.4, an upstream with keepAliveTimeout 5 s: POSTs 5.9-6.15 s after the previous answer failed in a ~30 ms window; 0 of 26 with keepalive 3s). Caddy's default keeps an idle upstream connection for 2 minutes."""
+    blocks = _reverse_proxy_blocks(CODE)
+    assert len(blocks) == 3
+    for b in blocks:
+        head = b.splitlines()[0]
+        m = re.search(r"(?ms)^transport http \{\n(.*?)^\}$", b)
+        assert m, f"{head}: no `transport http {{ keepalive ... }}` - Caddy keeps an idle upstream connection for 2 min and a POST can meet it just as the upstream closes it (502)"
+        k = re.findall(r"(?m)^keepalive (\S+)$", m.group(1))
+        assert len(k) == 1, f"{head}: keepalive lines: {k}"
+        assert _seconds(k[0]) < UPSTREAM_IDLE_CLOSE_S, f"{head}: keepalive {k[0]} - must be shorter than the upstream's idle close ({UPSTREAM_IDLE_CLOSE_S} s) or the race is back"
+        assert _seconds(k[0]) >= 1.0, f"{head}: keepalive {k[0]} - under 1 s every other request would open a new connection"
+
+
 def test_the_retry_lines_do_not_name_a_host_or_a_path_so_the_production_vm_reads_the_same_file_as_it_is() -> None:
     for b in _reverse_proxy_blocks(CODE):
         retry = [ln for ln in b.splitlines() if ln.startswith(("lb_try_", "request_buffers"))]

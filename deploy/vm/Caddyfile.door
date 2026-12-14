@@ -59,6 +59,12 @@
 		lb_try_duration 60s
 		lb_try_interval 250ms
 		request_buffers 1MiB
+		# story 5190 — an idle upstream connection is closed by the upstream after ~6 s (the web server: Node 22 keepAliveTimeout 5 s + its 1 s buffer; the backend: uvicorn's 5 s) while Caddy keeps one for up to 2 min. A POST that Caddy then sends down a connection
+		# the upstream is closing at that very moment gets EOF with no byte back, and Caddy does not send a POST again: a 502 (measured with this reverse_proxy block, Caddy 2.8.4, an upstream with keepAliveTimeout 5 s: POSTs 5.9-6.15 s after the previous answer failed in a ~30 ms window, 0 of 26 with `keepalive 3s`).
+		# `keepalive 3s` makes Caddy close its idle connection first, before any upstream does. It must stay below the upstream's idle close (test_4947 pins < 5 s on every reverse_proxy).
+		transport http {
+			keepalive 3s
+		}
 	}
 }
 
@@ -94,6 +100,10 @@
 			lb_try_duration 60s
 			lb_try_interval 250ms
 			request_buffers 1MiB
+			# story 5190 — same idle-connection line as the first reverse_proxy of this file (see its comment)
+			transport http {
+				keepalive 3s
+			}
 		}
 	}
 
@@ -105,6 +115,10 @@
 			lb_try_duration 60s
 			lb_try_interval 250ms
 			request_buffers 1MiB
+			# story 5190 — same idle-connection line as the first reverse_proxy of this file (see its comment)
+			transport http {
+				keepalive 3s
+			}
 		}
 	}
 }
