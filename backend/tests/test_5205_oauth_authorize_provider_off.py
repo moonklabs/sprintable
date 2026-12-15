@@ -81,10 +81,26 @@ def test_a_provider_the_server_does_not_know_is_still_the_old_answer(blank):
 
 
 def test_the_start_address_reads_the_providers_judgement_not_its_own_copy():
+    """read from the syntax tree, not the text: a comment that names the call must not count"""
+    import ast
     import inspect
+    import textwrap
 
     from app.routers import auth
 
-    src = inspect.getsource(auth.oauth_authorize)
-    assert "_provider_configured(provider)" in src
-    assert "google_client_id" not in src and "google_client_secret" not in src  # no second list inside the route
+    fn = ast.parse(textwrap.dedent(inspect.getsource(auth.oauth_authorize))).body[0]
+    # a TOP-LEVEL statement of the route (not inside a nested function / branch), that answers with a return, and that stands before the provider's address is built
+    top = fn.body
+    guards = [
+        i for i, n in enumerate(top)
+        if isinstance(n, ast.If) and isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
+        and isinstance(n.test.operand, ast.Call) and getattr(n.test.operand.func, "id", "") == "_provider_configured"
+        and isinstance(n.body[0], ast.Return)  # the guard answers at once (no raise / dead code ahead of the return)
+    ]
+    assert len(guards) == 1, "the route must keep ONE top-level `if not _provider_configured(...): return` guard"
+    uses = [i for i, n in enumerate(top) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "cfg" for t in n.targets)]
+    assert uses, "the route no longer reads the provider's config in a top-level `cfg = ...` — update this check with the refactor"
+    assert guards[0] < uses[0], "the guard must stand before the provider's config is read"
+    assert not any(isinstance(n, (ast.Return, ast.Raise)) for n in top[: guards[0]]), "nothing may return or raise before the guard (it would be unreachable)"
+    names = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
+    assert "google_client_id" not in names and "google_client_secret" not in names  # no second list inside the route
