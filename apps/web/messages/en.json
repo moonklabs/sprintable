@@ -7819,7 +7819,7 @@
     "startOnThisComputer": {
       "label": "Start on this computer",
       "aria": "Start on this computer — {name}",
-      "hint": "This agent has never been started on any computer. When you make an agent in the app, a box on your Mac asks «Set up 1 agent on this Mac?» — press [Set up] there and it starts. If you missed that box or pressed [Cancel], press [Start on this computer].",
+      "hint": "This agent is not running on any computer right now. When you make an agent in the app, a box on your Mac asks «Set up 1 agent on this Mac?» — press [Set up] there and it starts. If you missed that box or pressed [Cancel], press [Start on this computer].",
       "busy": "Waiting for the Mac box — when «Start this agent on this Mac?» appears, press [Allow].",
       "opened": "The app opened the setup screen with this agent already chosen. Press [Move], and when «Set up 1 agent on this Mac?» appears, press [Set up].",
       "declined": "You pressed [Cancel] in the Mac box, so nothing was started. To start it, press [Start on this computer] again.",

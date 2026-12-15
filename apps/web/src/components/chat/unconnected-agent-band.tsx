@@ -13,7 +13,7 @@ export function UnconnectedAgentBand({ text, href, linkLabel, hint, action }: { 
       <UserX className="size-ds-icon-sm flex-shrink-0" />
       <span className="flex-1">
         {text}
-        {hint ? <span className="mt-0.5 block text-muted-foreground">{hint}</span> : null}
+        {hint ? <span className="mt-0.5 block text-foreground">{hint}</span> : null}
       </span>
       {action}
       <Link

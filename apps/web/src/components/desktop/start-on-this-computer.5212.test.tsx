@@ -21,7 +21,7 @@ const fetchSpy = vi.fn(async () => ({ ok: true, json: async () => ({ data: [] })
 vi.mock('@/lib/db/client', () => ({ fetchWithAuth: (...a: unknown[]) => (fetchSpy as unknown as (...x: unknown[]) => Promise<Response>)(...a) }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 
-const { startOfferShown, startAnswerOf, pressStartOnThisComputer, boundIdsToAsk, AgentDetailStartOffer } = await import('./start-on-this-computer');
+const { startOfferShown, rowMenuOffersStart, startAnswerOf, pressStartOnThisComputer, boundIdsToAsk, AgentDetailStartOffer } = await import('./start-on-this-computer');
 const { UnconnectedAgentStartBand } = await import('@/components/chat/unconnected-agent-start-band');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -116,6 +116,30 @@ describe('story 5212 — the one rule of the offer (PO 12-15: the four cases, an
     const seen: unknown[] = [];
     await pressStartOnThisComputer({ startHere: async (a) => { seen.push(a); return { ok: true }; } }, AGENT);
     expect(seen).toEqual([{ agentId: AGENT, kind: 'move' }]);
+  });
+});
+
+describe('story 5212 — the agent LIST\'s row menu decides with the same rule (codex: a row-menu-only wrong ownership check must not pass)', () => {
+  const APP = { startHere: async () => ({ kind: 'opened' }) } as never;
+  const menu = (o: Partial<Parameters<typeof rowMenuOffersStart>[0]> = {}) => rowMenuOffersStart({ bridge: APP, statesLoaded: true, row: row(), verified: false, owned: new Map(), systemPublisher: false, ...o });
+  it('case 1 — never connected, bound to none → offered', () => { expect(menu()).toBe(true); expect(menu({ row: undefined })).toBe(true); });
+  it('case 2 — bound to a setup THIS computer took (the app said yes for that id) and not running → offered', () => {
+    expect(menu({ row: row({ bound_setup_id: 's1' }), verified: true, owned: new Map([['s1', true]]) })).toBe(true);
+  });
+  it('case 3 — bound to a setup this computer did NOT take → not offered; the app\'s answer for ANOTHER id does not count; the computer NAME never counts (same name · different id)', () => {
+    const other = row({ bound_setup_id: 's2', bound_device_name: HERE });
+    expect(menu({ row: other, verified: true, owned: new Map([['s2', false]]) })).toBe(false);
+    expect(menu({ row: other, verified: true, owned: new Map([['s1', true]]) })).toBe(false);
+    expect(menu({ row: other, verified: false, owned: new Map() })).toBe(false); // not answered yet
+  });
+  it('case 4 — running → not offered even when bound here', () => {
+    expect(menu({ row: row({ bound_setup_id: 's1', state: 'working' }), owned: new Map([['s1', true]]) })).toBe(false);
+  });
+  it('a browser · before the first read · a system publisher · connected once and bound to none → not offered', () => {
+    expect(menu({ bridge: undefined })).toBe(false);
+    expect(menu({ statesLoaded: false })).toBe(false);
+    expect(menu({ systemPublisher: true })).toBe(false);
+    expect(menu({ verified: true })).toBe(false);
   });
 });
 
@@ -232,7 +256,17 @@ describe('story 5212 — the words and where the offer is placed (pins that go R
   it('the three places mount the offer: the room\'s one-agent band · the row menu · the detail page', () => {
     expect(src('components/chat/chat-view.tsx')).toMatch(/<UnconnectedAgentStartBand[\s\S]*?agentId=\{unconnectedAgentParticipants\[0\]!\.member_id\}/);
     expect(src('components/agents/agent-management-tab.tsx')).toMatch(/key: 'startHere'[\s\S]*?pressStartOnThisComputer\(inMacApp, agent\.id\)/);
+    expect(src('components/agents/agent-management-tab.tsx')).toMatch(/rowMenuOffersStart\(\{ bridge: inMacApp, statesLoaded, row: stateByAgent\.get\(agent\.id\), verified: agent\.verified, owned: ownedSetups/); // one rule, no copy in the tab
     expect(src('app/(authenticated)/organization/workforce/[id]/page.tsx')).toMatch(/<AgentDetailStartOffer agentId=\{id\} agentName=\{agent\.name\} neverConnected=\{agent\.verified === false\}/);
+  });
+  it('the hint is true for both offered cases (never connected AND bound here but stopped): it says «not running right now», never «never started»', () => {
+    const ko = (koMessages as unknown as { desktop: { startOnThisComputer: Record<string, string> } }).desktop.startOnThisComputer;
+    const en = (enMessages as unknown as { desktop: { startOnThisComputer: Record<string, string> } }).desktop.startOnThisComputer;
+    expect(ko.hint).not.toContain('켜진 적이 없어요');
+    expect(en.hint).not.toContain('never been started');
+  });
+  it('the band hint is read in the foreground colour, not the muted one, on the warning tint (the contrast guard)', () => {
+    expect(src('components/chat/unconnected-agent-band.tsx')).not.toMatch(/text-muted-foreground/);
   });
   it('the press always asks for the move kind (a reverted `kind` goes RED here and in the press test above)', () => {
     expect(src('components/desktop/start-on-this-computer.tsx')).toMatch(/bridge\.startHere\(\{ agentId, kind: 'move' \}\)/);

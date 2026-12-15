@@ -33,6 +33,15 @@ export function startOfferShown(i: { inApp: boolean; statesLoaded: boolean; row:
   return i.neverConnected === true; // bound to none: only an agent that never connected (unknown — null · undefined — is not «never»: under-showing beats a false start button)
 }
 
+/** the agent LIST's row menu: the same rule, fed from the list's own agent record and the shared live read (one place, so the menu cannot drift from the band and the detail page).
+ *  `owned` = the app's answers per setup id (see `useOwnedSetups`). */
+export function rowMenuOffersStart(i: { bridge: SprintableDesktop | undefined; statesLoaded: boolean; row: OfferRow | null | undefined; verified: boolean | null | undefined; owned: ReadonlyMap<string, boolean>; systemPublisher: boolean }): boolean {
+  return startOfferShown({
+    inApp: !!i.bridge, statesLoaded: i.statesLoaded, row: i.row, neverConnected: i.verified === false,
+    boundHere: i.row?.bound_setup_id ? (i.owned.get(i.row.bound_setup_id) ?? null) : null, systemPublisher: i.systemPublisher,
+  });
+}
+
 /** the ids among `rows` that the rule has to ask the app about: bound, and not running */
 export function boundIdsToAsk(rows: readonly OfferRow[]): string[] {
   const out = new Set<string>();

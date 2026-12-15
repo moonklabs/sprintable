@@ -41,7 +41,7 @@ import { StatusLabel } from '@/components/ds/status-label';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { useAgentStates } from '@/hooks/use-agent-states';
 import { desktopApp, subscribeDesktopApp, type SprintableDesktop } from '@/lib/desktop-app';
-import { boundIdsToAsk, pressStartOnThisComputer, startOfferShown, useOwnedSetups } from '@/components/desktop/start-on-this-computer'; // story 5212: the row menu's «이 컴퓨터에서 켜기»
+import { boundIdsToAsk, pressStartOnThisComputer, rowMenuOffersStart, useOwnedSetups } from '@/components/desktop/start-on-this-computer'; // story 5212: the row menu's «이 컴퓨터에서 켜기»
 import { sessionStateLabel, shownState } from '@/components/chat/agent-session-strip';
 import { limitHeld, limitLooksAgain } from '@/lib/agent-session-limit';
 import { stateMark, type AgentStateRow } from '@/lib/agent-state-list';
@@ -337,7 +337,7 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
     if (!isSystemPublisher(agent.runtime_type) && agent.verified === false) {
       list.push({ key: 'connection', label: ta('viewConnectionSettings'), icon: 'link', onSelect: () => router.push(flatHref(`/organization/workforce/${agent.id}`)) });
     }
-    if (inMacApp && startOfferShown({ inApp: true, statesLoaded, row: stateByAgent.get(agent.id), neverConnected: agent.verified === false, boundHere: ownedSetups.get(stateByAgent.get(agent.id)?.bound_setup_id ?? '') ?? null, systemPublisher: isSystemPublisher(agent.runtime_type) })) {
+    if (inMacApp && rowMenuOffersStart({ bridge: inMacApp, statesLoaded, row: stateByAgent.get(agent.id), verified: agent.verified, owned: ownedSetups, systemPublisher: isSystemPublisher(agent.runtime_type) })) {
       list.push({
         key: 'startHere', label: tStart('label'), icon: 'play_arrow',
         onSelect: () => { void pressStartOnThisComputer(inMacApp, agent.id).then((a) => setMessage(a.ok ? { type: 'success', text: tStart('opened') } : { type: 'error', text: tStart(a.line) })); },
