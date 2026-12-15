@@ -62,4 +62,20 @@ describe('[SID:5182 AC3] the Google button follows what the server says (sign-up
     await act(async () => { root.unmount(); }); root = createRoot(container);
     stand({ kind: 'answer', google: 1 }); await mount(); expect(googleLink()).toBeNull();
   });
+
+  it('⭐a LATE answer does not disturb a person who is already typing: the field is the same node, still focused, with its text (the Google block takes its own slot — the form is not remounted)', async () => {
+    let release: () => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(async () => { await new Promise<void>((r) => { release = r; }); return new Response(JSON.stringify({ data: { google: true, apple: false } }), { status: 200 }); }));
+    const { default: Page } = await import('./page');
+    await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><Page /></NextIntlClientProvider>); });
+    const email = container.querySelector<HTMLInputElement>('input[type="email"]')!;
+    email.focus();
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(email, 'a@b.co'); email.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(googleLink()).toBeNull();
+    await act(async () => { release(); await Promise.resolve(); await Promise.resolve(); });
+    expect(googleLink(), 'the answer arrived: Google is drawn').not.toBeNull();
+    expect(container.querySelector('input[type="email"]'), 'the same field node').toBe(email);
+    expect(document.activeElement, 'still focused').toBe(email);
+    expect(email.value).toBe('a@b.co');
+  });
 });
