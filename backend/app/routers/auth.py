@@ -2422,6 +2422,10 @@ async def auth_providers() -> JSONResponse:
 async def oauth_authorize(provider: str) -> JSONResponse:
     if provider not in _OAUTH_CONFIGS:
         return _err("INVALID_PROVIDER", f"Unsupported provider: {provider}", 400)
+    # story 5205: a server that does not have what this provider's sign-in needs (the SAME judgement GET /providers answers — `_provider_configured`, no second list) sends nobody to the provider:
+    # the start address used to build a provider address with an empty client id, and a person who came by it directly (a typed address · an old bookmark) met the provider's error page
+    if not _provider_configured(provider):
+        return _err("PROVIDER_NOT_CONFIGURED", f"This server does not use {provider} sign-in", 404)
     cfg = _OAUTH_CONFIGS[provider]
     state = create_oauth_state_token(provider)
     params = {

@@ -577,8 +577,6 @@ steps:
       - --build-arg
       - NEXT_PUBLIC_FASTAPI_URL=${_FASTAPI_URL}
       - --build-arg
-      - NEXT_PUBLIC_OAUTH_ENABLED=true
-      - --build-arg
       - NEXT_PUBLIC_GA4_MEASUREMENT_ID=${_GA4_MEASUREMENT_ID}
       - --build-arg
       - NEXT_PUBLIC_EE_ENABLED=${_EE_ENABLED}

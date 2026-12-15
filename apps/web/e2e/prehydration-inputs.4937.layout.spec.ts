@@ -47,7 +47,7 @@ async function build(key: ScreenKey) {
   const common = {
     // (`__SEARCH__`: the screen's query string)
     bundle: true, write: false, logLevel: 'silent' as const, jsx: 'automatic' as const, tsconfig: path.join(WEB, 'tsconfig.json'),
-    define: { 'process.env': '{}', __SEARCH__: JSON.stringify((SCREENS[key] as { search?: string }).search ?? ''), 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"', 'process.env.NEXT_PUBLIC_OAUTH_ENABLED': '"false"' },
+    define: { 'process.env': '{}', __SEARCH__: JSON.stringify((SCREENS[key] as { search?: string }).search ?? ''), 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"' },
     plugins: [stubs(), layoutStubPlugin()],
   };
   const spec = SCREENS[key];
