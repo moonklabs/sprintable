@@ -562,8 +562,8 @@ code_read_exempt:
 # story #3168(2026-08-28) — code_read_high_baseline ㉠에서 승격. 아래 5건은 firebase-client.ts
 # 자체가 "config 부재 시 절대 throw 안 하고 null 반환"으로 명시 설계됐고(readConfig() 4개
 # 필드 중 하나라도 없으면 null), 거기 더해 apps/web/Dockerfile·cloudbuild.yaml build-frontend
-# 스텝의 --build-arg 목록(NEXT_PUBLIC_FASTAPI_URL/OAUTH_ENABLED/GA4_MEASUREMENT_ID/
-# SSE_MULTIPLEX_ENABLED/EE_ENABLED/TOSS_CLIENT_KEY 6종)에 이 5개가 전혀 없음을 확認했다 —
+# 스텝의 --build-arg 목록(NEXT_PUBLIC_FASTAPI_URL/GA4_MEASUREMENT_ID/
+# SSE_MULTIPLEX_ENABLED/EE_ENABLED/TOSS_CLIENT_KEY 5종 — 읽는 코드가 없던 인자 하나는 story 5205에서 걷음)에 이 5개가 전혀 없음을 확認했다 —
 # Next.js는 NEXT_PUBLIC_*을 빌드타임에 클라 번들로 인라이닝하므로, Cloud Run 런타임 env에
 # 값이 있고 없고와 무관하게 이 5개는 지금 파이프라인에서 클라 코드 관점에 구조적으로 영구
 # undefined다(KMS_PROVIDER류와 동형 — "값 없이도 영구 정상"이 코드+빌드파이프라인 이중으로

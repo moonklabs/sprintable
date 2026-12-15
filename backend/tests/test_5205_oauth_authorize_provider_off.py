@@ -56,6 +56,7 @@ def test_google_start_address_follows_the_one_judgement(blank, monkeypatch, labe
         assert resp.status_code == 200
         url = resp.json()["data"]["url"]
         assert url.startswith("https://accounts.google.com/") and "client_id=the-id" in url
+        assert "the-secret" not in url  # the secret is never part of the start address
     else:
         _says_not_used(resp)
     # the screens' question and the start address say the same thing (never two lists)

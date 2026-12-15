@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story 5182 AC3 — the Google button is drawn ONLY when Google sign-in really works on the server the page is talking to. These tests run the REAL hook (lib/auth/auth-providers.ts) against a stand-in for
-// `GET /api/auth/providers`: a server with no Google settings (says false) → no Google link on the sign-up page, even when the old build flag says «on» (the flag no longer decides); a server with them → the link;
+// `GET /api/auth/providers`: a server with no Google settings (says false) → no Google link on the sign-up page (no build flag decides it any more); a server with them → the link;
 // and while the server has not answered, or cannot (offline · an error · an answer of the wrong shape) → none (a button we cannot vouch for is never shown).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -38,7 +38,7 @@ async function mount(): Promise<void> {
 const googleLink = (): Element | null => container.querySelector('a[href*="provider=google"], [data-testid="register-google"]');
 
 describe('[SID:5182 AC3] the Google button follows what the server says (sign-up page)', () => {
-  it('⭐a server with no Google settings (says false): no Google button — even with the old build flag on', async () => {
+  it('⭐a server with no Google settings (says false): no Google button', async () => {
     stand({ kind: 'answer', google: false }); await mount();
     expect(googleLink()).toBeNull();
   });
