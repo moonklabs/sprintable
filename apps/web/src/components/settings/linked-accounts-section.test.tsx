@@ -288,7 +288,7 @@ describe('LinkedAccountsSection — 안 쓰는 공급자는 «연결»을 내밀
     expect(connectLinks()).toEqual([]);
   });
 
-  it('서버가 답하지 못하면(오류 · 잘못된 꼴) 아무것도 내밀지 않는다 — 보증 못 하는 단추는 안 그림', async () => {
+  it('서버가 답하지 못하면(500) 아무것도 내밀지 않는다 — 보증 못 하는 단추는 안 그림', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url === '/api/me') return { ok: true, json: async () => ({ data: { linked_providers: [], has_password: true } }) };
       if (url === '/api/auth/providers') return { ok: false, status: 500, json: async () => ({}) };
