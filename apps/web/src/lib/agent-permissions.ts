@@ -66,13 +66,15 @@ export interface PermissionRequest {
  *  its terminal answers · no paired phone · the phone. story #4589 (Yuna 4589-remote-off-card.md): off comes before «unknown» — turning
  *  it off also silences the computer's line, and that is not a lost connection. story #4590 (Yuna §1): a terminal-only question cannot
  *  be answered by a phone, paired or not — so its line comes before the two phone lines, after the facts of time and state. */
-export type PermissionLine = 'expired' | 'remoteControlOff' | 'unknown' | 'terminalOnly' | 'noPairedPhone' | 'answerOnPhone';
+export type PermissionLine = 'expired' | 'remoteControlOff' | 'unknown' | 'terminalOnly' | 'notOpenable' | 'noPairedPhone' | 'answerOnPhone';
 
 export function permissionLine(r: PermissionRequest): PermissionLine {
   if (r.state === 'expired') return 'expired';
   if (r.remote_control_off) return 'remoteControlOff';
   if (!r.device_reachable) return 'unknown';
-  if (r.terminal_only) return 'terminalOnly';
+  // story 5195 (AC2): a terminal-only row with no sealed words is NOT always a question only a terminal answers — when the computer could not seal a request to any phone it trusts (this phone's pairing is old, or lost on the computer's side)
+  // it posts the same words-less placeholder for an ordinary request, which that computer's own window answers with [허용] · [거부]. «Terminal only» would be untrue there, so a row with no words says only what holds for every such row: it cannot be opened here, answer on that computer.
+  if (r.terminal_only) return r.sealed === true ? 'terminalOnly' : 'notOpenable';
   if (r.recipient_reason === 'no_paired_phone') return 'noPairedPhone';
   return 'answerOnPhone';
 }

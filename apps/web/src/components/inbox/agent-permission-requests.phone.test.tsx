@@ -638,6 +638,8 @@ describe('[4610] time in steps (Yuna time-words.md §3)', () => {
   });
 });
 
+const NOT_OPENABLE_KO = '이 요청은 여기서 열 수 없어요 — 그 컴퓨터에서 답해 주세요. 계속 이러면 폰을 그 컴퓨터와 다시 페어링해 주세요';
+
 describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-terminal-only-card.md §1 · §6)', () => {
   const terminal = (over: Partial<PermissionRequest> = {}) =>
     req({ terminal_only: true, answerable: false, session_key: null, input_hash: null, ...over });
@@ -648,8 +650,11 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
     const rows: Array<[Partial<PermissionRequest>, string]> = [
       [{ state: 'expired', terminal_only: true, device_reachable: false, recipient_reason: 'no_paired_phone' }, 'expired'],
       [{ terminal_only: true, device_reachable: false, recipient_reason: 'no_paired_phone' }, 'unknown'],
-      [{ terminal_only: true, recipient_reason: 'no_paired_phone' }, 'terminalOnly'], // not noPairedPhone: no phone answers it anyway
-      [{ terminal_only: true }, 'terminalOnly'],
+      [{ terminal_only: true, sealed: true, recipient_reason: 'no_paired_phone' }, 'terminalOnly'], // not noPairedPhone: no phone answers it anyway
+      [{ terminal_only: true, sealed: true }, 'terminalOnly'],
+      // [5195] no words (nothing sealed): the computer could not seal a request to any phone it trusts — not «terminal only», and not «no paired phone» either (the server's own list may hold this phone)
+      [{ terminal_only: true, recipient_reason: 'no_paired_phone' }, 'notOpenable'],
+      [{ terminal_only: true }, 'notOpenable'],
       [{ recipient_reason: 'no_paired_phone' }, 'noPairedPhone'],
       [{}, 'answerOnPhone'],
       [{ terminal_only: false }, 'answerOnPhone'],
@@ -657,14 +662,15 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
     expect(rows.map(([over]) => permissionLine(req(over)))).toEqual(rows.map(([, want]) => want));
   });
 
-  it('inside the phone app: the card with its chip and wait, no button, the terminal line — never the phone lines', async () => {
+  it('inside the phone app: the card with its chip and wait, no button, the one «cannot open here» line — never the phone lines, never «terminal only» (nothing sealed)', async () => {
     installShell();
     await render([terminal({ recipient_reason: 'no_paired_phone' })]);
     expect(buttons()).toEqual([]);
     expect(container.querySelector('[data-testid="agent-permission-card"]')?.textContent).toContain('권한 요청');
     expect(container.querySelector('[data-testid="agent-permission-waited"]')?.textContent).toBe('1분째 기다림');
-    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(line()).toBe(NOT_OPENABLE_KO);
     expect(container.textContent).not.toContain('페어링된 폰');
+    expect(container.textContent).not.toContain('터미널에서만');
     expect(container.querySelector('[data-testid="agent-permission-tool"]')?.textContent).toBe('Bash'); // read: named as ever
     expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')).toBeNull();
   });
@@ -688,15 +694,32 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
   it('a tool not read: where to see it in its place, no summary box, no made-up name', async () => {
     await render([terminal({ tool: null, tool_name: null, summary: null })]);
     expect(container.querySelector('[data-testid="agent-permission-tool"]')).toBeNull();
-    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터의 터미널에서 볼 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터에서 볼 수 있어요'); // [5195] the same card's two lines say the same place (the computer), not «terminal» in one and «computer» in the other
     expect(container.querySelector('.font-mono')).toBeNull();
-    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(line()).toBe(NOT_OPENABLE_KO);
   });
 
   it('reads in English', async () => {
     await render([terminal({ tool: null, tool_name: null, summary: null })], 'en');
-    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe("What it asks is shown in that computer's terminal");
-    expect(line()).toBe("This question can only be answered in that computer's terminal");
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('What it asks is shown on that computer');
+    expect(line()).toBe("This request can't be opened here — answer it on that computer. If this keeps happening, pair your phone with that computer again");
+  });
+
+  // [5195 AC2] the computer posts a words-less placeholder for an ORDINARY request when it cannot seal it to a phone it trusts; its own window answers that one with [허용] · [거부]. The card must not say a terminal is the only place.
+  it('[5195] a row with no words says it cannot be opened here and to answer on that computer', async () => {
+    await render([terminal({ tool: null, tool_name: null, summary: null })]);
+    expect(line()).toBe(NOT_OPENABLE_KO);
+    expect(line()).toContain('그 컴퓨터에서 답해 주세요');
+    expect(line()).toContain('다시 페어링');
+    expect(line()).not.toContain('터미널');
+    // the SAME card also says where to see what it asks: the same place, no «terminal» anywhere on the card
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터에서 볼 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-card"]')?.textContent).not.toContain('터미널');
+  });
+
+  it('[5195] a SEALED terminal-only row keeps its own line — a question that really is the terminal\'s', async () => {
+    await render([terminal({ tool: null, tool_name: null, summary: null, sealed: true })]);
+    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
   });
 });
 
@@ -715,7 +738,8 @@ describe('[4589] a request waiting while «원격 제어» is off (Yuna 4589-rem
       [{ remote_control_off: true }, 'remoteControlOff'],
       // rebase onto 4590: off comes before a terminal-only question too (turning it on again leaves the terminal line)
       [{ remote_control_off: true, terminal_only: true }, 'remoteControlOff'],
-      [{ remote_control_off: false, terminal_only: true }, 'terminalOnly'],
+      [{ remote_control_off: false, terminal_only: true, sealed: true }, 'terminalOnly'], // [5195] only a row whose words are sealed is a question the terminal answers
+      [{ remote_control_off: false, terminal_only: true }, 'notOpenable'], // [5195] a words-less row says only that it cannot be opened here
       [{ device_reachable: false }, 'unknown'],
       [{ remote_control_off: false }, 'answerOnPhone'],
     ];

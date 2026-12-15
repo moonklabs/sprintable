@@ -8652,6 +8652,7 @@
     "truncatedNote": "Only the first 200 characters are shown",
     "workdir": "Working folder · {path}",
     "toolUnread": "What it asks is shown in that computer's terminal",
+    "toolUnreadComputer": "What it asks is shown on that computer",
     "sealed": {
       "locked": "The content is locked",
       "openInApp": "Open it in the phone app",
@@ -8667,6 +8668,7 @@
       "noPairedPhone": "No phone is paired with that computer, so it can't be answered here — answer in that computer's terminal",
       "noPairedComputer": "No device is paired with that computer, so it can't be answered here — answer in that computer's terminal",
       "terminalOnly": "This question can only be answered in that computer's terminal",
+      "notOpenable": "This request can't be opened here — answer it on that computer. If this keeps happening, pair your phone with that computer again",
       "remoteControlOff": "Remote control is off, so it can't be answered here — answer in that computer's terminal"
     },
     "phone": {
