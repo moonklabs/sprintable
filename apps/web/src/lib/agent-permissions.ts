@@ -66,15 +66,24 @@ export interface PermissionRequest {
  *  its terminal answers · no paired phone · the phone. story #4589 (Yuna 4589-remote-off-card.md): off comes before «unknown» — turning
  *  it off also silences the computer's line, and that is not a lost connection. story #4590 (Yuna §1): a terminal-only question cannot
  *  be answered by a phone, paired or not — so its line comes before the two phone lines, after the facts of time and state. */
-export type PermissionLine = 'expired' | 'remoteControlOff' | 'unknown' | 'terminalOnly' | 'noPairedPhone' | 'answerOnPhone';
+export type PermissionLine = 'expired' | 'remoteControlOff' | 'unknown' | 'terminalOnly' | 'notOpenable' | 'noPairedPhone' | 'answerOnPhone';
 
 export function permissionLine(r: PermissionRequest): PermissionLine {
   if (r.state === 'expired') return 'expired';
   if (r.remote_control_off) return 'remoteControlOff';
   if (!r.device_reachable) return 'unknown';
-  if (r.terminal_only) return 'terminalOnly';
+  // story 5195 (AC2): a terminal-only row with no sealed words is NOT always a question only a terminal answers — when the computer could not seal a request to any phone it trusts (this phone's pairing is old, or lost on the computer's side)
+  // it posts the same words-less placeholder for an ordinary request, which that computer's own window answers with [허용] · [거부]. «Terminal only» would be untrue there, so a row with no words says only what holds for every such row: it cannot be opened here, answer on that computer.
+  // a row that carries its words in plain text (an older computer's terminal-only question: tool · summary) IS a question the terminal answers; only a row with no words at all and none sealed cannot be told
+  if (r.terminal_only) return r.sealed === true || r.tool != null || r.tool_name != null || r.summary != null ? 'terminalOnly' : 'notOpenable';
   if (r.recipient_reason === 'no_paired_phone') return 'noPairedPhone';
   return 'answerOnPhone';
+}
+
+/** story 5195 (AC2): which «what it asks is shown …» line (true = «on that computer», false = «in its terminal»; the callers read the two keys by literal name) a card whose tool was not read carries. A terminal-only row with no sealed words is the words-less placeholder of the computer (see `permissionLine`),
+ *  which that computer's own window answers — so it says «that computer», not «its terminal», whatever other line (off · lost · not openable) the card also shows. One rule for every surface that shows the line. */
+export function toolUnreadOnComputer(r: PermissionRequest): boolean {
+  return r.terminal_only === true && r.sealed !== true;
 }
 
 /** Still waiting for someone: pending, or past its window within the last hour (the card says so, then leaves — a window is ≤1h). */

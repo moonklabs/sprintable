@@ -179,6 +179,14 @@ describe('ApprovalsQueue — 4909 2d-2 the «에이전트 권한 요청» sectio
     expect(container.querySelector('[data-testid="agent-permission-card"]')).toBeNull();
   });
 
+  it('[5195] an unsealed terminal-only row (the computer\'s placeholder) says «that computer», not «its terminal», in its queue row too', async () => {
+    permissionList = [perm('r1', { tool: null, summary: null, terminal_only: true })];
+    await mountQueue();
+    const row = rowsIn('perm')[0]!.textContent ?? '';
+    expect(row).toContain(koMessages.agentPermissions.toolUnreadComputer);
+    expect(row).not.toContain(koMessages.agentPermissions.toolUnread);
+  });
+
   it('[4972] a SEALED request\'s row says the content is locked (never «what it asks is in the terminal»), and its card is the locked line + «폰 앱에서 열어 보세요» in a browser', async () => {
     permissionList = [perm('r1', { tool: null, summary: null, sealed: true })];
     await mountQueue();
