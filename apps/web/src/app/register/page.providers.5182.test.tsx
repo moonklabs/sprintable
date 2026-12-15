@@ -15,11 +15,9 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: pushMock, refresh:
 
 let container: HTMLDivElement;
 let root: Root;
-const originalFlag = process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
-beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); searchParamsRef.current = new URLSearchParams(); process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true'; });
+beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); searchParamsRef.current = new URLSearchParams(); });
 afterEach(async () => {
   await act(async () => { root.unmount(); }); container.remove(); vi.resetModules(); vi.unstubAllGlobals();
-  if (originalFlag === undefined) delete process.env['NEXT_PUBLIC_OAUTH_ENABLED']; else process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = originalFlag;
 });
 
 type Answer = { kind: 'answer'; google: unknown; apple?: unknown } | { kind: 'status'; status: number } | { kind: 'throws' } | { kind: 'pending' };

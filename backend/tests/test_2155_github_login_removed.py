@@ -24,8 +24,10 @@ def test_oauth_authorize_github_returns_invalid_provider():
         assert body["error"]["code"] == "INVALID_PROVIDER"
 
 
-def test_oauth_authorize_google_still_works():
-    """무회귀 — google 로그인은 이 스토리로 영향받지 않는다."""
+def test_oauth_authorize_google_still_works(monkeypatch):
+    """무회귀 — google 로그인은 이 스토리로 영향받지 않는다. (story 5205: 구글 설정이 다 있는 서버에서 — 설정이 빈 서버는 시작 주소가 구글로 보내지 않는다)"""
+    monkeypatch.setattr(settings, "google_client_id", "test-id", raising=False)
+    monkeypatch.setattr(settings, "google_client_secret", "test-secret", raising=False)
     with TestClient(app) as c:
         resp = c.get("/api/v2/auth/oauth/google/authorize")
         assert resp.status_code == 200
