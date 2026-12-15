@@ -50,9 +50,12 @@ function wrap(node: React.ReactNode) {
   );
 }
 
-async function mount(meData: { linked_providers: string[]; has_password?: boolean }) {
+// story 5205: the section asks the server which sign-ins work (`/api/auth/providers`, the same question the sign-in screens ask); these older tests run on a server that has both
+const BOTH_ON = { google: true, apple: true };
+async function mount(meData: { linked_providers: string[]; has_password?: boolean }, providers: unknown = BOTH_ON) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url === '/api/me') return { ok: true, json: async () => ({ data: meData }) };
+    if (url === '/api/auth/providers') return { ok: true, json: async () => ({ data: providers }) };
     throw new Error('unexpected fetch: ' + url);
   }));
   const { LinkedAccountsSection } = await import('./linked-accounts-section');
@@ -183,6 +186,7 @@ describe('LinkedAccountsSection — story #3149 i18n 배선 회귀가드', () =>
   it('en 로케일로 마운트하면 원래 영문 문구가 그대로 나온다(키 자체는 정상 매핑)', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url === '/api/me') return { ok: true, json: async () => ({ data: { linked_providers: [], has_password: true } }) };
+      if (url === '/api/auth/providers') return { ok: true, json: async () => ({ data: BOTH_ON }) };
       throw new Error('unexpected fetch: ' + url);
     }));
     const enMessages = (await import('../../../messages/en.json')).default;
@@ -255,5 +259,60 @@ describe('LinkedAccountsSection — story #3772 CHANGES(카디르 QA b5ca5e384) 
     // ⭐되돌리면(refresh의 isInitialLoad 구분 제거) RED — 후속 refresh 실패가 onLoadError를 또 부른다.
     expect(onLoadError).not.toHaveBeenCalled();
     expect(container.textContent).toContain('계정 연결이 해제됐어요');
+  });
+});
+
+// story 5205 — a provider this server does not use is not offered in settings either (the same single question as the sign-in / sign-up screens: `/api/auth/providers`; no second list here)
+describe('LinkedAccountsSection — 안 쓰는 공급자는 «연결»을 내밀지 않음 (story 5205)', () => {
+  const rows = () => Array.from(container.querySelectorAll('li'));
+  const row = (name: string) => rows().find((li) => li.textContent?.includes(name));
+  const connectLinks = () => Array.from(container.querySelectorAll('a[href^="/auth/link"]')).map((a) => a.getAttribute('href'));
+
+  it('⭐구글만 켠 서버: 구글 «연결»은 보이고 애플 줄은 없다', async () => {
+    await mount({ linked_providers: [], has_password: true }, { google: true, apple: false });
+    expect(connectLinks()).toEqual(['/auth/link?provider=google']);
+    expect(row('Apple')).toBeUndefined();
+  });
+
+  it('⭐아무것도 안 켠 서버(구글 꺼짐): «연결» 링크 0 · 줄 0 · 섹션 통째로 안 그림', async () => {
+    await mount({ linked_providers: [], has_password: true }, { google: false, apple: false });
+    expect(connectLinks()).toEqual([]);
+    expect(rows()).toHaveLength(0);
+    expect(container.textContent).not.toContain('Google');
+  });
+
+  it('⭐이미 연결한 공급자는 서버가 그 로그인을 껐어도 «연결 해제»가 남는다(해제 길은 안 막음)', async () => {
+    await mount({ linked_providers: ['google'], has_password: true }, { google: false, apple: false });
+    expect(row('Google')?.querySelector('button')?.textContent).toBe('연결 해제');
+    expect(row('Apple')).toBeUndefined();
+    expect(connectLinks()).toEqual([]);
+  });
+
+  it('서버가 답하지 못하면(오류 · 잘못된 꼴) 아무것도 내밀지 않는다 — 보증 못 하는 단추는 안 그림', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/me') return { ok: true, json: async () => ({ data: { linked_providers: [], has_password: true } }) };
+      if (url === '/api/auth/providers') return { ok: false, status: 500, json: async () => ({}) };
+      throw new Error('unexpected fetch: ' + url);
+    }));
+    const { LinkedAccountsSection } = await import('./linked-accounts-section');
+    await act(async () => { root.render(wrap(<LinkedAccountsSection />)); });
+    await flush();
+    expect(connectLinks()).toEqual([]);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('둘 다 켠 서버는 옛 그대로: 두 줄 · 두 «연결»', async () => {
+    await mount({ linked_providers: [], has_password: true }, BOTH_ON);
+    expect(connectLinks()).toEqual(['/auth/link?provider=google', '/auth/link?provider=apple']);
+  });
+
+  it('둘째 목록이 아니다: 이 섹션은 서버가 켰는지를 공유 훅(useAuthProviders)으로만 묻는다', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(__dirname, 'linked-accounts-section.tsx'), 'utf8');
+    expect(src).toMatch(/import \{ useAuthProviders \} from '@\/lib\/auth\/auth-providers'/);
+    expect(src).toMatch(/const working = useAuthProviders\(\)/);
+    expect(src).toMatch(/PROVIDERS\.filter\(\(\{ id \}\) => linkedProviders\.includes\(id\) \|\| working\[id\]\)/);
+    expect(src).not.toMatch(/process\.env|NEXT_PUBLIC/);
   });
 });
