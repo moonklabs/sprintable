@@ -2623,6 +2623,9 @@ async def oauth_link_authorize(
 ) -> JSONResponse:
     if provider not in _OAUTH_CONFIGS:
         return _err("INVALID_PROVIDER", f"Unsupported provider: {provider}", 400)
+    # story 5205: the link start asks the SAME judgement as the sign-in start and the pages' question (`_provider_configured`) — a server that does not use this provider builds no provider address (an empty client id used to reach the provider's error page)
+    if not _provider_configured(provider):
+        return _err("PROVIDER_NOT_CONFIGURED", f"This server does not use {provider} sign-in", 404)
     cfg = _OAUTH_CONFIGS[provider]
     # redirect_uri는 로그인 rail과 완전히 동일한 물리 경로(_redirect_uri) — Google/Apple
     # 콘솔에 등록된 콜백 도메인을 이 스토리 때문에 새로 추가할 필요가 없다. link 여부는
