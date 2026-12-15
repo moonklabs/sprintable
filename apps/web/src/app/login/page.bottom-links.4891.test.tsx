@@ -10,6 +10,9 @@ import { NextIntlClientProvider } from 'next-intl';
 import koMessages from '../../../messages/ko.json';
 
 const { pushMock, searchParamsRef } = vi.hoisted(() => ({ pushMock: vi.fn(), searchParamsRef: { current: new URLSearchParams() } }));
+// story 5182 AC3: the pages draw a social button only when the SERVER says that sign-in works (lib/auth/auth-providers.ts) — these tests stand for «the server says yes» (`on`) or «says nothing / no» (off)
+const providersMock = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/auth/auth-providers', () => ({ useAuthProviders: () => ({ google: providersMock.on, apple: providersMock.on }), NO_PROVIDERS: { google: false, apple: false }, fetchAuthProviders: async () => ({ google: providersMock.on, apple: providersMock.on }) }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => searchParamsRef.current,
@@ -19,17 +22,16 @@ vi.mock('next/navigation', () => ({
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 let container: HTMLDivElement;
 let root: Root;
-const originalFlag = process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
 
 beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); searchParamsRef.current = new URLSearchParams(); });
 afterEach(async () => {
   await act(async () => { root.unmount(); });
   container.remove(); vi.restoreAllMocks(); vi.resetModules();
-  if (originalFlag === undefined) delete process.env['NEXT_PUBLIC_OAUTH_ENABLED']; else process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = originalFlag;
+  providersMock.on = false;
 });
 
 async function mount(oauth: boolean) {
-  if (oauth) process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true'; else delete process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
+  if (oauth) providersMock.on = true; else providersMock.on = false;
   vi.spyOn(navigator, 'userAgent', 'get').mockImplementation(() => MAC);
   const { default: LoginPage } = await import('./page');
   const { MacAppOfferProvider } = await import('./mac-app-offer');

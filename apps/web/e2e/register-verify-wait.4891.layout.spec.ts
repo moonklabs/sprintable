@@ -69,6 +69,7 @@ async function open(page: Page, kind: 'register' | 'verify', resend = 'idle') {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div></body></html>` });
     }
     if (url.pathname === '/api/auth/register') return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'EMAIL_TAKEN', message: 'x' } }) });
+    if (url.pathname === '/api/auth/providers') return route.fulfill({ contentType: 'application/json', body: '{"data":{"google":true,"apple":true}}' }); // story 5182 AC3: the page draws Google only after the server says it works
     return route.fulfill({ status: 404, body: '{}' });
   });
   await page.addInitScript(() => { (window as unknown as { process: unknown }).process = { env: {} }; });

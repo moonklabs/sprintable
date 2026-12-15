@@ -2398,6 +2398,26 @@ class OAuthCallbackRequest(BaseModel):
         return _clamp_attribution_referrer(v)
 
 
+def _provider_configured(provider: str) -> bool:
+    """story 5182 AC3: a sign-in provider WORKS on this server only when the server has what its code exchange needs — Google: a client id AND its secret; Apple: the Services ID · team · key id · the private key.
+    The answer is read from this server's own settings (never from the web build), so a server with no Google settings shows no Google button and one with them does."""
+    if provider == "google":
+        return bool(settings.google_client_id.strip() and settings.google_client_secret.strip())
+    if provider == "apple":
+        return bool(
+            settings.apple_services_id.strip() and settings.apple_team_id.strip()
+            and settings.apple_key_id.strip() and settings.apple_private_key.strip()
+        )
+    return False
+
+
+@router.get("/providers")
+async def auth_providers() -> JSONResponse:
+    """story 5182 AC3: which social sign-ins work on THIS server — the sign-in and sign-up pages draw a provider's button only when it says true. Public (the pages ask before anyone is signed in);
+    it answers two booleans and nothing of the settings (no id · no secret · no URL)."""
+    return _ok({"google": _provider_configured("google"), "apple": _provider_configured("apple")})
+
+
 @router.get("/oauth/{provider}/authorize")
 async def oauth_authorize(provider: str) -> JSONResponse:
     if provider not in _OAUTH_CONFIGS:

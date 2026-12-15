@@ -14,6 +14,9 @@ import koMessages from '../../../messages/ko.json';
 import { walkOldUi } from '@/components/settings/settings-tab-walk.helper';
 
 const { loginWithPasswordMock, searchParamsRef } = vi.hoisted(() => ({ loginWithPasswordMock: vi.fn(), searchParamsRef: { current: new URLSearchParams() } }));
+// story 5182 AC3: the pages draw a social button only when the SERVER says that sign-in works (lib/auth/auth-providers.ts) — these tests stand for «the server says yes» (`on`) or «says nothing / no» (off)
+const providersMock = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/auth/auth-providers', () => ({ useAuthProviders: () => ({ google: providersMock.on, apple: providersMock.on }), NO_PROVIDERS: { google: false, apple: false }, fetchAuthProviders: async () => ({ google: providersMock.on, apple: providersMock.on }) }));
 vi.mock('@/lib/db/client', () => ({ loginWithPassword: loginWithPasswordMock }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), useSearchParams: () => searchParamsRef.current }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,11 +24,10 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), refres
 const L = koMessages.login;
 let container: HTMLDivElement;
 let root: Root;
-const originalFlag = process.env['NEXT_PUBLIC_OAUTH_ENABLED'];
 beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); loginWithPasswordMock.mockReset(); searchParamsRef.current = new URLSearchParams(); });
 afterEach(async () => {
   await act(async () => { root.unmount(); }); container.remove(); vi.resetModules();
-  if (originalFlag === undefined) delete process.env['NEXT_PUBLIC_OAUTH_ENABLED']; else process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = originalFlag;
+  providersMock.on = false;
 });
 
 async function mount() {
@@ -96,7 +98,7 @@ describe('[SID:4891] LoginPage on ds parts', () => {
   });
 
   it('⭐Google: the same address (with tos_accepted and the page to return to), the same icon and words, drawn by the ds Button; the notice stays its next sibling', async () => {
-    process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true';
+    providersMock.on = true;
     searchParamsRef.current = new URLSearchParams('next=%2Finvite%2Fabc');
     await mount();
     const google = container.querySelector('a[href^="/auth/login?provider=google"]') as HTMLAnchorElement;
@@ -108,7 +110,7 @@ describe('[SID:4891] LoginPage on ds parts', () => {
   });
 
   it('nothing old is drawn (data-slot) and the walk of the page’s and the Mac block’s imports meets no old ui/ part', async () => {
-    process.env['NEXT_PUBLIC_OAUTH_ENABLED'] = 'true';
+    providersMock.on = true;
     await mount();
     expect(oldSlots()).toEqual([]);
     expect(container.querySelectorAll('[data-slot^="ds-"]').length).toBeGreaterThan(2);

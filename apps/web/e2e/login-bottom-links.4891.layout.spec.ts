@@ -64,6 +64,7 @@ async function open(page: Page, width: number, height: number) {
     if (url.pathname === '/') {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div></body></html>` });
     }
+    if (url.pathname === '/api/auth/providers') return route.fulfill({ contentType: 'application/json', body: '{"data":{"google":true,"apple":true}}' }); // story 5182 AC3: the page draws Google only after the server says it works
     return route.fulfill({ status: 404, body: '{}' });
   });
   // the page's other modules read `process.env.NEXT_PUBLIC_*` (the Firebase flag …): an empty env is the answer «not set»
@@ -73,6 +74,7 @@ async function open(page: Page, width: number, height: number) {
   await page.addScriptTag({ content: js });
   await page.evaluate(() => (window as unknown as { __mount: () => void }).__mount());
   await page.getByTestId('login-bottom').waitFor();
+  await page.locator('a[href^="/auth/login?provider=google"]').waitFor(); // (drawn once the server has answered)
   await page.getByTestId('login-mac-app-offer').waitFor();
 }
 
