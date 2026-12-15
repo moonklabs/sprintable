@@ -102,10 +102,19 @@ def test_the_link_start_still_needs_a_signed_in_person(blank):
 
 
 def test_the_link_start_reads_the_providers_judgement_not_its_own_copy():
+    """read from the syntax tree, not the text: a comment that names the call must not count"""
+    import ast
     import inspect
+    import textwrap
 
     from app.routers import auth
 
-    src = inspect.getsource(auth.oauth_link_authorize)
-    assert "_provider_configured(provider)" in src
-    assert "google_client_id" not in src and "google_client_secret" not in src  # no second list inside the route
+    fn = ast.parse(textwrap.dedent(inspect.getsource(auth.oauth_link_authorize))).body[0]
+    guards = [
+        n for n in ast.walk(fn)
+        if isinstance(n, ast.If) and isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
+        and isinstance(n.test.operand, ast.Call) and getattr(n.test.operand.func, "id", "") == "_provider_configured"
+    ]
+    assert len(guards) == 1  # one executable guard that asks the shared judgement
+    names = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
+    assert "google_client_id" not in names and "google_client_secret" not in names  # no second list inside the route
