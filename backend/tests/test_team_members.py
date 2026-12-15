@@ -281,6 +281,45 @@ async def test_get_team_member_200():
 
 
 @pytest.mark.anyio
+async def test_get_team_member_agent_carries_verified_5212():
+    """story 5212 — the single read of an AGENT carries `verified` (the list already did; the Mac app's detail page needs it to judge «never connected» without reading the whole list again).
+    One definition: the answer is `get_verified_map`'s. A person's single read is untouched (no query, `verified` stays None)."""
+    for answer, expected in ((False, False), (True, True)):
+        client, session, app = await _client()
+        try:
+            mock_result = MagicMock()
+            mock_result.scalars.return_value.first.return_value = _mock_member(type_="agent")
+            session.execute = AsyncMock(return_value=mock_result)
+            with patch("app.services.agent_verify.get_verified_map", new=AsyncMock(return_value={MEMBER_ID: answer})) as asked:
+                async with client as c:
+                    resp = await c.get(f"/api/v2/team-members/{MEMBER_ID}")
+            assert resp.status_code == 200
+            assert resp.json()["verified"] is expected
+            assert asked.await_count == 1 and asked.await_args.args[1] == [MEMBER_ID]
+        finally:
+            app.dependency_overrides.clear()
+
+
+@pytest.mark.anyio
+async def test_get_team_member_human_single_read_has_no_verified_5212():
+    client, session, app = await _client()
+    try:
+        mock_result = MagicMock()
+        person = _mock_member(type_="human")
+        person.verified = None  # (the MagicMock row answers every attribute: pin it so the response shows only what the router put there)
+        mock_result.scalars.return_value.first.return_value = person
+        session.execute = AsyncMock(return_value=mock_result)
+        with patch("app.services.agent_verify.get_verified_map", new=AsyncMock(return_value={})) as asked:
+            async with client as c:
+                resp = await c.get(f"/api/v2/team-members/{MEMBER_ID}")
+        assert resp.status_code == 200
+        assert resp.json().get("verified") is None
+        assert asked.await_count == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.anyio
 async def test_get_team_member_404():
     client, session, app = await _client()
     try:

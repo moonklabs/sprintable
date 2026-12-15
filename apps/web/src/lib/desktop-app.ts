@@ -104,8 +104,11 @@ export interface SprintableDesktop {
   subscribeRuntimes?(listener: (runtimes: readonly DesktopRuntimeFound[]) => void, opts?: { accepts?: readonly string[] }): () => void;
   /** the OS folder chooser: a folder inside home, or null (canceled · refused — the reason comes back from setProjectFolder) */
   pickFolder(): Promise<string | null>;
-  /** start that agent on this computer: the app opens its setup page (with `agent=` in the fragment) — no link round trip */
-  startHere(a: { agentId: string }): Promise<{ ok: true } | { ok: false; code: string }>;
+  /** start that agent on this computer: the app opens its setup page (with `agent=` in the fragment) — no link round trip.
+   *  story 5212: `kind: 'move'` — the page opens with «이미 있는 에이전트 옮기기» chosen and that agent preselected (for an agent that exists on the server but this computer never received); an app from before drops the kind and opens the plain page */
+  startHere(a: { agentId: string; kind?: 'move' }): Promise<{ ok: true } | { ok: false; code: string }>;
+  /** story 5212: did THIS computer take that setup (the app exchanged it — whether or not the person said yes to its box)? A yes/no for ONE id the page already has — the app lists nothing. Absent in an older app (the page then cannot tell which computer an agent is bound to: it shows nothing for a bound agent). */
+  ownsSetup?(setupId: string): Promise<boolean>;
   /** keep a project's folder on this computer — `path` must be one pickFolder returned in this page (else `problem: 'not_picked'`);
    *  the app checks the folder again (inside home · not its own folder). A page never names a folder itself. */
   setProjectFolder(a: { projectId: string; path: string }): Promise<{ ok: true } | { problem: string }>;
@@ -192,6 +195,7 @@ export function desktopAppOf(candidate: unknown): SprintableDesktop | undefined 
   if (d.subscribeSettings !== undefined && typeof d.subscribeSettings !== 'function') return undefined;
   if (d.setQuickAskShortcut !== undefined && typeof d.setQuickAskShortcut !== 'function') return undefined; // 5047: the same way
   if (d.setRelayAddress !== undefined && typeof d.setRelayAddress !== 'function') return undefined; // 5185: the same way
+  if (d.ownsSetup !== undefined && typeof d.ownsSetup !== 'function') return undefined; // 5212: the same way
   if (readable.length === (d.runtimes as unknown[]).length) return d as SprintableDesktop;
   // a name this web does not know was left out: the same bridge, without it — ONE copy per (bridge · list the app gave): `desktopApp()` is read by useSyncExternalStore, which wants the same object while nothing changed
   const hit = trimmed.get(d as object);
