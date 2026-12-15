@@ -89,11 +89,16 @@ def test_the_start_address_reads_the_providers_judgement_not_its_own_copy():
     from app.routers import auth
 
     fn = ast.parse(textwrap.dedent(inspect.getsource(auth.oauth_authorize))).body[0]
+    # a TOP-LEVEL statement of the route (not inside a nested function / branch), that answers with a return, and that stands before the provider's address is built
+    top = fn.body
     guards = [
-        n for n in ast.walk(fn)
+        i for i, n in enumerate(top)
         if isinstance(n, ast.If) and isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
         and isinstance(n.test.operand, ast.Call) and getattr(n.test.operand.func, "id", "") == "_provider_configured"
+        and any(isinstance(b, ast.Return) for b in n.body)
     ]
-    assert len(guards) == 1  # one executable guard that asks the shared judgement
+    assert len(guards) == 1, "the route must keep ONE top-level `if not _provider_configured(...): return` guard"
+    first_use = min(i for i, n in enumerate(top) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "cfg" for t in n.targets))
+    assert guards[0] < first_use  # asked before anything about the provider is read
     names = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
     assert "google_client_id" not in names and "google_client_secret" not in names  # no second list inside the route
