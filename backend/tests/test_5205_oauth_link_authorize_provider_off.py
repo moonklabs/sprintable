@@ -116,10 +116,12 @@ def test_the_link_start_reads_the_providers_judgement_not_its_own_copy():
         i for i, n in enumerate(top)
         if isinstance(n, ast.If) and isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
         and isinstance(n.test.operand, ast.Call) and getattr(n.test.operand.func, "id", "") == "_provider_configured"
-        and any(isinstance(b, ast.Return) for b in n.body)
+        and isinstance(n.body[0], ast.Return)  # the guard answers at once (no raise / dead code ahead of the return)
     ]
     assert len(guards) == 1, "the route must keep ONE top-level `if not _provider_configured(...): return` guard"
-    first_use = min(i for i, n in enumerate(top) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "cfg" for t in n.targets))
-    assert guards[0] < first_use  # asked before anything about the provider is read
+    uses = [i for i, n in enumerate(top) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "cfg" for t in n.targets)]
+    assert uses, "the route no longer reads the provider's config in a top-level `cfg = ...` — update this check with the refactor"
+    assert guards[0] < uses[0], "the guard must stand before the provider's config is read"
+    assert not any(isinstance(n, (ast.Return, ast.Raise)) for n in top[: guards[0]]), "nothing may return or raise before the guard (it would be unreachable)"
     names = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
     assert "google_client_id" not in names and "google_client_secret" not in names  # no second list inside the route
