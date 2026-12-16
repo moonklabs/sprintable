@@ -250,7 +250,9 @@ async def plan_files(zf: zipfile.ZipFile, manifest: dict[str, Any], provider: St
             no_container[e["role"]] = no_container.get(e["role"], 0) + 1
             continue
         planned.append(PlannedFile(entry=e, container=container))
-    ours = {c for c in (target.memo, target.avatars, target.channel_media) if c}
+    # (a container of the source's own role containers is not a clash: a re-import onto a server with the same names puts a file back where it was)
+    source_names = {c for c in ((manifest.get("storage") or {}).get("containers") or {}).values() if c}
+    ours = {c for c in (target.memo, target.avatars, target.channel_media) if c} - source_names
     clash = sum(1 for e in read_index(zf) if e["status"] == OK and e["role"] == OTHER and e["container"] in ours)
     if clash:
         # a file the bundle says is in some OTHER container moves under that name; if the name is one of this server's own containers for avatars / attachments / channel media it would be

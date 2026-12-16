@@ -247,7 +247,7 @@ def _count_secret_shapes(value: Any) -> int:
 
 async def export_org(
     engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None, storage: StorageProvider | None = None, roles: StorageRoles | None = None,
-    check_something_was_found: bool = True,
+    check_something_was_found: bool = True, replace: bool = True,
 ) -> ExportResult:
     """Write the bundle of `org_id` to `dest` (a file path). `exported_at` is passed in (the manifest says when). The caller has already checked who may do this
     (`access.ensure_org_owner`). `requested_by` makes the owner check part of the export's own snapshot: the same read-only transaction that cuts the data first confirms the
@@ -362,7 +362,10 @@ async def export_org(
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
-        os.replace(tmp, dest)
+        if replace:
+            os.replace(tmp, dest)
+        else:
+            _place_without_replacing(tmp, dest)  # raises FileExistsError when `dest` is there (also when it appeared while this export ran)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -370,6 +373,25 @@ async def export_org(
             pass
         raise
     return ExportResult(path=dest, manifest=manifest)
+
+
+class DestinationExistsError(FileExistsError):
+    """the bundle file's path was taken by someone else while the export ran (and `replace` was not asked for)"""
+
+
+def _place_without_replacing(tmp: str | Path, dest: Path) -> None:
+    """put the finished temp file at `dest` only if nothing is there: a hard link fails with FileExistsError atomically, so two exports to the same new path cannot both win"""
+    try:
+        os.link(tmp, dest)
+    except FileExistsError:
+        raise DestinationExistsError(str(dest)) from None
+    except OSError:
+        # a file system without hard links: the best that can be done is look first
+        if os.path.lexists(dest):
+            raise DestinationExistsError(str(dest)) from None
+        os.replace(tmp, dest)
+        return
+    os.unlink(tmp)
 
 
 def _manifest(

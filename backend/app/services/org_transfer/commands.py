@@ -16,9 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.database import Base
 from app.services.org_transfer.access import NotOrgOwnerError
-from app.services.org_transfer.blob_files import BlobReadError
+from app.services.org_transfer.blob_files import BlobReadError, FileWriteError
 from app.services.org_transfer.bundle import BundleError, BundleReader
-from app.services.org_transfer.exporter import OrgNotFoundError, export_org
+from app.services.org_transfer.exporter import DestinationExistsError, OrgNotFoundError, export_org
 from app.services.org_transfer.importer import ImportRefused, import_bundle
 from app.services.org_transfer.storage_roles import StorageRoles
 from app.services.storage.base import StorageProvider
@@ -89,11 +89,16 @@ async def resolve_organization(engine: AsyncEngine, ref: str) -> uuid.UUID | Non
     """an organization named by its id or by its slug, or None"""
     orgs = Base.metadata.tables["organizations"]
     try:
-        cond = orgs.c.id == uuid.UUID(ref)
+        as_id = uuid.UUID(ref)
     except ValueError:
-        cond = orgs.c.slug == ref
+        as_id = None
     async with engine.connect() as conn:
-        row = (await conn.execute(select(orgs.c.id).where(cond))).first()
+        # an id first; a slug that merely LOOKS like an id still answers (an id and a slug cannot both be the same text of two organizations in practice, but an id wins if they were)
+        if as_id is not None:
+            row = (await conn.execute(select(orgs.c.id).where(orgs.c.id == as_id))).first()
+            if row:
+                return row[0]
+        row = (await conn.execute(select(orgs.c.id).where(orgs.c.slug == ref))).first()
     return row[0] if row else None
 
 
@@ -113,13 +118,17 @@ async def export_command(
     if org_id is None:
         return _refused("export", f"no organization {org!r} on this server — nothing was written")
     try:
-        res = await export_org(engine, org_id, out, exported_at=now or datetime.now(timezone.utc), requested_by=as_user, storage=storage, roles=roles, check_something_was_found=check_something_was_found)
+        res = await export_org(engine, org_id, out, exported_at=now or datetime.now(timezone.utc), requested_by=as_user, storage=storage, roles=roles, check_something_was_found=check_something_was_found, replace=force)
     except NotOrgOwnerError:
         return _refused("export", "only an owner of the organization can export it — nothing was written")
     except OrgNotFoundError:
         return _refused("export", f"no organization {org!r} on this server — nothing was written")
+    except DestinationExistsError:
+        return _refused("export", f"{out} appeared while the export ran — nothing was written (use --force to replace it)")
     except BlobReadError as e:
         return _failed("export", f"the files could not be read from this server's storage — nothing was written: {e}")
+    except OSError as e:
+        return _failed("export", f"the bundle file could not be written to {out} — nothing was left there: {type(e).__name__}: {e}")
     m = res.manifest
     r = CommandResult("export", True, f"exported {m['organization']['name']!r} ({m['organization']['slug']}) to {res.path}")
     r.tables.append(Table("tables", ["table", "kind", "rows", "left out"], [[n, t["kind"], t["rows"], m["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"].get(n, 0)] for n, t in m["tables"].items() if t["rows"]]))
@@ -150,7 +159,14 @@ async def import_command(
     except BundleError as e:
         return _refused("import", f"not a bundle this server can take in — nothing was written: {e}", dry_run=dry_run)
     except ImportRefused as e:
-        return _refused("import", f"the bundle is not taken in — nothing was written: {e.summary}", e.problems, dry_run=dry_run)
+        left = list(getattr(e, "__notes__", []))
+        # «nothing was written» is said only when it is true: a file this import put that could not be taken away again is named
+        head = "the bundle is not taken in — no row was written, but " + left[0] if left else f"the bundle is not taken in — nothing was written: {e.summary}"
+        return _refused("import", head, ([e.summary] if left else []) + e.problems + left[1:], dry_run=dry_run)
+    except FileWriteError as e:
+        return _failed("import", f"a file could not be put into this server's storage — no row was written: {e}", list(getattr(e, "__notes__", [])))
+    except OSError as e:
+        return _failed("import", f"the bundle could not be read or its files written: {type(e).__name__}: {e}", list(getattr(e, "__notes__", [])))
     org = rep.organization
     verb = "would be taken in" if dry_run else "was taken in"
     r = CommandResult("import", True, f"{org['name']!r} ({org['slug']}) {verb}: {rep.inserted_total} row(s) {'would be ' if dry_run else ''}added", dry_run=dry_run)

@@ -169,6 +169,140 @@ async def test_a_file_in_another_container_named_like_this_servers_own_container
         assert ok.ok
 
 
+async def test_an_export_that_loses_a_race_for_its_path_does_not_replace_the_winner(tmp_path, monkeypatch):
+    from app.services.org_transfer.commands import export_command
+    from app.services.storage.local import LocalStorageProvider
+
+    ids, engine, _ = await _source(tmp_path, monkeypatch)
+    out = tmp_path / "race.zip"
+
+    class Racing(LocalStorageProvider):
+        async def download_object(self, container, object_path):
+            out.write_bytes(b"the other export's file")  # another export finishes first, while this one reads its files
+            return await super().download_object(container, object_path)
+
+    try:
+        r = await export_command(engine, org=str(ids["org"]), out=out, storage=Racing(), roles=SRC)
+        assert not r.ok and r.exit_code == 2 and "appeared while the export ran" in r.summary
+        assert out.read_bytes() == b"the other export's file"
+        assert not list(tmp_path.glob(".race.zip.*")) and not list(tmp_path.glob("*.part"))
+    finally:
+        await engine.dispose()
+
+
+async def test_a_bundle_file_that_cannot_be_written_is_a_failure_with_a_reason_not_a_crash(tmp_path, monkeypatch):
+    from app.services.org_transfer.commands import export_command
+
+    ids, engine, storage = await _source(tmp_path, monkeypatch)
+    try:
+        (tmp_path / "a-file").write_bytes(b"x")
+        no_dir = await export_command(engine, org=str(ids["org"]), out=tmp_path / "a-file" / "x.zip", storage=storage, roles=SRC)  # the «folder» is a file
+        assert not no_dir.ok and no_dir.exit_code == 1 and "could not be written" in no_dir.summary
+        folder = tmp_path / "a-folder"
+        folder.mkdir()
+        as_dir = await export_command(engine, org=str(ids["org"]), out=folder, force=True, storage=storage, roles=SRC)
+        assert not as_dir.ok and as_dir.exit_code == 1 and folder.is_dir() and not list(tmp_path.glob(".a-folder.*"))
+    finally:
+        await engine.dispose()
+
+
+async def test_an_import_that_could_not_take_its_files_away_does_not_say_nothing_was_written(tmp_path, monkeypatch):
+    from app.core.database import Base
+    from app.services.org_transfer.commands import export_command, import_command
+    from app.services.storage.local import LocalStorageProvider
+
+    ids, engine, storage = await _source(tmp_path, monkeypatch)
+    try:
+        bundle = tmp_path / "b.zip"
+        assert (await export_command(engine, org=str(ids["org"]), out=bundle, storage=storage, roles=SRC)).ok
+    finally:
+        await engine.dispose()
+    import zipfile
+
+    from tests.test_5154_org_import_realdb import _rewrite
+
+    foreign = uuid.uuid4()
+    edited = _rewrite(bundle, tmp_path / "e.zip", lambda t, rows: [{**r, "sender_id": str(foreign)} for r in rows] if t == "conversation_messages" else rows)
+    assert zipfile.is_zipfile(edited)
+
+    class Stuck(LocalStorageProvider):
+        async def delete_object(self, container, object_path):
+            return False
+
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "stuck"))
+    async with _empty_server() as target:
+        T = Base.metadata.tables
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder-cmd")
+            await c.execute(T["members"].insert().values(id=foreign, org_id=other["org"], type="human", name="theirs"))
+        r = await import_command(target, bundle=edited, storage=Stuck(), roles=TGT)
+        assert not r.ok and r.exit_code == 2 and "nothing was written" not in r.summary and "could not be removed again" in r.text()
+        assert await _count(target, "organizations") == 1  # only the holder's
+
+
+async def test_a_storage_that_will_not_take_a_file_is_a_failure_exit_1(tmp_path, monkeypatch):
+    from app.services.org_transfer.commands import export_command, import_command
+    from app.services.storage.local import LocalStorageProvider
+
+    ids, engine, storage = await _source(tmp_path, monkeypatch)
+    try:
+        bundle = tmp_path / "b.zip"
+        assert (await export_command(engine, org=str(ids["org"]), out=bundle, storage=storage, roles=SRC)).ok
+    finally:
+        await engine.dispose()
+
+    class Full(LocalStorageProvider):
+        async def put_object(self, container, object_path, data, *, content_type=None):
+            return False
+
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "full"))
+    async with _empty_server() as target:
+        r = await import_command(target, bundle=bundle, storage=Full(), roles=TGT)
+        assert not r.ok and r.exit_code == 1 and "could not be put" in r.summary and await _count(target, "organizations") == 0
+
+
+async def test_a_reimport_onto_a_server_with_the_same_container_names_is_not_a_clash_but_a_different_name_is(tmp_path, monkeypatch):
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.commands import export_command, import_command
+
+    ids, engine, storage = await _source(tmp_path, monkeypatch)
+    try:
+        T = Base.metadata.tables
+        _put(tmp_path / "src-storage", "av-src", "x/a.bin", b"a file of the source's avatars container, named as an asset")
+        async with engine.begin() as conn:
+            await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=ids["org"], project_id=ids["project"], container="av-src", object_path="x/a.bin", name="a.bin", size_bytes=58))
+        bundle = tmp_path / "b.zip"
+        assert (await export_command(engine, org=str(ids["org"]), out=bundle, storage=storage, roles=SRC)).ok
+    finally:
+        await engine.dispose()
+    async with _empty_server() as target:
+        same = await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "same", monkeypatch), roles=SRC)
+        assert same.ok, same.notes
+        assert _tree(tmp_path / "same") == {} and await _count(target, "organizations") == 0
+        like_ours = StorageRoles(provider="local", memo="elsewhere", avatars="avatars", channel_media="channel-media")
+        assert not (await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "diff", monkeypatch), roles=like_ours)).ok
+    assert select
+
+
+async def test_an_organization_whose_slug_looks_like_an_id_is_found_by_it(tmp_path, monkeypatch):
+    from sqlalchemy import update
+
+    from app.core.database import Base
+    from app.services.org_transfer.commands import resolve_organization
+
+    ids, engine, _ = await _source(tmp_path, monkeypatch)
+    try:
+        slug = str(uuid.uuid4())
+        async with engine.begin() as conn:
+            await conn.execute(update(Base.metadata.tables["organizations"]).where(Base.metadata.tables["organizations"].c.id == ids["org"]).values(slug=slug))
+        assert await resolve_organization(engine, slug) == ids["org"] and await resolve_organization(engine, str(ids["org"])) == ids["org"]
+        assert await resolve_organization(engine, str(uuid.uuid4())) is None
+    finally:
+        await engine.dispose()
+
+
 async def test_the_command_line_parses_runs_and_prints_json(tmp_path, monkeypatch):
     from app.services.org_transfer.__main__ import build_parser, run
 
