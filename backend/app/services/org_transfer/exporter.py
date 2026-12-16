@@ -157,12 +157,26 @@ def _in_org(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
 
 
 def row_of_another_organization(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
-    """a row of `table` that is POSITIVELY another organization's. A table the bundle does not carry is told by its own `org_id` — a row with none (an unconfirmed computer setup) belongs
-    to nobody, so it is not «outside»; a carried table is told by the registry's condition."""
-    if TABLES[table].kind != EXCLUDE:
-        return not_(func.coalesce(table_where(table, org_id), false()))
-    c = Base.metadata.tables[table].c.org_id
-    return and_(c.is_not(None), c != org_id)
+    """a row of `table` that is POSITIVELY another organization's — not «not this one's». A row that belongs to nobody (an unconfirmed computer setup with no `org_id`, a user who is a member
+    of no organization, a child whose parent is gone) is not another's: an id naming it names no organization's row. A user who is a member of this organization AND of another one is this
+    one's (the registry says so: the person moves with the organization)."""
+    spec = TABLES[table]
+    tbl = Base.metadata.tables[table]
+    if spec.kind == ROOT:
+        return tbl.c.id != org_id
+    if spec.kind == USERS:
+        om, mem = Base.metadata.tables["org_members"], Base.metadata.tables["members"]
+        elsewhere = or_(
+            tbl.c.id.in_(select(om.c.user_id).where(om.c.org_id != org_id)),
+            tbl.c.id.in_(select(mem.c.user_id).where(and_(mem.c.org_id != org_id, mem.c.user_id.is_not(None)))),
+        )
+        return and_(elsewhere, not_(func.coalesce(table_where(table, org_id), false())))
+    if spec.kind == CHILD:
+        assert spec.via is not None
+        col, parent = spec.via
+        ptbl = Base.metadata.tables[parent]
+        return tbl.c[col].in_(select(ptbl.c.id).where(row_of_another_organization(parent, org_id)))
+    return and_(tbl.c.org_id.is_not(None), tbl.c.org_id != org_id)  # ORG, and a table the bundle does not carry (told by its own org_id)
 
 
 def _names_a_row_of_organization(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:

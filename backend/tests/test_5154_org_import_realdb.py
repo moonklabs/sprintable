@@ -210,6 +210,32 @@ async def test_a_reference_the_database_does_not_enforce_names_nothing_and_is_ta
             assert (await c.execute(select(T["organizations"].c.id).where(T["organizations"].c.id == ids["org"]))).first() is None
 
 
+async def test_an_id_naming_a_person_of_no_organization_on_this_server_is_taken(tmp_path):
+    """a user who belongs to no organization names no organization's row: not «another organization's» (story 5154 piece 3c, from the independent review)"""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    loose = uuid.uuid4()
+
+    async def mutate(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content="from a loose person", sender_id=ids["agent"]))
+
+    ids, bundle0 = await _export_seeded(tmp_path, "loose", extras=False, mutate=mutate)
+    bundle = _rewrite(bundle0, tmp_path / "loose-edited.zip", lambda t, rows: [{**r, "sender_id": str(loose)} if r["content"] == "from a loose person" else r for r in rows] if t == "conversation_messages" else rows)
+    T = Base.metadata.tables
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            await c.execute(T["users"].insert().values(id=loose, email=f"loose-{uuid.uuid4().hex[:8]}@example.test", hashed_password=f"pw-{uuid.uuid4().hex}", display_name="Loose"))
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        async with target.connect() as c:
+            assert (await c.execute(select(T["conversation_messages"].c.sender_id).where(T["conversation_messages"].c.content == "from a loose person"))).scalars().all() == [loose]
+
+
 async def test_a_declared_foreign_key_that_names_nothing_in_the_bundle_is_refused_or_emptied_when_it_may_be(tmp_path):
     """what the database enforces cannot name nothing: a `thread_id` that points at a message the bundle does not hold is refused (table · column · count), or emptied when the operator says
     so and the column may be NULL."""
