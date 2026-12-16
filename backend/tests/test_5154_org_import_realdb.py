@@ -841,3 +841,99 @@ async def test_another_organizations_id_in_another_spelling_is_the_same_row_and_
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target, r)
         assert "session_records.setup_id: 2 row(s) name a row that belongs to another organization" in str(e.value)
+
+
+async def test_a_row_with_an_empty_optional_reference_beside_a_foreign_one_is_refused_cleanly(tmp_path):
+    """story 5154 piece 3b — `agent_hitl_requests.run_id` may be empty: the count of the refusal must not trip over the row that has none."""
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    x_run = uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        for title, run in (("with-run", x_run), ("no-run", None)):
+            await conn.execute(T["agent_hitl_requests"].insert().values(
+                org_id=ids["org"], project_id=ids["project"], agent_id=ids["agent"], title=title, prompt="p", requested_for=ids["owner_member"], run_id=run))
+
+    ids, bundle = await _export_seeded(tmp_path, label="emptyref", extras=False, mutate=seed)
+    T = Base.metadata.tables
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder5")
+            await c.execute(T["agent_runs"].insert().values(id=x_run, org_id=other["org"], project_id=other["project"], agent_id=other["agent"], trigger="manual", status="running"))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "agent_hitl_requests.run_id: 1 row(s) name a row that belongs to another organization" in str(e.value)
+        assert await _count(target, "agent_hitl_requests") == 0 and text  # nothing written
+
+
+async def test_a_writer_holding_a_table_the_last_check_reads_makes_the_import_stop_with_a_refusal_not_hang(tmp_path, monkeypatch):
+    """story 5154 piece 3b — the last check takes a SHARE lock on the tables it reads; a writer that holds one longer than LOCK_TIMEOUT ends the import with a refusal, nothing written."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer import importer as importer_mod
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["session_records"].insert().values(
+            seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=uuid.uuid4(), owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id="l1",
+            kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=1, byte_size=1, envelope={"v": 1, "ct": "l1"}))
+
+    ids, bundle = await _export_seeded(tmp_path, label="lock", extras=False, mutate=seed)
+    monkeypatch.setattr(importer_mod, "LOCK_TIMEOUT", "300ms")
+    async with _empty_server() as target:
+        async with target.connect() as holder:
+            trans = await holder.begin()
+            await holder.execute(text("LOCK TABLE desktop_setups IN ROW EXCLUSIVE MODE"))
+            try:
+                with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+                    await asyncio.wait_for(import_bundle(target, r), timeout=30)
+                assert "held by a writer" in str(e.value)
+            finally:
+                await trans.rollback()
+        assert await _count(target, "session_records") == 0
+
+
+async def test_the_short_wait_of_the_last_check_does_not_stay_on_for_the_rest_of_the_import(tmp_path, monkeypatch):
+    """story 5154 piece 3b — only the table locks of the last check wait `LOCK_TIMEOUT`; the sequence step after it (an EXCLUSIVE lock on every table with a counter) keeps the
+    server's own wait, so a writer that lets go a moment later does not turn a good import into an error."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer import importer as importer_mod
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["session_records"].insert().values(
+            seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=uuid.uuid4(), owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id="k1",
+            kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=1, byte_size=1, envelope={"v": 1, "ct": "k1"}))
+
+    ids, bundle = await _export_seeded(tmp_path, label="keep", extras=False, mutate=seed)
+    monkeypatch.setattr(importer_mod, "LOCK_TIMEOUT", "300ms")
+    async with _empty_server() as target:
+        async with target.connect() as holder:
+            trans = await holder.begin()
+            await holder.execute(text("LOCK TABLE session_records IN ROW EXCLUSIVE MODE"))
+
+            async def let_go():
+                await asyncio.sleep(2)
+                await trans.rollback()
+
+            task = asyncio.create_task(let_go())
+            with BundleReader(bundle) as r:
+                rep = await asyncio.wait_for(import_bundle(target, r), timeout=60)
+            await task
+        assert rep.tables["session_records"].inserted == 1

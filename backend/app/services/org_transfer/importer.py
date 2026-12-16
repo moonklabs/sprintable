@@ -17,6 +17,7 @@ from typing import Any
 
 from sqlalchemy import bindparam, func, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.types import JSON
 
@@ -128,6 +129,21 @@ def kept_refs_to_tables_not_carried(reader: BundleReader) -> dict[str, int]:
     return out
 
 
+#: how long the import waits for the table locks of the last check (a writer holding a table this long is a reason to try again, not to hang)
+LOCK_TIMEOUT = "15s"
+_LOCK_REFUSED = frozenset({"55P03", "40P01"})  # lock_not_available · deadlock_detected
+
+
+def _sqlstate(exc: BaseException) -> str | None:
+    orig = getattr(exc, "orig", None)
+    for e in (orig, getattr(orig, "__cause__", None)):
+        for attr in ("sqlstate", "pgcode"):
+            code = getattr(e, attr, None)
+            if isinstance(code, str):
+                return code
+    return None
+
+
 def _canonical_id(value: Any) -> str:
     """the id as the database writes it (lower case, hyphenated) — a value that is no UUID never gets here: reading it into the column (`decode_value`) already refused it"""
     return str(uuid.UUID(value))
@@ -146,8 +162,16 @@ async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleRea
     wanted_tables = sorted({t for r in rules for t in (r.targets or tuple(ENTITY_TABLE.values()))})
     present = {t for t in wanted_tables if (await conn.execute(text("SELECT to_regclass(quote_ident(:n)) IS NOT NULL"), {"n": t})).scalar_one()}
     quote = conn.dialect.identifier_preparer.quote
-    for t in sorted(present):
-        await conn.execute(text(f"LOCK TABLE {quote(t)} IN SHARE MODE"))  # noqa: S608 — a table name of the models, quoted
+    previous = (await conn.execute(text("SHOW lock_timeout"))).scalar_one()
+    await conn.execute(text("SELECT set_config('lock_timeout', :t, true)"), {"t": LOCK_TIMEOUT})
+    try:
+        for t in sorted(present):
+            await conn.execute(text(f"LOCK TABLE {quote(t)} IN SHARE MODE"))  # noqa: S608 — a table name of the models, quoted
+    except DBAPIError as exc:
+        if _sqlstate(exc) in _LOCK_REFUSED:
+            raise ImportRefused("a table the last check reads is held by a writer on this server", [f"no lock within {LOCK_TIMEOUT} (or a deadlock with another writer) — nothing was written; try again"]) from exc
+        raise
+    await conn.execute(text("SELECT set_config('lock_timeout', :t, true)"), {"t": previous})
     problems: list[str] = []
     for rule in rules:
         by_target: dict[str, set[str]] = {}
@@ -178,7 +202,7 @@ async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleRea
                 chunk = [uuid.UUID(x) for x in wanted[i:i + 5000]]
                 foreign.update(str(x) for x in (await conn.execute(select(tbl.c.id).where(tbl.c.id.in_(chunk), row_of_another_organization(target, mine)))).scalars())
         if foreign:
-            n = sum(1 for row in reader.rows(rule.table) if _canonical_id(row.get(rule.column)) in foreign)
+            n = sum(1 for row in reader.rows(rule.table) if row.get(rule.column) is not None and _canonical_id(row[rule.column]) in foreign)
             problems.append(f"{rule.table}.{rule.column}: {n} row(s) name a row that belongs to another organization on this server (e.g. {', '.join(sorted(foreign)[:3])})")
     return problems
 
