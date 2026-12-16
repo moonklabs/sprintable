@@ -11,7 +11,7 @@
     "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows.",
     "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
-    "A row whose path names a resource id, or whose allowed body names a linked id (`link_fields`), has the cell `resource_scope_check`: whether the server checks that the resource belongs to the binding scope. It is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
+    "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
     "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read."
   ],
   "link_fields": [
@@ -157,10 +157,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -264,27 +265,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
-      ],
-      "active": false
-    },
-    {
-      "method": "GET",
-      "path": "/api/conversations/recent-outside-project",
-      "kind": "read",
-      "query": null,
-      "body": null,
-      "body_cap_bytes": 0,
-      "content_kind": "none",
-      "response_kind": null,
-      "idempotency": "n/a",
-      "resource_scope_check": "n/a",
-      "blank_cells": [
-        "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -298,10 +283,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -405,10 +391,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -422,10 +409,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -547,10 +535,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -564,10 +553,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
-      "resource_scope_check": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -968,6 +958,11 @@
     {
       "method": "DELETE",
       "path": "/api/stories/{id}/rejected-relations/{targetId}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/recent-outside-project",
+      "reason": "its purpose is to show conversations OUTSIDE the bound project (web route header: «the caller's recent conversations outside the current project»); a bound session must not see them"
     },
     {
       "method": "GET",

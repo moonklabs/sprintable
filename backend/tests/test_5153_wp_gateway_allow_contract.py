@@ -30,7 +30,6 @@ CELLS_WRITE = ("response_kind", "idempotency")
 APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
-    ('GET', '/api/conversations/recent-outside-project'),
     ('GET', '/api/conversations/unread-count'),
     ('GET', '/api/conversations/{conversation_id}'),
     ('GET', '/api/conversations/{conversation_id}/messages'),
@@ -237,11 +236,8 @@ def test_every_row_is_a_real_route_and_every_route_is_classified():
 
 
 def _required_cells(c: dict, r: dict) -> tuple[str, ...]:
-    """the cells a row needs: the base cells, plus `resource_scope_check` when the path names a resource id or the allowed body names a linked id."""
-    base = CELLS_WRITE if r["kind"] == "write" else CELLS_READ
-    links = set(c["link_fields"])
-    needs_scope = "{" in r["path"] or bool(r["kind"] == "write" and links & set(r["body"]["allowed"]))
-    return base + (("resource_scope_check",) if needs_scope else ())
+    """the cells a row needs: the base cells plus `resource_scope_check` — EVERY row, no «n/a». A list row without a path id is not narrowed to the bound project by that fact."""
+    return (CELLS_WRITE if r["kind"] == "write" else CELLS_READ) + ("resource_scope_check",)
 
 
 def test_every_row_names_a_real_exported_handler():
@@ -260,11 +256,13 @@ def test_a_row_with_a_blank_cell_is_never_active():
         blank = sorted(k for k in cells if r.get(k) is None)
         assert sorted(r["blank_cells"]) == blank, f'{r["method"]} {r["path"]}: blank_cells {r["blank_cells"]} != the cells that are null {blank}'
         assert r["active"] == (not blank), f'{r["method"]} {r["path"]}: active must be exactly «no blank cell»'
-        if "resource_scope_check" not in cells:
-            assert r.get("resource_scope_check") == "n/a", f'{r["method"]} {r["path"]}: a row with no resource id says n/a'
+        v = r.get("resource_scope_check")
+        assert v is None or (isinstance(v, str) and len(v) >= 20 and v.strip().lower() != "n/a"), (
+            f'{r["method"]} {r["path"]}: resource_scope_check must be blank or say HOW the response is limited to the bound project — never «n/a»')
     assert c["active_rows"] == sum(1 for r in c["allow"] if r["active"])
     for key in ("GET /api/stories/{id}", "PATCH /api/stories/{id}"):
         assert key in c["resource_scope_notes"], f"the read fact for {key} must stay recorded"
+    assert "n/a" not in json.dumps([r.get("resource_scope_check") for r in c["allow"]]), "no row may say n/a for the scope check"
 
 
 def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
@@ -284,6 +282,7 @@ def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
         ("POST", "/api/stories/{id}/request-verification"), ("POST", "/api/docs/{id}/transition"), ("GET", "/api/docs/{id}/share"), ("POST", "/api/docs/{id}/share"),
         ("PATCH", "/api/stories/bulk"), ("POST", "/api/docs/reorder"), ("DELETE", "/api/stories/{id}"), ("DELETE", "/api/docs/{id}"), ("POST", "/api/conversations"),
         ("PATCH", "/api/conversations/{conversation_id}"), ("POST", "/api/conversations/{conversation_id}/participants"), ("POST", "/api/stories/{id}/workflow-line/withdraw"),
+        ("GET", "/api/conversations/recent-outside-project"),  # its purpose is to show conversations OUTSIDE the bound project
     }
     excl = {(r["method"], r["path"]) for r in c["excluded_routes"]}
     assert must_be_excluded <= excl, f"must stay excluded: {sorted(must_be_excluded - excl)}"
