@@ -652,5 +652,6 @@ async def test_a_sealed_record_is_carried_byte_for_byte_even_where_a_piece_looks
         assert got == {f"r{n}": env for n, env in envs.items()}
         assert manifest["json_policy"]["sealed_carried_as_written"] == ["session_records.envelope"]
         assert "session_records.envelope" not in manifest["json_scrubbed"] and "session_records.envelope" not in manifest["json_blanked_keys"]
+        assert "session_records.envelope" not in manifest["secret_shaped_strings"]  # not read at all, so not counted either
     finally:
         await engine.dispose()

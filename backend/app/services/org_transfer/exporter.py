@@ -281,9 +281,11 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                 out.write(line)
                                 h.update(line)
                                 res.rows += 1
-                                n = sum(_count_secret_shapes(v) for v in values.values())
+                                # (a SEALED value is not read at all — not even counted)
+                                counted = {k: v for k, v in values.items() if JSON_POLICY.get((name, k)) != SEALED}
+                                n = sum(_count_secret_shapes(v) for v in counted.values())
                                 if n:
-                                    for k, v in values.items():
+                                    for k, v in counted.items():
                                         m = _count_secret_shapes(v)
                                         if m:
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
