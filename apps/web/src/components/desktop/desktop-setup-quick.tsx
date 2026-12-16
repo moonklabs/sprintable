@@ -566,7 +566,7 @@ export function DesktopSetupAgent({ query, onTeam }: { query: SetupQuery; onTeam
     // leaving a project (or the page): nothing of its answer is kept for the next one — A → B → A never shows A's old list while A is read again (self-QA)
     return () => { off = true; clearTimeout(limit); setRead(null); };
   }, [wanted, project]);
-  const fallback = <DesktopSetup code={query.code} runtimes={query.runtimes} blocked={query.blocked} setupId={query.setupId} old={query.old ?? []} canMove={query.canMove === true} preselect={query.agent ?? null} appRuntimeWords={query.appRuntimeWords ?? []} />;
+  const fallback = <DesktopSetup code={query.code} runtimes={query.runtimes} blocked={query.blocked} setupId={query.setupId} old={query.old ?? []} canMove={query.canMove === true} preselect={query.agent ?? null} appRuntimeWords={query.appRuntimeWords ?? []} canWorkdir={query.canWorkdir === true} initialKind={query.kind === 'move' ? 'move' : 'recipe'} />; // story 5212: the fall keeps what the address said (the app's `caps=workdir` · `kind=move`) — the same two props the other call site hands over
   if (!wanted) return fallback;
   if (!read || read.project !== project) return <Card className="p-6"><Loader2 className="size-ds-icon-sm animate-spin" aria-label={t('loading')} /></Card>;
   const found = gone ? undefined : read.agents?.find((a) => a.id === query.agent);
