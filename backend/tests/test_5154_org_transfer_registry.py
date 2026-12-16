@@ -487,8 +487,9 @@ def test_the_tables_whose_ids_an_allowed_key_names_are_declared():
 EXPECTED_LEDGER = {
     "declared foreign key — the database keeps the row there; only another organization's row leaves out": 72,
     "a person — a removed (deactivated) member's row stays there, so it stays; an id of nobody or of another organization leaves out": 46,
-    "a soft reference to a carried table — a missing row or one of another organization leaves out, so the new server can find every id": 46,
-    "typed (id + type) — a missing row or one of another organization leaves out, so the new server can find every id": 15,
+    "a soft reference to a carried table — a missing row or one of another organization leaves out, so the new server can find every id": 43,
+    "typed (id + type) — a missing row or one of another organization leaves out, so the new server can find every id": 17,
+    "a row meant to outlive what it names (a published post and its story) — a missing row stays as written, another organization's row leaves out": 1,
     "not carried — a missing row stays as written, another organization's row leaves out": 4,
     "a log names what was deleted — a missing row stays as written, another organization's row leaves out": 1,
 }
@@ -506,7 +507,9 @@ def test_every_rule_that_can_leave_a_row_out_is_listed_by_what_it_does_with_a_mi
     for r in RR.ref_rules():
         if r.nullable:
             continue
-        if r.absent_ok and r.type_column is None:
+        if r.absent_ok and r.type_column is None and (r.table, r.column) in RR.ABSENT_OK_SOFT:
+            kinds["a row meant to outlive what it names (a published post and its story) — a missing row stays as written, another organization's row leaves out"] += 1
+        elif r.absent_ok and r.type_column is None:
             kinds["not carried — a missing row stays as written, another organization's row leaves out"] += 1
         elif r.absent_ok:
             kinds["a log names what was deleted — a missing row stays as written, another organization's row leaves out"] += 1
@@ -521,4 +524,4 @@ def test_every_rule_that_can_leave_a_row_out_is_listed_by_what_it_does_with_a_mi
     assert dict(kinds) == EXPECTED_LEDGER
     # what stays when the row is missing is exactly the not-carried targets plus the deletion log — nothing else
     stays = {(r.table, r.column) for r in RR.ref_rules() if r.absent_ok}
-    assert stays == set(RR.EXCLUDED_TARGETS) | set(RR.ABSENT_OK_TYPED)
+    assert stays == set(RR.EXCLUDED_TARGETS) | set(RR.ABSENT_OK_TYPED) | set(RR.ABSENT_OK_SOFT)

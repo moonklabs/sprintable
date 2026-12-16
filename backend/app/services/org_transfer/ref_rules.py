@@ -26,7 +26,7 @@ _MEMBER_RE = re.compile(r"(^|_)member_id$")
 #: soft columns that name ONE carried table (the column name alone does not say which): (table, column) → the table it points into
 SOFT_TARGETS: dict[tuple[str, str], tuple[str, ...]] = {
     **{k: ("stories",) for k in (
-        ("channel_post_drafts", "work_item_id"), ("evidence", "work_item_id"), ("gate", "work_item_id"), ("hitl_gate_audit", "work_item_id"), ("insight_snapshots", "work_item_id"),
+        ("channel_post_drafts", "work_item_id"), ("hitl_gate_audit", "work_item_id"), ("insight_snapshots", "work_item_id"),
         ("material_lineage", "work_item_id"), ("site_post_drafts", "work_item_id"), ("channel_post_comments", "linked_story_id"), ("recipe_repeat_schedules", "last_story_id"),
         ("site_posts", "source_story_id"), ("visual_artifacts", "story_id"),
     )},
@@ -79,6 +79,8 @@ ENTITY_TABLE: dict[str, str] = {
     "judgment": "judgments",
     # the one line the agent-retire batch writes into the deletion log names the organization itself (`entity_id = org_id`)
     "agent_retire": "organizations",
+    # gate work item types that are not a story / task / doc …: a loop run, a workflow line version, and the two standalone anchors whose work_item_id IS the gate (gate_service.py)
+    "loop": "loop_runs", "wf_line_version": "workflow_line_definition_versions", "agent_decision": "gate", "support_escalation": "gate",
 }
 
 #: (table, id column) → the column that says what kind of row the id is. Both ends of a link (`source_id`/`target_id`) each have their own type column.
@@ -94,11 +96,18 @@ TYPED_REFS: dict[tuple[str, str], str] = {
     ("workflow_line_step_runs", "entity_id"): "entity_type",
     # `publication_id` is polymorphic (models/insight_snapshot.py): a `site_posts` id when the kind is `site_post`, a `channel_publications` id when it is `channel_publication`
     ("insight_snapshots", "publication_id"): "publication_kind",
+    # a work item is a story, a task, a doc, an epic, a sprint … — the row says which (`evidence`: story | task; `gate`: also a loop run, a hypothesis, a visual artifact, a workflow line
+    # version, or the gate itself for the standalone «agent_decision» / «support_escalation» anchors)
+    ("evidence", "work_item_id"): "work_item_type", ("gate", "work_item_id"): "work_item_type",
 }
 
 #: typed references whose row may be GONE by design — a deletion log names the thing that was deleted. For these a row is left out only when the id is positively a row of ANOTHER
 #: organization; an id that names nothing stays as written, and the importer does not count it as dangling
 ABSENT_OK_TYPED: frozenset[tuple[str, str]] = frozenset({("deletion_audit_logs", "entity_id")})
+
+#: soft references to a CARRIED table whose row is meant to outlive what it names: a published post stays when the story it came from is deleted (the story route hard-deletes it).
+#: Same rule as above: only a row of ANOTHER organization is refused
+ABSENT_OK_SOFT: frozenset[tuple[str, str]] = frozenset({("site_posts", "source_story_id")})
 
 #: ids of rows in a table the bundle does NOT carry (a connection, a desktop setup …): checked against THAT table — the id must be a row of this organization — and kept
 #: (the new server makes the row again; piece 2's import says how many such references it met). column → the not-carried table
@@ -173,7 +182,7 @@ def ref_rules() -> list[RefRule]:
             elif (n, c.name) in EXCLUDED_TARGETS:
                 rules.append(RefRule(n, c.name, (EXCLUDED_TARGETS[(n, c.name)],), bool(c.nullable), False, absent_ok=True))
             elif (n, c.name) in SOFT_TARGETS:
-                rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False))
+                rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False, absent_ok=(n, c.name) in ABSENT_OK_SOFT))
             elif (target := _named_table(c.name, carried)) is not None and target != n:
                 rules.append(RefRule(n, c.name, (target,), bool(c.nullable), False))
     return rules

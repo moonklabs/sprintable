@@ -703,3 +703,24 @@ async def test_two_records_without_a_computer_row_go_out_come_in_and_go_out_agai
         again = await export_org(target, ids["org"], tmp_path / "nosetup-again.zip", exported_at=NOW)
         assert rows_of(again.path) == 2
         assert _tables_of(again.path)["session_records"] == _tables_of(bundle)["session_records"]
+
+
+async def test_with_dangling_empty_a_typed_reference_that_lands_inside_the_bundle_is_kept(tmp_path):
+    """story 5154 piece 3b — `RefIndex.dangles` needs the row to read a typed reference's type word; the «empty» mode called it without the row, so EVERY typed reference was emptied
+    (and a required one then failed on NOT NULL)."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    async def seed(conn, ids):
+        await conn.execute(Base.metadata.tables["evidence"].insert().values(id=uuid.uuid4(), org_id=ids["org"], work_item_id=ids["story"], work_item_type="story", type="url", ref="typed-ok"))
+
+    ids, bundle = await _export_seeded(tmp_path, label="typed", extras=False, mutate=seed)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r, dangling="empty")
+        e = Base.metadata.tables["evidence"]
+        async with target.connect() as c:
+            assert (await c.execute(select(e.c.work_item_id).where(e.c.ref == "typed-ok"))).scalar_one() == ids["story"]

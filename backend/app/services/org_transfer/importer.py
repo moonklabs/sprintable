@@ -346,7 +346,7 @@ async def _insert_table(
             v = raw[c]
             if c in user_cols and v is not None:
                 v = user_map.get(v, v)
-            if c in rules and index.dangles(rules[c], v) and dangling == "empty":
+            if c in rules and index.dangles(rules[c], v, raw) and dangling == "empty":
                 v = None
                 rep.emptied_refs += 1
             raw[c] = v

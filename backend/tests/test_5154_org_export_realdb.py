@@ -758,3 +758,87 @@ async def test_a_deletion_log_stays_when_the_thing_it_names_is_gone_and_goes_onl
         assert str(b["story"]) not in everything.decode("utf-8")
     finally:
         await engine.dispose()
+
+
+async def test_a_gate_and_evidence_of_a_task_or_a_standalone_anchor_stay_and_one_of_another_organizations_task_does_not(tmp_path):
+    """story 5154 piece 3b — `gate.work_item_id` and `evidence.work_item_id` name a story, a task, a doc, an epic … — the row's own `work_item_type` says which. The rule read them as
+    stories only, so a task's gate and a task's evidence were left out."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a, b = await _seed_org(conn, "wi-a"), await _seed_org(conn, "wi-b")
+            task_a, task_b, anchor = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["tasks"].insert().values(id=task_a, org_id=a["org"], story_id=a["story"], title="ta"))
+            await conn.execute(T["tasks"].insert().values(id=task_b, org_id=b["org"], story_id=b["story"], title="tb"))
+            await conn.execute(T["gate"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=task_a, work_item_type="task", gate_type="qa_review"))
+            await conn.execute(T["gate"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=a["doc"], work_item_type="doc", gate_type="doc_approval"))
+            await conn.execute(T["gate"].insert().values(id=anchor, org_id=a["org"], work_item_id=anchor, work_item_type="agent_decision", gate_type="agent_decision"))
+            await conn.execute(T["gate"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=task_b, work_item_type="task", gate_type="qa_review"))  # another organization's task
+            for ref, (wid, wtype) in {"ev-task": (task_a, "task"), "ev-story": (a["story"], "story"), "ev-theirs": (task_b, "task")}.items():
+                await conn.execute(T["evidence"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=wid, work_item_type=wtype, type="url", ref=ref))
+        dest = tmp_path / "wi.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, everything = _read_bundle(dest)
+        assert sorted((r["work_item_type"], r["gate_type"]) for r in data["gate"]) == [("agent_decision", "agent_decision"), ("doc", "doc_approval"), ("task", "qa_review")]
+        assert sorted(r["ref"] for r in data["evidence"]) == ["ev-story", "ev-task"]
+        cut = manifest["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"]
+        assert cut["gate"] == 1 and cut["evidence"] == 1
+        assert str(task_b).encode() not in everything
+    finally:
+        await engine.dispose()
+
+
+async def test_a_published_post_stays_when_the_story_it_came_from_was_deleted_and_one_naming_another_organizations_story_does_not(tmp_path):
+    """story 5154 piece 3b — the story route hard-deletes a story and leaves the published posts made from it: the post is the organization's, and stays."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a, b = await _seed_org(conn, "post-a"), await _seed_org(conn, "post-b")
+            gate = uuid.uuid4()
+            await conn.execute(T["gate"].insert().values(id=gate, org_id=a["org"], work_item_id=a["story"], work_item_type="story", gate_type="site_post"))
+            gone_story = uuid.uuid4()
+            for slug, story in (("gone", gone_story), ("live", a["story"]), ("theirs", b["story"])):
+                await conn.execute(T["site_posts"].insert().values(
+                    id=uuid.uuid4(), org_id=a["org"], lang="ko", slug=f"{slug}-{uuid.uuid4().hex[:6]}", title=slug, summary="s", body_md="b", published_at=NOW, source_story_id=story, gate_id=gate))
+        dest = tmp_path / "post.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, everything = _read_bundle(dest)
+        assert sorted(r["title"] for r in data["site_posts"]) == ["gone", "live"]
+        assert manifest["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"]["site_posts"] == 1
+        assert str(b["story"]).encode() not in everything
+    finally:
+        await engine.dispose()
+
+
+async def test_a_computer_row_with_no_organization_is_nobodys_else_and_its_record_stays(tmp_path):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "noorg")
+            setup = uuid.uuid4()
+            await conn.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=None))
+            await conn.execute(_record(T, a, setup, "noorg-1", 1))
+        dest = tmp_path / "noorg.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        _, data, _ = _read_bundle(dest)
+        assert [r["record_id"] for r in data["session_records"]] == ["noorg-1"]
+    finally:
+        await engine.dispose()
