@@ -98,6 +98,20 @@ def check_columns(reader: BundleReader) -> list[str]:
     return problems
 
 
+async def live_foreign_keys(conn: AsyncConnection, names: list[str]) -> tuple[tuple[str, str, str, bool], ...]:
+    """The foreign keys the TARGET database enforces between the named tables, as (child, parent, column, nullable). The models do not declare every one (a migration may add a key the model
+    lacks: project_access.member_id → members), and an insert in an order that ignores such a key fails on the database — so the order is planned from the database's own keys too."""
+    rows = (await conn.execute(text(
+        "SELECT cl.relname, pl.relname, a.attname, NOT a.attnotnull "
+        "FROM pg_constraint c "
+        "JOIN pg_class cl ON cl.oid = c.conrelid JOIN pg_class pl ON pl.oid = c.confrelid "
+        "JOIN LATERAL unnest(c.conkey) AS k(attnum) ON true "
+        "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum "
+        "WHERE c.contype = 'f' AND c.conrelid = ANY (SELECT to_regclass(quote_ident(n)) FROM unnest(CAST(:names AS text[])) AS n) "
+        "ORDER BY 1, 2, 3"), {"names": list(names)})).all()
+    return tuple((r[0], r[1], r[2], bool(r[3])) for r in rows)
+
+
 async def check_live_columns(conn: AsyncConnection, reader: BundleReader) -> list[str]:
     """The same fit as `check_columns`, but against the tables THIS DATABASE really has (the way an unqualified INSERT finds them), not against the models of the code that
     runs the import. A server whose database is older (or newer) than the code — the app's own server at its pinned version, a database whose migrations are not all applied — must
@@ -162,8 +176,6 @@ async def import_bundle(
             "rows of the bundle point at something the bundle does not hold",
             [f"{d.table}.{d.column}: {d.count} row(s) → none of {list(d.targets)} (e.g. {', '.join(d.examples)})" + ("" if d.nullable else " · the column cannot be emptied") for d in hard],
         )
-    plan = build_plan()
-
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
@@ -171,6 +183,7 @@ async def import_bundle(
             live_problems = await check_live_columns(conn, reader)
             if live_problems:
                 raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
+            plan = build_plan(await live_foreign_keys(conn, [t for t in reader.tables]))
             await _check_organization(conn, org)
             skip_users = await _check_people(conn, reader, user_map)
             deferred_work: list[tuple[str, list[dict[str, Any]]]] = []

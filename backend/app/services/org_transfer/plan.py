@@ -25,7 +25,8 @@ class ImportPlan:
     deferred: dict[str, tuple[str, ...]]
 
 
-def build_plan() -> ImportPlan:
+def build_plan(extra_edges: tuple[tuple[str, str, str, bool], ...] = ()) -> ImportPlan:
+    """`extra_edges`: (child, parent, column, nullable) links the TARGET database has that the models do not declare (a foreign key a migration added) — the order must follow what the database enforces."""
     carried = sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
     edges: list[tuple[str, str, str, bool]] = []  # (child, parent, column, nullable)
     for n in carried:
@@ -33,6 +34,11 @@ def build_plan() -> ImportPlan:
             parent = fk.column.table.name
             if parent in TABLES and TABLES[parent].kind != EXCLUDE:
                 edges.append((n, parent, fk.parent.name, bool(fk.parent.nullable)))
+    seen = {(c, p, col) for c, p, col, _ in edges}
+    for c, p, col, nullable in extra_edges:
+        if c in carried and p in carried and (c, p, col) not in seen:
+            edges.append((c, p, col, nullable))
+            seen.add((c, p, col))
     graph: dict[str, set[str]] = defaultdict(set)
     for child, parent, _, _ in edges:
         graph[child].add(parent)

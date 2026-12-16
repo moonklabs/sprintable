@@ -484,3 +484,18 @@ async def test_a_database_column_the_bundle_does_not_carry_is_fine_when_it_fills
 
         async with target.connect() as c:
             assert (await c.execute(text("SELECT count(*) FROM docs WHERE zz_default <> 'filled'"))).scalar_one() == 0
+
+
+async def test_a_foreign_key_only_the_database_has_decides_the_order_too(tmp_path):
+    """a migration can add a key the model does not declare (project_access.member_id → members, measured on a database built by the migrations): the rows of the parent must come first"""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE project_access ADD CONSTRAINT fk_zz_5154 FOREIGN KEY (member_id) REFERENCES members(id)")
+        with BundleReader(bundle) as r:
+            first = await import_bundle(target, r)
+        assert first.tables["project_access"].inserted > 0
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r)).inserted_total == 0
