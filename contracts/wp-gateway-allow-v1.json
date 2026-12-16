@@ -18,11 +18,14 @@
     "epic_id",
     "parent_id",
     "thread_id",
-    "mentioned_ids"
+    "mentioned_ids",
+    "work_item"
   ],
   "resource_scope_notes": {
     "GET /api/stories/{id}": "read: the web route compares the story project with the caller project only for AGENT callers (apps/web/.../stories/[id]/route.ts GET); a person caller is left to the backend",
     "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
+    "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
+    "POST /api/conversations/{conversation_id}/messages": "read (backend/app/routers/conversations.py HttpSendMessageRequest.work_item): the body names a story or doc by id; whether the server checks that resource against the caller scope is not read yet",
     "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first"
   },
   "allowed_groups": [

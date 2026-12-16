@@ -26,6 +26,45 @@ METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 CELLS_READ = ("query", "response_kind")
 CELLS_WRITE = ("response_kind", "idempotency")
 
+# the approved shape of the table: changing the allowed groups or the set of rows is a reviewed change to THIS file as well as to the JSON
+APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream']
+APPROVED_ROWS = {
+    ('GET', '/api/conversations'),
+    ('GET', '/api/conversations/recent-outside-project'),
+    ('GET', '/api/conversations/unread-count'),
+    ('GET', '/api/conversations/{conversation_id}'),
+    ('GET', '/api/conversations/{conversation_id}/messages'),
+    ('GET', '/api/conversations/{conversation_id}/messages/search'),
+    ('GET', '/api/conversations/{conversation_id}/messages/{message_id}'),
+    ('GET', '/api/conversations/{conversation_id}/working'),
+    ('GET', '/api/docs'),
+    ('GET', '/api/docs/preview'),
+    ('GET', '/api/docs/{id}'),
+    ('GET', '/api/docs/{id}/backlinks'),
+    ('GET', '/api/docs/{id}/comments'),
+    ('GET', '/api/docs/{id}/revisions'),
+    ('GET', '/api/docs/{id}/summary'),
+    ('GET', '/api/docs/{id}/updated-at'),
+    ('GET', '/api/event-stream'),
+    ('GET', '/api/stories'),
+    ('GET', '/api/stories/backlog'),
+    ('GET', '/api/stories/{id}'),
+    ('GET', '/api/stories/{id}/activities'),
+    ('GET', '/api/stories/{id}/backlinks'),
+    ('GET', '/api/stories/{id}/comments'),
+    ('GET', '/api/stories/{id}/references'),
+    ('PATCH', '/api/docs/{id}'),
+    ('PATCH', '/api/stories/{id}'),
+    ('PATCH', '/api/stories/{id}/status'),
+    ('POST', '/api/conversations/{conversation_id}/messages'),
+    ('POST', '/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer'),
+    ('POST', '/api/conversations/{conversation_id}/read'),
+    ('POST', '/api/docs'),
+    ('POST', '/api/docs/{id}/comments'),
+    ('POST', '/api/stories'),
+    ('POST', '/api/stories/{id}/comments'),
+}
+
 
 def _load() -> dict:
     return json.loads(CONTRACT.read_text(encoding="utf-8"))
@@ -35,16 +74,27 @@ def _brace(path: str) -> str:
     return re.sub(r"\[([A-Za-z_]+)\]", r"{\1}", path)
 
 
+def _strip_comments(text: str) -> str:
+    return re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+
+
+UNMODELLED_EXPORT = re.compile(r"export\s*\{|export\s+const\s*\{|export\s*\*|export\s+default\b")
+
+
 def _inventory() -> set[tuple[str, str]]:
-    """every (method, path) the web port's file tree can answer — the same words the contract uses (`{id}` for `[id]`)."""
+    """every (method, path) the web port's file tree can answer — the same words the contract uses (`{id}` for `[id]`).
+    A route file that exports a method in a form the two regexes below do not model (`export { GET }`, `export const { GET } =`, re-exports, default) FAILS here instead of being missed:
+    the test is a drift guard — the gateway's own manifest (piece B) is built from the real handlers, not from this reader."""
     inv: set[tuple[str, str]] = set()
     for dirpath, _dirs, files in os.walk(API_ROOT):
         for name in files:
             if name not in ("route.ts", "route.tsx", "route.js"):
                 continue
-            text = Path(dirpath, name).read_text(encoding="utf-8")
+            text = _strip_comments(Path(dirpath, name).read_text(encoding="utf-8"))
+            assert not UNMODELLED_EXPORT.search(text), f"{Path(dirpath, name)}: an export form this reader does not model — add it to the reader before the route can be classified"
             found = set(re.findall(r"export\s+(?:async\s+)?function\s+(" + "|".join(METHODS) + r")\b", text))
             found |= set(re.findall(r"export\s+const\s+(" + "|".join(METHODS) + r")\b", text))
+            assert found, f"{Path(dirpath, name)}: a route file with no method export the reader can see"
             rel = "/api/" + os.path.relpath(dirpath, API_ROOT).replace(os.sep, "/")
             if Path(dirpath) == API_ROOT:
                 rel = "/api"
@@ -59,60 +109,58 @@ def _group(path: str) -> str:
 
 
 # ---- the reference matcher the words of the file are meant to give: (method, canonical path) -> row | None --------------------------------------------------------------
-_CANON = re.compile(r"^/[A-Za-z0-9_\-/.{}]*$")
+_SEG = re.compile(r"[A-Za-z0-9_\-.]+")
+MAX_PATH, MAX_SEGMENT = 1024, 200
+
+
+def _canonical_segments(path: str) -> list[str] | None:
+    """ASCII only · no decoding (a `%` is refused) · no query · no trailing slash · exact case · every segment non-empty, not `.` / `..`, no braces or controls · bounded length."""
+    if not path.startswith("/") or len(path) > MAX_PATH or path == "/" or path.endswith("/"):
+        return None
+    segs = path.split("/")[1:]
+    for s in segs:
+        if not s or s in (".", "..") or len(s) > MAX_SEGMENT or not _SEG.fullmatch(s):
+            return None
+    return segs
+
+
+def _shape_matches(template: str, segs: list[str]) -> tuple[int, ...] | None:
+    tsegs = template.split("/")[1:]
+    if len(tsegs) != len(segs):
+        return None
+    spec: list[int] = []
+    for r, s in zip(tsegs, segs):
+        if r.startswith("{") and r.endswith("}"):
+            spec.append(0)
+        elif r == s:
+            spec.append(1)
+        else:
+            return None
+    return tuple(spec)
 
 
 def match_row(contract: dict, method: str, path: str) -> dict | None:
-    """the path is NOT decoded (a `%` is refused) · no trailing slash · exact case · a static segment beats `{id}` ACROSS THE WHOLE TREE — rows, named exclusions and every method —
-    so `PATCH /api/stories/bulk` never lands on the `{id}` row; the method must be the row's own."""
-    if "%" in path or "?" in path or "#" in path or "\\" in path or not _CANON.match(path) or (len(path) > 1 and path.endswith("/")) or "//" in path or "/./" in path or "/../" in path:
+    """the path is matched against EVERY template of the tree (rows + named exclusions, every method) the way Next picks a route: at the first segment where two templates differ a static word beats `{id}`;
+    an unresolved tie refuses; the winning template must hold a row of THIS method — a row of another method or a named exclusion never lets a lower-ranked `{id}` row take the path."""
+    segs = _canonical_segments(path)
+    if segs is None:
         return None
-    segs = path.split("/")
-    best: tuple[int, dict, bool] | None = None
-    candidates = [(r, True) for r in contract["allow"]] + [(r, False) for r in contract["excluded_routes"]]
-    for row, is_row in candidates:
-        rsegs = row["path"].split("/")
-        if len(rsegs) != len(segs):
-            continue
-        score = 0
-        ok = True
-        for r, s in zip(rsegs, segs):
-            if r.startswith("{") and r.endswith("}"):
-                if s == "" or s.startswith("{"):
-                    ok = False
-                    break
-            elif r == s:
-                score += 1
-            else:
-                ok = False
-                break
-        if ok and (best is None or score > best[0]):
-            best = (score, row, is_row)
-    if best is None or not best[2] or best[1]["method"] != method:
-        # the best template is an exclusion or belongs to another method: a lower-scoring `{id}` row of the right method is NOT used when a static route took the path
-        if best is not None and not (best[2] and best[1]["method"] == method):
-            same_score = [
-                (row, is_row) for row, is_row in candidates
-                if row["method"] == method and is_row and len(row["path"].split("/")) == len(segs) and _template_matches(row["path"], segs, best[0])
-            ]
-            return same_score[0][0] if same_score else None
+    best: tuple[tuple[int, ...], set[str]] | None = None
+    templates: dict[str, tuple[int, ...]] = {}
+    for row in contract["allow"] + contract["excluded_routes"]:
+        spec = _shape_matches(row["path"], segs)
+        if spec is not None:
+            templates[row["path"]] = spec
+    if not templates:
         return None
-    return best[1]
-
-
-def _template_matches(template: str, segs: list[str], score: int) -> bool:
-    """a row of the right method that matches with the same static score as the best template (so a tie is allowed, a lower score is not)."""
-    rsegs = template.split("/")
-    s2 = 0
-    for r, s in zip(rsegs, segs):
-        if r.startswith("{") and r.endswith("}"):
-            if s == "" or s.startswith("{"):
-                return False
-        elif r == s:
-            s2 += 1
-        else:
-            return False
-    return s2 >= score
+    top = max(templates.values())
+    winners = [t for t, s in templates.items() if s == top]
+    if len(winners) != 1:
+        return None
+    for row in contract["allow"]:
+        if row["path"] == winners[0] and row["method"] == method:
+            return row
+    return None
 
 
 def carries(contract: dict, method: str, path: str) -> bool:
@@ -141,6 +189,12 @@ def test_every_row_is_a_real_route_and_every_route_is_classified():
         assert any(_group(p) == g for _m, p in inv), f"excluded group {g} is gone from the tree — drop it"
     for g in c["allowed_groups"]:
         assert any(_group(p) == g for _m, p in inv), f"allowed group {g} is gone from the tree"
+    # policy, not only consistency: moving a group or a row out of the table needs this file to change too
+    assert c["allowed_groups"] == APPROVED_ALLOWED_GROUPS, "allowed_groups changed — a reviewed change"
+    assert rows == APPROVED_ROWS, f"the set of rows changed — a reviewed change: +{sorted(rows - APPROVED_ROWS)} -{sorted(APPROVED_ROWS - rows)}"
+    for _m, p in inv:
+        if _group(p) in c["allowed_groups"]:
+            assert "[..." not in p and "(" not in p, f"{p}: a catch-all or route-group path inside an allowed group is not modelled by the matcher"
 
 
 def _required_cells(c: dict, r: dict) -> tuple[str, ...]:
@@ -149,6 +203,15 @@ def _required_cells(c: dict, r: dict) -> tuple[str, ...]:
     links = set(c["link_fields"])
     needs_scope = "{" in r["path"] or bool(r["kind"] == "write" and links & set(r["body"]["allowed"]))
     return base + (("resource_scope_check",) if needs_scope else ())
+
+
+def test_every_row_names_a_real_exported_handler():
+    """read rows too: the file of the row has an exported handler for exactly its method (comments stripped)."""
+    c = _load()
+    for r in c["allow"]:
+        web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
+        text = _strip_comments(web_file.read_text(encoding="utf-8"))
+        assert re.search(r"export\s+(?:async\s+function|const)\s+" + r["method"] + r"\b", text), f'{web_file}: no exported {r["method"]} handler'
 
 
 def test_a_row_with_a_blank_cell_is_never_active():
@@ -298,6 +361,15 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
         ("GET", "/API/stories", None),  # other case
         ("GET", "/api/stories/%62acklog", None),  # the path is not decoded
         ("GET", "/api/stories//abc", None),
+        ("GET", "/api/stories/.", None),
+        ("GET", "/api/stories/..", None),
+        ("GET", "/api/conversations/a{b/messages", None),
+        ("GET", "/api/conversations/id}/messages", None),
+        ("GET", "/api/stories/abc\n", None),
+        ("GET", "/api/stories/a;b", None),
+        ("GET", "/api/stories/" + "a" * 201, None),
+        ("GET", "/api/stories/\u00e9", None),
+        ("POST", "/api/stories/backlog", None),  # a static route of another method took the path: the {id} row of this method must not
         ("GET", "/api/stories/./abc", None),
         ("GET", "/api/stories?x=1", None),  # the query is not part of the path
         ("DELETE", "/api/stories/abc", None),  # the method must be the row's own
