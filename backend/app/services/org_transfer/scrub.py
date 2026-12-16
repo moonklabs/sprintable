@@ -77,6 +77,8 @@ def _clean_url(s: str, strict: bool = False) -> tuple[str, int]:
 
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+_GLUED_LINKS = re.compile(r"[)\]]+[\[(]")  # `…)[b](…`: one markdown link closing where the next one opens, with no space between
+_SCHEME = re.compile(r"https?://", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
@@ -87,12 +89,21 @@ def clean_text_links(s: str, strict: bool = False) -> tuple[str, int]:
     def one(m: re.Match[str]) -> str:
         nonlocal total
         url = m.group(0)
+        rest = ""
+        if strict:
+            # two markdown links glued together (`[a](https://x/p?q=1)[b](https://y/r?s=2)`) are one run of non-space characters: the first URL ends where its closing bracket meets the next opening one,
+            # and what follows is cleaned the same way — otherwise the second link would be swallowed into the first one's query string
+            g = _GLUED_LINKS.search(url)
+            if g and _SCHEME.search(url, g.end()):
+                url, rest = url[: g.start()], url[g.start():]
+                rest, c_rest = clean_text_links(rest, strict=True)
+                total += c_rest
         tail = ""
         while url and url[-1] in ".,;:!?)]}":
             url, tail = url[:-1], url[-1] + tail
         cleaned, c = _clean_url(url, strict)
         total += c
-        return cleaned + tail
+        return cleaned + tail + rest
 
     return _URL_IN_TEXT.sub(one, s), total
 
