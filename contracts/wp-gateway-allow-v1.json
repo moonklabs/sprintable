@@ -1,0 +1,991 @@
+{
+  "about": "story 5153 · piece A (contract): the CLOSED allow table of the work-space gateway v1 — what the second computer's screens may carry to the main computer's web port. Default deny: a route that is not a row here is refused; a row with a blank cell is refused (`active` is false until every cell is filled). The route inventory is the file tree of apps/web/src/app/api (every route.ts and its exported methods): a route that appears there and is in neither `allow` nor `excluded_routes` nor an excluded group fails the test — a new route needs a decision.",
+  "version": 1,
+  "source_read": "origin/develop 6c488eccd (apps/web route files · backend/app schemas); nothing was run against a server",
+  "normative": [
+    "A request is carried only if (method, canonical path) is a row of `allow` whose `active` is true. Anything else is refused before a byte goes upstream.",
+    "A row is `active` only if no cell is blank (`blank_cells` is empty). An empty table carries nothing.",
+    "A write row carries only the body fields in `body.allowed` (and `body.scope_bound`, which must equal the binding scope value). Every other field of the model is in `body.rejected` with a reason; an unknown or duplicate key is refused.",
+    "A field the server model has but this file does not classify makes the test fail (a new field needs a decision).",
+    "Every route of `allowed_groups` that is not a row is named in `excluded_routes`; every other top-level group of the api tree is named in `excluded_groups`.",
+    "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows.",
+    "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read."
+  ],
+  "allowed_groups": [
+    "conversations",
+    "stories",
+    "docs",
+    "event-stream"
+  ],
+  "excluded_groups": [
+    "account",
+    "accounts",
+    "activation",
+    "activity-logs",
+    "activity-stream",
+    "agent-action-policy",
+    "agent-actions",
+    "agent-permission-requests",
+    "agent-retire",
+    "agent-run-profile",
+    "agent-runs",
+    "agents",
+    "analytics",
+    "api-keys",
+    "assets",
+    "attachments",
+    "audit-logs",
+    "auth",
+    "billing",
+    "channel",
+    "chat-presets",
+    "chats",
+    "context-pack",
+    "current-project",
+    "dashboard",
+    "dependencies",
+    "desktop",
+    "dispatch",
+    "entities",
+    "event-notifications",
+    "events",
+    "evidence",
+    "folders",
+    "gate-config",
+    "gates",
+    "glance",
+    "goals",
+    "health",
+    "hypotheses",
+    "integrations",
+    "internal-dogfood",
+    "invites",
+    "item-labels",
+    "labels",
+    "loop-measure-due",
+    "loops",
+    "material-lineage",
+    "mcp",
+    "me",
+    "meetings",
+    "members",
+    "notification-preferences",
+    "notification-settings",
+    "notifications",
+    "oauth-channel",
+    "onboarding",
+    "org-members",
+    "organizations",
+    "platform-settings",
+    "policy-documents",
+    "project-settings",
+    "projects",
+    "public",
+    "pull-requests",
+    "push",
+    "reference-candidates",
+    "references",
+    "release-notes",
+    "remote-devices",
+    "retro-sessions",
+    "rewards",
+    "role-templates",
+    "runtime-capabilities",
+    "sprints",
+    "standup",
+    "storage",
+    "subscription",
+    "support",
+    "switch-org",
+    "switch-project",
+    "tasks",
+    "team-members",
+    "team-presence",
+    "today",
+    "trust-scores",
+    "usage",
+    "user-blocks",
+    "v1",
+    "visual-artifacts",
+    "webhooks",
+    "workflow",
+    "workflow-executions",
+    "workflow-line-config",
+    "workflow-trigger-types"
+  ],
+  "forbidden_path_words": [
+    "gates",
+    "organizations",
+    "share",
+    "transition",
+    "reorder",
+    "bulk",
+    "webhooks",
+    "integrations",
+    "remote-devices",
+    "push",
+    "invites",
+    "agents",
+    "desktop",
+    "auth"
+  ],
+  "allow": [
+    {
+      "method": "GET",
+      "path": "/api/conversations",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/search",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/working",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/unread-count",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/recent-outside-project",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/activities",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/comments",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/backlinks",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/references",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/backlog",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/backlinks",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/comments",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/revisions",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/summary",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/updated-at",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/preview",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/event-stream",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "blank_cells": [
+        "query",
+        "response_kind"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/messages",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages",
+      "query": [],
+      "body": {
+        "model": "app.routers.conversations:HttpSendMessageRequest",
+        "allowed": [
+          "content",
+          "mentioned_ids",
+          "client_nonce",
+          "thread_id",
+          "delivery_mode",
+          "work_item"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "attachments": "uploads are out of v1",
+          "audience": "agent activation field",
+          "message_kind": "agent activation field",
+          "expects_response": "agent activation field",
+          "event_context": "server only (the server refuses any value)",
+          "card": "server only (the server refuses any value)",
+          "delivery_member_ids": "server only (the server refuses any value)",
+          "blocks": "an agent field; a person sending it is refused by the server",
+          "preset": "agent form",
+          "values": "agent form",
+          "corrects": "agent field"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/read",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/read",
+      "query": [],
+      "body": {
+        "model": "app.routers.conversations:MarkReadRequest",
+        "allowed": [
+          "up_to"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "query": [],
+      "body": {
+        "model": "app.routers.conversations:BlockAnswerBody",
+        "allowed": [
+          "value"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories",
+      "kind": "write",
+      "backend_path": "/api/v2/stories",
+      "query": [],
+      "body": {
+        "model": "app.schemas.story:StoryCreate",
+        "allowed": [
+          "title",
+          "description",
+          "acceptance_criteria",
+          "priority",
+          "story_points",
+          "epic_id"
+        ],
+        "scope_bound": [
+          "project_id",
+          "org_id"
+        ],
+        "rejected": {
+          "sprint_id": "v1 out",
+          "assignee_id": "v1 does not assign",
+          "assignee_ids": "v1 does not assign",
+          "human_owner_member_id": "v1 does not assign",
+          "declared_scope_paths": "v1 out",
+          "attachments": "uploads are out of v1",
+          "meeting_id": "v1 out",
+          "origin_type": "v1 out",
+          "origin_id": "v1 out",
+          "status": "v1 out (created in backlog)",
+          "position": "v1 out",
+          "success_hypothesis": "v1 out",
+          "metric_definition": "v1 out",
+          "measure_after": "v1 out"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/{id}",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}",
+      "query": [],
+      "body": {
+        "model": "app.schemas.story:StoryUpdate",
+        "allowed": [
+          "title",
+          "description",
+          "acceptance_criteria",
+          "priority",
+          "story_points",
+          "description_append",
+          "acceptance_criteria_append",
+          "expected_updated_at"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "epic_id": "v1 out",
+          "sprint_id": "v1 out",
+          "assignee_id": "v1 does not assign",
+          "assignee_ids": "v1 does not assign",
+          "human_owner_member_id": "v1 does not assign",
+          "declared_scope_paths": "v1 out",
+          "attachments": "uploads are out of v1",
+          "meeting_id": "v1 out",
+          "restore_description": "v1 out",
+          "restore_acceptance_criteria": "v1 out",
+          "position": "v1 out",
+          "success_hypothesis": "v1 out",
+          "metric_definition": "v1 out",
+          "measure_after": "v1 out",
+          "is_excluded": "contamination marking (PO only)",
+          "allow_shrink": "switches a server safety off",
+          "force_overwrite": "switches a server safety off"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/{id}/status",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}/status",
+      "query": [],
+      "body": {
+        "model": "app.schemas.story:StoryStatusUpdate",
+        "allowed": [
+          "status"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/comments",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}/comments",
+      "query": [],
+      "body": {
+        "model": null,
+        "allowed": [
+          "content",
+          "mentioned_ids"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs",
+      "kind": "write",
+      "backend_path": "/api/v2/docs",
+      "query": [],
+      "body": {
+        "model": "app.schemas.doc:DocCreate",
+        "allowed": [
+          "title",
+          "slug",
+          "content",
+          "content_format",
+          "parent_id",
+          "icon",
+          "tags",
+          "sort_order"
+        ],
+        "scope_bound": [
+          "project_id",
+          "org_id"
+        ],
+        "rejected": {
+          "created_by": "lets the caller name the author",
+          "doc_type": "v1 creates pages only",
+          "is_folder": "v1 out"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/docs/{id}",
+      "kind": "write",
+      "backend_path": "/api/v2/docs/{id}",
+      "query": [],
+      "body": {
+        "model": "app.schemas.doc:DocUpdate",
+        "allowed": [
+          "title",
+          "content",
+          "icon",
+          "tags",
+          "expected_updated_at",
+          "parent_id",
+          "sort_order",
+          "content_format"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "slug": "v1 out",
+          "slug_locked": "v1 out",
+          "doc_type": "v1 out",
+          "assignee_id": "v1 out",
+          "force_overwrite": "switches a server safety off",
+          "allow_shrink": "switches a server safety off"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/comments",
+      "kind": "write",
+      "backend_path": "/api/v2/docs/{id}/comments",
+      "query": [],
+      "body": {
+        "model": null,
+        "allowed": [
+          "content"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency"
+      ],
+      "active": false
+    }
+  ],
+  "excluded_routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/docs/{id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}/rejected-relations/{targetId}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/attachment-suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/reference-candidates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/rejected-relations"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/workflow-line/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/workflow-line/status"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/conversations/{conversation_id}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/conversations/{conversation_id}/mute"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/bulk"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/circuit-breaker/release"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/participants"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/share/regenerate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/transition"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/reorder"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/declare"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/relation-kind"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/references"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/request-verification"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/workflow-line/fallback-notify"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/workflow-line/withdraw"
+    }
+  ],
+  "active_rows": 0
+}
