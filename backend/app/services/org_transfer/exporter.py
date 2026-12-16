@@ -156,11 +156,29 @@ def _in_org(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
     return Base.metadata.tables[table].c.org_id == org_id
 
 
+def row_of_another_organization(table: str, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """a row of `table` that is POSITIVELY another organization's. A table the bundle does not carry is told by its own `org_id` — a row with none (an unconfirmed computer setup) belongs
+    to nobody, so it is not «outside»; a carried table is told by the registry's condition."""
+    if TABLES[table].kind != EXCLUDE:
+        return not_(func.coalesce(table_where(table, org_id), false()))
+    c = Base.metadata.tables[table].c.org_id
+    return and_(c.is_not(None), c != org_id)
+
+
 def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
     """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing). A typed column (`entity_id` + `entity_type`) is checked against the table
     of ITS type; a type this list does not know cannot be told to be this organization's, so it is treated as outside (cut, and counted as «unknown type»)."""
     tbl = Base.metadata.tables[rule.table]
     col = tbl.c[rule.column]
+    if rule.absent_ok:
+        # the id may name a row that is not there (a computer setup that was removed, a connection, a deleted story a log names): the record is the organization's by ITS OWN row, so
+        # it is refused only when the id is positively a row of ANOTHER organization
+        if rule.type_column is not None:
+            tcol = tbl.c[rule.type_column]
+            outside = [and_(tcol == kind, col.in_(select(Base.metadata.tables[target].c.id).where(row_of_another_organization(target, org_id))))
+                       for kind, target in ENTITY_TABLE.items()]
+            return and_(tcol.in_(list(ENTITY_TABLE)), not_(or_(*outside)))  # a type this list does not know cannot be told apart: it is cut
+        return and_(*[not_(col.in_(select(Base.metadata.tables[t].c[rule.target_column]).where(row_of_another_organization(t, org_id)))) for t in rule.targets])
     if rule.type_column is not None:
         tcol = tbl.c[rule.type_column]
         parts = []

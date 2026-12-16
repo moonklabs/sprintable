@@ -482,3 +482,46 @@ def test_the_tables_whose_ids_an_allowed_key_names_are_declared():
         "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions", "docs", "conversations", "agent_deployments", "stories", "tasks", "goals", "sprints",
         "channel_publications", "channel_post_comments", "workflow_line_definition_versions", "site_posts",
     } <= set(R.ID_NAMING_TABLES)
+
+
+EXPECTED_LEDGER = {
+    "declared foreign key — the database keeps the row there; only another organization's row leaves out": 72,
+    "a person — a removed (deactivated) member's row stays there, so it stays; an id of nobody or of another organization leaves out": 46,
+    "a soft reference to a carried table — a missing row or one of another organization leaves out, so the new server can find every id": 43,
+    "typed (id + type) — a missing row or one of another organization leaves out, so the new server can find every id": 17,
+    "a row meant to outlive what it names (a published post and its story) — a missing row stays as written, another organization's row leaves out": 1,
+    "not carried — a missing row stays as written, another organization's row leaves out": 4,
+    "a log names what was deleted — a missing row stays as written, another organization's row leaves out": 1,
+}
+
+
+def test_every_rule_that_can_leave_a_row_out_is_listed_by_what_it_does_with_a_missing_row():
+    """story 5154 piece 3b — the ledger of the rules that can leave a row OUT of an export (a required reference — an optional one is written as NULL). By the kind of reference,
+    what each does when the id names no row at all and when it names a row of another organization. A new required rule changes these counts and has to be put in the right line
+    here, on purpose."""
+    from collections import Counter
+
+    from app.services.org_transfer import ref_rules as RR
+
+    kinds = Counter()
+    for r in RR.ref_rules():
+        if r.nullable:
+            continue
+        if r.absent_ok and r.type_column is None and (r.table, r.column) in RR.ABSENT_OK_SOFT:
+            kinds["a row meant to outlive what it names (a published post and its story) — a missing row stays as written, another organization's row leaves out"] += 1
+        elif r.absent_ok and r.type_column is None:
+            kinds["not carried — a missing row stays as written, another organization's row leaves out"] += 1
+        elif r.absent_ok:
+            kinds["a log names what was deleted — a missing row stays as written, another organization's row leaves out"] += 1
+        elif r.type_column is not None:
+            kinds["typed (id + type) — a missing row or one of another organization leaves out, so the new server can find every id"] += 1
+        elif r.declared:
+            kinds["declared foreign key — the database keeps the row there; only another organization's row leaves out"] += 1
+        elif set(r.targets) == {"members", "users"}:
+            kinds["a person — a removed (deactivated) member's row stays there, so it stays; an id of nobody or of another organization leaves out"] += 1
+        else:
+            kinds["a soft reference to a carried table — a missing row or one of another organization leaves out, so the new server can find every id"] += 1
+    assert dict(kinds) == EXPECTED_LEDGER
+    # what stays when the row is missing is exactly the not-carried targets plus the deletion log — nothing else
+    stays = {(r.table, r.column) for r in RR.ref_rules() if r.absent_ok}
+    assert stays == set(RR.EXCLUDED_TARGETS) | set(RR.ABSENT_OK_TYPED) | set(RR.ABSENT_OK_SOFT)

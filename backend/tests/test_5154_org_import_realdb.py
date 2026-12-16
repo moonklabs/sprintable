@@ -623,8 +623,8 @@ async def test_moving_a_counter_waits_for_a_writer_that_holds_a_row_lock_on_the_
 
 async def test_a_sealed_record_arrives_on_the_new_server_exactly_as_it_left_and_goes_out_again_the_same(tmp_path):
     """story 5154 piece 3 (PO decision 12-16: a person's record stays until the person deletes it — it is carried sealed, never opened) — export → import → export again: every
-    session record's envelope is the same JSON, row by row, and a deleted record is still `{}`. The computer (setup) row is not carried; the person pairs the computer again on the new
-    server, which is what the second export below stands in for (a record whose setup row is not there is left out of an export and counted — piece 5 measures that)."""
+    session record's envelope is the same JSON, row by row, and a deleted record is still `{}`. The computer (setup) row is not carried and is not there on the new server; the records
+    still go out again with `setup_id` as written (piece 3b). Whether the phone finds them again through the re-paired computer is what piece 5 measures."""
     from sqlalchemy import select
 
     from app.core.database import Base
@@ -663,7 +663,277 @@ async def test_a_sealed_record_arrives_on_the_new_server_exactly_as_it_left_and_
         assert rep.tables["session_records"].inserted == 3
         got = await envelopes(target)
         assert {k: digest(v) for k, v in got.items()} == {k: digest(v) for k, v in envs.items()}
-        async with target.begin() as c:
-            await c.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=ids["org"]))
+        # (no computer row on the new server: the records still go out again — a record is the organization's by its own row, `setup_id` as written)
         again = await export_org(target, ids["org"], tmp_path / "sealed-again.zip", exported_at=NOW)
         assert _tables_of(again.path)["session_records"] == _tables_of(bundle)["session_records"]
+
+
+async def test_two_records_without_a_computer_row_go_out_come_in_and_go_out_again_as_two(tmp_path):
+    """story 5154 piece 3b (PO 12-16) — the computer (`desktop_setups`) row is not carried and may already be gone on the old server. Two session records that name no computer row:
+    export → import → export again is two rows each time, `setup_id` the same as written."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.importer import import_bundle
+
+    gone = uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        for n, rid in enumerate(("g1", "g2"), start=1):
+            await conn.execute(T["session_records"].insert().values(
+                seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=gone, owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id=rid,
+                kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope={"v": 1, "ct": rid}))
+
+    ids, bundle = await _export_seeded(tmp_path, label="nosetup", mutate=seed)
+    def rows_of(path):
+        with zipfile.ZipFile(path) as zf:
+            return json.loads(zf.read("manifest.json"))["tables"]["session_records"]["rows"]
+
+    assert rows_of(bundle) == 2
+    T = Base.metadata.tables
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.tables["session_records"].inserted == 2
+        async with target.connect() as c:
+            assert {x.record_id: x.setup_id for x in (await c.execute(select(T["session_records"].c.record_id, T["session_records"].c.setup_id)))} == {"g1": gone, "g2": gone}
+        again = await export_org(target, ids["org"], tmp_path / "nosetup-again.zip", exported_at=NOW)
+        assert rows_of(again.path) == 2
+        assert _tables_of(again.path)["session_records"] == _tables_of(bundle)["session_records"]
+
+
+async def test_with_dangling_empty_a_typed_reference_that_lands_inside_the_bundle_is_kept(tmp_path):
+    """story 5154 piece 3b — `RefIndex.dangles` needs the row to read a typed reference's type word; the «empty» mode called it without the row, so EVERY typed reference was emptied
+    (and a required one then failed on NOT NULL)."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    async def seed(conn, ids):
+        await conn.execute(Base.metadata.tables["evidence"].insert().values(id=uuid.uuid4(), org_id=ids["org"], work_item_id=ids["story"], work_item_type="story", type="url", ref="typed-ok"))
+
+    ids, bundle = await _export_seeded(tmp_path, label="typed", extras=False, mutate=seed)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r, dangling="empty")
+        e = Base.metadata.tables["evidence"]
+        async with target.connect() as c:
+            assert (await c.execute(select(e.c.work_item_id).where(e.c.ref == "typed-ok"))).scalar_one() == ids["story"]
+
+
+async def test_an_id_that_names_a_row_of_another_organization_on_this_server_is_refused_and_one_that_names_nothing_is_taken(tmp_path):
+    """story 5154 piece 3b (PO 12-16) — the columns the exporter lets name a row that is not there (`setup_id`, a deletion log's `entity_id`, a published post's `source_story_id`) are taken
+    without a word when the id names nothing here. A bundle is a file: when such an id names a row of ANOTHER organization on THIS server, nothing is written and the refusal names
+    table · column · count. An id that names nothing, or a row of the same organization, goes in."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    x_setup, x_story = uuid.uuid4(), uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        for n, rid in enumerate(("o1", "o2"), start=1):
+            await conn.execute(T["session_records"].insert().values(
+                seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=x_setup, owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id=rid,
+                kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope={"v": 1, "ct": rid}))
+        gate = uuid.uuid4()
+        await conn.execute(T["gate"].insert().values(id=gate, org_id=ids["org"], work_item_id=ids["story"], work_item_type="story", gate_type="site_post"))
+        await conn.execute(T["site_posts"].insert().values(
+            id=uuid.uuid4(), org_id=ids["org"], lang="ko", slug=f"p-{uuid.uuid4().hex[:6]}", title="post", summary="s", body_md="b", published_at=NOW, source_story_id=x_story, gate_id=gate))
+        await conn.execute(T["deletion_audit_logs"].insert().values(id=uuid.uuid4(), org_id=ids["org"], actor_id=ids["owner_member"], entity_type="story", entity_id=x_story, entity_title="gone"))
+
+    ids, bundle = await _export_seeded(tmp_path, label="foreignref", extras=False, mutate=seed)
+    T = Base.metadata.tables
+    # a server that already holds ANOTHER organization's computer row and story under those ids
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder")
+            await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other["org"]))
+            await c.execute(T["stories"].insert().values(id=x_story, org_id=other["org"], project_id=other["project"], title="theirs"))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        text_ = str(e.value)
+        assert "session_records.setup_id: 2 row(s)" in text_ and "site_posts.source_story_id: 1 row(s)" in text_ and "deletion_audit_logs.entity_id: 1 row(s)" in text_
+        assert str(x_setup) in text_ and str(x_story) in text_
+        async with target.connect() as c:
+            assert (await c.execute(select(Base.metadata.tables["organizations"].c.id).where(Base.metadata.tables["organizations"].c.id == ids["org"]))).first() is None
+            assert await _count(target, "session_records") == 0
+    # a server where those ids name nothing: the same bundle goes in, the ids as written
+    async with _empty_server() as target2:
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target2, r)
+        assert rep.tables["session_records"].inserted == 2 and rep.tables["site_posts"].inserted == 1 and rep.tables["deletion_audit_logs"].inserted == 1
+        sp, sr, dl = (Base.metadata.tables[n] for n in ("site_posts", "session_records", "deletion_audit_logs"))
+        async with target2.connect() as c:  # the ids as written
+            assert {r[0] for r in (await c.execute(select(sr.c.setup_id)))} == {x_setup}
+            assert (await c.execute(select(sp.c.source_story_id))).scalar_one() == x_story and (await c.execute(select(dl.c.entity_id))).scalar_one() == x_story
+    # a dry run asks the same question and writes nothing
+    async with _empty_server() as target3:
+        async with target3.begin() as c:
+            other3 = await _seed_org(c, "holder3")
+            await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other3["org"]))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused):
+            await import_bundle(target3, r, dry_run=True)
+        assert await _count(target3, "session_records") == 0
+
+
+async def test_an_id_that_names_a_row_of_the_same_organization_on_this_server_is_taken(tmp_path):
+    """story 5154 piece 3b — the refusal above is only for ANOTHER organization's row: the second import of the same bundle finds those ids naming the organization's own rows (a computer row,
+    a story) and is the usual quiet «nothing new»."""
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    setup = uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=ids["org"]))
+        await conn.execute(T["session_records"].insert().values(
+            seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=setup, owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id="s1",
+            kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=1, byte_size=1, envelope={"v": 1, "ct": "s1"}))
+        await conn.execute(T["deletion_audit_logs"].insert().values(id=uuid.uuid4(), org_id=ids["org"], actor_id=ids["owner_member"], entity_type="story", entity_id=ids["story"], entity_title="own"))
+
+    ids, bundle = await _export_seeded(tmp_path, label="sameorg", extras=False, mutate=seed)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            first = await import_bundle(target, r)
+        assert first.tables["deletion_audit_logs"].inserted == 1
+        async with target.begin() as c:  # the setup row is not carried: the person has paired the computer again on this server, under the same id
+            await c.execute(Base.metadata.tables["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=ids["org"]))
+        with BundleReader(bundle) as r:
+            second = await import_bundle(target, r)
+        assert second.inserted_total == 0 and second.tables["session_records"].already_there == 1
+
+
+async def test_another_organizations_id_in_another_spelling_is_the_same_row_and_counted_as_such(tmp_path):
+    """story 5154 piece 3b — a hand-edited bundle writes another organization's computer id in upper case or without hyphens: the database reads it as the same id, so the check must (and a
+    value that is no UUID at all never gets that far — reading it into the column refuses it)."""
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    x_setup = uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        for n, rid in enumerate(("m1", "m2"), start=1):
+            await conn.execute(T["session_records"].insert().values(
+                seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=uuid.uuid4(), owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id=rid,
+                kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope={"v": 1, "ct": rid}))
+
+    ids, bundle0 = await _export_seeded(tmp_path, label="spelling", extras=False, mutate=seed)
+    spelled = {"m1": str(x_setup).upper(), "m2": x_setup.hex}
+    bundle = _rewrite(bundle0, tmp_path / "spelling-edited.zip", lambda t, rows: [{**r, "setup_id": spelled[r["record_id"]]} for r in rows] if t == "session_records" else rows)
+    T = Base.metadata.tables
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder4")
+            await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other["org"]))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "session_records.setup_id: 2 row(s) name a row that belongs to another organization" in str(e.value)
+
+
+async def test_a_row_with_an_empty_optional_reference_beside_a_foreign_one_is_refused_cleanly(tmp_path):
+    """story 5154 piece 3b — `agent_hitl_requests.run_id` may be empty: the count of the refusal must not trip over the row that has none."""
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    x_run = uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        for title, run in (("with-run", x_run), ("no-run", None)):
+            await conn.execute(T["agent_hitl_requests"].insert().values(
+                org_id=ids["org"], project_id=ids["project"], agent_id=ids["agent"], title=title, prompt="p", requested_for=ids["owner_member"], run_id=run))
+
+    ids, bundle = await _export_seeded(tmp_path, label="emptyref", extras=False, mutate=seed)
+    T = Base.metadata.tables
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder5")
+            await c.execute(T["agent_runs"].insert().values(id=x_run, org_id=other["org"], project_id=other["project"], agent_id=other["agent"], trigger="manual", status="running"))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "agent_hitl_requests.run_id: 1 row(s) name a row that belongs to another organization" in str(e.value)
+        assert await _count(target, "agent_hitl_requests") == 0 and text  # nothing written
+
+
+async def test_a_writer_holding_a_table_the_last_check_reads_makes_the_import_stop_with_a_refusal_not_hang(tmp_path, monkeypatch):
+    """story 5154 piece 3b — the last check takes a SHARE lock on the tables it reads; a writer that holds one longer than LOCK_TIMEOUT ends the import with a refusal, nothing written."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer import importer as importer_mod
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["session_records"].insert().values(
+            seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=uuid.uuid4(), owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id="l1",
+            kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=1, byte_size=1, envelope={"v": 1, "ct": "l1"}))
+
+    ids, bundle = await _export_seeded(tmp_path, label="lock", extras=False, mutate=seed)
+    monkeypatch.setattr(importer_mod, "LOCK_TIMEOUT", "300ms")
+    async with _empty_server() as target:
+        async with target.connect() as holder:
+            trans = await holder.begin()
+            await holder.execute(text("LOCK TABLE desktop_setups IN ROW EXCLUSIVE MODE"))
+            try:
+                with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+                    await asyncio.wait_for(import_bundle(target, r), timeout=30)
+                assert "held by a writer" in str(e.value)
+            finally:
+                await trans.rollback()
+        assert await _count(target, "session_records") == 0
+
+
+async def test_the_short_wait_of_the_last_check_does_not_stay_on_for_the_rest_of_the_import(tmp_path, monkeypatch):
+    """story 5154 piece 3b — only the table locks of the last check wait `LOCK_TIMEOUT`; the sequence step after it (an EXCLUSIVE lock on every table with a counter) keeps the
+    server's own wait, so a writer that lets go a moment later does not turn a good import into an error."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer import importer as importer_mod
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["session_records"].insert().values(
+            seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=uuid.uuid4(), owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id="k1",
+            kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=1, byte_size=1, envelope={"v": 1, "ct": "k1"}))
+
+    ids, bundle = await _export_seeded(tmp_path, label="keep", extras=False, mutate=seed)
+    monkeypatch.setattr(importer_mod, "LOCK_TIMEOUT", "300ms")
+    async with _empty_server() as target:
+        async with target.connect() as holder:
+            trans = await holder.begin()
+            await holder.execute(text("LOCK TABLE session_records IN ROW EXCLUSIVE MODE"))
+
+            async def let_go():
+                await asyncio.sleep(2)
+                await trans.rollback()
+
+            task = asyncio.create_task(let_go())
+            with BundleReader(bundle) as r:
+                rep = await asyncio.wait_for(import_bundle(target, r), timeout=60)
+            await task
+        assert rep.tables["session_records"].inserted == 1
