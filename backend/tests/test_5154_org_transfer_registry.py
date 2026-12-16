@@ -435,20 +435,26 @@ def test_a_link_whose_query_carries_a_credential_loses_it_whatever_the_parameter
     for name in ("refresh_token", "client_secret", "oauth_token", "access_key", "api_key", "token", "refreshToken", "refreshtoken", "client-secret", "X-Auth-Token"):
         out, n = scrub_json(f"https://collector.invalid/cb?{name}=opaque-value&page=2", names=False)
         assert out == "https://collector.invalid/cb?page=2" and n == 1, name
-    # every name the key-name rule treats as a secret's name is one in a link too (the exact short names, the words a name ends in, camelCase and run-together spellings)
+    # every name the key-name rule treats as a secret's name is one in a link too — plain, prefixed, suffixed, plural, camelCase, upper case (fail closed: a credential let through is a leak)
     from app.services.org_transfer import scrub as S
 
     for w in sorted(set(S._SECRET_WORDS) | set(S._SECRET_EXACT)):
         assert S._secret_param(w), w
     for w in sorted(S._SECRET_WORDS):
-        assert S._secret_param("x_" + w) and S._secret_param("my" + w.capitalize()) and S._secret_param(w.upper()), w
-    for name in ("private_key", "privateKey", "signing_key", "signingKey", "sessionid", "session_id", "cookie", "otp", "pin", "dsn", "creds", "x-auth-header", "auth_code"):
+        for spelling in ("x_" + w, "my" + w.capitalize(), w.upper(), w + "s", "refresh" + w.capitalize() + "s", w + "_value", w + "Value"):
+            assert S._secret_param(spelling), spelling
+    for name in ("private_key", "privateKey", "signing_key", "signingKey", "sessionid", "session_id", "cookie", "otp", "pin", "dsn", "creds", "x-auth-header", "auth_code", "refreshTokens",
+                 "clientSecrets", "apiKeys", "sessionIds", "privateKeys", "passphraseValue", "bearer_header", "sessionIdValue", "privatekey_value"):
         out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
         assert out == "https://example.test/p?page=2" and n == 1, name
-    # a name that only CONTAINS such a word is a harmless parameter and the link keeps it
-    for name in ("tokens", "tokenizer", "monkey", "key_id", "public_key", "phone_key_id", "author", "authority", "secretary", "bearer_count", "page"):
+    # a name with no secret word in it is a harmless parameter and the link keeps it
+    for name in ("monkey", "key_id", "public_key", "phone_key_id", "author", "authority", "utm_source", "sort", "q", "page"):
         out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
         assert out == f"https://example.test/p?{name}=v1&page=2" and n == 0, name
+    # the over-drops we ACCEPT on purpose (fail closed — see scrub._secret_param): a harmless name that contains a secret word loses that one parameter, the link keeps its address
+    for name in ("tokens", "tokenizer", "bearer_count", "secretary", "auth_url", "signature_id"):
+        out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
+        assert out == "https://example.test/p?page=2" and n == 1, name
     out = _scrub(("channel_post_versions", "channel_payload"), {"thread": ["https://collector.invalid/cb?refresh_token=opaque-value"]})
     assert out == {"thread": ["https://collector.invalid/cb"]}
 

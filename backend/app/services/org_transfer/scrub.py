@@ -48,16 +48,16 @@ def _secret_name(name: object) -> bool:
     return n in _SECRET_EXACT or any(w in n for w in _SECRET_WORDS)
 
 
-# a QUERY PARAMETER name is a credential's name when (a) it IS one of the exact short names (`pwd` · `otp` · `dsn` …), or (b) it ENDS in one of the secret words (`refresh_token` · `refreshToken` ·
-# `private_key` · `sessionid` — run together and separators ignored), or (c) one of its WORDS is a plain secret word (`x-auth-header` · `auth_code`). A name that only CONTAINS such letters is
-# not (`tokens` · `tokenizer` · `monkey` · `key_id` · `bearer_count`): a link someone wrote keeps those.
+# a QUERY PARAMETER name is a credential's name by the SAME rule as a key name (`_secret_name`: it contains a secret word, run-together and camelCase spellings and plurals included —
+# `refreshTokens` · `passphraseValue` · `private_key`), or when one of its words is a plain secret word (`x-auth-header` · `auth_code`). Failing closed on purpose: a harmless name that contains a
+# secret word (`tokens` · `bearer_count` · `auth_url`) loses that one parameter from a link — the link keeps its address — and a credential that is let through is a leak. Three attempts at a
+# word-by-word rule each lost one end of that trade (over-dropping `tokens`, then missing `refreshTokens` · `passphraseValue`), so none is kept.
 _PARAM_WORDS = frozenset({"token", "secret", "password", "passwd", "auth", "authorization", "jwt", "pwd", "sig", "signature", "credential", "credentials", "creds", "cookie"})
 
 
 def _secret_param(name: str) -> bool:
-    joined = _norm(name)
     words = {w for w in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower()) if w}
-    return joined in _SECRET_EXACT or any(joined.endswith(w) for w in _SECRET_WORDS) or bool(words & _PARAM_WORDS)
+    return _secret_name(name) or bool(words & _PARAM_WORDS)
 
 
 def _clean_url(s: str) -> tuple[str, int]:
