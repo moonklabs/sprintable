@@ -7816,6 +7816,16 @@
     "pageNoteOwnServer": "See here whether a phone can remote-control your agents.",
     "pageTitleServerHost": "Connect agents",
     "pageNoteServerHost": "Attaching agents to this server and controlling them from a phone, on one screen.",
+    "startOnThisComputer": {
+      "label": "Start on this computer",
+      "aria": "Start on this computer — {name}",
+      "hint": "This agent is not running on any computer right now. When you make an agent in the app, a box on your Mac asks «Set up 1 agent on this Mac?» — press [Set up] there and it starts. If you missed that box or pressed [Cancel], press [Start on this computer].",
+      "busy": "Waiting for the Mac box — when «Start this agent on this Mac?» appears, press [Allow].",
+      "opened": "The app opened the setup screen with this agent already chosen. Press [Move], and when «Set up 1 agent on this Mac?» appears, press [Set up].",
+      "declined": "You pressed [Cancel] in the Mac box, so nothing was started. To start it, press [Start on this computer] again.",
+      "appBusy": "The app is busy with something else. Try [Start on this computer] again in a moment.",
+      "failed": "Could not start it on this computer. Restart the app and press [Start on this computer] again."
+    },
     "serverHostAgent": {
       "title": "Attach an agent to this server",
       "lead": "Run the command below in a terminal on the computer that will run the agent (this server or a teammate's computer). That computer needs Claude Code, Codex or OpenCode.",
