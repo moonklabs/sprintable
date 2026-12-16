@@ -197,15 +197,73 @@ JSON_ALLOWED_KEYS.update({
     ("agent_personas", "config"): frozenset({"base_persona_id", "role_template_id", "tool_allowlist"}),
     ("agent_deployments", "config"): frozenset({"status", "required_checkpoints", "completed_at", "completed_by"}),
     ("agent_project_profiles", "agent_config"): frozenset({"client_name", "client_version", "plugin_version"}),
-    # system-written columns whose keys the code fixes: the routing rule's normalised action (repositories/agent_routing_rule.py) and what the rule matches on (rule_evaluator.py)
-    ("agent_routing_rules", "action"): frozenset({"auto_reply_mode", "forward_to_agent_id", "side_effects"}),
-    ("agent_routing_rules", "conditions"): frozenset({"trigger_type_slugs", "memo_type"}),
-    # a gate's neutral facts: the keys the gate writers set (routers/gates.py · events.py · stories.py · merge_gate.py)
+    # system-written columns whose keys the code fixes: the routing rule's normalised action (repositories/agent_routing_rule.py) and what the rule matches on (rule_evaluator.py).
+    # `side_effects[].type / target_status / assign_to_role` are what services/workflow_pipeline.py:31-56 reads (a blank one makes the rule do nothing); `event_params` has the
+    # event's own parameter names as keys (rule_evaluator.py:86-94), so every string below it stays — a blank one would make the rule match on «» and never fire.
+    ("agent_routing_rules", "action"): frozenset({"auto_reply_mode", "forward_to_agent_id", "side_effects", "type", "target_status", "assign_to_role"}),
+    ("agent_routing_rules", "conditions"): frozenset({"trigger_type_slugs", "memo_type", "event_params.*"}),
+    # a gate's neutral facts: the keys the gate writers set (routers/gates.py · events.py · stories.py · merge_gate.py); `stage` / `stage_role` are written by
+    # services/recipe_gate_hooks.py:631-637 and read by the production workbench (the stage an evidence item belongs to)
     ("gate", "neutral_facts"): frozenset({
         "requested_by_member_id", "version_id", "kind", "reason", "draft_id", "chosen_option", "project_id", "destination", "version", "override_decision", "override_reason",
-        "overridden_by_member_id", "doc_title", "story_title", "version_number", "artifact_title",
+        "overridden_by_member_id", "doc_title", "story_title", "version_number", "artifact_title", "stage", "stage_role",
+    }),
+    # ---- piece 3 (12-16): each column below was read in the code (writer · reader · the string keys) — the code that writes and reads each is named in the pull request that added it ----
+    ("activity_logs", "context"): frozenset({"version_id", "initiated_by", "head_sha", "previous_approved_head_sha"}),
+    ("agent_hitl_policies", "config"): frozenset({"key", "request_type", "timeout_class", "escalation_mode"}),
+    ("agent_watches", "target"): frozenset({"repo", "service", "commit"}),
+    ("channel_post_versions", "channel_payload"): frozenset({"privacyStatus", "categoryId", "title", "subject", "tags", "thread"}),
+    ("entity_references", "proof_payload"): frozenset({"conversation_id"}),
+    ("evidence", "payload"): frozenset({"kind", "event", "snapshot_kind", "stage", "recorded_by"}),
+    ("recipe_repeat_schedules", "last_payload_snapshot"): frozenset({"channel", "source_doc_id", "previous_output_doc_id"}),
+    ("workflow_line_step_runs", "quorum_policy"): frozenset({"type", "reject_policy"}),
+    ("event_definitions", "payload_schema"): frozenset({"type", "format", "enum", "required", "const", "pattern", "title", "$schema"}),
+    ("event_definitions", "routing"): frozenset({"kind", "target", "member_id_field"}),
+    # (a button's `auth` hint is dropped: its key name is secret-shaped, and the server enforces `action_auth` below, not the hint)
+    ("event_definitions", "block_template"): frozenset({"type", "action", "definition_key", "role", "text", "label", "value"}),
+    ("event_definitions", "action_auth"): frozenset({"role"}),
+    ("event_definitions", "stage_metadata"): frozenset({"role", "type", "approver", "surface", "kind", "connector_key", "target", "channels", "action", "ko", "en"}),
+    # `{<role name>: "human" | "agent" | "either"}`: the keys are the organization's own role names and every value is one of three words (event_definition_registry.py:50) — all strings stay
+    ("event_definitions", "role_actor_kinds"): frozenset({"*"}),
+    ("workflow_line_definition_versions", "config"): frozenset({
+        "name", "rollout_mode", "from_status", "to_status", "step_type", "gate_type", "enforcement", "on_timeout", "escalate_to", "step_key", "event_type", "emit_event", "mode",
+        "decision", "field", "op", "approvers", "approver_role", "role", "fallback", "deputy", "fallback_role",
+    }),
+    ("workflow_versions", "snapshot"): frozenset({
+        "agent_id", "persona_id", "deployment_id", "forward_to_agent_id", "match_type", "target_runtime", "target_model", "auto_reply_mode", "type", "assign_to_role", "target_status",
+        "memo_type", "trigger_type_slugs", "name", "event_params.*",
     }),
 })
+
+#: SCRUB columns that were READ in the code and need no string: nothing the code reads back from them is a string, or they are history / audit / derived copies, or free text, or
+#: a copy of a provider's answer. «Empty» here is a decision with a reason; an empty allow list WITHOUT a line here means nobody has read the column yet and a test fails.
+JSON_REVIEWED_EMPTY: dict[tuple[str, str], str] = {
+    ("activity_events", "payload"): "a derived copy of notification events (titles · message previews); the page falls back to the object id when the words are missing",
+    ("agent_audit_logs", "payload"): "audit history; no code reads it back (it holds typed commands and error text)",
+    ("agent_deployments", "failure_detail"): "the failure of one past attempt (error text), cleared on the next success; never read back as configuration",
+    ("agent_hitl_requests", "metadata"): "open or decided approval requests (a stored API call with its body; expire in 24 hours): unsafe to carry, re-asked on the new server",
+    ("agent_routing_rules", "metadata"): "template labels and an undo copy no screen reads; the one key the code reads (from_workflow_template) is a boolean and stays",
+    ("agent_watches", "fired_fact"): "the record of a watch that has fired (includes a person's login); only listed back to the agent",
+    ("channel_post_comments", "raw"): "a raw copy of the provider's comment (other people's words and names); never read back",
+    ("chat_command_audit_logs", "metadata"): "the writer never sets it: always {}",
+    ("insight_snapshots", "normalized"): "numbers and null only, which always stay",
+    ("insight_snapshots", "raw_payload"): "a debug copy of the provider's answer (visitor-controlled campaign strings); never read back",
+    ("loop_artifacts", "generation_metadata"): "a free note from the caller; no code reads a key",
+    ("notifications", "event"): "bell and inbox history; the stored title and body columns hold the sentence",
+    ("permission_audit_logs", "metadata"): "audit history; the only read is a rate limit on writing more audit rows",
+    ("publication_commands", "failure_detail"): "the status of a past attempt, cleared on retry; it only drives a banner",
+    ("session_records", "envelope"): "sealed end-to-end text and signatures of the person's own devices: carrying blanked pieces would leave a record nobody can verify (see the story: decision pending)",
+    ("workflow_execution_logs", "action"): "a snapshot of a routing rule that the rule table itself keeps",
+    ("workflow_execution_logs", "event_context"): "run history; story_id is only a board chip and a duplicate-run guard",
+    ("workflow_line_definition_versions", "lint_errors"): "derived: recomputed on every save and publish request",
+    ("workflow_line_step_runs", "risk_snapshot"): "no writer; the code reads two booleans, which stay",
+    ("workflow_line_step_runs", "routing_context"): "an audit record of one routing decision; the stored value is never read back",
+    ("workflow_line_step_runs", "trust_snapshot"): "the code reads booleans and numbers only, which stay",
+    ("workflow_role_assignments", "delegation_policy"): "no writer; the only key read is a boolean",
+    ("workflow_role_assignments", "metadata"): "no writer and no reader",
+    ("workflow_step_run_events", "payload"): "an append-only audit trail; no code reads its keys (it holds users' override text)",
+    ("workflow_versions", "change_summary"): "three counters (numbers), which always stay",
+}
 
 #: users columns that never leave: the password hash and the 2-step secret (the person sets a new password on the new server), and the sign-in lock state
 USER_REDACTIONS: dict[str, object] = {
@@ -222,6 +280,17 @@ USER_REDACTIONS: dict[str, object] = {
     "github_id": None,
     "apple_id": None,
 }
+
+#: carried tables whose row ids a configuration value (an allowed key in a JSON column) may name. A UUID under an allowed key stays only when it is one of these ids or the
+#: organization's own / a role template's (exporter). `gate.neutral_facts` names the draft and the version a post gate is about (services/site_posts.py · routers/channel_posts.py
+#: write `draft_id` / `version_id`) — before piece 3 those ids were missing here, so they were blanked and the gate no longer pointed at its post.
+ID_NAMING_TABLES: tuple[str, ...] = (
+    "members", "projects", "users", "agent_personas",
+    "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions",
+    # piece 3: the other rows an allowed key names — a doc (recipe repeat schedules), a conversation (a story's chat proof), a deployment (a routing-rule snapshot)
+    "docs", "conversations", "agent_deployments",
+)
+
 
 def table_list_gaps(server_tables) -> tuple[list[str], list[str]]:
     """the registry measured against the tables the running tree's models declare (story 5154 piece 2).

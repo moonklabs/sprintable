@@ -104,7 +104,9 @@ def scrub_json(
                 out[k] = None
                 n += 1
                 continue
-            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, valid_ids=valid_ids, _key=str(k))
+            # an allow list can say «every string below this key» (`"event_params.*"`: the keys under it are the event's own parameter names) or «every string» (`"*"`)
+            below = frozenset({"*"}) if allowed is not None and f"{k}.*" in allowed else allowed
+            nv, m = scrub_json(v, names=names, allowed=below, blanked=blanked, valid_ids=valid_ids, _key=str(k))
             out[k] = nv
             n += m
         return out, n
@@ -116,7 +118,7 @@ def scrub_json(
             n += m
         return items, n
     if isinstance(value, str):
-        if names and allowed is not None and value != "" and (_key is None or _key not in allowed):
+        if names and allowed is not None and "*" not in allowed and value != "" and (_key is None or _key not in allowed):
             if blanked is not None:
                 blanked[_key or "<top level>"] = blanked.get(_key or "<top level>", 0) + 1
             return None, 1

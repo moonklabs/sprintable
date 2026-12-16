@@ -32,8 +32,10 @@ from app.services.org_transfer.registry import (
     CONTENT,
     DROP,
     EXCLUDE,
+    ID_NAMING_TABLES,
     JSON_ALLOWED_KEYS,
     JSON_POLICY,
+    JSON_REVIEWED_EMPTY,
     NULLED_COLUMNS,
     ORG,
     ROOT,
@@ -87,6 +89,19 @@ def table_where(table_name: str, org_id: uuid.UUID) -> ColumnElement[bool]:
             tbl.c.id.in_(select(mem.c.user_id).where(and_(mem.c.org_id == org_id, mem.c.user_id.is_not(None)))),
         )
     raise ValueError(f"{table_name} is not carried")
+
+
+async def organization_ids(conn: Any, org_id: uuid.UUID) -> frozenset[str]:
+    """the ids a configuration value may name: the organization itself and the rows of `ID_NAMING_TABLES` (people, projects, docs, drafts and versions of posts …). A UUID under an
+    allowed key that is none of them is another organization's — or nothing's — and is blanked."""
+    ids: set[str] = {str(org_id)}
+    for t in ID_NAMING_TABLES:
+        tt = Base.metadata.tables[t]
+        ids.update(str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, org_id)))).scalars())
+    # the global role-template catalog is no organization's: a persona may name one of its rows
+    rt = Base.metadata.tables["role_templates"]
+    ids.update(str(i) for i in (await conn.execute(select(rt.c.id))).scalars())
+    return frozenset(ids)
 
 
 def excluded_in_this_tree() -> dict[str, dict[str, Any]]:
@@ -215,16 +230,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                     raise OrgNotFoundError(str(org_id))
                 org_info = {"id": str(org_row.id), "name": org_row.name, "slug": org_row.slug}
                 head = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one_or_none()
-                # the ids a configuration value may name: this organization's people, projects, and the organization itself (a UUID under an allowed key that is none of them is
-                # another organization's — or nothing's — and is blanked)
-                ids: set[str] = {str(org_id)}
-                for t in ("members", "projects", "users", "agent_personas"):
-                    tt = Base.metadata.tables[t]
-                    ids.update(str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, org_id)))).scalars())
-                # the global role-template catalog is no organization's: a persona may name one of its rows
-                rt = Base.metadata.tables["role_templates"]
-                ids.update(str(i) for i in (await conn.execute(select(rt.c.id))).scalars())
-                valid_ids = frozenset(ids)
+                valid_ids = await organization_ids(conn, org_id)
                 with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                     for name in carried_tables():
                         spec, tbl = TABLES[name], Base.metadata.tables[name]
@@ -325,6 +331,8 @@ def _manifest(
         "json_policy": {
             "scrub": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SCRUB),
             "scrub_columns_with_no_allowed_key": sorted(f"{t}.{c}" for (t, c), k in JSON_ALLOWED_KEYS.items() if not k),
+            # of those: the ones that were read in the code and need no string, each with the reason (an empty one that is NOT here was never read — a test fails on it)
+            "scrub_columns_reviewed_empty": {f"{t}.{c}": why for (t, c), why in sorted(JSON_REVIEWED_EMPTY.items())},
             "drop": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == DROP),
             "content": len([1 for p in JSON_POLICY.values() if p == CONTENT]),
         },
