@@ -8,7 +8,7 @@ import { ARIA_DISABLED_FACE, DISABLED_FACE } from './disabled-face';
 import { Icon, type IconSize } from './icon';
 
 /**
- * UI-3(a9d56577) 새 Button — doc ui3-token-names-and-component-list-v0 §4 #1. 변형 넷(주 · 보조 · 조용 · 위험) × 크기 둘(md · lg — story 5048 T0 ①부터 둘 다 높이 40: 조작 높이는 40 하나).
+ * UI-3(a9d56577) 새 Button — doc ui3-token-names-and-component-list-v0 §4 #1. 변형 넷(주 · 보조 · 조용 · 위험) × 크기 셋(md · lg — story 5048 T0 ①부터 둘 다 높이 40: 조작 높이는 40 하나 · sm = 촘촘한 줄 전용 24, story 5186).
  * 상태: 호버 · 눌림 · 초점(2px action 링) · 비활성(실선 흐린 면 + 글 ink-3 — disabled-face.ts) · 로딩(글 유지 + 도는 아이콘 · 눌러도 안 간다).
  * 위험은 «모양»만 — 확인 한 단계는 호출부가 Dialog로 붙인다. 폰은 누름 영역이 44 이상(보이는 크기와 무관).
  */
@@ -31,6 +31,7 @@ export const buttonVariants = cva(
         danger: 'border-ds-failed bg-transparent text-ds-failed hover:bg-ds-failed-soft',
       },
       size: {
+        sm: 'h-ds-control-xs px-3 text-ds-small font-medium', // story 5186: 촘촘한 줄 안 단추 — 높이 24 · 좌우 12 · 글 13/18 Medium. 기본이 아니다(호출부가 size="sm"로 고른다): 조작 높이 40 하나는 md · lg가 그대로 지킨다
         md: 'h-ds-control-sm px-4 text-ds-body', // 좌우 여백 16 · 글자 16/24 Medium(키트) — md · lg가 같은 모양(높이 40 하나)
         lg: 'h-ds-control px-4 text-ds-body',
       },
@@ -40,7 +41,7 @@ export const buttonVariants = cva(
 );
 
 /** 단추 크기별 안쪽 아이콘 단계 — 한 표(story 5048 ④ PO 11-27). md · lg 둘 다 높이 40 하나(40 높이 조작 = md 20)라 같은 단계. 로딩 스피너가 이 표를 따른다(호출부 `iconStart`도 같은 단계로 둔다). */
-const BUTTON_ICON_STEP = { md: 'md', lg: 'md' } as const satisfies Record<'md' | 'lg', IconSize>;
+const BUTTON_ICON_STEP = { sm: 'sm', md: 'md', lg: 'md' } as const satisfies Record<'sm' | 'md' | 'lg', IconSize>;
 
 type ButtonBase = Omit<ButtonPrimitive.Props, 'children' | 'onClick'> & VariantProps<typeof buttonVariants> & {
   /** 불러오는 중 — 글은 그대로 두고 앞에 도는 아이콘, `aria-busy`, 눌러도 아무 일도 없다(asChild의 자식 onClick도 막는다). */
