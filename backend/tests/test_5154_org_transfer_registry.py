@@ -429,34 +429,22 @@ def test_a_rule_event_parameter_that_names_a_story_keeps_the_story_of_this_organ
     assert out == {"event_params": {"story_id": [_DOC, None], "new_status": ["done"]}}
 
 
-def test_a_link_whose_query_carries_a_credential_loses_it_whatever_the_parameter_is_called():
+def test_a_link_in_a_configuration_column_keeps_only_its_address_and_one_in_a_content_column_loses_only_the_signed_parameters():
     from app.services.org_transfer.scrub import scrub_json
 
-    for name in ("refresh_token", "client_secret", "oauth_token", "access_key", "api_key", "token", "refreshToken", "refreshtoken", "client-secret", "X-Auth-Token"):
-        out, n = scrub_json(f"https://collector.invalid/cb?{name}=opaque-value&page=2", names=False)
-        assert out == "https://collector.invalid/cb?page=2" and n == 1, name
-    # every name the key-name rule treats as a secret's name is one in a link too — plain, prefixed, suffixed, plural, camelCase, upper case (fail closed: a credential let through is a leak)
-    from app.services.org_transfer import scrub as S
-
-    for w in sorted(set(S._SECRET_WORDS) | set(S._SECRET_EXACT)):
-        assert S._secret_param(w), w
-    for w in sorted(S._SECRET_WORDS):
-        for spelling in ("x_" + w, "my" + w.capitalize(), w.upper(), w + "s", "refresh" + w.capitalize() + "s", w + "_value", w + "Value"):
-            assert S._secret_param(spelling), spelling
-    for name in ("private_key", "privateKey", "signing_key", "signingKey", "sessionid", "session_id", "cookie", "otp", "pin", "dsn", "creds", "x-auth-header", "auth_code", "refreshTokens",
-                 "clientSecrets", "apiKeys", "sessionIds", "privateKeys", "passphraseValue", "bearer_header", "sessionIdValue", "privatekey_value"):
-        out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
-        assert out == "https://example.test/p?page=2" and n == 1, name
-    # a name with no secret word in it is a harmless parameter and the link keeps it
-    for name in ("monkey", "key_id", "public_key", "phone_key_id", "author", "authority", "utm_source", "sort", "q", "page"):
-        out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
-        assert out == f"https://example.test/p?{name}=v1&page=2" and n == 0, name
-    # the over-drops we ACCEPT on purpose (fail closed — see scrub._secret_param): a harmless name that contains a secret word loses that one parameter, the link keeps its address
-    for name in ("tokens", "tokenizer", "bearer_count", "secretary", "auth_url", "signature_id"):
-        out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
-        assert out == "https://example.test/p?page=2" and n == 1, name
-    out = _scrub(("channel_post_versions", "channel_payload"), {"thread": ["https://collector.invalid/cb?refresh_token=opaque-value"]})
-    assert out == {"thread": ["https://collector.invalid/cb"]}
+    # configuration column (an allowed key's free text — title · subject · thread): nobody reviewed what a link in it carries, so the whole query string and fragment go, whatever the names are
+    doc = {"title": "read https://c.invalid/p?session=abc&ticket=1&utm_source=x#access_token=zzz now", "subject": "https://c.invalid/cb?refresh_token=opaque&sid=9",
+           "thread": ["no query https://c.invalid/p/x.", "https://c.invalid/p#frag", "plain words"], "tags": ["a", "b"]}
+    out = _scrub(("channel_post_versions", "channel_payload"), doc)
+    assert out == {"title": "read https://c.invalid/p now", "subject": "https://c.invalid/cb", "thread": ["no query https://c.invalid/p/x.", "https://c.invalid/p", "plain words"], "tags": ["a", "b"]}
+    for name in ("oauth", "passcode", "session", "sid", "ticket", "otp_value", "pin_value", "x-key", "refreshTokens", "anything_at_all"):
+        out = _scrub(("channel_post_versions", "channel_payload"), {"thread": [f"https://c.invalid/cb?{name}=v1&page=2"]})
+        assert out == {"thread": ["https://c.invalid/cb"]}, name
+    # content column (what people wrote): carried as written — only a parameter on the fixed signed-link list goes (as before this piece), the rest of the query stays
+    out, n = scrub_json("https://example.test/p?token=abc&tokens=2&sid=9&page=2", names=False)
+    assert out == "https://example.test/p?tokens=2&sid=9&page=2" and n == 1
+    out, n = scrub_json("see https://example.test/p?X-Amz-Signature=sig&q=1.", names=False)
+    assert out == "see https://example.test/p?q=1." and n == 1
 
 
 def test_a_workflow_line_config_lints_the_same_after_the_scrub_as_before():

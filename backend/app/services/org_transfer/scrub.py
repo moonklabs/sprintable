@@ -48,26 +48,26 @@ def _secret_name(name: object) -> bool:
     return n in _SECRET_EXACT or any(w in n for w in _SECRET_WORDS)
 
 
-# a QUERY PARAMETER name is a credential's name by the SAME rule as a key name (`_secret_name`: it contains a secret word, run-together and camelCase spellings and plurals included —
-# `refreshTokens` · `passphraseValue` · `private_key`), or when one of its words is a plain secret word (`x-auth-header` · `auth_code`). Failing closed on purpose: a harmless name that contains a
-# secret word (`tokens` · `bearer_count` · `auth_url`) loses that one parameter from a link — the link keeps its address — and a credential that is let through is a leak. Three attempts at a
-# word-by-word rule each lost one end of that trade (over-dropping `tokens`, then missing `refreshTokens` · `passphraseValue`), so none is kept.
-_PARAM_WORDS = frozenset({"token", "secret", "password", "passwd", "auth", "authorization", "jwt", "pwd", "sig", "signature", "credential", "credentials", "creds", "cookie"})
+# What is done to a link depends on WHERE it sits (a name list can never be complete — `session` · `sid` · `ticket` · `oauth` · `passcode` … — so a configuration column does not use one):
+#   · a configuration column (`names=True`): the string is free text under a key we keep (a post's title · subject · thread …) and nobody reviewed what a link in it carries, so ANY query string
+#     and fragment goes and the link keeps its address (`strict`);
+#   · a content column (what people wrote): carried as written; only a parameter on the fixed `_SIGNED_PARAM` list (signatures · tokens · keys) goes, as before this piece.
+_URL_ANY = re.compile(r"^(https?://[^\s?#]+)([?#]\S*)?$", re.IGNORECASE)
 
 
-def _secret_param(name: str) -> bool:
-    words = {w for w in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower()) if w}
-    return _secret_name(name) or bool(words & _PARAM_WORDS)
-
-
-def _clean_url(s: str) -> tuple[str, int]:
-    """a link whose query string carries a signature / token / key keeps its address and loses the credential parameters"""
+def _clean_url(s: str, strict: bool = False) -> tuple[str, int]:
+    """a link keeps its address; `strict` drops the whole query string and fragment, otherwise only the parameters on the signed-link list go"""
+    if strict:
+        m2 = _URL_ANY.match(s)
+        if not m2 or not m2.group(2):
+            return s, 0
+        return m2.group(1), 1
     m = _URL.match(s)
     if not m:
         return s, 0
     kept, dropped = [], 0
     for part in m.group(2).split("&"):
-        if part and (_SIGNED_PARAM.match(part.split("=", 1)[0]) or _secret_param(part.split("=", 1)[0])):
+        if part and _SIGNED_PARAM.match(part.split("=", 1)[0]):
             dropped += 1
         elif part:
             kept.append(part)
@@ -80,8 +80,8 @@ _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
-def clean_text_links(s: str) -> tuple[str, int]:
-    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does"""
+def clean_text_links(s: str, strict: bool = False) -> tuple[str, int]:
+    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does (`strict`: its whole query string and fragment)"""
     total = 0
 
     def one(m: re.Match[str]) -> str:
@@ -90,7 +90,7 @@ def clean_text_links(s: str) -> tuple[str, int]:
         tail = ""
         while url and url[-1] in ".,;:!?)]}":
             url, tail = url[:-1], url[-1] + tail
-        cleaned, c = _clean_url(url)
+        cleaned, c = _clean_url(url, strict)
         total += c
         return cleaned + tail
 
@@ -138,7 +138,7 @@ def scrub_json(
             if blanked is not None:
                 blanked[f"{_key} (an id outside this organization)"] = blanked.get(f"{_key} (an id outside this organization)", 0) + 1
             return None, 1
-        cleaned, c = clean_text_links(value)
+        cleaned, c = clean_text_links(value, strict=bool(names and allowed is not None))
         if names and SECRET_SHAPES.search(cleaned):
             return None, 1
         if c:
