@@ -321,3 +321,8 @@ def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_do
     # not vacuous: the tables this tree has and main lacks are exactly the registry lines that name a table main has no model for (a second way to the same list) — on main both are empty
     here, main = shapes()
     assert tables == sorted(n for n in R.TABLES if n in here and n not in main)
+    # the same for columns, by a different road: every carried table has exactly the same columns in both trees, and the columns that differ are the ones of excluded tables both trees have
+    for n, spec in R.TABLES.items():
+        if spec.kind != R.EXCLUDE and n in here:
+            assert here[n] == main.get(n), f"carried table {n} has different columns in main and develop"
+    assert columns == {n: sorted(set(here[n]) - set(main[n])) for n, spec in sorted(R.TABLES.items()) if spec.kind == R.EXCLUDE and n in here and n in main and set(here[n]) - set(main[n])}
