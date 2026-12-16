@@ -128,35 +128,49 @@ def kept_refs_to_tables_not_carried(reader: BundleReader) -> dict[str, int]:
     return out
 
 
+def _canonical_id(value: Any) -> str:
+    """the id as the database writes it (lower case, hyphenated) — a value that is no UUID never gets here: reading it into the column (`decode_value`) already refused it"""
+    return str(uuid.UUID(value))
+
+
 async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleReader) -> list[str]:
     """A column the exporter lets name a row that is NOT there (`absent_ok`: a computer setup, a connection, a deleted story a log names, the story a published post came from) is taken
     without a word when the id names nothing on THIS server. When it names a row of ANOTHER organization here, it is refused — a bundle is a file, nothing says the exporter that wrote it
-    ran the same check, and an id of someone else's row would otherwise ride in. An id that names nothing, or a row of this same organization, is taken. Problems in table · column · count terms."""
+    ran the same check, and an id of someone else's row would otherwise ride in. An id that names nothing, or a row of this same organization, is taken (whatever its spelling: upper
+    case, no hyphens). Problems in table · column · count terms.
+
+    Runs after the rows are in (the bundle's own rows then count as this organization's) and just before the commit, under a SHARE lock on every table it reads — so no one can add a row of
+    another organization under such an id between the question and the commit."""
     mine = uuid.UUID(str(reader.manifest["organization"]["id"]))
+    rules = [r for r in ref_rules() if r.absent_ok and r.table in reader.tables]
+    wanted_tables = sorted({t for r in rules for t in (r.targets or tuple(ENTITY_TABLE.values()))})
+    present = {t for t in wanted_tables if (await conn.execute(text("SELECT to_regclass(quote_ident(:n)) IS NOT NULL"), {"n": t})).scalar_one()}
+    quote = conn.dialect.identifier_preparer.quote
+    for t in sorted(present):
+        await conn.execute(text(f"LOCK TABLE {quote(t)} IN SHARE MODE"))  # noqa: S608 — a table name of the models, quoted
     problems: list[str] = []
-    for rule in ref_rules():
-        if not rule.absent_ok or rule.table not in reader.tables:
-            continue
+    for rule in rules:
         by_target: dict[str, set[str]] = {}
         unknown = 0
         for row in reader.rows(rule.table):
             v = row.get(rule.column)
             if v is None:
                 continue
+            canon = _canonical_id(v)
             if rule.type_column is not None:
                 target = ENTITY_TABLE.get(row.get(rule.type_column) or "")
                 if target is None:
                     unknown += 1  # a type word the list does not know cannot be told apart: refused, as the exporter would have cut it
                     continue
-                by_target.setdefault(target, set()).add(v)
+                by_target.setdefault(target, set()).add(canon)
             else:
                 for t in rule.targets:
-                    by_target.setdefault(t, set()).add(v)
+                    by_target.setdefault(t, set()).add(canon)
         if unknown:
             problems.append(f"{rule.table}.{rule.column}: {unknown} row(s) of a type the reference list does not know")
         foreign: set[str] = set()
         for target, ids in by_target.items():
-            if not (await conn.execute(text("SELECT to_regclass(quote_ident(:n)) IS NOT NULL"), {"n": target})).scalar_one():
+            if target not in present:
                 continue  # a table this database does not have names no row
             tbl = Base.metadata.tables[target]
             wanted = sorted(ids)
@@ -164,7 +178,7 @@ async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleRea
                 chunk = [uuid.UUID(x) for x in wanted[i:i + 5000]]
                 foreign.update(str(x) for x in (await conn.execute(select(tbl.c.id).where(tbl.c.id.in_(chunk), row_of_another_organization(target, mine)))).scalars())
         if foreign:
-            n = sum(1 for row in reader.rows(rule.table) if row.get(rule.column) in foreign)
+            n = sum(1 for row in reader.rows(rule.table) if _canonical_id(row.get(rule.column)) in foreign)
             problems.append(f"{rule.table}.{rule.column}: {n} row(s) name a row that belongs to another organization on this server (e.g. {', '.join(sorted(foreign)[:3])})")
     return problems
 
@@ -275,9 +289,6 @@ async def import_bundle(
                 raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
             plan = build_plan(await live_foreign_keys(conn, [t for t in reader.tables]))
             await _check_organization(conn, org)
-            other = await refs_into_other_organizations(conn, reader)
-            if other:
-                raise ImportRefused("rows of the bundle name rows of another organization on this server", other)
             skip_users = await _check_people(conn, reader, user_map)
             deferred_work: list[tuple[str, list[dict[str, Any]]]] = []
             for table in plan.order:
@@ -289,6 +300,9 @@ async def import_bundle(
             # the links that circle back are put in place only now, when every table they can point into is in
             for table, later in deferred_work:
                 await _apply_deferred(conn, table, later)
+            other = await refs_into_other_organizations(conn, reader)
+            if other:
+                raise ImportRefused("rows of the bundle name rows of another organization on this server", other)
             if dry_run:
                 await trans.rollback()
             else:

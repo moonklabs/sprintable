@@ -771,6 +771,18 @@ async def test_an_id_that_names_a_row_of_another_organization_on_this_server_is_
         with BundleReader(bundle) as r:
             rep = await import_bundle(target2, r)
         assert rep.tables["session_records"].inserted == 2 and rep.tables["site_posts"].inserted == 1 and rep.tables["deletion_audit_logs"].inserted == 1
+        sp, sr, dl = (Base.metadata.tables[n] for n in ("site_posts", "session_records", "deletion_audit_logs"))
+        async with target2.connect() as c:  # the ids as written
+            assert {r[0] for r in (await c.execute(select(sr.c.setup_id)))} == {x_setup}
+            assert (await c.execute(select(sp.c.source_story_id))).scalar_one() == x_story and (await c.execute(select(dl.c.entity_id))).scalar_one() == x_story
+    # a dry run asks the same question and writes nothing
+    async with _empty_server() as target3:
+        async with target3.begin() as c:
+            other3 = await _seed_org(c, "holder3")
+            await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other3["org"]))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused):
+            await import_bundle(target3, r, dry_run=True)
+        assert await _count(target3, "session_records") == 0
 
 
 async def test_an_id_that_names_a_row_of_the_same_organization_on_this_server_is_taken(tmp_path):
@@ -800,3 +812,32 @@ async def test_an_id_that_names_a_row_of_the_same_organization_on_this_server_is
         with BundleReader(bundle) as r:
             second = await import_bundle(target, r)
         assert second.inserted_total == 0 and second.tables["session_records"].already_there == 1
+
+
+async def test_another_organizations_id_in_another_spelling_is_the_same_row_and_counted_as_such(tmp_path):
+    """story 5154 piece 3b — a hand-edited bundle writes another organization's computer id in upper case or without hyphens: the database reads it as the same id, so the check must (and a
+    value that is no UUID at all never gets that far — reading it into the column refuses it)."""
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    x_setup = uuid.uuid4()
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        for n, rid in enumerate(("m1", "m2"), start=1):
+            await conn.execute(T["session_records"].insert().values(
+                seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=uuid.uuid4(), owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id=rid,
+                kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope={"v": 1, "ct": rid}))
+
+    ids, bundle0 = await _export_seeded(tmp_path, label="spelling", extras=False, mutate=seed)
+    spelled = {"m1": str(x_setup).upper(), "m2": x_setup.hex}
+    bundle = _rewrite(bundle0, tmp_path / "spelling-edited.zip", lambda t, rows: [{**r, "setup_id": spelled[r["record_id"]]} for r in rows] if t == "session_records" else rows)
+    T = Base.metadata.tables
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder4")
+            await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other["org"]))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "session_records.setup_id: 2 row(s) name a row that belongs to another organization" in str(e.value)
