@@ -52,7 +52,7 @@ def _secret_name(name: object) -> bool:
 #   · a configuration column (`names=True`): the string is free text under a key we keep (a post's title · subject · thread …) and nobody reviewed what a link in it carries, so ANY query string
 #     and fragment goes and the link keeps its address (`strict`);
 #   · a content column (what people wrote): carried as written; only a parameter on the fixed `_SIGNED_PARAM` list (signatures · tokens · keys) goes, as before this piece.
-_URL_ANY = re.compile(r"^(https?://[^\s?#]+)([?#]\S*)?$", re.IGNORECASE)
+_URL_ANY = re.compile(r"^(https?://[^\s?#]*)([?#]\S*)?$", re.IGNORECASE)  # `*`: even `https://?token=x` (no host) loses its query
 
 
 def _clean_url(s: str, strict: bool = False) -> tuple[str, int]:
@@ -91,9 +91,8 @@ def clean_text_links(s: str, strict: bool = False) -> tuple[str, int]:
     def one(m: re.Match[str]) -> str:
         nonlocal total
         url = m.group(0)
-        tail = ""
-        while url and url[-1] in ".,;:!?)]}":
-            url, tail = url[:-1], url[-1] + tail
+        kept_len = len(url.rstrip(".,;:!?)]}"))  # one slice, not one per character: a long run of closing brackets stays linear
+        url, tail = url[:kept_len], url[kept_len:]
         cleaned, c = _clean_url(url, strict)
         total += c
         return cleaned + tail

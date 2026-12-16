@@ -445,6 +445,9 @@ def test_a_link_in_a_configuration_column_keeps_only_its_address_and_one_in_a_co
     assert clean_text_links("[a](https://a.test/p?x=1)[b](https://b.test/q?y=2)", strict=True) == ("[a](https://a.test/p)", 1)
     # a URL inside another URL's query leaves nothing of that query behind; a very long run neither recurses nor slows down
     assert clean_text_links("https://a.test/p?next=(x)[y]https://z.test/a?token=1", strict=True) == ("https://a.test/p", 1)
+    assert clean_text_links("https://?token=secret and https://#frag", strict=True) == ("https:// and https://", 2)
+    long_tail = "https://a.test/p?x=1" + ")" * 300_000  # trailing punctuation is cut off in one step, not one character at a time
+    assert clean_text_links(long_tail, strict=True) == ("https://a.test/p" + ")" * 300_000, 1)
     big = "[l](https://a.test/p?x=1)" * 20000
     assert clean_text_links(big, strict=True) == ("[l](https://a.test/p)", 1)
     # content column (what people wrote): carried as written — only a parameter on the fixed signed-link list goes (as before this piece), the rest of the query stays
