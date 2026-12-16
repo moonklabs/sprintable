@@ -98,6 +98,38 @@ def check_columns(reader: BundleReader) -> list[str]:
     return problems
 
 
+async def check_live_columns(conn: AsyncConnection, reader: BundleReader) -> list[str]:
+    """The same fit as `check_columns`, but against the tables THIS DATABASE really has (the way an unqualified INSERT finds them), not against the models of the code that
+    runs the import. A server whose database is older (or newer) than the code — the app's own server at its pinned version, a database whose migrations are not all applied — must
+    be refused here, in table · column terms, and not fail halfway with a SQL error. Nothing is dropped silently: a column of the bundle the table lacks is a refusal."""
+    names = sorted(reader.tables)
+    rows = (await conn.execute(text(
+        "SELECT t.name, a.attname, a.attnotnull, (a.atthasdef OR a.attidentity <> '' OR a.attgenerated <> '') AS filled "
+        "FROM unnest(CAST(:names AS text[])) AS t(name) "
+        "LEFT JOIN pg_attribute a ON a.attrelid = to_regclass(quote_ident(t.name)) AND a.attnum > 0 AND NOT a.attisdropped "
+        "ORDER BY t.name, a.attnum"
+    ), {"names": names})).all()
+    live: dict[str, dict[str, tuple[bool, bool]]] = {n: {} for n in names}
+    for name, col, notnull, filled in rows:
+        if col is not None:
+            live[name][col] = (bool(notnull), bool(filled))
+    problems: list[str] = []
+    for t in names:
+        have = live[t]
+        if not have:
+            problems.append(f"{t}: this database has no such table (its migrations may not all be applied)")
+            continue
+        cols = reader.manifest["tables"][t]["columns"]
+        extra = [c for c in cols if c not in have]
+        if extra:
+            problems.append(f"{t}: the bundle has columns this database's table does not: {extra} (the bundle comes from a newer version)")
+            continue
+        need = [c for c, (notnull, filled) in have.items() if notnull and not filled and c not in cols]
+        if need:
+            problems.append(f"{t}: this database's table needs columns the bundle does not carry: {need} (the bundle comes from an older version)")
+    return problems
+
+
 async def _target_users(conn: AsyncConnection, ids: list[uuid.UUID], emails: list[str]) -> tuple[set[str], dict[str, str]]:
     users = Base.metadata.tables["users"]
     by_id = {str(r[0]) for r in (await conn.execute(select(users.c.id).where(users.c.id.in_(ids)))).all()} if ids else set()
@@ -136,6 +168,9 @@ async def import_bundle(
         trans = await conn.begin()
         try:
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"org-import:{org['id']}"})
+            live_problems = await check_live_columns(conn, reader)
+            if live_problems:
+                raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
             await _check_organization(conn, org)
             skip_users = await _check_people(conn, reader, user_map)
             deferred_work: list[tuple[str, list[dict[str, Any]]]] = []

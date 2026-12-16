@@ -366,3 +366,121 @@ async def test_a_row_that_loses_to_another_rows_unique_key_is_refused_by_name_an
         assert "asset_folders" in str(e.value) and "unique key" in str(e.value)
         # undone: the message that was missing is still missing (the tables before asset_folders were written inside the same transaction, then rolled back)
         assert await _count(target, "conversation_messages") == before
+
+
+# ---- the database at the other end is not the database of the code that runs the import (story 5154 piece 1, 12-16) ---------------------------------------------------------
+#
+# The app's own server runs the pinned `main` (alembic 0514); the team's dev server runs `develop` (0519). Measured 12-16 by comparing the model trees of the two: every table that
+# differs sits in a table the registry does NOT carry. So a bundle made on develop fits a database made on main — and this test pins that, and the refusal for the cases that do not fit.
+
+# develop-only columns / tables, as of develop 8a932d9dd vs main 5b9de6ae4 (alembic 0515–0519)
+_DEV_ONLY_COLUMNS = {
+    "billing_orders": ["payment_attempt_id", "receipt_url"],
+    "desktop_setups": ["wp_host_key_at", "wp_host_sign_pub"],
+    "org_subscriptions": ["au_eval_at", "au_grace_started_at", "au_paused_at", "au_warn_80_notified_at", "au_warn_90_notified_at"],
+    "platform_settings": ["vat_rate_bp"],
+    "remote_device_pairings": ["generation"],
+    "remote_devices": ["generation"],
+}
+_DEV_ONLY_TABLES = ["billing_payment_attempts", "wp_exchange_ids", "wp_sessions"]
+
+
+def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_does_not_carry():
+    from app.services.org_transfer.registry import EXCLUDE, TABLES
+
+    for t in list(_DEV_ONLY_COLUMNS) + _DEV_ONLY_TABLES:
+        assert TABLES[t].kind == EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
+
+
+async def _ddl(eng, *statements: str) -> None:
+    from sqlalchemy import text
+
+    async with eng.begin() as c:
+        for s in statements:
+            await c.execute(text(s))
+
+
+async def test_a_bundle_from_develop_is_taken_into_a_database_made_from_main_and_a_second_time_adds_nothing(tmp_path):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.importer import import_bundle
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    ids, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(
+            target,
+            *[f"DROP TABLE {t} CASCADE" for t in _DEV_ONLY_TABLES],
+            *[f"ALTER TABLE {t} DROP COLUMN {c} CASCADE" for t, cols in _DEV_ONLY_COLUMNS.items() for c in cols],
+        )
+        with BundleReader(bundle) as r:
+            first = await import_bundle(target, r)
+        assert first.inserted_total > 0
+        with BundleReader(bundle) as r:
+            second = await import_bundle(target, r)
+        assert second.inserted_total == 0
+        # exporting from the old-shaped server gives the same tables, byte for byte
+        again = await export_org(target, ids["org"], tmp_path / "again.zip", exported_at=NOW)
+        assert _tables_of(again.path) == _tables_of(bundle)
+
+
+async def test_a_database_that_lacks_a_column_the_bundle_carries_is_refused_by_name_and_nothing_is_written(tmp_path):
+    import pytest
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE conversation_messages DROP COLUMN content CASCADE")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert any("conversation_messages" in p and "content" in p and "newer version" in p for p in e.value.problems), e.value.problems
+        assert await _count(target, "organizations") == 0
+
+
+async def test_a_database_that_needs_a_column_the_bundle_does_not_carry_is_refused_by_name(tmp_path):
+    import pytest
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE docs ADD COLUMN zz_5154 text NOT NULL")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert any("docs" in p and "zz_5154" in p and "older version" in p for p in e.value.problems), e.value.problems
+        assert await _count(target, "organizations") == 0
+
+
+async def test_a_database_without_a_table_of_the_bundle_is_refused_as_missing_migrations(tmp_path):
+    import pytest
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    # isolated: with the shared schema behind it on the search path, a dropped table would just be found there
+    async with _empty_server(isolated=True) as target:
+        await _ddl(target, "DROP TABLE loop_artifacts CASCADE")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert any("loop_artifacts" in p and "no such table" in p for p in e.value.problems), e.value.problems
+
+
+async def test_a_database_column_the_bundle_does_not_carry_is_fine_when_it_fills_itself(tmp_path):
+    """a newer database may have a NOT NULL column with a default (or nullable one): the bundle from the older version has no value for it and the database makes one"""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE docs ADD COLUMN zz_default text NOT NULL DEFAULT 'filled'", "ALTER TABLE docs ADD COLUMN zz_null text")
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.inserted_total > 0
+        from sqlalchemy import text
+
+        async with target.connect() as c:
+            assert (await c.execute(text("SELECT count(*) FROM docs WHERE zz_default <> 'filled'"))).scalar_one() == 0

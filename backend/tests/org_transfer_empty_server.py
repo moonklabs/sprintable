@@ -7,6 +7,13 @@ import contextlib
 import os
 import uuid
 
+import pytest
+
+# The destructive-schema scan (story 2643) looks at every tests/*.py by NAME — a `create_all` call — and cannot tell that this one builds a private schema and drops only that.
+# The mark below answers the scan for this helper and nothing else: pytest never collects this module, so it changes no test's group. The tests that import it stay
+# non-destructive on purpose (they read the shared migrated schema; only the empty server is built and dropped).
+pytestmark = pytest.mark.destructive_schema
+
 _REAL_DB_URL = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL") or ""
 
 
@@ -18,8 +25,9 @@ def async_url() -> str:
 
 
 @contextlib.asynccontextmanager
-async def empty_server():
-    """an engine whose every connection lives in a brand-new schema holding all the tables, empty"""
+async def empty_server(isolated: bool = False):
+    """an engine whose every connection lives in a brand-new schema holding all the tables, empty. `isolated`: the schema is the ONLY one on the search path (no fall-back
+    to the shared `public` tables) — what a real target looks like; needed to test a table the target does not have."""
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -37,6 +45,9 @@ async def empty_server():
             await c.run_sync(lambda sync_conn: Base.metadata.create_all(sync_conn, checkfirst=False))
             built = (await c.execute(text("SELECT count(*) FROM pg_tables WHERE schemaname = :s"), {"s": name})).scalar_one()
             assert built >= 200, f"the empty server was not built in its own schema ({built} tables)"
+        if isolated:
+            await eng.dispose()
+            eng = create_async_engine(async_url(), connect_args={"server_settings": {"search_path": f'"{name}"'}})
         yield eng
     finally:
         await eng.dispose()
