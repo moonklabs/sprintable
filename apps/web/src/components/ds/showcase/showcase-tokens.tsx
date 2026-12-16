@@ -65,6 +65,7 @@ const DENSITY: Array<{ name: string; cls: string; px: string; use: string }> = [
   { name: 'control', cls: 'h-ds-control', px: '40', use: '단추 · 입력칸' },
   { name: 'touch', cls: 'h-ds-touch', px: '44', use: '폰 바닥' },
   { name: 'control-xl', cls: 'h-ds-control-xl', px: '48', use: '큰 아이콘 단추' },
+  { name: 'control-xs', cls: 'h-ds-control-xs', px: '24', use: '작은 단추(sm) — 촘촘한 줄 전용' },
   { name: 'row', cls: 'h-ds-row', px: '56', use: '목록 줄' },
   { name: 'tag', cls: 'h-ds-tag', px: '28', use: '태그' },
   { name: 'bar', cls: 'h-ds-bar', px: '64', use: '상단 막대' },

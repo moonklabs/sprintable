@@ -61,6 +61,27 @@ describe('ds Button', () => {
     expect(btn().className).toMatch(/(^|\s)disabled:text-ds-ink-3/);
   });
 
+  it('⭐작은 크기 sm = 높이 24 · 좌우 12 · 글 13 — 기본은 여전히 md(40)이고, sm만 control-xs를 읽는다(story 5186)', async () => {
+    await act(async () => { root.render(<Button size="sm">작은</Button>); });
+    expect(btn().className).toContain('h-ds-control-xs');
+    expect(btn().className).toContain('px-3');
+    expect(btn().className).toContain('text-ds-small');
+    expect(btn().className).not.toContain('h-ds-control-sm');
+    for (const size of ['md', 'lg'] as const) {
+      await act(async () => { root.render(<Button size={size}>보통</Button>); });
+      expect(btn().className, size).not.toContain('h-ds-control-xs');
+    }
+    await act(async () => { root.render(<Button>기본</Button>); });
+    expect(btn().className).toContain('h-ds-control-sm'); // (the default is still the 40 one)
+  });
+
+  it('⭐작은 크기의 불러오는 중 스피너는 16(sm 단계) — 24 높이 안에 20은 들어가지 않는다', async () => {
+    await act(async () => { root.render(<Button loading size="sm">저장</Button>); });
+    const svg = btn().querySelector('[data-icon="progress_activity"]')!;
+    expect(svg.getAttribute('width')).toBe('16');
+    expect(svg.getAttribute('height')).toBe('16');
+  });
+
   it('⭐불러오는 중 스피너는 단추 크기 표(BUTTON_ICON_STEP)를 따른다 — md · lg 모두 20(40 높이 조작 = md), 14 아님(story 5048 ④)', async () => {
     for (const size of ['md', 'lg'] as const) {
       await act(async () => { root.render(<Button loading size={size}>저장</Button>); });
