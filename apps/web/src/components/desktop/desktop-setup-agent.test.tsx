@@ -266,3 +266,27 @@ describe('[SID:4711] the `agent=` branch of the setup page', () => {
     expect(calls.some((c) => c.url.endsWith('/api/desktop/recipes'))).toBe(true); // the recipe page took over — not a loading card that never ends
   });
 });
+
+// story 5212 (condition 4, PO 12-16): an agent the quick card cannot take (here: not in this project's team — the shape of an agent made in the app's chat form) falls to the full
+// setup page. That fall must keep what the address said: `kind=move` (the move chosen, as the app's start-here button asks) — the recipe was the page's default and a
+// person who pressed «이 컴퓨터에서 켜기» was handed «레시피로 시작». (The `caps=workdir` half is pinned in desktop-setup-agent.fallback.5212.test.tsx.)
+describe('[SID:5212] the fall to the full setup page keeps kind=move', () => {
+  const kindOn = (v: 'recipe' | 'move') => container.querySelectorAll('[data-testid=setup-kind] [role=radio]')[v === 'recipe' ? 0 : 1]?.getAttribute('aria-checked') === 'true';
+  // one recipe in the list, so the page draws its «시작 방법» chooser (which is what these two read)
+  beforeEach(() => { const base = globalThis.fetch; vi.stubGlobal('fetch', async (i: RequestInfo | URL, init?: RequestInit) => (String(i).endsWith('/api/desktop/recipes') ? new Response(JSON.stringify({ recipes: [{ id: 'rec-1', key: 'org.research_one', name: '조사 한 명', roles: [{ role: '조사', kind: 'agent', stages: ['research'] }] }] }), { status: 200 }) : base(i, init))); });
+
+  it('an agent that is not in the project team + kind=move → the full page opens with «이미 있는 에이전트 옮기기» chosen', async () => {
+    agents = list({ in_project: false });
+    await open(frag('move,solo,workdir', '&kind=move'));
+    expect(container.querySelector('[data-testid=quick-agent-fixed]')).toBeNull(); // not the quick card
+    expect(kindOn('move')).toBe(true); // the fall dropped kind=move → the recipe stayed chosen → fails
+    expect(kindOn('recipe')).toBe(false);
+  });
+
+  it('the same agent without kind=move keeps the recipe as the page\'s default (the address decides, nothing else)', async () => {
+    agents = list({ in_project: false });
+    await open(frag('move,solo,workdir'));
+    expect(kindOn('recipe')).toBe(true);
+    expect(kindOn('move')).toBe(false);
+  });
+});
