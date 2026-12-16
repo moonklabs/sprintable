@@ -15,14 +15,16 @@ const FIELD =
   'aria-invalid:border-ds-failed';
 
 // Base UI의 className은 «상태를 받는 함수»도 허용하지만 cn()은 함수를 조용히 버린다 — 이 부품은 문자열만 받는다(현행 ui/checkbox와 같은 약속).
-export type InputProps = Omit<ComponentProps<typeof InputPrimitive>, 'className'> & { className?: string };
+// `size`: 입력칸의 네이티브 `size`(글자 수)는 이 부품에서 쓰지 않는다(호출처 0) — Button처럼 크기 이름 md · sm을 받는다(story 5186).
+export type InputProps = Omit<ComponentProps<typeof InputPrimitive>, 'className' | 'size'> & { className?: string; size?: 'md' | 'sm' };
 
 /**
  * UI-3(a9d56577) Input — doc §4 #3. 높이 40(폰 = coarse 포인터는 44 — 누름 영역 · story 5048 T0 ①: 조작 높이 40 하나) · `surface`(흰 칸) 바탕 · `line-control` 경계(3:1 — 키트 «흰 칸 + 선», 회색 채움은 걷음 · story 5048 T0 ②a) · 초점 = `action` 경계 + 링 · 오류(`aria-invalid`) = `failed` 경계.
  * 오류는 색만으로 말하지 않는다 — 보이는 글과 아이콘은 `Field`가 칸 아래에 붙인다(Input 혼자 쓰면 호출부가 오류 글을 준다).
+ * story 5186: `size="sm"` = 촘촘한 줄 전용(데스크톱 앱의 찾기 줄) 높이 24 · 좌우 12 · 글 13 — 기본이 아니다(호출부가 고른다): 조작 높이 40 하나는 md가 그대로 지킨다. 폰의 글 16(iOS 확대 방지)은 sm도 그대로.
  */
-export function Input({ className, ...props }: InputProps) {
-  return <InputPrimitive data-slot="ds-input" className={cn(FIELD, 'h-ds-control touch:h-ds-touch', className)} {...props} />;
+export function Input({ className, size = 'md', ...props }: InputProps) {
+  return <InputPrimitive data-slot="ds-input" className={cn(FIELD, size === 'sm' ? 'h-ds-control-xs px-3 lg:text-ds-small' : 'h-ds-control touch:h-ds-touch', className)} {...props} />;
 }
 
 export type TextareaProps = ComponentProps<'textarea'>;

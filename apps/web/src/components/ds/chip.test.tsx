@@ -37,6 +37,24 @@ describe('ds Chip', () => {
     expect(chip().className).toContain('bg-ds-failed-soft');
   });
 
+  it('⭐작은 크기 sm = 높이 20 · 좌우 8 — 기본은 여전히 md(28 · 12)이고, sm만 tag-sm을 읽는다 · 얼굴(경계 · 뜻 색)은 같다(story 5186)', async () => {
+    await act(async () => { root.render(<Chip size="sm">원격</Chip>); });
+    expect(chip().className).toContain('h-ds-tag-sm');
+    expect(chip().className).toMatch(/(^|\s)px-2(\s|$)/);
+    expect(chip().className).not.toMatch(/(^|\s)h-ds-tag(\s|$)/);
+    expect(chip().className).not.toMatch(/(^|\s)px-3(\s|$)/);
+    expect(chip().className).toContain('border-ds-line');
+    await act(async () => { root.render(<Chip size="sm" tone="done" dot>끝남</Chip>); });
+    expect(chip().className).toContain('text-ds-done');
+    expect(chip().className).toContain('h-ds-tag-sm');
+    await act(async () => { root.render(<Chip size="md">보통</Chip>); });
+    expect(chip().className).toMatch(/(^|\s)h-ds-tag(\s|$)/);
+    await act(async () => { root.render(<Chip>기본</Chip>); });
+    expect(chip().className).toMatch(/(^|\s)h-ds-tag(\s|$)/);
+    expect(chip().className).toMatch(/(^|\s)px-3(\s|$)/);
+    expect(chip().className).not.toContain('h-ds-tag-sm'); // (the default is still the 28 one)
+  });
+
   it('점은 장식(aria-hidden) · 뜻 색의 점', async () => {
     await act(async () => { root.render(<Chip tone="done" dot>끝남</Chip>); });
     const dot = chip().querySelector('[data-chip-dot]')!;
