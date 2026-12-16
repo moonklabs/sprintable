@@ -44,7 +44,7 @@ class RefIndex:
             self.by_table[r.table].append(r)
 
     def dangles(self, rule: RefRule, value: str | None, row: dict | None = None) -> bool:
-        if value is None:
+        if value is None or rule.absent_ok:
             return False
         if rule.type_column is not None:
             target = ENTITY_TABLE.get((row or {}).get(rule.type_column) or "")

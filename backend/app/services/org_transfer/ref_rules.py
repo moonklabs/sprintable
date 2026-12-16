@@ -39,7 +39,6 @@ SOFT_TARGETS: dict[tuple[str, str], tuple[str, ...]] = {
     ("channel_post_comment_replies", "comment_id"): ("channel_post_comments",),
     ("channel_post_comment_replies", "command_id"): ("publication_commands",),
     ("channel_post_comments", "publication_id"): ("channel_publications",),
-    ("insight_snapshots", "publication_id"): ("channel_publications",),
     ("channel_post_comments", "parent_comment_id"): ("channel_post_comments",),
     ("channel_post_images", "draft_id"): ("channel_post_drafts",),
     ("channel_post_videos", "draft_id"): ("channel_post_drafts",),
@@ -78,6 +77,8 @@ ENTITY_TABLE: dict[str, str] = {
     "thread": "conversation_messages", "channel_publication": "channel_publications", "publication_command": "publication_commands", "site_post": "site_posts",
     "channel_post_draft": "channel_post_drafts", "loop_artifact": "loop_artifacts", "gate": "gate", "retro_session": "retro_sessions", "organization": "organizations",
     "judgment": "judgments",
+    # the one line the agent-retire batch writes into the deletion log names the organization itself (`entity_id = org_id`)
+    "agent_retire": "organizations",
 }
 
 #: (table, id column) → the column that says what kind of row the id is. Both ends of a link (`source_id`/`target_id`) each have their own type column.
@@ -91,7 +92,13 @@ TYPED_REFS: dict[tuple[str, str], str] = {
     ("reference_semantic_candidates", "source_id"): "source_type", ("reference_semantic_candidates", "target_id"): "target_type",
     ("rejected_relations", "source_id"): "source_type", ("rejected_relations", "target_id"): "target_type", ("reward_ledger", "reference_id"): "reference_type",
     ("workflow_line_step_runs", "entity_id"): "entity_type",
+    # `publication_id` is polymorphic (models/insight_snapshot.py): a `site_posts` id when the kind is `site_post`, a `channel_publications` id when it is `channel_publication`
+    ("insight_snapshots", "publication_id"): "publication_kind",
 }
+
+#: typed references whose row may be GONE by design — a deletion log names the thing that was deleted. For these a row is left out only when the id is positively a row of ANOTHER
+#: organization; an id that names nothing stays as written, and the importer does not count it as dangling
+ABSENT_OK_TYPED: frozenset[tuple[str, str]] = frozenset({("deletion_audit_logs", "entity_id")})
 
 #: ids of rows in a table the bundle does NOT carry (a connection, a desktop setup …): checked against THAT table — the id must be a row of this organization — and kept
 #: (the new server makes the row again; piece 2's import says how many such references it met). column → the not-carried table
@@ -133,6 +140,7 @@ class RefRule:
     declared: bool
     target_column: str = "id"
     type_column: str | None = None  # the column that says what kind of row the id is (then `targets` is empty and `ENTITY_TABLE` decides)
+    absent_ok: bool = False  # the id may name a row that is not there (a table the bundle does not carry · a deleted thing a log names): only a row of ANOTHER organization is refused
 
     @property
     def carried(self) -> bool:
@@ -161,9 +169,9 @@ def ref_rules() -> list[RefRule]:
             elif _MEMBER_RE.search(c.name) or c.name in PERSON_COLUMNS:
                 rules.append(RefRule(n, c.name, ("members", "users"), bool(c.nullable), False))
             elif (n, c.name) in TYPED_REFS:
-                rules.append(RefRule(n, c.name, (), bool(c.nullable), False, type_column=TYPED_REFS[(n, c.name)]))
+                rules.append(RefRule(n, c.name, (), bool(c.nullable), False, type_column=TYPED_REFS[(n, c.name)], absent_ok=(n, c.name) in ABSENT_OK_TYPED))
             elif (n, c.name) in EXCLUDED_TARGETS:
-                rules.append(RefRule(n, c.name, (EXCLUDED_TARGETS[(n, c.name)],), bool(c.nullable), False))
+                rules.append(RefRule(n, c.name, (EXCLUDED_TARGETS[(n, c.name)],), bool(c.nullable), False, absent_ok=True))
             elif (n, c.name) in SOFT_TARGETS:
                 rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False))
             elif (target := _named_table(c.name, carried)) is not None and target != n:

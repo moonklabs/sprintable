@@ -161,6 +161,15 @@ def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
     of ITS type; a type this list does not know cannot be told to be this organization's, so it is treated as outside (cut, and counted as «unknown type»)."""
     tbl = Base.metadata.tables[rule.table]
     col = tbl.c[rule.column]
+    if rule.absent_ok:
+        # the id may name a row that is not there (a computer setup that was removed, a connection, a deleted story a log names): the record is the organization's by ITS OWN row, so
+        # it is refused only when the id is positively a row of ANOTHER organization
+        if rule.type_column is not None:
+            tcol = tbl.c[rule.type_column]
+            outside = [and_(tcol == kind, col.in_(select(Base.metadata.tables[target].c.id).where(not_(func.coalesce(_in_org(target, org_id), false())))))
+                       for kind, target in ENTITY_TABLE.items()]
+            return and_(tcol.in_(list(ENTITY_TABLE)), not_(or_(*outside)))  # a type this list does not know cannot be told apart: it is cut
+        return and_(*[not_(col.in_(select(Base.metadata.tables[t].c[rule.target_column]).where(not_(func.coalesce(_in_org(t, org_id), false()))))) for t in rule.targets])
     if rule.type_column is not None:
         tcol = tbl.c[rule.type_column]
         parts = []
