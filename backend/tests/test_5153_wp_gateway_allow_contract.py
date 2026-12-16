@@ -143,14 +143,26 @@ def test_every_row_is_a_real_route_and_every_route_is_classified():
         assert any(_group(p) == g for _m, p in inv), f"allowed group {g} is gone from the tree"
 
 
+def _required_cells(c: dict, r: dict) -> tuple[str, ...]:
+    """the cells a row needs: the base cells, plus `resource_scope_check` when the path names a resource id or the allowed body names a linked id."""
+    base = CELLS_WRITE if r["kind"] == "write" else CELLS_READ
+    links = set(c["link_fields"])
+    needs_scope = "{" in r["path"] or bool(r["kind"] == "write" and links & set(r["body"]["allowed"]))
+    return base + (("resource_scope_check",) if needs_scope else ())
+
+
 def test_a_row_with_a_blank_cell_is_never_active():
     c = _load()
     for r in c["allow"]:
-        cells = CELLS_WRITE if r["kind"] == "write" else CELLS_READ
+        cells = _required_cells(c, r)
         blank = sorted(k for k in cells if r.get(k) is None)
         assert sorted(r["blank_cells"]) == blank, f'{r["method"]} {r["path"]}: blank_cells {r["blank_cells"]} != the cells that are null {blank}'
         assert r["active"] == (not blank), f'{r["method"]} {r["path"]}: active must be exactly «no blank cell»'
+        if "resource_scope_check" not in cells:
+            assert r.get("resource_scope_check") == "n/a", f'{r["method"]} {r["path"]}: a row with no resource id says n/a'
     assert c["active_rows"] == sum(1 for r in c["allow"] if r["active"])
+    for key in ("GET /api/stories/{id}", "PATCH /api/stories/{id}"):
+        assert key in c["resource_scope_notes"], f"the read fact for {key} must stay recorded"
 
 
 def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
@@ -190,21 +202,47 @@ def backend_app():
     return app
 
 
-def test_every_body_field_of_a_write_row_is_classified_against_the_real_server_model(backend_app):
+def _zod_keys(path: str, name: str) -> list[str]:
+    text = (ROOT / path).read_text(encoding="utf-8")
+    m = re.search(r"export const " + name + r"\s*=\s*z\.object\(\{\n(.*?)\n\}\)", text, re.S)
+    assert m, f"{name} not found in {path}"
+    return re.findall(r"^  ([A-Za-z_]+):", m.group(1), re.M)
+
+
+def test_every_body_field_of_a_write_row_is_classified_against_the_real_model(backend_app):
     c = _load()
     import importlib
 
-    seen_models = 0
+    seen_models = seen_zod = 0
     for r in c["allow"]:
         if r["kind"] != "write":
             continue
-        body = r["body"]
+        body, chain = r["body"], r["web_chain"]
         allowed, scope, rejected = set(body["allowed"]), set(body["scope_bound"]), set(body["rejected"])
         assert not (allowed & scope) and not (allowed & rejected) and not (scope & rejected), f'{r["path"]}: a field is in two classes'
         assert all(body["rejected"][k] for k in rejected), f'{r["path"]}: a rejected field has no reason'
         route = _backend_route(backend_app, r["method"], r["backend_path"])
         assert route is not None, f'{r["method"]} {r["backend_path"]} is not a server route'
-        if body["model"]:
+        # the web route file really is the chain the row names
+        web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
+        web_text = web_file.read_text(encoding="utf-8")
+        handler = re.search(r"export\s+(?:async\s+)?function\s+" + r["method"] + r"\b(.*?)(?=\nexport\s|\Z)", web_text, re.S)
+        assert handler, f"{web_file}: no {r['method']} handler"
+        htext = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", handler.group(1), flags=re.S))  # comments name functions too
+        if chain["kind"] == "proxy":
+            assert "proxyToFastapi" in htext and chain.get("file") is None, f'{r["method"]} {r["path"]}: the file says proxy, the handler is not a plain proxy'
+            assert "Service(" not in htext and ".safeParse(" not in htext and "parseBody(" not in htext, f'{r["method"]} {r["path"]}: the proxy handler also parses or calls a service'
+        else:
+            assert chain["schema"] in htext and ("Service(" in htext or "parseBody(" in htext), f'{r["method"]} {r["path"]}: the file says zod {chain["schema"]}, the handler does not use it'
+            assert "proxyToFastapi" not in htext, f'{r["method"]} {r["path"]}: a zod row whose handler proxies the raw body'
+        if chain["kind"] == "zod":
+            keys = set(_zod_keys(chain["file"], chain["schema"]))
+            assert body["model"] == "zod:" + chain["file"] + "#" + chain["schema"]
+            assert keys <= allowed | scope | rejected, f'{r["method"]} {r["path"]}: zod keys the file does not classify {sorted(keys - (allowed | scope | rejected))}'
+            assert allowed <= keys, f'{r["method"]} {r["path"]}: allowed fields the web zod schema drops (a false promise): {sorted(allowed - keys)}'
+            assert rejected <= keys, f'{r["method"]} {r["path"]}: rejected names not in the zod schema: {sorted(rejected - keys)}'
+            seen_zod += 1
+        elif body["model"]:
             mod, name = body["model"].split(":")
             model = getattr(importlib.import_module(mod), name)
             fields = set(model.model_fields)
@@ -220,7 +258,7 @@ def test_every_body_field_of_a_write_row_is_classified_against_the_real_server_m
         else:
             names = {p.name for p in route.dependant.body_params}
             assert names == allowed, f'{r["method"]} {r["path"]}: the server takes body fields {sorted(names)}, the file allows {sorted(allowed)}'
-    assert seen_models >= 7
+    assert seen_models >= 5 and seen_zod == 3
 
 
 def test_the_fields_that_would_widen_the_baseline_stay_rejected():
@@ -232,12 +270,16 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
     for key in (("POST", "/api/stories"), ("POST", "/api/docs")):
         assert set(by[key]["scope_bound"]) == {"project_id", "org_id"}, f"{key}: the scope fields are bound to the binding scope, never free"
         assert not ({"project_id", "org_id"} & set(by[key]["allowed"]))
-    assert "created_by" in by[("POST", "/api/docs")]["rejected"], "a caller must not name the author of a doc"
-    for key in (("PATCH", "/api/stories/{id}"), ("PATCH", "/api/docs/{id}")):
-        for f in ("allow_shrink", "force_overwrite"):
-            assert f in by[key]["rejected"], f"{key}: {f} switches a server safety off"
-    assert "is_excluded" in by[("PATCH", "/api/stories/{id}")]["rejected"]
-    assert "assignee_id" in by[("POST", "/api/stories")]["rejected"] and "attachments" in by[("POST", "/api/stories")]["rejected"]
+    assert "force_overwrite" in by[("PATCH", "/api/stories/{id}")]["rejected"]
+    for f in ("allow_shrink", "force_overwrite"):
+        assert f in by[("PATCH", "/api/docs/{id}")]["rejected"], f"{f} switches a server safety off"
+    for key, body in by.items():
+        # the gateway refuses every key outside `allowed` + `scope_bound`; these must never be in them
+        for f in ("created_by", "allow_shrink", "force_overwrite", "is_excluded", "event_context", "card", "delivery_member_ids"):
+            assert f not in body["allowed"] and f not in body["scope_bound"], f"{key}: {f} must never be allowed"
+    assert "status" in by[("PATCH", "/api/stories/{id}")]["rejected"], "a status change goes only through the status row"
+    assert "assignee_id" in by[("POST", "/api/stories")]["rejected"] and "assignee_id" in by[("PATCH", "/api/stories/{id}")]["rejected"]
+    assert "is_folder" in by[("POST", "/api/docs")]["rejected"]
     # a card answer carries the press value and nothing else (the server model forbids extras too)
     assert by[("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")]["allowed"] == ["value"]
     # no write row carries more than the design's upload cap

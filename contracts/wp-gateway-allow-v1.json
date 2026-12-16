@@ -9,8 +9,22 @@
     "A field the server model has but this file does not classify makes the test fail (a new field needs a decision).",
     "Every route of `allowed_groups` that is not a row is named in `excluded_routes`; every other top-level group of the api tree is named in `excluded_groups`.",
     "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows.",
+    "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
+    "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
+    "A row whose path names a resource id, or whose allowed body names a linked id (`link_fields`), has the cell `resource_scope_check`: whether the server checks that the resource belongs to the binding scope. It is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
     "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read."
   ],
+  "link_fields": [
+    "epic_id",
+    "parent_id",
+    "thread_id",
+    "mentioned_ids"
+  ],
+  "resource_scope_notes": {
+    "GET /api/stories/{id}": "read: the web route compares the story project with the caller project only for AGENT callers (apps/web/.../stories/[id]/route.ts GET); a person caller is left to the backend",
+    "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
+    "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first"
+  },
   "allowed_groups": [
     "conversations",
     "stories",
@@ -140,6 +154,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -156,9 +171,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -172,9 +189,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -188,9 +207,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -204,9 +225,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -220,9 +243,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -236,6 +261,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -252,6 +278,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -268,6 +295,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -284,9 +312,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -300,9 +330,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -316,9 +348,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -332,9 +366,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -348,9 +384,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -364,6 +402,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -380,6 +419,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -396,9 +436,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -412,9 +454,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -428,9 +472,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -444,9 +490,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -460,9 +508,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -476,9 +526,11 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind"
+        "response_kind",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -492,6 +544,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -508,6 +561,7 @@
       "content_kind": "none",
       "response_kind": null,
       "idempotency": "n/a",
+      "resource_scope_check": "n/a",
       "blank_cells": [
         "query",
         "response_kind"
@@ -519,6 +573,9 @@
       "path": "/api/conversations/{conversation_id}/messages",
       "kind": "write",
       "backend_path": "/api/v2/conversations/{conversation_id}/messages",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": "app.routers.conversations:HttpSendMessageRequest",
@@ -549,9 +606,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -560,6 +619,9 @@
       "path": "/api/conversations/{conversation_id}/read",
       "kind": "write",
       "backend_path": "/api/v2/conversations/{conversation_id}/read",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": "app.routers.conversations:MarkReadRequest",
@@ -573,9 +635,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -584,6 +648,9 @@
       "path": "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
       "kind": "write",
       "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": "app.routers.conversations:BlockAnswerBody",
@@ -597,9 +664,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -608,9 +677,14 @@
       "path": "/api/stories",
       "kind": "write",
       "backend_path": "/api/v2/stories",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/stories.ts",
+        "schema": "createStorySchema"
+      },
       "query": [],
       "body": {
-        "model": "app.schemas.story:StoryCreate",
+        "model": "zod:packages/shared/src/schemas/stories.ts#createStorySchema",
         "allowed": [
           "title",
           "description",
@@ -626,15 +700,8 @@
         "rejected": {
           "sprint_id": "v1 out",
           "assignee_id": "v1 does not assign",
-          "assignee_ids": "v1 does not assign",
-          "human_owner_member_id": "v1 does not assign",
-          "declared_scope_paths": "v1 out",
-          "attachments": "uploads are out of v1",
-          "meeting_id": "v1 out",
-          "origin_type": "v1 out",
-          "origin_id": "v1 out",
           "status": "v1 out (created in backlog)",
-          "position": "v1 out",
+          "meeting_id": "v1 out",
           "success_hypothesis": "v1 out",
           "metric_definition": "v1 out",
           "measure_after": "v1 out"
@@ -644,9 +711,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -655,37 +724,34 @@
       "path": "/api/stories/{id}",
       "kind": "write",
       "backend_path": "/api/v2/stories/{id}",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/stories.ts",
+        "schema": "updateStorySchema"
+      },
       "query": [],
       "body": {
-        "model": "app.schemas.story:StoryUpdate",
+        "model": "zod:packages/shared/src/schemas/stories.ts#updateStorySchema",
         "allowed": [
           "title",
           "description",
           "acceptance_criteria",
           "priority",
           "story_points",
-          "description_append",
-          "acceptance_criteria_append",
           "expected_updated_at"
         ],
         "scope_bound": [],
         "rejected": {
-          "epic_id": "v1 out",
+          "status": "a status change goes only through the status row (the server judges the gate there)",
+          "attachments": "uploads are out of v1",
+          "epic_id": "v1 does not move a story between epics",
           "sprint_id": "v1 out",
           "assignee_id": "v1 does not assign",
           "assignee_ids": "v1 does not assign",
-          "human_owner_member_id": "v1 does not assign",
-          "declared_scope_paths": "v1 out",
-          "attachments": "uploads are out of v1",
-          "meeting_id": "v1 out",
-          "restore_description": "v1 out",
-          "restore_acceptance_criteria": "v1 out",
           "position": "v1 out",
           "success_hypothesis": "v1 out",
           "metric_definition": "v1 out",
           "measure_after": "v1 out",
-          "is_excluded": "contamination marking (PO only)",
-          "allow_shrink": "switches a server safety off",
           "force_overwrite": "switches a server safety off"
         }
       },
@@ -693,9 +759,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -704,6 +772,9 @@
       "path": "/api/stories/{id}/status",
       "kind": "write",
       "backend_path": "/api/v2/stories/{id}/status",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": "app.schemas.story:StoryStatusUpdate",
@@ -717,9 +788,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -728,6 +801,9 @@
       "path": "/api/stories/{id}/comments",
       "kind": "write",
       "backend_path": "/api/v2/stories/{id}/comments",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": null,
@@ -742,9 +818,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -753,36 +831,40 @@
       "path": "/api/docs",
       "kind": "write",
       "backend_path": "/api/v2/docs",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/docs.ts",
+        "schema": "createDocSchema"
+      },
       "query": [],
       "body": {
-        "model": "app.schemas.doc:DocCreate",
+        "model": "zod:packages/shared/src/schemas/docs.ts#createDocSchema",
         "allowed": [
           "title",
           "slug",
           "content",
           "content_format",
-          "parent_id",
           "icon",
           "tags",
-          "sort_order"
+          "parent_id"
         ],
         "scope_bound": [
           "project_id",
           "org_id"
         ],
         "rejected": {
-          "created_by": "lets the caller name the author",
-          "doc_type": "v1 creates pages only",
-          "is_folder": "v1 out"
+          "is_folder": "v1 creates pages only"
         }
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -791,6 +873,9 @@
       "path": "/api/docs/{id}",
       "kind": "write",
       "backend_path": "/api/v2/docs/{id}",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": "app.schemas.doc:DocUpdate",
@@ -818,9 +903,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     },
@@ -829,6 +916,9 @@
       "path": "/api/docs/{id}/comments",
       "kind": "write",
       "backend_path": "/api/v2/docs/{id}/comments",
+      "web_chain": {
+        "kind": "proxy"
+      },
       "query": [],
       "body": {
         "model": null,
@@ -842,9 +932,11 @@
       "content_kind": "application/json",
       "response_kind": null,
       "idempotency": null,
+      "resource_scope_check": null,
       "blank_cells": [
         "response_kind",
-        "idempotency"
+        "idempotency",
+        "resource_scope_check"
       ],
       "active": false
     }
