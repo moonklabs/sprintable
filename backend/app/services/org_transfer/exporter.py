@@ -165,20 +165,11 @@ def row_of_another_organization(table: str, org_id: uuid.UUID) -> ColumnElement[
     return and_(c.is_not(None), c != org_id)
 
 
-def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
+def _names_a_row_of_organization(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
     """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing). A typed column (`entity_id` + `entity_type`) is checked against the table
-    of ITS type; a type this list does not know cannot be told to be this organization's, so it is treated as outside (cut, and counted as «unknown type»)."""
+    of ITS type; a type this list does not know cannot be told to be this organization's."""
     tbl = Base.metadata.tables[rule.table]
     col = tbl.c[rule.column]
-    if rule.absent_ok:
-        # the id may name a row that is not there (a computer setup that was removed, a connection, a deleted story a log names): the record is the organization's by ITS OWN row, so
-        # it is refused only when the id is positively a row of ANOTHER organization
-        if rule.type_column is not None:
-            tcol = tbl.c[rule.type_column]
-            outside = [and_(tcol == kind, col.in_(select(Base.metadata.tables[target].c.id).where(row_of_another_organization(target, org_id))))
-                       for kind, target in ENTITY_TABLE.items()]
-            return and_(tcol.in_(list(ENTITY_TABLE)), not_(or_(*outside)))  # a type this list does not know cannot be told apart: it is cut
-        return and_(*[not_(col.in_(select(Base.metadata.tables[t].c[rule.target_column]).where(row_of_another_organization(t, org_id)))) for t in rule.targets])
     if rule.type_column is not None:
         tcol = tbl.c[rule.type_column]
         parts = []
@@ -191,6 +182,22 @@ def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
         target = Base.metadata.tables[t]
         conds.append(col.in_(select(target.c[rule.target_column]).where(_in_org(t, org_id))))
     return func.coalesce(or_(*conds), false())
+
+
+def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
+    """the reference may leave. A declared foreign key must land on a row of THIS organization. Every other reference may also name NO row at all (a deleted story, an erased user, a
+    computer setup that was removed): the source holds the row that way, so it moves that way — only an id that is positively a row of ANOTHER organization is refused. A typed column
+    whose type word this list does not know cannot be told apart: it is cut (and counted as «unknown type»)."""
+    tbl = Base.metadata.tables[rule.table]
+    col = tbl.c[rule.column]
+    if not rule.absent_ok:
+        return _names_a_row_of_organization(rule, org_id)
+    if rule.type_column is not None:
+        tcol = tbl.c[rule.type_column]
+        outside = [and_(tcol == kind, col.in_(select(Base.metadata.tables[target].c.id).where(row_of_another_organization(target, org_id))))
+                   for kind, target in ENTITY_TABLE.items()]
+        return and_(tcol.in_(list(ENTITY_TABLE)), not_(or_(*outside)))
+    return and_(*[not_(col.in_(select(Base.metadata.tables[t].c[rule.target_column]).where(row_of_another_organization(t, org_id)))) for t in rule.targets])
 
 
 def _unmapped_filter(rule: RefRule) -> ColumnElement[bool]:
@@ -234,6 +241,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
     blanked_keys: dict[str, dict[str, int]] = {}
     links: dict[str, int] = {}
     cut: dict[str, int] = {}
+    names_nothing: dict[str, int] = {}
     unmapped: dict[str, int] = {}
     org_info: dict[str, Any] = {}
     head: str | None = None
@@ -263,6 +271,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                         rules = {r.column: r for r in _rules_of(name)} if name != "users" else {}
                         select_cols: list[Any] = []
                         cut_flags: list[str] = []
+                        nothing_flags: list[str] = []
                         required_ok: list[ColumnElement[bool]] = []
                         for c in cols:
                             r = rules.get(c)
@@ -275,6 +284,10 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                 select_cols.append(tbl.c[c])
                                 if r is not None:
                                     required_ok.append(_reference_ok(r, org_id))
+                            if r is not None and r.absent_ok:
+                                # an id that leaves as written and names NO row at all (not this organization's, not another's): counted per column, so the number moved can be matched with the source
+                                select_cols.append(and_(tbl.c[c].is_not(None), _reference_ok(r, org_id), not_(_names_a_row_of_organization(r, org_id))).label(f"__nothing_{c}"))
+                                nothing_flags.append(c)
                         for r in rules.values():
                             if r.type_column is not None and r.column in cols:
                                 n_un = (await conn.execute(select(func.count()).select_from(tbl).where(table_where(name, org_id), _unmapped_filter(r)))).scalar_one()
@@ -295,6 +308,9 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                 for c in cut_flags:
                                     if row._mapping[f"__cut_{c}"]:
                                         cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
+                                for c in nothing_flags:
+                                    if row._mapping[f"__nothing_{c}"]:
+                                        names_nothing[f"{name}.{c}"] = names_nothing.get(f"{name}.{c}", 0) + 1
                                 line = (json.dumps(values, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                                 out.write(line)
                                 h.update(line)
@@ -309,7 +325,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links, names_nothing)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -324,7 +340,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
 
 
 def _manifest(
-    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]], links: dict[str, int],
+    org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]], links: dict[str, int], names_nothing: dict[str, int],
 ) -> dict[str, Any]:
     return {
         "format": FORMAT,
@@ -345,6 +361,9 @@ def _manifest(
             # (among the two counts above too) — how many rows, by column
             "of_unknown_type": dict(sorted(unmapped.items())),
         },
+        # ids that left AS WRITTEN and name no row at all — not this organization's, not another's (a deleted story, an erased user, a removed computer setup …): the source holds the row
+        # that way and it moves that way. Per "table.column", rows counted — the number a transfer check sets beside the source's own
+        "references_kept_naming_no_row": dict(sorted(names_nothing.items())),
         "json_scrubbed": dict(sorted(scrubbed.items())),
         # signed links (a signature / token / key in the query string) whose signature was taken out of a plain text column, by column
         "signed_links_stripped": dict(sorted(links.items())),

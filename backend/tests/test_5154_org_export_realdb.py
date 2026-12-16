@@ -842,3 +842,44 @@ async def test_a_computer_row_with_no_organization_is_nobodys_else_and_its_recor
         assert [r["record_id"] for r in data["session_records"]] == ["noorg-1"]
     finally:
         await engine.dispose()
+
+
+async def test_an_id_that_names_no_row_leaves_as_written_and_is_counted_per_column_and_another_organizations_row_does_not(tmp_path):
+    """story 5154 piece 3c (PO 12-16) — the source database holds a comment by an erased person, a gate and a note of a deleted story: the row moves as it is, the id as written. The
+    manifest counts, per column, the ids that left naming no row (so a transfer check can set that number beside the source's own); another organization's row still leaves out."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a, b = await _seed_org(conn, "nil-a"), await _seed_org(conn, "nil-b")
+            erased, gone_story = uuid.uuid4(), uuid.uuid4()
+            for text_, who in (("by an erased person", erased), ("by a person here", a["owner_member"]), ("by another organization's member", b["owner_member"])):
+                await conn.execute(T["story_comments"].insert().values(id=uuid.uuid4(), org_id=a["org"], story_id=a["story"], project_id=a["project"], created_by=who, content=text_))
+            # an OPTIONAL id (a story's assignee): one of ours, one that names nothing, one of another organization's member
+            for title, who in (("assigned to ours", a["owner_member"]), ("assigned to nobody known", erased), ("assigned to theirs", b["owner_member"])):
+                await conn.execute(T["stories"].insert().values(id=uuid.uuid4(), org_id=a["org"], project_id=a["project"], title=title, assignee_id=who))
+            await conn.execute(T["gate"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=gone_story, work_item_type="story", gate_type="qa_review"))
+            await conn.execute(T["evidence"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=gone_story, work_item_type="story", type="url", ref="of-a-deleted-story"))
+            await conn.execute(T["evidence"].insert().values(id=uuid.uuid4(), org_id=a["org"], work_item_id=b["story"], work_item_type="story", type="url", ref="of-another-organizations-story"))
+        dest = tmp_path / "nil.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, everything = _read_bundle(dest)
+        assert sorted(r["content"] for r in data["story_comments"]) == ["by a person here", "by an erased person"]
+        assert [r["work_item_id"] for r in data["gate"]] == [str(gone_story)]
+        assert [r["ref"] for r in data["evidence"]] == ["of-a-deleted-story"]
+        kept = manifest["references_kept_naming_no_row"]
+        assert kept["story_comments.created_by"] == 1 and kept["gate.work_item_id"] == 1 and kept["evidence.work_item_id"] == 1
+        assignee = {r["title"]: r["assignee_id"] for r in data["stories"] if r["title"].startswith("assigned")}
+        assert assignee == {"assigned to ours": str(a["owner_member"]), "assigned to nobody known": str(erased), "assigned to theirs": None}
+        assert kept["stories.assignee_id"] == 1  # the one naming nobody; the one written as NULL is the «cut» count, not this one
+        assert kept.get("story_comments.story_id") is None  # a declared foreign key names a row, always
+        cut = manifest["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"]
+        assert cut["story_comments"] == 1 and cut["evidence"] == 1
+        assert str(b["owner_member"]).encode() not in everything and str(b["story"]).encode() not in everything
+    finally:
+        await engine.dispose()

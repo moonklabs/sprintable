@@ -160,17 +160,19 @@ async def test_a_bundle_taken_into_an_empty_server_is_the_same_organization_and_
         assert await _count(target, "organizations") == 1
 
 
-async def test_a_row_pointing_outside_the_bundle_is_refused_with_table_column_and_count_and_nothing_is_written(tmp_path):
+async def test_a_reference_the_database_does_not_enforce_names_nothing_and_is_taken_but_not_another_organizations_row(tmp_path):
+    """story 5154 piece 3c (PO 12-16) — a message from a member who is gone, a participant who is gone: the source holds the row with an id that names nothing, so it moves that way and the
+    id arrives as written. The same ids naming a member of ANOTHER organization on the receiving server are refused, in table · column · count terms, nothing written."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
     from app.services.org_transfer.bundle import BundleReader
     from app.services.org_transfer.importer import ImportRefused, import_bundle
 
     ghost = uuid.uuid4()
 
     async def mutate(conn, ids):
-        from app.core.database import Base
         T = Base.metadata.tables
-        # two messages and a participant of a real member — the bundle is then edited so they point at a member who is not in it (a bundle from another tool, an older export):
-        # this exporter itself never writes such a row (it cuts a reference outside the organization), the importer must still not trust the file
         await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content="from a ghost", sender_id=ids["agent"]))
         await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content="from a ghost 2", sender_id=ids["agent"]))
         await conn.execute(T["conversation_participants"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], member_id=ids["agent"]))
@@ -184,42 +186,60 @@ async def test_a_row_pointing_outside_the_bundle_is_refused_with_table_column_an
 
     ids, bundle0 = await _export_seeded(tmp_path, "ghost", extras=False, mutate=mutate)
     bundle = _rewrite(bundle0, tmp_path / "ghost-edited.zip", to_ghost)
+    T = Base.metadata.tables
+    # the ids name nothing here: they go in, as written
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        m, cp = T["conversation_messages"], T["conversation_participants"]
+        async with target.connect() as c:
+            assert (await c.execute(select(m.c.sender_id).where(m.c.content.like("from a ghost%")))).scalars().all() == [ghost, ghost]
+            assert (await c.execute(select(cp.c.member_id).where(cp.c.member_id == ghost))).scalars().all() == [ghost]
+    # the ids name a member of ANOTHER organization on this server: refused, nothing written
+    async with _empty_server() as target2:
+        async with target2.begin() as c:
+            other = await _seed_org(c, "holder6")
+            await c.execute(T["members"].insert().values(id=ghost, org_id=other["org"], type="human", name="theirs"))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target2, r)
+        text_ = str(e.value)
+        assert "conversation_messages.sender_id: 2 row(s) name a row that belongs to another organization" in text_ and "conversation_participants.member_id: 1 row(s)" in text_
+        assert str(ghost) in text_
+        async with target2.connect() as c:  # the holder's own rows are there; none of the bundle's
+            assert (await c.execute(select(T["conversation_messages"].c.id).where(T["conversation_messages"].c.content.like("from a ghost%")))).first() is None
+            assert (await c.execute(select(T["organizations"].c.id).where(T["organizations"].c.id == ids["org"]))).first() is None
+
+
+async def test_a_declared_foreign_key_that_names_nothing_in_the_bundle_is_refused_or_emptied_when_it_may_be(tmp_path):
+    """what the database enforces cannot name nothing: a `thread_id` that points at a message the bundle does not hold is refused (table · column · count), or emptied when the operator says
+    so and the column may be NULL."""
+    from sqlalchemy import func, select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ghost = uuid.uuid4()
+
+    async def mutate(conn, ids):
+        T = Base.metadata.tables
+        for i in range(2):
+            await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content=f"thread {i}", sender_id=ids["agent"], thread_id=ids["msg1"]))
+
+    ids, bundle0 = await _export_seeded(tmp_path, "thread", extras=False, mutate=mutate)
+    bundle = _rewrite(bundle0, tmp_path / "thread-edited.zip", lambda t, rows: [{**r, "thread_id": str(ghost)} if r["content"].startswith("thread ") else r for r in rows] if t == "conversation_messages" else rows)
     async with _empty_server() as target:
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target, r)
-        text_ = str(e.value)
-        assert "conversation_messages.sender_id: 2 row(s)" in text_ and str(ghost) in text_
-        assert "conversation_participants.member_id: 1 row(s)" in text_
-        assert await _count(target, "organizations") == 0 and await _count(target, "conversation_messages") == 0
-
-    # a participant's member cannot be emptied (NOT NULL): still refused with dangling="empty", naming it
+        assert "conversation_messages.thread_id: 2 row(s)" in str(e.value) and str(ghost) in str(e.value)
+        assert await _count(target, "organizations") == 0
     async with _empty_server() as target2:
-        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e2:
-            await import_bundle(target2, r, dangling="empty")
-        assert "conversation_participants.member_id" in str(e2.value) and "cannot be emptied" in str(e2.value)
-        assert await _count(target2, "organizations") == 0
-
-    # only messages from a ghost: the operator may choose to empty that column — and the report says how many
-    async def only_messages(conn, ids):
-        from app.core.database import Base
-        T = Base.metadata.tables
-        for i in range(2):
-            await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content=f"ghost {i}", sender_id=ids["agent"]))
-
-    ids2, bundle2_0 = await _export_seeded(tmp_path, "ghost2", extras=False, mutate=only_messages)
-    bundle2 = _rewrite(bundle2_0, tmp_path / "ghost2-edited.zip", lambda t, rows: [{**r, "sender_id": str(ghost)} if r["content"].startswith("ghost ") else r for r in rows] if t == "conversation_messages" else rows)
-    async with _empty_server() as target3:
-        with BundleReader(bundle2) as r, pytest.raises(ImportRefused):
-            await import_bundle(target3, r)
-        with BundleReader(bundle2) as r:
-            rep = await import_bundle(target3, r, dangling="empty")
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target2, r, dangling="empty")
         assert rep.tables["conversation_messages"].emptied_refs == 2
-        from sqlalchemy import func, select
-
-        from app.core.database import Base
         m = Base.metadata.tables["conversation_messages"]
-        async with target3.connect() as c:
-            assert (await c.execute(select(func.count()).select_from(m).where(m.c.content.like("ghost %"), m.c.sender_id.is_(None)))).scalar_one() == 2
+        async with target2.connect() as c:
+            assert (await c.execute(select(func.count()).select_from(m).where(m.c.content.like("thread %"), m.c.thread_id.is_(None)))).scalar_one() == 2
 
 
 async def test_a_declared_foreign_key_that_lands_outside_the_bundle_is_named_before_the_database_complains(tmp_path):
