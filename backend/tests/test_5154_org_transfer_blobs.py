@@ -1,0 +1,474 @@
+"""story 5154 piece 4a — the FILES of an organization travel with it, and the addresses that name them are written for the receiving server.
+
+The cases that matter: a file arrives byte for byte in the receiving server's container of its ROLE (not the source's container name), an address of the source's own container is written for
+the receiving server and one that points anywhere else is left exactly as written, nothing is written when the bundle's files do not fit the server, and nothing stays when the import fails.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import uuid
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from tests.org_transfer_empty_server import empty_server as _empty_server
+from tests.test_5154_org_export_realdb import NOW, _seed_org
+from tests.test_5154_org_import_realdb import _REAL_DB_URL, _count, _export_seeded, _rewrite
+
+from app.services.org_transfer.storage_roles import StorageRoles
+
+pytestmark = [pytest.mark.skipif(not _REAL_DB_URL, reason="needs a real PG (PARITY/ALEMBIC_DATABASE_URL)")]
+
+SRC = StorageRoles(provider="gcs", memo="mem-src", avatars="av-src", channel_media="ch-src")
+TGT = StorageRoles(provider="local", memo="sprintable-memo-attachments", avatars="avatars", channel_media="channel-media")
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _put(root: Path, container: str, path: str, data: bytes) -> None:
+    p = root / container / path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+
+
+# --- the pure parts -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+def test_the_defaults_of_the_roles_are_the_ones_the_app_reads():
+    """`storage_roles.current_roles` repeats three defaults of the app; a drift is a test failure, not a silently different container"""
+    from app.services import avatar_upload
+    from app.services.org_transfer import storage_roles as sr
+
+    root = Path(__file__).resolve().parents[1] / "app"
+    attachments = (root / "routers" / "attachments.py").read_text()
+    m = re.search(r'os\.environ\.get\("GCS_MEMO_ATTACHMENTS_BUCKET", "([^"]+)"\)', attachments)
+    assert m and m.group(1) == sr.DEFAULT_MEMO_CONTAINER
+    assert avatar_upload.LOCAL_AVATARS_CONTAINER == sr.LOCAL_AVATARS_CONTAINER
+
+
+def test_current_roles_follow_the_environment(monkeypatch):
+    from app.services.org_transfer.storage_roles import current_roles
+
+    for k in ("STORAGE_PROVIDER", "GCS_MEMO_ATTACHMENTS_BUCKET", "GCS_AVATARS_BUCKET", "GCS_CHANNEL_MEDIA_BUCKET"):
+        monkeypatch.delenv(k, raising=False)
+    local = current_roles()
+    assert (local.provider, local.memo, local.avatars, local.channel_media) == ("local", "sprintable-memo-attachments", "avatars", "channel-media")
+    monkeypatch.setenv("STORAGE_PROVIDER", "gcs")
+    gcs = current_roles()
+    assert (gcs.provider, gcs.avatars, gcs.channel_media) == ("gcs", None, None)  # a bucket server without the setting has no such container
+    monkeypatch.setenv("GCS_AVATARS_BUCKET", "av-x")
+    monkeypatch.setenv("GCS_CHANNEL_MEDIA_BUCKET", "ch-x")
+    monkeypatch.setenv("GCS_MEMO_ATTACHMENTS_BUCKET", "mem-x")
+    assert current_roles().as_manifest()["containers"] == {"memo_attachments": "mem-x", "avatars": "av-x", "channel_media": "ch-x"}
+
+
+def test_addresses_are_told_by_the_apps_own_rule():
+    from app.services.org_transfer.blobs import avatar_object_path, memo_object_path
+
+    assert memo_object_path("org/o/f.png", "mem-src") == "org/o/f.png"
+    assert memo_object_path("https://storage.googleapis.com/mem-src/org/o/f.png", "mem-src") == "org/o/f.png"
+    assert memo_object_path("https://storage.googleapis.com/another-bucket/org/o/f.png", "mem-src") is None
+    assert memo_object_path("https://example.com/mem-src/org/o/f.png", "mem-src") is None
+    assert avatar_object_path("https://storage.googleapis.com/av-src/avatar/a.png", "av-src") == "avatar/a.png"
+    assert avatar_object_path("/api/storage/local/avatars/avatar/a.png", "avatars") == "avatar/a.png"
+    assert avatar_object_path("https://storage.googleapis.com/other/avatar/a.png", "av-src") is None
+    assert avatar_object_path("https://lh3.googleusercontent.com/a.png", "av-src") is None
+    assert avatar_object_path("https://storage.googleapis.com/av-src/a.png", None) is None
+
+
+@pytest.mark.parametrize("path,ok", [("org/o/f.png", True), ("a", True), ("../x", False), ("a/../b", False), ("/abs", False), ("a//b", False), ("a\\b", False), ("https://x/y", False), ("", False), ("a\x00b", False)])
+def test_a_path_a_bundle_may_name(path, ok):
+    from app.services.org_transfer.blobs import valid_object_path
+
+    assert valid_object_path(path) is ok
+
+
+def test_every_column_that_looks_like_the_address_of_a_stored_file_is_classified():
+    """a column added later whose name looks like a file address must be put in `ADDRESS_COLUMNS` (and rewritten / collected) or in `NOT_A_STORED_FILE` with the reason — never carried by luck"""
+    import app.models  # noqa: F401
+    from app.core.database import Base
+    from app.services.org_transfer.blobs import ADDRESS_COLUMNS, NOT_A_STORED_FILE
+    from app.services.org_transfer.registry import EXCLUDE, TABLES, exportable_columns
+
+    looks = re.compile(r"(object_path|_url$|^url$|path$|storage|blob|bucket|container|media|file|image|avatar|thumbnail|attachment)", re.I)
+    found = set()
+    for n, spec in TABLES.items():
+        if spec.kind == EXCLUDE or n not in Base.metadata.tables:
+            continue
+        for c in exportable_columns(n):
+            if looks.search(c):
+                found.add(f"{n}.{c}")
+    assert found - set(ADDRESS_COLUMNS) - set(NOT_A_STORED_FILE) == set(), "classify these"
+    # nothing is listed that does not exist (a typo would hide a column)
+    every = {f"{n}.{c.name}" for n, t in Base.metadata.tables.items() for c in t.c}
+    assert (set(ADDRESS_COLUMNS) | set(NOT_A_STORED_FILE)) - every == set()
+    assert set(ADDRESS_COLUMNS) & set(NOT_A_STORED_FILE) == set()
+
+
+# --- the round trip -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+F1, F2, AV, CH_O, CH_D, CH_V, OTHER_F = (b"file-one-" * 300, b"file-two-" * 500, b"\x89PNG-avatar" * 40, b"channel-original" * 90, b"channel-derived" * 30, b"channel-video" * 700, b"other-bucket-bytes" * 20)
+
+
+async def _seed_files(conn, ids: dict, src_root: Path) -> dict:
+    """a source whose rows name files in the source's containers: a registered file (two ways of naming it), one of another container, an avatar, a canvas image, a foreign address, channel media"""
+    from app.core.database import Base
+
+    T = Base.metadata.tables
+    x = ids["x"]
+    org, project, owner = ids["org"], ids["project"], ids["owner_member"]
+    _put(src_root, "mem-src", "org/o/f1.png", F1)
+    _put(src_root, "mem-src", "org/o/f2.png", F2)
+    _put(src_root, "av-src", "avatar/a.png", AV)
+    _put(src_root, "ch-src", "channel-media/o/d/orig.png", CH_O)
+    _put(src_root, "ch-src", "channel-media/o/d/derived.png", CH_D)
+    _put(src_root, "ch-src", "channel-media/o/d/v.mp4", CH_V)
+    _put(src_root, "elsewhere", "x/y.bin", OTHER_F)
+    await conn.execute(T["assets"].update().where(T["assets"].c.id == x["asset"]).values(container="mem-src", object_path="org/o/f1.png", name="f1.png", content_type="image/png", size_bytes=len(F1)))
+    await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=org, project_id=project, container="mem-src", object_path="org/o/f2.png", name="f2.png", content_type="image/png", size_bytes=len(F2)))
+    await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=org, project_id=project, container="elsewhere", object_path="x/y.bin", name="y.bin", content_type="application/octet-stream", size_bytes=len(OTHER_F)))
+    await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=org, project_id=project, container="mem-src", object_path="org/o/gone.png", name="gone.png", size_bytes=5))  # the file is not in the storage
+    atts = [
+        {"url": "org/o/f1.png", "name": "f1.png", "size": len(F1), "content_type": "image/png"},
+        {"url": "https://storage.googleapis.com/mem-src/org/o/f2.png", "name": "f2.png", "size": len(F2), "content_type": "image/png"},
+        {"url": "https://storage.googleapis.com/some-other-bucket/z.png", "name": "z.png", "size": 3, "content_type": "image/png"},
+    ]
+    await conn.execute(T["conversation_messages"].update().where(T["conversation_messages"].c.id == ids["msg1"]).values(attachments=atts))
+    await conn.execute(T["stories"].update().where(T["stories"].c.id == ids["story"]).values(attachments=[atts[1]]))
+    await conn.execute(T["members"].update().where(T["members"].c.id == owner).values(avatar_url="https://storage.googleapis.com/av-src/avatar/a.png"))
+    await conn.execute(T["members"].update().where(T["members"].c.id == ids["agent"]).values(avatar_url="https://example.com/not-ours.png"))
+    await conn.execute(T["artifact_nodes"].update().where(T["artifact_nodes"].c.id == x["node"]).values(props={"src": "https://storage.googleapis.com/mem-src/org/o/f1.png", "alt": "kept"}))
+    cd, cv, img, vid = (uuid.uuid4() for _ in range(4))
+    await conn.execute(T["channel_post_drafts"].insert().values(id=cd, org_id=org, work_item_id=ids["story"], channel="threads", connection_id=uuid.uuid4()))
+    await conn.execute(T["channel_post_versions"].insert().values(id=cv, draft_id=cd, version=1, text="t", body_sha256="0" * 64, author_member_id=owner, author_kind="human"))
+    await conn.execute(T["channel_post_images"].insert().values(
+        id=img, org_id=org, draft_id=cd, version_id=cv, position=0, original_object_path="channel-media/o/d/orig.png", original_sha256=_sha(CH_O), original_content_type="image/png", original_bytes=len(CH_O), original_width=10, original_height=10,
+        derived_object_path="channel-media/o/d/derived.png", derived_sha256=_sha(CH_D), derived_content_type="image/png", derived_bytes=len(CH_D), derived_width=5, derived_height=5, created_by=owner))
+    await conn.execute(T["channel_post_videos"].insert().values(
+        id=vid, org_id=org, draft_id=cd, version_id=cv, original_object_path="channel-media/o/d/v.mp4", original_sha256=_sha(CH_V), original_content_type="video/mp4", original_bytes=len(CH_V), duration_seconds=1, width=10, height=10, codec="h264", created_by=owner))
+    return {"draft": cd, "version": cv}
+
+
+def _local(root: Path, monkeypatch):
+    from app.services.storage.local import LocalStorageProvider
+
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(root))
+    return LocalStorageProvider()
+
+
+async def _export_with_files(tmp_path, monkeypatch, label="blobs"):
+    src_root = tmp_path / "src-storage"
+    storage = _local(src_root, monkeypatch)
+
+    async def mutate(conn, ids):
+        ids["files"] = await _seed_files(conn, ids, src_root)
+
+    ids, bundle = await _export_seeded(tmp_path, label, mutate=mutate, export_kwargs={"storage": storage, "roles": SRC})
+    return ids, bundle, src_root
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {str(p.relative_to(root)): _sha(p.read_bytes()) for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+async def _import_to(tmp_path, monkeypatch, bundle, engine, *, roles=TGT, name="tgt-storage", **kw):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    root = tmp_path / name
+    storage = _local(root, monkeypatch)
+    with BundleReader(bundle) as r:
+        report = await import_bundle(engine, r, storage=storage, roles=roles, **kw)
+    return report, root
+
+
+async def test_the_files_arrive_in_the_receiving_servers_containers_and_the_addresses_are_written_for_it(tmp_path, monkeypatch):
+    from sqlalchemy import select
+
+    from app.core.database import Base
+
+    ids, bundle, src_root = await _export_with_files(tmp_path, monkeypatch)
+    with zipfile.ZipFile(bundle) as zf:
+        m = json.loads(zf.read("manifest.json"))
+    assert m["storage"]["provider"] == "gcs" and m["storage"]["containers"] == {"memo_attachments": "mem-src", "avatars": "av-src", "channel_media": "ch-src"}
+    assert m["blobs"]["carried"] and m["blobs"]["files"] == 7 and m["blobs"]["listed"] == 8 and m["blobs"]["not_carried"]["missing"] == 1
+    assert m["blobs"]["by_role"]["channel_media"]["files"] == 3 and m["blobs"]["by_role"]["avatars"]["files"] == 1 and m["blobs"]["by_role"]["other"]["files"] == 1
+    assert m["storage"]["addresses"]["conversation_messages.attachments"] == {"ours": 2, "not_ours": 1}
+    assert m["storage"]["addresses"]["members.avatar_url"] == {"ours": 1, "not_ours": 1}
+    async with _empty_server() as target:
+        report, tgt_root = await _import_to(tmp_path, monkeypatch, bundle, target)
+        # the bytes are in the TARGET's container of each role, not in the source's container names
+        tree = _tree(tgt_root)
+        assert tree == {
+            "sprintable-memo-attachments/org/o/f1.png": _sha(F1), "sprintable-memo-attachments/org/o/f2.png": _sha(F2), "avatars/avatar/a.png": _sha(AV),
+            "channel-media/channel-media/o/d/orig.png": _sha(CH_O), "channel-media/channel-media/o/d/derived.png": _sha(CH_D), "channel-media/channel-media/o/d/v.mp4": _sha(CH_V),
+            "elsewhere/x/y.bin": _sha(OTHER_F),
+        }
+        assert report.files.put == 7 and report.files.not_carried_by_the_bundle == {"missing": 1}
+        T = Base.metadata.tables
+        async with target.connect() as c:
+            containers = sorted((await c.execute(select(T["assets"].c.container))).scalars().all())
+            msg = (await c.execute(select(T["conversation_messages"].c.attachments).where(T["conversation_messages"].c.id == ids["msg1"]))).scalar_one()
+            story = (await c.execute(select(T["stories"].c.attachments).where(T["stories"].c.id == ids["story"]))).scalar_one()
+            avatars = dict((await c.execute(select(T["members"].c.id, T["members"].c.avatar_url))).all())
+            props = (await c.execute(select(T["artifact_nodes"].c.props).where(T["artifact_nodes"].c.id == ids["x"]["node"]))).scalar_one()
+        assert containers == ["elsewhere", "sprintable-memo-attachments", "sprintable-memo-attachments", "sprintable-memo-attachments"]
+        assert [a["url"] for a in msg] == ["org/o/f1.png", "org/o/f2.png", "https://storage.googleapis.com/some-other-bucket/z.png"]  # ours → the object path; the other bucket as written
+        assert [a["url"] for a in story] == ["org/o/f2.png"]
+        assert avatars[ids["owner_member"]] == "/api/storage/local/avatars/avatar/a.png" and avatars[ids["agent"]] == "https://example.com/not-ours.png"
+        assert props == {"src": "https://storage.googleapis.com/sprintable-memo-attachments/org/o/f1.png", "alt": "kept"}
+        assert report.addresses_rewritten == {"artifact_nodes.props": 1, "assets.container": 3, "conversation_messages.attachments": 1, "members.avatar_url": 1, "stories.attachments": 1}
+        assert report.addresses_left_as_written == {"conversation_messages.attachments": 1, "members.avatar_url": 1}
+
+
+def _vitest() -> Path | None:
+    """the web test runner: apps/web's own, or the one the lane keeps (a worktree has no node_modules of its own)"""
+    web = Path(__file__).resolve().parents[2] / "apps" / "web"
+    for base in (web, Path(os.environ.get("ORG_TRANSFER_WEB_NODE_DIR", "")) if os.environ.get("ORG_TRANSFER_WEB_NODE_DIR") else None):
+        if base and (base / "node_modules" / ".bin" / "vitest").exists():
+            return base
+    return None
+
+
+async def test_a_moved_avatar_and_attachment_are_served_by_the_receiving_servers_web_route(tmp_path, monkeypatch):
+    """the whole way, not just rows: after the move into a local-provider server, THIS server's web route (`/api/storage/local/...`, run by vitest) serves the moved avatar and a moved
+    attachment with the same sha256 as in the source. Needs the web test runner (skipped where there is none — the two defaults the answer rests on are pinned below without it)."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+
+    base = _vitest()
+    if base is None:
+        pytest.skip("no web test runner (apps/web/node_modules) here")
+    from app.services.org_transfer.storage_roles import current_roles
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    for k in ("GCS_MEMO_ATTACHMENTS_BUCKET", "GCS_AVATARS_BUCKET", "GCS_CHANNEL_MEDIA_BUCKET"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("STORAGE_PROVIDER", "local")  # a fresh local server: the receiving containers are what its own defaults say, not what this test says
+    async with _empty_server() as target:
+        _, tgt_root = await _import_to(tmp_path, monkeypatch, bundle, target, roles=current_roles())
+        T = Base.metadata.tables
+        async with target.connect() as c:
+            avatar = (await c.execute(select(T["members"].c.avatar_url).where(T["members"].c.id == ids["owner_member"]))).scalar_one()
+            row = (await c.execute(select(T["assets"].c.container, T["assets"].c.object_path).where(T["assets"].c.object_path == "org/o/f1.png"))).one()
+            msg = (await c.execute(select(T["conversation_messages"].c.attachments).where(T["conversation_messages"].c.id == ids["msg1"]))).scalar_one()
+    fixture = tmp_path / "served.json"
+    fixture.write_text(json.dumps({
+        "root": str(tgt_root),
+        "avatar": {"url": avatar, "sha256": _sha(AV)},
+        "attachment": {"container": row.container, "object_path": row.object_path, "sha256": _sha(F1)},
+        "bare_attachment": {"object_path": msg[1]["url"], "sha256": _sha(F2)},
+    }))
+    env = {**os.environ, "ORG_TRANSFER_SERVED_FIXTURE": str(fixture), "CI": "1"}
+    web = Path(__file__).resolve().parents[2] / "apps" / "web"
+    proc = subprocess.run(
+        [str(base / "node_modules" / ".bin" / "vitest"), "run", "src/app/api/storage/local/[...path]/route.org-transfer.5154.test.ts", "--reporter=default"],
+        cwd=web, env=env, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
+    )
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "3 passed" in out and "skipped" not in out, out[-3000:]
+
+
+def test_the_web_servers_defaults_are_the_containers_the_transfer_writes_to():
+    """without the web test runner the answer still rests on two literals of the web side: the avatar container and the attachment container a local server reads"""
+    web = Path(__file__).resolve().parents[2] / "apps" / "web" / "src" / "lib" / "storage"
+    assert "process.env['GCS_AVATARS_BUCKET'] || 'avatars'" in (web / "local-public.ts").read_text()
+    assert "process.env['GCS_MEMO_ATTACHMENTS_BUCKET'] ?? 'sprintable-memo-attachments'" in (web / "config.ts").read_text()
+    from app.services.org_transfer.storage_roles import StorageRoles
+
+    assert (TGT.memo, TGT.avatars) == ("sprintable-memo-attachments", "avatars") and isinstance(TGT, StorageRoles)
+
+
+async def test_exported_again_from_the_receiving_server_every_file_is_the_same(tmp_path, monkeypatch):
+    """the bundle that comes out of the receiving server holds the same files, byte for byte, role for role — the check a transfer is measured by"""
+    from app.services.org_transfer.exporter import export_org
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    async with _empty_server() as target:
+        _, tgt_root = await _import_to(tmp_path, monkeypatch, bundle, target)
+        storage = _local(tgt_root, monkeypatch)
+        again = await export_org(target, ids["org"], tmp_path / "again.zip", exported_at=NOW, storage=storage, roles=TGT)
+
+    def files(path: Path) -> dict[tuple[str, str], str]:
+        with zipfile.ZipFile(path) as zf:
+            return {(e["role"], e["path"]): e["sha256"] for e in map(json.loads, zf.read("files/index.jsonl").decode().splitlines()) if e["status"] == "ok"}
+
+    assert files(again.path) == files(bundle) and len(files(bundle)) == 7
+    assert again.manifest["blobs"]["files"] == 7 and again.manifest["blobs"]["not_carried"]["missing"] == 1  # the one that was never in the storage is still not there — counted, never silently gone
+
+
+async def test_a_dry_run_puts_no_file_and_a_second_import_finds_them_already_there(tmp_path, monkeypatch):
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    async with _empty_server() as target:
+        report, root = await _import_to(tmp_path, monkeypatch, bundle, target, dry_run=True, name="dry")
+        assert not root.exists() or _tree(root) == {}
+        assert report.files.put == 0 and report.files.already_there == 0
+        assert await _count(target, "organizations") == 0
+        first, root2 = await _import_to(tmp_path, monkeypatch, bundle, target, name="real")
+        second, _ = await _import_to(tmp_path, monkeypatch, bundle, target, name="real")
+        assert first.files.put == 7 and second.files.put == 0 and second.files.already_there == 7
+        assert len(_tree(root2)) == 7
+
+
+async def test_a_server_with_no_container_for_a_kind_of_file_refuses_and_writes_nothing(tmp_path, monkeypatch):
+    from app.services.org_transfer.importer import ImportRefused
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    no_channel = StorageRoles(provider="gcs", memo="mem-t", avatars="av-t", channel_media=None)
+    async with _empty_server() as target:
+        with pytest.raises(ImportRefused) as e:
+            await _import_to(tmp_path, monkeypatch, bundle, target, roles=no_channel, name="refused")
+        assert "3 channel_media file(s)" in str(e.value) and "no container" in str(e.value)
+        assert await _count(target, "organizations") == 0
+        assert not (tmp_path / "refused").exists() or _tree(tmp_path / "refused") == {}
+
+
+async def test_a_file_already_in_the_receiving_container_with_other_bytes_is_not_overwritten(tmp_path, monkeypatch):
+    from app.services.org_transfer.importer import ImportRefused
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    root = tmp_path / "taken"
+    _put(root, "sprintable-memo-attachments", "org/o/f1.png", b"somebody else's file")
+    async with _empty_server() as target:
+        with pytest.raises(ImportRefused) as e:
+            await _import_to(tmp_path, monkeypatch, bundle, target, name="taken")
+        assert "different bytes" in str(e.value)
+        assert (root / "sprintable-memo-attachments/org/o/f1.png").read_bytes() == b"somebody else's file"
+        assert await _count(target, "organizations") == 0
+
+
+async def test_when_the_import_fails_the_files_it_put_are_taken_away_again(tmp_path, monkeypatch):
+    """a refusal AFTER the files are in (an id that names another organization's member on this server) — the files this run created are removed, the one that was already there stays"""
+    from app.core.database import Base
+    from app.services.org_transfer.importer import ImportRefused
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    foreign = uuid.uuid4()
+    edited = _rewrite(bundle, tmp_path / "edited.zip", lambda t, rows: [{**r, "sender_id": str(foreign)} for r in rows] if t == "conversation_messages" else rows)
+    async with _empty_server() as target:
+        T = Base.metadata.tables
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder-files")
+            await c.execute(T["members"].insert().values(id=foreign, org_id=other["org"], type="human", name="theirs"))
+        root = tmp_path / "cleanup"
+        _put(root, "sprintable-memo-attachments", "org/o/f2.png", F2)  # already there with the same bytes: not this run's to remove
+        with pytest.raises(ImportRefused) as e:
+            await _import_to(tmp_path, monkeypatch, edited, target, name="cleanup")
+        assert "another organization" in str(e.value)
+    assert _tree(root) == {"sprintable-memo-attachments/org/o/f2.png": _sha(F2)}
+
+
+async def test_when_the_storage_stops_taking_files_half_way_what_was_put_is_taken_away_again(tmp_path, monkeypatch):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+    from app.services.storage.local import LocalStorageProvider
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    root = tmp_path / "halfway"
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(root))
+
+    class Full(LocalStorageProvider):
+        puts = 0
+
+        async def put_object(self, container, object_path, data, *, content_type=None):
+            Full.puts += 1
+            return False if Full.puts == 4 else await super().put_object(container, object_path, data, content_type=content_type)
+
+    from app.services.org_transfer.blob_files import FileWriteError
+
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r, pytest.raises(FileWriteError):
+            await import_bundle(target, r, storage=Full(), roles=TGT)
+        assert await _count(target, "organizations") == 0
+    assert Full.puts == 4 and _tree(root) == {}
+
+
+# --- a bundle that was damaged or edited ------------------------------------------------------------------------------------------------------------------------------------
+
+
+def _tamper(src: Path, dst: Path, edit) -> Path:
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        for n in zin.namelist():
+            data = edit(n, zin.read(n))
+            if data is not None:
+                zout.writestr(n, data)
+    return dst
+
+
+async def test_a_bundle_whose_files_do_not_match_its_manifest_is_refused_before_anything_is_written(tmp_path, monkeypatch):
+    from app.services.org_transfer.bundle import BundleError, BundleReader
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    with zipfile.ZipFile(bundle) as zf:
+        key = next(n for n in zf.namelist() if n.startswith("files/") and n != "files/index.jsonl")
+        index = zf.read("files/index.jsonl").decode()
+
+    def changed_bytes(n, d):
+        return d + b"x" if n == key else d
+
+    def swapped_bytes(n, d):  # the same length, other bytes: only the checksum can tell
+        return (b"X" + d[1:]) if n == key else d
+
+    def dropped_file(n, d):
+        return None if n == key else d
+
+    def extra_file(n, d):
+        return d
+
+    def edited_index(n, d):
+        return d.replace(b'"path":"org/o/f1.png"', b'"path":"org/o/../f1.png"') if n == "files/index.jsonl" else d
+
+    for name, edit in (("bytes", changed_bytes), ("swapped", swapped_bytes), ("dropped", dropped_file), ("index", edited_index)):
+        bad = _tamper(bundle, tmp_path / f"bad-{name}.zip", edit)
+        with pytest.raises(BundleError):
+            with BundleReader(bad) as r:
+                r.verify_integrity()
+    # a file the index does not name
+    extra = tmp_path / "bad-extra.zip"
+    with zipfile.ZipFile(bundle) as zin, zipfile.ZipFile(extra, "w") as zout:
+        for n in zin.namelist():
+            zout.writestr(n, zin.read(n))
+        zout.writestr("files/" + "0" * 64, b"smuggled")
+    with pytest.raises(BundleError):
+        with BundleReader(extra) as r:
+            r.verify_integrity()
+    assert '"status"' in index
+
+
+async def test_a_file_the_source_storage_cannot_read_stops_the_export_but_a_missing_one_is_counted(tmp_path, monkeypatch):
+    """«not there» is a number in the manifest; «could not be read» (credentials, network) is an error — it is never guessed to be «not there»"""
+    from app.services.org_transfer.blob_files import BlobReadError
+    from app.services.org_transfer.exporter import export_org
+    from app.services.storage.local import LocalStorageProvider
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    class Broken(LocalStorageProvider):
+        async def download_object(self, container, object_path):
+            if object_path.endswith("f2.png"):
+                raise PermissionError("denied")
+            return await super().download_object(container, object_path)
+
+    src_root = tmp_path / "src-storage"
+    _local(src_root, monkeypatch)
+
+    async def mutate(conn, ids):
+        ids["files"] = await _seed_files(conn, ids, src_root)
+
+    with pytest.raises(BlobReadError):
+        await _export_seeded(tmp_path, "broken", mutate=mutate, export_kwargs={"storage": Broken(), "roles": SRC})
+    assert not list(tmp_path.glob(".broken.zip.*.part")) and not (tmp_path / "broken.zip").exists()
+    assert create_async_engine and export_org  # (imported for the readers of this test)

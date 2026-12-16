@@ -24,9 +24,13 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.database import Base
 from app.services.org_transfer.access import ensure_org_owner
+from app.services.org_transfer.blob_files import write_files
+from app.services.org_transfer.blobs import Collector
 from app.services.org_transfer.encode import encode_value
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules
 from app.services.org_transfer.scrub import SECRET_SHAPES, clean_text_links, scrub_json
+from app.services.org_transfer.storage_roles import StorageRoles, current_roles
+from app.services.storage.base import StorageProvider
 from app.services.org_transfer.registry import (
     CHILD,
     CONTENT,
@@ -48,7 +52,7 @@ from app.services.org_transfer.registry import (
 )
 
 FORMAT = "sprintable-org-bundle"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2: files (attachments · avatars · channel media) travel inside the bundle and the manifest says which containers they were in (story 5154 piece 4a)
 _FETCH = 2000
 
 @dataclass
@@ -241,10 +245,20 @@ def _count_secret_shapes(value: Any) -> int:
     return 0
 
 
-async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None) -> ExportResult:
+async def export_org(
+    engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None, storage: StorageProvider | None = None, roles: StorageRoles | None = None,
+) -> ExportResult:
     """Write the bundle of `org_id` to `dest` (a file path). `exported_at` is passed in (the manifest says when). The caller has already checked who may do this
     (`access.ensure_org_owner`). `requested_by` makes the owner check part of the export's own snapshot: the same read-only transaction that cuts the data first confirms the
-    person is a live owner — an owner switched off a moment after a separate check cannot still take the organization out."""
+    person is a live owner — an owner switched off a moment after a separate check cannot still take the organization out.
+    `storage` / `roles`: where the files are read from and which container each kind of file is in (default: this server's own setup)."""
+    if storage is None:
+        from app.services.storage import get_storage_provider
+
+        storage = get_storage_provider()
+    roles = roles or current_roles()
+    collector = Collector(roles)
+    blobs_section: dict[str, Any] = {}
     dest = Path(dest)
     if not dest.parent.exists():
         dest.parent.mkdir(parents=True, mode=0o700)
@@ -319,6 +333,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                             stream = await conn.stream(q.execution_options(yield_per=_FETCH))
                             async for row in stream:
                                 values = _row_values(name, cols, row, scrubbed, blanked_keys, valid_ids, links)
+                                collector.row(name, values)
                                 for c in cut_flags:
                                     if row._mapping[f"__cut_{c}"]:
                                         cut[f"{name}.{c}"] = cut.get(f"{name}.{c}", 0) + 1
@@ -339,7 +354,8 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links, names_nothing)
+                    blobs_section = await write_files(zf, collector, storage)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links, names_nothing, roles, collector, blobs_section)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -355,6 +371,7 @@ async def export_org(engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, expo
 
 def _manifest(
     org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]], links: dict[str, int], names_nothing: dict[str, int],
+    roles: StorageRoles, collector: Collector, blobs: dict[str, Any],
 ) -> dict[str, Any]:
     return {
         "format": FORMAT,
@@ -393,5 +410,11 @@ def _manifest(
             "sealed_carried_as_written": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SEALED),
             "content": len([1 for p in JSON_POLICY.values() if p == CONTENT]),
         },
-        "blobs": {"carried": False, "note": "files are carried by a later piece of story 5154"},
+        # the server the bundle comes from: its storage kind and the container each kind of file was in — the server taking it in puts the files in ITS containers and writes the addresses to match
+        "storage": {
+            **roles.as_manifest(),
+            # per column that holds an address of a stored file: how many are an address of this server's own container (they move) and how many are something else (left as written)
+            "addresses": {c: {"ours": a.ours, "not_ours": a.not_ours} for c, a in sorted(collector.addresses.items())},
+        },
+        "blobs": blobs,
     }
