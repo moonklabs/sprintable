@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from app.services.org_transfer.blob_files import check_files
 from app.services.org_transfer.exporter import FORMAT, FORMAT_VERSION
 from app.services.org_transfer.registry import EXCLUDE, TABLES
 
@@ -39,8 +40,8 @@ class BundleReader:
         listed = self.manifest.get("tables") or {}
         seen: set[str] = set()
         for n in names:
-            if n == "manifest.json":
-                continue
+            if n == "manifest.json" or n.startswith("files/"):
+                continue  # the files are checked as a whole by `verify_integrity` (`blob_files.check_files`)
             m = _NAME.match(n)
             if not m:
                 raise BundleError(f"unexpected file in the bundle: {n!r}")
@@ -53,6 +54,10 @@ class BundleReader:
         for t in seen:
             if not isinstance(listed[t].get("columns"), list):
                 raise BundleError(f"manifest has no column list for {t}")
+
+    @property
+    def zip(self) -> zipfile.ZipFile:
+        return self._zf
 
     @property
     def tables(self) -> list[str]:
@@ -74,6 +79,11 @@ class BundleReader:
             m = self.manifest["tables"][t]
             if h.hexdigest() != m["sha256"] or rows != m["rows"]:
                 raise BundleError(f"table {t}: the bytes do not match the manifest (rows {rows} vs {m['rows']}) — the bundle is damaged or was changed")
+        if not isinstance(self.manifest.get("storage"), dict) or not isinstance(self.manifest.get("blobs"), dict):
+            raise BundleError("the manifest has no storage / blobs section")
+        problems = check_files(self._zf, self.manifest)
+        if problems:
+            raise BundleError("the files of the bundle do not match its manifest: " + "; ".join(problems[:5]))
 
     def rows(self, table: str) -> Iterator[dict[str, Any]]:
         with self._zf.open(f"data/{table}.jsonl") as f:

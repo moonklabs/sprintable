@@ -150,7 +150,7 @@ async def test_export_one_organization_has_its_rows_not_the_others_and_no_secret
 
         # 6. the manifest says what this is
         assert "search_vector" not in manifest["tables"]["docs"]["columns"] and all("search_vector" not in r for r in data["docs"])
-        assert manifest["format"] == "sprintable-org-bundle" and manifest["format_version"] == 1
+        assert manifest["format"] == "sprintable-org-bundle" and manifest["format_version"] == 2
         assert manifest["organization"]["id"] == str(a["org"])
         assert manifest["schema_head"]
         assert manifest["exported_at"] == NOW.isoformat()

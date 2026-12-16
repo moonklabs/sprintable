@@ -72,6 +72,9 @@ def _rewrite(src: Path, dst: Path, edit) -> Path:
             for n in zin.namelist():
                 if n == "manifest.json":
                     continue
+                if n.startswith("files/"):
+                    zout.writestr(n, zin.read(n))  # the files travel as they are
+                    continue
                 t = n[len("data/"):-len(".jsonl")]
                 rows = [json.loads(line) for line in zin.read(n).decode().splitlines() if line]
                 rows = edit(t, rows)
@@ -84,7 +87,7 @@ def _rewrite(src: Path, dst: Path, edit) -> Path:
     return dst
 
 
-async def _export_seeded(tmp_path, label="alpha", extras=True, mutate=None):
+async def _export_seeded(tmp_path, label="alpha", extras=True, mutate=None, export_kwargs=None):
     from sqlalchemy.ext.asyncio import create_async_engine
 
     from app.services.org_transfer.exporter import export_org
@@ -97,7 +100,7 @@ async def _export_seeded(tmp_path, label="alpha", extras=True, mutate=None):
                 ids["x"] = await _seed_extras(conn, ids)
             if mutate:
                 await mutate(conn, ids)
-        res = await export_org(src, ids["org"], tmp_path / f"{label}.zip", exported_at=NOW)
+        res = await export_org(src, ids["org"], tmp_path / f"{label}.zip", exported_at=NOW, **(export_kwargs or {}))
     finally:
         await src.dispose()
     return ids, res.path

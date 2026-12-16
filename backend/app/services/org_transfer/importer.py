@@ -15,6 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 from sqlalchemy import bindparam, func, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
@@ -22,6 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.types import JSON
 
 from app.core.database import Base
+from app.services.org_transfer.blob_files import FilesReport, plan_files, put_files, remove_created
+from app.services.org_transfer.blobs import Rewriter
 from app.services.org_transfer.bundle import BundleError, BundleReader
 from app.services.org_transfer.decode import decode_value
 from app.services.org_transfer.exporter import row_of_another_organization, table_where
@@ -29,6 +32,8 @@ from app.services.org_transfer.plan import build_plan
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, ref_rules
 from app.services.org_transfer.refs import Dangling, RefIndex, audit, unchecked_soft_columns
 from app.services.org_transfer.registry import EXCLUDE, TABLES
+from app.services.org_transfer.storage_roles import StorageRoles, current_roles
+from app.services.storage.base import StorageProvider
 
 #: columns that hold a USER id (the person, not the member row) — rewritten when a bundle user is mapped onto a user of this server
 USER_REF_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -67,6 +72,9 @@ class ImportReport:
     unchecked_soft_columns: list[str] = field(default_factory=list)
     kept_refs_to_tables_not_carried: dict[str, int] = field(default_factory=dict)  # "table.column" → rows whose value points at a table the bundle does not carry (kept as it is, by design)
     sequences_moved: list[str] = field(default_factory=list)  # "table.column" whose sequence was moved past the imported numbers
+    files: FilesReport = field(default_factory=FilesReport)  # the files of the bundle: put / already here / not carried by the bundle (a dry run: what would be put)
+    addresses_rewritten: dict[str, int] = field(default_factory=dict)  # "table.column" → addresses written for THIS server's containers
+    addresses_left_as_written: dict[str, int] = field(default_factory=dict)  # "table.column" → addresses of something that is not the source's own container (another bucket, a web page)
 
     @property
     def inserted_total(self) -> int:
@@ -302,9 +310,17 @@ async def _target_users(conn: AsyncConnection, ids: list[uuid.UUID], emails: lis
 
 async def import_bundle(
     engine: AsyncEngine, reader: BundleReader, *, user_map: dict[str, str] | None = None, dry_run: bool = False, dangling: str = "refuse",
+    storage: StorageProvider | None = None, roles: StorageRoles | None = None,
 ) -> ImportReport:
     """Take `reader`'s organization into the database of `engine`. `dangling`: "refuse" (default) stops at the first row that points outside the bundle; "empty" empties such a
-    column when it may be NULL (and still refuses when it may not)."""
+    column when it may be NULL (and still refuses when it may not). `storage` / `roles`: where this server keeps its files and which container each kind of file is in (default: this server's own
+    setup) — the bundle's files are put there and the address columns are written to match."""
+    if storage is None:
+        from app.services.storage import get_storage_provider
+
+        storage = get_storage_provider()
+    target_roles = roles or current_roles()
+    source_roles = StorageRoles.from_manifest(reader.manifest["storage"]) if isinstance(reader.manifest.get("storage"), dict) else target_roles
     if dangling not in ("refuse", "empty"):
         raise ValueError("dangling must be 'refuse' or 'empty'")
     user_map = {str(k): str(v) for k, v in (user_map or {}).items()}
@@ -320,6 +336,11 @@ async def import_bundle(
     problems = check_columns(reader)
     if problems:
         raise ImportRefused("the bundle's tables do not fit this server's", problems)
+    # the files: what this server would do with each — refusals (no container for a kind of file here · a file already here with other bytes) come before anything is written
+    planned, report.files, file_problems = await plan_files(reader.zip, reader.manifest, storage, target_roles)
+    if file_problems:
+        raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
+    rewriter = Rewriter(source_roles, target_roles, storage.public_url)
     index = RefIndex(reader)
     report.kept_refs_to_tables_not_carried = kept_refs_to_tables_not_carried(reader)
     found = audit(reader, index)
@@ -330,12 +351,23 @@ async def import_bundle(
             "rows of the bundle point at something the bundle does not hold",
             [f"{d.table}.{d.column}: {d.count} row(s) → none of {list(d.targets)} (e.g. {', '.join(d.examples)})" + ("" if d.nullable else " · the column cannot be emptied") for d in hard],
         )
+    created: list[tuple[str, str]] = []
+    commit_asked = False
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
+            # the transaction waits idle while files are put (minutes, for a large bundle): this server's default idle-in-transaction timeout must not end it
+            await conn.execute(text("SET LOCAL idle_in_transaction_session_timeout = 0"))
             # one import at a time per database, taken FIRST (before this import has written a row): two imports that each held row locks and then asked for this lock would wait on each other
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"org-import:{org['id']}"})
+            # the files, under that lock: two imports of the same organization cannot both see «not there» and then put, and the one that fails takes away only what IT put. What THIS run created is
+            # removed again if the import does not complete. (Planned once more here: the plan above was made before the lock.)
+            planned, report.files, file_problems = await plan_files(reader.zip, reader.manifest, storage, target_roles)
+            if file_problems:
+                raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
+            if not dry_run:
+                await put_files(reader.zip, planned, storage, report.files, created)
             live_problems = await check_live_columns(conn, reader)
             if live_problems:
                 raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
@@ -346,7 +378,7 @@ async def import_bundle(
             for table in plan.order:
                 if table not in reader.tables:
                     continue
-                report.tables[table], later = await _insert_table(conn, reader, table, plan.deferred.get(table, ()), index, user_map, skip_users if table == "users" else set(), dangling)
+                report.tables[table], later = await _insert_table(conn, reader, table, plan.deferred.get(table, ()), index, user_map, skip_users if table == "users" else set(), dangling, rewriter)
                 if later:
                     deferred_work.append((table, later))
             # the links that circle back are put in place only now, when every table they can point into is in
@@ -360,12 +392,37 @@ async def import_bundle(
             else:
                 # setval is not undone by a rollback, so a dry run never calls it
                 report.sequences_moved = await advance_sequences(conn, list(reader.tables))
+                commit_asked = True
                 await trans.commit()
-        except BaseException:
-            if trans.is_active:
-                await trans.rollback()
+        except BaseException as exc:
+            with anyio.CancelScope(shield=True):  # a cancelled import still takes its files away, and only THEN lets go of the locks (a rollback first would let another import adopt files about to be removed)
+                try:
+                    if commit_asked and not _server_refused(exc):
+                        # the commit was asked for and the answer never came (a connection lost on the way back): the rows MAY be in. A file left is an orphan at worst; a file taken away under
+                        # committed rows is data loss — so nothing is removed, and the failure says so.
+                        exc.add_note(f"the commit's outcome is unknown; the {len(created)} file(s) this import put were left in place")
+                        left = []
+                    else:
+                        left = await remove_created(storage, created)
+                finally:
+                    if trans.is_active:
+                        await trans.rollback()
+            if left:
+                exc.add_note(f"{len(left)} file(s) this import put could not be removed again: {left[:5]}")
             raise
+    report.addresses_rewritten = dict(sorted(rewriter.counts.rewritten.items()))
+    report.addresses_left_as_written = dict(sorted(rewriter.counts.left_as_written.items()))
     return report
+
+
+def _server_refused(exc: BaseException) -> bool:
+    """True when the database ANSWERED the commit with an error (a deferred constraint, a serialization failure …): the transaction is certainly rolled back. A lost connection, a timeout, a
+    cancellation carry no such answer — then the commit's outcome is unknown. (Class 08 / 57P are connection and shutdown states: no answer.)"""
+    for e in (getattr(exc, "orig", None), getattr(getattr(exc, "orig", None), "__cause__", None), exc):
+        code = getattr(e, "sqlstate", None) or getattr(e, "pgcode", None)
+        if isinstance(code, str) and code:
+            return not code.startswith(("08", "57P", "53"))
+    return False
 
 
 async def _check_organization(conn: AsyncConnection, org: dict[str, Any]) -> None:
@@ -400,7 +457,7 @@ async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: d
 
 
 async def _insert_table(
-    conn: AsyncConnection, reader: BundleReader, table: str, deferred_cols: tuple[str, ...], index: RefIndex, user_map: dict[str, str], skip_ids: set[str], dangling: str,
+    conn: AsyncConnection, reader: BundleReader, table: str, deferred_cols: tuple[str, ...], index: RefIndex, user_map: dict[str, str], skip_ids: set[str], dangling: str, rewriter: Rewriter | None = None,
 ) -> tuple[TableReport, list[dict[str, Any]]]:
     tbl = Base.metadata.tables[table]
     cols = reader.manifest["tables"][table]["columns"]
@@ -451,6 +508,8 @@ async def _insert_table(
         if table == "users" and raw["id"] in skip_ids:
             rep.mapped_away += 1
             continue
+        if rewriter is not None:
+            rewriter.row(table, raw)
         row: dict[str, Any] = {}
         for c in cols:
             v = raw[c]
