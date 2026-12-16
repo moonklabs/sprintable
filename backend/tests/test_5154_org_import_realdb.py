@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.org_transfer_tree_shape import develop_vs_main
 from tests.org_transfer_empty_server import async_url as _async_url
 from tests.org_transfer_empty_server import empty_server as _empty_server
 from tests.test_5154_org_export_realdb import NOW, _seed_org
@@ -362,34 +363,6 @@ async def test_a_row_that_loses_to_another_rows_unique_key_is_refused_by_name_an
 # The app's own server runs the pinned `main` (alembic 0514); the team's dev server runs `develop` (0519). Measured 12-16 by comparing the model trees of the two: every table that
 # differs sits in a table the registry does NOT carry. So a bundle made on develop fits a database made on main — and this test pins that, and the refusal for the cases that do not fit.
 
-# what a database made from main lacks, COMPUTED: develop's models (this tree, read in a clean child process — other tests put throw-away tables on the shared metadata) against
-# , the models of main (made by scripts/dump_model_shape.py; the file names the main commit it came from). Measured 12-16: three tables and
-# a few columns, every one of them in a table the registry does not carry.
-def _develop_vs_main() -> tuple[list[str], dict[str, list[str]]]:
-    import json
-    import pathlib
-    import subprocess
-    import sys
-
-    backend = pathlib.Path(__file__).resolve().parents[1]
-    here = json.loads(subprocess.run([sys.executable, "scripts/dump_model_shape.py"], cwd=backend, env={**__import__("os").environ, "PYTHONPATH": "."}, capture_output=True, text=True, check=True).stdout)["tables"]
-    main = json.loads((backend / "tests" / "fixtures" / "main_model_shape.json").read_text())["tables"]
-    only_main = sorted(set(main) - set(here)) + sorted(f"{t}.{c}" for t in main if t in here for c in set(main[t]) - set(here[t]))
-    assert not only_main, f"main has tables or columns this tree lacks ({only_main}): a database made from main is not a subset of this one — refresh tests/fixtures/main_model_shape.json or handle the case"
-    tables = sorted(set(here) - set(main))
-    columns = {t: sorted(set(here[t]) - set(main[t])) for t in here if t in main and set(here[t]) - set(main[t])}
-    return tables, columns
-
-
-def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_does_not_carry():
-    from app.services.org_transfer.registry import EXCLUDE, TABLES
-
-    tables, columns = _develop_vs_main()
-    assert tables, "the comparison found no table develop has and main lacks — the shape file or the script is wrong"
-    for t in list(columns) + tables:
-        assert TABLES[t].kind == EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
-
-
 async def _ddl(eng, *statements: str) -> None:
     from sqlalchemy import text
 
@@ -406,7 +379,7 @@ async def test_a_bundle_from_develop_is_taken_into_a_database_made_from_main_and
 
     ids, bundle = await _export_seeded(tmp_path)
     async with _empty_server() as target:
-        only_tables, only_columns = _develop_vs_main()
+        only_tables, only_columns = develop_vs_main()
         await _ddl(
             target,
             *[f"DROP TABLE {t} CASCADE" for t in only_tables],

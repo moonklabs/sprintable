@@ -308,3 +308,16 @@ def test_the_exporter_refuses_a_carried_table_the_tree_has_no_model_for(monkeypa
     _tree_without(monkeypatch, _carried_name())
     with pytest.raises(RuntimeError, match="models do not declare"):
         exporter.carried_tables()
+
+
+def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_does_not_carry():
+    """no database needed: develop's models against main's (tests/fixtures/main_model_shape.json). A table or column only one tree has must be in a table the registry does not carry, or
+    a bundle made on develop would not fit the app's own server (which runs main)."""
+    from tests.org_transfer_tree_shape import develop_vs_main, shapes
+
+    tables, columns = develop_vs_main()
+    for t in list(columns) + tables:
+        assert R.TABLES[t].kind == R.EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
+    # not vacuous: the tables this tree has and main lacks are exactly the registry lines that name a table main has no model for (a second way to the same list) — on main both are empty
+    here, main = shapes()
+    assert tables == sorted(n for n in R.TABLES if n in here and n not in main)
