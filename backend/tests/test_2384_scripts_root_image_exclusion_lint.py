@@ -30,6 +30,7 @@ _SCRIPTS_ROOT = Path(__file__).resolve().parent.parent / "scripts"
 _CI_OR_LOCAL_ONLY_ALLOWLIST = frozenset({
     "ci_alembic_sibling_pr_collision_check.py",   # story #2401 — CI 전용, git+gh api만 사용(운영 DB 무접속)
     "ci_alembic_single_step_promotion_check.py",  # story #2330 — CI 전용 fresh-DB 재현
+    "dump_model_shape.py",                         # story #5154 — 이 트리 모델의 표·칸 모양을 JSON으로 찍음(main 모양 파일 갱신용 · 로컬 · 테스트 전용, DB 무접속)
     "dump_web_route_shapes.py",                    # story #4445 — 앱 라우트 모양 스냅숏 생성(로컬 · 테스트 전용, DB 무접속)
     "gen_ads_boost_states_ts.py",                  # story #4447 — 부스트 상태 값 묶음 → 웹 TS 생성(로컬 · 테스트 전용, DB 무접속)
     "lint_business_info_email_footer_drift.py",   # story #3216 — CI lint 게이트(정적 텍스트 대조, 운영 DB 무접속)
