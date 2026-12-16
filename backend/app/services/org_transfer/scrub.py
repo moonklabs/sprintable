@@ -77,33 +77,26 @@ def _clean_url(s: str, strict: bool = False) -> tuple[str, int]:
 
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
-_GLUED_LINKS = re.compile(r"[)\]]+[\[(]")  # `…)[b](…`: one markdown link closing where the next one opens, with no space between
-_SCHEME = re.compile(r"https?://", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
 def clean_text_links(s: str, strict: bool = False) -> tuple[str, int]:
-    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does (`strict`: its whole query string and fragment)"""
+    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does (`strict`: its whole query string and fragment).
+    A link is a run of characters up to the next space or quote; in `strict` mode everything after the first `?` / `#` of that run goes. Known limit, on purpose: two markdown links glued
+    together with no space (`[a](https://x/p?q=1)[b](https://y/r?s=2)`) are one run, so the second link is dropped with the first one's query string. Splitting such a run by looking for
+    `)[` was tried and rejected: where one link ends and the next begins cannot be told from the characters alone (a URL inside another URL's query looked like a second link and its
+    text survived) and the split recursed once per link (a long run overflowed the stack and would have aborted the export). Dropping is the safe side."""
     total = 0
 
     def one(m: re.Match[str]) -> str:
         nonlocal total
         url = m.group(0)
-        rest = ""
-        if strict:
-            # two markdown links glued together (`[a](https://x/p?q=1)[b](https://y/r?s=2)`) are one run of non-space characters: the first URL ends where its closing bracket meets the next opening one,
-            # and what follows is cleaned the same way — otherwise the second link would be swallowed into the first one's query string
-            g = _GLUED_LINKS.search(url)
-            if g and _SCHEME.search(url, g.end()):
-                url, rest = url[: g.start()], url[g.start():]
-                rest, c_rest = clean_text_links(rest, strict=True)
-                total += c_rest
         tail = ""
         while url and url[-1] in ".,;:!?)]}":
             url, tail = url[:-1], url[-1] + tail
         cleaned, c = _clean_url(url, strict)
         total += c
-        return cleaned + tail + rest
+        return cleaned + tail
 
     return _URL_IN_TEXT.sub(one, s), total
 

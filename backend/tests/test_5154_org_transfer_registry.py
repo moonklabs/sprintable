@@ -440,11 +440,13 @@ def test_a_link_in_a_configuration_column_keeps_only_its_address_and_one_in_a_co
     for name in ("oauth", "passcode", "session", "sid", "ticket", "otp_value", "pin_value", "x-key", "refreshTokens", "anything_at_all"):
         out = _scrub(("channel_post_versions", "channel_payload"), {"thread": [f"https://c.invalid/cb?{name}=v1&page=2"]})
         assert out == {"thread": ["https://c.invalid/cb"]}, name
-    # two markdown links glued together with no space: each keeps its text and its address, none is swallowed into the other's query string
-    out = _scrub(("channel_post_versions", "channel_payload"), {"thread": "[a](https://a.test/p?x=1)[b](https://b.test/q?y=2)[c](https://c.test/r#z)."})
-    assert out == {"thread": "[a](https://a.test/p)[b](https://b.test/q)[c](https://c.test/r)."}
+    # known limit (fail closed, see scrub.clean_text_links): two markdown links glued with no space are one run of characters — the first keeps its address, the second goes with its query string
     from app.services.org_transfer.scrub import clean_text_links
-    assert clean_text_links("[a](https://a.test/p?x=1)[b](https://b.test/q?y=2)", strict=True) == ("[a](https://a.test/p)[b](https://b.test/q)", 2)
+    assert clean_text_links("[a](https://a.test/p?x=1)[b](https://b.test/q?y=2)", strict=True) == ("[a](https://a.test/p)", 1)
+    # a URL inside another URL's query leaves nothing of that query behind; a very long run neither recurses nor slows down
+    assert clean_text_links("https://a.test/p?next=(x)[y]https://z.test/a?token=1", strict=True) == ("https://a.test/p", 1)
+    big = "[l](https://a.test/p?x=1)" * 20000
+    assert clean_text_links(big, strict=True) == ("[l](https://a.test/p)", 1)
     # content column (what people wrote): carried as written — only a parameter on the fixed signed-link list goes (as before this piece), the rest of the query stays
     out, n = scrub_json("https://example.test/p?token=abc&tokens=2&sid=9&page=2", names=False)
     assert out == "https://example.test/p?tokens=2&sid=9&page=2" and n == 1
