@@ -1,7 +1,7 @@
 {
   "about": "story 5153 · piece A (contract): the CLOSED allow table of the work-space gateway v1 — what the second computer's screens may carry to the main computer's web port. Default deny: a route that is not a row here is refused; a row with a blank cell is refused (`active` is false until every cell is filled). The route inventory is the file tree of apps/web/src/app/api (every route.ts and its exported methods): a route that appears there and is in neither `allow` nor `excluded_routes` nor an excluded group fails the test — a new route needs a decision.",
   "version": 1,
-  "source_read": "origin/develop 6c488eccd (apps/web route files · backend/app schemas); nothing was run against a server",
+  "source_read": "origin/develop 6c488eccd (apps/web route files · backend/app schemas); nothing was run against a server · answer side (B3c): the 32 route handlers of apps/web at origin/develop a661f3d90 and the status codes the server routes declare; nothing was run against a server",
   "normative": [
     "A request is carried only if (method, canonical path) is a row of `allow` whose `active` is true. Anything else is refused before a byte goes upstream.",
     "A row is `active` only if no cell is blank (`blank_cells` is empty). An empty table carries nothing.",
@@ -12,7 +12,7 @@
     "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
     "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
-    "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read.",
+    "THE ANSWER SIDE: a row's `response_kind` is `{kind, success_statuses, extra_top_level_keys}`, read from the route HANDLER (not from the server model). `envelope` — the web route builds `{data, error, meta}` itself (a handler may add a top-level key; the keys are listed in `extra_top_level_keys`, empty = none). `proxy_json` — the server's JSON body goes through untouched: it is NOT the envelope (a conversation is a bare object, a message list is `{data, meta}` of the server's own making). `event_stream` — `text/event-stream`, carried by the stream entry of piece B4, never by the one-answer path. `success_statuses` are the statuses the handler answers on success; every other status is an error and its body is not part of the cell (see `response_notes.errors`). The headers of an answer are never carried: the gateway reads status and body only, and the web port's middleware may add `Set-Cookie` to ANY answer, which is never relayed. No handler of a row builds a redirect or sets a cookie itself (the test reads the handler for that); a proxying handler can still RELAY a 3xx status when the server redirects to another origin (`fastapi-proxy.ts` · `client-ip.ts`) — it is no success status of any row, and the supervisor's requester refuses a 3xx.",
     "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused)."
   ],
   "link_fields": [
@@ -34,6 +34,20 @@
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
     "POST /api/conversations/{conversation_id}/messages": "read (backend/app/routers/conversations.py HttpSendMessageRequest.work_item): the body names a story or doc by id; whether the server checks that resource against the caller scope is not read yet",
     "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first"
+  },
+  "response_notes": {
+    "errors": "Error bodies are not one shape: the web envelope `{data:null, error:{code, message, details?}, meta:null}` (apiError · handleApiError · the server's global handler) · the rate-limit answer `ApiErrors.tooManyRequests` = `{\"error\":\"Rate limit exceeded\"}` with status 429 and `X-RateLimit-*` · `Retry-After` headers (NOT the envelope; only the rows whose handler calls it can answer it) · FastAPI's own 422 `{\"detail\":[…]}` · the stream's `{error:{code,message}}` with no data or meta · a proxy-built envelope for an unreachable or slow server (503 · 499 · 502). What the gateway does with an error body is decided on the daemon side, not here.",
+    "GET /api/docs": "THREE answers in one row: `ids` batch (an array in `data`) · `slug` (ONE doc object in `data` — this is how a document is read by its slug) · list / search (an array in `data` with `meta{hasMore,nextCursor}`; `tree=true` adds `totalCount`). The cell does not say which; the query cell (a later piece) decides which branches the gateway admits.",
+    "GET /api/docs/{id}": "the handler is a timestamp check for polling, NOT the document: `data` is `{updated_at}` only. The document itself is not served by this row (see `GET /api/docs` with `slug`).",
+    "GET /api/docs/{id}/comments": "`data` is whatever the server sent, wrapped again (`apiSuccess(await _r.json())`, no unwrap): a server `{data, meta}` would sit inside `data`. The server handler was not read for this note.",
+    "GET /api/docs/{id}/revisions": "same wrapping as `GET /api/docs/{id}/comments`: `apiSuccess(await _r.json())`; the server handler was not read for this note.",
+    "GET /api/stories": "THREE bodies: the `unattached` / `no_sprint` branch is the envelope assembled from the server's JSON text (`apiSuccessRawJson`, `meta{totalCount}`, a hand-set `content-type`); the `ids` batch is `apiSuccess(stories)` — an array in `data` and `meta:null`; every other branch is `apiSuccess(page, meta)`. A non-success server answer is returned untouched.",
+    "GET /api/stories/{id}/references": "when the server sends `bare_number_targets`, the handler answers `{data, error:null, meta, bare_number_targets}` — a top-level key beside the envelope's three (`extra_top_level_keys`).",
+    "PATCH /api/stories/{id}": "when the server sends `references`, the handler answers `{data, error:null, meta:null, references}` — a top-level key beside the envelope's three (`extra_top_level_keys`).",
+    "POST /api/stories/{id}/comments": "success is ALWAYS 200 here even if the server says 201, and a server 204 becomes `{data:{ok:true}}`; the handler never answers an empty body.",
+    "POST /api/conversations/{conversation_id}/messages": "201 when the message is new, 200 when the SAME message is answered again (nothing new was made) — both are success; the server route declares 201 and lowers it to 200 on a replay.",
+    "GET /api/conversations/{conversation_id}/messages": "the server also sets `X-Result-Count`; the web proxy copies only content-type · x-total-count · x-next-cursor · retry-after, so it never reaches the screen (and would not be carried anyway).",
+    "GET /api/event-stream": "a stream: status 200 with `text/event-stream` and keep-alive headers; the upstream is capped at 55 s, an abort or the 55 s timeout BEFORE the upstream has answered gives 499 with no body (after the 200 stream has started the stream just ends), a non-OK upstream HTTP answer becomes `{error:{code:\"UPSTREAM_ERROR\"}}` with the upstream status; any other failure to reach the upstream is thrown (the framework's own 500), not answered by the handler. Not carried by the one-answer path — its entry is piece B4."
   },
   "allowed_groups": [
     "conversations",
@@ -173,11 +187,16 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -193,11 +212,16 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -219,11 +243,16 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -239,11 +268,16 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -263,11 +297,16 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -283,11 +322,16 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -300,12 +344,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -318,12 +367,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -336,12 +390,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -354,12 +413,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -372,12 +436,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -390,12 +459,19 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": [
+          "bare_number_targets"
+        ]
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -408,12 +484,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -426,12 +507,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -444,12 +530,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -462,12 +553,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -480,12 +576,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -498,12 +599,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -516,12 +622,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -534,12 +645,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -552,12 +668,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -570,12 +691,17 @@
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "event_stream",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
         "query",
-        "response_kind",
         "resource_scope_check"
       ],
       "active": false
@@ -618,11 +744,17 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          201,
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -649,11 +781,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -680,11 +817,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -729,11 +871,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -781,11 +928,18 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": [
+          "references"
+        ]
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -814,11 +968,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -848,11 +1007,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -892,11 +1056,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -939,11 +1108,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],
@@ -972,11 +1146,16 @@
       },
       "body_cap_bytes": 16358,
       "content_kind": "application/json",
-      "response_kind": null,
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
       "idempotency": null,
       "resource_scope_check": null,
       "blank_cells": [
-        "response_kind",
         "idempotency",
         "resource_scope_check"
       ],

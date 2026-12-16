@@ -589,3 +589,112 @@ def test_no_route_or_dependency_reads_the_raw_query_without_declaring_it():
 )
 def test_the_raw_query_reader_sees_reads_not_notes(source, reads):
     assert bool(_raw_query_reads(source)) is reads
+
+
+# ---- answer cells (story 5153 · B3c, web side): `response_kind` of every row, read from the route HANDLER and held to it ---------------------------------------------------------------
+RESPONSE_KINDS = {"envelope", "proxy_json", "event_stream"}
+RESPONSE_KEYS = ["kind", "success_statuses", "extra_top_level_keys"]
+_PASS_THROUGH = re.compile(r"return\s+proxyToFastapi(?:WithParams)?\(")
+# anything that makes the web route author its own answer: a pass-through handler holds none of these
+_OWN_ANSWER = re.compile(r"\bapiSuccess\w*\b|\bapiError\b|\bNextResponse\b|\bnew\s+Response\b|\bResponse\.json\b|\.json\s*\(")
+_STATUS_201 = re.compile(r"apiSuccess\([^;]*?,\s*201\s*\)", re.S)
+_REDIRECT_OR_COOKIE = re.compile(r"\bredirect\b|\.cookies\b|\bcookies\s*\(", re.I)
+
+
+def _handler_texts(r: dict) -> tuple[str, str]:
+    """(raw, code-only) text of the row's exported handler: from its `export` to the next `export` (or the end of the file)."""
+    web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
+    raw = web_file.read_text(encoding="utf-8")
+    code = _code_only(raw)
+    pat = r"export\s+(?:(?:async\s+)?function|const)\s+" + r["method"] + r"\b(.*?)(?=\nexport\s|\Z)"  # `export async function GET` and `export const GET = wrapper(...)`
+    h_raw, h_code = re.search(pat, raw, re.S), re.search(pat, code, re.S)
+    assert h_raw and h_code, f"{web_file}: no {r['method']} handler"
+    return h_raw.group(1), h_code.group(1)
+
+
+def _top_level_keys(body: str) -> set[str]:
+    """the keys of an object literal's body (the text between its braces): split at commas that are not inside (), [] or {}; a part is `key: value` or the shorthand `key`. Fails closed on a spread or a computed key."""
+    parts, depth, cur = [], 0, ""
+    for ch in body:
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    keys = set()
+    for part in (p.strip() for p in parts):
+        if not part:
+            continue
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?::|$)", part)
+        assert m and not part.startswith(("...", "[")), f"an object key this reader does not model: {part[:40]!r}"
+        keys.add(m.group(1))
+    return keys
+
+
+def test_every_response_kind_cell_is_filled_closed_and_not_a_guess_about_the_api():
+    c = _load()
+    assert "The web-port reply is `{data, meta}`" not in json.dumps(c["normative"]), "the old line was wrong for every proxy_json row (a conversation is a bare object)"
+    assert "response_kind" in json.dumps(c["normative"]) and "extra_top_level_keys" in json.dumps(c["normative"]), "the normative text must say what the cell means"
+    for r in c["allow"]:
+        where = f'{r["method"]} {r["path"]}'
+        cell = r["response_kind"]
+        assert isinstance(cell, dict) and list(cell) == RESPONSE_KEYS, f"{where}: response_kind is exactly {RESPONSE_KEYS}"
+        assert cell["kind"] in RESPONSE_KINDS, f"{where}: kind is one of {sorted(RESPONSE_KINDS)}"
+        st = cell["success_statuses"]
+        assert isinstance(st, list) and st and len(set(st)) == len(st) and all(type(s) is int and s in (200, 201) for s in st), f"{where}: success_statuses are 200 / 201, listed once"
+        ex = cell["extra_top_level_keys"]
+        assert isinstance(ex, list) and len(set(ex)) == len(ex) and all(isinstance(k, str) and re.fullmatch(r"[a-z_]{1,40}", k) for k in ex), f"{where}: extra_top_level_keys"
+        assert not ex or cell["kind"] == "envelope", f"{where}: only an envelope has a top-level key beside data / error / meta"
+        assert "response_kind" not in r["blank_cells"], f"{where}: a filled cell is not blank"
+        assert r["active"] is False, f"{where}: the scope cell of every row is still blank — the row stays off"
+    notes = c["response_notes"]
+    assert "errors" in notes and all(isinstance(v, str) and len(v) >= 40 for v in notes.values())
+    assert set(notes) - {"errors"} <= {f'{r["method"]} {r["path"]}' for r in c["allow"]}, "a note names a row that does not exist"
+    for r in c["allow"]:
+        key = f'{r["method"]} {r["path"]}'
+        cell = r["response_kind"]
+        if cell["extra_top_level_keys"] or len(cell["success_statuses"]) > 1 or cell["kind"] == "event_stream":
+            assert key in notes, f"{key}: an answer that is not the plain case needs its note"
+
+
+def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_route(backend_app):
+    c = _load()
+    seen = {"envelope": 0, "proxy_json": 0, "event_stream": 0}
+    for r in c["allow"]:
+        where = f'{r["method"]} {r["path"]}'
+        cell = r["response_kind"]
+        raw, code = _handler_texts(r)
+        seen[cell["kind"]] += 1
+        assert not _REDIRECT_OR_COOKIE.search(code) and "set-cookie" not in raw.lower(), f"{where}: a handler that redirects or sets a cookie itself is a different row"
+        if cell["kind"] == "proxy_json":
+            assert _PASS_THROUGH.search(code), f"{where}: proxy_json = the handler returns the proxy's answer"
+            assert not _OWN_ANSWER.search(code), f"{where}: proxy_json = the handler builds NO answer of its own (an envelope or a parse makes it another kind)"
+            assert cell["extra_top_level_keys"] == []
+            route = _backend_route(backend_app, r["method"], r["backend_path"])
+            assert route is not None, f'{where}: {r["backend_path"]} is not a server route'
+            declared = route.status_code or 200
+            if where == "POST /api/conversations/{conversation_id}/messages":
+                src = (ROOT / "backend/app/routers/conversations.py").read_text(encoding="utf-8")
+                assert declared == 201 and "isinstance(out, SendReplay)" in src and "response.status_code = 200" in src, f"{where}: 201 new · 200 replay is what the server route does"
+                assert cell["success_statuses"] == [201, 200]
+            else:
+                assert cell["success_statuses"] == [declared], f"{where}: the server route declares {declared}"
+        elif cell["kind"] == "envelope":
+            assert re.search(r"\bapiSuccess\w*\(", code), f"{where}: envelope = the handler answers through apiSuccess"
+            assert cell["success_statuses"] == ([201] if _STATUS_201.search(code) else [200]), f"{where}: the status apiSuccess is given"
+            own = re.findall(r"\b(?:NextResponse|Response)\.json\(", code)
+            if cell["extra_top_level_keys"]:
+                assert len(own) == 1, f"{where}: exactly one hand-built answer carries the extra key"
+                call = re.search(r"NextResponse\.json\(\s*\{(.*?)\}\s*\)", raw, re.S)
+                assert call, f"{where}: the hand-built answer"
+                names = _top_level_keys(call.group(1))
+                assert {"data", "error", "meta"} <= names and set(cell["extra_top_level_keys"]) == names - {"data", "error", "meta"}, f"{where}: the keys of the hand-built answer are {sorted(names)}"
+            else:
+                assert not own, f"{where}: a hand-built answer in an envelope row with no extra key"
+        else:
+            assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
+            assert cell["success_statuses"] == [200]
+    assert seen == {"envelope": 21, "proxy_json": 10, "event_stream": 1}, seen  # 10 = six conversation reads + three conversation writes + the doc PATCH
