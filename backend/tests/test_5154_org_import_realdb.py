@@ -552,10 +552,12 @@ async def test_a_reference_to_a_table_the_bundle_does_not_carry_is_kept_and_coun
 
     ids, bundle = await _export_seeded(tmp_path)
 
+    setup = str(uuid.uuid4())
+
     def add_record(table, rows):
         if table != "session_records":
             return rows
-        return [{"id": str(uuid.uuid4()), "seq": 1_000_000 + uuid.uuid4().int % 1_000_000_000, "org_id": str(ids["org"]), "setup_id": str(uuid.uuid4()), "owner_id": str(ids["owner_member"]),
+        return [{"id": str(uuid.uuid4()), "seq": 1_000_000 + uuid.uuid4().int % 1_000_000_000, "org_id": str(ids["org"]), "setup_id": setup, "owner_id": str(ids["owner_member"]),
                  "conversation_id": str(ids["conv"]), "record_id": "r1", "kind": "chat_line", "rec_gen": 1, "writer": "w", "epoch": 1, "ctr": 1, "byte_size": 1, "envelope": {"a": 1},
                  "created_at": "2026-01-01T00:00:00+00:00", "replaced_at": None, "deleted_at": None}]
 
@@ -567,7 +569,7 @@ async def test_a_reference_to_a_table_the_bundle_does_not_carry_is_kept_and_coun
         assert rep.kept_refs_to_tables_not_carried.get("session_records.setup_id") == 1
         from sqlalchemy import text
         async with target.connect() as c:
-            assert (await c.execute(text("SELECT count(*) FROM session_records WHERE setup_id IS NULL"))).scalar_one() == 0  # kept, not emptied
+            assert str((await c.execute(text("SELECT setup_id FROM session_records"))).scalar_one()) == setup  # kept as it was, not emptied and not changed
         with BundleReader(bundle) as r:
             assert (await import_bundle(target, r, dry_run=True)).kept_refs_to_tables_not_carried.get("session_records.setup_id") is None
 
@@ -609,3 +611,28 @@ async def test_the_same_link_spelled_another_way_or_left_out_of_an_older_bundle_
             other = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2, "parent_id": str(uuid.uuid4())}])
         assert same == [] and omitted == []
         assert len(other) == 1 and other[0].startswith("docs.parent_id: 1 row(s)")
+
+
+async def test_moving_a_counter_waits_for_a_writer_that_holds_a_row_lock_on_the_table(tmp_path):
+    """a writer that did SELECT … FOR UPDATE and will draw from the counter next must make the move wait (lock timeout here), never slip between its read and its setval"""
+    import asyncpg
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from app.services.org_transfer.importer import advance_sequences
+
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            await c.execute(text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key, activity_seq) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'x', now(), 'a', 50)"))
+        holder = await target.connect()
+        try:
+            await holder.begin()
+            await holder.execute(text("SELECT activity_id FROM activity_events FOR UPDATE"))  # ROW SHARE
+            async with target.begin() as c:
+                await c.execute(text("SET LOCAL lock_timeout = '1s'"))
+                with pytest.raises(DBAPIError) as e:
+                    await advance_sequences(c, ["activity_events"])
+                assert isinstance(e.value.orig.__cause__, asyncpg.exceptions.LockNotAvailableError) or "lock" in str(e.value).lower()
+        finally:
+            await holder.rollback()
+            await holder.close()

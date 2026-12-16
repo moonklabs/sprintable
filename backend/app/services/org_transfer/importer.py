@@ -141,8 +141,8 @@ async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str
     # two imports of different organizations hold different organization locks; this one lock makes them take turns here, so neither reads a counter the other is about to move
     await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
     for table, column, seq in cols:
-        # a normal insert into the table takes a lock that conflicts with this one, so no writer can draw a number between the read below and the setval
-        await conn.execute(text(f"LOCK TABLE {quote(table)} IN SHARE ROW EXCLUSIVE MODE"))  # noqa: S608 — name from the catalog, quoted
+        # EXCLUSIVE conflicts with every writer and with SELECT … FOR UPDATE (plain reads go on), so no one can draw a number from the table's counter between the read below and the setval
+        await conn.execute(text(f"LOCK TABLE {quote(table)} IN EXCLUSIVE MODE"))  # noqa: S608 — name from the catalog, quoted
         top = (await conn.execute(text(f"SELECT max({quote(column)}) FROM {quote(table)}"))).scalar_one()  # noqa: S608 — names come from the catalog, quoted
         if top is None:
             continue
@@ -226,6 +226,8 @@ async def import_bundle(
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
+            # one import at a time per database, taken FIRST (before this import has written a row): two imports that each held row locks and then asked for this lock would wait on each other
+            await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"org-import:{org['id']}"})
             live_problems = await check_live_columns(conn, reader)
             if live_problems:
