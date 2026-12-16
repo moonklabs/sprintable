@@ -352,6 +352,7 @@ async def import_bundle(
             [f"{d.table}.{d.column}: {d.count} row(s) → none of {list(d.targets)} (e.g. {', '.join(d.examples)})" + ("" if d.nullable else " · the column cannot be emptied") for d in hard],
         )
     created: list[tuple[str, str]] = []
+    commit_asked = False
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
@@ -366,7 +367,7 @@ async def import_bundle(
             if file_problems:
                 raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
             if not dry_run:
-                created = await put_files(reader.zip, planned, storage, report.files)
+                await put_files(reader.zip, planned, storage, report.files, created)
             live_problems = await check_live_columns(conn, reader)
             if live_problems:
                 raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
@@ -391,12 +392,21 @@ async def import_bundle(
             else:
                 # setval is not undone by a rollback, so a dry run never calls it
                 report.sequences_moved = await advance_sequences(conn, list(reader.tables))
+                commit_asked = True
                 await trans.commit()
         except BaseException as exc:
             with anyio.CancelScope(shield=True):  # a cancelled import still takes its files away, and only THEN lets go of the locks (a rollback first would let another import adopt files about to be removed)
-                left = await remove_created(storage, created)
-                if trans.is_active:
-                    await trans.rollback()
+                try:
+                    if commit_asked:
+                        # the commit was asked for and the answer never came (a connection lost on the way back): the rows MAY be in. A file left is an orphan at worst; a file taken away under
+                        # committed rows is data loss — so nothing is removed, and the failure says so.
+                        exc.add_note(f"the commit's outcome is unknown; the {len(created)} file(s) this import put were left in place")
+                        left = []
+                    else:
+                        left = await remove_created(storage, created)
+                finally:
+                    if trans.is_active:
+                        await trans.rollback()
             if left:
                 exc.add_note(f"{len(left)} file(s) this import put could not be removed again: {left[:5]}")
             raise

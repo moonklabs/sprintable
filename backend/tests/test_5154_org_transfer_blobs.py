@@ -607,8 +607,8 @@ def test_the_files_read_at_once_are_bounded_by_the_size_the_storage_reports_not_
     assert [len(b) for b in _batches(big, {k: MAX_BLOB_BYTES // 2 + 1 for k, _ in big})] == [1, 1, 1]
     small = [ref(i) for i in range(_CONCURRENCY * 2 + 1)]
     assert [len(b) for b in _batches(small, {k: 1000 for k, _ in small})] == [_CONCURRENCY, _CONCURRENCY, 1]
-    unknown = [ref(i) for i in range(_CONCURRENCY)]  # no size told: planned as 16 MiB, so eight of them fit one batch
-    assert [len(b) for b in _batches(unknown, {})] == [_CONCURRENCY]
+    unknown = [ref(i) for i in range(_CONCURRENCY)]  # no size told (absent, or could not be looked at): it may be as large as the cap, so each is read alone
+    assert [len(b) for b in _batches(unknown, {})] == [1] * _CONCURRENCY
 
 
 async def test_a_file_the_storage_says_is_over_the_cap_is_counted_and_never_downloaded(tmp_path, monkeypatch):
@@ -715,3 +715,119 @@ async def test_a_failed_import_takes_its_files_away_before_it_rolls_back_and_let
             await _import_to(tmp_path, monkeypatch, edited, target, name="order")
     assert "another organization" in str(refused.value)
     assert order == ["remove", "rollback"], order
+
+
+async def test_a_commit_whose_answer_never_came_leaves_the_files_in_place(tmp_path, monkeypatch):
+    """the rows may be in; a file left is an orphan at worst, a file taken away under committed rows is lost data"""
+    from sqlalchemy.ext.asyncio import AsyncTransaction
+
+    from app.core.database import Base
+    from sqlalchemy import func, select
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    real_commit = AsyncTransaction.commit
+
+    async def lost_answer(self, *a, **k):
+        await real_commit(self, *a, **k)
+        raise ConnectionResetError("the answer was lost")
+
+    monkeypatch.setattr(AsyncTransaction, "commit", lost_answer)
+    async with _empty_server() as target:
+        with pytest.raises(ConnectionResetError) as e:
+            await _import_to(tmp_path, monkeypatch, bundle, target, name="lost")
+        assert any("outcome is unknown" in n for n in e.value.__notes__)
+        async with target.connect() as c:
+            assert (await c.execute(select(func.count()).select_from(Base.metadata.tables["organizations"]))).scalar_one() == 1
+    assert len(_tree(tmp_path / "lost")) == 7
+
+
+async def test_a_cancellation_in_the_middle_of_a_put_still_takes_that_file_away(tmp_path, monkeypatch):
+    """the path is in the caller's list BEFORE the put, and the cleanup is shielded: nothing of this run stays"""
+    import asyncio
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+    from app.services.storage.local import LocalStorageProvider
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    root = tmp_path / "cancel"
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(root))
+
+    class Cancelling(LocalStorageProvider):
+        async def head_object(self, container, object_path):
+            size = await super().head_object(container, object_path)
+            if size is not None and not (self._seen if hasattr(self, "_seen") else False):
+                self._seen = True
+                raise asyncio.CancelledError  # the first check AFTER a put: the file is there, the import is told to stop
+            return size
+
+    async with _empty_server() as target:
+        with pytest.raises(asyncio.CancelledError), BundleReader(bundle) as r:
+            await import_bundle(target, r, storage=Cancelling(), roles=TGT)
+    assert _tree(root) == {}
+
+
+async def test_an_error_inside_the_cleanup_does_not_skip_the_rollback(tmp_path, monkeypatch):
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import AsyncTransaction
+
+    from app.core.database import Base
+    from app.services.org_transfer import importer
+    from app.services.org_transfer.importer import ImportRefused  # noqa: F401
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    foreign = uuid.uuid4()
+    edited = _rewrite(bundle, tmp_path / "edited3.zip", lambda t, rows: [{**r, "sender_id": str(foreign)} for r in rows] if t == "conversation_messages" else rows)
+    rolled: list[int] = []
+    real_rollback = AsyncTransaction.rollback
+
+    async def broken_remove(*a, **k):
+        raise asyncio.CancelledError  # not an Exception: remove_created's own guard does not catch it
+
+    async def watching_rollback(self, *a, **k):
+        rolled.append(1)
+        return await real_rollback(self, *a, **k)
+
+    async with _empty_server() as target:
+        T = Base.metadata.tables
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder-cleanup")
+            await c.execute(T["members"].insert().values(id=foreign, org_id=other["org"], type="human", name="theirs"))
+        monkeypatch.setattr(importer, "remove_created", broken_remove)
+        monkeypatch.setattr(AsyncTransaction, "rollback", watching_rollback)
+        with pytest.raises(asyncio.CancelledError):
+            await _import_to(tmp_path, monkeypatch, edited, target, name="cleanup2")
+    assert rolled == [1]
+
+
+async def test_an_import_stopped_by_a_cancel_scope_still_takes_its_files_away(tmp_path, monkeypatch):
+    """the repository's cancellation is level-triggered (every later await is cancelled again): the cleanup runs in a shielded scope, or the files of a stopped import would stay"""
+    import anyio
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+    from app.services.storage.local import LocalStorageProvider
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    root = tmp_path / "scoped"
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(root))
+    async with _empty_server() as target:
+        with anyio.CancelScope() as scope:
+
+            class Stopping(LocalStorageProvider):
+                async def head_object(self, container, object_path):
+                    size = await super().head_object(container, object_path)
+                    if size is not None:  # right after the first put
+                        scope.cancel()
+                        await anyio.sleep(0)
+                    return size
+
+                async def delete_object(self, container, object_path):
+                    await anyio.sleep(0)  # a checkpoint: an unshielded cleanup is cancelled here
+                    return await super().delete_object(container, object_path)
+
+            with BundleReader(bundle) as r:
+                await import_bundle(target, r, storage=Stopping(), roles=TGT)
+        assert scope.cancelled_caught
+    assert _tree(root) == {}

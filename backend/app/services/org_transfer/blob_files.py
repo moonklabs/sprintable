@@ -52,12 +52,12 @@ async def _read(provider: StorageProvider, ref: BlobRef, size: int | None = None
     return OK, data
 
 
-_UNKNOWN_SIZE_WEIGHT = 16 << 20  # a file whose size the row does not say is planned as 16 MiB when batches are cut
+_UNKNOWN_SIZE_WEIGHT = MAX_BLOB_BYTES  # a file whose size the storage did not tell (absent, or could not be looked at) is read alone: it may be as large as the cap
 
 
 def _batches(refs: list[tuple[str, BlobRef]], sizes: dict[str, int | None]) -> list[list[tuple[str, BlobRef]]]:
     """groups of at most `_CONCURRENCY` files whose sizes (as the STORAGE reports them, not as a row declared them) together stay within one file's cap — what is held in memory at once
-    is bounded by it, not by 8 × the cap. A file whose size the storage did not tell is planned as 16 MiB."""
+    is bounded by it, not by 8 × the cap. A file whose size the storage did not tell is read alone."""
     out: list[list[tuple[str, BlobRef]]] = []
     cur: list[tuple[str, BlobRef]] = []
     weight = 0
@@ -274,27 +274,20 @@ async def plan_files(zf: zipfile.ZipFile, manifest: dict[str, Any], provider: St
     return planned, report, problems
 
 
-async def put_files(zf: zipfile.ZipFile, planned: list[PlannedFile], provider: StorageProvider, report: FilesReport) -> list[tuple[str, str]]:
-    """put what is not there yet and check each file's size on the way out. Returns what THIS run created — the caller removes exactly those if the import does not complete."""
-    created: list[tuple[str, str]] = []
-    try:
-        for p in planned:
-            if p.present:
-                continue
-            e = p.entry
-            with zf.open(f"files/{e['key']}") as f:
-                data = f.read()
-            created.append((p.container, e["path"]))  # before the put: a storage that keeps the bytes and still says «no» is cleaned up too
-            ok = await provider.put_object(p.container, e["path"], data, content_type=e.get("content_type"))
-            if not ok or await provider.head_object(p.container, e["path"]) != len(data):
-                raise FileWriteError(f"a {e['role']} file could not be written to this server's storage (or came out with another size)")
-            report.put += 1
-    except BaseException as exc:
-        left = await remove_created(provider, created)
-        if left:
-            exc.add_note(f"{len(left)} file(s) this import put could not be removed again: {left[:5]}")
-        raise
-    return created
+async def put_files(zf: zipfile.ZipFile, planned: list[PlannedFile], provider: StorageProvider, report: FilesReport, created: list[tuple[str, str]]) -> None:
+    """put what is not there yet and check each file's size on the way out. `created` is the CALLER's list and gets each path before its put — so whatever way this ends (an error, a
+    cancellation in the middle of a put), the caller knows exactly what THIS run may have created and removes those (and only those) if the import does not complete."""
+    for p in planned:
+        if p.present:
+            continue
+        e = p.entry
+        with zf.open(f"files/{e['key']}") as f:
+            data = f.read()
+        created.append((p.container, e["path"]))  # before the put: a storage that keeps the bytes and still says «no» is cleaned up too
+        ok = await provider.put_object(p.container, e["path"], data, content_type=e.get("content_type"))
+        if not ok or await provider.head_object(p.container, e["path"]) != len(data):
+            raise FileWriteError(f"a {e['role']} file could not be written to this server's storage (or came out with another size)")
+        report.put += 1
 
 
 class FileWriteError(RuntimeError):
