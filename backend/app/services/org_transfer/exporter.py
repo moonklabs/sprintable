@@ -247,6 +247,7 @@ def _count_secret_shapes(value: Any) -> int:
 
 async def export_org(
     engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None, storage: StorageProvider | None = None, roles: StorageRoles | None = None,
+    check_something_was_found: bool = True,
 ) -> ExportResult:
     """Write the bundle of `org_id` to `dest` (a file path). `exported_at` is passed in (the manifest says when). The caller has already checked who may do this
     (`access.ensure_org_owner`). `requested_by` makes the owner check part of the export's own snapshot: the same read-only transaction that cuts the data first confirms the
@@ -354,7 +355,9 @@ async def export_org(
                                             findings[f"{name}.{k}"] = findings.get(f"{name}.{k}", 0) + m
                         res.sha256 = h.hexdigest()
                         results[name] = res
-                    blobs_section = await write_files(zf, collector, storage)
+                    # the rows are all read: let the database snapshot go before the (slow, large) file downloads — the files are read as they are now, the rows as they were at the snapshot
+                    await conn.rollback()
+                    blobs_section = await write_files(zf, collector, storage, check_something_was_found=check_something_was_found)
                     manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links, names_nothing, roles, collector, blobs_section)
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()

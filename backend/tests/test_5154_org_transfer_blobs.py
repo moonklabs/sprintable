@@ -87,9 +87,12 @@ def test_addresses_are_told_by_the_apps_own_rule():
     assert avatar_object_path("https://storage.googleapis.com/other/avatar/a.png", "av-src") is None
     assert avatar_object_path("https://lh3.googleusercontent.com/a.png", "av-src") is None
     assert avatar_object_path("https://storage.googleapis.com/av-src/a.png", None) is None
+    # a path a bundle may not carry is not «ours»: the address stays as written (it would otherwise be rewritten to a file the bundle does not hold)
+    assert avatar_object_path("https://storage.googleapis.com/av-src/avatar/./a.png", "av-src") is None
+    assert memo_object_path("org/./f.png", "mem-src") is None
 
 
-@pytest.mark.parametrize("path,ok", [("org/o/f.png", True), ("a", True), ("../x", False), ("a/../b", False), ("/abs", False), ("a//b", False), ("a\\b", False), ("https://x/y", False), ("", False), ("a\x00b", False)])
+@pytest.mark.parametrize("path,ok", [("org/o/f.png", True), ("a", True), ("../x", False), ("a/../b", False), ("/abs", False), ("a//b", False), ("a\\b", False), ("https://x/y", False), ("", False), ("a\x00b", False), ("a/./b", False), ("a?b", False), ("a#b", False), ("./a", False)])
 def test_a_path_a_bundle_may_name(path, ok):
     from app.services.org_transfer.blobs import valid_object_path
 
@@ -472,3 +475,130 @@ async def test_a_file_the_source_storage_cannot_read_stops_the_export_but_a_miss
         await _export_seeded(tmp_path, "broken", mutate=mutate, export_kwargs={"storage": Broken(), "roles": SRC})
     assert not list(tmp_path.glob(".broken.zip.*.part")) and not (tmp_path / "broken.zip").exists()
     assert create_async_engine and export_org  # (imported for the readers of this test)
+
+
+# --- what a second look at the first version found ------------------------------------------------------------------------------------------------------------------------------
+
+
+def _edit_manifest(src: Path, dst: Path, edit) -> Path:
+    def go(n, d):
+        if n != "manifest.json":
+            return d
+        m = json.loads(d)
+        edit(m)
+        return json.dumps(m, indent=2, sort_keys=True)
+
+    return _tamper(src, dst, go)
+
+
+async def test_a_manifest_that_does_not_tell_what_the_index_tells_is_refused(tmp_path, monkeypatch):
+    from app.services.org_transfer.bundle import BundleError, BundleReader
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+
+    def other_container(m):
+        m["storage"]["containers"]["memo_attachments"] = "mem-other"  # the index still says «mem-src»: the files would go to one container and the assets name another
+
+    def other_counts(m):
+        m["blobs"]["by_role"]["avatars"]["files"] += 1
+        m["blobs"]["files"] += 1
+
+    def other_missing(m):
+        m["blobs"]["not_carried"]["missing"] = 0
+
+    for name, edit in (("container", other_container), ("counts", other_counts), ("missing", other_missing)):
+        bad = _edit_manifest(bundle, tmp_path / f"m-{name}.zip", edit)
+        with pytest.raises(BundleError):
+            with BundleReader(bad) as r:
+                r.verify_integrity()
+
+
+async def test_a_file_larger_than_the_cap_is_refused_before_it_is_read(tmp_path, monkeypatch):
+    from app.services.org_transfer import blob_files
+    from app.services.org_transfer.bundle import BundleError, BundleReader
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    monkeypatch.setattr(blob_files, "MAX_BLOB_BYTES", 1000)  # the cap this reader holds: the 5-10 KB files of the bundle are over it
+    with pytest.raises(BundleError) as e:
+        with BundleReader(bundle) as r:
+            r.verify_integrity()
+    assert "larger than" in str(e.value)
+
+
+async def test_an_export_that_finds_none_of_its_files_is_a_wrong_storage_setting_not_an_empty_organization(tmp_path, monkeypatch):
+    from app.services.org_transfer.blob_files import BlobReadError
+
+    root = tmp_path / "wrong-root"
+    storage = _local(root, monkeypatch)  # nothing is in it
+
+    async def mutate(conn, ids):
+        await _seed_files(conn, ids, tmp_path / "elsewhere")
+
+    with pytest.raises(BlobReadError) as e:
+        await _export_seeded(tmp_path, "wrong", mutate=mutate, export_kwargs={"storage": storage, "roles": SRC})
+    assert "none of the" in str(e.value) and "storage settings" in str(e.value)
+    # «I know»: the same export goes through, and says in its manifest that nothing was carried
+    _, again = await _export_seeded(tmp_path, "wrong-ok", mutate=mutate, export_kwargs={"storage": storage, "roles": SRC, "check_something_was_found": False})
+    with zipfile.ZipFile(again) as zf:
+        assert json.loads(zf.read("manifest.json"))["blobs"]["files"] == 0
+
+
+def test_a_file_that_only_deleted_rows_name_is_counted_as_such():
+    from app.services.org_transfer.blobs import Collector
+
+    c = Collector(SRC)
+    c.row("conversation_messages", {"attachments": [{"url": "org/o/a.png"}], "deleted_at": "2026-01-01T00:00:00+00:00"})
+    c.row("conversation_messages", {"attachments": [{"url": "org/o/b.png"}], "deleted_at": None})
+    c.row("conversation_messages", {"attachments": [{"url": "org/o/b.png"}], "deleted_at": "2026-01-01T00:00:00+00:00"})
+    live = {r.path: r.live for r in c.refs.values()}
+    assert live == {"org/o/a.png": False, "org/o/b.png": True}
+
+
+def test_a_path_the_bundle_may_not_carry_is_counted_and_not_collected():
+    from app.services.org_transfer.blobs import Collector
+
+    c = Collector(SRC)
+    c.row("members", {"avatar_url": "https://storage.googleapis.com/av-src/avatar/./a.png", "deleted_at": None})
+    c.row("assets", {"container": "mem-src", "object_path": "x/../y.png", "deleted_at": None})
+    assert c.refs == {} and c.addresses["members.avatar_url"].not_ours == 1 and c.addresses["assets.object_path"].not_ours == 1
+
+
+async def test_two_imports_of_the_same_bundle_at_once_both_end_with_every_file_in_place(tmp_path, monkeypatch):
+    """the files go in under the organization's lock: neither import sees «not there» for a file the other is putting, and a finished import's files are nobody's to take away"""
+    import asyncio
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    async with _empty_server() as target:
+        results = await asyncio.gather(
+            _import_to(tmp_path, monkeypatch, bundle, target, name="same"),
+            _import_to(tmp_path, monkeypatch, bundle, target, name="same"),
+        )
+        assert sorted(r.files.put for r, _ in results) == [0, 7] and sorted(r.files.already_there for r, _ in results) == [0, 7]
+        assert len(_tree(tmp_path / "same")) == 7
+
+
+async def test_files_that_cannot_be_taken_away_again_are_named_in_the_failure(tmp_path):
+    from app.services.org_transfer.blob_files import remove_created
+    from app.services.storage.local import LocalStorageProvider
+
+    class Stuck(LocalStorageProvider):
+        async def delete_object(self, container, object_path):
+            raise PermissionError("no")
+
+    left = await remove_created(Stuck(), [("c", "a/b.png")])
+    assert left == [("c", "a/b.png")]
+
+
+def test_the_files_read_at_once_are_bounded_by_their_declared_size_not_by_eight_times_the_cap():
+    from app.services.org_transfer.blob_files import _CONCURRENCY, _batches
+    from app.services.org_transfer.blobs import MAX_BLOB_BYTES, BlobRef
+
+    def ref(n, size):
+        return (f"k{n}", BlobRef(role="memo_attachments", container="c", path=f"p{n}", content_type=None, declared_bytes=size, declared_sha256=None, live=True))
+
+    big = [ref(i, MAX_BLOB_BYTES // 2 + 1) for i in range(3)]  # two of these together are over the cap
+    assert [len(b) for b in _batches(big)] == [1, 1, 1]
+    small = [ref(i, 1000) for i in range(_CONCURRENCY * 2 + 1)]
+    assert [len(b) for b in _batches(small)] == [_CONCURRENCY, _CONCURRENCY, 1]
+    unknown = [ref(i, None) for i in range(_CONCURRENCY)]  # an unknown size is planned as 16 MiB, so eight of them fit one batch
+    assert [len(b) for b in _batches(unknown)] == [_CONCURRENCY]

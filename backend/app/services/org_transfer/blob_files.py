@@ -50,15 +50,37 @@ async def _read(provider: StorageProvider, ref: BlobRef) -> tuple[str, bytes | N
     return OK, data
 
 
-async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: StorageProvider) -> dict[str, Any]:
+_UNKNOWN_SIZE_WEIGHT = 16 << 20  # a file whose size the row does not say is planned as 16 MiB when batches are cut
+
+
+def _batches(refs: list[tuple[str, BlobRef]]) -> list[list[tuple[str, BlobRef]]]:
+    """groups of at most `_CONCURRENCY` files whose declared sizes together stay within one file's cap — what is held in memory at once is bounded by it, not by 8 × the cap"""
+    out: list[list[tuple[str, BlobRef]]] = []
+    cur: list[tuple[str, BlobRef]] = []
+    weight = 0
+    for item in refs:
+        w = min(item[1].declared_bytes if item[1].declared_bytes is not None else _UNKNOWN_SIZE_WEIGHT, MAX_BLOB_BYTES)
+        if cur and (len(cur) >= _CONCURRENCY or weight + w > MAX_BLOB_BYTES):
+            out.append(cur)
+            cur, weight = [], 0
+        cur.append(item)
+        weight += w
+    if cur:
+        out.append(cur)
+    return out
+
+
+_CANARY_MIN_FILES = 5
+
+
+async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: StorageProvider, *, check_something_was_found: bool = True) -> dict[str, Any]:
     """read every collected file from the source storage and write it into the bundle; returns the manifest's `blobs` section"""
     refs = sorted(collector.refs.items())
     lines: list[bytes] = []
     totals = {"files": 0, "bytes": 0}
     by_role: dict[str, dict[str, int]] = {}
     problems = {"missing": 0, "missing_all_rows_deleted": 0, "too_large": 0, "size_differs_from_row": 0, "sha256_differs_from_row": 0}
-    for i in range(0, len(refs), _CONCURRENCY):
-        batch = refs[i:i + _CONCURRENCY]
+    for batch in _batches(refs):
         got = await asyncio.gather(*[_read(provider, ref) for _, ref in batch])
         for (key, ref), (status, data) in zip(batch, got):
             entry: dict[str, Any] = {"key": key, "role": ref.role, "container": ref.container, "path": ref.path, "status": status, "content_type": ref.content_type, "sources": sorted(ref.sources), "live": ref.live}
@@ -81,6 +103,10 @@ async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: Stora
             else:
                 problems["too_large"] += 1
             lines.append((json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8"))
+    if check_something_was_found and len(refs) >= _CANARY_MIN_FILES and totals["files"] == 0 and problems["missing"] > 0:
+        # a misspelled bucket or a wrong storage root looks exactly like «every file is gone» — an export of an organization with several files that finds not one of them is stopped, not written
+        # (`check_something_was_found=False` says «I know»; a handful of files all gone is plausible, so the check starts at `_CANARY_MIN_FILES`)
+        raise BlobReadError(f"none of the {len(refs)} files the rows name was found in the source storage — check the storage settings (provider, bucket / root) of this server")
     index = b"".join(lines)
     zf.writestr(INDEX, index)
     return {
@@ -123,6 +149,8 @@ def check_files(zf: zipfile.ZipFile, manifest: dict[str, Any]) -> list[str]:
     named: set[str] = set()
     total_bytes = 0
     carried = 0
+    counted = {"missing": 0, "missing_all_rows_deleted": 0, "too_large": 0}
+    per_role: dict[str, dict[str, int]] = {}
     for e in entries:
         role, container, path, status = e.get("role"), e.get("container"), e.get("path"), e.get("status")
         if role not in ROLES or not isinstance(container, str) or not isinstance(path, str) or status not in (OK, MISSING, TOO_LARGE):
@@ -134,7 +162,17 @@ def check_files(zf: zipfile.ZipFile, manifest: dict[str, Any]) -> list[str]:
         if e.get("key") != blob_key(role, container, path):
             problems.append(f"an index line's key does not belong to its path (role {role})")
             continue
+        if role != OTHER and container != (manifest.get("storage", {}).get("containers") or {}).get(role):
+            problems.append(f"an index line's container is not the manifest's container for its role (role {role})")
+            continue
+        if status == MISSING:
+            counted["missing" if e.get("live") else "missing_all_rows_deleted"] += 1
+        elif status == TOO_LARGE:
+            counted["too_large"] += 1
         if status != OK:
+            continue
+        if not isinstance(e.get("bytes"), int) or e["bytes"] > MAX_BLOB_BYTES:
+            problems.append(f"a file is larger than the {MAX_BLOB_BYTES} bytes a bundle may carry (role {role})")
             continue
         member = f"files/{e['key']}"
         named.add(member)
@@ -152,11 +190,17 @@ def check_files(zf: zipfile.ZipFile, manifest: dict[str, Any]) -> list[str]:
             continue
         carried += 1
         total_bytes += size
+        slot = per_role.setdefault(role, {"files": 0, "bytes": 0})
+        slot["files"] += 1
+        slot["bytes"] += size
     extra = sorted(n for n in names if n.startswith("files/") and n != INDEX and n not in named)
     if extra:
         problems.append(f"{len(extra)} file(s) in the bundle are not in the index")
     if carried != blobs.get("files") or total_bytes != blobs.get("bytes"):
         problems.append(f"the manifest says {blobs.get('files')} files / {blobs.get('bytes')} bytes, the bundle holds {carried} / {total_bytes}")
+    said = blobs.get("not_carried") or {}
+    if any(said.get(k) != v for k, v in counted.items()) or dict(sorted(per_role.items())) != (blobs.get("by_role") or {}):
+        problems.append("the manifest's counts of files by kind / not carried do not match the index")
     return problems
 
 
@@ -231,14 +275,15 @@ async def put_files(zf: zipfile.ZipFile, planned: list[PlannedFile], provider: S
             e = p.entry
             with zf.open(f"files/{e['key']}") as f:
                 data = f.read()
+            created.append((p.container, e["path"]))  # before the put: a storage that keeps the bytes and still says «no» is cleaned up too
             ok = await provider.put_object(p.container, e["path"], data, content_type=e.get("content_type"))
-            if ok:
-                created.append((p.container, e["path"]))
             if not ok or await provider.head_object(p.container, e["path"]) != len(data):
                 raise FileWriteError(f"a {e['role']} file could not be written to this server's storage (or came out with another size)")
             report.put += 1
-    except BaseException:
-        await remove_created(provider, created)
+    except BaseException as exc:
+        left = await remove_created(provider, created)
+        if left:
+            exc.add_note(f"{len(left)} file(s) this import put could not be removed again: {left[:5]}")
         raise
     return created
 
@@ -247,9 +292,13 @@ class FileWriteError(RuntimeError):
     """the storage did not take a file: nothing of this import stays"""
 
 
-async def remove_created(provider: StorageProvider, created: list[tuple[str, str]]) -> None:
+async def remove_created(provider: StorageProvider, created: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """take away what this run put; returns what could NOT be removed (orphans at worst, never rows) so the failure can say so"""
+    left: list[tuple[str, str]] = []
     for container, path in created:
         try:
-            await provider.delete_object(container, path)
-        except Exception:  # noqa: BLE001 — best effort: the files are orphans at worst, never rows
-            pass
+            if not await provider.delete_object(container, path) and await provider.head_object(container, path) is not None:
+                left.append((container, path))
+        except Exception:  # noqa: BLE001
+            left.append((container, path))
+    return left

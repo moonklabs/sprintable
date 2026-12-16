@@ -57,10 +57,18 @@ def valid_object_path(path: str) -> bool:
     """a path a bundle may name: no way out of its container, no scheme, nothing a file system or a URL reads specially"""
     if not path or len(path) > 1024 or path.startswith("/") or "\x00" in path or "\\" in path or "://" in path:
         return False
-    return ".." not in path.split("/") and "" not in path.split("/")
+    if "?" in path or "#" in path:  # a URL would read the rest as a query / fragment: the stored file could not be addressed
+        return False
+    return not ({"..", ".", ""} & set(path.split("/")))
 
 
 def avatar_object_path(url: str, avatars_container: str | None) -> str | None:
+    """the object path of an avatar address of `avatars_container` — and only a path a bundle may carry (else the address is left as written)"""
+    p = _avatar_object_path(url, avatars_container)
+    return p if p is not None and valid_object_path(p) else None
+
+
+def _avatar_object_path(url: str, avatars_container: str | None) -> str | None:
     """the object path of an avatar address that points into `avatars_container` (the public https form of a bucket, or the relative form a local disk writes) — else None"""
     if not url or not avatars_container:
         return None
@@ -77,7 +85,8 @@ def memo_object_path(url: str, memo_container: str) -> str | None:
     """the object path of an address of the attachments container: a bare path, or the legacy https form of THAT container (the app's own rule). Another bucket / another host → None."""
     if not isinstance(url, str) or not url:
         return None
-    return canonical_object_path(url, memo_container)
+    p = canonical_object_path(url, memo_container)
+    return p if p is not None and valid_object_path(p) else None
 
 
 def blob_key(role: str, container: str, path: str) -> str:
@@ -120,6 +129,9 @@ class Collector:
             c.not_ours += 1
 
     def _add(self, role: str, container: str, path: str, source: str, *, content_type: str | None = None, declared_bytes: int | None = None, declared_sha256: str | None = None, live: bool = True) -> None:
+        if not valid_object_path(path) or not valid_container_name(container):
+            self._count(source, False)  # a path a bundle may not carry: the row keeps its address as written, and it is counted
+            return
         key = blob_key(role, container, path)
         ref = self.refs.get(key)
         if ref is None:
@@ -138,7 +150,8 @@ class Collector:
             container, path = values.get("container"), values.get("object_path")
             if isinstance(container, str) and isinstance(path, str):
                 role = MEMO if container == r.memo else OTHER
-                self._add(role, container, path, "assets", content_type=values.get("content_type"), declared_bytes=values.get("size_bytes"), live=values.get("deleted_at") is None)
+                self._count("assets.container", role == MEMO)
+                self._add(role, container, path, "assets.object_path", content_type=values.get("content_type"), declared_bytes=values.get("size_bytes"), live=values.get("deleted_at") is None)
         elif table in ("conversation_messages", "stories"):
             for entry in values.get("attachments") or []:
                 url = entry.get("url") if isinstance(entry, dict) else None
@@ -147,7 +160,7 @@ class Collector:
                 p = memo_object_path(url, r.memo)
                 self._count(f"{table}.attachments", p is not None)
                 if p is not None:
-                    self._add(MEMO, r.memo, p, f"{table}.attachments", content_type=entry.get("content_type"), declared_bytes=entry.get("size") if isinstance(entry.get("size"), int) else None)
+                    self._add(MEMO, r.memo, p, f"{table}.attachments", content_type=entry.get("content_type"), declared_bytes=entry.get("size") if isinstance(entry.get("size"), int) else None, live=values.get("deleted_at") is None)
         elif table == "artifact_nodes":
             props = values.get("props")
             src = props.get("src") if isinstance(props, dict) else None
@@ -162,7 +175,7 @@ class Collector:
                 p = avatar_object_path(url, r.avatars)
                 self._count("members.avatar_url", p is not None)
                 if p is not None and r.avatars:
-                    self._add(AVATARS, r.avatars, p, "members.avatar_url")
+                    self._add(AVATARS, r.avatars, p, "members.avatar_url", live=values.get("deleted_at") is None)
         elif table == "channel_post_images" and r.channel_media:
             for kind in ("original", "derived"):
                 p = values.get(f"{kind}_object_path")

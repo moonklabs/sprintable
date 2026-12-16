@@ -351,15 +351,19 @@ async def import_bundle(
             [f"{d.table}.{d.column}: {d.count} row(s) → none of {list(d.targets)} (e.g. {', '.join(d.examples)})" + ("" if d.nullable else " · the column cannot be emptied") for d in hard],
         )
     created: list[tuple[str, str]] = []
-    if not dry_run:
-        # the files first (the database transaction stays short): what THIS run created is removed again if the import does not complete
-        created = await put_files(reader.zip, planned, storage, report.files)
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
             # one import at a time per database, taken FIRST (before this import has written a row): two imports that each held row locks and then asked for this lock would wait on each other
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"org-import:{org['id']}"})
+            # the files, under that lock: two imports of the same organization cannot both see «not there» and then put, and the one that fails takes away only what IT put. What THIS run created is
+            # removed again if the import does not complete. (Planned once more here: the plan above was made before the lock.)
+            planned, report.files, file_problems = await plan_files(reader.zip, reader.manifest, storage, target_roles)
+            if file_problems:
+                raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
+            if not dry_run:
+                created = await put_files(reader.zip, planned, storage, report.files)
             live_problems = await check_live_columns(conn, reader)
             if live_problems:
                 raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
@@ -385,10 +389,12 @@ async def import_bundle(
                 # setval is not undone by a rollback, so a dry run never calls it
                 report.sequences_moved = await advance_sequences(conn, list(reader.tables))
                 await trans.commit()
-        except BaseException:
+        except BaseException as exc:
             if trans.is_active:
                 await trans.rollback()
-            await remove_created(storage, created)
+            left = await remove_created(storage, created)
+            if left:
+                exc.add_note(f"{len(left)} file(s) this import put could not be removed again: {left[:5]}")
             raise
     report.addresses_rewritten = dict(sorted(rewriter.counts.rewritten.items()))
     report.addresses_left_as_written = dict(sorted(rewriter.counts.left_as_written.items()))
