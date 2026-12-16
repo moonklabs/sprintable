@@ -43,15 +43,14 @@ T = _ServerTables()
 
 
 def table_list_gaps() -> tuple[list[str], list[str]]:
-    server = tables_the_server_loads()
-    return sorted(server - set(R.TABLES)), sorted(set(R.TABLES) - server)
+    return R.table_list_gaps(tables_the_server_loads())
 CARRIED = {n for n, s in R.TABLES.items() if s.kind != R.EXCLUDE}
 
 
 def test_every_table_the_models_declare_has_exactly_one_line():
     missing, unknown = table_list_gaps()
     assert not missing, f"tables with no line in org_transfer/registry.py (carry them or exclude them with a reason): {missing}"
-    assert not unknown, f"registry lines for tables that no model declares: {unknown}"
+    assert not unknown, f"registry CARRIES tables that no model declares (an exclusion line may name a table only the other tree has): {unknown}"
 
 
 def test_every_exclusion_says_why():
@@ -254,3 +253,76 @@ def test_a_table_another_test_puts_on_the_shared_metadata_does_not_move_the_tabl
         assert t.name not in _ServerTables()
     finally:
         Base.metadata.remove(t)
+
+
+# ---- one registry file serves two trees (story 5154 piece 2): main lacks tables develop has --------------------------------------------------------------------------------
+# Measured 12-16 by running these tests on main's models with develop's org_transfer on top: the tests failed on «registry lines for tables that no model declares» for
+# billing_payment_attempts · wp_exchange_ids · wp_sessions — all three «not carried» lines. The functions below take the table set as an argument, so the cases run in one tree.
+
+def _excluded_name() -> str:
+    return next(n for n, s in R.TABLES.items() if s.kind == R.EXCLUDE)
+
+
+def _carried_name() -> str:
+    return next(n for n, s in sorted(R.TABLES.items()) if s.kind == R.ORG)
+
+
+def test_a_tree_without_a_table_the_registry_excludes_is_fine():
+    server = set(tables_the_server_loads()) - {_excluded_name()}
+    assert R.table_list_gaps(server) == ([], [])
+
+
+def test_a_tree_without_a_table_the_registry_carries_is_a_fault():
+    gone = _carried_name()
+    server = set(tables_the_server_loads()) - {gone}
+    assert R.table_list_gaps(server) == ([], [gone])
+
+
+def test_a_table_the_registry_does_not_name_is_still_a_leak():
+    server = set(tables_the_server_loads()) | {"a_new_table_nobody_classified"}
+    assert R.table_list_gaps(server) == (["a_new_table_nobody_classified"], [])
+
+
+def _tree_without(monkeypatch, name: str) -> None:
+    """the exporter reads `Base.metadata.tables`, which is read-only: give it a stand-in metadata that lacks one table"""
+    import types
+
+    from app.services.org_transfer import exporter
+
+    rest = {n: t for n, t in Base.metadata.tables.items() if n != name}
+    monkeypatch.setattr(exporter, "Base", types.SimpleNamespace(metadata=types.SimpleNamespace(tables=rest)))
+
+
+def test_the_exporter_names_only_excluded_tables_this_tree_has(monkeypatch):
+    from app.services.org_transfer import exporter
+
+    name = _excluded_name()
+    assert name in exporter.excluded_in_this_tree()
+    _tree_without(monkeypatch, name)  # this tree has no model for it
+    assert name not in exporter.excluded_in_this_tree()
+
+
+def test_the_exporter_refuses_a_carried_table_the_tree_has_no_model_for(monkeypatch):
+    from app.services.org_transfer import exporter
+
+    _tree_without(monkeypatch, _carried_name())
+    with pytest.raises(RuntimeError, match="models do not declare"):
+        exporter.carried_tables()
+
+
+def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_does_not_carry():
+    """no database needed: develop's models against main's (tests/fixtures/main_model_shape.json). A table or column only one tree has must be in a table the registry does not carry, or
+    a bundle made on develop would not fit the app's own server (which runs main)."""
+    from tests.org_transfer_tree_shape import develop_vs_main, shapes
+
+    tables, columns = develop_vs_main()
+    for t in list(columns) + tables:
+        assert R.TABLES[t].kind == R.EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
+    # not vacuous: the tables this tree has and main lacks are exactly the registry lines that name a table main has no model for (a second way to the same list) — on main both are empty
+    here, main = shapes()
+    assert tables == sorted(n for n in R.TABLES if n in here and n not in main)
+    # the same for columns, by a different road: every carried table has exactly the same columns in both trees, and the columns that differ are the ones of excluded tables both trees have
+    for n, spec in R.TABLES.items():
+        if spec.kind != R.EXCLUDE and n in here:
+            assert here[n] == main.get(n), f"carried table {n} has different columns in main and develop"
+    assert columns == {n: sorted(set(here[n]) - set(main[n])) for n, spec in sorted(R.TABLES.items()) if spec.kind == R.EXCLUDE and n in here and n in main and set(here[n]) - set(main[n])}

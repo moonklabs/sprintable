@@ -89,8 +89,17 @@ def table_where(table_name: str, org_id: uuid.UUID) -> ColumnElement[bool]:
     raise ValueError(f"{table_name} is not carried")
 
 
+def excluded_in_this_tree() -> dict[str, dict[str, Any]]:
+    """the «not carried» lines for the tables THIS server's models declare — a line for a table only the other tree has (billing setup differs between main and develop) is not told to the reader"""
+    return {n: {"category": s.category, "reason": s.reason} for n, s in sorted(TABLES.items()) if s.kind == EXCLUDE and n in Base.metadata.tables}
+
+
 def carried_tables() -> list[str]:
-    return sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
+    names = sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE)
+    gone = [n for n in names if n not in Base.metadata.tables]
+    if gone:  # a line for a carried table this tree has no model for: refuse before cutting anything (registry.table_list_gaps pins it in the tests)
+        raise RuntimeError(f"registry carries tables this server's models do not declare: {gone}")
+    return names
 
 
 def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str], links: dict[str, int]) -> dict[str, Any]:
@@ -295,7 +304,7 @@ def _manifest(
         "organization": org,
         "schema_head": head,
         "tables": {n: {"kind": r.kind, "rows": r.rows, "sha256": r.sha256, "columns": r.columns} for n, r in sorted(results.items())},
-        "excluded": {n: {"category": s.category, "reason": s.reason} for n, s in sorted(TABLES.items()) if s.kind == EXCLUDE},
+        "excluded": excluded_in_this_tree(),
         "redactions": {"users": sorted(USER_REDACTIONS), "nulled_columns": {t: list(c) for t, c in NULLED_COLUMNS.items()}},
         # how many secret-SHAPED strings are inside the people's own words (counted per column, never shown) — a bundle of a team that pasted a key into a chat carries that chat
         "secret_shaped_strings": dict(sorted(findings.items())),

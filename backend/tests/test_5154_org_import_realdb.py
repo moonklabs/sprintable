@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.org_transfer_tree_shape import develop_vs_main
 from tests.org_transfer_empty_server import async_url as _async_url
 from tests.org_transfer_empty_server import empty_server as _empty_server
 from tests.test_5154_org_export_realdb import NOW, _seed_org
@@ -362,25 +363,6 @@ async def test_a_row_that_loses_to_another_rows_unique_key_is_refused_by_name_an
 # The app's own server runs the pinned `main` (alembic 0514); the team's dev server runs `develop` (0519). Measured 12-16 by comparing the model trees of the two: every table that
 # differs sits in a table the registry does NOT carry. So a bundle made on develop fits a database made on main — and this test pins that, and the refusal for the cases that do not fit.
 
-# develop-only columns / tables, as of develop 8a932d9dd vs main 5b9de6ae4 (alembic 0515–0519)
-_DEV_ONLY_COLUMNS = {
-    "billing_orders": ["payment_attempt_id", "receipt_url"],
-    "desktop_setups": ["wp_host_key_at", "wp_host_sign_pub"],
-    "org_subscriptions": ["au_eval_at", "au_grace_started_at", "au_paused_at", "au_warn_80_notified_at", "au_warn_90_notified_at"],
-    "platform_settings": ["vat_rate_bp"],
-    "remote_device_pairings": ["generation"],
-    "remote_devices": ["generation"],
-}
-_DEV_ONLY_TABLES = ["billing_payment_attempts", "wp_exchange_ids", "wp_sessions"]
-
-
-def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_does_not_carry():
-    from app.services.org_transfer.registry import EXCLUDE, TABLES
-
-    for t in list(_DEV_ONLY_COLUMNS) + _DEV_ONLY_TABLES:
-        assert TABLES[t].kind == EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
-
-
 async def _ddl(eng, *statements: str) -> None:
     from sqlalchemy import text
 
@@ -397,10 +379,11 @@ async def test_a_bundle_from_develop_is_taken_into_a_database_made_from_main_and
 
     ids, bundle = await _export_seeded(tmp_path)
     async with _empty_server() as target:
+        only_tables, only_columns = develop_vs_main()
         await _ddl(
             target,
-            *[f"DROP TABLE {t} CASCADE" for t in _DEV_ONLY_TABLES],
-            *[f"ALTER TABLE {t} DROP COLUMN {c} CASCADE" for t, cols in _DEV_ONLY_COLUMNS.items() for c in cols],
+            *[f"DROP TABLE {t} CASCADE" for t in only_tables],
+            *[f"ALTER TABLE {t} DROP COLUMN {c} CASCADE" for t, cols in only_columns.items() for c in cols],
         )
         with BundleReader(bundle) as r:
             first = await import_bundle(target, r)
