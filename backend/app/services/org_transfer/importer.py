@@ -1,0 +1,415 @@
+"""story 5154 — take an organization bundle into this server.
+
+One transaction: either the whole organization is in afterwards, or nothing is (a dry run ends in a rollback on purpose). Ids are kept, so taking the same bundle in twice
+adds nothing the second time. Before a row is written the bundle is checked (format · checksums · columns against THIS server's tables · every reference lands on something
+the bundle holds · the people do not collide with people already here); a refusal names the table, the column and the count, and writes nothing.
+
+PEOPLE. A bundle's person that this server already has under the same id is the same person. One that has the same e-mail under ANOTHER id is a collision — refused,
+unless the operator said who they are here (`user_map`: bundle user id → this server's user id): then every reference to the bundle's id is rewritten to this server's, and the
+bundle's row is not written. That is how a first owner who was set up on the new server before the import (a local owner · a setup-code sign-up) becomes the same person as the
+owner inside the bundle.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import bindparam, func, null, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.types import JSON
+
+from app.core.database import Base
+from app.services.org_transfer.bundle import BundleError, BundleReader
+from app.services.org_transfer.decode import decode_value
+from app.services.org_transfer.exporter import table_where
+from app.services.org_transfer.plan import build_plan
+from app.services.org_transfer.ref_rules import ref_rules
+from app.services.org_transfer.refs import Dangling, RefIndex, audit, unchecked_soft_columns
+from app.services.org_transfer.registry import EXCLUDE, TABLES
+
+#: columns that hold a USER id (the person, not the member row) — rewritten when a bundle user is mapped onto a user of this server
+USER_REF_COLUMNS: dict[str, tuple[str, ...]] = {
+    "members": ("user_id",),
+    "notifications": ("user_id",),
+    "org_members": ("user_id",),
+    "permission_audit_logs": ("target_user_id",),
+}
+
+
+class ImportRefused(RuntimeError):
+    """the bundle is not taken in; `problems` says why in table · column · count terms, and nothing was written"""
+
+    def __init__(self, summary: str, problems: list[str] | None = None):
+        super().__init__(summary + ("\n  - " + "\n  - ".join(problems) if problems else ""))
+        self.summary = summary
+        self.problems = problems or []
+
+
+@dataclass
+class TableReport:
+    bundle_rows: int = 0
+    inserted: int = 0
+    already_there: int = 0
+    mapped_away: int = 0
+    emptied_refs: int = 0
+
+
+@dataclass
+class ImportReport:
+    organization: dict[str, Any]
+    dry_run: bool
+    tables: dict[str, TableReport] = field(default_factory=dict)
+    user_map: dict[str, str] = field(default_factory=dict)
+    dangling: list[Dangling] = field(default_factory=list)
+    unchecked_soft_columns: list[str] = field(default_factory=list)
+    kept_refs_to_tables_not_carried: dict[str, int] = field(default_factory=dict)  # "table.column" → rows whose value points at a table the bundle does not carry (kept as it is, by design)
+    sequences_moved: list[str] = field(default_factory=list)  # "table.column" whose sequence was moved past the imported numbers
+
+    @property
+    def inserted_total(self) -> int:
+        return sum(t.inserted for t in self.tables.values())
+
+
+_BATCH_PARAM_BUDGET = 20000
+
+
+def _required_missing(table: str, bundle_columns: list[str]) -> list[str]:
+    """the columns this server's table cannot do without (NOT NULL, no default of any kind, not computed) that the bundle does not carry"""
+    have = set(bundle_columns)
+    out = []
+    for c in Base.metadata.tables[table].c:
+        if c.name in have or c.nullable or c.computed is not None:
+            continue
+        if c.default is not None or c.server_default is not None or c.autoincrement is True:
+            continue
+        out.append(c.name)
+    return out
+
+
+def check_columns(reader: BundleReader) -> list[str]:
+    problems: list[str] = []
+    for t in reader.tables:
+        tbl = Base.metadata.tables[t]
+        cols = reader.manifest["tables"][t]["columns"]
+        unknown = [c for c in cols if c not in tbl.c]
+        if unknown:
+            problems.append(f"{t}: the bundle has columns this server's table does not: {unknown} (the bundle comes from a newer version)")
+        elif (m := _required_missing(t, cols)):
+            problems.append(f"{t}: this server's table needs columns the bundle does not carry: {m} (the bundle comes from an older version)")
+    return problems
+
+
+async def live_foreign_keys(conn: AsyncConnection, names: list[str]) -> tuple[tuple[str, str, str, bool], ...]:
+    """The foreign keys the TARGET database enforces between the named tables, as (child, parent, column, nullable). The models do not declare every one (a migration may add a key the model
+    lacks: project_access.member_id → members), and an insert in an order that ignores such a key fails on the database — so the order is planned from the database's own keys too."""
+    rows = (await conn.execute(text(
+        "SELECT cl.relname, pl.relname, a.attname, NOT a.attnotnull "
+        "FROM pg_constraint c "
+        "JOIN pg_class cl ON cl.oid = c.conrelid JOIN pg_class pl ON pl.oid = c.confrelid "
+        "JOIN LATERAL unnest(c.conkey) AS k(attnum) ON true "
+        "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum "
+        "WHERE c.contype = 'f' AND c.conrelid = ANY (SELECT to_regclass(quote_ident(n)) FROM unnest(CAST(:names AS text[])) AS n) "
+        "ORDER BY 1, 2, 3"), {"names": list(names)})).all()
+    return tuple((r[0], r[1], r[2], bool(r[3])) for r in rows)
+
+
+def kept_refs_to_tables_not_carried(reader: BundleReader) -> dict[str, int]:
+    """A few columns point at a row of a table the bundle never carries (session_records.setup_id → a desktop setup, a channel connection …). The value is kept — the new server makes that row
+    again, and the database has no key on such a column — so nothing refuses; this counts them so the person reads how many rows hold a reference nobody on this server answers yet."""
+    out: dict[str, int] = {}
+    for rule in ref_rules():
+        if rule.table not in reader.tables or rule.type_column is not None or not rule.targets or rule.carried:
+            continue
+        n = sum(1 for row in reader.rows(rule.table) if row.get(rule.column) is not None)
+        if n:
+            out[f"{rule.table}.{rule.column}"] = n
+    return out
+
+
+async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str]:
+    """Rows come in with their own numbers (an identity or serial column is written explicitly, to keep the bundle's order), so the sequence behind such a column is moved past the
+    largest number in the table — otherwise the server's next ordinary insert takes a number a taken row already has. Never moves a sequence back. Returns what it moved, as "table.column"."""
+    cols = (await conn.execute(text(
+        "SELECT cl.relname, a.attname, pg_get_serial_sequence(quote_ident(cl.relname), a.attname) "
+        "FROM pg_attribute a JOIN pg_class cl ON cl.oid = a.attrelid "
+        "WHERE a.attrelid = ANY (SELECT to_regclass(quote_ident(n)) FROM unnest(CAST(:names AS text[])) AS n) AND a.attnum > 0 AND NOT a.attisdropped "
+        "AND pg_get_serial_sequence(quote_ident(cl.relname), a.attname) IS NOT NULL ORDER BY 1, 2"), {"names": list(names)})).all()
+    quote = conn.dialect.identifier_preparer.quote
+    moved: list[str] = []
+    # two imports of different organizations hold different organization locks; this one lock makes them take turns here, so neither reads a counter the other is about to move
+    await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
+    for table, column, seq in cols:
+        # EXCLUSIVE conflicts with every writer and with SELECT … FOR UPDATE (plain reads go on), so no one can draw a number from the table's counter between the read below and the setval
+        await conn.execute(text(f"LOCK TABLE {quote(table)} IN EXCLUSIVE MODE"))  # noqa: S608 — name from the catalog, quoted
+        top = (await conn.execute(text(f"SELECT max({quote(column)}) FROM {quote(table)}"))).scalar_one()  # noqa: S608 — names come from the catalog, quoted
+        if top is None:
+            continue
+        last, called = (await conn.execute(text(f"SELECT last_value, is_called FROM {seq}"))).one()  # noqa: S608 — `seq` is the catalog's own quoted name
+        # the next number the sequence hands out is last+step when it has been called, and `last` itself when it has not (a sequence restarted at 100): the numbers taken are below it
+        if (top > last) if called else (top >= last):
+            await conn.execute(text("SELECT setval(CAST(:seq AS regclass), :top, true)"), {"seq": seq, "top": top})
+            moved.append(f"{table}.{column}")
+    return moved
+
+
+async def check_live_columns(conn: AsyncConnection, reader: BundleReader) -> list[str]:
+    """The same fit as `check_columns`, but against the tables THIS DATABASE really has (the way an unqualified INSERT finds them), not against the models of the code that
+    runs the import. A server whose database is older (or newer) than the code — the app's own server at its pinned version, a database whose migrations are not all applied — must
+    be refused here, in table · column terms, and not fail halfway with a SQL error. Nothing is dropped silently: a column of the bundle the table lacks is a refusal."""
+    names = sorted(reader.tables)
+    rows = (await conn.execute(text(
+        "SELECT t.name, a.attname, a.attnotnull, (a.atthasdef OR a.attidentity <> '' OR a.attgenerated <> '') AS filled "
+        "FROM unnest(CAST(:names AS text[])) AS t(name) "
+        "LEFT JOIN pg_attribute a ON a.attrelid = to_regclass(quote_ident(t.name)) AND a.attnum > 0 AND NOT a.attisdropped "
+        "ORDER BY t.name, a.attnum"
+    ), {"names": names})).all()
+    live: dict[str, dict[str, tuple[bool, bool]]] = {n: {} for n in names}
+    for name, col, notnull, filled in rows:
+        if col is not None:
+            live[name][col] = (bool(notnull), bool(filled))
+    problems: list[str] = []
+    for t in names:
+        have = live[t]
+        if not have:
+            problems.append(f"{t}: this database has no such table (its migrations may not all be applied)")
+            continue
+        cols = reader.manifest["tables"][t]["columns"]
+        extra = [c for c in cols if c not in have]
+        if extra:
+            problems.append(f"{t}: the bundle has columns this database's table does not: {extra} (the bundle comes from a newer version)")
+            continue
+        need = [c for c, (notnull, filled) in have.items() if notnull and not filled and c not in cols]
+        if need:
+            problems.append(f"{t}: this database's table needs columns the bundle does not carry: {need} (the bundle comes from an older version)")
+    return problems
+
+
+async def _target_users(conn: AsyncConnection, ids: list[uuid.UUID], emails: list[str]) -> tuple[set[str], dict[str, str]]:
+    users = Base.metadata.tables["users"]
+    by_id = {str(r[0]) for r in (await conn.execute(select(users.c.id).where(users.c.id.in_(ids)))).all()} if ids else set()
+    by_email = {str(r[1]).lower(): str(r[0]) for r in (await conn.execute(select(users.c.id, users.c.email).where(func.lower(users.c.email).in_(emails)))).all()} if emails else {}
+    return by_id, by_email
+
+
+async def import_bundle(
+    engine: AsyncEngine, reader: BundleReader, *, user_map: dict[str, str] | None = None, dry_run: bool = False, dangling: str = "refuse",
+) -> ImportReport:
+    """Take `reader`'s organization into the database of `engine`. `dangling`: "refuse" (default) stops at the first row that points outside the bundle; "empty" empties such a
+    column when it may be NULL (and still refuses when it may not)."""
+    if dangling not in ("refuse", "empty"):
+        raise ValueError("dangling must be 'refuse' or 'empty'")
+    user_map = {str(k): str(v) for k, v in (user_map or {}).items()}
+    if user_map:
+        # the mapping below rewrites only the columns named in USER_REF_COLUMNS; a reference TYPED as a user (notifications.reference_id, activity_events.object_id …) would keep the bundle's
+        # id and point at nobody — wrong data without a word. Until piece 5 of story 5154 (people and agents re-connect) does the whole job, a map is refused, nothing is written.
+        raise ImportRefused("mapping people onto this server's users is not supported yet (story 5154, piece 5)", [f"user_map names {len(user_map)} person(s); import without it — people are re-connected in piece 5"])
+    org = reader.manifest["organization"]
+    report = ImportReport(organization=org, dry_run=dry_run, user_map=dict(user_map), unchecked_soft_columns=unchecked_soft_columns())
+
+    # 1. what the bundle says about itself — before the database is touched
+    reader.verify_integrity()
+    problems = check_columns(reader)
+    if problems:
+        raise ImportRefused("the bundle's tables do not fit this server's", problems)
+    index = RefIndex(reader)
+    report.kept_refs_to_tables_not_carried = kept_refs_to_tables_not_carried(reader)
+    found = audit(reader, index)
+    report.dangling = found
+    hard = [d for d in found if dangling == "refuse" or not d.nullable]
+    if hard:
+        raise ImportRefused(
+            "rows of the bundle point at something the bundle does not hold",
+            [f"{d.table}.{d.column}: {d.count} row(s) → none of {list(d.targets)} (e.g. {', '.join(d.examples)})" + ("" if d.nullable else " · the column cannot be emptied") for d in hard],
+        )
+    async with engine.connect() as conn:
+        trans = await conn.begin()
+        try:
+            # one import at a time per database, taken FIRST (before this import has written a row): two imports that each held row locks and then asked for this lock would wait on each other
+            await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
+            await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"org-import:{org['id']}"})
+            live_problems = await check_live_columns(conn, reader)
+            if live_problems:
+                raise ImportRefused("the bundle's tables do not fit this database's", live_problems)
+            plan = build_plan(await live_foreign_keys(conn, [t for t in reader.tables]))
+            await _check_organization(conn, org)
+            skip_users = await _check_people(conn, reader, user_map)
+            deferred_work: list[tuple[str, list[dict[str, Any]]]] = []
+            for table in plan.order:
+                if table not in reader.tables:
+                    continue
+                report.tables[table], later = await _insert_table(conn, reader, table, plan.deferred.get(table, ()), index, user_map, skip_users if table == "users" else set(), dangling)
+                if later:
+                    deferred_work.append((table, later))
+            # the links that circle back are put in place only now, when every table they can point into is in
+            for table, later in deferred_work:
+                await _apply_deferred(conn, table, later)
+            if dry_run:
+                await trans.rollback()
+            else:
+                # setval is not undone by a rollback, so a dry run never calls it
+                report.sequences_moved = await advance_sequences(conn, list(reader.tables))
+                await trans.commit()
+        except BaseException:
+            if trans.is_active:
+                await trans.rollback()
+            raise
+    return report
+
+
+async def _check_organization(conn: AsyncConnection, org: dict[str, Any]) -> None:
+    orgs = Base.metadata.tables["organizations"]
+    clash = (await conn.execute(select(orgs.c.id).where(orgs.c.slug == org["slug"], orgs.c.id != uuid.UUID(org["id"])))).first()
+    if clash:
+        raise ImportRefused("another organization on this server already has this organization's slug", [f"organizations.slug {org['slug']!r} is taken by a different id"])
+
+
+async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: dict[str, str]) -> set[str]:
+    """returns the bundle user ids whose rows are NOT written (mapped onto a user of this server); refuses an e-mail that belongs to somebody else here"""
+    if "users" not in reader.tables:
+        return set()
+    people = [(r["id"], (r["email"] or "").lower()) for r in reader.rows("users")]
+    by_id, by_email = await _target_users(conn, [uuid.UUID(i) for i, _ in people], [e for _, e in people if e])
+    users = Base.metadata.tables["users"]
+    for bundle_id, target_id in user_map.items():
+        if bundle_id not in {i for i, _ in people}:
+            raise ImportRefused("the person mapping names a user the bundle does not hold", [f"users.id {bundle_id}"])
+        if (await conn.execute(select(users.c.id).where(users.c.id == uuid.UUID(target_id)))).first() is None:
+            raise ImportRefused("the person mapping names a user this server does not have", [f"users.id {target_id}"])
+    collisions = []
+    for bundle_id, email in people:
+        if bundle_id in user_map or bundle_id in by_id:
+            continue
+        other = by_email.get(email)
+        if other is not None and other != bundle_id:
+            collisions.append(f"users.email {email!r}: this server has that e-mail under another user id — this server cannot take them in yet (mapping people comes with story 5154 piece 5)")
+    if collisions:
+        raise ImportRefused("people of the bundle collide with people already on this server", collisions)
+    return set(user_map)
+
+
+async def _insert_table(
+    conn: AsyncConnection, reader: BundleReader, table: str, deferred_cols: tuple[str, ...], index: RefIndex, user_map: dict[str, str], skip_ids: set[str], dangling: str,
+) -> tuple[TableReport, list[dict[str, Any]]]:
+    tbl = Base.metadata.tables[table]
+    cols = reader.manifest["tables"][table]["columns"]
+    pk = [c.name for c in tbl.primary_key]
+    rules = {r.column: r for r in index.by_table.get(table, [])}
+    user_cols = USER_REF_COLUMNS.get(table, ())
+    rep = TableReport(bundle_rows=reader.manifest["tables"][table]["rows"])
+    batch_size = max(1, min(500, _BATCH_PARAM_BUDGET // max(1, len(cols))))
+    later: list[dict[str, Any]] = []  # deferred columns of the rows that were really inserted
+    pending: list[dict[str, Any]] = []
+    pending_raw: list[dict[str, Any]] = []
+
+    async def flush() -> None:
+        if not pending:
+            return
+        stmt = pg_insert(tbl).values(pending).on_conflict_do_nothing().returning(*[tbl.c[c] for c in pk])
+        got = (await conn.execute(stmt)).all()
+        inserted_keys = {tuple(str(v) for v in r) for r in got}
+        rep.inserted += len(inserted_keys)
+        missing_pks = []
+        for raw in pending_raw:
+            key = tuple(str(raw[c]) for c in pk)
+            if key in inserted_keys:
+                d = {c: raw[c] for c in deferred_cols if raw.get(c) is not None}
+                if d:
+                    later.append({"pk": key, **d})
+            else:
+                missing_pks.append(key)
+        if missing_pks:
+            there = await _present(conn, tbl, pk, missing_pks)
+            rep.already_there += len(there)
+            if deferred_cols and there:
+                # a row that was already here keeps what it has — but a link the bundle fills in LATER (parent_id, thread_id …) is only ever written for rows this run inserted, so a row
+                # that is here with another value for it would stay wrong without a word. Said out loud instead.
+                differs = await _deferred_differs(conn, tbl, pk, deferred_cols, [raw for raw in pending_raw if tuple(str(raw[c]) for c in pk) in there])
+                if differs:
+                    raise ImportRefused(f"rows of {table} already on this server differ from the bundle in a link that is put in place after all tables are in", differs)
+            lost = [k for k in missing_pks if k not in there]
+            if lost:
+                raise ImportRefused(
+                    f"{len(lost)} row(s) of {table} were not written and are not on this server either — a unique key (not the id) is already taken by another row",
+                    [f"{table}: id {', '.join('/'.join(k) for k in lost[:3])}"],
+                )
+        pending.clear()
+        pending_raw.clear()
+
+    for raw in reader.rows(table):
+        if table == "users" and raw["id"] in skip_ids:
+            rep.mapped_away += 1
+            continue
+        row: dict[str, Any] = {}
+        for c in cols:
+            v = raw[c]
+            if c in user_cols and v is not None:
+                v = user_map.get(v, v)
+            if c in rules and index.dangles(rules[c], v) and dangling == "empty":
+                v = None
+                rep.emptied_refs += 1
+            raw[c] = v
+            if c in deferred_cols:
+                row[c] = None
+            else:
+                dv = decode_value(tbl.c[c].type, v)
+                row[c] = null() if dv is None and isinstance(tbl.c[c].type, JSON) else dv
+        pending.append(row)
+        pending_raw.append(raw)
+        if len(pending) >= batch_size:
+            await flush()
+    await flush()
+
+    return rep, later
+
+
+async def _apply_deferred(conn: AsyncConnection, table: str, later: list[dict[str, Any]]) -> None:
+    tbl = Base.metadata.tables[table]
+    pk = [c.name for c in tbl.primary_key]
+    for c in sorted({c for d in later for c in d if c != "pk"}):
+        rows_c = [{"k" + str(i): decode_value(tbl.c[p].type, d["pk"][i]) for i, p in enumerate(pk)} | {"v": decode_value(tbl.c[c].type, d[c])} for d in later if c in d]
+        # a column the models refresh on every UPDATE (updated_at) is set to ITSELF: putting a link in place is not an edit of the row, and the row must stay as the bundle had it
+        keep = {k.name: tbl.c[k.name] for k in tbl.c if k.onupdate is not None and k.name != c}
+        stmt = update(tbl).where(*[tbl.c[p] == bindparam("k" + str(i)) for i, p in enumerate(pk)]).values({c: bindparam("v"), **keep})
+        await conn.execute(stmt, rows_c)
+
+
+async def _deferred_differs(conn: AsyncConnection, tbl: Any, pk: list[str], cols: tuple[str, ...], raws: list[dict[str, Any]]) -> list[str]:
+    """`table.column: N row(s) here hold another value than the bundle (e.g. id …)` for every deferred link column where rows that are already on this server differ from the bundle"""
+    bad: dict[str, list[str]] = {}
+    for raw in raws:
+        cond = [tbl.c[p] == decode_value(tbl.c[p].type, raw[p]) for p in pk]
+        have = (await conn.execute(select(*[tbl.c[c] for c in cols]).where(*cond))).first()
+        if have is None:
+            continue
+        for c, v in zip(cols, have):
+            if c not in raw:
+                continue  # an older bundle that does not carry this column says nothing about it
+            want = raw[c]
+            want = None if want is None else decode_value(tbl.c[c].type, want)  # typed, so another spelling of the same uuid is the same value
+            if v != want:
+                bad.setdefault(c, []).append("/".join(str(raw[p]) for p in pk))
+    return [f"{tbl.name}.{c}: {len(ids)} row(s) here hold another value than the bundle (e.g. id {ids[0]})" for c, ids in sorted(bad.items())]
+
+
+async def _present(conn: AsyncConnection, tbl: Any, pk: list[str], keys: list[tuple[str, ...]]) -> set[tuple[str, ...]]:
+    if len(pk) == 1:
+        c = tbl.c[pk[0]]
+        vals = [decode_value(c.type, k[0]) for k in keys]
+        got = (await conn.execute(select(c).where(c.in_(vals)))).all()
+        return {(str(r[0]),) for r in got}
+    out: set[tuple[str, ...]] = set()
+    for k in keys:
+        cond = [tbl.c[p] == decode_value(tbl.c[p].type, k[i]) for i, p in enumerate(pk)]
+        if (await conn.execute(select(tbl.c[pk[0]]).where(*cond))).first() is not None:
+            out.add(k)
+    return out
+
+
+async def count_for_org(conn: AsyncConnection, table: str, org_id: uuid.UUID) -> int:
+    t = Base.metadata.tables[table]
+    return (await conn.execute(select(func.count()).select_from(t).where(table_where(table, org_id)))).scalar_one()
+
+
+__all__ = ["ImportRefused", "ImportReport", "TableReport", "USER_REF_COLUMNS", "import_bundle", "count_for_org", "BundleError", "EXCLUDE", "TABLES"]

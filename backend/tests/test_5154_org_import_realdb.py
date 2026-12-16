@@ -1,0 +1,638 @@
+"""story 5154 piece 2 — take a bundle into an EMPTY server and get the same organization: the same rows (byte for byte once exported again), the links that circle back on
+themselves, no double on a second import, a clear refusal (table · column · count) for what cannot be taken, and nothing written when it fails.
+
+The empty server is a fresh schema of the test database built from the models (`create_all`), reached through its own connection settings — so no second database is needed."""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import uuid
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from tests.org_transfer_empty_server import async_url as _async_url
+from tests.org_transfer_empty_server import empty_server as _empty_server
+from tests.test_5154_org_export_realdb import NOW, _seed_org
+
+_REAL_DB_URL = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
+pytestmark = [pytest.mark.skipif(not _REAL_DB_URL, reason="needs a real PG (PARITY/ALEMBIC_DATABASE_URL)")]
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def _seed_extras(conn, ids: dict) -> dict:
+    """the links that circle back: a document under a document and one that supersedes another · a reply in a thread · a folder in a folder · a comment ↔ node ↔ version
+    circle of an artifact · a loop run ↔ its chosen artifact"""
+    from app.core.database import Base
+
+    T = Base.metadata.tables
+    x = {k: uuid.uuid4() for k in ("doc2", "doc3", "reply", "folder1", "folder2", "art", "ver", "node", "cmt1", "cmt2", "loop1", "loop2", "asset", "lart")}
+    org, project, owner = ids["org"], ids["project"], ids["owner_member"]
+    await conn.execute(T["docs"].insert().values(id=x["doc2"], org_id=org, project_id=project, title="child", slug=f"c-{uuid.uuid4().hex[:6]}", parent_id=ids["doc"]))
+    await conn.execute(T["docs"].insert().values(id=x["doc3"], org_id=org, project_id=project, title="newer", slug=f"n-{uuid.uuid4().hex[:6]}"))
+    await conn.execute(T["docs"].update().where(T["docs"].c.id == ids["doc"]).values(superseded_by=x["doc3"]))
+    await conn.execute(T["conversation_messages"].insert().values(id=x["reply"], conversation_id=ids["conv"], content="a reply", sender_id=owner, thread_id=ids["msg1"]))
+    await conn.execute(T["asset_folders"].insert().values(id=x["folder1"], org_id=org, project_id=project, name="top"))
+    await conn.execute(T["asset_folders"].insert().values(id=x["folder2"], org_id=org, project_id=project, name="inner", parent_id=x["folder1"]))
+    await conn.execute(T["visual_artifacts"].insert().values(id=x["art"], org_id=org, project_id=project, title="art"))
+    await conn.execute(T["artifact_versions"].insert().values(id=x["ver"], artifact_id=x["art"], version_number=1))
+    await conn.execute(T["artifact_nodes"].insert().values(id=x["node"], artifact_id=x["art"], version_id=x["ver"], type="frame"))
+    await conn.execute(T["artifact_comments"].insert().values(id=x["cmt1"], artifact_id=x["art"], org_id=org, project_id=project, content="c1", created_by=owner, node_id=x["node"]))
+    await conn.execute(T["artifact_comments"].insert().values(id=x["cmt2"], artifact_id=x["art"], org_id=org, project_id=project, content="c2", created_by=owner, parent_id=x["cmt1"]))
+    await conn.execute(T["artifact_versions"].update().where(T["artifact_versions"].c.id == x["ver"]).values(source_comment_id=x["cmt2"]))
+    await conn.execute(T["assets"].insert().values(id=x["asset"], org_id=org, project_id=project, container="c", object_path=f"p/{uuid.uuid4().hex}", name="f.png"))
+    await conn.execute(T["loop_runs"].insert().values(id=x["loop1"], org_id=org, project_id=project, title="loop", created_by_member_id=owner))
+    await conn.execute(T["loop_runs"].insert().values(id=x["loop2"], org_id=org, project_id=project, title="child loop", created_by_member_id=owner, parent_loop_id=x["loop1"]))
+    await conn.execute(T["loop_artifacts"].insert().values(
+        id=x["lart"], org_id=org, loop_id=x["loop1"], asset_id=x["asset"], variant_group="g", variant_label="a", created_by_member_id=owner,
+    ))
+    await conn.execute(T["loop_runs"].update().where(T["loop_runs"].c.id == x["loop1"]).values(chosen_artifact_id=x["lart"]))
+    return x
+
+
+def _tables_of(path: Path) -> dict[str, str]:
+    with zipfile.ZipFile(path) as zf:
+        return {t: v["sha256"] for t, v in json.loads(zf.read("manifest.json"))["tables"].items()}
+
+
+def _rewrite(src: Path, dst: Path, edit) -> Path:
+    """a copy of a bundle with one table's rows edited (`edit(table, rows) -> rows`) and the manifest kept honest (checksum · count) — for the cases a database would never produce"""
+    with zipfile.ZipFile(src) as zin:
+        manifest = json.loads(zin.read("manifest.json"))
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for n in zin.namelist():
+                if n == "manifest.json":
+                    continue
+                t = n[len("data/"):-len(".jsonl")]
+                rows = [json.loads(line) for line in zin.read(n).decode().splitlines() if line]
+                rows = edit(t, rows)
+                body = "".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in rows).encode()
+                zout.writestr(n, body)
+                manifest["tables"][t]["rows"] = len(rows)
+                manifest["tables"][t]["sha256"] = hashlib.sha256(body).hexdigest()
+            zout.writestr("manifest.json", json.dumps(manifest))
+    dst.write_bytes(out.getvalue())
+    return dst
+
+
+async def _export_seeded(tmp_path, label="alpha", extras=True, mutate=None):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.services.org_transfer.exporter import export_org
+
+    src = create_async_engine(_async_url())
+    try:
+        async with src.begin() as conn:
+            ids = await _seed_org(conn, label)
+            if extras:
+                ids["x"] = await _seed_extras(conn, ids)
+            if mutate:
+                await mutate(conn, ids)
+        res = await export_org(src, ids["org"], tmp_path / f"{label}.zip", exported_at=NOW)
+    finally:
+        await src.dispose()
+    return ids, res.path
+
+
+async def _count(eng, table):
+    from sqlalchemy import func, select
+
+    from app.core.database import Base
+
+    async with eng.connect() as c:
+        return (await c.execute(select(func.count()).select_from(Base.metadata.tables[table]))).scalar_one()
+
+
+async def test_a_bundle_taken_into_an_empty_server_is_the_same_organization_and_a_second_time_adds_nothing(tmp_path):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import carried_tables, export_org
+    from app.services.org_transfer.importer import import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        # a dry run reads everything, reports everything, writes nothing
+        with BundleReader(bundle) as r:
+            dry = await import_bundle(target, r, dry_run=True)
+        assert dry.dry_run and dry.inserted_total > 0
+        assert await _count(target, "organizations") == 0 and await _count(target, "conversation_messages") == 0
+
+        with BundleReader(bundle) as r:
+            first = await import_bundle(target, r)
+        for t, rep in first.tables.items():
+            assert rep.inserted + rep.mapped_away == rep.bundle_rows, f"{t}: {rep}"
+        assert first.inserted_total == sum(v["rows"] for v in json.loads(zipfile.ZipFile(bundle).read("manifest.json"))["tables"].values())
+
+        # the links that circle back were all put in place
+        from sqlalchemy import select
+
+        from app.core.database import Base
+        T = Base.metadata.tables
+        x = ids["x"]
+        async with target.connect() as c:
+            assert (await c.execute(select(T["docs"].c.parent_id).where(T["docs"].c.id == x["doc2"]))).scalar_one() == ids["doc"]
+            assert (await c.execute(select(T["docs"].c.superseded_by).where(T["docs"].c.id == ids["doc"]))).scalar_one() == x["doc3"]
+            assert (await c.execute(select(T["conversation_messages"].c.thread_id).where(T["conversation_messages"].c.id == x["reply"]))).scalar_one() == ids["msg1"]
+            assert (await c.execute(select(T["artifact_versions"].c.source_comment_id).where(T["artifact_versions"].c.id == x["ver"]))).scalar_one() == x["cmt2"]
+            assert (await c.execute(select(T["artifact_comments"].c.node_id).where(T["artifact_comments"].c.id == x["cmt1"]))).scalar_one() == x["node"]
+            assert (await c.execute(select(T["loop_runs"].c.chosen_artifact_id).where(T["loop_runs"].c.id == x["loop1"]))).scalar_one() == x["lart"]
+            assert (await c.execute(select(T["members"].c.owner_member_id).where(T["members"].c.id == ids["agent"]))).scalar_one() == ids["owner_member"]
+
+        # exported again from the new server, every table is byte for byte what it was (same rows · same order · same values)
+        again = await export_org(target, ids["org"], tmp_path / "again.zip", exported_at=NOW)
+        assert _tables_of(again.path) == _tables_of(bundle)
+        assert sorted(_tables_of(again.path)) == carried_tables()
+
+        # a second time adds nothing
+        with BundleReader(bundle) as r:
+            second = await import_bundle(target, r)
+        assert second.inserted_total == 0
+        assert all(rep.already_there == rep.bundle_rows - rep.mapped_away for rep in second.tables.values())
+        assert await _count(target, "conversation_messages") == first.tables["conversation_messages"].inserted
+        assert await _count(target, "organizations") == 1
+
+
+async def test_a_row_pointing_outside_the_bundle_is_refused_with_table_column_and_count_and_nothing_is_written(tmp_path):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ghost = uuid.uuid4()
+
+    async def mutate(conn, ids):
+        from app.core.database import Base
+        T = Base.metadata.tables
+        # two messages and a participant of a real member — the bundle is then edited so they point at a member who is not in it (a bundle from another tool, an older export):
+        # this exporter itself never writes such a row (it cuts a reference outside the organization), the importer must still not trust the file
+        await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content="from a ghost", sender_id=ids["agent"]))
+        await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content="from a ghost 2", sender_id=ids["agent"]))
+        await conn.execute(T["conversation_participants"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], member_id=ids["agent"]))
+
+    def to_ghost(t, rows):
+        if t == "conversation_messages":
+            return [{**r, "sender_id": str(ghost)} if r["content"].startswith("from a ghost") else r for r in rows]
+        if t == "conversation_participants":
+            return [{**r, "member_id": str(ghost)} for r in rows]
+        return rows
+
+    ids, bundle0 = await _export_seeded(tmp_path, "ghost", extras=False, mutate=mutate)
+    bundle = _rewrite(bundle0, tmp_path / "ghost-edited.zip", to_ghost)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        text_ = str(e.value)
+        assert "conversation_messages.sender_id: 2 row(s)" in text_ and str(ghost) in text_
+        assert "conversation_participants.member_id: 1 row(s)" in text_
+        assert await _count(target, "organizations") == 0 and await _count(target, "conversation_messages") == 0
+
+    # a participant's member cannot be emptied (NOT NULL): still refused with dangling="empty", naming it
+    async with _empty_server() as target2:
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e2:
+            await import_bundle(target2, r, dangling="empty")
+        assert "conversation_participants.member_id" in str(e2.value) and "cannot be emptied" in str(e2.value)
+        assert await _count(target2, "organizations") == 0
+
+    # only messages from a ghost: the operator may choose to empty that column — and the report says how many
+    async def only_messages(conn, ids):
+        from app.core.database import Base
+        T = Base.metadata.tables
+        for i in range(2):
+            await conn.execute(T["conversation_messages"].insert().values(id=uuid.uuid4(), conversation_id=ids["conv"], content=f"ghost {i}", sender_id=ids["agent"]))
+
+    ids2, bundle2_0 = await _export_seeded(tmp_path, "ghost2", extras=False, mutate=only_messages)
+    bundle2 = _rewrite(bundle2_0, tmp_path / "ghost2-edited.zip", lambda t, rows: [{**r, "sender_id": str(ghost)} if r["content"].startswith("ghost ") else r for r in rows] if t == "conversation_messages" else rows)
+    async with _empty_server() as target3:
+        with BundleReader(bundle2) as r, pytest.raises(ImportRefused):
+            await import_bundle(target3, r)
+        with BundleReader(bundle2) as r:
+            rep = await import_bundle(target3, r, dangling="empty")
+        assert rep.tables["conversation_messages"].emptied_refs == 2
+        from sqlalchemy import func, select
+
+        from app.core.database import Base
+        m = Base.metadata.tables["conversation_messages"]
+        async with target3.connect() as c:
+            assert (await c.execute(select(func.count()).select_from(m).where(m.c.content.like("ghost %"), m.c.sender_id.is_(None)))).scalar_one() == 2
+
+
+async def test_a_declared_foreign_key_that_lands_outside_the_bundle_is_named_before_the_database_complains(tmp_path):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "fk", extras=False)
+    cut = _rewrite(bundle, tmp_path / "cut.zip", lambda t, rows: [r for r in rows if r["id"] != str(ids["project"])] if t == "projects" else rows)
+    async with _empty_server() as target:
+        with BundleReader(cut) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "conversations.project_id" in str(e.value) and "stories.project_id" in str(e.value) and "row(s)" in str(e.value)
+        assert await _count(target, "organizations") == 0
+
+
+async def test_a_person_with_the_same_email_under_another_id_is_refused_and_a_user_map_is_refused_until_piece_5(tmp_path):
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "people", extras=False)
+    T = Base.metadata.tables
+    mine = uuid.uuid4()  # the owner the new server was set up with — same e-mail here, another id
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            await c.execute(T["users"].insert().values(id=mine, email=ids["email"].upper(), hashed_password="x"))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "users.email" in str(e.value) and "piece 5" in str(e.value) and await _count(target, "organizations") == 0
+
+        # a user_map would rewrite only some of the columns that name a person: a typed reference (notifications.reference_id, activity_events.object_id) would keep the bundle's id
+        # and point at nobody. It is refused whole — before anything is read from the database — and nothing is written, dry run or not.
+        for dry in (False, True):
+            with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e2:
+                await import_bundle(target, r, user_map={str(ids["user"]): str(mine)}, dry_run=dry)
+            assert "piece 5" in str(e2.value) and "user_map names 1 person" in str(e2.value)
+            assert await _count(target, "organizations") == 0 and await _count(target, "members") == 0
+
+
+async def test_a_bundle_that_is_damaged_or_does_not_fit_is_refused_before_anything_is_written(tmp_path):
+    from app.services.org_transfer.bundle import BundleError, BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "bad", extras=False)
+
+    # 1. a byte changed after the manifest was written
+    damaged = tmp_path / "damaged.zip"
+    with zipfile.ZipFile(bundle) as zin, zipfile.ZipFile(damaged, "w") as zout:
+        for n in zin.namelist():
+            data = zin.read(n)
+            if n == "data/stories.jsonl":
+                data = data.replace(b"Story bad", b"Story BAD")
+            zout.writestr(n, data)
+    # 2. a file that is not a table of a bundle
+    alien = tmp_path / "alien.zip"
+    with zipfile.ZipFile(bundle) as zin, zipfile.ZipFile(alien, "w") as zout:
+        for n in zin.namelist():
+            zout.writestr(n, zin.read(n))
+        zout.writestr("data/agent_api_keys.jsonl", b'{"key_hash":"x"}\n')
+    # 3. a column this server does not have / a required one missing
+    def extra_col(t, rows):
+        return [{**r, "from_the_future": 1} for r in rows] if t == "labels" or t == "label" else rows
+    newer = _rewrite(bundle, tmp_path / "newer.zip", extra_col)
+    with zipfile.ZipFile(newer) as z:
+        m = json.loads(z.read("manifest.json"))
+    m["tables"]["label"]["columns"].append("from_the_future")
+    with zipfile.ZipFile(newer) as zin, zipfile.ZipFile(tmp_path / "newer2.zip", "w") as zout:
+        for n in zin.namelist():
+            zout.writestr(n, json.dumps(m) if n == "manifest.json" else zin.read(n))
+    # 4. not a zip at all
+    junk = tmp_path / "junk.zip"
+    junk.write_bytes(b"not a zip")
+
+    async with _empty_server() as target:
+        for path in (damaged, alien, junk):
+            with pytest.raises(BundleError):
+                with BundleReader(path) as r:
+                    await import_bundle(target, r)
+        with BundleReader(tmp_path / "newer2.zip") as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "label: the bundle has columns this server's table does not" in str(e.value)
+        assert await _count(target, "organizations") == 0
+
+
+async def test_a_failure_in_the_middle_leaves_nothing_behind_and_an_organization_slug_taken_by_another_is_refused(tmp_path):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    T = Base.metadata.tables
+    ids, bundle = await _export_seeded(tmp_path, "mid", extras=False)
+
+    # a stories row with no title: the database refuses it after the organizations / projects / … before it were already written
+    broken = _rewrite(bundle, tmp_path / "broken.zip", lambda t, rows: [{**r, "title": None} for r in rows] if t == "stories" else rows)
+    async with _empty_server() as target:
+        with BundleReader(broken) as r, pytest.raises(IntegrityError):
+            await import_bundle(target, r)
+        for t in ("organizations", "projects", "members", "users", "docs"):
+            assert await _count(target, t) == 0, t
+
+        async with target.begin() as c:
+            await c.execute(T["organizations"].insert().values(id=uuid.uuid4(), name="Other", slug=json.loads(zipfile.ZipFile(bundle).read("manifest.json"))["organization"]["slug"]))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "organizations.slug" in str(e.value)
+        assert await _count(target, "projects") == 0
+
+
+async def test_a_row_that_loses_to_another_rows_unique_key_is_refused_by_name_and_the_whole_import_is_undone(tmp_path):
+    from sqlalchemy import delete, select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    T = Base.metadata.tables
+    ids, bundle = await _export_seeded(tmp_path, "uniq")
+    folder = ids["x"]["folder1"]
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        # the folder is gone here and a DIFFERENT folder (another id) now holds its name: the bundle's folder can neither be written nor be found
+        async with target.begin() as c:
+            row = (await c.execute(select(T["asset_folders"]).where(T["asset_folders"].c.id == folder))).mappings().one()
+            await c.execute(delete(T["asset_folders"]).where(T["asset_folders"].c.parent_id == folder))
+            await c.execute(delete(T["asset_folders"]).where(T["asset_folders"].c.id == folder))
+            await c.execute(T["asset_folders"].insert().values({**dict(row), "id": uuid.uuid4()}))
+            await c.execute(delete(T["conversation_messages"]).where(T["conversation_messages"].c.id == ids["msg1"]))
+        before = await _count(target, "conversation_messages")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "asset_folders" in str(e.value) and "unique key" in str(e.value)
+        # undone: the message that was missing is still missing (the tables before asset_folders were written inside the same transaction, then rolled back)
+        assert await _count(target, "conversation_messages") == before
+
+
+# ---- the database at the other end is not the database of the code that runs the import (story 5154 piece 1, 12-16) ---------------------------------------------------------
+#
+# The app's own server runs the pinned `main` (alembic 0514); the team's dev server runs `develop` (0519). Measured 12-16 by comparing the model trees of the two: every table that
+# differs sits in a table the registry does NOT carry. So a bundle made on develop fits a database made on main — and this test pins that, and the refusal for the cases that do not fit.
+
+# develop-only columns / tables, as of develop 8a932d9dd vs main 5b9de6ae4 (alembic 0515–0519)
+_DEV_ONLY_COLUMNS = {
+    "billing_orders": ["payment_attempt_id", "receipt_url"],
+    "desktop_setups": ["wp_host_key_at", "wp_host_sign_pub"],
+    "org_subscriptions": ["au_eval_at", "au_grace_started_at", "au_paused_at", "au_warn_80_notified_at", "au_warn_90_notified_at"],
+    "platform_settings": ["vat_rate_bp"],
+    "remote_device_pairings": ["generation"],
+    "remote_devices": ["generation"],
+}
+_DEV_ONLY_TABLES = ["billing_payment_attempts", "wp_exchange_ids", "wp_sessions"]
+
+
+def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_does_not_carry():
+    from app.services.org_transfer.registry import EXCLUDE, TABLES
+
+    for t in list(_DEV_ONLY_COLUMNS) + _DEV_ONLY_TABLES:
+        assert TABLES[t].kind == EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
+
+
+async def _ddl(eng, *statements: str) -> None:
+    from sqlalchemy import text
+
+    async with eng.begin() as c:
+        for s in statements:
+            await c.execute(text(s))
+
+
+async def test_a_bundle_from_develop_is_taken_into_a_database_made_from_main_and_a_second_time_adds_nothing(tmp_path):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.importer import import_bundle
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    ids, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(
+            target,
+            *[f"DROP TABLE {t} CASCADE" for t in _DEV_ONLY_TABLES],
+            *[f"ALTER TABLE {t} DROP COLUMN {c} CASCADE" for t, cols in _DEV_ONLY_COLUMNS.items() for c in cols],
+        )
+        with BundleReader(bundle) as r:
+            first = await import_bundle(target, r)
+        assert first.inserted_total > 0
+        with BundleReader(bundle) as r:
+            second = await import_bundle(target, r)
+        assert second.inserted_total == 0
+        # exporting from the old-shaped server gives the same tables, byte for byte
+        again = await export_org(target, ids["org"], tmp_path / "again.zip", exported_at=NOW)
+        assert _tables_of(again.path) == _tables_of(bundle)
+
+
+async def test_a_database_that_lacks_a_column_the_bundle_carries_is_refused_by_name_and_nothing_is_written(tmp_path):
+    import pytest
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE conversation_messages DROP COLUMN content CASCADE")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert any("conversation_messages" in p and "content" in p and "newer version" in p for p in e.value.problems), e.value.problems
+        assert await _count(target, "organizations") == 0
+
+
+async def test_a_database_that_needs_a_column_the_bundle_does_not_carry_is_refused_by_name(tmp_path):
+    import pytest
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE docs ADD COLUMN zz_5154 text NOT NULL")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert any("docs" in p and "zz_5154" in p and "older version" in p for p in e.value.problems), e.value.problems
+        assert await _count(target, "organizations") == 0
+
+
+async def test_a_database_without_a_table_of_the_bundle_is_refused_as_missing_migrations(tmp_path):
+    import pytest
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    # isolated: with the shared schema behind it on the search path, a dropped table would just be found there
+    async with _empty_server(isolated=True) as target:
+        await _ddl(target, "DROP TABLE loop_artifacts CASCADE")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert any("loop_artifacts" in p and "no such table" in p for p in e.value.problems), e.value.problems
+
+
+async def test_a_database_column_the_bundle_does_not_carry_is_fine_when_it_fills_itself(tmp_path):
+    """a newer database may have a NOT NULL column with a default (or nullable one): the bundle from the older version has no value for it and the database makes one"""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE docs ADD COLUMN zz_default text NOT NULL DEFAULT 'filled'", "ALTER TABLE docs ADD COLUMN zz_null text")
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.inserted_total > 0
+        from sqlalchemy import text
+
+        async with target.connect() as c:
+            assert (await c.execute(text("SELECT count(*) FROM docs WHERE zz_default <> 'filled'"))).scalar_one() == 0
+
+
+async def test_a_foreign_key_only_the_database_has_decides_the_order_too(tmp_path):
+    """a migration can add a key the model does not declare (project_access.member_id → members, measured on a database built by the migrations): the rows of the parent must come first"""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    _, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        await _ddl(target, "ALTER TABLE project_access ADD CONSTRAINT fk_zz_5154 FOREIGN KEY (member_id) REFERENCES members(id)")
+        with BundleReader(bundle) as r:
+            first = await import_bundle(target, r)
+        assert first.tables["project_access"].inserted > 0
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r)).inserted_total == 0
+
+
+async def test_a_number_the_bundle_brought_is_not_handed_out_again_by_the_servers_own_counter(tmp_path):
+    """an identity column (activity_events.activity_seq) is written with the bundle's own number; the server's next ordinary insert must not hand the same number out again"""
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    number = 1_000_000 + uuid.uuid4().int % 1_000_000_000  # the shared test database keeps what earlier runs wrote: a number no other run used
+
+    async def mutate(conn, ids):
+        await conn.execute(Base.metadata.tables["activity_events"].insert().values(
+            activity_id=uuid.uuid4(), org_id=ids["org"], project_id=ids["project"], verb="created", occurred_at=NOW, dedup_key=f"zz-{number}", activity_seq=number))
+
+    ids, bundle = await _export_seeded(tmp_path, mutate=mutate)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            dry = await import_bundle(target, r, dry_run=True)
+        assert dry.sequences_moved == []
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.tables["activity_events"].inserted == 1 and "activity_events.activity_seq" in rep.sequences_moved
+        async with target.begin() as c:
+            ins = text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key) VALUES (:id, :org, :p, 'x', now(), 'zz-next') RETURNING activity_seq")
+            nxt = (await c.execute(ins, {"id": uuid.uuid4(), "org": ids["org"], "p": ids["project"]})).scalar_one()
+        assert nxt > number
+
+
+async def test_a_row_already_here_with_another_circular_link_is_refused_not_left_wrong(tmp_path):
+    """the links that circle back are written only for rows this run inserted; a row that is already on the server with another value must not stay wrong in silence"""
+    from sqlalchemy import text
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        async with target.begin() as c:
+            await c.execute(text("UPDATE docs SET parent_id = NULL WHERE id = :i"), {"i": ids["x"]["doc2"]})
+        before = await _count(target, "docs")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "docs.parent_id" in str(e.value) and "1 row(s)" in str(e.value)
+        async with target.connect() as c:
+            assert (await c.execute(text("SELECT parent_id FROM docs WHERE id = :i"), {"i": ids["x"]["doc2"]})).scalar_one() is None
+        assert await _count(target, "docs") == before
+        # the same bundle again, with nothing changed, is still a quiet no-op
+        async with target.begin() as c:
+            await c.execute(text("UPDATE docs SET parent_id = :p WHERE id = :i"), {"p": ids["doc"], "i": ids["x"]["doc2"]})
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r)).inserted_total == 0
+
+
+async def test_a_reference_to_a_table_the_bundle_does_not_carry_is_kept_and_counted_in_the_report(tmp_path):
+    """session_records.setup_id points at a desktop setup — a table no bundle carries, and a column the database has no key on: kept as it is, and the report says how many"""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+
+    setup = str(uuid.uuid4())
+
+    def add_record(table, rows):
+        if table != "session_records":
+            return rows
+        return [{"id": str(uuid.uuid4()), "seq": 1_000_000 + uuid.uuid4().int % 1_000_000_000, "org_id": str(ids["org"]), "setup_id": setup, "owner_id": str(ids["owner_member"]),
+                 "conversation_id": str(ids["conv"]), "record_id": "r1", "kind": "chat_line", "rec_gen": 1, "writer": "w", "epoch": 1, "ctr": 1, "byte_size": 1, "envelope": {"a": 1},
+                 "created_at": "2026-01-01T00:00:00+00:00", "replaced_at": None, "deleted_at": None}]
+
+    with_record = _rewrite(bundle, tmp_path / "with_record.zip", add_record)
+    async with _empty_server() as target:
+        with BundleReader(with_record) as r:
+            rep = await import_bundle(target, r)
+        assert rep.tables["session_records"].inserted == 1
+        assert rep.kept_refs_to_tables_not_carried.get("session_records.setup_id") == 1
+        from sqlalchemy import text
+        async with target.connect() as c:
+            assert str((await c.execute(text("SELECT setup_id FROM session_records"))).scalar_one()) == setup  # kept as it was, not emptied and not changed
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r, dry_run=True)).kept_refs_to_tables_not_carried.get("session_records.setup_id") is None
+
+
+async def test_a_counter_that_is_already_ahead_is_left_alone_and_one_not_yet_called_is_moved_when_it_would_collide(tmp_path):
+    from sqlalchemy import text
+
+    from app.services.org_transfer.importer import advance_sequences
+
+    nxt = text("SELECT nextval(pg_get_serial_sequence('activity_events', 'activity_seq'))")
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            await c.execute(text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key, activity_seq) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'x', now(), 'a', 50)"))
+        await _ddl(target, "ALTER TABLE activity_events ALTER COLUMN activity_seq RESTART WITH 100")  # not called: the next number is 100
+        async with target.begin() as c:
+            assert await advance_sequences(c, ["activity_events"]) == []  # 50 < 100: nothing to move
+            assert (await c.execute(nxt)).scalar_one() == 100
+        await _ddl(target, "ALTER TABLE activity_events ALTER COLUMN activity_seq RESTART WITH 50")  # not called, next would be 50 — a taken number
+        async with target.begin() as c:
+            assert await advance_sequences(c, ["activity_events"]) == ["activity_events.activity_seq"]
+            assert (await c.execute(nxt)).scalar_one() == 51
+
+
+async def test_the_same_link_spelled_another_way_or_left_out_of_an_older_bundle_is_not_a_difference(tmp_path):
+    """`_deferred_differs` compares typed values (another spelling of one uuid is the same link) and says nothing about a column the bundle does not carry"""
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import _deferred_differs, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+    tbl = Base.metadata.tables["docs"]
+    doc2, parent = str(ids["x"]["doc2"]), str(ids["doc"])
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        async with target.connect() as c:
+            same = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2, "parent_id": parent.upper()}])
+            omitted = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2}])
+            other = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2, "parent_id": str(uuid.uuid4())}])
+        assert same == [] and omitted == []
+        assert len(other) == 1 and other[0].startswith("docs.parent_id: 1 row(s)")
+
+
+async def test_moving_a_counter_waits_for_a_writer_that_holds_a_row_lock_on_the_table(tmp_path):
+    """a writer that did SELECT … FOR UPDATE and will draw from the counter next must make the move wait (lock timeout here), never slip between its read and its setval"""
+    import asyncpg
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from app.services.org_transfer.importer import advance_sequences
+
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            await c.execute(text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key, activity_seq) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'x', now(), 'a', 50)"))
+        holder = await target.connect()
+        try:
+            await holder.begin()
+            await holder.execute(text("SELECT activity_id FROM activity_events FOR UPDATE"))  # ROW SHARE
+            async with target.begin() as c:
+                await c.execute(text("SET LOCAL lock_timeout = '1s'"))
+                with pytest.raises(DBAPIError) as e:
+                    await advance_sequences(c, ["activity_events"])
+                assert isinstance(e.value.orig.__cause__, asyncpg.exceptions.LockNotAvailableError) or "lock" in str(e.value).lower()
+        finally:
+            await holder.rollback()
+            await holder.close()
