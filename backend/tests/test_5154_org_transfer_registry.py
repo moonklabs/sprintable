@@ -43,15 +43,14 @@ T = _ServerTables()
 
 
 def table_list_gaps() -> tuple[list[str], list[str]]:
-    server = tables_the_server_loads()
-    return sorted(server - set(R.TABLES)), sorted(set(R.TABLES) - server)
+    return R.table_list_gaps(tables_the_server_loads())
 CARRIED = {n for n, s in R.TABLES.items() if s.kind != R.EXCLUDE}
 
 
 def test_every_table_the_models_declare_has_exactly_one_line():
     missing, unknown = table_list_gaps()
     assert not missing, f"tables with no line in org_transfer/registry.py (carry them or exclude them with a reason): {missing}"
-    assert not unknown, f"registry lines for tables that no model declares: {unknown}"
+    assert not unknown, f"registry CARRIES tables that no model declares (an exclusion line may name a table only the other tree has): {unknown}"
 
 
 def test_every_exclusion_says_why():
@@ -254,3 +253,58 @@ def test_a_table_another_test_puts_on_the_shared_metadata_does_not_move_the_tabl
         assert t.name not in _ServerTables()
     finally:
         Base.metadata.remove(t)
+
+
+# ---- one registry file serves two trees (story 5154 piece 2): main lacks tables develop has --------------------------------------------------------------------------------
+# Measured 12-16 by running these tests on main's models with develop's org_transfer on top: the tests failed on «registry lines for tables that no model declares» for
+# billing_payment_attempts · wp_exchange_ids · wp_sessions — all three «not carried» lines. The functions below take the table set as an argument, so the cases run in one tree.
+
+def _excluded_name() -> str:
+    return next(n for n, s in R.TABLES.items() if s.kind == R.EXCLUDE)
+
+
+def _carried_name() -> str:
+    return next(n for n, s in sorted(R.TABLES.items()) if s.kind == R.ORG)
+
+
+def test_a_tree_without_a_table_the_registry_excludes_is_fine():
+    server = set(tables_the_server_loads()) - {_excluded_name()}
+    assert R.table_list_gaps(server) == ([], [])
+
+
+def test_a_tree_without_a_table_the_registry_carries_is_a_fault():
+    gone = _carried_name()
+    server = set(tables_the_server_loads()) - {gone}
+    assert R.table_list_gaps(server) == ([], [gone])
+
+
+def test_a_table_the_registry_does_not_name_is_still_a_leak():
+    server = set(tables_the_server_loads()) | {"a_new_table_nobody_classified"}
+    assert R.table_list_gaps(server) == (["a_new_table_nobody_classified"], [])
+
+
+def _tree_without(monkeypatch, name: str) -> None:
+    """the exporter reads `Base.metadata.tables`, which is read-only: give it a stand-in metadata that lacks one table"""
+    import types
+
+    from app.services.org_transfer import exporter
+
+    rest = {n: t for n, t in Base.metadata.tables.items() if n != name}
+    monkeypatch.setattr(exporter, "Base", types.SimpleNamespace(metadata=types.SimpleNamespace(tables=rest)))
+
+
+def test_the_exporter_names_only_excluded_tables_this_tree_has(monkeypatch):
+    from app.services.org_transfer import exporter
+
+    name = _excluded_name()
+    assert name in exporter.excluded_in_this_tree()
+    _tree_without(monkeypatch, name)  # this tree has no model for it
+    assert name not in exporter.excluded_in_this_tree()
+
+
+def test_the_exporter_refuses_a_carried_table_the_tree_has_no_model_for(monkeypatch):
+    from app.services.org_transfer import exporter
+
+    _tree_without(monkeypatch, _carried_name())
+    with pytest.raises(RuntimeError, match="models do not declare"):
+        exporter.carried_tables()

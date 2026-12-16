@@ -1,7 +1,7 @@
 """story 5154 — which tables an organization bundle carries, and how each one is cut out of the database.
 
 A bundle is one organization's workspace (conversations · stories · docs · artifacts · people · agent settings · decision records · …) written out so that
-another server can take it in. Every table the models declare has exactly ONE line here — a table the models gain later and this file does not name turns
+another server can take it in. Every table the models declare has exactly ONE line here (a line for a table the running tree has no model for is allowed only as EXCLUDE — see `table_list_gaps`) — a table the models gain later and this file does not name turns
 `tests/test_5154_org_transfer_registry.py` red, so a new table can never be left out of (or leaked into) a bundle silently.
 
 Kinds (what the exporter does with the table):
@@ -222,6 +222,23 @@ USER_REDACTIONS: dict[str, object] = {
     "github_id": None,
     "apple_id": None,
 }
+
+def table_list_gaps(server_tables) -> tuple[list[str], list[str]]:
+    """the registry measured against the tables the running tree's models declare (story 5154 piece 2).
+
+    One registry file serves every tree it is merged into: `main` keeps its own billing setup and lacks a few tables that `develop` has (and the other way round
+    after the next promotion). So a line for a table this tree has no model for is fine WHEN the line says «not carried» — nothing is read from such a table, and
+    the tree that has it still gets its line. A CARRIED table without a model is a real fault (the exporter could not cut it), and a model table without any line is
+    the leak guard the module docstring promises.
+
+    Returns (tables with no line, carried lines with no model).
+    """
+    server = set(server_tables)
+    return (
+        sorted(server - set(TABLES)),
+        sorted(n for n, s in TABLES.items() if s.kind != EXCLUDE and n not in server),
+    )
+
 
 #: column of a CARRIED table → NULL on the way out, because what it points at is not in the bundle (or may be another organization's)
 NULLED_COLUMNS: dict[str, tuple[str, ...]] = {
