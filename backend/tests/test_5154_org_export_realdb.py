@@ -537,3 +537,121 @@ async def test_ids_the_code_reads_in_a_persona_stay_and_a_signed_avatar_link_los
             async with engine.begin() as conn:
                 await conn.execute(Base.metadata.tables["role_templates"].delete().where(Base.metadata.tables["role_templates"].c.id == rt_id))
         await engine.dispose()
+
+
+async def test_a_post_gate_keeps_the_ids_of_its_own_draft_and_version_and_blanks_another_organizations(tmp_path):
+    """story 5154 piece 3 — `gate.neutral_facts.draft_id / version_id` name the draft and version a post gate is about (site and channel posts). They are this organization's own rows,
+    carried in the same bundle, so the gate must still point at them after the move; another organization's draft id is blanked."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "tau")
+            b = await _seed_org(conn, "upsilon")
+            ids = {}
+            for who, o in (("a", a), ("b", b)):
+                sd, sv, cd, cv = (uuid.uuid4() for _ in range(4))
+                await conn.execute(T["site_post_drafts"].insert().values(id=sd, org_id=o["org"], work_item_id=o["story"], slug=f"s-{sd.hex[:8]}"))
+                await conn.execute(T["site_post_versions"].insert().values(
+                    id=sv, draft_id=sd, version=1, title="t", lang="ko", summary="s", body_md="b", body_sha256="0" * 64, author_member_id=o["owner_member"], author_kind="human"))
+                await conn.execute(T["channel_post_drafts"].insert().values(id=cd, org_id=o["org"], work_item_id=o["story"], channel="threads", connection_id=uuid.uuid4()))
+                await conn.execute(T["channel_post_versions"].insert().values(
+                    id=cv, draft_id=cd, version=1, text="t", body_sha256="0" * 64, author_member_id=o["owner_member"], author_kind="human"))
+                ids[who] = {"site_draft": sd, "site_version": sv, "channel_draft": cd, "channel_version": cv}
+            gates = {k: uuid.uuid4() for k in ("site", "channel", "cross")}
+            facts = {
+                "site": {"draft_id": str(ids["a"]["site_draft"]), "version_id": str(ids["a"]["site_version"])},
+                "channel": {"draft_id": str(ids["a"]["channel_draft"]), "version_id": str(ids["a"]["channel_version"])},
+                "cross": {"draft_id": str(ids["b"]["site_draft"]), "version_id": str(ids["b"]["channel_version"])},
+            }
+            for k, gid in gates.items():
+                await conn.execute(T["gate"].insert().values(id=gid, org_id=a["org"], work_item_id=a["story"], work_item_type="story", gate_type=k, neutral_facts=facts[k]))
+        dest = tmp_path / "tau.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+        got = {r["id"]: r["neutral_facts"] for r in data["gate"]}
+        assert got[str(gates["site"])] == facts["site"]
+        assert got[str(gates["channel"])] == facts["channel"]
+        assert got[str(gates["cross"])] == {"draft_id": None, "version_id": None}
+        # the rows the gates name are in the same bundle
+        assert {r["id"] for r in data["site_post_drafts"]} >= {str(ids["a"]["site_draft"])}
+        assert {r["id"] for r in data["channel_post_versions"]} >= {str(ids["a"]["channel_version"])}
+        for k in ("site_draft", "site_version", "channel_draft", "channel_version"):
+            assert str(ids["b"][k]).encode() not in everything, k
+        assert manifest["json_blanked_keys"]["gate.neutral_facts"] == {"draft_id (an id outside this organization)": 1, "version_id (an id outside this organization)": 1}
+    finally:
+        await engine.dispose()
+
+
+async def test_the_ids_an_allowed_key_may_name_are_this_organizations_rows_of_the_listed_tables_and_nobody_elses():
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import organization_ids, table_where
+    from app.services.org_transfer.registry import ID_NAMING_TABLES
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            a = await _seed_org(conn, "phi")
+            b = await _seed_org(conn, "chi")
+            ids_a = await organization_ids(conn, a["org"])
+            ids_b = await organization_ids(conn, b["org"])
+            assert str(a["org"]) in ids_a and str(b["org"]) not in ids_a
+            seen = {}
+            for t in ID_NAMING_TABLES:
+                tt = Base.metadata.tables[t]
+                own = {str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, a["org"])))).scalars()}
+                theirs = {str(i) for i in (await conn.execute(select(tt.c.id).where(table_where(t, b["org"])))).scalars()}
+                assert own <= ids_a, t
+                assert not (theirs - own) & ids_a, f"{t}: another organization's id is in this organization's set"
+                seen[t] = len(own)
+            # the seed has docs and a conversation, so the new tables are really exercised
+            assert seen["docs"] > 0 and seen["conversations"] > 0 and seen["projects"] > 0 and seen["stories"] > 0
+            assert str(a["story"]) in ids_a and str(b["story"]) not in ids_a and str(b["doc"]) not in ids_a
+            assert ids_b.isdisjoint({str(i) for i in (await conn.execute(select(Base.metadata.tables["docs"].c.id).where(table_where("docs", a["org"])))).scalars()})
+    finally:
+        await engine.dispose()
+
+
+async def test_a_sealed_record_is_carried_byte_for_byte_even_where_a_piece_looks_like_a_secret_and_a_deleted_one_stays_empty(tmp_path):
+    """story 5154 piece 3 (PO decision 12-16) — `session_records.envelope` is sealed by the person's own devices (ct / sig / nonce …): a person's record stays until that person deletes
+    it, and nothing on a server can open it. It is carried exactly as written — a piece that looks like a token, a link or a bearer string included — and a deleted record is `{}`."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    envs = {
+        1: {"v": 1, "ct": "ghp_" + "a" * 36, "sig": "https://example.test/x?token=abc123&keep=1", "nonce": "Bearer abcdefghijklmnop12", "from": "device-a", "n": 7, "ok": True, "x": None},
+        2: {"v": 1, "ct": "c2VhbGVk", "pad": ["AAAA", "BBBB"]},
+        3: {},
+    }
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "psi")
+            setup = uuid.uuid4()
+            # the export keeps a record whose computer (setup) row is this organization's — a record of a setup that is gone is left out and counted (piece 5 measures that)
+            await conn.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=a["org"]))
+            for n, env in envs.items():
+                await conn.execute(T["session_records"].insert().values(
+                    seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=a["org"], setup_id=setup, owner_id=a["owner_member"], conversation_id=a["conv"], record_id=f"r{n}",
+                    kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope=env))
+        dest = tmp_path / "psi.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, everything = _read_bundle(dest)
+        got = {r["record_id"]: r["envelope"] for r in data["session_records"]}
+        assert got == {f"r{n}": env for n, env in envs.items()}
+        assert manifest["json_policy"]["sealed_carried_as_written"] == ["session_records.envelope"]
+        assert "session_records.envelope" not in manifest["json_scrubbed"] and "session_records.envelope" not in manifest["json_blanked_keys"]
+        assert "session_records.envelope" not in manifest["secret_shaped_strings"]  # not read at all, so not counted either
+    finally:
+        await engine.dispose()

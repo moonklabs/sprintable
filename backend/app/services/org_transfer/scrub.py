@@ -48,8 +48,20 @@ def _secret_name(name: object) -> bool:
     return n in _SECRET_EXACT or any(w in n for w in _SECRET_WORDS)
 
 
-def _clean_url(s: str) -> tuple[str, int]:
-    """a link whose query string carries a signature / token / key keeps its address and loses the credential parameters"""
+# What is done to a link depends on WHERE it sits (a name list can never be complete — `session` · `sid` · `ticket` · `oauth` · `passcode` … — so a configuration column does not use one):
+#   · a configuration column (`names=True`): the string is free text under a key we keep (a post's title · subject · thread …) and nobody reviewed what a link in it carries, so ANY query string
+#     and fragment goes and the link keeps its address (`strict`);
+#   · a content column (what people wrote): carried as written; only a parameter on the fixed `_SIGNED_PARAM` list (signatures · tokens · keys) goes, as before this piece.
+_URL_ANY = re.compile(r"^(https?://[^\s?#]*)([?#]\S*)?$", re.IGNORECASE)  # `*`: even `https://?token=x` (no host) loses its query
+
+
+def _clean_url(s: str, strict: bool = False) -> tuple[str, int]:
+    """a link keeps its address; `strict` drops the whole query string and fragment, otherwise only the parameters on the signed-link list go"""
+    if strict:
+        m2 = _URL_ANY.match(s)
+        if not m2 or not m2.group(2):
+            return s, 0
+        return m2.group(1), 1
     m = _URL.match(s)
     if not m:
         return s, 0
@@ -68,17 +80,20 @@ _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
-def clean_text_links(s: str) -> tuple[str, int]:
-    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does"""
+def clean_text_links(s: str, strict: bool = False) -> tuple[str, int]:
+    """a signed link that sits INSIDE a sentence loses its signature the same way a link that is the whole value does (`strict`: its whole query string and fragment).
+    A link is a run of characters up to the next space or quote; in `strict` mode everything after the first `?` / `#` of that run goes. Known limit, on purpose: two markdown links glued
+    together with no space (`[a](https://x/p?q=1)[b](https://y/r?s=2)`) are one run, so the second link is dropped with the first one's query string. Splitting such a run by looking for
+    `)[` was tried and rejected: where one link ends and the next begins cannot be told from the characters alone (a URL inside another URL's query looked like a second link and its
+    text survived) and the split recursed once per link (a long run overflowed the stack and would have aborted the export). Dropping is the safe side."""
     total = 0
 
     def one(m: re.Match[str]) -> str:
         nonlocal total
         url = m.group(0)
-        tail = ""
-        while url and url[-1] in ".,;:!?)]}":
-            url, tail = url[:-1], url[-1] + tail
-        cleaned, c = _clean_url(url)
+        kept_len = len(url.rstrip(".,;:!?)]}"))  # one slice, not one per character: a long run of closing brackets stays linear
+        url, tail = url[:kept_len], url[kept_len:]
+        cleaned, c = _clean_url(url, strict)
         total += c
         return cleaned + tail
 
@@ -104,7 +119,9 @@ def scrub_json(
                 out[k] = None
                 n += 1
                 continue
-            nv, m = scrub_json(v, names=names, allowed=allowed, blanked=blanked, valid_ids=valid_ids, _key=str(k))
+            # an allow list can say «every string below this key» (`"event_params.*"`: the keys under it are the event's own parameter names) or «every string» (`"*"`)
+            below = frozenset({"*"}) if allowed is not None and f"{k}.*" in allowed else allowed
+            nv, m = scrub_json(v, names=names, allowed=below, blanked=blanked, valid_ids=valid_ids, _key=str(k))
             out[k] = nv
             n += m
         return out, n
@@ -116,7 +133,7 @@ def scrub_json(
             n += m
         return items, n
     if isinstance(value, str):
-        if names and allowed is not None and value != "" and (_key is None or _key not in allowed):
+        if names and allowed is not None and "*" not in allowed and value != "" and (_key is None or _key not in allowed):
             if blanked is not None:
                 blanked[_key or "<top level>"] = blanked.get(_key or "<top level>", 0) + 1
             return None, 1
@@ -124,7 +141,7 @@ def scrub_json(
             if blanked is not None:
                 blanked[f"{_key} (an id outside this organization)"] = blanked.get(f"{_key} (an id outside this organization)", 0) + 1
             return None, 1
-        cleaned, c = clean_text_links(value)
+        cleaned, c = clean_text_links(value, strict=bool(names and allowed is not None))
         if names and SECRET_SHAPES.search(cleaned):
             return None, 1
         if c:

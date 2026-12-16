@@ -143,7 +143,9 @@ def test_every_json_column_of_a_carried_table_has_a_policy():
     # a configuration column takes any JSON (a deployment's `config` took an `api_key`): each one says how it is carried — as written, with secrets blanked, or not at all
     json_cols = {(n, c.name) for n in CARRIED for c in T[n].c if type(c.type).__name__ in ("JSON", "JSONB")}
     assert json_cols == set(R.JSON_POLICY), (sorted(json_cols - set(R.JSON_POLICY)), sorted(set(R.JSON_POLICY) - json_cols))
-    assert set(R.JSON_POLICY.values()) <= {R.SCRUB, R.CONTENT, R.DROP}
+    assert set(R.JSON_POLICY.values()) <= {R.SCRUB, R.CONTENT, R.DROP, R.SEALED}
+    # a person's sealed record is carried as written (the 0493 decision: it stays until the person deletes it); nothing else is sealed
+    assert {k for k, p in R.JSON_POLICY.items() if p == R.SEALED} == {("session_records", "envelope")}
     for k in (("agent_deployments", "config"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"), ("workflow_versions", "snapshot")):
         assert R.JSON_POLICY[k] == R.SCRUB, k
     # the connector registry holds settings the server already refuses to name like a secret: content
@@ -326,3 +328,157 @@ def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_do
         if spec.kind != R.EXCLUDE and n in here:
             assert here[n] == main.get(n), f"carried table {n} has different columns in main and develop"
     assert columns == {n: sorted(set(here[n]) - set(main[n])) for n, spec in sorted(R.TABLES.items()) if spec.kind == R.EXCLUDE and n in here and n in main and set(here[n]) - set(main[n])}
+
+
+# ---- piece 3: every configuration column was read in the code: it either keeps the strings the code reads, or says why it needs none -----------------------------------------------
+
+def test_every_scrub_column_keeps_strings_or_says_why_it_needs_none():
+    scrub = {k for k, p in R.JSON_POLICY.items() if p == R.SCRUB}
+    empty = {k for k in scrub if not R.JSON_ALLOWED_KEYS[k]}
+    assert set(R.JSON_REVIEWED_EMPTY) == empty, (
+        "a configuration column with an empty allow list was never read (or a reviewed one now has keys): "
+        f"unreviewed {sorted(empty - set(R.JSON_REVIEWED_EMPTY))} · stale {sorted(set(R.JSON_REVIEWED_EMPTY) - empty)}"
+    )
+    for k, why in R.JSON_REVIEWED_EMPTY.items():
+        assert len(why) > 20, k
+
+
+def test_every_table_whose_ids_an_allowed_key_may_name_is_carried():
+    for t in R.ID_NAMING_TABLES:
+        assert t in CARRIED, t
+
+
+def _scrub(column, doc, ids=frozenset()):
+    from app.services.org_transfer.scrub import scrub_json
+
+    out, _ = scrub_json(doc, names=True, allowed=R.JSON_ALLOWED_KEYS[column], blanked={}, valid_ids=frozenset(ids))
+    return out
+
+
+_DOC = "11111111-1111-1111-1111-111111111111"
+_OTHER = "99999999-9999-9999-9999-999999999999"
+
+# what the code reads back, per column (the writers and readers are named in the pull request): a string the code reads stays, a string it does not read is blanked
+_KEEPS = [
+    (("agent_routing_rules", "action"), {"auto_reply_mode": "reply", "side_effects": [{"type": "update_status", "target_status": "done"}, {"type": "auto_assign", "assign_to_role": "dev"}]}),
+    (("agent_routing_rules", "conditions"), {"memo_type": "task", "event_params": {"reply_author_role": "po", "review_type": "final"}}),
+    (("gate", "neutral_facts"), {"stage": "draft", "stage_role": "Creator", "reason": "ok"}),
+    (("activity_logs", "context"), {"version_id": _DOC, "head_sha": "a" * 40, "initiated_by": "scheduler"}),
+    (("agent_hitl_policies", "config"), {"approval_rules": [{"key": "manual_hitl_request", "request_type": "manual", "timeout_class": "fast", "approval_required": True}],
+                                          "timeout_classes": [{"key": "fast", "escalation_mode": "notify", "duration_minutes": 5}]}),
+    (("agent_watches", "target"), {"repo": "owner/name", "service": "backend", "commit": "b" * 40, "pr": 7}),
+    (("channel_post_versions", "channel_payload"), {"title": "A title", "tags": ["x", "y"], "categoryId": "22", "privacyStatus": "public", "thread": ["one", "two"], "subject": "News"}),
+    (("entity_references", "proof_payload"), {"conversation_id": _DOC}),
+    (("evidence", "payload"), {"kind": "generation_cost", "cost_minor": 120, "event": "reserved", "stage": "storyboard", "recorded_by": "platform", "publication_id": _DOC, "comment_id": _DOC, "sequence": 2}),
+    (("workflow_execution_logs", "event_context"), {"event_type": "story.status_changed", "metadata": {"story_id": _DOC}}),
+    (("recipe_repeat_schedules", "last_payload_snapshot"), {"channel": "threads", "source_doc_id": _DOC, "previous_output_doc_id": _DOC}),
+    (("workflow_line_step_runs", "quorum_policy"), {"type": "count", "count": 2, "reject_policy": "any_reject_blocks"}),
+    (("event_definitions", "payload_schema"), {"type": "object", "required": ["stage"], "properties": {"stage": {"type": "string", "enum": ["a", "b"]}}}),
+    (("event_definitions", "routing"), {"escalation": {"kind": "payload_field", "member_id_field": "assignee_id"}, "broadcast": {"kind": "server_derived", "target": "agent"}}),
+    (("event_definitions", "block_template"), {"blocks": [{"type": "header", "text": "Hello"}, {"type": "actions", "actions": [{"label": "Go", "action": "publish", "definition_key": "org.x.go"}]}]}),
+    (("event_definitions", "action_auth"), {"human_only": True, "role": ["org_owner"]}),
+    (("event_definitions", "stage_metadata"), {"draft": {"role": "Creator", "action": "write it", "gate": {"type": "approval", "approver": "org_owner"}, "capability": {"kind": "site_post_auto_publish", "channels": ["threads"]}}}),
+    (("event_definitions", "role_actor_kinds"), {"Creator": "agent", "Reviewer": "human", "Boss": "either"}),
+    (("workflow_line_definition_versions", "config"), {"name": "line", "rollout_mode": "shadow", "steps": [{"step_key": "s1", "from_status": "a", "to_status": "b", "step_type": "gate", "gate_type": "approval",
+                                                                                                   "enforcement": "block", "sla_policy": {"timeout_hours": 4, "on_timeout": "escalate", "escalate_to": _DOC}}]}),
+    (("workflow_versions", "snapshot"), [{"agent_id": _DOC, "persona_id": _DOC, "deployment_id": _DOC, "match_type": "event", "target_runtime": "claude", "name": "rule",
+                                           "conditions": {"event_params": {"new_status": "done"}}, "action": {"side_effects": [{"type": "update_status", "target_status": "done"}]}}]),
+]
+
+
+@pytest.mark.parametrize("column,doc", _KEEPS, ids=[f"{c[0]}.{c[1]}" for c, _ in _KEEPS])
+def test_a_column_keeps_what_its_code_reads(column, doc):
+    assert _scrub(column, doc, ids={_DOC}) == doc
+
+
+def test_a_string_the_code_does_not_read_is_blanked_and_an_id_outside_the_organization_is_too():
+    out = _scrub(("event_definitions", "payload_schema"), {"type": "object", "description": "free text", "properties": {"a": {"type": "string", "default": "x"}}})
+    assert out == {"type": "object", "description": None, "properties": {"a": {"type": "string", "default": None}}}
+    out = _scrub(("recipe_repeat_schedules", "last_payload_snapshot"), {"channel": "threads", "source_doc_id": _OTHER}, ids={_DOC})
+    assert out == {"channel": "threads", "source_doc_id": None}
+    # «every string below this key» still blanks a secret-shaped one and an id outside the organization
+    out = _scrub(("agent_routing_rules", "conditions"), {"event_params": {"role": "po", "token": "ghp_" + "a" * 36, "other": _OTHER}}, ids={_DOC})
+    assert out["event_params"]["role"] == "po" and out["event_params"]["token"] is None and out["event_params"]["other"] is None
+    # «every string» (role_actor_kinds) too
+    out = _scrub(("event_definitions", "role_actor_kinds"), {"Creator": "agent", "x": "ghp_" + "a" * 36})
+    assert out == {"Creator": "agent", "x": None}
+
+
+def test_a_column_that_was_read_and_needs_no_string_loses_none_of_what_its_code_reads():
+    # the code reads only numbers / booleans from these: the allow list is empty and every number and boolean stays
+    for column, doc in (
+        (("workflow_versions", "change_summary"), {"added_rules": 1, "removed_rules": 0, "changed_rules": 2}),
+        (("workflow_line_step_runs", "risk_snapshot"), {"prod_touch": True, "high_risk": False}),
+        (("workflow_line_step_runs", "trust_snapshot"), {"cold_start": True, "hit_rate": 0.5}),
+        (("workflow_role_assignments", "delegation_policy"), {"deputy_allowed": True}),
+        (("insight_snapshots", "normalized"), {"impressions": 10, "reach": None}),
+    ):
+        assert _scrub(column, doc) == doc, column
+
+
+def test_the_buttons_auth_hint_of_a_block_template_is_dropped_because_its_key_is_named_like_a_secret():
+    # `block_template.actions[].auth` repeats the restriction that the column `event_definitions.action_auth` holds (and that the server enforces from there — events.py:3059-3076); the
+    # key name «auth» is secret-shaped, so the scrubber nulls the hint. Known, harmless loss — pinned so a change is seen.
+    doc = {"blocks": [{"type": "actions", "actions": [{"label": "Go", "action": "publish", "definition_key": "org.x.go", "auth": {"human_only": True, "role": ["org_owner"]}}]}]}
+    assert _scrub(("event_definitions", "block_template"), doc)["blocks"][0]["actions"][0]["auth"] is None
+
+
+def test_a_rule_event_parameter_that_names_a_story_keeps_the_story_of_this_organization_only():
+    cond = {"event_params": {"story_id": [_DOC, _OTHER], "new_status": ["done"]}}
+    out = _scrub(("agent_routing_rules", "conditions"), cond, ids={_DOC})
+    assert out == {"event_params": {"story_id": [_DOC, None], "new_status": ["done"]}}
+
+
+def test_a_link_in_a_configuration_column_keeps_only_its_address_and_one_in_a_content_column_loses_only_the_signed_parameters():
+    from app.services.org_transfer.scrub import scrub_json
+
+    # configuration column (an allowed key's free text — title · subject · thread): nobody reviewed what a link in it carries, so the whole query string and fragment go, whatever the names are
+    doc = {"title": "read https://c.invalid/p?session=abc&ticket=1&utm_source=x#access_token=zzz now", "subject": "https://c.invalid/cb?refresh_token=opaque&sid=9",
+           "thread": ["no query https://c.invalid/p/x.", "https://c.invalid/p#frag", "plain words"], "tags": ["a", "b"]}
+    out = _scrub(("channel_post_versions", "channel_payload"), doc)
+    assert out == {"title": "read https://c.invalid/p now", "subject": "https://c.invalid/cb", "thread": ["no query https://c.invalid/p/x.", "https://c.invalid/p", "plain words"], "tags": ["a", "b"]}
+    for name in ("oauth", "passcode", "session", "sid", "ticket", "otp_value", "pin_value", "x-key", "refreshTokens", "anything_at_all"):
+        out = _scrub(("channel_post_versions", "channel_payload"), {"thread": [f"https://c.invalid/cb?{name}=v1&page=2"]})
+        assert out == {"thread": ["https://c.invalid/cb"]}, name
+    # known limit (fail closed, see scrub.clean_text_links): two markdown links glued with no space are one run of characters — the first keeps its address, the second goes with its query string
+    from app.services.org_transfer.scrub import clean_text_links
+    assert clean_text_links("[a](https://a.test/p?x=1)[b](https://b.test/q?y=2)", strict=True) == ("[a](https://a.test/p)", 1)
+    # a URL inside another URL's query leaves nothing of that query behind; a very long run neither recurses nor slows down
+    assert clean_text_links("https://a.test/p?next=(x)[y]https://z.test/a?token=1", strict=True) == ("https://a.test/p", 1)
+    assert clean_text_links("https://?token=secret and https://#frag", strict=True) == ("https:// and https://", 2)
+    long_tail = "https://a.test/p?x=1" + ")" * 300_000  # trailing punctuation is cut off in one step, not one character at a time
+    assert clean_text_links(long_tail, strict=True) == ("https://a.test/p" + ")" * 300_000, 1)
+    big = "[l](https://a.test/p?x=1)" * 20000
+    assert clean_text_links(big, strict=True) == ("[l](https://a.test/p)", 1)
+    # content column (what people wrote): carried as written — only a parameter on the fixed signed-link list goes (as before this piece), the rest of the query stays
+    out, n = scrub_json("https://example.test/p?token=abc&tokens=2&sid=9&page=2", names=False)
+    assert out == "https://example.test/p?tokens=2&sid=9&page=2" and n == 1
+    out, n = scrub_json("see https://example.test/p?X-Amz-Signature=sig&q=1.", names=False)
+    assert out == "see https://example.test/p?q=1." and n == 1
+
+
+def test_a_workflow_line_config_lints_the_same_after_the_scrub_as_before():
+    # the publish lint re-runs on an imported draft: a key it reads must survive, or a draft the source refused would pass on the new server (and the other way round)
+    from app.services.workflow_line_config import lint_config
+
+    bad = {"name": "line", "steps": [
+        {"step_key": "s1", "step_type": "human-gate", "from_status": "a", "to_status": "b", "approval_policy": {"self_approval": "allow_only"}},
+        {"step_key": "s2", "step_type": "human-gate", "from_status": "b", "to_status": "c", "approval_policy": {"approvers": ["self"]}, "assignee_policy": {"fallback": "x"},
+         "sla_policy": {"on_timeout": "auto_approve"}, "routing_rules": [{"mode": "all", "decision": "auto_route", "catch_all": True, "conditions": [{"field": "risk_level", "op": "eq", "value": "x"}]}],
+         "on_approve": {"emit_event": "not_a_known_event"}},
+    ]}
+    good = {"name": "line", "steps": [{"step_key": "s1", "step_type": "human-gate", "from_status": "a", "to_status": "b", "approval_policy": {"approver_role": "po"}, "assignee_policy": {"fallback_role": "po"}}]}
+    for cfg in (bad, good):
+        scrubbed = _scrub(("workflow_line_definition_versions", "config"), cfg)
+        assert [e["rule"] for e in lint_config(scrubbed)] == [e["rule"] for e in lint_config(cfg)]
+    assert {e["rule"] for e in lint_config(bad)} >= {"self_approval_only", "catch_all_auto_route", "high_risk_timeout_auto_approve", "event_not_in_allowlist"}
+
+
+def test_the_tables_whose_ids_an_allowed_key_names_are_declared():
+    # each is named by a key that stays: a post gate's draft_id / version_id (site_posts.py:585 · channel_posts), a repeat schedule's doc ids, a story proof's conversation_id, a routing
+    # rule's event_params story / task / goal / sprint ids (rule_evaluator.py:86-94), an evidence row's publication_id / comment_id (x_publish_budget.py:98), a publish gate's version_id
+    # (workflow_line_config.py:289), a routing-rule snapshot's deployment_id. A table missing here makes every such id come out blank — silently.
+    assert {
+        "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions", "docs", "conversations", "agent_deployments", "stories", "tasks", "goals", "sprints",
+        "channel_publications", "channel_post_comments", "workflow_line_definition_versions", "site_posts",
+    } <= set(R.ID_NAMING_TABLES)
