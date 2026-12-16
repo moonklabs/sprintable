@@ -619,3 +619,51 @@ async def test_moving_a_counter_waits_for_a_writer_that_holds_a_row_lock_on_the_
         finally:
             await holder.rollback()
             await holder.close()
+
+
+async def test_a_sealed_record_arrives_on_the_new_server_exactly_as_it_left_and_goes_out_again_the_same(tmp_path):
+    """story 5154 piece 3 (PO decision 12-16: a person's record stays until the person deletes it — it is carried sealed, never opened) — export → import → export again: every
+    session record's envelope is the same JSON, row by row, and a deleted record is still `{}`. The computer (setup) row is not carried; the person pairs the computer again on the new
+    server, which is what the second export below stands in for (a record whose setup row is not there is left out of an export and counted — piece 5 measures that)."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.importer import import_bundle
+
+    setup = uuid.uuid4()
+    envs = {
+        "r1": {"v": 1, "ct": "ghp_" + "a" * 36, "sig": "https://example.test/x?token=abc123&keep=1", "nonce": "Bearer abcdefghijklmnop12", "from": "device-a", "n": 7, "ok": True, "x": None},
+        "r2": {"v": 1, "ct": "c2VhbGVk", "pad": ["AAAA", "BBBB"], "nested": {"k": "dG9rZW4="}},
+        "r3": {},
+    }
+
+    async def seed(conn, ids):
+        T = Base.metadata.tables
+        await conn.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=ids["org"]))
+        for n, (rid, env) in enumerate(envs.items(), start=1):
+            await conn.execute(T["session_records"].insert().values(
+                seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=ids["org"], setup_id=setup, owner_id=ids["owner_member"], conversation_id=ids["conv"], record_id=rid,
+                kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope=env))
+
+    ids, bundle = await _export_seeded(tmp_path, label="sealed", mutate=seed)
+    T = Base.metadata.tables
+
+    async def envelopes(eng):
+        async with eng.connect() as c:
+            return {r.record_id: r.envelope for r in (await c.execute(select(T["session_records"].c.record_id, T["session_records"].c.envelope)))}
+
+    def digest(env):
+        return hashlib.sha256(json.dumps(env, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.tables["session_records"].inserted == 3
+        got = await envelopes(target)
+        assert {k: digest(v) for k, v in got.items()} == {k: digest(v) for k, v in envs.items()}
+        async with target.begin() as c:
+            await c.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=ids["org"]))
+        again = await export_org(target, ids["org"], tmp_path / "sealed-again.zip", exported_at=NOW)
+        assert _tables_of(again.path)["session_records"] == _tables_of(bundle)["session_records"]

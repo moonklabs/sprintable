@@ -40,6 +40,7 @@ from app.services.org_transfer.registry import (
     ORG,
     ROOT,
     SCRUB,
+    SEALED,
     TABLES,
     USER_REDACTIONS,
     USERS,
@@ -137,6 +138,8 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
                 slot[k] = slot.get(k, 0) + c
         elif policy == DROP:
             v = None
+        elif policy == SEALED:
+            pass  # carried as it is: not opened, not scanned for secrets (a ciphertext can look like anything), not counted
         elif isinstance(v, str) and "://" in v and "?" in v:
             # a plain text column (an avatar address, a link someone saved): a signed link loses its signature, the same as inside JSON
             v, n = clean_text_links(v)
@@ -334,6 +337,7 @@ def _manifest(
             # of those: the ones that were read in the code and need no string, each with the reason (an empty one that is NOT here was never read — a test fails on it)
             "scrub_columns_reviewed_empty": {f"{t}.{c}": why for (t, c), why in sorted(JSON_REVIEWED_EMPTY.items())},
             "drop": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == DROP),
+            "sealed_carried_as_written": sorted(f"{t}.{c}" for (t, c), p in JSON_POLICY.items() if p == SEALED),
             "content": len([1 for p in JSON_POLICY.values() if p == CONTENT]),
         },
         "blobs": {"carried": False, "note": "files are carried by a later piece of story 5154"},

@@ -618,3 +618,39 @@ async def test_the_ids_an_allowed_key_may_name_are_this_organizations_rows_of_th
             assert ids_b.isdisjoint({str(i) for i in (await conn.execute(select(Base.metadata.tables["docs"].c.id).where(table_where("docs", a["org"])))).scalars()})
     finally:
         await engine.dispose()
+
+
+async def test_a_sealed_record_is_carried_byte_for_byte_even_where_a_piece_looks_like_a_secret_and_a_deleted_one_stays_empty(tmp_path):
+    """story 5154 piece 3 (PO decision 12-16) — `session_records.envelope` is sealed by the person's own devices (ct / sig / nonce …): a person's record stays until that person deletes
+    it, and nothing on a server can open it. It is carried exactly as written — a piece that looks like a token, a link or a bearer string included — and a deleted record is `{}`."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    envs = {
+        1: {"v": 1, "ct": "ghp_" + "a" * 36, "sig": "https://example.test/x?token=abc123&keep=1", "nonce": "Bearer abcdefghijklmnop12", "from": "device-a", "n": 7, "ok": True, "x": None},
+        2: {"v": 1, "ct": "c2VhbGVk", "pad": ["AAAA", "BBBB"]},
+        3: {},
+    }
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "psi")
+            setup = uuid.uuid4()
+            # the export keeps a record whose computer (setup) row is this organization's — a record of a setup that is gone is left out and counted (piece 5 measures that)
+            await conn.execute(T["desktop_setups"].insert().values(id=setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=a["org"]))
+            for n, env in envs.items():
+                await conn.execute(T["session_records"].insert().values(
+                    seq=2_000_000 + uuid.uuid4().int % 1_000_000_000, org_id=a["org"], setup_id=setup, owner_id=a["owner_member"], conversation_id=a["conv"], record_id=f"r{n}",
+                    kind="chat_line", rec_gen=1, writer="w", epoch=1, ctr=n, byte_size=1, envelope=env))
+        dest = tmp_path / "psi.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, everything = _read_bundle(dest)
+        got = {r["record_id"]: r["envelope"] for r in data["session_records"]}
+        assert got == {f"r{n}": env for n, env in envs.items()}
+        assert manifest["json_policy"]["sealed_carried_as_written"] == ["session_records.envelope"]
+        assert "session_records.envelope" not in manifest["json_scrubbed"] and "session_records.envelope" not in manifest["json_blanked_keys"]
+    finally:
+        await engine.dispose()

@@ -156,6 +156,7 @@ def exportable_columns(table_name: str) -> list[str]:
 SCRUB = "scrub"      # configuration / event / raw-payload JSON: a value under a secret-NAMED key and any credential-SHAPED string is blanked; the count goes into the manifest
 CONTENT = "content"  # what people wrote or drew (messages · stories · meetings · layouts): key names kept; a credential-shaped string or a signed link inside is blanked / stripped (counted)
 DROP = "drop"        # not carried (written as NULL): the new server does not need it
+SEALED = "sealed"    # sealed by the person's own devices (end-to-end): carried byte for byte, never opened, scanned or changed — no server can read it, and a changed piece makes the record unverifiable
 
 #: every JSON / JSONB column of a carried table has one policy. A JSON column the models gain later and this list does not name turns the registry test red.
 JSON_POLICY: dict[tuple[str, str], str] = {
@@ -167,7 +168,7 @@ JSON_POLICY: dict[tuple[str, str], str] = {
     ("event_definitions", "payload_schema"), ("event_definitions", "routing"), ("event_definitions", "block_template"), ("event_definitions", "action_auth"),
     ("event_definitions", "stage_metadata"), ("event_definitions", "role_actor_kinds"), ("evidence", "payload"), ("gate", "neutral_facts"),
     ("insight_snapshots", "raw_payload"), ("insight_snapshots", "normalized"), ("loop_artifacts", "generation_metadata"), ("notifications", "event"),
-    ("permission_audit_logs", "metadata"), ("publication_commands", "failure_detail"), ("recipe_repeat_schedules", "last_payload_snapshot"), ("session_records", "envelope"),
+    ("permission_audit_logs", "metadata"), ("publication_commands", "failure_detail"), ("recipe_repeat_schedules", "last_payload_snapshot"),
     ("workflow_execution_logs", "event_context"), ("workflow_execution_logs", "action"), ("workflow_line_definition_versions", "config"),
     ("workflow_line_definition_versions", "lint_errors"), ("workflow_line_step_runs", "routing_context"), ("workflow_line_step_runs", "trust_snapshot"),
     ("workflow_line_step_runs", "risk_snapshot"), ("workflow_line_step_runs", "quorum_policy"), ("workflow_role_assignments", "delegation_policy"),
@@ -184,6 +185,8 @@ JSON_POLICY: dict[tuple[str, str], str] = {
     ("stories", "declared_scope_paths"), ("stories", "metric_definition"), ("stories", "outcome_result"), ("stories", "attachments"), ("visual_artifacts", "canvas_bounds"),
 ], CONTENT),
     ("users", "reclaim_notice"): DROP,
+    # a person's own record stays until that person deletes it (the 0493 decision, 11-16): moving it is the mission, dropping or blanking it is not. A deleted record is `{}` already.
+    ("session_records", "envelope"): SEALED,
 }
 
 #: SCRUB columns are an ALLOW list: a string value stays only under a key named here (at any depth; a string inside a list takes the key the list sits under); every other string
@@ -254,7 +257,6 @@ JSON_REVIEWED_EMPTY: dict[tuple[str, str], str] = {
     ("notifications", "event"): "bell and inbox history; the stored title and body columns hold the sentence",
     ("permission_audit_logs", "metadata"): "audit history; the only read is a rate limit on writing more audit rows",
     ("publication_commands", "failure_detail"): "the status of a past attempt, cleared on retry; it only drives a banner",
-    ("session_records", "envelope"): "sealed end-to-end text and signatures of the person's own devices: carrying blanked pieces would leave a record nobody can verify (see the story: decision pending)",
     ("workflow_execution_logs", "action"): "a snapshot of a routing rule that the rule table itself keeps",
     ("workflow_line_definition_versions", "lint_errors"): "derived: recomputed on every save and publish request",
     ("workflow_line_step_runs", "risk_snapshot"): "no writer; the code reads two booleans, which stay",

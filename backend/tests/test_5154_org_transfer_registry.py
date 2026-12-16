@@ -143,7 +143,9 @@ def test_every_json_column_of_a_carried_table_has_a_policy():
     # a configuration column takes any JSON (a deployment's `config` took an `api_key`): each one says how it is carried — as written, with secrets blanked, or not at all
     json_cols = {(n, c.name) for n in CARRIED for c in T[n].c if type(c.type).__name__ in ("JSON", "JSONB")}
     assert json_cols == set(R.JSON_POLICY), (sorted(json_cols - set(R.JSON_POLICY)), sorted(set(R.JSON_POLICY) - json_cols))
-    assert set(R.JSON_POLICY.values()) <= {R.SCRUB, R.CONTENT, R.DROP}
+    assert set(R.JSON_POLICY.values()) <= {R.SCRUB, R.CONTENT, R.DROP, R.SEALED}
+    # a person's sealed record is carried as written (the 0493 decision: it stays until the person deletes it); nothing else is sealed
+    assert {k for k, p in R.JSON_POLICY.items() if p == R.SEALED} == {("session_records", "envelope")}
     for k in (("agent_deployments", "config"), ("agent_personas", "config"), ("agent_project_profiles", "agent_config"), ("workflow_versions", "snapshot")):
         assert R.JSON_POLICY[k] == R.SCRUB, k
     # the connector registry holds settings the server already refuses to name like a secret: content
