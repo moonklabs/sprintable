@@ -141,6 +141,8 @@ async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str
     # two imports of different organizations hold different organization locks; this one lock makes them take turns here, so neither reads a counter the other is about to move
     await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
     for table, column, seq in cols:
+        # a normal insert into the table takes a lock that conflicts with this one, so no writer can draw a number between the read below and the setval
+        await conn.execute(text(f"LOCK TABLE {quote(table)} IN SHARE ROW EXCLUSIVE MODE"))  # noqa: S608 — name from the catalog, quoted
         top = (await conn.execute(text(f"SELECT max({quote(column)}) FROM {quote(table)}"))).scalar_one()  # noqa: S608 — names come from the catalog, quoted
         if top is None:
             continue
@@ -380,8 +382,11 @@ async def _deferred_differs(conn: AsyncConnection, tbl: Any, pk: list[str], cols
         if have is None:
             continue
         for c, v in zip(cols, have):
-            want = raw.get(c)
-            if (None if v is None else str(v)) != (None if want is None else str(want)):
+            if c not in raw:
+                continue  # an older bundle that does not carry this column says nothing about it
+            want = raw[c]
+            want = None if want is None else decode_value(tbl.c[c].type, want)  # typed, so another spelling of the same uuid is the same value
+            if v != want:
                 bad.setdefault(c, []).append("/".join(str(raw[p]) for p in pk))
     return [f"{tbl.name}.{c}: {len(ids)} row(s) here hold another value than the bundle (e.g. id {ids[0]})" for c, ids in sorted(bad.items())]
 

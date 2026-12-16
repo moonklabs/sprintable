@@ -565,6 +565,9 @@ async def test_a_reference_to_a_table_the_bundle_does_not_carry_is_kept_and_coun
             rep = await import_bundle(target, r)
         assert rep.tables["session_records"].inserted == 1
         assert rep.kept_refs_to_tables_not_carried.get("session_records.setup_id") == 1
+        from sqlalchemy import text
+        async with target.connect() as c:
+            assert (await c.execute(text("SELECT count(*) FROM session_records WHERE setup_id IS NULL"))).scalar_one() == 0  # kept, not emptied
         with BundleReader(bundle) as r:
             assert (await import_bundle(target, r, dry_run=True)).kept_refs_to_tables_not_carried.get("session_records.setup_id") is None
 
@@ -586,3 +589,23 @@ async def test_a_counter_that_is_already_ahead_is_left_alone_and_one_not_yet_cal
         async with target.begin() as c:
             assert await advance_sequences(c, ["activity_events"]) == ["activity_events.activity_seq"]
             assert (await c.execute(nxt)).scalar_one() == 51
+
+
+async def test_the_same_link_spelled_another_way_or_left_out_of_an_older_bundle_is_not_a_difference(tmp_path):
+    """`_deferred_differs` compares typed values (another spelling of one uuid is the same link) and says nothing about a column the bundle does not carry"""
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import _deferred_differs, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+    tbl = Base.metadata.tables["docs"]
+    doc2, parent = str(ids["x"]["doc2"]), str(ids["doc"])
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        async with target.connect() as c:
+            same = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2, "parent_id": parent.upper()}])
+            omitted = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2}])
+            other = await _deferred_differs(c, tbl, ["id"], ("parent_id",), [{"id": doc2, "parent_id": str(uuid.uuid4())}])
+        assert same == [] and omitted == []
+        assert len(other) == 1 and other[0].startswith("docs.parent_id: 1 row(s)")
