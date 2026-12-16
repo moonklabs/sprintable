@@ -63,6 +63,7 @@ class ImportReport:
     user_map: dict[str, str] = field(default_factory=dict)
     dangling: list[Dangling] = field(default_factory=list)
     unchecked_soft_columns: list[str] = field(default_factory=list)
+    sequences_moved: list[str] = field(default_factory=list)  # "table.column" whose sequence was moved past the imported numbers
 
     @property
     def inserted_total(self) -> int:
@@ -110,6 +111,27 @@ async def live_foreign_keys(conn: AsyncConnection, names: list[str]) -> tuple[tu
         "WHERE c.contype = 'f' AND c.conrelid = ANY (SELECT to_regclass(quote_ident(n)) FROM unnest(CAST(:names AS text[])) AS n) "
         "ORDER BY 1, 2, 3"), {"names": list(names)})).all()
     return tuple((r[0], r[1], r[2], bool(r[3])) for r in rows)
+
+
+async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str]:
+    """Rows come in with their own numbers (an identity or serial column is written explicitly, to keep the bundle's order), so the sequence behind such a column is moved past the
+    largest number in the table — otherwise the server's next ordinary insert takes a number a taken row already has. Never moves a sequence back. Returns what it moved, as "table.column"."""
+    cols = (await conn.execute(text(
+        "SELECT cl.relname, a.attname, pg_get_serial_sequence(quote_ident(cl.relname), a.attname) "
+        "FROM pg_attribute a JOIN pg_class cl ON cl.oid = a.attrelid "
+        "WHERE a.attrelid = ANY (SELECT to_regclass(quote_ident(n)) FROM unnest(CAST(:names AS text[])) AS n) AND a.attnum > 0 AND NOT a.attisdropped "
+        "AND pg_get_serial_sequence(quote_ident(cl.relname), a.attname) IS NOT NULL ORDER BY 1, 2"), {"names": list(names)})).all()
+    quote = conn.dialect.identifier_preparer.quote
+    moved: list[str] = []
+    for table, column, seq in cols:
+        top = (await conn.execute(text(f"SELECT max({quote(column)}) FROM {quote(table)}"))).scalar_one()  # noqa: S608 — names come from the catalog, quoted
+        if top is None:
+            continue
+        last, called = (await conn.execute(text(f"SELECT last_value, is_called FROM {seq}"))).one()  # noqa: S608 — `seq` is the catalog's own quoted name
+        if top > (last if called else 0):
+            await conn.execute(text("SELECT setval(CAST(:seq AS regclass), :top, true)"), {"seq": seq, "top": top})
+            moved.append(f"{table}.{column}")
+    return moved
 
 
 async def check_live_columns(conn: AsyncConnection, reader: BundleReader) -> list[str]:
@@ -199,6 +221,8 @@ async def import_bundle(
             if dry_run:
                 await trans.rollback()
             else:
+                # setval is not undone by a rollback, so a dry run never calls it
+                report.sequences_moved = await advance_sequences(conn, list(reader.tables))
                 await trans.commit()
         except BaseException:
             if trans.is_active:

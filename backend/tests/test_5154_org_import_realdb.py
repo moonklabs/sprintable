@@ -499,3 +499,31 @@ async def test_a_foreign_key_only_the_database_has_decides_the_order_too(tmp_pat
         assert first.tables["project_access"].inserted > 0
         with BundleReader(bundle) as r:
             assert (await import_bundle(target, r)).inserted_total == 0
+
+
+async def test_a_number_the_bundle_brought_is_not_handed_out_again_by_the_servers_own_counter(tmp_path):
+    """an identity column (activity_events.activity_seq) is written with the bundle's own number; the server's next ordinary insert must not hand the same number out again"""
+    from sqlalchemy import text
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    number = 1_000_000 + uuid.uuid4().int % 1_000_000_000  # the shared test database keeps what earlier runs wrote: a number no other run used
+
+    async def mutate(conn, ids):
+        await conn.execute(Base.metadata.tables["activity_events"].insert().values(
+            activity_id=uuid.uuid4(), org_id=ids["org"], project_id=ids["project"], verb="created", occurred_at=NOW, dedup_key=f"zz-{number}", activity_seq=number))
+
+    ids, bundle = await _export_seeded(tmp_path, mutate=mutate)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            dry = await import_bundle(target, r, dry_run=True)
+        assert dry.sequences_moved == []
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.tables["activity_events"].inserted == 1 and "activity_events.activity_seq" in rep.sequences_moved
+        async with target.begin() as c:
+            ins = text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key) VALUES (:id, :org, :p, 'x', now(), 'zz-next') RETURNING activity_seq")
+            nxt = (await c.execute(ins, {"id": uuid.uuid4(), "org": ids["org"], "p": ids["project"]})).scalar_one()
+        assert nxt > number
