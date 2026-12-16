@@ -695,7 +695,7 @@
   --sidebar-border: var(--proof-line);
   --sidebar-ring: var(--ds-action);
 
-  /* story 4930: 다크도 ds action 별칭(위 라이트와 같은 이유) — 다크 action(#8e7fff) 위 글은 ds on-action(어두운 남보라)이라 옛 «밝은 파랑 위 어두운 글» 보정(story #2318)은 ds가 이미 한다. */
+  /* story 4930: 다크도 ds action 별칭(위 라이트와 같은 이유) — 다크 action(흰색) 위 글은 ds on-action(검정)이라 옛 «밝은 파랑 위 어두운 글» 보정(story #2318)은 ds가 이미 한다. */
   --brand: var(--ds-action);
   --brand-foreground: var(--ds-on-action);
   --primary-tint: var(--ds-action-soft);
