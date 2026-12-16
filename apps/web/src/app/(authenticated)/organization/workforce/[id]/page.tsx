@@ -12,6 +12,7 @@ import { AlertTriangle, Check, Copy, MinusCircle, Pencil, X, XCircle } from 'luc
 import { Switch } from '@/components/ui/switch';
 import { AgentApiKeyManager } from '@/components/agents/agent-api-key-manager';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
+import { AgentDetailStartOffer } from '@/components/desktop/start-on-this-computer';
 import { AgentConnectionSettingsSection } from '@/components/agents/agent-connection-settings-section';
 import { MessagingPolicySection } from '@/components/agents/messaging-policy-section';
 import { AgentRunProfileSection } from '@/components/agents/agent-run-profile-section';
@@ -101,6 +102,8 @@ interface AgentMember {
   client_version?: string | null;
   plugin_version?: string | null;
   session_started_at?: string | null;
+  // story 5212 — the single read carries it now (the list always did): false = never connected anywhere (the same word as the list's «연결 안 됨»)
+  verified?: boolean | null;
   needs_restart?: boolean | null;
 }
 
@@ -727,6 +730,8 @@ export default function AgentDetailPage() {
           <TabsTrigger value="access">{ta('detailTabAccess')}</TabsTrigger>
         </TabsList>
         <TabsContent value="run" keepMounted className="space-y-6 pt-4">
+        {/* story 5212 — inside the Mac app, an agent that never connected and runs on no computer: «이 컴퓨터에서 켜기» (nothing in a browser) */}
+        <AgentDetailStartOffer agentId={id} agentName={agent.name} neverConnected={agent.verified === false} systemPublisher={isSystemPublisherAgent} />
         {/* 런타임 타입 (E-CHAT-CMD S2) */}
         {/* story #3994 CHANGES-4(페드루 PO C3 2026-09-17) — 「시스템 발행」의 runtime_type
             은 §3107 예약값이라 resolveRuntimeStatus()의 두 capability 축이 둘 다 false로
