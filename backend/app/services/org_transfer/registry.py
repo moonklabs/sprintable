@@ -295,6 +295,8 @@ ID_NAMING_TABLES: tuple[str, ...] = (
     # the rows an event-parameter / evidence / gate key names: stories · tasks · goals · sprints (a routing rule's event_params, rule_evaluator.py:86-94), a publication and a comment
     # (an evidence row's idempotency key, x_publish_budget.py:98), a workflow line's version (a publish gate's version_id, workflow_line_config.py:289)
     "stories", "tasks", "goals", "sprints", "channel_publications", "channel_post_comments", "workflow_line_definition_versions",
+    # `publication_id` is polymorphic: a hosted-site post's id (site_posts) or a channel publication's (insight_snapshots.py:30-37 · insights_board.py:791)
+    "site_posts",
 )
 
 

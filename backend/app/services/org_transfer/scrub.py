@@ -48,6 +48,17 @@ def _secret_name(name: object) -> bool:
     return n in _SECRET_EXACT or any(w in n for w in _SECRET_WORDS)
 
 
+# a QUERY PARAMETER name is read by whole words (`refresh_token` · `refreshToken` · `client-secret`), not by substring: `tokens` · `tokenizer` · `monkey` · `key_id` are not credentials, and a link
+# someone wrote must keep them. A run-together name (`refreshtoken` · `oauthtoken`) is a credential when it ENDS in one of these words.
+_PARAM_WORDS = frozenset({"token", "secret", "password", "passwd", "passphrase", "credential", "credentials", "signature", "sig", "auth", "authorization", "bearer", "jwt", "apikey", "accesskey", "secretkey", "privatekey", "signingkey"})
+_PARAM_SUFFIXES = ("token", "secret", "password", "passwd", "apikey", "accesskey", "signature")
+
+
+def _secret_param(name: str) -> bool:
+    words = [w for w in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower()) if w]
+    return any(w in _PARAM_WORDS for w in words) or "".join(words).endswith(_PARAM_SUFFIXES)
+
+
 def _clean_url(s: str) -> tuple[str, int]:
     """a link whose query string carries a signature / token / key keeps its address and loses the credential parameters"""
     m = _URL.match(s)
@@ -55,7 +66,7 @@ def _clean_url(s: str) -> tuple[str, int]:
         return s, 0
     kept, dropped = [], 0
     for part in m.group(2).split("&"):
-        if part and (_SIGNED_PARAM.match(part.split("=", 1)[0]) or _secret_name(part.split("=", 1)[0])):
+        if part and (_SIGNED_PARAM.match(part.split("=", 1)[0]) or _secret_param(part.split("=", 1)[0])):
             dropped += 1
         elif part:
             kept.append(part)
