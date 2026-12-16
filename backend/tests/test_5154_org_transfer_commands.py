@@ -283,6 +283,10 @@ async def test_a_reimport_onto_a_server_with_the_same_container_names_is_not_a_c
         assert _tree(tmp_path / "same") == {} and await _count(target, "organizations") == 0
         like_ours = StorageRoles(provider="local", memo="elsewhere", avatars="avatars", channel_media="channel-media")
         assert not (await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "diff", monkeypatch), roles=like_ours)).ok
+        # the source's AVATARS container name is this server's ATTACHMENTS container name: not the same role, so a clash
+        crossed = StorageRoles(provider="local", memo="av-src", avatars="avatars", channel_media="channel-media")
+        r = await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "crossed", monkeypatch), roles=crossed)
+        assert not r.ok and any("named like one of this server's own containers" in n for n in r.notes)
     assert select
 
 
@@ -338,3 +342,66 @@ def test_python_dash_m_runs_the_command_line_and_exits_2_for_an_organization_tha
     h = subprocess.run([sys.executable, "-m", "app.services.org_transfer", "--help"], cwd=backend, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
     assert h.returncode == 0 and "export" in h.stdout and "import" in h.stdout
     assert _put and _tree  # (helpers shared with the files tests)
+
+
+def test_a_bundle_file_is_placed_without_replacing_even_where_hard_links_do_not_exist(tmp_path, monkeypatch):
+    import errno
+
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.exporter import DestinationExistsError, _place_without_replacing
+
+    def no_links(a, b):
+        raise OSError(errno.ENOTSUP, "no hard links here")
+
+    monkeypatch.setattr(exporter.os, "link", no_links)
+    tmp, dest = tmp_path / "t.part", tmp_path / "d.zip"
+    tmp.write_bytes(b"new bundle")
+    _place_without_replacing(tmp, dest)
+    assert dest.read_bytes() == b"new bundle" and not tmp.exists()
+    # a file that is there — even one that appears after any look — is never replaced
+    tmp.write_bytes(b"another")
+    monkeypatch.setattr(exporter.os.path, "lexists", lambda p: False)
+    with pytest.raises(DestinationExistsError):
+        _place_without_replacing(tmp, dest)
+    assert dest.read_bytes() == b"new bundle" and tmp.exists()
+
+
+def test_a_temp_file_that_cannot_be_removed_after_the_bundle_is_in_place_is_not_a_failure(tmp_path, monkeypatch):
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.exporter import _place_without_replacing
+
+    tmp, dest = tmp_path / "t.part", tmp_path / "d.zip"
+    tmp.write_bytes(b"bundle")
+    real = exporter.os.unlink
+
+    def stuck(p, *a, **k):
+        if str(p) == str(tmp):
+            raise PermissionError("no")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(exporter.os, "unlink", stuck)
+    _place_without_replacing(tmp, dest)  # no exception: the bundle is at `dest`
+    assert dest.read_bytes() == b"bundle"
+
+
+def test_a_copy_that_fails_halfway_on_a_file_system_without_hard_links_leaves_no_half_bundle(tmp_path, monkeypatch):
+    import errno
+
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.exporter import _place_without_replacing
+
+    def no_links(a, b):
+        raise OSError(errno.ENOTSUP, "no hard links here")
+
+    def half(src, out, length=0):
+        out.write(b"half of a bundle")
+        out.flush()
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(exporter.os, "link", no_links)
+    monkeypatch.setattr(exporter.shutil, "copyfileobj", half)
+    tmp, dest = tmp_path / "t.part", tmp_path / "d.zip"
+    tmp.write_bytes(b"bundle")
+    with pytest.raises(OSError):
+        _place_without_replacing(tmp, dest)
+    assert not dest.exists() and tmp.exists()

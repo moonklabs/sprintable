@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import uuid
 import zipfile
 from dataclasses import dataclass, field
@@ -380,18 +381,27 @@ class DestinationExistsError(FileExistsError):
 
 
 def _place_without_replacing(tmp: str | Path, dest: Path) -> None:
-    """put the finished temp file at `dest` only if nothing is there: a hard link fails with FileExistsError atomically, so two exports to the same new path cannot both win"""
+    """put the finished temp file at `dest` only if nothing is there: a hard link fails with FileExistsError atomically, so two exports to the same new path cannot both win. On a file
+    system without hard links the destination is created EXCLUSIVELY (`x`) and filled from the temp file — still never over a file that is there, but the file is visible while it is filled."""
     try:
         os.link(tmp, dest)
     except FileExistsError:
         raise DestinationExistsError(str(dest)) from None
     except OSError:
-        # a file system without hard links: the best that can be done is look first
-        if os.path.lexists(dest):
+        try:
+            with open(dest, "xb") as out, open(tmp, "rb") as src:
+                try:
+                    shutil.copyfileobj(src, out, 1 << 20)
+                except BaseException:
+                    out.close()
+                    os.unlink(dest)  # this call created `dest`: a half-copied one is not left
+                    raise
+        except FileExistsError:
             raise DestinationExistsError(str(dest)) from None
-        os.replace(tmp, dest)
-        return
-    os.unlink(tmp)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass  # the bundle IS at `dest`; a leftover temp file is harmless and says nothing about the export
 
 
 def _manifest(
