@@ -284,6 +284,10 @@ async def test_a_reimport_onto_a_server_with_the_same_container_names_is_not_a_c
         like_ours = StorageRoles(provider="local", memo="elsewhere", avatars="avatars", channel_media="channel-media")
         assert not (await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "diff", monkeypatch), roles=like_ours)).ok
         # the source's AVATARS container name is this server's ATTACHMENTS container name: not the same role, so a clash
+        # two target roles share a name and only one of them matches the source's: the other one makes it a clash
+        dup = StorageRoles(provider="local", memo="avatars", avatars="avatars", channel_media="channel-media")
+        assert not (await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "dup", monkeypatch), roles=StorageRoles(provider="local", memo="av-src", avatars="av-src", channel_media="channel-media"))).ok
+        assert dup
         crossed = StorageRoles(provider="local", memo="av-src", avatars="avatars", channel_media="channel-media")
         r = await import_command(target, bundle=bundle, dry_run=True, storage=_local(tmp_path / "crossed", monkeypatch), roles=crossed)
         assert not r.ok and any("named like one of this server's own containers" in n for n in r.notes)
@@ -405,3 +409,32 @@ def test_a_copy_that_fails_halfway_on_a_file_system_without_hard_links_leaves_no
     with pytest.raises(OSError):
         _place_without_replacing(tmp, dest)
     assert not dest.exists() and tmp.exists()
+
+
+def test_the_fallback_leaves_no_empty_file_when_the_temp_file_cannot_be_read_and_never_removes_a_swapped_in_file(tmp_path, monkeypatch):
+    import errno
+
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.exporter import _place_without_replacing
+
+    def no_links(a, b):
+        raise OSError(errno.ENOTSUP, "no hard links here")
+
+    monkeypatch.setattr(exporter.os, "link", no_links)
+    dest = tmp_path / "d.zip"
+    with pytest.raises(FileNotFoundError):
+        _place_without_replacing(tmp_path / "gone.part", dest)
+    assert not dest.exists()
+
+    tmp = tmp_path / "t.part"
+    tmp.write_bytes(b"bundle")
+
+    def swapped_then_fails(src, out, length=0):
+        os.unlink(dest)  # someone else replaces the path while this call copies
+        dest.write_bytes(b"someone else's bundle")
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(exporter.shutil, "copyfileobj", swapped_then_fails)
+    with pytest.raises(OSError):
+        _place_without_replacing(tmp, dest)
+    assert dest.read_bytes() == b"someone else's bundle"
