@@ -67,6 +67,8 @@ describe('cn() — ds 밀도 · 그림자 · 움직임 토큰(UI-3)', () => {
     expect(cn('h-ds-control', 'h-8')).toBe('h-8');
     expect(cn('h-ds-control-xs', 'h-8')).toBe('h-8'); // story 5186: 작은 단추(sm)의 높이도 호출부의 h-*가 덮는다(안 알리면 둘 다 남음)
     expect(cn('h-8', 'h-ds-control-xs')).toBe('h-ds-control-xs');
+    expect(cn('h-ds-tag-sm', 'h-8')).toBe('h-8'); // story 5186: 작은 칩(sm)의 높이도 호출부의 h-*가 덮는다
+    expect(cn('h-8', 'h-ds-tag-sm')).toBe('h-ds-tag-sm');
     expect(cn('size-4', 'size-ds-icon-md')).toBe('size-ds-icon-md'); // story 5048 ④-②: 아이콘 크기 단계가 호출부의 옛 size-*를 덮는다(안 알리면 둘 다 남음)
     expect(cn('size-ds-icon-sm', 'size-5')).toBe('size-5');
     expect(cn('h-8', 'h-ds-control')).toBe('h-ds-control');

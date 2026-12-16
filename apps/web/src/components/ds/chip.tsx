@@ -13,7 +13,7 @@ import { Icon, type IconName } from './icon';
  * 경계는 항상 중립 `ds-line`(뜻 색은 글과 옅은 바탕에만) — 색만으로 뜻을 싣지 않게 점 · 아이콘 · 글이 함께 간다.
  */
 export const chipVariants = cva(
-  'inline-flex h-ds-tag shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ds-tag border px-3 text-ds-mono-md tabular-nums', // story 5048 T0 ②a(키트): 태그 높이 28 · 좌우 12
+  'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ds-tag border text-ds-mono-md tabular-nums',
   {
     variants: {
       tone: {
@@ -26,8 +26,10 @@ export const chipVariants = cva(
       },
       // 4928: 기본 = 본문 글꼴(한국어 상태 · 이름). 칩 전체가 데이터(영문 키 · 모델 이름 · 형식 · 번호)면 mono — 호출처가 명시한다.
       mono: { true: 'font-mono', false: 'font-sans' },
+      // story 5048 T0 ②a(키트): 태그 높이 28 · 좌우 12 = md(기본). story 5186: sm = 촘촘한 줄 전용 20 · 좌우 8(글 12 한 줄이 들어가는 칩) — 기본이 아니다, 호출부가 size="sm"로 고른다.
+      size: { md: 'h-ds-tag px-3', sm: 'h-ds-tag-sm px-2' },
     },
-    defaultVariants: { tone: 'neutral', mono: false },
+    defaultVariants: { tone: 'neutral', mono: false, size: 'md' },
   },
 );
 
@@ -45,9 +47,9 @@ type ChipMarker = { dot?: false; icon?: IconName } | { dot: true; icon?: never }
 export type ChipProps = Omit<HTMLAttributes<HTMLSpanElement>, 'children'> & VariantProps<typeof chipVariants> & ChipMarker & { children: ReactNode };
 
 /** 글 앞 표시는 점(상태) **또는** 아이콘 하나 — 둘을 같이 주면(타입이 막는다) 점만 그린다. */
-export function Chip({ tone = 'neutral', mono = false, dot = false, icon, className, children, ...props }: ChipProps) {
+export function Chip({ tone = 'neutral', mono = false, size = 'md', dot = false, icon, className, children, ...props }: ChipProps) {
   return (
-    <span data-slot="ds-chip" data-tone={tone} className={cn(chipVariants({ tone, mono }), className)} {...props}>
+    <span data-slot="ds-chip" data-tone={tone} className={cn(chipVariants({ tone, mono, size }), className)} {...props}>
       {dot ? <span aria-hidden="true" data-chip-dot className={cn('size-1.5 shrink-0 rounded-full', DOT_BG[tone ?? 'neutral'])} /> : null}
       {icon && !dot ? <Icon name={icon} size={12} /> : null}
       {children}

@@ -36,6 +36,28 @@ describe('ds Input', () => {
     expect(cls).not.toMatch(/focus(-visible|-within)?:(ring|border)-ds-action/);
   });
 
+  it('⭐작은 크기 sm = 높이 24 · 좌우 12 · 글 13(lg) — 기본은 여전히 md(40 · 폰 44)이고, sm만 control-xs를 읽는다(story 5186)', async () => {
+    await render(<Input aria-label="찾기" size="sm" />);
+    const cls = input().className;
+    expect(cls).toContain('h-ds-control-xs');
+    expect(cls).toMatch(/(^|\s)px-3(\s|$)/);
+    expect(cls).not.toMatch(/(^|\s)px-4(\s|$)/);
+    expect(cls).toContain('lg:text-ds-small');
+    expect(cls).not.toContain('lg:text-ds-body');
+    expect(cls).toMatch(/(^|\s)text-base(\s|$)/); // 폰의 글 16(iOS 확대 방지)은 sm도 그대로
+    expect(cls).not.toMatch(/(^|\s)h-ds-control(\s|$)/);
+    expect(cls).not.toContain('touch:h-ds-touch');
+    expect(cls).toContain('border-ds-line-control'); // 얼굴(경계 · 바탕 · 초점 · 오류)은 md와 같다
+    expect(cls).toContain('focus-visible:border-ds-ink-2');
+    expect(cls).toContain('aria-invalid:border-ds-failed');
+    await render(<Input aria-label="이름" size="md" />);
+    expect(input().className).toMatch(/(^|\s)h-ds-control(\s|$)/);
+    expect(input().className).not.toContain('h-ds-control-xs');
+    await render(<Input aria-label="이름" />);
+    expect(input().className).toMatch(/(^|\s)h-ds-control(\s|$)/); // (the default is still the 40 one)
+    expect(input().getAttribute('size')).toBeNull(); // 이름 size는 네이티브 글자 수가 아니다
+  });
+
   it('⭐폰(coarse 포인터)은 높이 44 — 평소 36(h-9)은 그대로이고 호출부 className이 평소 높이를 줄여도 폰 44는 남는다', async () => {
     await render(<Input aria-label="이름" />);
     expect(input().className).toContain('touch:h-ds-touch');
