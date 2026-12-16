@@ -107,6 +107,8 @@
   --spacing-ds-control-xs: 1.5rem;
   --spacing-ds-row: 3.5rem;
   --spacing-ds-tag: 1.75rem;
+  /* story 5186 (PO 12-16): 촘촘한 도구 화면(데스크톱 앱의 «원격» 칩 · 점검 꼬리표 — 글 12 한 줄)용 «작은 칩» 하나 = 20. 기본 태그 28은 그대로이고, 이 값은 Chip size="sm"만 읽는다. */
+  --spacing-ds-tag-sm: 1.25rem;
   /* story 5048 ④ — 아이콘 크기 단계(키트 24 하나 · 글 14에 맞춰 20 = 조작 안): `size-ds-icon-sm|md|lg`. 12 · 14는 칩 · 배지 안에서만. ds `Icon`의 `size="sm|md|lg"`와 같은 값(icon.tsx ICON_SIZE). */
   --spacing-ds-icon-sm: 1rem;
   --spacing-ds-icon-md: 1.25rem;
