@@ -831,3 +831,39 @@ async def test_an_import_stopped_by_a_cancel_scope_still_takes_its_files_away(tm
                 await import_bundle(target, r, storage=Stopping(), roles=TGT)
         assert scope.cancelled_caught
     assert _tree(root) == {}
+
+
+async def _import_whose_commit_fails(tmp_path, monkeypatch, make_error, name):
+    from sqlalchemy.ext.asyncio import AsyncTransaction
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+
+    async def failing(self, *a, **k):
+        raise make_error()
+
+    monkeypatch.setattr(AsyncTransaction, "commit", failing)
+    async with _empty_server() as target:
+        with pytest.raises(Exception) as e:
+            await _import_to(tmp_path, monkeypatch, bundle, target, name=name)
+    return e.value, _tree(tmp_path / name)
+
+
+async def test_a_commit_the_database_answered_with_an_error_takes_the_files_away(tmp_path, monkeypatch):
+    """a deferred constraint at COMMIT (or a serialization failure): the server SAID no, the transaction is rolled back — nothing of this import may stay"""
+    from sqlalchemy.exc import IntegrityError
+
+    class Orig(Exception):
+        sqlstate = "23503"
+
+    err, tree = await _import_whose_commit_fails(tmp_path, monkeypatch, lambda: IntegrityError("COMMIT", {}, Orig("violates")), "refused")
+    assert tree == {} and not any("outcome is unknown" in n for n in getattr(err, "__notes__", []))
+
+
+async def test_a_commit_that_met_a_lost_connection_is_unknown_and_keeps_the_files(tmp_path, monkeypatch):
+    from sqlalchemy.exc import DBAPIError
+
+    class Orig(Exception):
+        sqlstate = "08006"
+
+    err, tree = await _import_whose_commit_fails(tmp_path, monkeypatch, lambda: DBAPIError("COMMIT", {}, Orig("connection failure")), "lostconn")
+    assert len(tree) == 7 and any("outcome is unknown" in n for n in err.__notes__)

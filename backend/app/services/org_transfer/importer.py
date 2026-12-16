@@ -397,7 +397,7 @@ async def import_bundle(
         except BaseException as exc:
             with anyio.CancelScope(shield=True):  # a cancelled import still takes its files away, and only THEN lets go of the locks (a rollback first would let another import adopt files about to be removed)
                 try:
-                    if commit_asked:
+                    if commit_asked and not _server_refused(exc):
                         # the commit was asked for and the answer never came (a connection lost on the way back): the rows MAY be in. A file left is an orphan at worst; a file taken away under
                         # committed rows is data loss — so nothing is removed, and the failure says so.
                         exc.add_note(f"the commit's outcome is unknown; the {len(created)} file(s) this import put were left in place")
@@ -413,6 +413,16 @@ async def import_bundle(
     report.addresses_rewritten = dict(sorted(rewriter.counts.rewritten.items()))
     report.addresses_left_as_written = dict(sorted(rewriter.counts.left_as_written.items()))
     return report
+
+
+def _server_refused(exc: BaseException) -> bool:
+    """True when the database ANSWERED the commit with an error (a deferred constraint, a serialization failure …): the transaction is certainly rolled back. A lost connection, a timeout, a
+    cancellation carry no such answer — then the commit's outcome is unknown. (Class 08 / 57P are connection and shutdown states: no answer.)"""
+    for e in (getattr(exc, "orig", None), getattr(getattr(exc, "orig", None), "__cause__", None), exc):
+        code = getattr(e, "sqlstate", None) or getattr(e, "pgcode", None)
+        if isinstance(code, str) and code:
+            return not code.startswith(("08", "57P", "53"))
+    return False
 
 
 async def _check_organization(conn: AsyncConnection, org: dict[str, Any]) -> None:
