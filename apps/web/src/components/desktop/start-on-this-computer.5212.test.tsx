@@ -108,6 +108,7 @@ describe('story 5212 — the one rule of the offer (PO 12-15: the four cases, an
     expect(startAnswerOf({ ok: true })).toEqual({ ok: true });
     expect(startAnswerOf({ ok: false, code: 'declined' })).toEqual({ ok: false, line: 'declined' });
     expect(startAnswerOf({ ok: false, code: 'busy' })).toEqual({ ok: false, line: 'appBusy' });
+    expect(startAnswerOf({ ok: false, code: 'box_open' })).toEqual({ ok: false, line: 'boxOpen' }); // story 5212 (PO 12-16): the app's open confirmation box was brought forward
     expect(startAnswerOf({ ok: false, code: 'ignored' })).toEqual({ ok: false, line: 'failed' });
     expect(startAnswerOf(null)).toEqual({ ok: false, line: 'failed' });
     expect(await pressStartOnThisComputer({ startHere: async () => { throw new Error('x'); } }, AGENT)).toEqual({ ok: false, line: 'failed' });
@@ -196,6 +197,24 @@ describe('story 5212 — the room\'s band', () => {
     expect(q('start-on-this-computer-line')?.getAttribute('data-state')).toBe('declined');
     expect(q('start-on-this-computer-line')?.textContent).toContain('[취소]');
   });
+  it('[PO 12-16] the app says its confirmation box is still open (box_open): the line asks the person to answer THAT box — never «restart the app» — in both languages', async () => {
+    setBridge(appBridge());
+    answer = { ok: false, code: 'box_open' };
+    await act(async () => { root.render(band()); });
+    await flush();
+    await act(async () => { (q('start-on-this-computer-button') as HTMLButtonElement).click(); });
+    await flush();
+    const line = q('start-on-this-computer-line');
+    expect(line?.getAttribute('data-state')).toBe('boxOpen');
+    expect(line?.textContent).toContain('열려 있는 확인 상자에 답해 주세요');
+    expect(line?.textContent).not.toContain('다시 켠');
+    await act(async () => { root.render(wrap(band().props.children, 'en')); });
+    await flush();
+    await act(async () => { (q('start-on-this-computer-button') as HTMLButtonElement).click(); });
+    await flush();
+    expect(q('start-on-this-computer-line')?.textContent).toContain('answer the confirmation box that is open');
+    expect(q('start-on-this-computer-line')?.textContent).not.toMatch(/Restart the app/i);
+  });
 });
 
 describe('story 5212 — the agent detail page\'s place', () => {
@@ -252,6 +271,16 @@ describe('story 5212 — the words and where the offer is placed (pins that go R
     expect(Object.keys(ko).sort()).toEqual(Object.keys(en).sort());
     expect(en.hint).toContain('[Set up]');
     expect(en.opened).toContain('[Move]');
+  });
+  it('[PO 12-16] the box_open line exists in both languages for both pages, says nothing of restarting the app, and the recruiter page reads the code', () => {
+    const ko = (koMessages as unknown as { desktop: { startOnThisComputer: Record<string, string> } }).desktop.startOnThisComputer;
+    const en = (enMessages as unknown as { desktop: { startOnThisComputer: Record<string, string> } }).desktop.startOnThisComputer;
+    expect(ko.boxOpen).toContain('열려 있는 확인 상자에 답해 주세요'); expect(ko.boxOpen).not.toMatch(/다시 켠|앱을 다시/);
+    expect(en.boxOpen).not.toMatch(/restart/i);
+    const rk = (koMessages as unknown as { recruiter: Record<string, string> }).recruiter; const re = (enMessages as unknown as { recruiter: Record<string, string> }).recruiter;
+    expect(rk.startHereBoxOpen).toContain('열려 있는 확인 상자에 답해 주세요'); expect(re.startHereBoxOpen).not.toMatch(/restart/i);
+    const rc = src('app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx');
+    expect(rc.split("t(startHere.code === 'box_open' ? 'startHereBoxOpen' : 'startHereFailed')").length - 1).toBe(3); // all three places
   });
   it('the three places mount the offer: the room\'s one-agent band · the row menu · the detail page', () => {
     expect(src('components/chat/chat-view.tsx')).toMatch(/<UnconnectedAgentStartBand[\s\S]*?agentId=\{unconnectedAgentParticipants\[0\]!\.member_id\}/);

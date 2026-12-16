@@ -1467,7 +1467,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
                       {scopeEmpty ? t('startHereNeedProject') : selectedRole ? t('startHereLine', { role: selectedRole.name }) : t('startHereNeedRole')}
                     </p>
                     {startHere.kind === 'failed' ? (
-                      <p role="alert" aria-live="assertive" className="text-xs text-foreground" data-testid="recruiter-start-here-failed">{t('startHereFailed')}</p>
+                      <p role="alert" aria-live="assertive" className="text-xs text-foreground" data-testid="recruiter-start-here-failed">{t(startHere.code === 'box_open' ? 'startHereBoxOpen' : 'startHereFailed')}</p>
                     ) : null}
                   </div>
                   <div className="space-y-1">
@@ -1659,7 +1659,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
                       <p role="status" aria-live="polite" className="text-xs text-foreground" data-testid="recruiter-start-here-opened">{t('startHereOpened')}</p>
                     ) : null}
                     {startHere.kind === 'failed' ? (
-                      <p role="alert" aria-live="assertive" className="text-xs text-foreground" data-testid="recruiter-start-here-failed">{t('startHereFailed')}</p>
+                      <p role="alert" aria-live="assertive" className="text-xs text-foreground" data-testid="recruiter-start-here-failed">{t(startHere.code === 'box_open' ? 'startHereBoxOpen' : 'startHereFailed')}</p>
                     ) : null}
                   </div>
                   <DesktopDownloadCard ctaVariant="outline" />
@@ -2119,7 +2119,7 @@ export function RecruiterClient({ projectId, orgId, showTopBar = true, onExit, i
                   <p role="status" aria-live="polite" className="text-xs text-foreground" data-testid="recruiter-start-here-opened">{t('startHereOpened')}</p>
                 ) : null}
                 {startHere.kind === 'failed' ? (
-                  <p role="alert" aria-live="assertive" className="text-xs text-foreground" data-testid="recruiter-start-here-failed">{t('startHereFailed')}</p>
+                  <p role="alert" aria-live="assertive" className="text-xs text-foreground" data-testid="recruiter-start-here-failed">{t(startHere.code === 'box_open' ? 'startHereBoxOpen' : 'startHereFailed')}</p>
                 ) : null}
                 {/* 4435: the switch is the app's own (its menu) — the page only says where (PO Q-a: a page never turns it on) */}
                 <p className="break-keep text-xs text-muted-foreground" data-testid="recruiter-own-mcp-note">{t('ownMcpNote')}</p>

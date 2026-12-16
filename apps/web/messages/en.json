@@ -7312,6 +7312,7 @@
     "startHere": "Start on this computer",
     "startHereOpened": "The app opened the setup screen — press [Start] there.",
     "startHereFailed": "The app couldn't open it — start the setup again from the app.",
+    "startHereBoxOpen": "Please answer the confirmation box that is open — it is now in front in the app window. If it still hasn't opened after you answer, press again.",
     "scopeLine": "Works in this project · {project}",
     "scopeLineMany": "Works in {n, plural, one {# project} other {# projects}} · {projects}",
     "scopeChange": "Change",
@@ -7824,6 +7825,7 @@
       "opened": "The app opened the setup screen with this agent already chosen. Press [Move], and when «Set up 1 agent on this Mac?» appears, press [Set up].",
       "declined": "You pressed [Cancel] in the Mac box, so nothing was started. To start it, press [Start on this computer] again.",
       "appBusy": "The app is busy with something else. Try [Start on this computer] again in a moment.",
+      "boxOpen": "Please answer the confirmation box that is open — it is now in front in the app window. If the agent still isn't on after you answer, press [Start on this computer] again.",
       "failed": "Could not start it on this computer. Restart the app and press [Start on this computer] again."
     },
     "serverHostAgent": {

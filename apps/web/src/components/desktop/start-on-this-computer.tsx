@@ -66,13 +66,14 @@ export function useOwnedSetups(bridge: SprintableDesktop | undefined, ids: reado
   return known;
 }
 
-export type StartAnswer = { ok: true } | { ok: false; line: 'declined' | 'appBusy' | 'failed' };
+export type StartAnswer = { ok: true } | { ok: false; line: 'declined' | 'appBusy' | 'boxOpen' | 'failed' };
 
-/** the app's answer (`{ok}` · `{ok:false, code}`) as the line the person reads; a throw is «failed» */
+/** the app's answer (`{ok}` · `{ok:false, code}`) as the line the person reads; a throw is «failed».
+ *  `box_open` (story 5212, PO 12-16): the app's confirmation box of an earlier setup is still open — the app brought it to the front and started nothing; the line asks the person to answer it (never «restart the app») */
 export function startAnswerOf(r: { ok: true } | { ok: false; code: string } | null | undefined): StartAnswer {
   if (r && r.ok === true) return { ok: true };
   const code = r && r.ok === false ? r.code : '';
-  return { ok: false, line: code === 'declined' ? 'declined' : code === 'busy' ? 'appBusy' : 'failed' };
+  return { ok: false, line: code === 'declined' ? 'declined' : code === 'busy' ? 'appBusy' : code === 'box_open' ? 'boxOpen' : 'failed' };
 }
 
 /** press: the page the app opens has the move chosen and THIS agent preselected (an app from before ignores the kind and opens the plain page — the person still reaches «이미 있는 에이전트 옮기기») */
@@ -91,7 +92,7 @@ export function useStartOffer(agentId: string, neverConnected: boolean | null | 
   return shown && bridge ? bridge : null;
 }
 
-type Press = 'idle' | 'busy' | 'ok' | 'declined' | 'appBusy' | 'failed';
+type Press = 'idle' | 'busy' | 'ok' | 'declined' | 'appBusy' | 'boxOpen' | 'failed';
 
 /** [이 컴퓨터에서 켜기] + the line under it (the app's answer, said) */
 export function StartOnThisComputerButton({ bridge, agentId, agentName }: { bridge: SprintableDesktop; agentId: string; agentName: string | null }) {
@@ -104,7 +105,7 @@ export function StartOnThisComputerButton({ bridge, agentId, agentName }: { brid
     const a = await pressStartOnThisComputer(bridge, agentId);
     setState(a.ok ? 'ok' : a.line);
   };
-  const line = state === 'ok' ? t('opened') : state === 'declined' ? t('declined') : state === 'appBusy' ? t('appBusy') : state === 'failed' ? t('failed') : state === 'busy' ? t('busy') : null;
+  const line = state === 'ok' ? t('opened') : state === 'declined' ? t('declined') : state === 'appBusy' ? t('appBusy') : state === 'boxOpen' ? t('boxOpen') : state === 'failed' ? t('failed') : state === 'busy' ? t('busy') : null;
   return (
     <span className="flex flex-col items-end gap-1" data-testid="start-on-this-computer">
       <Button type="button" variant="secondary" size="md" loading={state === 'busy'} aria-label={t('aria', { name: agentName || tc('agentUnnamed') })} onClick={() => void press()} data-testid="start-on-this-computer-button">
