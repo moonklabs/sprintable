@@ -30,7 +30,6 @@ CELLS_WRITE = ("response_kind", "idempotency")
 APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
-    ('GET', '/api/conversations/unread-count'),
     ('GET', '/api/conversations/{conversation_id}'),
     ('GET', '/api/conversations/{conversation_id}/messages'),
     ('GET', '/api/conversations/{conversation_id}/messages/search'),
@@ -263,6 +262,10 @@ def test_a_row_with_a_blank_cell_is_never_active():
     for key in ("GET /api/stories/{id}", "PATCH /api/stories/{id}"):
         assert key in c["resource_scope_notes"], f"the read fact for {key} must stay recorded"
     assert "n/a" not in json.dumps([r.get("resource_scope_check") for r in c["allow"]]), "no row may say n/a for the scope check"
+    # a list / stream row with no path id has a recorded read (or an honest «not read yet») — filling its cell is a change to the notes too
+    for r in c["allow"]:
+        if r["kind"] == "read" and "{" not in r["path"]:
+            assert f'GET {r["path"]}' in c["resource_scope_notes"], f'{r["path"]}: a read row without a path id needs a resource_scope_notes entry'
 
 
 def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
@@ -283,6 +286,7 @@ def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
         ("PATCH", "/api/stories/bulk"), ("POST", "/api/docs/reorder"), ("DELETE", "/api/stories/{id}"), ("DELETE", "/api/docs/{id}"), ("POST", "/api/conversations"),
         ("PATCH", "/api/conversations/{conversation_id}"), ("POST", "/api/conversations/{conversation_id}/participants"), ("POST", "/api/stories/{id}/workflow-line/withdraw"),
         ("GET", "/api/conversations/recent-outside-project"),  # its purpose is to show conversations OUTSIDE the bound project
+        ("GET", "/api/conversations/unread-count"),  # an organization-wide sum with no project filter
     }
     excl = {(r["method"], r["path"]) for r in c["excluded_routes"]}
     assert must_be_excluded <= excl, f"must stay excluded: {sorted(must_be_excluded - excl)}"

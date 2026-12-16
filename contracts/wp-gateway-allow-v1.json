@@ -22,6 +22,12 @@
     "work_item"
   ],
   "resource_scope_notes": {
+    "GET /api/conversations": "read (backend/app/routers/conversations.py list_conversations): `project_id` is only a filter — absent = ALL my rooms in the organization; `none` = rooms without a project (outside the bound project); `include_agent_conversations` is an admin view. To fill the cell the gateway must require `project_id` = the bound value, refuse `none` and refuse `include_agent_conversations`.",
+    "GET /api/docs": "read (apps/web/src/app/api/docs/route.ts GET): an `ids` batch branch answers org-wide WITHOUT project_id; otherwise `project_id` is required. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
+    "GET /api/stories": "read (apps/web/src/app/api/stories/route.ts GET): `project_id` is passed to the server only when present and there is an `ids` batch branch; absent = not narrowed to the bound project. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
+    "GET /api/stories/backlog": "not read yet — the cell stays blank until the project handling of this route is read",
+    "GET /api/docs/preview": "not read yet — the cell stays blank until the project handling of this route is read",
+    "GET /api/event-stream": "not read yet — a stream of events: whether the server limits it to the bound project is unread; the cell stays blank",
     "GET /api/stories/{id}": "read: the web route compares the story project with the caller project only for AGENT callers (apps/web/.../stories/[id]/route.ts GET); a person caller is left to the backend",
     "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
@@ -240,24 +246,6 @@
     {
       "method": "GET",
       "path": "/api/conversations/{conversation_id}/working",
-      "kind": "read",
-      "query": null,
-      "body": null,
-      "body_cap_bytes": 0,
-      "content_kind": "none",
-      "response_kind": null,
-      "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "response_kind",
-        "resource_scope_check"
-      ],
-      "active": false
-    },
-    {
-      "method": "GET",
-      "path": "/api/conversations/unread-count",
       "kind": "read",
       "query": null,
       "body": null,
@@ -963,6 +951,11 @@
       "method": "GET",
       "path": "/api/conversations/recent-outside-project",
       "reason": "its purpose is to show conversations OUTSIDE the bound project (web route header: «the caller's recent conversations outside the current project»); a bound session must not see them"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/unread-count",
+      "reason": "the count sums ALL the caller's rooms of the organization and the route has no project filter (backend get_unread_count_total docstring: «org-wide aggregate»); it cannot be limited to the bound project — reopen only if the server gains a project filter"
     },
     {
       "method": "GET",
