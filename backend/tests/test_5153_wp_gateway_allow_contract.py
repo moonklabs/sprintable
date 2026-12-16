@@ -463,3 +463,129 @@ def test_the_lexer_refuses_a_trailing_comment_that_holds_an_export():
     with pytest.raises(AssertionError):
         _code_only("const r = /\\/\\//; export async function GET() {}\n")
     assert "export const GET" in _code_only("// a note\nexport const GET = 1; // trailing note without the keyword\n")
+
+
+# ---- query cells (story 5153 · piece A.2): the closed list of query keys per row, classified against the real route's declared parameters ----
+QUERY_KEY = re.compile(r"^[a-z_]{1,40}$")
+# a key that names WHO or WHICH ORGANIZATION asks is never a query key of a row — the gateway binds the person and the project itself
+FORBIDDEN_QUERY_KEYS = {"org_id", "organization_id", "member_id", "user_id", "api_key", "token", "access_token", "authorization", "as_member", "x_org_id", "x_project_id"}
+
+
+def _proxy_target(r: dict) -> str:
+    """the backend path the web handler of this row proxies to, read from the route file: the handler is a plain `proxyToFastapi(request, <literal>)`; `${name}` -> `{name}`."""
+    web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
+    raw = web_file.read_text(encoding="utf-8")
+    code = _code_only(raw)
+    pat = r"export\s+(?:async\s+)?function\s+" + r["method"] + r"\b(.*?)(?=\nexport\s|\Z)"
+    h_raw, h_code = re.search(pat, raw, re.S), re.search(pat, code, re.S)
+    assert h_raw and h_code, f"{web_file}: no {r['method']} handler"
+    call_code = re.findall(r"proxyToFastapi\(\s*request\s*,\s*(?:''|``)", h_code.group(1))
+    call_raw = re.findall(r"proxyToFastapi\(\s*request\s*,\s*([`'\"])(.*?)\1", h_raw.group(1), re.S)
+    assert len(call_code) == 1 and len(call_raw) == 1, f"{web_file}: the {r['method']} handler must hold exactly one proxyToFastapi(request, <literal>) (a comment must not hold a second)"
+    return re.sub(r"\$\{(\w+)\}", r"{\1}", call_raw[0][1])
+
+
+def test_every_query_cell_is_classified_against_the_real_route_parameters(backend_app):
+    from fastapi.dependencies.utils import get_flat_dependant
+
+    c = _load()
+    filled = 0
+    for r in c["allow"]:
+        q = r.get("query")
+        where = f'{r["method"]} {r["path"]}'
+        if q is None:
+            assert "query" in r["blank_cells"] and r["active"] is False, f"{where}: a blank query cell keeps the row off"
+            assert "query_bound" not in r and "query_rejected" not in r, f"{where}: query_bound / query_rejected are only meaningful beside a filled query cell"
+            continue
+        filled += 1
+        bound, rejected = r["query_bound"], r["query_rejected"]
+        assert isinstance(q, list) and all(isinstance(k, str) for k in q), f"{where}: query is a list of keys"
+        assert len(set(q)) == len(q), f"{where}: a key is listed twice"
+        assert all(QUERY_KEY.match(k) for k in q + list(rejected)), f"{where}: a key outside [a-z_]{{1,40}} can never be carried as written"
+        assert not (set(q) | set(rejected)) & FORBIDDEN_QUERY_KEYS, f"{where}: a key that names who or which organization asks is never a row key"
+        assert set(bound) <= set(q) and len(set(bound)) == len(bound), f"{where}: every bound key is one of the row's keys"
+        assert not (set(q) & set(rejected)), f"{where}: a key is both carried and rejected"
+        assert all(isinstance(v, str) and len(v) >= 20 for v in rejected.values()), f"{where}: a rejected key needs its reason"
+        if r["kind"] == "read":  # a write row's backend_path is the one the body test already holds to the real model (its handlers also use zod and proxyToFastapiWithParams)
+            assert r["backend_path"] == _proxy_target(r), f"{where}: backend_path is not what the web handler proxies to"
+        route = _backend_route(backend_app, r["method"], r["backend_path"])
+        assert route is not None, f'{where}: {r["backend_path"]} is not a server route'
+        declared = {p.alias for p in get_flat_dependant(route.dependant).query_params}  # the route's own and its dependencies' parameters
+        assert set(q) <= declared, f"{where}: {sorted(set(q) - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
+        assert declared == set(q) | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (set(q) | set(rejected)))}"
+    assert filled == 6 + 10, "the six conversation reads (this piece) and the ten write rows have a filled query cell; stories and docs are a later piece"
+    # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
+    lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
+    assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
+    assert sorted(lst["query"]) == ["limit", "offset", "project_id"]
+    assert all(r["query"] == [] and r["query_bound"] == [] for r in c["allow"] if r["kind"] == "write"), "a write row carries no query key in v1 (a caller-chosen project is not carried)"
+    assert all(r["active"] is False for r in c["allow"]), "no row is on yet: a row needs every cell"
+
+
+# files that read the raw query WITHOUT declaring a parameter, each with what it does with it. A file that reads the raw query is a query key the `query` cells cannot see:
+# a new one fails this test and needs a decision here, not a silent pass. Found by walking the syntax tree of every backend/app file (so a read inside an f-string counts and a
+# docstring that merely names `query_params` does not).
+RAW_QUERY_READERS = {
+    "app/services/agent_action.py": "stores `request.url.query` in the snapshot of an agent action held for a person's approval, hashes it with the rest, and replays the stored request unchanged — the value never selects an object",
+    "app/services/tool_call_recording.py": "records `request.query_params` (and the matched route) into the server's tool-call log; masking and attribution read the recorded copy — no access decision depends on it",
+}
+_RAW_ATTRS = {"query_params", "_query_params", "query_string"}  # on anything
+_REQUEST_ONLY_ATTRS = {"url", "scope"}  # only on a name that is the request (a model's `.scope` or an attachment's `.url` is not)
+_REQUEST_NAMES = {"request", "req", "websocket", "ws"}
+
+
+def _raw_query_reads(source: str) -> list[int]:
+    """lines of a python file that read the raw query: `.query_params` / `._query_params` / `.query_string` on anything, `request.url` / `request.scope` (any alias is made from them), a `getattr`
+    with one of those names, or the string key `"query_string"` (an ASGI scope key). Fails closed: a file that does not parse raises."""
+    import ast
+
+    hits: list[int] = []
+    tree = ast.parse(source)
+    # `request.url.path` (and scheme / host) is not the query: those inner `request.url` nodes are set aside; any other use of `request.url` (`.query`, an alias, `str(...)`) is a read
+    path_only = {
+        id(n.value)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Attribute) and n.attr in {"path", "scheme", "hostname", "port", "netloc"} and isinstance(n.value, ast.Attribute) and n.value.attr == "url"
+    }
+    for node in ast.walk(tree):
+        if id(node) in path_only:
+            continue
+        if isinstance(node, ast.Attribute) and (node.attr in _RAW_ATTRS or (node.attr in _REQUEST_ONLY_ATTRS and isinstance(node.value, ast.Name) and node.value.id in _REQUEST_NAMES)):
+            hits.append(node.lineno)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in _RAW_ATTRS:
+            hits.append(node.lineno)  # getattr(request, "query_params") · scope["query_string"]
+    return hits
+
+
+def test_no_route_or_dependency_reads_the_raw_query_without_declaring_it():
+    app_root = ROOT / "backend" / "app"
+    found = {
+        str(path.relative_to(ROOT / "backend"))
+        for path in app_root.rglob("*.py")
+        if _raw_query_reads(path.read_text(encoding="utf-8"))
+    }
+    assert found == set(RAW_QUERY_READERS), f"the files that read the raw query changed — a key read this way is invisible to every `query` cell: +{sorted(found - set(RAW_QUERY_READERS))} -{sorted(set(RAW_QUERY_READERS) - found)}"
+    for name, why in RAW_QUERY_READERS.items():
+        assert not name.startswith(("app/routers/", "app/dependencies/")), f"{name}: a router or dependency may not read the raw query"
+        assert len(why) >= 40, f"{name}: say what it does with the query"
+
+
+@pytest.mark.parametrize(
+    "source, reads",
+    [
+        ("def f(request):\n    return request.query_params.get('a')\n", True),
+        ("def f(request):\n    url = request.url\n    return url.query\n", True),
+        ("def f(request):\n    return f\"{request.url.query}\"\n", True),
+        ("def f(request):\n    return getattr(request, 'query_params')\n", True),
+        ("def f(scope):\n    return scope['query_string']\n", True),
+        ("def f(request):\n    return request._query_params\n", True),
+        ("def f(request):\n    \"\"\"a note that names query_params and request.url\"\"\"\n    return 1  # query_params\n", False),
+        ("def f(query_params):\n    return query_params.get('x')\n", False),
+        ("def f(item):\n    return item.url.query\n", False),  # not a request: an attachment's url is not the request's
+        ("def f(request):\n    return request.url.path\n", False),  # the path is not the query
+        ("def f(request):\n    return request.url.path + request.url.query\n", True),
+        ("def f(request):\n    return str(request.url)\n", True),
+    ],
+)
+def test_the_raw_query_reader_sees_reads_not_notes(source, reads):
+    assert bool(_raw_query_reads(source)) is reads
