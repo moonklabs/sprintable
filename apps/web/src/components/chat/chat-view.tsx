@@ -8,6 +8,7 @@ import { ComposeMovedNotice } from './compose-moved-notice';
 import { useSendAttempts } from './use-send-attempts';
 import { ChevronLeft, RefreshCw } from 'lucide-react';
 import { UnconnectedAgentBand } from './unconnected-agent-band';
+import { UnconnectedAgentStartBand } from './unconnected-agent-start-band'; // story 5212: the one-agent band, with «이 컴퓨터에서 켜기» inside the Mac app
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -1350,11 +1351,19 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               판정을 만들지 않는다. 연결되면(다음 폴링 사이클, page.tsx fetchPresence 15s)
               participants의 verified가 갱신돼 이 배너는 조건이 저절로 꺼진다(자연 소멸,
               별도 dismiss 상태 불요). */}
-          {unconnectedAgentParticipants.length > 0 && (
+          {unconnectedAgentParticipants.length === 1 && (
+            // story 5212: ONE agent → inside the Mac app the band also offers [이 컴퓨터에서 켜기] (a browser: the same band as before)
+            <UnconnectedAgentStartBand
+              text={agentNotConnectedBannerText(unconnectedAgentParticipants[0]!, t, tc)}
+              href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
+              linkLabel={ta('viewConnectionSettings')}
+              agentId={unconnectedAgentParticipants[0]!.member_id}
+              agentName={unconnectedAgentParticipants[0]!.name}
+            />
+          )}
+          {unconnectedAgentParticipants.length > 1 && (
             <UnconnectedAgentBand
-              text={unconnectedAgentParticipants.length === 1
-                ? agentNotConnectedBannerText(unconnectedAgentParticipants[0]!, t, tc)
-                : t('agentNotConnectedBannerMulti', { count: unconnectedAgentParticipants.length })}
+              text={t('agentNotConnectedBannerMulti', { count: unconnectedAgentParticipants.length })}
               href={flatHref(`/organization/workforce/${unconnectedAgentParticipants[0]!.member_id}`)}
               linkLabel={ta('viewConnectionSettings')}
             />

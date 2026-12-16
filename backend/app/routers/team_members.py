@@ -563,11 +563,20 @@ async def create_team_member(
 async def get_team_member(
     id: uuid.UUID,
     repo: TeamMemberRepository = Depends(_get_repo),
+    session: AsyncSession = Depends(get_db),
+    org_id: uuid.UUID = Depends(get_verified_org_id),
 ) -> TeamMemberResponse:
     member = await repo.get(id) or await repo.get_projectless_agent(id)  # story 5057: the row of an agent that holds no project opens like any other
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")
-    return await _inject_online_single(TeamMemberResponse.model_validate(member), member.id)
+    resp = await _inject_online_single(TeamMemberResponse.model_validate(member), member.id)
+    if member.type == "agent":
+        # story 5212 — the agent's detail page (inside the Mac app) offers «이 컴퓨터에서 켜기» only to an agent that has NEVER connected (or whose computer is this one): it needs
+        # `verified` — the list already carries it (the same `get_verified_map`, no second definition); the single read left it None, so the page read the whole list again to find one agent.
+        from app.services.agent_verify import get_verified_map
+        verified_map = await get_verified_map(session, [member.id], org_id=org_id)
+        resp = resp.model_copy(update={"verified": verified_map.get(member.id)})
+    return resp
 
 
 _SELF_EDITABLE_HUMAN_FIELDS: frozenset[str] = frozenset({"name", "avatar_url", "color"})

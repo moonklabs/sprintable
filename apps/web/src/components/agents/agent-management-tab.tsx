@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -40,6 +40,8 @@ import { RowName } from '@/components/shared/row-name';
 import { StatusLabel } from '@/components/ds/status-label';
 import { Skeleton, SkeletonGroup } from '@/components/ds/skeleton';
 import { useAgentStates } from '@/hooks/use-agent-states';
+import { desktopApp, subscribeDesktopApp, type SprintableDesktop } from '@/lib/desktop-app';
+import { boundIdsToAsk, pressStartOnThisComputer, rowMenuOffersStart, useOwnedSetups } from '@/components/desktop/start-on-this-computer'; // story 5212: the row menu's «이 컴퓨터에서 켜기»
 import { sessionStateLabel, shownState } from '@/components/chat/agent-session-strip';
 import { limitHeld, limitLooksAgain } from '@/lib/agent-session-limit';
 import { stateMark, type AgentStateRow } from '@/lib/agent-state-list';
@@ -159,8 +161,12 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
   const rowLabels = useMemo(() => memberRowLabels(agents, tc, (a) => agentRoleLabel(a.role, to) ?? ''), [agents, tc, to]);
 
   // story 4889 (W1): the list reads the SAME live state as the DM strip and the Today list (one read: /api/agents/desktop-sessions) — a row of an agent on a computer wears its state
-  const { rows: stateRows } = useAgentStates();
+  const { rows: stateRows, loaded: statesLoaded } = useAgentStates();
   const stateByAgent = useMemo(() => new Map(stateRows.map((r) => [r.agent_id, r])), [stateRows]);
+  // story 5212: inside the Mac app an agent that no computer runs (never connected · or bound to THIS computer) gets «이 컴퓨터에서 켜기» in its row menu (the rule is start-on-this-computer.tsx's `startOfferShown` — the same one the room's band uses)
+  const inMacApp = useSyncExternalStore<SprintableDesktop | undefined>(subscribeDesktopApp, desktopApp, () => undefined);
+  const tStart = useTranslations('desktop.startOnThisComputer');
+  const ownedSetups = useOwnedSetups(inMacApp, boundIdsToAsk(stateRows)); // the app's yes/no per bound setup (by ID — two Macs can share a name)
   const [grantCounts, setGrantCounts] = useState<Record<string, number>>({});
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -330,6 +336,12 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
     const list: RowAction[] = [];
     if (!isSystemPublisher(agent.runtime_type) && agent.verified === false) {
       list.push({ key: 'connection', label: ta('viewConnectionSettings'), icon: 'link', onSelect: () => router.push(flatHref(`/organization/workforce/${agent.id}`)) });
+    }
+    if (inMacApp && rowMenuOffersStart({ bridge: inMacApp, statesLoaded, row: stateByAgent.get(agent.id), verified: agent.verified, owned: ownedSetups, systemPublisher: isSystemPublisher(agent.runtime_type) })) {
+      list.push({
+        key: 'startHere', label: tStart('label'), icon: 'play_arrow',
+        onSelect: () => { void pressStartOnThisComputer(inMacApp, agent.id).then((a) => setMessage(a.ok ? { type: 'success', text: tStart('opened') } : { type: 'error', text: tStart(a.line) })); },
+      });
     }
     if (canManageAgentActivation(isAdmin)) {
       // story #3592(§17-20 ⑧·§22-18 동형) — the toggle's name carries the row's ordinal; story #3608 — «…» is spelled as a word. The menu item says what it does now.
