@@ -9,7 +9,7 @@ Two kinds of reference: the DECLARED foreign keys (read from the models), and th
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import app.models  # noqa: F401
 from app.core.database import Base
@@ -101,14 +101,6 @@ TYPED_REFS: dict[tuple[str, str], str] = {
     ("evidence", "work_item_id"): "work_item_type", ("gate", "work_item_id"): "work_item_type",
 }
 
-#: typed references whose row may be GONE by design — a deletion log names the thing that was deleted. For these a row is left out only when the id is positively a row of ANOTHER
-#: organization; an id that names nothing stays as written, and the importer does not count it as dangling
-ABSENT_OK_TYPED: frozenset[tuple[str, str]] = frozenset({("deletion_audit_logs", "entity_id")})
-
-#: soft references to a CARRIED table whose row is meant to outlive what it names: a published post stays when the story it came from is deleted (the story route hard-deletes it).
-#: Same rule as above: only a row of ANOTHER organization is refused
-ABSENT_OK_SOFT: frozenset[tuple[str, str]] = frozenset({("site_posts", "source_story_id")})
-
 #: ids of rows in a table the bundle does NOT carry (a connection, a desktop setup …): checked against THAT table — the id must be a row of this organization — and kept
 #: (the new server makes the row again; piece 2's import says how many such references it met). column → the not-carried table
 EXCLUDED_TARGETS: dict[tuple[str, str], str] = {
@@ -149,7 +141,7 @@ class RefRule:
     declared: bool
     target_column: str = "id"
     type_column: str | None = None  # the column that says what kind of row the id is (then `targets` is empty and `ENTITY_TABLE` decides)
-    absent_ok: bool = False  # the id may name a row that is not there (a table the bundle does not carry · a deleted thing a log names): only a row of ANOTHER organization is refused
+    absent_ok: bool = False  # the id may name no row at all (a deleted story, an erased user, a computer setup that was removed): the source holds the row that way, so it moves that way — only a row of ANOTHER organization is refused. True for every reference the database does not enforce
 
     @property
     def carried(self) -> bool:
@@ -178,14 +170,15 @@ def ref_rules() -> list[RefRule]:
             elif _MEMBER_RE.search(c.name) or c.name in PERSON_COLUMNS:
                 rules.append(RefRule(n, c.name, ("members", "users"), bool(c.nullable), False))
             elif (n, c.name) in TYPED_REFS:
-                rules.append(RefRule(n, c.name, (), bool(c.nullable), False, type_column=TYPED_REFS[(n, c.name)], absent_ok=(n, c.name) in ABSENT_OK_TYPED))
+                rules.append(RefRule(n, c.name, (), bool(c.nullable), False, type_column=TYPED_REFS[(n, c.name)]))
             elif (n, c.name) in EXCLUDED_TARGETS:
-                rules.append(RefRule(n, c.name, (EXCLUDED_TARGETS[(n, c.name)],), bool(c.nullable), False, absent_ok=True))
+                rules.append(RefRule(n, c.name, (EXCLUDED_TARGETS[(n, c.name)],), bool(c.nullable), False))
             elif (n, c.name) in SOFT_TARGETS:
-                rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False, absent_ok=(n, c.name) in ABSENT_OK_SOFT))
+                rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False))
             elif (target := _named_table(c.name, carried)) is not None and target != n:
                 rules.append(RefRule(n, c.name, (target,), bool(c.nullable), False))
-    return rules
+    # what the database enforces (a declared foreign key) cannot name nothing; every other reference may, and the source holds such a row as it is
+    return [replace(r, absent_ok=not r.declared) for r in rules]
 
 
 def _named_table(column: str, carried: set[str]) -> str | None:

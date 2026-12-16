@@ -172,38 +172,66 @@ async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleRea
             raise ImportRefused("a table the last check reads is held by a writer on this server", [f"no lock within {LOCK_TIMEOUT} (or a deadlock with another writer) — nothing was written; try again"]) from exc
         raise
     await conn.execute(text("SELECT set_config('lock_timeout', :t, true)"), {"t": previous})
-    problems: list[str] = []
+    by_table: dict[str, list[Any]] = {}
     for rule in rules:
-        by_target: dict[str, set[str]] = {}
-        unknown = 0
-        for row in reader.rows(rule.table):
-            v = row.get(rule.column)
-            if v is None:
-                continue
-            canon = _canonical_id(v)
-            if rule.type_column is not None:
-                target = ENTITY_TABLE.get(row.get(rule.type_column) or "")
-                if target is None:
-                    unknown += 1  # a type word the list does not know cannot be told apart: refused, as the exporter would have cut it
+        by_table.setdefault(rule.table, []).append(rule)
+
+    def target_of(rule: Any, row: dict[str, Any]) -> tuple[str, ...] | None:
+        """the tables an id of this row may name (None: a type word the reference list does not know)"""
+        if rule.type_column is not None:
+            t = ENTITY_TABLE.get(row.get(rule.type_column) or "")
+            return None if t is None else (t,)
+        return tuple(rule.targets)
+
+    # pass 1: the ids each target table is asked about — once per table, not once per column
+    wanted: dict[str, set[str]] = {}
+    unknown: dict[str, int] = {}
+    for table, trules in by_table.items():
+        for row in reader.rows(table):
+            for rule in trules:
+                v = row.get(rule.column)
+                if v is None:
                     continue
-                by_target.setdefault(target, set()).add(canon)
-            else:
-                for t in rule.targets:
-                    by_target.setdefault(t, set()).add(canon)
-        if unknown:
-            problems.append(f"{rule.table}.{rule.column}: {unknown} row(s) of a type the reference list does not know")
-        foreign: set[str] = set()
-        for target, ids in by_target.items():
-            if target not in present:
-                continue  # a table this database does not have names no row
-            tbl = Base.metadata.tables[target]
-            wanted = sorted(ids)
-            for i in range(0, len(wanted), 5000):
-                chunk = [uuid.UUID(x) for x in wanted[i:i + 5000]]
-                foreign.update(str(x) for x in (await conn.execute(select(tbl.c.id).where(tbl.c.id.in_(chunk), row_of_another_organization(target, mine)))).scalars())
-        if foreign:
-            n = sum(1 for row in reader.rows(rule.table) if row.get(rule.column) is not None and _canonical_id(row[rule.column]) in foreign)
-            problems.append(f"{rule.table}.{rule.column}: {n} row(s) name a row that belongs to another organization on this server (e.g. {', '.join(sorted(foreign)[:3])})")
+                targets = target_of(rule, row)
+                if targets is None:
+                    key = f"{rule.table}.{rule.column}"
+                    unknown[key] = unknown.get(key, 0) + 1  # a type word the list does not know cannot be told apart: refused, as the exporter would have cut it
+                    continue
+                canon = _canonical_id(v)
+                for t in targets:
+                    wanted.setdefault(t, set()).add(canon)
+    foreign: dict[str, set[str]] = {}
+    for target, ids in wanted.items():
+        if target not in present:
+            continue  # a table this database does not have names no row
+        tbl = Base.metadata.tables[target]
+        ordered = sorted(ids)
+        found: set[str] = set()
+        for i in range(0, len(ordered), 5000):
+            chunk = [uuid.UUID(x) for x in ordered[i:i + 5000]]
+            found.update(str(x) for x in (await conn.execute(select(tbl.c.id).where(tbl.c.id.in_(chunk), row_of_another_organization(target, mine)))).scalars())
+        if found:
+            foreign[target] = found
+    problems = [f"{k}: {n} row(s) of a type the reference list does not know" for k, n in sorted(unknown.items())]
+    if not foreign:
+        return problems
+    # pass 2 (only when something is foreign): which rows, per column
+    hits: dict[str, int] = {}
+    examples: dict[str, set[str]] = {}
+    for table, trules in by_table.items():
+        for row in reader.rows(table):
+            for rule in trules:
+                v = row.get(rule.column)
+                targets = target_of(rule, row) if v is not None else None
+                if not targets:
+                    continue
+                canon = _canonical_id(v)
+                if any(canon in foreign.get(t, ()) for t in targets):
+                    key = f"{rule.table}.{rule.column}"
+                    hits[key] = hits.get(key, 0) + 1
+                    examples.setdefault(key, set()).add(canon)
+    for key in sorted(hits):
+        problems.append(f"{key}: {hits[key]} row(s) name a row that belongs to another organization on this server (e.g. {', '.join(sorted(examples[key])[:3])})")
     return problems
 
 
