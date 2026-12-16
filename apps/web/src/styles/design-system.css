@@ -103,6 +103,8 @@
   --spacing-ds-control: 2.5rem;
   --spacing-ds-touch: 2.75rem;
   --spacing-ds-control-xl: 3rem;
+  /* story 5186 (PO 12-16): 촘촘한 도구 화면(데스크톱 앱의 에이전트 목록 줄 — 줄 높이 34 안에 단추가 들어가야 함)용 «작은 단추» 하나 = 24. 조작 높이 40 하나는 그대로이고, 이 값은 Button size="sm"만 읽는다(키트 밖 손으로 줄인 h-6 · h-7을 한 이름으로 모으는 자리). 폰은 touch 변형이 44로 끌어올린다. */
+  --spacing-ds-control-xs: 1.5rem;
   --spacing-ds-row: 3.5rem;
   --spacing-ds-tag: 1.75rem;
   /* story 5048 ④ — 아이콘 크기 단계(키트 24 하나 · 글 14에 맞춰 20 = 조작 안): `size-ds-icon-sm|md|lg`. 12 · 14는 칩 · 배지 안에서만. ds `Icon`의 `size="sm|md|lg"`와 같은 값(icon.tsx ICON_SIZE). */

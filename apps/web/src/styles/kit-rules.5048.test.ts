@@ -77,6 +77,11 @@ describe('키트 규칙 ① 크기 · 여백 — 간격 단계 · 조작 높이 
     expect(rem('ds-tag')).toBe(28);
   });
 
+  it('⭐작은 단추 24는 Button size="sm" 하나만 읽는다 — 조작 높이 40 하나의 예외가 아니라 촘촘한 줄 전용 크기(story 5186)', () => {
+    expect(rem('ds-control-xs')).toBe(24);
+    expect(rem('ds-control-xs')).toBeLessThan(rem('ds-control-sm'));
+  });
+
   it('⭐부품 규격의 큰 높이: 상단 막대 64 · 대화 머리 80 · 대화 목록 줄 60(story 5048 채팅 밀도: 88 → 60) · 탐색 항목 폭 240', () => {
     expect([rem('ds-bar'), rem('ds-head'), rem('ds-chat-row'), rem('ds-nav-item')]).toEqual([64, 80, 60, 240]);
     expect(px(/--container-ds-bubble:\s*([\d.]+)rem;/, themeStatic) * 16).toBe(480); // story 5048 ②c: 말풍선 최대 폭(--container-ds-bubble)
