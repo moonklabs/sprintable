@@ -45,7 +45,7 @@ class RefIndex:
 
     def dangles(self, rule: RefRule, value: str | None, row: dict | None = None) -> bool:
         if value is None or rule.absent_ok:
-            return False
+            return False  # an `absent_ok` id may name nothing; whether it names ANOTHER organization's row on this server is asked by importer.refs_into_other_organizations
         if rule.type_column is not None:
             target = ENTITY_TABLE.get((row or {}).get(rule.type_column) or "")
             return target is None or value not in self.ids.get(target, ())
