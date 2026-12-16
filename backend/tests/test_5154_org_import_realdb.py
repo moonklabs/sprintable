@@ -234,9 +234,7 @@ async def test_a_declared_foreign_key_that_lands_outside_the_bundle_is_named_bef
         assert await _count(target, "organizations") == 0
 
 
-async def test_a_person_with_the_same_email_under_another_id_is_refused_unless_mapped_and_then_is_one_person(tmp_path):
-    from sqlalchemy import func, select
-
+async def test_a_person_with_the_same_email_under_another_id_is_refused_and_a_user_map_is_refused_until_piece_5(tmp_path):
     from app.core.database import Base
     from app.services.org_transfer.bundle import BundleReader
     from app.services.org_transfer.importer import ImportRefused, import_bundle
@@ -249,24 +247,15 @@ async def test_a_person_with_the_same_email_under_another_id_is_refused_unless_m
             await c.execute(T["users"].insert().values(id=mine, email=ids["email"].upper(), hashed_password="x"))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target, r)
-        assert "users.email" in str(e.value) and "user_map" in str(e.value) and await _count(target, "organizations") == 0
+        assert "users.email" in str(e.value) and "piece 5" in str(e.value) and await _count(target, "organizations") == 0
 
-        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e2:
-            await import_bundle(target, r, user_map={str(ids["user"]): str(uuid.uuid4())})
-        assert "this server does not have" in str(e2.value)
-        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e3:
-            await import_bundle(target, r, user_map={str(uuid.uuid4()): str(mine)})
-        assert "the bundle does not hold" in str(e3.value)
-
-        with BundleReader(bundle) as r:
-            rep = await import_bundle(target, r, user_map={str(ids["user"]): str(mine)})
-        assert rep.tables["users"].mapped_away == 1 and rep.tables["users"].inserted == 0
-        async with target.connect() as c:
-            assert (await c.execute(select(func.count()).select_from(T["users"]))).scalar_one() == 1
-            assert (await c.execute(select(T["members"].c.user_id).where(T["members"].c.id == ids["owner_member"]))).scalar_one() == mine
-            assert (await c.execute(select(T["org_members"].c.user_id).where(T["org_members"].c.org_id == ids["org"]))).scalar_one() == mine
-            # the person that was already here keeps their own password (the bundle never held one)
-            assert (await c.execute(select(T["users"].c.hashed_password).where(T["users"].c.id == mine))).scalar_one() == "x"
+        # a user_map would rewrite only some of the columns that name a person: a typed reference (notifications.reference_id, activity_events.object_id) would keep the bundle's id
+        # and point at nobody. It is refused whole — before anything is read from the database — and nothing is written, dry run or not.
+        for dry in (False, True):
+            with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e2:
+                await import_bundle(target, r, user_map={str(ids["user"]): str(mine)}, dry_run=dry)
+            assert "piece 5" in str(e2.value) and "user_map names 1 person" in str(e2.value)
+            assert await _count(target, "organizations") == 0 and await _count(target, "members") == 0
 
 
 async def test_a_bundle_that_is_damaged_or_does_not_fit_is_refused_before_anything_is_written(tmp_path):
@@ -527,3 +516,73 @@ async def test_a_number_the_bundle_brought_is_not_handed_out_again_by_the_server
             ins = text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key) VALUES (:id, :org, :p, 'x', now(), 'zz-next') RETURNING activity_seq")
             nxt = (await c.execute(ins, {"id": uuid.uuid4(), "org": ids["org"], "p": ids["project"]})).scalar_one()
         assert nxt > number
+
+
+async def test_a_row_already_here_with_another_circular_link_is_refused_not_left_wrong(tmp_path):
+    """the links that circle back are written only for rows this run inserted; a row that is already on the server with another value must not stay wrong in silence"""
+    from sqlalchemy import text
+
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await import_bundle(target, r)
+        async with target.begin() as c:
+            await c.execute(text("UPDATE docs SET parent_id = NULL WHERE id = :i"), {"i": ids["x"]["doc2"]})
+        before = await _count(target, "docs")
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "docs.parent_id" in str(e.value) and "1 row(s)" in str(e.value)
+        async with target.connect() as c:
+            assert (await c.execute(text("SELECT parent_id FROM docs WHERE id = :i"), {"i": ids["x"]["doc2"]})).scalar_one() is None
+        assert await _count(target, "docs") == before
+        # the same bundle again, with nothing changed, is still a quiet no-op
+        async with target.begin() as c:
+            await c.execute(text("UPDATE docs SET parent_id = :p WHERE id = :i"), {"p": ids["doc"], "i": ids["x"]["doc2"]})
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r)).inserted_total == 0
+
+
+async def test_a_reference_to_a_table_the_bundle_does_not_carry_is_kept_and_counted_in_the_report(tmp_path):
+    """session_records.setup_id points at a desktop setup — a table no bundle carries, and a column the database has no key on: kept as it is, and the report says how many"""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path)
+
+    def add_record(table, rows):
+        if table != "session_records":
+            return rows
+        return [{"id": str(uuid.uuid4()), "seq": 1_000_000 + uuid.uuid4().int % 1_000_000_000, "org_id": str(ids["org"]), "setup_id": str(uuid.uuid4()), "owner_id": str(ids["owner_member"]),
+                 "conversation_id": str(ids["conv"]), "record_id": "r1", "kind": "chat_line", "rec_gen": 1, "writer": "w", "epoch": 1, "ctr": 1, "byte_size": 1, "envelope": {"a": 1},
+                 "created_at": "2026-01-01T00:00:00+00:00", "replaced_at": None, "deleted_at": None}]
+
+    with_record = _rewrite(bundle, tmp_path / "with_record.zip", add_record)
+    async with _empty_server() as target:
+        with BundleReader(with_record) as r:
+            rep = await import_bundle(target, r)
+        assert rep.tables["session_records"].inserted == 1
+        assert rep.kept_refs_to_tables_not_carried.get("session_records.setup_id") == 1
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r, dry_run=True)).kept_refs_to_tables_not_carried.get("session_records.setup_id") is None
+
+
+async def test_a_counter_that_is_already_ahead_is_left_alone_and_one_not_yet_called_is_moved_when_it_would_collide(tmp_path):
+    from sqlalchemy import text
+
+    from app.services.org_transfer.importer import advance_sequences
+
+    nxt = text("SELECT nextval(pg_get_serial_sequence('activity_events', 'activity_seq'))")
+    async with _empty_server() as target:
+        async with target.begin() as c:
+            await c.execute(text("INSERT INTO activity_events (activity_id, org_id, project_id, verb, occurred_at, dedup_key, activity_seq) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'x', now(), 'a', 50)"))
+        await _ddl(target, "ALTER TABLE activity_events ALTER COLUMN activity_seq RESTART WITH 100")  # not called: the next number is 100
+        async with target.begin() as c:
+            assert await advance_sequences(c, ["activity_events"]) == []  # 50 < 100: nothing to move
+            assert (await c.execute(nxt)).scalar_one() == 100
+        await _ddl(target, "ALTER TABLE activity_events ALTER COLUMN activity_seq RESTART WITH 50")  # not called, next would be 50 — a taken number
+        async with target.begin() as c:
+            assert await advance_sequences(c, ["activity_events"]) == ["activity_events.activity_seq"]
+            assert (await c.execute(nxt)).scalar_one() == 51

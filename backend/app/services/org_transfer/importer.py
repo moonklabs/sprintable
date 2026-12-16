@@ -25,6 +25,7 @@ from app.services.org_transfer.bundle import BundleError, BundleReader
 from app.services.org_transfer.decode import decode_value
 from app.services.org_transfer.exporter import table_where
 from app.services.org_transfer.plan import build_plan
+from app.services.org_transfer.ref_rules import ref_rules
 from app.services.org_transfer.refs import Dangling, RefIndex, audit, unchecked_soft_columns
 from app.services.org_transfer.registry import EXCLUDE, TABLES
 
@@ -63,6 +64,7 @@ class ImportReport:
     user_map: dict[str, str] = field(default_factory=dict)
     dangling: list[Dangling] = field(default_factory=list)
     unchecked_soft_columns: list[str] = field(default_factory=list)
+    kept_refs_to_tables_not_carried: dict[str, int] = field(default_factory=dict)  # "table.column" → rows whose value points at a table the bundle does not carry (kept as it is, by design)
     sequences_moved: list[str] = field(default_factory=list)  # "table.column" whose sequence was moved past the imported numbers
 
     @property
@@ -113,6 +115,19 @@ async def live_foreign_keys(conn: AsyncConnection, names: list[str]) -> tuple[tu
     return tuple((r[0], r[1], r[2], bool(r[3])) for r in rows)
 
 
+def kept_refs_to_tables_not_carried(reader: BundleReader) -> dict[str, int]:
+    """A few columns point at a row of a table the bundle never carries (session_records.setup_id → a desktop setup, a channel connection …). The value is kept — the new server makes that row
+    again, and the database has no key on such a column — so nothing refuses; this counts them so the person reads how many rows hold a reference nobody on this server answers yet."""
+    out: dict[str, int] = {}
+    for rule in ref_rules():
+        if rule.table not in reader.tables or rule.type_column is not None or not rule.targets or rule.carried:
+            continue
+        n = sum(1 for row in reader.rows(rule.table) if row.get(rule.column) is not None)
+        if n:
+            out[f"{rule.table}.{rule.column}"] = n
+    return out
+
+
 async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str]:
     """Rows come in with their own numbers (an identity or serial column is written explicitly, to keep the bundle's order), so the sequence behind such a column is moved past the
     largest number in the table — otherwise the server's next ordinary insert takes a number a taken row already has. Never moves a sequence back. Returns what it moved, as "table.column"."""
@@ -123,12 +138,15 @@ async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str
         "AND pg_get_serial_sequence(quote_ident(cl.relname), a.attname) IS NOT NULL ORDER BY 1, 2"), {"names": list(names)})).all()
     quote = conn.dialect.identifier_preparer.quote
     moved: list[str] = []
+    # two imports of different organizations hold different organization locks; this one lock makes them take turns here, so neither reads a counter the other is about to move
+    await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
     for table, column, seq in cols:
         top = (await conn.execute(text(f"SELECT max({quote(column)}) FROM {quote(table)}"))).scalar_one()  # noqa: S608 — names come from the catalog, quoted
         if top is None:
             continue
         last, called = (await conn.execute(text(f"SELECT last_value, is_called FROM {seq}"))).one()  # noqa: S608 — `seq` is the catalog's own quoted name
-        if top > (last if called else 0):
+        # the next number the sequence hands out is last+step when it has been called, and `last` itself when it has not (a sequence restarted at 100): the numbers taken are below it
+        if (top > last) if called else (top >= last):
             await conn.execute(text("SELECT setval(CAST(:seq AS regclass), :top, true)"), {"seq": seq, "top": top})
             moved.append(f"{table}.{column}")
     return moved
@@ -181,6 +199,10 @@ async def import_bundle(
     if dangling not in ("refuse", "empty"):
         raise ValueError("dangling must be 'refuse' or 'empty'")
     user_map = {str(k): str(v) for k, v in (user_map or {}).items()}
+    if user_map:
+        # the mapping below rewrites only the columns named in USER_REF_COLUMNS; a reference TYPED as a user (notifications.reference_id, activity_events.object_id …) would keep the bundle's
+        # id and point at nobody — wrong data without a word. Until piece 5 of story 5154 (people and agents re-connect) does the whole job, a map is refused, nothing is written.
+        raise ImportRefused("mapping people onto this server's users is not supported yet (story 5154, piece 5)", [f"user_map names {len(user_map)} person(s); import without it — people are re-connected in piece 5"])
     org = reader.manifest["organization"]
     report = ImportReport(organization=org, dry_run=dry_run, user_map=dict(user_map), unchecked_soft_columns=unchecked_soft_columns())
 
@@ -190,6 +212,7 @@ async def import_bundle(
     if problems:
         raise ImportRefused("the bundle's tables do not fit this server's", problems)
     index = RefIndex(reader)
+    report.kept_refs_to_tables_not_carried = kept_refs_to_tables_not_carried(reader)
     found = audit(reader, index)
     report.dangling = found
     hard = [d for d in found if dangling == "refuse" or not d.nullable]
@@ -256,7 +279,7 @@ async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: d
             continue
         other = by_email.get(email)
         if other is not None and other != bundle_id:
-            collisions.append(f"users.email {email!r}: this server has that e-mail under another user id — say who they are here (user_map {bundle_id} → {other}) or leave them out")
+            collisions.append(f"users.email {email!r}: this server has that e-mail under another user id — this server cannot take them in yet (mapping people comes with story 5154 piece 5)")
     if collisions:
         raise ImportRefused("people of the bundle collide with people already on this server", collisions)
     return set(user_map)
@@ -295,6 +318,12 @@ async def _insert_table(
         if missing_pks:
             there = await _present(conn, tbl, pk, missing_pks)
             rep.already_there += len(there)
+            if deferred_cols and there:
+                # a row that was already here keeps what it has — but a link the bundle fills in LATER (parent_id, thread_id …) is only ever written for rows this run inserted, so a row
+                # that is here with another value for it would stay wrong without a word. Said out loud instead.
+                differs = await _deferred_differs(conn, tbl, pk, deferred_cols, [raw for raw in pending_raw if tuple(str(raw[c]) for c in pk) in there])
+                if differs:
+                    raise ImportRefused(f"rows of {table} already on this server differ from the bundle in a link that is put in place after all tables are in", differs)
             lost = [k for k in missing_pks if k not in there]
             if lost:
                 raise ImportRefused(
@@ -340,6 +369,21 @@ async def _apply_deferred(conn: AsyncConnection, table: str, later: list[dict[st
         keep = {k.name: tbl.c[k.name] for k in tbl.c if k.onupdate is not None and k.name != c}
         stmt = update(tbl).where(*[tbl.c[p] == bindparam("k" + str(i)) for i, p in enumerate(pk)]).values({c: bindparam("v"), **keep})
         await conn.execute(stmt, rows_c)
+
+
+async def _deferred_differs(conn: AsyncConnection, tbl: Any, pk: list[str], cols: tuple[str, ...], raws: list[dict[str, Any]]) -> list[str]:
+    """`table.column: N row(s) here hold another value than the bundle (e.g. id …)` for every deferred link column where rows that are already on this server differ from the bundle"""
+    bad: dict[str, list[str]] = {}
+    for raw in raws:
+        cond = [tbl.c[p] == decode_value(tbl.c[p].type, raw[p]) for p in pk]
+        have = (await conn.execute(select(*[tbl.c[c] for c in cols]).where(*cond))).first()
+        if have is None:
+            continue
+        for c, v in zip(cols, have):
+            want = raw.get(c)
+            if (None if v is None else str(v)) != (None if want is None else str(want)):
+                bad.setdefault(c, []).append("/".join(str(raw[p]) for p in pk))
+    return [f"{tbl.name}.{c}: {len(ids)} row(s) here hold another value than the bundle (e.g. id {ids[0]})" for c, ids in sorted(bad.items())]
 
 
 async def _present(conn: AsyncConnection, tbl: Any, pk: list[str], keys: list[tuple[str, ...]]) -> set[tuple[str, ...]]:
