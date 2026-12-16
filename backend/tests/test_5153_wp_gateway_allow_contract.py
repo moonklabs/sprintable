@@ -74,6 +74,13 @@ def _brace(path: str) -> str:
     return re.sub(r"\[([A-Za-z_]+)\]", r"{\1}", path)
 
 
+def _refuse_a_hidden_export(text: str, start: int, end: int) -> None:
+    """fail closed: a comment that follows CODE on its line and contains an `export` is what a regex literal like `/\\/\\//` looks like to this lexer (the rest of the line, a real export included, would be eaten)."""
+    line_start = text.rfind("\n", 0, start) + 1
+    if text[line_start:start].strip() and re.search(r"\bexport\b", text[start:end]):
+        raise AssertionError(f"a comment after code on one line contains `export` — the lexer cannot tell it from a regex literal: {text[line_start:end][:80]!r}")
+
+
 def _code_only(text: str) -> str:
     """comments removed and the INSIDE of every string / template literal blanked — a lexer pass, so `"export const GET"` in a string and a `//` inside `"https://x"` neither add nor hide an export.
     Fails closed: a string, template or block comment that does not end before the end of the file raises (a regex literal holding a quote can do that — add a form here, do not skip the file)."""
@@ -83,11 +90,14 @@ def _code_only(text: str) -> str:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
         if ch == "/" and nxt == "/":
-            while i < n and text[i] != "\n":
-                i += 1
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            _refuse_a_hidden_export(text, i, j)
+            i = j
         elif ch == "/" and nxt == "*":
             j = text.find("*/", i + 2)
             assert j != -1, "unterminated block comment"
+            _refuse_a_hidden_export(text, i, j + 2)
             i = j + 2
         elif ch in "\"'`":
             q = ch
@@ -443,3 +453,10 @@ def test_the_code_only_lexer_sees_exports_not_strings_or_comments(source, expect
 def test_the_lexer_fails_closed_on_an_unterminated_string():
     with pytest.raises(AssertionError):
         _code_only('const a = "never ends;\nexport const GET = 1;')
+
+
+def test_the_lexer_refuses_a_trailing_comment_that_holds_an_export():
+    # a regex literal `/\\/\\//` reads as a comment start to this lexer; refusing beats silently hiding the real export that follows on the same line
+    with pytest.raises(AssertionError):
+        _code_only("const r = /\\/\\//; export async function GET() {}\n")
+    assert "export const GET" in _code_only("// a note\nexport const GET = 1; // trailing note without the keyword\n")
