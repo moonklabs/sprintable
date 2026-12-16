@@ -74,8 +74,36 @@ def _brace(path: str) -> str:
     return re.sub(r"\[([A-Za-z_]+)\]", r"{\1}", path)
 
 
-def _strip_comments(text: str) -> str:
-    return re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+def _code_only(text: str) -> str:
+    """comments removed and the INSIDE of every string / template literal blanked — a lexer pass, so `"export const GET"` in a string and a `//` inside `"https://x"` neither add nor hide an export.
+    Fails closed: a string, template or block comment that does not end before the end of the file raises (a regex literal holding a quote can do that — add a form here, do not skip the file)."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "*":
+            j = text.find("*/", i + 2)
+            assert j != -1, "unterminated block comment"
+            i = j + 2
+        elif ch in "\"'`":
+            q = ch
+            i += 1
+            while i < n and text[i] != q:
+                i += 2 if text[i] == "\\" else 1
+            assert i < n, "unterminated string or template literal"
+            i += 1
+            out.append(q + q)
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+_strip_comments = _code_only
 
 
 UNMODELLED_EXPORT = re.compile(r"export\s*\{|export\s+const\s*\{|export\s*\*|export\s+default\b")
@@ -98,6 +126,7 @@ def _inventory() -> set[tuple[str, str]]:
             rel = "/api/" + os.path.relpath(dirpath, API_ROOT).replace(os.sep, "/")
             if Path(dirpath) == API_ROOT:
                 rel = "/api"
+            assert not any(seg.startswith(("(", "@", "_")) for seg in rel.split("/")), f"{rel}: a route group / parallel slot / private folder changes the URL Next serves — model it before classifying"
             for m in found:
                 inv.add((m, _brace(rel)))
     return inv
@@ -289,9 +318,10 @@ def test_every_body_field_of_a_write_row_is_classified_against_the_real_model(ba
         # the web route file really is the chain the row names
         web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
         web_text = web_file.read_text(encoding="utf-8")
+        web_text = _code_only(web_text)
         handler = re.search(r"export\s+(?:async\s+)?function\s+" + r["method"] + r"\b(.*?)(?=\nexport\s|\Z)", web_text, re.S)
         assert handler, f"{web_file}: no {r['method']} handler"
-        htext = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", handler.group(1), flags=re.S))  # comments name functions too
+        htext = _code_only(handler.group(1))  # comments and strings name functions too
         if chain["kind"] == "proxy":
             assert "proxyToFastapi" in htext and chain.get("file") is None, f'{r["method"]} {r["path"]}: the file says proxy, the handler is not a plain proxy'
             assert "Service(" not in htext and ".safeParse(" not in htext and "parseBody(" not in htext, f'{r["method"]} {r["path"]}: the proxy handler also parses or calls a service'
@@ -392,3 +422,24 @@ def test_the_table_carries_nothing_until_a_row_is_complete():
     for r in c["allow"]:
         assert not carries(c, r["method"], r["path"].replace("{", "x").replace("}", "")) or r["active"]
     assert c["active_rows"] == 0, "a row became active: its cells were filled — update this test with the review that filled them"
+
+@pytest.mark.parametrize(
+    "source,expect_export_get,expect_unmodelled",
+    [
+        ('const note = "export const GET";\nexport async function POST() {}\n', False, False),  # a string is not an export
+        ("const note = `export const GET`;\nexport async function POST() {}\n", False, False),
+        ('const u = "https://x"; export { POST };\nexport async function GET() {}\n', True, True),  # `//` inside a string must not eat the real export
+        ("// export const GET = 1\nexport async function POST() {}\n", False, False),
+        ("/* export const GET = 1 */\nexport async function POST() {}\n", False, False),
+        ("export const GET = async () => {};\n", True, False),
+    ],
+)
+def test_the_code_only_lexer_sees_exports_not_strings_or_comments(source, expect_export_get, expect_unmodelled):
+    code = _code_only(source)
+    assert bool(re.search(r"export\s+(?:async\s+function|const)\s+GET\b", code)) == expect_export_get
+    assert bool(UNMODELLED_EXPORT.search(code)) == expect_unmodelled
+
+
+def test_the_lexer_fails_closed_on_an_unterminated_string():
+    with pytest.raises(AssertionError):
+        _code_only('const a = "never ends;\nexport const GET = 1;')
