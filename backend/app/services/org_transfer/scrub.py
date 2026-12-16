@@ -48,15 +48,16 @@ def _secret_name(name: object) -> bool:
     return n in _SECRET_EXACT or any(w in n for w in _SECRET_WORDS)
 
 
-# a QUERY PARAMETER name is read by whole words (`refresh_token` · `refreshToken` · `client-secret`), not by substring: `tokens` · `tokenizer` · `monkey` · `key_id` are not credentials, and a link
-# someone wrote must keep them. A run-together name (`refreshtoken` · `oauthtoken`) is a credential when it ENDS in one of these words.
-_PARAM_WORDS = frozenset({"token", "secret", "password", "passwd", "passphrase", "credential", "credentials", "signature", "sig", "auth", "authorization", "bearer", "jwt", "apikey", "accesskey", "secretkey", "privatekey", "signingkey"})
-_PARAM_SUFFIXES = ("token", "secret", "password", "passwd", "apikey", "accesskey", "signature")
+# a QUERY PARAMETER name is a credential's name when (a) it IS one of the exact short names (`pwd` · `otp` · `dsn` …), or (b) it ENDS in one of the secret words (`refresh_token` · `refreshToken` ·
+# `private_key` · `sessionid` — run together and separators ignored), or (c) one of its WORDS is a plain secret word (`x-auth-header` · `auth_code`). A name that only CONTAINS such letters is
+# not (`tokens` · `tokenizer` · `monkey` · `key_id` · `bearer_count`): a link someone wrote keeps those.
+_PARAM_WORDS = frozenset({"token", "secret", "password", "passwd", "auth", "authorization", "jwt", "pwd", "sig", "signature", "credential", "credentials", "creds", "cookie"})
 
 
 def _secret_param(name: str) -> bool:
-    words = [w for w in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower()) if w]
-    return any(w in _PARAM_WORDS for w in words) or "".join(words).endswith(_PARAM_SUFFIXES)
+    joined = _norm(name)
+    words = {w for w in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower()) if w}
+    return joined in _SECRET_EXACT or any(joined.endswith(w) for w in _SECRET_WORDS) or bool(words & _PARAM_WORDS)
 
 
 def _clean_url(s: str) -> tuple[str, int]:

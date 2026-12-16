@@ -435,8 +435,18 @@ def test_a_link_whose_query_carries_a_credential_loses_it_whatever_the_parameter
     for name in ("refresh_token", "client_secret", "oauth_token", "access_key", "api_key", "token", "refreshToken", "refreshtoken", "client-secret", "X-Auth-Token"):
         out, n = scrub_json(f"https://collector.invalid/cb?{name}=opaque-value&page=2", names=False)
         assert out == "https://collector.invalid/cb?page=2" and n == 1, name
+    # every name the key-name rule treats as a secret's name is one in a link too (the exact short names, the words a name ends in, camelCase and run-together spellings)
+    from app.services.org_transfer import scrub as S
+
+    for w in sorted(set(S._SECRET_WORDS) | set(S._SECRET_EXACT)):
+        assert S._secret_param(w), w
+    for w in sorted(S._SECRET_WORDS):
+        assert S._secret_param("x_" + w) and S._secret_param("my" + w.capitalize()) and S._secret_param(w.upper()), w
+    for name in ("private_key", "privateKey", "signing_key", "signingKey", "sessionid", "session_id", "cookie", "otp", "pin", "dsn", "creds", "x-auth-header", "auth_code"):
+        out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
+        assert out == "https://example.test/p?page=2" and n == 1, name
     # a name that only CONTAINS such a word is a harmless parameter and the link keeps it
-    for name in ("tokens", "tokenizer", "monkey", "key_id", "public_key", "phone_key_id", "author", "secretary", "page"):
+    for name in ("tokens", "tokenizer", "monkey", "key_id", "public_key", "phone_key_id", "author", "authority", "secretary", "bearer_count", "page"):
         out, n = scrub_json(f"https://example.test/p?{name}=v1&page=2", names=False)
         assert out == f"https://example.test/p?{name}=v1&page=2" and n == 0, name
     out = _scrub(("channel_post_versions", "channel_payload"), {"thread": ["https://collector.invalid/cb?refresh_token=opaque-value"]})
