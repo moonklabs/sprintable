@@ -55,7 +55,7 @@ def _clean_url(s: str) -> tuple[str, int]:
         return s, 0
     kept, dropped = [], 0
     for part in m.group(2).split("&"):
-        if part and _SIGNED_PARAM.match(part.split("=", 1)[0]):
+        if part and (_SIGNED_PARAM.match(part.split("=", 1)[0]) or _secret_name(part.split("=", 1)[0])):
             dropped += 1
         elif part:
             kept.append(part)

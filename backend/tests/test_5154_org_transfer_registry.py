@@ -367,7 +367,8 @@ _KEEPS = [
     (("agent_watches", "target"), {"repo": "owner/name", "service": "backend", "commit": "b" * 40, "pr": 7}),
     (("channel_post_versions", "channel_payload"), {"title": "A title", "tags": ["x", "y"], "categoryId": "22", "privacyStatus": "public", "thread": ["one", "two"], "subject": "News"}),
     (("entity_references", "proof_payload"), {"conversation_id": _DOC}),
-    (("evidence", "payload"), {"kind": "generation_cost", "cost_minor": 120, "event": "reserved", "stage": "storyboard", "recorded_by": "platform"}),
+    (("evidence", "payload"), {"kind": "generation_cost", "cost_minor": 120, "event": "reserved", "stage": "storyboard", "recorded_by": "platform", "publication_id": _DOC, "comment_id": _DOC, "sequence": 2}),
+    (("workflow_execution_logs", "event_context"), {"event_type": "story.status_changed", "metadata": {"story_id": _DOC}}),
     (("recipe_repeat_schedules", "last_payload_snapshot"), {"channel": "threads", "source_doc_id": _DOC, "previous_output_doc_id": _DOC}),
     (("workflow_line_step_runs", "quorum_policy"), {"type": "count", "count": 2, "reject_policy": "any_reject_blocks"}),
     (("event_definitions", "payload_schema"), {"type": "object", "required": ["stage"], "properties": {"stage": {"type": "string", "enum": ["a", "b"]}}}),
@@ -418,3 +419,46 @@ def test_the_buttons_auth_hint_of_a_block_template_is_dropped_because_its_key_is
     # key name «auth» is secret-shaped, so the scrubber nulls the hint. Known, harmless loss — pinned so a change is seen.
     doc = {"blocks": [{"type": "actions", "actions": [{"label": "Go", "action": "publish", "definition_key": "org.x.go", "auth": {"human_only": True, "role": ["org_owner"]}}]}]}
     assert _scrub(("event_definitions", "block_template"), doc)["blocks"][0]["actions"][0]["auth"] is None
+
+
+def test_a_rule_event_parameter_that_names_a_story_keeps_the_story_of_this_organization_only():
+    cond = {"event_params": {"story_id": [_DOC, _OTHER], "new_status": ["done"]}}
+    out = _scrub(("agent_routing_rules", "conditions"), cond, ids={_DOC})
+    assert out == {"event_params": {"story_id": [_DOC, None], "new_status": ["done"]}}
+
+
+def test_a_link_whose_query_carries_a_credential_loses_it_whatever_the_parameter_is_called():
+    from app.services.org_transfer.scrub import scrub_json
+
+    for name in ("refresh_token", "client_secret", "oauth_token", "access_key", "api_key", "token"):
+        out, n = scrub_json(f"https://collector.invalid/cb?{name}=opaque-value&page=2", names=False)
+        assert out == "https://collector.invalid/cb?page=2" and n == 1, name
+    out = _scrub(("channel_post_versions", "channel_payload"), {"thread": ["https://collector.invalid/cb?refresh_token=opaque-value"]})
+    assert out == {"thread": ["https://collector.invalid/cb"]}
+
+
+def test_a_workflow_line_config_lints_the_same_after_the_scrub_as_before():
+    # the publish lint re-runs on an imported draft: a key it reads must survive, or a draft the source refused would pass on the new server (and the other way round)
+    from app.services.workflow_line_config import lint_config
+
+    bad = {"name": "line", "steps": [
+        {"step_key": "s1", "step_type": "human-gate", "from_status": "a", "to_status": "b", "approval_policy": {"self_approval": "allow_only"}},
+        {"step_key": "s2", "step_type": "human-gate", "from_status": "b", "to_status": "c", "approval_policy": {"approvers": ["self"]}, "assignee_policy": {"fallback": "x"},
+         "sla_policy": {"on_timeout": "auto_approve"}, "routing_rules": [{"mode": "all", "decision": "auto_route", "catch_all": True, "conditions": [{"field": "risk_level", "op": "eq", "value": "x"}]}],
+         "on_approve": {"emit_event": "not_a_known_event"}},
+    ]}
+    good = {"name": "line", "steps": [{"step_key": "s1", "step_type": "human-gate", "from_status": "a", "to_status": "b", "approval_policy": {"approver_role": "po"}, "assignee_policy": {"fallback_role": "po"}}]}
+    for cfg in (bad, good):
+        scrubbed = _scrub(("workflow_line_definition_versions", "config"), cfg)
+        assert [e["rule"] for e in lint_config(scrubbed)] == [e["rule"] for e in lint_config(cfg)]
+    assert {e["rule"] for e in lint_config(bad)} >= {"self_approval_only", "catch_all_auto_route", "high_risk_timeout_auto_approve", "event_not_in_allowlist"}
+
+
+def test_the_tables_whose_ids_an_allowed_key_names_are_declared():
+    # each is named by a key that stays: a post gate's draft_id / version_id (site_posts.py:585 · channel_posts), a repeat schedule's doc ids, a story proof's conversation_id, a routing
+    # rule's event_params story / task / goal / sprint ids (rule_evaluator.py:86-94), an evidence row's publication_id / comment_id (x_publish_budget.py:98), a publish gate's version_id
+    # (workflow_line_config.py:289), a routing-rule snapshot's deployment_id. A table missing here makes every such id come out blank — silently.
+    assert {
+        "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions", "docs", "conversations", "agent_deployments", "stories", "tasks", "goals", "sprints",
+        "channel_publications", "channel_post_comments", "workflow_line_definition_versions",
+    } <= set(R.ID_NAMING_TABLES)

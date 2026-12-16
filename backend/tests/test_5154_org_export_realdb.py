@@ -613,7 +613,8 @@ async def test_the_ids_an_allowed_key_may_name_are_this_organizations_rows_of_th
                 assert not (theirs - own) & ids_a, f"{t}: another organization's id is in this organization's set"
                 seen[t] = len(own)
             # the seed has docs and a conversation, so the new tables are really exercised
-            assert seen["docs"] > 0 and seen["conversations"] > 0 and seen["projects"] > 0
+            assert seen["docs"] > 0 and seen["conversations"] > 0 and seen["projects"] > 0 and seen["stories"] > 0
+            assert str(a["story"]) in ids_a and str(b["story"]) not in ids_a and str(b["doc"]) not in ids_a
             assert ids_b.isdisjoint({str(i) for i in (await conn.execute(select(Base.metadata.tables["docs"].c.id).where(table_where("docs", a["org"])))).scalars()})
     finally:
         await engine.dispose()

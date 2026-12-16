@@ -214,8 +214,10 @@ JSON_ALLOWED_KEYS.update({
     ("agent_watches", "target"): frozenset({"repo", "service", "commit"}),
     ("channel_post_versions", "channel_payload"): frozenset({"privacyStatus", "categoryId", "title", "subject", "tags", "thread"}),
     ("entity_references", "proof_payload"): frozenset({"conversation_id"}),
-    ("evidence", "payload"): frozenset({"kind", "event", "snapshot_kind", "stage", "recorded_by"}),
+    ("evidence", "payload"): frozenset({"kind", "event", "snapshot_kind", "stage", "recorded_by", "publication_id", "comment_id"}),
     ("recipe_repeat_schedules", "last_payload_snapshot"): frozenset({"channel", "source_doc_id", "previous_output_doc_id"}),
+    # run history: `metadata.story_id` is the board chip and the duplicate-run guard (workflow_trigger.py:55 · workflow_executions.py:99); the rest is words about the event
+    ("workflow_execution_logs", "event_context"): frozenset({"story_id", "event_type", "trigger_type_slug"}),
     ("workflow_line_step_runs", "quorum_policy"): frozenset({"type", "reject_policy"}),
     ("event_definitions", "payload_schema"): frozenset({"type", "format", "enum", "required", "const", "pattern", "title", "$schema"}),
     ("event_definitions", "routing"): frozenset({"kind", "target", "member_id_field"}),
@@ -227,7 +229,7 @@ JSON_ALLOWED_KEYS.update({
     ("event_definitions", "role_actor_kinds"): frozenset({"*"}),
     ("workflow_line_definition_versions", "config"): frozenset({
         "name", "rollout_mode", "from_status", "to_status", "step_type", "gate_type", "enforcement", "on_timeout", "escalate_to", "step_key", "event_type", "emit_event", "mode",
-        "decision", "field", "op", "approvers", "approver_role", "role", "fallback", "deputy", "fallback_role",
+        "decision", "field", "op", "approvers", "approver_role", "self_approval", "role", "fallback", "deputy", "fallback_role",
     }),
     ("workflow_versions", "snapshot"): frozenset({
         "agent_id", "persona_id", "deployment_id", "forward_to_agent_id", "match_type", "target_runtime", "target_model", "auto_reply_mode", "type", "assign_to_role", "target_status",
@@ -241,7 +243,7 @@ JSON_REVIEWED_EMPTY: dict[tuple[str, str], str] = {
     ("activity_events", "payload"): "a derived copy of notification events (titles · message previews); the page falls back to the object id when the words are missing",
     ("agent_audit_logs", "payload"): "audit history; no code reads it back (it holds typed commands and error text)",
     ("agent_deployments", "failure_detail"): "the failure of one past attempt (error text), cleared on the next success; never read back as configuration",
-    ("agent_hitl_requests", "metadata"): "open or decided approval requests (a stored API call with its body; expire in 24 hours): unsafe to carry, re-asked on the new server",
+    ("agent_hitl_requests", "metadata"): "the stored API call of an approval request, with its body: unsafe to carry. A request still pending arrives without it and pressing approve answers 409 AGENT_ACTION_SNAPSHOT_INVALID (agent_actions.py:253) — nothing runs; such a request expires in 24 hours anyway and the agent has to ask again",
     ("agent_routing_rules", "metadata"): "template labels and an undo copy no screen reads; the one key the code reads (from_workflow_template) is a boolean and stays",
     ("agent_watches", "fired_fact"): "the record of a watch that has fired (includes a person's login); only listed back to the agent",
     ("channel_post_comments", "raw"): "a raw copy of the provider's comment (other people's words and names); never read back",
@@ -254,7 +256,6 @@ JSON_REVIEWED_EMPTY: dict[tuple[str, str], str] = {
     ("publication_commands", "failure_detail"): "the status of a past attempt, cleared on retry; it only drives a banner",
     ("session_records", "envelope"): "sealed end-to-end text and signatures of the person's own devices: carrying blanked pieces would leave a record nobody can verify (see the story: decision pending)",
     ("workflow_execution_logs", "action"): "a snapshot of a routing rule that the rule table itself keeps",
-    ("workflow_execution_logs", "event_context"): "run history; story_id is only a board chip and a duplicate-run guard",
     ("workflow_line_definition_versions", "lint_errors"): "derived: recomputed on every save and publish request",
     ("workflow_line_step_runs", "risk_snapshot"): "no writer; the code reads two booleans, which stay",
     ("workflow_line_step_runs", "routing_context"): "an audit record of one routing decision; the stored value is never read back",
@@ -289,6 +290,9 @@ ID_NAMING_TABLES: tuple[str, ...] = (
     "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions",
     # piece 3: the other rows an allowed key names — a doc (recipe repeat schedules), a conversation (a story's chat proof), a deployment (a routing-rule snapshot)
     "docs", "conversations", "agent_deployments",
+    # the rows an event-parameter / evidence / gate key names: stories · tasks · goals · sprints (a routing rule's event_params, rule_evaluator.py:86-94), a publication and a comment
+    # (an evidence row's idempotency key, x_publish_budget.py:98), a workflow line's version (a publish gate's version_id, workflow_line_config.py:289)
+    "stories", "tasks", "goals", "sprints", "channel_publications", "channel_post_comments", "workflow_line_definition_versions",
 )
 
 
