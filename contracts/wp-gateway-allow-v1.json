@@ -12,7 +12,8 @@
     "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
     "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
-    "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read."
+    "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read.",
+    "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused)."
   ],
   "link_fields": [
     "epic_id",
@@ -156,8 +157,19 @@
     {
       "method": "GET",
       "path": "/api/conversations",
+      "backend_path": "/api/v2/conversations",
       "kind": "read",
-      "query": null,
+      "query": [
+        "project_id",
+        "limit",
+        "offset"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "include_agent_conversations": "an admin view of the agents' rooms of one project; the paired person is not given it (it widens the list beyond the person's own rooms) — and it only works together with a project id"
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -165,7 +177,6 @@
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "query",
         "response_kind",
         "resource_scope_check"
       ],
@@ -174,8 +185,11 @@
     {
       "method": "GET",
       "path": "/api/conversations/{conversation_id}",
+      "backend_path": "/api/v2/conversations/{conversation_id}",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -183,7 +197,6 @@
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "query",
         "response_kind",
         "resource_scope_check"
       ],
@@ -192,8 +205,17 @@
     {
       "method": "GET",
       "path": "/api/conversations/{conversation_id}/messages",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages",
       "kind": "read",
-      "query": null,
+      "query": [
+        "limit",
+        "before",
+        "after",
+        "around",
+        "thread_id"
+      ],
+      "query_bound": [],
+      "query_rejected": {},
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -201,7 +223,6 @@
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "query",
         "response_kind",
         "resource_scope_check"
       ],
@@ -210,8 +231,11 @@
     {
       "method": "GET",
       "path": "/api/conversations/{conversation_id}/messages/{message_id}",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -219,7 +243,6 @@
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "query",
         "response_kind",
         "resource_scope_check"
       ],
@@ -228,8 +251,15 @@
     {
       "method": "GET",
       "path": "/api/conversations/{conversation_id}/messages/search",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/search",
       "kind": "read",
-      "query": null,
+      "query": [
+        "q",
+        "limit",
+        "cursor"
+      ],
+      "query_bound": [],
+      "query_rejected": {},
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -237,7 +267,6 @@
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "query",
         "response_kind",
         "resource_scope_check"
       ],
@@ -246,8 +275,11 @@
     {
       "method": "GET",
       "path": "/api/conversations/{conversation_id}/working",
+      "backend_path": "/api/v2/conversations/{conversation_id}/working",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -255,7 +287,6 @@
       "idempotency": "n/a",
       "resource_scope_check": null,
       "blank_cells": [
-        "query",
         "response_kind",
         "resource_scope_check"
       ],
@@ -558,6 +589,8 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": {
         "model": "app.routers.conversations:HttpSendMessageRequest",
         "allowed": [
@@ -604,6 +637,8 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": {
         "model": "app.routers.conversations:MarkReadRequest",
         "allowed": [
@@ -633,6 +668,8 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": {
         "model": "app.routers.conversations:BlockAnswerBody",
         "allowed": [
@@ -664,6 +701,8 @@
         "schema": "createStorySchema"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": {
         "model": "zod:packages/shared/src/schemas/stories.ts#createStorySchema",
         "allowed": [
@@ -711,6 +750,10 @@
         "schema": "updateStorySchema"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
       "body": {
         "model": "zod:packages/shared/src/schemas/stories.ts#updateStorySchema",
         "allowed": [
@@ -757,6 +800,10 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
       "body": {
         "model": "app.schemas.story:StoryStatusUpdate",
         "allowed": [
@@ -786,6 +833,10 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
       "body": {
         "model": null,
         "allowed": [
@@ -818,6 +869,8 @@
         "schema": "createDocSchema"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {},
       "body": {
         "model": "zod:packages/shared/src/schemas/docs.ts#createDocSchema",
         "allowed": [
@@ -858,6 +911,10 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
       "body": {
         "model": "app.schemas.doc:DocUpdate",
         "allowed": [
@@ -901,6 +958,10 @@
         "kind": "proxy"
       },
       "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
       "body": {
         "model": null,
         "allowed": [
