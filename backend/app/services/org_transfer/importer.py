@@ -15,6 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 from sqlalchemy import bindparam, func, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
@@ -354,6 +355,8 @@ async def import_bundle(
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
+            # the transaction waits idle while files are put (minutes, for a large bundle): this server's default idle-in-transaction timeout must not end it
+            await conn.execute(text("SET LOCAL idle_in_transaction_session_timeout = 0"))
             # one import at a time per database, taken FIRST (before this import has written a row): two imports that each held row locks and then asked for this lock would wait on each other
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('org-import:sequences'))"))
             await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"org-import:{org['id']}"})
@@ -390,9 +393,10 @@ async def import_bundle(
                 report.sequences_moved = await advance_sequences(conn, list(reader.tables))
                 await trans.commit()
         except BaseException as exc:
-            if trans.is_active:
-                await trans.rollback()
-            left = await remove_created(storage, created)
+            with anyio.CancelScope(shield=True):  # a cancelled import still takes its files away, and only THEN lets go of the locks (a rollback first would let another import adopt files about to be removed)
+                left = await remove_created(storage, created)
+                if trans.is_active:
+                    await trans.rollback()
             if left:
                 exc.add_note(f"{len(left)} file(s) this import put could not be removed again: {left[:5]}")
             raise

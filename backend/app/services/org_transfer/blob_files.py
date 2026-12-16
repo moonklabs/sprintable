@@ -38,7 +38,9 @@ def _is_not_found(exc: BaseException) -> bool:
     return False
 
 
-async def _read(provider: StorageProvider, ref: BlobRef) -> tuple[str, bytes | None]:
+async def _read(provider: StorageProvider, ref: BlobRef, size: int | None = None) -> tuple[str, bytes | None]:
+    if size is not None and size > MAX_BLOB_BYTES:
+        return TOO_LARGE, None  # the storage says how big it is: a file over the cap is never downloaded
     try:
         data = await provider.download_object(ref.container, ref.path)
     except Exception as exc:  # noqa: BLE001 — classified right here
@@ -53,13 +55,15 @@ async def _read(provider: StorageProvider, ref: BlobRef) -> tuple[str, bytes | N
 _UNKNOWN_SIZE_WEIGHT = 16 << 20  # a file whose size the row does not say is planned as 16 MiB when batches are cut
 
 
-def _batches(refs: list[tuple[str, BlobRef]]) -> list[list[tuple[str, BlobRef]]]:
-    """groups of at most `_CONCURRENCY` files whose declared sizes together stay within one file's cap — what is held in memory at once is bounded by it, not by 8 × the cap"""
+def _batches(refs: list[tuple[str, BlobRef]], sizes: dict[str, int | None]) -> list[list[tuple[str, BlobRef]]]:
+    """groups of at most `_CONCURRENCY` files whose sizes (as the STORAGE reports them, not as a row declared them) together stay within one file's cap — what is held in memory at once
+    is bounded by it, not by 8 × the cap. A file whose size the storage did not tell is planned as 16 MiB."""
     out: list[list[tuple[str, BlobRef]]] = []
     cur: list[tuple[str, BlobRef]] = []
     weight = 0
     for item in refs:
-        w = min(item[1].declared_bytes if item[1].declared_bytes is not None else _UNKNOWN_SIZE_WEIGHT, MAX_BLOB_BYTES)
+        known = sizes.get(item[0])
+        w = min(known if known is not None else _UNKNOWN_SIZE_WEIGHT, MAX_BLOB_BYTES)
         if cur and (len(cur) >= _CONCURRENCY or weight + w > MAX_BLOB_BYTES):
             out.append(cur)
             cur, weight = [], 0
@@ -80,8 +84,13 @@ async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: Stora
     totals = {"files": 0, "bytes": 0}
     by_role: dict[str, dict[str, int]] = {}
     problems = {"missing": 0, "missing_all_rows_deleted": 0, "too_large": 0, "size_differs_from_row": 0, "sha256_differs_from_row": 0}
-    for batch in _batches(refs):
-        got = await asyncio.gather(*[_read(provider, ref) for _, ref in batch])
+    sizes: dict[str, int | None] = {}
+    for i in range(0, len(refs), _CONCURRENCY):
+        chunk = refs[i:i + _CONCURRENCY]
+        for (key, _), size in zip(chunk, await asyncio.gather(*[provider.head_object(ref.container, ref.path) for _, ref in chunk])):
+            sizes[key] = size
+    for batch in _batches(refs, sizes):
+        got = await asyncio.gather(*[_read(provider, ref, sizes.get(key)) for key, ref in batch])
         for (key, ref), (status, data) in zip(batch, got):
             entry: dict[str, Any] = {"key": key, "role": ref.role, "container": ref.container, "path": ref.path, "status": status, "content_type": ref.content_type, "sources": sorted(ref.sources), "live": ref.live}
             if status == OK and data is not None:
@@ -297,7 +306,7 @@ async def remove_created(provider: StorageProvider, created: list[tuple[str, str
     left: list[tuple[str, str]] = []
     for container, path in created:
         try:
-            if not await provider.delete_object(container, path) and await provider.head_object(container, path) is not None:
+            if not await provider.delete_object(container, path):  # «could not» is not told apart from «not there» by a head: it is reported (an orphan named is harmless, one not named is not)
                 left.append((container, path))
         except Exception:  # noqa: BLE001
             left.append((container, path))

@@ -585,20 +585,133 @@ async def test_files_that_cannot_be_taken_away_again_are_named_in_the_failure(tm
         async def delete_object(self, container, object_path):
             raise PermissionError("no")
 
-    left = await remove_created(Stuck(), [("c", "a/b.png")])
-    assert left == [("c", "a/b.png")]
+    class Refusing(LocalStorageProvider):  # says «no» without raising, and cannot tell «not there» from «could not look»
+        async def delete_object(self, container, object_path):
+            return False
+
+        async def head_object(self, container, object_path):
+            return None
+
+    assert await remove_created(Stuck(), [("c", "a/b.png")]) == [("c", "a/b.png")]
+    assert await remove_created(Refusing(), [("c", "a/b.png")]) == [("c", "a/b.png")]
 
 
-def test_the_files_read_at_once_are_bounded_by_their_declared_size_not_by_eight_times_the_cap():
+def test_the_files_read_at_once_are_bounded_by_the_size_the_storage_reports_not_by_eight_times_the_cap():
     from app.services.org_transfer.blob_files import _CONCURRENCY, _batches
     from app.services.org_transfer.blobs import MAX_BLOB_BYTES, BlobRef
 
-    def ref(n, size):
-        return (f"k{n}", BlobRef(role="memo_attachments", container="c", path=f"p{n}", content_type=None, declared_bytes=size, declared_sha256=None, live=True))
+    def ref(n, declared=1):
+        return (f"k{n}", BlobRef(role="memo_attachments", container="c", path=f"p{n}", content_type=None, declared_bytes=declared, declared_sha256=None, live=True))
 
-    big = [ref(i, MAX_BLOB_BYTES // 2 + 1) for i in range(3)]  # two of these together are over the cap
-    assert [len(b) for b in _batches(big)] == [1, 1, 1]
-    small = [ref(i, 1000) for i in range(_CONCURRENCY * 2 + 1)]
-    assert [len(b) for b in _batches(small)] == [_CONCURRENCY, _CONCURRENCY, 1]
-    unknown = [ref(i, None) for i in range(_CONCURRENCY)]  # an unknown size is planned as 16 MiB, so eight of them fit one batch
-    assert [len(b) for b in _batches(unknown)] == [_CONCURRENCY]
+    big = [ref(i) for i in range(3)]  # the ROWS say 1 byte; the storage says two of these together are over the cap
+    assert [len(b) for b in _batches(big, {k: MAX_BLOB_BYTES // 2 + 1 for k, _ in big})] == [1, 1, 1]
+    small = [ref(i) for i in range(_CONCURRENCY * 2 + 1)]
+    assert [len(b) for b in _batches(small, {k: 1000 for k, _ in small})] == [_CONCURRENCY, _CONCURRENCY, 1]
+    unknown = [ref(i) for i in range(_CONCURRENCY)]  # no size told: planned as 16 MiB, so eight of them fit one batch
+    assert [len(b) for b in _batches(unknown, {})] == [_CONCURRENCY]
+
+
+async def test_a_file_the_storage_says_is_over_the_cap_is_counted_and_never_downloaded(tmp_path, monkeypatch):
+    from app.services.org_transfer import blob_files
+    from app.services.storage.local import LocalStorageProvider
+
+    calls: list[str] = []
+
+    class Watching(LocalStorageProvider):
+        async def download_object(self, container, object_path):
+            calls.append(object_path)
+            return await super().download_object(container, object_path)
+
+    src_root = tmp_path / "src-storage"
+    _local(src_root, monkeypatch)
+    monkeypatch.setattr(blob_files, "MAX_BLOB_BYTES", 3000)  # f1 (2700 bytes) fits, f2 (4500), the channel video (9100) and the others do not
+
+    async def mutate(conn, ids):
+        ids["files"] = await _seed_files(conn, ids, src_root)
+
+    _, bundle = await _export_seeded(tmp_path, "toolarge", mutate=mutate, export_kwargs={"storage": Watching(), "roles": SRC})
+    with zipfile.ZipFile(bundle) as zf:
+        m = json.loads(zf.read("manifest.json"))
+    assert m["blobs"]["not_carried"]["too_large"] >= 2
+    assert "org/o/f2.png" not in calls and "channel-media/o/d/v.mp4" not in calls and "org/o/f1.png" in calls
+
+
+async def test_an_asset_whose_path_the_bundle_cannot_carry_keeps_its_container_as_written(tmp_path, monkeypatch):
+    from sqlalchemy import select
+
+    from app.core.database import Base
+
+    src_root = tmp_path / "src-storage"
+    storage = _local(src_root, monkeypatch)
+
+    async def mutate(conn, ids):
+        await _seed_files(conn, ids, src_root)
+        T = Base.metadata.tables
+        await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=ids["org"], project_id=ids["project"], container="mem-src", object_path="x/../y.png", name="y.png"))
+
+    _, bundle = await _export_seeded(tmp_path, "oddpath", mutate=mutate, export_kwargs={"storage": storage, "roles": SRC})
+    async with _empty_server() as target:
+        await _import_to(tmp_path, monkeypatch, bundle, target)
+        T = Base.metadata.tables
+        async with target.connect() as c:
+            row = (await c.execute(select(T["assets"].c.container).where(T["assets"].c.object_path == "x/../y.png"))).scalar_one()
+    assert row == "mem-src"
+
+
+async def test_the_import_transaction_is_told_to_wait_idle_before_any_file_is_put(tmp_path, monkeypatch):
+    from app.services.org_transfer import importer
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    order: list[str] = []
+    real = importer.put_files
+
+    async def watching(*a, **k):
+        order.append("put")
+        return await real(*a, **k)
+
+    monkeypatch.setattr(importer, "put_files", watching)
+    async with _empty_server() as target:
+        from sqlalchemy import event
+
+        @event.listens_for(target.sync_engine, "before_cursor_execute")
+        def _see(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001
+            if "idle_in_transaction_session_timeout" in statement:
+                order.append("timeout-off")
+
+        await _import_to(tmp_path, monkeypatch, bundle, target)
+    assert order == ["timeout-off", "put"]
+
+
+async def test_a_failed_import_takes_its_files_away_before_it_rolls_back_and_lets_go_of_the_locks(tmp_path, monkeypatch):
+    """if the transaction (and with it the advisory locks) were ended first, another import could adopt a file this one is about to remove: the removal comes before the rollback"""
+    from sqlalchemy.ext.asyncio import AsyncTransaction
+
+    from app.core.database import Base
+    from app.services.org_transfer import importer
+    from app.services.org_transfer.importer import ImportRefused
+
+    ids, bundle, _ = await _export_with_files(tmp_path, monkeypatch)
+    foreign = uuid.uuid4()
+    edited = _rewrite(bundle, tmp_path / "edited2.zip", lambda t, rows: [{**r, "sender_id": str(foreign)} for r in rows] if t == "conversation_messages" else rows)
+    order: list[str] = []
+    real_remove, real_rollback = importer.remove_created, AsyncTransaction.rollback
+
+    async def watching_remove(*a, **k):
+        order.append("remove")
+        return await real_remove(*a, **k)
+
+    async def watching_rollback(self, *a, **k):
+        order.append("rollback")
+        return await real_rollback(self, *a, **k)
+
+    async with _empty_server() as target:
+        T = Base.metadata.tables
+        async with target.begin() as c:
+            other = await _seed_org(c, "holder-order")
+            await c.execute(T["members"].insert().values(id=foreign, org_id=other["org"], type="human", name="theirs"))
+        monkeypatch.setattr(importer, "remove_created", watching_remove)
+        monkeypatch.setattr(AsyncTransaction, "rollback", watching_rollback)
+        with pytest.raises(ImportRefused) as refused:
+            await _import_to(tmp_path, monkeypatch, edited, target, name="order")
+    assert "another organization" in str(refused.value)
+    assert order == ["remove", "rollback"], order

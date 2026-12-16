@@ -211,7 +211,8 @@ class Rewriter:
     def row(self, table: str, values: dict[str, Any]) -> None:
         s, t, c = self.source, self.target, self.counts
         if table == "assets":
-            if values.get("container") == s.memo and s.memo != t.memo:
+            op = values.get("object_path")
+            if values.get("container") == s.memo and s.memo != t.memo and isinstance(op, str) and valid_object_path(op):  # (a path the bundle did not carry keeps its container as written)
                 values["container"] = t.memo
                 c._bump(c.rewritten, "assets.container")
         elif table in ("conversation_messages", "stories"):
