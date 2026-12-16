@@ -1,0 +1,1074 @@
+{
+  "about": "story 5153 · piece A (contract): the CLOSED allow table of the work-space gateway v1 — what the second computer's screens may carry to the main computer's web port. Default deny: a route that is not a row here is refused; a row with a blank cell is refused (`active` is false until every cell is filled). The route inventory is the file tree of apps/web/src/app/api (every route.ts and its exported methods): a route that appears there and is in neither `allow` nor `excluded_routes` nor an excluded group fails the test — a new route needs a decision.",
+  "version": 1,
+  "source_read": "origin/develop 6c488eccd (apps/web route files · backend/app schemas); nothing was run against a server",
+  "normative": [
+    "A request is carried only if (method, canonical path) is a row of `allow` whose `active` is true. Anything else is refused before a byte goes upstream.",
+    "A row is `active` only if no cell is blank (`blank_cells` is empty). An empty table carries nothing.",
+    "A write row carries only the body fields in `body.allowed` (and `body.scope_bound`, which must equal the binding scope value). Every other field of the model is in `body.rejected` with a reason; an unknown or duplicate key is refused.",
+    "A field the server model has but this file does not classify makes the test fail (a new field needs a decision).",
+    "Every route of `allowed_groups` that is not a row is named in `excluded_routes`; every other top-level group of the api tree is named in `excluded_groups`.",
+    "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows.",
+    "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
+    "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
+    "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
+    "The web-port reply is `{data, meta}`; `response_kind` for each row is filled from the route handler when the row is read."
+  ],
+  "link_fields": [
+    "epic_id",
+    "parent_id",
+    "thread_id",
+    "mentioned_ids",
+    "work_item"
+  ],
+  "resource_scope_notes": {
+    "GET /api/conversations": "read (backend/app/routers/conversations.py list_conversations): `project_id` is only a filter — absent = ALL my rooms in the organization; `none` = rooms without a project (outside the bound project); `include_agent_conversations` is an admin view. To fill the cell the gateway must require `project_id` = the bound value, refuse `none` and refuse `include_agent_conversations`.",
+    "GET /api/docs": "read (apps/web/src/app/api/docs/route.ts GET): an `ids` batch branch answers org-wide WITHOUT project_id; otherwise `project_id` is required. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
+    "GET /api/stories": "read (apps/web/src/app/api/stories/route.ts GET): `project_id` is passed to the server only when present and there is an `ids` batch branch; absent = not narrowed to the bound project. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
+    "GET /api/stories/backlog": "not read yet — the cell stays blank until the project handling of this route is read",
+    "GET /api/docs/preview": "not read yet — the cell stays blank until the project handling of this route is read",
+    "GET /api/event-stream": "not read yet — a stream of events: whether the server limits it to the bound project is unread; the cell stays blank",
+    "GET /api/stories/{id}": "read: the web route compares the story project with the caller project only for AGENT callers (apps/web/.../stories/[id]/route.ts GET); a person caller is left to the backend",
+    "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
+    "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
+    "POST /api/conversations/{conversation_id}/messages": "read (backend/app/routers/conversations.py HttpSendMessageRequest.work_item): the body names a story or doc by id; whether the server checks that resource against the caller scope is not read yet",
+    "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first"
+  },
+  "allowed_groups": [
+    "conversations",
+    "stories",
+    "docs",
+    "event-stream"
+  ],
+  "excluded_groups": [
+    "account",
+    "accounts",
+    "activation",
+    "activity-logs",
+    "activity-stream",
+    "agent-action-policy",
+    "agent-actions",
+    "agent-permission-requests",
+    "agent-retire",
+    "agent-run-profile",
+    "agent-runs",
+    "agents",
+    "analytics",
+    "api-keys",
+    "assets",
+    "attachments",
+    "audit-logs",
+    "auth",
+    "billing",
+    "channel",
+    "chat-presets",
+    "chats",
+    "context-pack",
+    "current-project",
+    "dashboard",
+    "dependencies",
+    "desktop",
+    "dispatch",
+    "entities",
+    "event-notifications",
+    "events",
+    "evidence",
+    "folders",
+    "gate-config",
+    "gates",
+    "glance",
+    "goals",
+    "health",
+    "hypotheses",
+    "integrations",
+    "internal-dogfood",
+    "invites",
+    "item-labels",
+    "labels",
+    "loop-measure-due",
+    "loops",
+    "material-lineage",
+    "mcp",
+    "me",
+    "meetings",
+    "members",
+    "notification-preferences",
+    "notification-settings",
+    "notifications",
+    "oauth-channel",
+    "onboarding",
+    "org-members",
+    "organizations",
+    "platform-settings",
+    "policy-documents",
+    "project-settings",
+    "projects",
+    "public",
+    "pull-requests",
+    "push",
+    "reference-candidates",
+    "references",
+    "release-notes",
+    "remote-devices",
+    "retro-sessions",
+    "rewards",
+    "role-templates",
+    "runtime-capabilities",
+    "sprints",
+    "standup",
+    "storage",
+    "subscription",
+    "support",
+    "switch-org",
+    "switch-project",
+    "tasks",
+    "team-members",
+    "team-presence",
+    "today",
+    "trust-scores",
+    "usage",
+    "user-blocks",
+    "v1",
+    "visual-artifacts",
+    "webhooks",
+    "workflow",
+    "workflow-executions",
+    "workflow-line-config",
+    "workflow-trigger-types"
+  ],
+  "forbidden_path_words": [
+    "gates",
+    "organizations",
+    "share",
+    "transition",
+    "reorder",
+    "bulk",
+    "webhooks",
+    "integrations",
+    "remote-devices",
+    "push",
+    "invites",
+    "agents",
+    "desktop",
+    "auth"
+  ],
+  "allow": [
+    {
+      "method": "GET",
+      "path": "/api/conversations",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/search",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/working",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/activities",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/comments",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/backlinks",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/references",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/backlog",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/backlinks",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/comments",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/revisions",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/summary",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/updated-at",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/preview",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/event-stream",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": null,
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "response_kind",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/messages",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": "app.routers.conversations:HttpSendMessageRequest",
+        "allowed": [
+          "content",
+          "mentioned_ids",
+          "client_nonce",
+          "thread_id",
+          "delivery_mode",
+          "work_item"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "attachments": "uploads are out of v1",
+          "audience": "agent activation field",
+          "message_kind": "agent activation field",
+          "expects_response": "agent activation field",
+          "event_context": "server only (the server refuses any value)",
+          "card": "server only (the server refuses any value)",
+          "delivery_member_ids": "server only (the server refuses any value)",
+          "blocks": "an agent field; a person sending it is refused by the server",
+          "preset": "agent form",
+          "values": "agent form",
+          "corrects": "agent field"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/read",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/read",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": "app.routers.conversations:MarkReadRequest",
+        "allowed": [
+          "up_to"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": "app.routers.conversations:BlockAnswerBody",
+        "allowed": [
+          "value"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories",
+      "kind": "write",
+      "backend_path": "/api/v2/stories",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/stories.ts",
+        "schema": "createStorySchema"
+      },
+      "query": [],
+      "body": {
+        "model": "zod:packages/shared/src/schemas/stories.ts#createStorySchema",
+        "allowed": [
+          "title",
+          "description",
+          "acceptance_criteria",
+          "priority",
+          "story_points",
+          "epic_id"
+        ],
+        "scope_bound": [
+          "project_id",
+          "org_id"
+        ],
+        "rejected": {
+          "sprint_id": "v1 out",
+          "assignee_id": "v1 does not assign",
+          "status": "v1 out (created in backlog)",
+          "meeting_id": "v1 out",
+          "success_hypothesis": "v1 out",
+          "metric_definition": "v1 out",
+          "measure_after": "v1 out"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/{id}",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/stories.ts",
+        "schema": "updateStorySchema"
+      },
+      "query": [],
+      "body": {
+        "model": "zod:packages/shared/src/schemas/stories.ts#updateStorySchema",
+        "allowed": [
+          "title",
+          "description",
+          "acceptance_criteria",
+          "priority",
+          "story_points",
+          "expected_updated_at"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "status": "a status change goes only through the status row (the server judges the gate there)",
+          "attachments": "uploads are out of v1",
+          "epic_id": "v1 does not move a story between epics",
+          "sprint_id": "v1 out",
+          "assignee_id": "v1 does not assign",
+          "assignee_ids": "v1 does not assign",
+          "position": "v1 out",
+          "success_hypothesis": "v1 out",
+          "metric_definition": "v1 out",
+          "measure_after": "v1 out",
+          "force_overwrite": "switches a server safety off"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/{id}/status",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}/status",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": "app.schemas.story:StoryStatusUpdate",
+        "allowed": [
+          "status"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/comments",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}/comments",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": null,
+        "allowed": [
+          "content",
+          "mentioned_ids"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs",
+      "kind": "write",
+      "backend_path": "/api/v2/docs",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/docs.ts",
+        "schema": "createDocSchema"
+      },
+      "query": [],
+      "body": {
+        "model": "zod:packages/shared/src/schemas/docs.ts#createDocSchema",
+        "allowed": [
+          "title",
+          "slug",
+          "content",
+          "content_format",
+          "icon",
+          "tags",
+          "parent_id"
+        ],
+        "scope_bound": [
+          "project_id",
+          "org_id"
+        ],
+        "rejected": {
+          "is_folder": "v1 creates pages only"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/docs/{id}",
+      "kind": "write",
+      "backend_path": "/api/v2/docs/{id}",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": "app.schemas.doc:DocUpdate",
+        "allowed": [
+          "title",
+          "content",
+          "icon",
+          "tags",
+          "expected_updated_at",
+          "parent_id",
+          "sort_order",
+          "content_format"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "slug": "v1 out",
+          "slug_locked": "v1 out",
+          "doc_type": "v1 out",
+          "assignee_id": "v1 out",
+          "force_overwrite": "switches a server safety off",
+          "allow_shrink": "switches a server safety off"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/comments",
+      "kind": "write",
+      "backend_path": "/api/v2/docs/{id}/comments",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "body": {
+        "model": null,
+        "allowed": [
+          "content"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": null,
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "response_kind",
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    }
+  ],
+  "excluded_routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/docs/{id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}/rejected-relations/{targetId}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/recent-outside-project",
+      "reason": "its purpose is to show conversations OUTSIDE the bound project (web route header: «the caller's recent conversations outside the current project»); a bound session must not see them"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/unread-count",
+      "reason": "the count sums ALL the caller's rooms of the organization and the route has no project filter (backend get_unread_count_total docstring: «org-wide aggregate»); it cannot be limited to the bound project — reopen only if the server gains a project filter"
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/attachment-suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/reference-candidates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/rejected-relations"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/workflow-line/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/workflow-line/status"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/conversations/{conversation_id}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/conversations/{conversation_id}/mute"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/bulk"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/circuit-breaker/release"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/participants"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/share/regenerate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/transition"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/reorder"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/declare"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/relation-kind"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/references"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/request-verification"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/workflow-line/fallback-notify"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/workflow-line/withdraw"
+    }
+  ],
+  "active_rows": 0
+}

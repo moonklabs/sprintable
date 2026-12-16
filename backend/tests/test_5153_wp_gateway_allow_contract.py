@@ -1,0 +1,465 @@
+"""[SID:5153 · piece A] the allow-table CONTRACT of the work-space gateway: `contracts/wp-gateway-allow-v1.json`.
+
+The file is the CLOSED list of what the second computer's screens may carry to the main computer's web port. This test is the other side of it: it reads the real route tree
+(`apps/web/src/app/api/**/route.ts`) and the real server models, and fails when the two drift.
+
+RED when: a route file appears (or loses a method) that the file does not classify · a row names a route that does not exist · a server model gets a field the file does not classify
+(a new field needs a decision) · a field the file rejects (`created_by` · `allow_shrink` · `force_overwrite` · the server-only message fields) moves into `allowed` · a row has a blank cell
+but is `active` · a gate · organization · share · transition · bulk … route becomes a row · the reference matcher mixes a static path with `{id}`, accepts a trailing slash · other case ·
+an encoded path, or carries a method the row does not name.
+
+Nothing here runs a request against a server: the file records what was READ.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTRACT = ROOT / "contracts" / "wp-gateway-allow-v1.json"
+API_ROOT = ROOT / "apps" / "web" / "src" / "app" / "api"
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+CELLS_READ = ("query", "response_kind")
+CELLS_WRITE = ("response_kind", "idempotency")
+
+# the approved shape of the table: changing the allowed groups or the set of rows is a reviewed change to THIS file as well as to the JSON
+APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream']
+APPROVED_ROWS = {
+    ('GET', '/api/conversations'),
+    ('GET', '/api/conversations/{conversation_id}'),
+    ('GET', '/api/conversations/{conversation_id}/messages'),
+    ('GET', '/api/conversations/{conversation_id}/messages/search'),
+    ('GET', '/api/conversations/{conversation_id}/messages/{message_id}'),
+    ('GET', '/api/conversations/{conversation_id}/working'),
+    ('GET', '/api/docs'),
+    ('GET', '/api/docs/preview'),
+    ('GET', '/api/docs/{id}'),
+    ('GET', '/api/docs/{id}/backlinks'),
+    ('GET', '/api/docs/{id}/comments'),
+    ('GET', '/api/docs/{id}/revisions'),
+    ('GET', '/api/docs/{id}/summary'),
+    ('GET', '/api/docs/{id}/updated-at'),
+    ('GET', '/api/event-stream'),
+    ('GET', '/api/stories'),
+    ('GET', '/api/stories/backlog'),
+    ('GET', '/api/stories/{id}'),
+    ('GET', '/api/stories/{id}/activities'),
+    ('GET', '/api/stories/{id}/backlinks'),
+    ('GET', '/api/stories/{id}/comments'),
+    ('GET', '/api/stories/{id}/references'),
+    ('PATCH', '/api/docs/{id}'),
+    ('PATCH', '/api/stories/{id}'),
+    ('PATCH', '/api/stories/{id}/status'),
+    ('POST', '/api/conversations/{conversation_id}/messages'),
+    ('POST', '/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer'),
+    ('POST', '/api/conversations/{conversation_id}/read'),
+    ('POST', '/api/docs'),
+    ('POST', '/api/docs/{id}/comments'),
+    ('POST', '/api/stories'),
+    ('POST', '/api/stories/{id}/comments'),
+}
+
+
+def _load() -> dict:
+    return json.loads(CONTRACT.read_text(encoding="utf-8"))
+
+
+def _brace(path: str) -> str:
+    return re.sub(r"\[([A-Za-z_]+)\]", r"{\1}", path)
+
+
+def _refuse_a_hidden_export(text: str, start: int, end: int) -> None:
+    """fail closed: a comment that follows CODE on its line and contains an `export` is what a regex literal like `/\\/\\//` looks like to this lexer (the rest of the line, a real export included, would be eaten)."""
+    line_start = text.rfind("\n", 0, start) + 1
+    if text[line_start:start].strip() and re.search(r"\bexport\b", text[start:end]):
+        raise AssertionError(f"a comment after code on one line contains `export` — the lexer cannot tell it from a regex literal: {text[line_start:end][:80]!r}")
+
+
+def _code_only(text: str) -> str:
+    """comments removed and the INSIDE of every string / template literal blanked — a lexer pass, so `"export const GET"` in a string and a `//` inside `"https://x"` neither add nor hide an export.
+    Fails closed: a string, template or block comment that does not end before the end of the file raises (a regex literal holding a quote can do that — add a form here, do not skip the file)."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            _refuse_a_hidden_export(text, i, j)
+            i = j
+        elif ch == "/" and nxt == "*":
+            j = text.find("*/", i + 2)
+            assert j != -1, "unterminated block comment"
+            _refuse_a_hidden_export(text, i, j + 2)
+            i = j + 2
+        elif ch in "\"'`":
+            q = ch
+            i += 1
+            while i < n and text[i] != q:
+                i += 2 if text[i] == "\\" else 1
+            assert i < n, "unterminated string or template literal"
+            i += 1
+            out.append(q + q)
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+_strip_comments = _code_only
+
+
+UNMODELLED_EXPORT = re.compile(r"export\s*\{|export\s+const\s*\{|export\s*\*|export\s+default\b")
+
+
+def _inventory() -> set[tuple[str, str]]:
+    """every (method, path) the web port's file tree can answer — the same words the contract uses (`{id}` for `[id]`).
+    A route file that exports a method in a form the two regexes below do not model (`export { GET }`, `export const { GET } =`, re-exports, default) FAILS here instead of being missed:
+    the test is a drift guard — the gateway's own manifest (piece B) is built from the real handlers, not from this reader."""
+    inv: set[tuple[str, str]] = set()
+    for dirpath, _dirs, files in os.walk(API_ROOT):
+        for name in files:
+            if name not in ("route.ts", "route.tsx", "route.js"):
+                continue
+            text = _strip_comments(Path(dirpath, name).read_text(encoding="utf-8"))
+            assert not UNMODELLED_EXPORT.search(text), f"{Path(dirpath, name)}: an export form this reader does not model — add it to the reader before the route can be classified"
+            found = set(re.findall(r"export\s+(?:async\s+)?function\s+(" + "|".join(METHODS) + r")\b", text))
+            found |= set(re.findall(r"export\s+const\s+(" + "|".join(METHODS) + r")\b", text))
+            assert found, f"{Path(dirpath, name)}: a route file with no method export the reader can see"
+            rel = "/api/" + os.path.relpath(dirpath, API_ROOT).replace(os.sep, "/")
+            if Path(dirpath) == API_ROOT:
+                rel = "/api"
+            assert not any(seg.startswith(("(", "@", "_")) for seg in rel.split("/")), f"{rel}: a route group / parallel slot / private folder changes the URL Next serves — model it before classifying"
+            for m in found:
+                inv.add((m, _brace(rel)))
+    return inv
+
+
+def _group(path: str) -> str:
+    parts = path.split("/")
+    return parts[2] if len(parts) > 2 else ""
+
+
+# ---- the reference matcher the words of the file are meant to give: (method, canonical path) -> row | None --------------------------------------------------------------
+_SEG = re.compile(r"[A-Za-z0-9_\-.]+")
+MAX_PATH, MAX_SEGMENT = 1024, 200
+
+
+def _canonical_segments(path: str) -> list[str] | None:
+    """ASCII only · no decoding (a `%` is refused) · no query · no trailing slash · exact case · every segment non-empty, not `.` / `..`, no braces or controls · bounded length."""
+    if not path.startswith("/") or len(path) > MAX_PATH or path == "/" or path.endswith("/"):
+        return None
+    segs = path.split("/")[1:]
+    for s in segs:
+        if not s or s in (".", "..") or len(s) > MAX_SEGMENT or not _SEG.fullmatch(s):
+            return None
+    return segs
+
+
+def _shape_matches(template: str, segs: list[str]) -> tuple[int, ...] | None:
+    tsegs = template.split("/")[1:]
+    if len(tsegs) != len(segs):
+        return None
+    spec: list[int] = []
+    for r, s in zip(tsegs, segs):
+        if r.startswith("{") and r.endswith("}"):
+            spec.append(0)
+        elif r == s:
+            spec.append(1)
+        else:
+            return None
+    return tuple(spec)
+
+
+def match_row(contract: dict, method: str, path: str) -> dict | None:
+    """the path is matched against EVERY template of the tree (rows + named exclusions, every method) the way Next picks a route: at the first segment where two templates differ a static word beats `{id}`;
+    an unresolved tie refuses; the winning template must hold a row of THIS method — a row of another method or a named exclusion never lets a lower-ranked `{id}` row take the path."""
+    segs = _canonical_segments(path)
+    if segs is None:
+        return None
+    best: tuple[tuple[int, ...], set[str]] | None = None
+    templates: dict[str, tuple[int, ...]] = {}
+    for row in contract["allow"] + contract["excluded_routes"]:
+        spec = _shape_matches(row["path"], segs)
+        if spec is not None:
+            templates[row["path"]] = spec
+    if not templates:
+        return None
+    top = max(templates.values())
+    winners = [t for t, s in templates.items() if s == top]
+    if len(winners) != 1:
+        return None
+    for row in contract["allow"]:
+        if row["path"] == winners[0] and row["method"] == method:
+            return row
+    return None
+
+
+def carries(contract: dict, method: str, path: str) -> bool:
+    row = match_row(contract, method, path)
+    return bool(row and row["active"] and not row["blank_cells"])
+
+
+# ---- the tests -------------------------------------------------------------------------------------------------------------------------------------------------------------
+def test_every_row_is_a_real_route_and_every_route_is_classified():
+    c = _load()
+    inv = _inventory()
+    rows = {(r["method"], r["path"]) for r in c["allow"]}
+    excl = {(r["method"], r["path"]) for r in c["excluded_routes"]}
+    assert len(rows) == len(c["allow"]), "a row is named twice"
+    assert not (rows & excl), f"a route is both a row and excluded: {sorted(rows & excl)}"
+    assert not (set(c["allowed_groups"]) & set(c["excluded_groups"])), "a group is both allowed and excluded"
+    assert rows <= inv, f"a row names a route (or a method) the web port does not have: {sorted(rows - inv)}"
+    assert excl <= inv, f"excluded_routes names a route that is gone — drop it: {sorted(excl - inv)}"
+    for m, p in sorted(inv):
+        g = _group(p)
+        if g in c["allowed_groups"]:
+            assert (m, p) in rows or (m, p) in excl, f"new route in an allowed group is not classified (a row or an exclusion): {m} {p}"
+        else:
+            assert g in c["excluded_groups"], f"new api group is not classified (allowed or excluded): {g}"
+    for g in c["excluded_groups"]:
+        assert any(_group(p) == g for _m, p in inv), f"excluded group {g} is gone from the tree — drop it"
+    for g in c["allowed_groups"]:
+        assert any(_group(p) == g for _m, p in inv), f"allowed group {g} is gone from the tree"
+    # policy, not only consistency: moving a group or a row out of the table needs this file to change too
+    assert c["allowed_groups"] == APPROVED_ALLOWED_GROUPS, "allowed_groups changed — a reviewed change"
+    assert rows == APPROVED_ROWS, f"the set of rows changed — a reviewed change: +{sorted(rows - APPROVED_ROWS)} -{sorted(APPROVED_ROWS - rows)}"
+    for _m, p in inv:
+        if _group(p) in c["allowed_groups"]:
+            assert "[..." not in p and "(" not in p, f"{p}: a catch-all or route-group path inside an allowed group is not modelled by the matcher"
+
+
+def _required_cells(c: dict, r: dict) -> tuple[str, ...]:
+    """the cells a row needs: the base cells plus `resource_scope_check` — EVERY row, no «n/a». A list row without a path id is not narrowed to the bound project by that fact."""
+    return (CELLS_WRITE if r["kind"] == "write" else CELLS_READ) + ("resource_scope_check",)
+
+
+def test_every_row_names_a_real_exported_handler():
+    """read rows too: the file of the row has an exported handler for exactly its method (comments stripped)."""
+    c = _load()
+    for r in c["allow"]:
+        web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
+        text = _strip_comments(web_file.read_text(encoding="utf-8"))
+        assert re.search(r"export\s+(?:async\s+function|const)\s+" + r["method"] + r"\b", text), f'{web_file}: no exported {r["method"]} handler'
+
+
+def test_a_row_with_a_blank_cell_is_never_active():
+    c = _load()
+    for r in c["allow"]:
+        cells = _required_cells(c, r)
+        blank = sorted(k for k in cells if r.get(k) is None)
+        assert sorted(r["blank_cells"]) == blank, f'{r["method"]} {r["path"]}: blank_cells {r["blank_cells"]} != the cells that are null {blank}'
+        assert r["active"] == (not blank), f'{r["method"]} {r["path"]}: active must be exactly «no blank cell»'
+        v = r.get("resource_scope_check")
+        assert v is None or (isinstance(v, str) and len(v) >= 20 and v.strip().lower() != "n/a"), (
+            f'{r["method"]} {r["path"]}: resource_scope_check must be blank or say HOW the response is limited to the bound project — never «n/a»')
+    assert c["active_rows"] == sum(1 for r in c["allow"] if r["active"])
+    for key in ("GET /api/stories/{id}", "PATCH /api/stories/{id}"):
+        assert key in c["resource_scope_notes"], f"the read fact for {key} must stay recorded"
+    assert "n/a" not in json.dumps([r.get("resource_scope_check") for r in c["allow"]]), "no row may say n/a for the scope check"
+    # a list / stream row with no path id has a recorded read (or an honest «not read yet») — filling its cell is a change to the notes too
+    for r in c["allow"]:
+        if r["kind"] == "read" and "{" not in r["path"]:
+            assert f'GET {r["path"]}' in c["resource_scope_notes"], f'{r["path"]}: a read row without a path id needs a resource_scope_notes entry'
+
+
+def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
+    """T23a (the part the file can say): every word of `forbidden_path_words` is outside the table; a group that carries gate writes is an excluded group."""
+    c = _load()
+    words = set(c["forbidden_path_words"])
+    for r in c["allow"]:
+        segs = set(r["path"].split("/"))
+        assert not (segs & words), f'{r["method"]} {r["path"]} carries a forbidden word {sorted(segs & words)}'
+        assert r["method"] != "DELETE", f'{r["path"]}: v1 carries no delete'
+    inv = _inventory()
+    for g in ("gates", "organizations", "agents", "invites", "remote-devices", "push", "webhooks", "integrations", "v1", "auth", "desktop"):
+        if any(_group(p) == g for _m, p in inv):
+            assert g in c["excluded_groups"], f"{g} routes exist and must be an excluded group"
+    # inside the allowed groups: the routes that open a gate or a share or reorder stay named exclusions
+    must_be_excluded = {
+        ("POST", "/api/stories/{id}/request-verification"), ("POST", "/api/docs/{id}/transition"), ("GET", "/api/docs/{id}/share"), ("POST", "/api/docs/{id}/share"),
+        ("PATCH", "/api/stories/bulk"), ("POST", "/api/docs/reorder"), ("DELETE", "/api/stories/{id}"), ("DELETE", "/api/docs/{id}"), ("POST", "/api/conversations"),
+        ("PATCH", "/api/conversations/{conversation_id}"), ("POST", "/api/conversations/{conversation_id}/participants"), ("POST", "/api/stories/{id}/workflow-line/withdraw"),
+        ("GET", "/api/conversations/recent-outside-project"),  # its purpose is to show conversations OUTSIDE the bound project
+        ("GET", "/api/conversations/unread-count"),  # an organization-wide sum with no project filter
+    }
+    excl = {(r["method"], r["path"]) for r in c["excluded_routes"]}
+    assert must_be_excluded <= excl, f"must stay excluded: {sorted(must_be_excluded - excl)}"
+
+
+def _backend_route(app, method: str, path: str):
+    for route in app.routes:
+        if getattr(route, "path", None) == path and method in (getattr(route, "methods", None) or set()):
+            return route
+    return None
+
+
+@pytest.fixture(scope="module")
+def backend_app():
+    os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://x:x@localhost/x")
+    from app.main import app
+
+    return app
+
+
+def _zod_keys(path: str, name: str) -> list[str]:
+    text = (ROOT / path).read_text(encoding="utf-8")
+    m = re.search(r"export const " + name + r"\s*=\s*z\.object\(\{\n(.*?)\n\}\)", text, re.S)
+    assert m, f"{name} not found in {path}"
+    return re.findall(r"^  ([A-Za-z_]+):", m.group(1), re.M)
+
+
+def test_every_body_field_of_a_write_row_is_classified_against_the_real_model(backend_app):
+    c = _load()
+    import importlib
+
+    seen_models = seen_zod = 0
+    for r in c["allow"]:
+        if r["kind"] != "write":
+            continue
+        body, chain = r["body"], r["web_chain"]
+        allowed, scope, rejected = set(body["allowed"]), set(body["scope_bound"]), set(body["rejected"])
+        assert not (allowed & scope) and not (allowed & rejected) and not (scope & rejected), f'{r["path"]}: a field is in two classes'
+        assert all(body["rejected"][k] for k in rejected), f'{r["path"]}: a rejected field has no reason'
+        route = _backend_route(backend_app, r["method"], r["backend_path"])
+        assert route is not None, f'{r["method"]} {r["backend_path"]} is not a server route'
+        # the web route file really is the chain the row names
+        web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
+        web_text = web_file.read_text(encoding="utf-8")
+        web_text = _code_only(web_text)
+        handler = re.search(r"export\s+(?:async\s+)?function\s+" + r["method"] + r"\b(.*?)(?=\nexport\s|\Z)", web_text, re.S)
+        assert handler, f"{web_file}: no {r['method']} handler"
+        htext = _code_only(handler.group(1))  # comments and strings name functions too
+        if chain["kind"] == "proxy":
+            assert "proxyToFastapi" in htext and chain.get("file") is None, f'{r["method"]} {r["path"]}: the file says proxy, the handler is not a plain proxy'
+            assert "Service(" not in htext and ".safeParse(" not in htext and "parseBody(" not in htext, f'{r["method"]} {r["path"]}: the proxy handler also parses or calls a service'
+        else:
+            assert chain["schema"] in htext and ("Service(" in htext or "parseBody(" in htext), f'{r["method"]} {r["path"]}: the file says zod {chain["schema"]}, the handler does not use it'
+            assert "proxyToFastapi" not in htext, f'{r["method"]} {r["path"]}: a zod row whose handler proxies the raw body'
+        if chain["kind"] == "zod":
+            keys = set(_zod_keys(chain["file"], chain["schema"]))
+            assert body["model"] == "zod:" + chain["file"] + "#" + chain["schema"]
+            assert keys <= allowed | scope | rejected, f'{r["method"]} {r["path"]}: zod keys the file does not classify {sorted(keys - (allowed | scope | rejected))}'
+            assert allowed <= keys, f'{r["method"]} {r["path"]}: allowed fields the web zod schema drops (a false promise): {sorted(allowed - keys)}'
+            assert rejected <= keys, f'{r["method"]} {r["path"]}: rejected names not in the zod schema: {sorted(rejected - keys)}'
+            seen_zod += 1
+        elif body["model"]:
+            mod, name = body["model"].split(":")
+            model = getattr(importlib.import_module(mod), name)
+            fields = set(model.model_fields)
+            assert fields == allowed | scope | rejected, (
+                f'{r["method"]} {r["path"]}: the server model {name} has fields the file does not classify {sorted(fields - (allowed | scope | rejected))} '
+                f'or the file names fields the model lacks {sorted((allowed | scope | rejected) - fields)}'
+            )
+            ann = [p for p in route.dependant.body_params]
+            assert len(ann) == 1, f'{r["path"]}: expected one body model'
+            got = getattr(ann[0], "type_", None) or ann[0].field_info.annotation
+            assert got is model or issubclass(got, model) or issubclass(model, got), f'{r["path"]}: the server route takes {got}, the file says {model}'
+            seen_models += 1
+        else:
+            names = {p.name for p in route.dependant.body_params}
+            assert names == allowed, f'{r["method"]} {r["path"]}: the server takes body fields {sorted(names)}, the file allows {sorted(allowed)}'
+    assert seen_models >= 5 and seen_zod == 3
+
+
+def test_the_fields_that_would_widen_the_baseline_stay_rejected():
+    c = _load()
+    by = {(r["method"], r["path"]): r["body"] for r in c["allow"] if r["kind"] == "write"}
+    msg = by[("POST", "/api/conversations/{conversation_id}/messages")]
+    for f in ("event_context", "card", "delivery_member_ids", "attachments", "blocks", "preset", "values", "corrects"):
+        assert f in msg["rejected"], f"message field {f} must stay rejected"
+    for key in (("POST", "/api/stories"), ("POST", "/api/docs")):
+        assert set(by[key]["scope_bound"]) == {"project_id", "org_id"}, f"{key}: the scope fields are bound to the binding scope, never free"
+        assert not ({"project_id", "org_id"} & set(by[key]["allowed"]))
+    assert "force_overwrite" in by[("PATCH", "/api/stories/{id}")]["rejected"]
+    for f in ("allow_shrink", "force_overwrite"):
+        assert f in by[("PATCH", "/api/docs/{id}")]["rejected"], f"{f} switches a server safety off"
+    for key, body in by.items():
+        # the gateway refuses every key outside `allowed` + `scope_bound`; these must never be in them
+        for f in ("created_by", "allow_shrink", "force_overwrite", "is_excluded", "event_context", "card", "delivery_member_ids"):
+            assert f not in body["allowed"] and f not in body["scope_bound"], f"{key}: {f} must never be allowed"
+    assert "status" in by[("PATCH", "/api/stories/{id}")]["rejected"], "a status change goes only through the status row"
+    assert "assignee_id" in by[("POST", "/api/stories")]["rejected"] and "assignee_id" in by[("PATCH", "/api/stories/{id}")]["rejected"]
+    assert "is_folder" in by[("POST", "/api/docs")]["rejected"]
+    # a card answer carries the press value and nothing else (the server model forbids extras too)
+    assert by[("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")]["allowed"] == ["value"]
+    # no write row carries more than the design's upload cap
+    assert all(r["body_cap_bytes"] == 16358 for r in c["allow"] if r["kind"] == "write")
+
+
+@pytest.mark.parametrize(
+    "method,path,expected",
+    [
+        ("GET", "/api/stories/backlog", ("GET", "/api/stories/backlog")),  # a static segment beats {id}
+        ("GET", "/api/stories/abc", ("GET", "/api/stories/{id}")),
+        ("GET", "/api/docs/preview", ("GET", "/api/docs/preview")),
+        ("GET", "/api/docs/some-id/updated-at", ("GET", "/api/docs/{id}/updated-at")),
+        ("POST", "/api/conversations/c1/messages/m1/blocks/0/answer", ("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")),
+        ("GET", "/api/stories/", None),  # trailing slash
+        ("GET", "/API/stories", None),  # other case
+        ("GET", "/api/stories/%62acklog", None),  # the path is not decoded
+        ("GET", "/api/stories//abc", None),
+        ("GET", "/api/stories/.", None),
+        ("GET", "/api/stories/..", None),
+        ("GET", "/api/conversations/a{b/messages", None),
+        ("GET", "/api/conversations/id}/messages", None),
+        ("GET", "/api/stories/abc\n", None),
+        ("GET", "/api/stories/a;b", None),
+        ("GET", "/api/stories/" + "a" * 201, None),
+        ("GET", "/api/stories/\u00e9", None),
+        ("POST", "/api/stories/backlog", None),  # a static route of another method took the path: the {id} row of this method must not
+        ("GET", "/api/stories/./abc", None),
+        ("GET", "/api/stories?x=1", None),  # the query is not part of the path
+        ("DELETE", "/api/stories/abc", None),  # the method must be the row's own
+        ("PATCH", "/api/conversations/c1", None),
+        ("POST", "/api/stories/s1/request-verification", None),
+        ("POST", "/api/gates", None),
+        ("POST", "/api/docs/d1/transition", None),
+        ("GET", "/api/organizations", None),
+        ("PATCH", "/api/stories/bulk", None),
+    ],
+)
+def test_the_reference_matcher_vectors(method, path, expected):
+    got = match_row(_load(), method, path)
+    assert (got and (got["method"], got["path"])) == (expected or None) or (got is None and expected is None)
+
+
+def test_the_table_carries_nothing_until_a_row_is_complete():
+    """the file is a first read: every row still has a blank cell, so nothing is carried (default deny) — filling a cell is a reviewed change."""
+    c = _load()
+    for r in c["allow"]:
+        assert not carries(c, r["method"], r["path"].replace("{", "x").replace("}", "")) or r["active"]
+    assert c["active_rows"] == 0, "a row became active: its cells were filled — update this test with the review that filled them"
+
+@pytest.mark.parametrize(
+    "source,expect_export_get,expect_unmodelled",
+    [
+        ('const note = "export const GET";\nexport async function POST() {}\n', False, False),  # a string is not an export
+        ("const note = `export const GET`;\nexport async function POST() {}\n", False, False),
+        ('const u = "https://x"; export { POST };\nexport async function GET() {}\n', True, True),  # `//` inside a string must not eat the real export
+        ("// export const GET = 1\nexport async function POST() {}\n", False, False),
+        ("/* export const GET = 1 */\nexport async function POST() {}\n", False, False),
+        ("export const GET = async () => {};\n", True, False),
+    ],
+)
+def test_the_code_only_lexer_sees_exports_not_strings_or_comments(source, expect_export_get, expect_unmodelled):
+    code = _code_only(source)
+    assert bool(re.search(r"export\s+(?:async\s+function|const)\s+GET\b", code)) == expect_export_get
+    assert bool(UNMODELLED_EXPORT.search(code)) == expect_unmodelled
+
+
+def test_the_lexer_fails_closed_on_an_unterminated_string():
+    with pytest.raises(AssertionError):
+        _code_only('const a = "never ends;\nexport const GET = 1;')
+
+
+def test_the_lexer_refuses_a_trailing_comment_that_holds_an_export():
+    # a regex literal `/\\/\\//` reads as a comment start to this lexer; refusing beats silently hiding the real export that follows on the same line
+    with pytest.raises(AssertionError):
+        _code_only("const r = /\\/\\//; export async function GET() {}\n")
+    assert "export const GET" in _code_only("// a note\nexport const GET = 1; // trailing note without the keyword\n")
