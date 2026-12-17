@@ -32,9 +32,17 @@ def build_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("import", help="take a bundle file into this server")
     i.add_argument("bundle", type=Path, help="the bundle file")
     i.add_argument("--dry-run", action="store_true", help="check and plan everything, write nothing")
+    i.add_argument("--map-user", action="append", default=[], metavar="BUNDLE_ID=THIS_SERVER_ID", help="a person of the bundle who IS an account of this server (repeatable): their row is not written and every id of theirs is rewritten to this server's account. Chosen by you, never guessed from an e-mail. Give the same map again whenever you take the same bundle in again")
     i.add_argument("--dangling", choices=("refuse", "empty"), default="refuse", help="what to do with a row that points outside the bundle: refuse (default) or empty the column when it may be empty")
     i.add_argument("--json", action="store_true", help="print the result as JSON")
     return p
+
+
+def _split_pair(text: str) -> tuple[str, str]:
+    left, sep, right = text.partition("=")
+    if not sep or not left.strip() or not right.strip():
+        raise ValueError(f"{text!r} is not BUNDLE_ID=THIS_SERVER_ID")
+    return left.strip(), right.strip()
 
 
 async def run(argv: list[str], engine: AsyncEngine, out: TextIO = sys.stdout, **kw) -> int:
@@ -43,7 +51,14 @@ async def run(argv: list[str], engine: AsyncEngine, out: TextIO = sys.stdout, **
     if args.command == "export":
         result: CommandResult = await export_command(engine, org=args.org, out=args.out, as_user=args.as_user, force=args.force, **kw)
     else:
-        result = await import_command(engine, bundle=args.bundle, dry_run=args.dry_run, dangling=args.dangling, **kw)
+        try:
+            user_map = dict(_split_pair(p) for p in args.map_user)
+        except ValueError as e:
+            bad = CommandResult("import", False, f"--map-user: {e}")
+            bad._code = 2
+            out.write(json.dumps(bad.as_dict(), ensure_ascii=False, indent=2) + "\n" if args.json else f"--map-user: {e}\n")
+            return 2
+        result = await import_command(engine, bundle=args.bundle, dry_run=args.dry_run, dangling=args.dangling, user_map=user_map, **kw)
     out.write(json.dumps(result.as_dict(), ensure_ascii=False, indent=2) + "\n" if args.json else result.text())
     return result.exit_code
 
