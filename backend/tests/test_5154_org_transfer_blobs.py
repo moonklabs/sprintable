@@ -237,6 +237,83 @@ async def test_the_files_arrive_in_the_receiving_servers_containers_and_the_addr
         assert report.addresses_left_as_written == {"conversation_messages.attachments": 1, "members.avatar_url": 1}
 
 
+LEGACY = "https://storage.googleapis.com/sprintable-memo-attachments/"  # the compiled-in attachments bucket name: rows written before a cloud server split its buckets by environment still carry it
+
+
+async def test_an_address_of_the_old_attachments_bucket_is_moved_when_the_source_holds_the_file_and_stays_as_written_when_it_does_not(tmp_path, monkeypatch):
+    """story 5154 piece 5 — the source's own container is `mem-src`; some rows still name the old bucket. The file is looked for in the source's OWN container by the same path (that is where the
+    registry rows of such attachments point): found → it travels and the address is written for the receiving server; not found → the address stays exactly as written and the manifest says
+    «old bucket, not held» (a different number from «ours and gone»). A file the registry names too is the same file: carried once."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+
+    src_root = tmp_path / "src-storage"
+    storage = _local(src_root, monkeypatch)
+    L1, L4 = b"legacy-one" * 7, b"legacy-four" * 5
+
+    async def mutate(conn, ids):
+        T = Base.metadata.tables
+        org, project = ids["org"], ids["project"]
+        _put(src_root, "mem-src", "org/o/l1.png", L1)
+        _put(src_root, "mem-src", "org/o/l4.png", L4)
+        await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=org, project_id=project, container="mem-src", object_path="org/o/l4.png", name="l4.png", size_bytes=len(L4)))
+        await conn.execute(T["assets"].insert().values(id=uuid.uuid4(), org_id=org, project_id=project, container="mem-src", object_path="org/o/l5.png", name="l5.png", size_bytes=3))  # named by the registry, not in storage
+        atts = [{"url": LEGACY + "org/o/l1.png", "name": "l1.png"}, {"url": LEGACY + "org/o/l2.png", "name": "l2.png"}, {"url": LEGACY + "org/o/l4.png", "name": "l4.png"}, {"url": LEGACY + "org/o/l5.png", "name": "l5.png"}]
+        await conn.execute(T["conversation_messages"].update().where(T["conversation_messages"].c.id == ids["msg1"]).values(attachments=atts))
+        await conn.execute(T["artifact_nodes"].update().where(T["artifact_nodes"].c.id == ids["x"]["node"]).values(props={"src": LEGACY + "org/o/l3.png"}))
+
+    ids, bundle = await _export_seeded(tmp_path, "legacy", mutate=mutate, export_kwargs={"storage": storage, "roles": SRC})
+    with zipfile.ZipFile(bundle) as zf:
+        m = json.loads(zf.read("manifest.json"))
+        index = [json.loads(line) for line in zf.read("files/index.jsonl").decode().splitlines()]
+    nc = m["blobs"]["not_carried"]
+    assert m["blobs"]["files"] == 2 and nc["missing_old_bucket_address"] == 2  # l1 + l4 carried · l2, l3 named only by the old bucket and absent
+    ours_and_gone = {e["path"] for e in index if e["status"] == "missing" and not e.get("old_bucket_address_only")}
+    assert nc["missing"] == len(ours_and_gone) and "org/o/l5.png" in ours_and_gone  # l5: the registry's own and absent (the seeded organization has one more of its own)
+    assert {e["path"] for e in index if e.get("old_bucket_address_only")} == {"org/o/l1.png", "org/o/l2.png", "org/o/l3.png"}  # l4 is also the registry's: not «old bucket only»
+    assert m["storage"]["addresses"]["conversation_messages.attachments"] == {"ours": 4, "not_ours": 0}
+    async with _empty_server() as target:
+        report, tgt_root = await _import_to(tmp_path, monkeypatch, bundle, target)
+        assert _tree(tgt_root) == {"sprintable-memo-attachments/org/o/l1.png": _sha(L1), "sprintable-memo-attachments/org/o/l4.png": _sha(L4)}
+        assert report.files.not_carried_by_the_bundle == {"missing": nc["missing"], "missing_old_bucket_address": 2}
+        T = Base.metadata.tables
+        async with target.connect() as c:
+            msg = (await c.execute(select(T["conversation_messages"].c.attachments).where(T["conversation_messages"].c.id == ids["msg1"]))).scalar_one()
+            props = (await c.execute(select(T["artifact_nodes"].c.props).where(T["artifact_nodes"].c.id == ids["x"]["node"]))).scalar_one()
+        assert [a["url"] for a in msg] == ["org/o/l1.png", LEGACY + "org/o/l2.png", "org/o/l4.png", LEGACY + "org/o/l5.png"]  # found → the object path · not found → as written
+        assert props == {"src": LEGACY + "org/o/l3.png"}
+        assert report.addresses_rewritten["conversation_messages.attachments"] == 2 and report.addresses_left_as_written["conversation_messages.attachments"] == 2
+        assert report.addresses_left_as_written["artifact_nodes.props"] == 1
+
+
+def test_an_old_bucket_address_whose_file_did_not_come_along_is_left_exactly_as_written():
+    """the rewriter needs the set of paths the bundle holds a file for (no default): an old-bucket address outside it stays as written, one inside it is written for the receiving server"""
+    import inspect
+
+    from app.services.org_transfer.blobs import Rewriter
+
+    assert inspect.signature(Rewriter).parameters["carried_memo_paths"].default is inspect.Parameter.empty
+    url = LEGACY + "org/o/x.png"
+    for carried, expected in ((frozenset(), url), (frozenset({"org/o/y.png"}), url), (frozenset({"org/o/x.png"}), "org/o/x.png")):
+        values = {"attachments": [{"url": url}]}
+        Rewriter(SRC, TGT, lambda c, p: "", carried).row("conversation_messages", values)
+        assert values["attachments"][0]["url"] == expected
+
+
+def test_the_old_bucket_form_is_read_only_on_a_server_whose_own_container_is_named_otherwise():
+    from app.services.org_transfer.blobs import memo_address
+
+    assert memo_address(LEGACY + "a/b.png", "mem-src") == ("a/b.png", True)
+    assert memo_address("https://storage.googleapis.com/mem-src/a/b.png", "mem-src") == ("a/b.png", False)
+    assert memo_address("a/b.png", "mem-src") == ("a/b.png", False)  # a bare path is the server's own
+    assert memo_address(LEGACY + "a/b.png", "sprintable-memo-attachments") == ("a/b.png", False)  # the same name: not «old»
+    assert memo_address("https://storage.googleapis.com/another-bucket/a/b.png", "mem-src") == (None, False)
+    assert memo_address("https://example.com/sprintable-memo-attachments/a/b.png", "mem-src") == (None, False)
+    assert memo_address(LEGACY + "a/../b.png", "mem-src") == (None, False)
+    assert memo_address("ftp://storage.googleapis.com/sprintable-memo-attachments/a/b.png", "mem-src") == (None, False)  # not the https form the app wrote
+
+
 def _vitest() -> Path | None:
     """the web test runner: apps/web's own, or the one the lane keeps (a worktree has no node_modules of its own)"""
     web = Path(__file__).resolve().parents[2] / "apps" / "web"

@@ -544,6 +544,75 @@ async def test_ids_the_code_reads_in_a_persona_stay_and_a_signed_avatar_link_los
         await engine.dispose()
 
 
+async def test_only_the_role_templates_the_personas_name_are_carried_and_the_receiving_server_keeps_its_own_row(tmp_path):
+    """the platform's role templates are no organization's, but an agent persona names one: the bundle carries exactly the named rows. On the receiving server its own row wins — the same id is
+    used as it is (never overwritten), the same slug under another id is the row the persona is pointed at (version differences counted), a template it lacks is put in as it came."""
+    from sqlalchemy import select, text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.importer import import_bundle
+    from tests.org_transfer_empty_server import empty_server
+
+    T = Base.metadata.tables
+    tag = uuid.uuid4().hex[:10]
+    same_id, same_slug, lacking, unnamed = (uuid.uuid4() for _ in range(4))
+    ids = (same_id, same_slug, lacking, unnamed)
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            a = await _seed_org(conn, "templates")
+            for i, (rid, slug) in enumerate(((same_id, "same-id"), (same_slug, "same-slug"), (lacking, "lacking"), (unnamed, "unnamed"))):
+                await conn.execute(T["role_templates"].insert().values(id=rid, slug=f"rt-{slug}-{tag}", name=f"template {slug}", category="c", role_behaviors="x", version=3))
+            for rid in (same_id, same_slug, lacking):
+                pid = uuid.uuid4()
+                await conn.execute(T["agent_personas"].insert().values(id=pid, org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name=f"p{pid}", slug=f"p-{pid}", config={"role_template_id": str(rid)}))
+            # the id written in upper case still names the template; a list under the key names nothing and must not fail the import (codex round 31)
+            upper_p, list_p = uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["agent_personas"].insert().values(id=upper_p, org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="upper", slug=f"upper-{tag}", config={"role_template_id": str(same_slug).upper()}))
+            await conn.execute(T["agent_personas"].insert().values(id=list_p, org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="listed", slug=f"listed-{tag}", config={"role_template_id": [str(same_slug)]}))
+            # a stray value under the key must not fail the export
+            await conn.execute(T["agent_personas"].insert().values(id=uuid.uuid4(), org_id=a["org"], project_id=a["project"], agent_id=a["agent"], name="stray", slug=f"stray-{tag}", config={"role_template_id": "not-an-id"}))
+        dest = tmp_path / "templates.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, _ = _read_bundle(dest)
+        assert sorted(r["id"] for r in data["role_templates"]) == sorted(str(i) for i in (same_id, same_slug, lacking))  # the unnamed one stays home
+        assert manifest["tables"]["role_templates"]["kind"] == "referenced"
+
+        async with empty_server() as there:
+            async with there.begin() as c:
+                await c.execute(T["role_templates"].insert().values(id=same_id, slug=f"rt-same-id-{tag}", name="this server's own", category="c", role_behaviors="own", version=4))
+                other_id = uuid.uuid4()
+                await c.execute(T["role_templates"].insert().values(id=other_id, slug=f"rt-same-slug-{tag}", name="this server's row", category="c", role_behaviors="own", version=5))
+            with BundleReader(dest) as reader:
+                report = await import_bundle(there, reader)
+            assert report.role_templates["same_id_here"] == 1 and report.role_templates["same_slug_under_another_id"] == 1 and report.role_templates["put_in_as_it_came"] == 1
+            assert report.role_templates["version_differs"] == 2 and report.role_templates["personas_pointed_at_the_row_here"] == 2  # the lower- and the upper-case persona
+            async with there.connect() as c:
+                rows = {str(r[0]): (r[1], r[2]) for r in (await c.execute(select(T["role_templates"].c.id, T["role_templates"].c.name, T["role_templates"].c.version))).all()}
+                assert rows[str(same_id)] == ("this server's own", 4)  # not overwritten
+                assert str(same_slug) not in rows and rows[str(other_id)] == ("this server's row", 5)
+                assert rows[str(lacking)] == ("template lacking", 3)  # put in as it came
+                pointed = {r[0]["role_template_id"] for r in (await c.execute(select(T["agent_personas"].c.config).where(T["agent_personas"].c.org_id == a["org"]))).all() if isinstance(r[0].get("role_template_id"), str)}
+                assert {str(same_id), str(other_id), str(lacking)} <= pointed and str(same_slug) not in pointed
+                by_persona = {str(r[0]): r[1] for r in (await c.execute(select(T["agent_personas"].c.id, T["agent_personas"].c.config).where(T["agent_personas"].c.org_id == a["org"]))).all()}
+                assert by_persona[str(upper_p)] == {"role_template_id": str(other_id)}  # the upper-case id was met too
+        # a dry run says the same and writes nothing
+        async with empty_server() as dry:
+            with BundleReader(dest) as reader:
+                dry_report = await import_bundle(dry, reader, dry_run=True)
+            assert dry_report.role_templates["put_in_as_it_came"] == 3
+            async with dry.connect() as c:
+                assert (await c.execute(text("SELECT count(*) FROM role_templates"))).scalar_one() == 0
+    finally:
+        # role_templates is a platform table (no org_id): a row left behind is read by every later test on the same DB
+        async with engine.begin() as conn:
+            await conn.execute(T["role_templates"].delete().where(T["role_templates"].c.id.in_(ids)))
+        await engine.dispose()
+
+
 async def test_a_post_gate_keeps_the_ids_of_its_own_draft_and_version_and_blanks_another_organizations(tmp_path):
     """story 5154 piece 3 — `gate.neutral_facts.draft_id / version_id` name the draft and version a post gate is about (site and channel posts). They are this organization's own rows,
     carried in the same bundle, so the gate must still point at them after the move; another organization's draft id is blanked."""

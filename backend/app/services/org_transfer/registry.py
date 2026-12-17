@@ -11,6 +11,8 @@ Kinds (what the exporter does with the table):
            uuid column — `notification_preferences.member_id` has no foreign key but is the same shape). Parents are cut first, so a chain (retro_votes →
            retro_items → retro_sessions) is resolved by nesting.
   USERS    the people: only the `users` rows that are a member of the organization (`org_members`), with their secrets taken out (`USER_REDACTIONS`)
+  REFERENCED  a row of a platform-wide table that THIS organization's rows name (a persona's role template): only the rows that are named are carried. The receiving server keeps
+           its own row where it has one (same id, or the same slug under another id) and the persona is pointed at it; a row it lacks is put in as it came.
   EXCLUDE  not carried — with a category and the reason in one line:
              secret      a key, a token, a credential or an invite/share link: the new server issues or connects its own (the bundle never holds one)
              billing     payment and plan state stays on the server that bills
@@ -35,6 +37,7 @@ ORG = "org"
 CHILD = "child"
 USERS = "users"
 EXCLUDE = "exclude"
+REFERENCED = "referenced"
 
 SECRET = "secret"
 BILLING = "billing"
@@ -70,6 +73,8 @@ def _ex(category: str, reason: str, *names: str) -> dict[str, TableSpec]:
 TABLES: dict[str, TableSpec] = {
     "organizations": TableSpec(ROOT),
     "users": TableSpec(USERS),
+    # the role templates the organization's agent personas name (`agent_personas.config.role_template_id`) — see REFERENCED above
+    "role_templates": TableSpec(REFERENCED),
     # ---- carried: rows whose own org_id is the organization ----
     **_org(
         "activity_events", "activity_logs", "ads_boost_run_cycles", "ads_boost_runs", "agent_audit_logs", "agent_deployments", "agent_hitl_policies",
@@ -144,7 +149,7 @@ TABLES: dict[str, TableSpec] = {
           "messaging_bridge_channels", "messaging_bridge_users"),
     **_ex(GLOBAL, "platform-wide, not this organization's",
           "deploy_servings", "legal_document_versions", "offering_versions", "plan_features", "plan_tier_limits", "platform_settings",
-          "pricing_versions", "release_notes", "role_templates", "workflow_templates"),
+          "pricing_versions", "release_notes", "workflow_templates"),
 }
 
 def exportable_columns(table_name: str) -> list[str]:
@@ -183,6 +188,8 @@ JSON_POLICY: dict[tuple[str, str], str] = {
     ("org_content_rules", "rules"), ("org_member_trust_snapshots", "metrics"), ("retro_sessions", "synthesis"), ("retro_sessions", "next_hypotheses"),
     ("site_post_drafts", "lint_result"), ("site_post_versions", "tags"), ("site_posts", "tags"), ("sprints", "metric_definition"), ("sprints", "outcome_result"),
     ("stories", "declared_scope_paths"), ("stories", "metric_definition"), ("stories", "outcome_result"), ("stories", "attachments"), ("visual_artifacts", "canvas_bounds"),
+    # a platform catalog row (what an agent role is): words and settings the product ships, nobody's secret
+    ("role_templates", "runtime_overrides"), ("role_templates", "skills"), ("role_templates", "role_behaviors_i18n"), ("role_templates", "description_i18n"),
 ], CONTENT),
     ("users", "reclaim_notice"): DROP,
     # a person's own record stays until that person deletes it (the 0493 decision, 11-16): moving it is the mission, dropping or blanking it is not. A deleted record is `{}` already.

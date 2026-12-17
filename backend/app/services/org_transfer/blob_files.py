@@ -83,7 +83,7 @@ async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: Stora
     lines: list[bytes] = []
     totals = {"files": 0, "bytes": 0}
     by_role: dict[str, dict[str, int]] = {}
-    problems = {"missing": 0, "missing_all_rows_deleted": 0, "too_large": 0, "size_differs_from_row": 0, "sha256_differs_from_row": 0}
+    problems = {"missing": 0, "missing_all_rows_deleted": 0, "missing_old_bucket_address": 0, "too_large": 0, "size_differs_from_row": 0, "sha256_differs_from_row": 0}
     sizes: dict[str, int | None] = {}
     for i in range(0, len(refs), _CONCURRENCY):
         chunk = refs[i:i + _CONCURRENCY]
@@ -93,6 +93,8 @@ async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: Stora
         got = await asyncio.gather(*[_read(provider, ref, sizes.get(key)) for key, ref in batch])
         for (key, ref), (status, data) in zip(batch, got):
             entry: dict[str, Any] = {"key": key, "role": ref.role, "container": ref.container, "path": ref.path, "status": status, "content_type": ref.content_type, "sources": sorted(ref.sources), "live": ref.live}
+            if ref.legacy_only:
+                entry["old_bucket_address_only"] = True
             if status == OK and data is not None:
                 sha = hashlib.sha256(data).hexdigest()
                 entry.update(bytes=len(data), sha256=sha)
@@ -108,7 +110,7 @@ async def write_files(zf: zipfile.ZipFile, collector: Collector, provider: Stora
                 if ref.declared_sha256 and ref.declared_sha256 != sha:
                     problems["sha256_differs_from_row"] += 1
             elif status == MISSING:
-                problems["missing" if ref.live else "missing_all_rows_deleted"] += 1
+                problems["missing_old_bucket_address" if ref.legacy_only else "missing" if ref.live else "missing_all_rows_deleted"] += 1
             else:
                 problems["too_large"] += 1
             lines.append((json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8"))
@@ -158,7 +160,7 @@ def check_files(zf: zipfile.ZipFile, manifest: dict[str, Any]) -> list[str]:
     named: set[str] = set()
     total_bytes = 0
     carried = 0
-    counted = {"missing": 0, "missing_all_rows_deleted": 0, "too_large": 0}
+    counted = {"missing": 0, "missing_all_rows_deleted": 0, "missing_old_bucket_address": 0, "too_large": 0}
     per_role: dict[str, dict[str, int]] = {}
     for e in entries:
         role, container, path, status = e.get("role"), e.get("container"), e.get("path"), e.get("status")
@@ -175,7 +177,7 @@ def check_files(zf: zipfile.ZipFile, manifest: dict[str, Any]) -> list[str]:
             problems.append(f"an index line's container is not the manifest's container for its role (role {role})")
             continue
         if status == MISSING:
-            counted["missing" if e.get("live") else "missing_all_rows_deleted"] += 1
+            counted["missing_old_bucket_address" if e.get("old_bucket_address_only") else "missing" if e.get("live") else "missing_all_rows_deleted"] += 1
         elif status == TOO_LARGE:
             counted["too_large"] += 1
         if status != OK:
@@ -208,7 +210,7 @@ def check_files(zf: zipfile.ZipFile, manifest: dict[str, Any]) -> list[str]:
     if carried != blobs.get("files") or total_bytes != blobs.get("bytes"):
         problems.append(f"the manifest says {blobs.get('files')} files / {blobs.get('bytes')} bytes, the bundle holds {carried} / {total_bytes}")
     said = blobs.get("not_carried") or {}
-    if any(said.get(k) != v for k, v in counted.items()) or dict(sorted(per_role.items())) != (blobs.get("by_role") or {}):
+    if any(said.get(k, 0) != v for k, v in counted.items()) or dict(sorted(per_role.items())) != (blobs.get("by_role") or {}):
         problems.append("the manifest's counts of files by kind / not carried do not match the index")
     return problems
 

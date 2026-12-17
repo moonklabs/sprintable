@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Table, and_, case, false, func, not_, null, or_, select, text
+from sqlalchemy import Table, and_, case, cast, false, func, not_, null, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -43,6 +43,7 @@ from app.services.org_transfer.registry import (
     JSON_REVIEWED_EMPTY,
     NULLED_COLUMNS,
     ORG,
+    REFERENCED,
     ROOT,
     SCRUB,
     SEALED,
@@ -75,6 +76,9 @@ class OrgNotFoundError(LookupError):
     pass
 
 
+_UUID_TEXT = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+
+
 def table_where(table_name: str, org_id: uuid.UUID) -> ColumnElement[bool]:
     """The rows of `table_name` that belong to the organization — as one SQL condition. CHILD tables nest their parent's condition."""
     spec = TABLES[table_name]
@@ -88,6 +92,11 @@ def table_where(table_name: str, org_id: uuid.UUID) -> ColumnElement[bool]:
         col, parent = spec.via
         ptbl: Table = Base.metadata.tables[parent]
         return tbl.c[col].in_(select(ptbl.c.id).where(table_where(parent, org_id)))
+    if spec.kind == REFERENCED:
+        # the platform rows this organization's personas name: the id is read as text and cast only when it LOOKS like an id (a stray value under the key must not fail the whole export)
+        pers = Base.metadata.tables["agent_personas"]
+        named = pers.c.config["role_template_id"].astext
+        return tbl.c.id.in_(select(case((named.op("~", is_comparison=True)(_UUID_TEXT), cast(named, tbl.c.id.type)))).where(table_where("agent_personas", org_id)))
     if spec.kind == USERS:
         om, mem = Base.metadata.tables["org_members"], Base.metadata.tables["members"]
         return or_(
@@ -176,6 +185,8 @@ def row_of_another_organization(table: str, org_id: uuid.UUID) -> ColumnElement[
             tbl.c.id.in_(select(mem.c.user_id).where(and_(mem.c.org_id != org_id, mem.c.user_id.is_not(None)))),
         )
         return and_(elsewhere, not_(func.coalesce(table_where(table, org_id), false())))
+    if spec.kind == REFERENCED:
+        return false()  # a platform row is nobody's organization
     if spec.kind == CHILD:
         assert spec.via is not None
         col, parent = spec.via
