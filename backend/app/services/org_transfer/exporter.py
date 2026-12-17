@@ -132,6 +132,25 @@ def carried_tables() -> list[str]:
     return names
 
 
+PROOF_FOREIGN_ITEM = "snapshot item not quoting one of this organization's messages (its words, author and time are withheld too)"
+
+
+def withhold_foreign_proof_items(value: Any, valid_ids: frozenset[str], blanked: dict[str, int]) -> Any:
+    """a story's chat proof quotes messages in `snapshot`. A quoted message that is not PROVEN to be this organization's (no `message_id`, or one that is not among `valid_ids` (which holds only UUIDs)) is possibly someone else's words: the item's `content` ·
+    `author_id` · `created_at` go with its `message_id` (the page would not draw the item anyway: it needs all four). Counted in `blanked` once per item (PO decision 12-17)."""
+    if not isinstance(value, dict) or not isinstance(value.get("snapshot"), list):
+        return value
+    items = []
+    for it in value["snapshot"]:
+        mid = it.get("message_id") if isinstance(it, dict) else None
+        # only an item PROVEN to quote one of this organization's messages keeps its words: no id, an id that is not an id, or an id of another organization all lose them (PO 12-17)
+        if isinstance(it, dict) and not (isinstance(mid, str) and mid.lower() in valid_ids):
+            it = {**it, "content": None, "author_id": None, "created_at": None}
+            blanked[PROOF_FOREIGN_ITEM] = blanked.get(PROOF_FOREIGN_ITEM, 0) + 1
+        items.append(it)
+    return {**value, "snapshot": items}
+
+
 def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str], links: dict[str, int]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
@@ -144,6 +163,8 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
         policy = JSON_POLICY.get((table_name, name))
         if policy in (SCRUB, CONTENT) and v is not None:
             blank_names: dict[str, int] = {}
+            if (table_name, name) == ("entity_references", "proof_payload"):
+                v = withhold_foreign_proof_items(v, valid_ids, blank_names)
             v, n = scrub_json(v, names=policy == SCRUB, allowed=JSON_ALLOWED_KEYS.get((table_name, name)) if policy == SCRUB else None, blanked=blank_names, valid_ids=valid_ids)
             if n:
                 scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n

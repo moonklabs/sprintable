@@ -206,6 +206,8 @@ JSON_ALLOWED_KEYS.update({
     # caller-set columns: the keys the code reads / writes (agent_persona.py · deployment_lifecycle.py · team_member.py / agent_anchor_sync.py)
     ("agent_personas", "config"): frozenset({"base_persona_id", "role_template_id", "tool_allowlist"}),
     ("agent_deployments", "config"): frozenset({"status", "required_checkpoints", "completed_at", "completed_by"}),
+    # list item 7: the seven other keys real rows hold (provider · type · persona · default_runtime · model · registration_kind · session_started_at) are read by no backend · web · MCP
+    # code (only docs name them); the code reads `runtime_identity.plugin_version / client_*` and nothing else, so they stay blank on purpose.
     ("agent_project_profiles", "agent_config"): frozenset({"client_name", "client_version", "plugin_version"}),
     # system-written columns whose keys the code fixes: the routing rule's normalised action (repositories/agent_routing_rule.py) and what the rule matches on (rule_evaluator.py).
     # `side_effects[].type / target_status / assign_to_role` are what services/workflow_pipeline.py:31-56 reads (a blank one makes the rule do nothing); `event_params` has the
@@ -217,18 +219,41 @@ JSON_ALLOWED_KEYS.update({
     ("gate", "neutral_facts"): frozenset({
         "requested_by_member_id", "version_id", "kind", "reason", "draft_id", "chosen_option", "project_id", "destination", "version", "override_decision", "override_reason",
         "overridden_by_member_id", "doc_title", "story_title", "version_number", "artifact_title", "stage", "stage_role",
+        # list item 7 (12-17): the keys a gate card / page / router READS BACK, found in the code and present in a real organization's rows. A decision gate is drawn from
+        # question / assumption / options (gate-risk.ts deriveDecisionFacts: no question → the card falls back to a hash); the merge and recipe cards read ci_result (pass / fail),
+        # seed_prediction (keep / kill), repo (the PR chip · gate_service.py), doc_summary / draft_doc_summary / channel; events.py reads triggered_by_event (the card's event),
+        # gate_service.py:2746 draft_author_member_id (who is told), gate-evidence.tsx the comment id a reply answers. NOT carried (read nowhere as configuration, or other people's
+        # words): pr_result / trust_basis (written, no longer read: merge_verdict_gate.py:927), related_work_item_* (written only, gates.py:985), target_text (a provider's comment
+        # text), customer_org_name · conversation_summary · detail (a support escalation: another organization's words), the rest of the 48 are history.
+        # READ by code but in NO row of the measured organization (0 rows, so nothing is lost today): draft_target / draft_reason / draft_actual (the hypothesis draft card), the two
+        # *_reference_token keys, pr_links, budget_limit_minor's siblings — add each the day a row holds it (the manifest's `json_blanked_keys` names it).
+        "question", "assumption", "options", "ci_result", "seed_prediction", "repo", "doc_summary", "draft_doc_summary", "channel", "triggered_by_event",
+        "draft_author_member_id", "target_external_comment_id", "currency",
     }),
     # ---- piece 3 (12-16): each column below was read in the code (writer · reader · the string keys) — the code that writes and reads each is named in the pull request that added it ----
+    # list item 7: of the 41 keys real rows hold, the code reads back only version_id (events.py:2330) and initiated_by (gate-evidence.tsx:607); the feed shows the action and the
+    # object, never a `context` string (message previews · titles · notes are words about the event), so the others stay blank.
     ("activity_logs", "context"): frozenset({"version_id", "initiated_by", "head_sha", "previous_approved_head_sha"}),
     ("agent_hitl_policies", "config"): frozenset({"key", "request_type", "timeout_class", "escalation_mode"}),
     ("agent_watches", "target"): frozenset({"repo", "service", "commit"}),
     ("channel_post_versions", "channel_payload"): frozenset({"privacyStatus", "categoryId", "title", "subject", "tags", "thread"}),
-    ("entity_references", "proof_payload"): frozenset({"conversation_id"}),
-    ("evidence", "payload"): frozenset({"kind", "event", "snapshot_kind", "stage", "recorded_by", "publication_id", "comment_id"}),
+    # a story's chat proof (chat-proof-section.tsx parseStoryProofReferences: one item with a blank `content` / `author_id` / `message_id` / `created_at` is NOT drawn and is counted as
+    # «cannot be shown»; stories.py:1755 reads conversation_id). `end_message_id` is written (chat-view.tsx) and read nowhere, so it stays blank.
+    ("entity_references", "proof_payload"): frozenset({"conversation_id", "start_message_id", "message_id", "author_id", "content", "created_at"}),
+    # list item 7: the production workbench sheets (services/verify.ts: verification_sheet items {name, verdict, note} · concept_brief {concept, rationale} · storyboard shots
+    # {angle, desc} and beats {emotion} · animatic cost_tier · material collection hooks {key}, material-lineage-tree.ts:60); a blank `name` / `verdict` is a sheet row with no words. `beat` · `ac` · `doc` ·
+    # `source` and the rest of the 202 keys are read by nothing. Read but in no row of the measured organization: the animatic's `artifact_id` (it would also need `visual_artifacts`
+    # in ID_NAMING_TABLES) — add both the day a row holds one.
+    ("evidence", "payload"): frozenset({
+        "kind", "event", "snapshot_kind", "stage", "recorded_by", "publication_id", "comment_id",
+        "name", "verdict", "note", "concept", "rationale", "cost_tier", "angle", "desc", "emotion", "key",
+    }),
     ("recipe_repeat_schedules", "last_payload_snapshot"): frozenset({"channel", "source_doc_id", "previous_output_doc_id"}),
     # run history: `metadata.story_id` is the board chip and the duplicate-run guard (workflow_trigger.py:55 · workflow_executions.py:99); the rest is words about the event
+    # list item 7: of its 33 keys the only one anything reads is `metadata.story_id`; no web screen draws another (the API returns the log with the room preview withheld, event_room_gate.py)
     ("workflow_execution_logs", "event_context"): frozenset({"story_id", "event_type", "trigger_type_slug"}),
     ("workflow_line_step_runs", "quorum_policy"): frozenset({"type", "reject_policy"}),
+    # list item 7: `description` (6 rows) is help text no screen reads (event-block-card.tsx reads `properties.*.title` only), so it stays blank
     ("event_definitions", "payload_schema"): frozenset({"type", "format", "enum", "required", "const", "pattern", "title", "$schema"}),
     ("event_definitions", "routing"): frozenset({"kind", "target", "member_id_field"}),
     # (a button's `auth` hint is dropped: its key name is secret-shaped, and the server enforces `action_auth` below, not the hint)
@@ -299,6 +324,8 @@ ID_NAMING_TABLES: tuple[str, ...] = (
     "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions",
     # piece 3: the other rows an allowed key names — a doc (recipe repeat schedules), a conversation (a story's chat proof), a deployment (a routing-rule snapshot)
     "docs", "conversations", "agent_deployments",
+    # a story's chat proof names the messages it quotes (`message_id` · `start_message_id`, chat-proof-section.tsx)
+    "conversation_messages",
     # the rows an event-parameter / evidence / gate key names: stories · tasks · goals · sprints (a routing rule's event_params, rule_evaluator.py:86-94), a publication and a comment
     # (an evidence row's idempotency key, x_publish_budget.py:98), a workflow line's version (a publish gate's version_id, workflow_line_config.py:289)
     "stories", "tasks", "goals", "sprints", "channel_publications", "channel_post_comments", "workflow_line_definition_versions",
