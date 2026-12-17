@@ -34,22 +34,24 @@
 - 이 낱말이 지금 `pairing-v3-contract.md`에는 0건이다(읽음). 이 장이 형식의 **정본**이고, `pairing-v3` §6에는 «초대 ID 형식 = session-door-v1 §2.1» 한 줄만 둔다(앱 저장소의 작은 PR · 본문 사본 없음).
 
 ### 2.2 터치 ID 맥과 암호만 되는 맥
-**서버가 «터치 ID 맥»을 아는 길은 단 하나다 — 소유자 폰(`approver`)이 승인한 Secure Enclave 공개키에 대한, 이 작업에 묶인 서명.** 그 밖의 모든 경우 서버는 `requires_approver = true`로 적는다(안전한 쪽). 글자로 못박는 규칙(아래 `R` 줄은 기준 코드의 같은 문장과 **글자 그대로** 같아야 하고 아니면 시험이 빨갛다):
+**서버가 «터치 ID 맥»을 아는 길은 단 하나다 — 소유자 폰(`approver`)이 승인한 Secure Enclave 공개키에 대한, 이 작업에 묶인 서명.** 그 밖의 모든 경우 서버는 `requires_approver = true`로 적는다(안전한 쪽). 글자로 못박는 규칙(아래 `R` · `M` · `A` 줄은 기준 코드의 같은 문장과 **글자 그대로** 같아야 하고 아니면 시험이 빨갛다. **규범은 이 줄들과 벡터뿐이고, 줄 밖의 설명 글이 이것과 어긋나면 줄 · 벡터가 이긴다**):
 - **R1** A `password` presence always gives `requires_approver = true`.
 - **R2** A signature counts as Touch ID only if the key named by `presence.key_id` is `attested` when the operation is decided — the `key_state` that `presence_challenge` answered is a hint and is never used for the decision.
-- **R3** `key_id` is `SHA-256` of the public key's X9.62 bytes (hex) — a caller never chooses it, so one `key_id` is one public key for ever; registering it again is a no-op and never changes its state.
+- **R3** `key_id` is `SHA-256` of the public key's X9.62 bytes (hex) — a caller never chooses it (a registration that sends one is `bad_request`; a `presence.key_id` that is not the hash of the registered public key is `presence_bad_signature`), so one `key_id` is one public key for ever; registering it again is a no-op and never changes its state.
 - **R4** A key is `attested` only when the owner's phone (`approver` DeviceKey) approved that `key_id`; a key in any other state is treated as `password`.
-- **R5** Every operation that needs a presence signs its own message (§2.2): the signature covers the operation name, the nonce and every value the server then uses.
-- **R6** Counters of 64 bits (`generation`) travel as decimal strings; every other number is a JSON integer without fraction or exponent; a boolean or a float where a number is wanted is `bad_request`.
+- **R5** Every operation that needs a presence signs its own message (§2.2): the signature covers the operation name, the evidence's `kind` and `key_id`, every value of that operation's field list and the server's nonce — and the server uses no value from the request that is not in that list.
+- **R6** Counters of 64 bits (`generation`) travel as decimal strings; both senders write every other number as plain digits (no fraction, exponent, sign or leading zero) — a receiver that can see the text rejects anything else, a receiver that cannot (JSON.parse) accepts exactly the integers of the allowed range; a boolean, a string or a non-integer where a number is wanted is `bad_request`.
 - **R7** A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).
+- **R8** A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again.
 
 **증거 모양**(`presence` · `create_invitation` · `consume` · `confirm` · `presence_key_register`): `{ "nonce": "<32 hex>", "kind": "se" | "password", "key_id"?: "<64 hex>", "sig"?: "<DER hex>" }`. `kind: "se"`는 `key_id` · `sig`가 반드시 있다. 증거가 없거나(`kind` 없음) → `presence_missing`, nonce를 모르거나 이미 썼거나 60초가 지났으면 → `presence_stale`, 서명이 이 작업 · 이 키에 안 맞거나 `key_id`가 모르는 키면 → `presence_bad_signature`. 결정표(`vectors.presence.decision`)가 `(kind, key_id의 키 상태, 서명 유효)` → `requires_approver`를 고정한다: 오직 **`se` + `attested` 키 + 유효한 서명**만 «필요 없음».
-- **작업 메시지** = `"door-v1-presence" ‖ lp(op) ‖ …`(연산마다 다름 · 모두 마지막이 `lp(nonce 16바이트)`):
-  - `consume` · `confirm`: `lp(host_id) ‖ lp(invitation_id) ‖ lp(binding_id) ‖ lp(pin_type) ‖ lp(account_id) ‖ lp(role) ‖ lp(scope_hash) ‖ lp(app_key_hash)`.
-  - `create_invitation`(아직 초대 · 결속이 없으므로 만들기 前에 아는 값만): `lp(host_id) ‖ lp(kind) ‖ lp(account_ref) ‖ lp(max_role) ‖ lp(org_id) ‖ lp(scope_hash) ‖ lp(ttl_s 십진 문자열)`, `account_ref` = `device_only:<표시 이름>` 또는 `member:<user_id>`.
-  - `presence_key_register`(등록하는 키 **자신**이 서명 = 키를 쥐고 있다는 증거): `lp(host_id) ‖ lp(key_id) ‖ lp(공개키 X9.62 원본 바이트)`.
-  (모든 칸은 줄 위 문자열의 UTF-8. 다른 op · 다른 nonce · 다른 칸의 서명은 벡터에서 전부 불일치.)
-- **nonce는 서버가 낸다**: `presence_challenge { host_id }` → `{ nonce(32 hex = 16바이트), expires_in_s: 60, key_state }`. 한 번만 쓰이고(서버가 쓴 nonce 표에 원자적으로 남김) 60초 뒤 죽는다 — **시계를 감독자에게 묻지 않는다**. `key_state`(`none` | `unattested` | `attested`)는 **화면에 보이는 힌트**일 뿐 판정에 쓰지 않는다(R2).
+- **작업 메시지** = `"door-v1-presence" ‖ lp(op) ‖ lp("se") ‖ lp(key_id) ‖ lp(아래 칸 1) ‖ … ‖ lp(nonce 16바이트)` — 연산마다 칸 목록이 다르다(모든 칸은 줄 위 문자열의 UTF-8 · 이 목록이 **서버가 서명 뒤에 쓰는 요청 값의 전부**여야 한다 · R5). 칸이 둘 이상 겹치는 문자열은 없다(모두 `lp`). `project_ids`는 오름차순으로 `,`로 이은 한 문자열, `generation`은 십진 문자열, `ttl_s`는 십진 문자열, `account_ref`는 `device_only:<표시 이름>` 또는 `member:<user_id>`, `public_key_x962_hex`는 소문자 hex:
+- **M** `consume`: host_id, invitation_id, binding_id, pin_type, pin_id, account_id, role, scope_hash, app_key_hash, host_instance_nonce
+- **M** `confirm`: host_id, invitation_id, binding_id, pin_type, pin_id, account_id, role, scope_hash, app_key_hash, host_instance_nonce, generation, attempt_handle
+- **M** `create_invitation`: host_id, kind, account_ref, max_role, org_id, project_ids, ttl_s
+- **M** `presence_key_register`: host_id, public_key_x962_hex
+
+- **nonce는 서버가 낸다**: `presence_challenge { host_id, key_id? }` → `{ nonce(32 hex = 16바이트), expires_in_s: 60, key_state }` (`key_state`는 **그 `key_id`의 키** 상태 · `key_id`가 없거나 모르면 `none`). 한 번만 쓰이고(서버가 쓴 nonce 표에 원자적으로 남김) 60초 뒤 죽는다 — **시계를 감독자에게 묻지 않는다**. `key_state`(`none` | `unattested` | `attested`)는 **화면에 보이는 힌트**일 뿐 판정에 쓰지 않는다(R2).
 - **공개키가 서버에 등록되는 때**: ① 소유자가 **그 맥에서 «사람 초대» 기능을 처음 켜는 한 번의 등록**(`presence_key_register`, 터치 ID 맥에서만) — 이때 서버 상태는 `unattested`. ② 소유자 **폰(`approver`)이 그 `key_id`(지문)를 보고 DeviceKey로 승인해야** `attested`가 된다(문 밖 · 서버의 기존 폰 서명 길 · R4). `unattested` 키의 서명은 `password`와 똑같이 취급한다. 이유: 서버는 키가 진짜 Secure Enclave 키인지 증명서 없이 알 수 없으므로(같은 사용자 프로그램이 소프트웨어 키를 «터치 ID»라고 등록하는 길을 막아야 함) **사람이 가진 폰이 그 키를 한 번 본다**. 폰이 없으면 터치 ID 맥의 이점이 없고 폰 승인 길로 가는 것이 같은 높이다(설계 §6 (나+)).
 - 지문이 바뀌어 키가 무효가 되면(생체 세트 변경) 서명이 안 만들어지므로 자연히 `password` 길이 된다 — 서버 쪽 해제 작업은 없음.
 
@@ -73,7 +75,7 @@
 
 | op | args | result |
 |---|---|---|
-| `presence_challenge` | `{ host_id }` | `{ nonce, expires_in_s, key_state }` (`key_state`는 힌트 · R2) |
+| `presence_challenge` | `{ host_id, key_id? }` | `{ nonce, expires_in_s, key_state }` (`key_state`는 힌트 · R2) |
 | `presence_key_register` | `{ host_id, public_key_x962, presence }` (`key_id`는 R3대로 서버가 계산 · 보내면 `bad_request`) | `{ key_id, state: "unattested" \| "attested" }` |
 | `create_invitation` | `{ host_id, kind: "self"\|"invited", account: {mode:"device_only", display_name} \| {mode:"member", user_id}, max_role, org_id, project_ids[≤16], ttl_s(60..900), presence }` | `{ invitation_id, binding_id, expires_at_ms, account:{user_id, display_name}, role, scope_hash }` |
 | `consume` | `{ host_id, invitation_id, binding_id, pin_type:"workspace", pin_id, app_key_hash, account_id, role, scope_hash, host_instance_nonce(32 hex), presence }` | `{ attempt_handle, generation, lease_expires_in_s, requires_approver }` |
@@ -131,7 +133,8 @@
 | `role_forbidden` | `invited`가 소유자 · 관리자를 요구 |
 | `pin_type_forbidden` | `workspace`가 아님 · 없음 · 모름 |
 | `pin_reused` | `(host_id, pin_id)` 또는 `(host_id, app_key_hash)`가 이미 쓰였음 |
-- `confirm` 실패 응답은 칸 `abort`(true/false)를 더한다 — `true`면 호스트가 `abort`를 부르고 핀을 정리한다. 이 칸은 **오류 낱말이 아니다**.
+- `confirm` 실패 응답은 칸 `abort`(true/false)를 더한다 — `true`면 호스트가 `abort`를 부르고 핀을 정리한다(R8). 이 칸은 **오류 낱말이 아니다**. `confirm` aborting errors(이 목록의 오류만 `abort: true`, 그 밖은 `false` = 아직 pending · 다시 시도 가능):
+- **A** `invitation_unknown`, `invitation_expired`, `invitation_revoked`, `binding_unknown`, `binding_revoked`, `membership_gone`, `tuple_mismatch`, `generation_mismatch`, `lease_expired`, `handle_mismatch`
 
 ## 7. 시작 순서와 닫힘
 1. 감독자가 열쇠 파이프 + `socketpair`를 만들고 서버를 띄운다(서버는 직접 자식). 2. 양쪽이 HELLO → PROOF → 열림. 3. 서버가 `ready`를 보낸다. 4. 그 뒤에만 요청 · 세션 발급. 5. **어느 쪽이든 닫히면 문 전체가 닫힌다** — 감독자는 모든 세션 · 큐를 버리고 서버를 다시 띄워 처음부터(열쇠도 새것). 서버가 죽으면 `server_gen_id`가 바뀌어 낡은 소유 증명은 불일치.

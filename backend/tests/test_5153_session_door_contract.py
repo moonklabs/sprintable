@@ -52,11 +52,12 @@ SEQ_LIMIT = 2**53 - 1  # both sides: a record number at or above this closes the
 RULES = [
     "A `password` presence always gives `requires_approver = true`.",
     "A signature counts as Touch ID only if the key named by `presence.key_id` is `attested` when the operation is decided — the `key_state` that `presence_challenge` answered is a hint and is never used for the decision.",
-    "`key_id` is `SHA-256` of the public key's X9.62 bytes (hex) — a caller never chooses it, so one `key_id` is one public key for ever; registering it again is a no-op and never changes its state.",
+    "`key_id` is `SHA-256` of the public key's X9.62 bytes (hex) — a caller never chooses it (a registration that sends one is `bad_request`; a `presence.key_id` that is not the hash of the registered public key is `presence_bad_signature`), so one `key_id` is one public key for ever; registering it again is a no-op and never changes its state.",
     "A key is `attested` only when the owner's phone (`approver` DeviceKey) approved that `key_id`; a key in any other state is treated as `password`.",
-    "Every operation that needs a presence signs its own message (§2.2): the signature covers the operation name, the nonce and every value the server then uses.",
-    "Counters of 64 bits (`generation`) travel as decimal strings; every other number is a JSON integer without fraction or exponent; a boolean or a float where a number is wanted is `bad_request`.",
+    "Every operation that needs a presence signs its own message (§2.2): the signature covers the operation name, the evidence's `kind` and `key_id`, every value of that operation's field list and the server's nonce — and the server uses no value from the request that is not in that list.",
+    "Counters of 64 bits (`generation`) travel as decimal strings; both senders write every other number as plain digits (no fraction, exponent, sign or leading zero) — a receiver that can see the text rejects anything else, a receiver that cannot (JSON.parse) accepts exactly the integers of the allowed range; a boolean, a string or a non-integer where a number is wanted is `bad_request`.",
     "A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).",
+    "A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again.",
 ]
 
 
@@ -116,23 +117,34 @@ def scope_hash(org_id: str, project_ids: list[str]) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
-def task_tuple(t: dict) -> bytes:
-    return b"".join(lp(t[k].encode()) for k in ("host_id", "invitation_id", "binding_id", "pin_type", "account_id", "role", "scope_hash", "app_key_hash"))
+# The fields each operation's signed message covers, in this order (the page lists the same line per operation; the test requires the words to be equal).
+MESSAGE_FIELDS = {
+    "consume": ["host_id", "invitation_id", "binding_id", "pin_type", "pin_id", "account_id", "role", "scope_hash", "app_key_hash", "host_instance_nonce"],
+    "confirm": ["host_id", "invitation_id", "binding_id", "pin_type", "pin_id", "account_id", "role", "scope_hash", "app_key_hash", "host_instance_nonce", "generation", "attempt_handle"],
+    "create_invitation": ["host_id", "kind", "account_ref", "max_role", "org_id", "project_ids", "ttl_s"],
+    "presence_key_register": ["host_id", "public_key_x962_hex"],
+}
+# A refused `confirm` says «abort: true» exactly for these errors (the attempt can never succeed); every other error leaves it false (the attempt is still pending and may be tried again).
+CONFIRM_ABORTING = [
+    "invitation_unknown", "invitation_expired", "invitation_revoked", "binding_unknown", "binding_revoked", "membership_gone",
+    "tuple_mismatch", "generation_mismatch", "lease_expired", "handle_mismatch",
+]
 
 
-def presence_message(op: str, t: dict, nonce_hex: str) -> bytes:
-    """`consume` and `confirm`: the eight-value tuple"""
-    return b"door-v1-presence" + lp(op.encode()) + task_tuple(t) + lp(bytes.fromhex(nonce_hex))
+def op_message(op: str, values: dict, key_id: str, nonce_hex: str) -> bytes:
+    """what a Secure Enclave key signs: the operation, the evidence's own `kind` and `key_id`, every value the server then uses, and the server's nonce"""
+    names = MESSAGE_FIELDS[op]
+    assert set(values) == set(names), (op, sorted(set(values) ^ set(names)))
+    return b"door-v1-presence" + lp(op.encode()) + lp(b"se") + lp(key_id.encode()) + b"".join(lp(str(values[n]).encode()) for n in names) + lp(bytes.fromhex(nonce_hex))
 
 
-def invitation_message(host_id: str, kind: str, account_ref: str, max_role: str, org_id: str, scope_hash_hex: str, ttl_s: int, nonce_hex: str) -> bytes:
-    """`create_invitation`: what is known before the invitation exists (account_ref = `device_only:<display name>` or `member:<user id>`)"""
-    return b"door-v1-presence" + lp(b"create_invitation") + b"".join(lp(x.encode()) for x in (host_id, kind, account_ref, max_role, org_id, scope_hash_hex, str(ttl_s))) + lp(bytes.fromhex(nonce_hex))
-
-
-def register_message(host_id: str, key_id: str, public_key_x962: bytes, nonce_hex: str) -> bytes:
-    """`presence_key_register`: signed by the key being registered (proof that the sender holds it)"""
-    return b"door-v1-presence" + lp(b"presence_key_register") + lp(host_id.encode()) + lp(key_id.encode()) + lp(public_key_x962) + lp(bytes.fromhex(nonce_hex))
+def register_precheck(args: dict, presence: dict) -> str | None:
+    """the checks on a registration's wire objects BEFORE the signature: the error word, or None"""
+    if "key_id" in args:
+        return "bad_request"
+    if presence.get("key_id") != key_id_of(bytes.fromhex(args["public_key_x962"])):
+        return "presence_bad_signature"
+    return None
 
 
 def build() -> dict:
@@ -171,42 +183,53 @@ def build() -> dict:
         {"name": "a frame of length 0", "frame_hex": "00000000", "reader_closes_because": "bad_frame"},
         {"name": "a frame announcing one byte more than the largest message", "frame_hex": struct.pack(">I", FRAME_MAX + 1).hex(), "reader_closes_because": "too_long"},
     ]
+    org = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+    projects = ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"]
     t = {
         "host_id": "host-0001", "invitation_id": "00112233445566778899aabbccddeeff", "binding_id": "11111111-2222-4333-8444-555555555555",
-        "pin_type": "workspace", "account_id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "role": "member",
-        "scope_hash": scope_hash("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"]),
-        "app_key_hash": "ab" * 32,
+        "pin_type": "workspace", "pin_id": "pin-0001", "account_id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "role": "member",
+        "scope_hash": scope_hash(org, projects), "app_key_hash": "ab" * 32, "host_instance_nonce": "c3" * 16,
     }
     nonce_hex = "0f" * 16
-    msg = presence_message("consume", t, nonce_hex)
     priv = ec.derive_private_key(0x1C0FFEE1C0FFEE1C0FFEE1C0FFEE1C0FFEE1C0FFEE1C0FFEE1C0FFEE12345678, ec.SECP256R1())
     pub = priv.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-    sig = priv.sign(msg, ec.ECDSA(hashes.SHA256()))
-    inv_msg = invitation_message("host-0001", "invited", "device_only:Teacher Mac", "member", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", t["scope_hash"], 600, nonce_hex)
-    reg_msg = register_message("host-0001", key_id_of(pub), pub, nonce_hex)
+    kid = key_id_of(pub)
+    ecd = ec.ECDSA(hashes.SHA256())
+
+    def case(op: str, values: dict, bads: list[tuple[str, str, dict, str, str]]) -> dict:
+        m = op_message(op, values, kid, nonce_hex)
+        return {
+            "fields": MESSAGE_FIELDS[op], "values": values, "message_hex": m.hex(), "signature_der_hex": priv.sign(m, ecd).hex(),
+            "must_not_verify": [{"name": n, "message_hex": op_message(op if o is None else o, v, k, nn).hex()} for n, o, v, k, nn in bads],
+        }
+
+    cons = {k: t[k] for k in MESSAGE_FIELDS["consume"]}
+    conf = {**{k: t[k] for k in MESSAGE_FIELDS["confirm"] if k in t}, "generation": "1", "attempt_handle": "d4" * 16}
+    inv = {"host_id": "host-0001", "kind": "invited", "account_ref": "device_only:Teacher Mac", "max_role": "member", "org_id": org, "project_ids": ",".join(sorted(projects)), "ttl_s": "600"}
+    reg = {"host_id": "host-0001", "public_key_x962_hex": pub.hex()}
+    other_kid = "00" * 32
     presence = {
-        "task": t, "op": "consume", "nonce_hex": nonce_hex, "message_hex": msg.hex(), "message_sha256_hex": hashlib.sha256(msg).hexdigest(),
-        "public_key_x962_hex": pub.hex(), "key_id_hex": key_id_of(pub), "signature_der_hex": sig.hex(),
-        "must_verify": True,
-        "must_not_verify": [
-            {"name": "another op", "message_hex": presence_message("confirm", t, nonce_hex).hex()},
-            {"name": "another nonce", "message_hex": presence_message("consume", t, "f0" * 16).hex()},
-            {"name": "another role", "message_hex": presence_message("consume", {**t, "role": "admin"}, nonce_hex).hex()},
-            {"name": "another key hash", "message_hex": presence_message("consume", {**t, "app_key_hash": "cd" * 32}, nonce_hex).hex()},
-        ],
-        "create_invitation": {
-            "message_hex": inv_msg.hex(), "signature_der_hex": priv.sign(inv_msg, ec.ECDSA(hashes.SHA256())).hex(),
-            "must_not_verify": [
-                {"name": "another ttl", "message_hex": invitation_message("host-0001", "invited", "device_only:Teacher Mac", "member", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", t["scope_hash"], 900, nonce_hex).hex()},
-                {"name": "another account", "message_hex": invitation_message("host-0001", "invited", "device_only:Other", "member", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", t["scope_hash"], 600, nonce_hex).hex()},
-                {"name": "another role", "message_hex": invitation_message("host-0001", "invited", "device_only:Teacher Mac", "admin", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", t["scope_hash"], 600, nonce_hex).hex()},
-            ],
-        },
+        "nonce_hex": nonce_hex, "public_key_x962_hex": pub.hex(), "key_id_hex": kid, "task": t,
+        "consume": case("consume", cons, [
+            ("another op", "confirm", {**conf}, kid, nonce_hex), ("another nonce", None, cons, kid, "f0" * 16), ("another role", None, {**cons, "role": "admin"}, kid, nonce_hex),
+            ("another key hash", None, {**cons, "app_key_hash": "cd" * 32}, kid, nonce_hex), ("another pin", None, {**cons, "pin_id": "pin-0002"}, kid, nonce_hex),
+            ("another host instance", None, {**cons, "host_instance_nonce": "00" * 16}, kid, nonce_hex), ("another key id in the evidence", None, cons, other_kid, nonce_hex),
+        ]),
+        "confirm": case("confirm", conf, [
+            ("another generation", None, {**conf, "generation": "2"}, kid, nonce_hex), ("another attempt handle", None, {**conf, "attempt_handle": "00" * 16}, kid, nonce_hex),
+            ("another pin", None, {**conf, "pin_id": "pin-0002"}, kid, nonce_hex), ("another host instance", None, {**conf, "host_instance_nonce": "00" * 16}, kid, nonce_hex),
+        ]),
+        "create_invitation": case("create_invitation", inv, [
+            ("another ttl", None, {**inv, "ttl_s": "900"}, kid, nonce_hex), ("another account", None, {**inv, "account_ref": "device_only:Other"}, kid, nonce_hex),
+            ("another role", None, {**inv, "max_role": "admin"}, kid, nonce_hex), ("one project less", None, {**inv, "project_ids": sorted(projects)[0]}, kid, nonce_hex),
+            ("another org", None, {**inv, "org_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}, kid, nonce_hex),
+        ]),
         "register": {
-            "message_hex": reg_msg.hex(), "signature_der_hex": priv.sign(reg_msg, ec.ECDSA(hashes.SHA256())).hex(),
-            "must_not_verify": [
-                {"name": "another key id", "message_hex": register_message("host-0001", "00" * 32, pub, nonce_hex).hex()},
-                {"name": "another host", "message_hex": register_message("host-0002", key_id_of(pub), pub, nonce_hex).hex()},
+            **case("presence_key_register", reg, [("another host", None, {**reg, "host_id": "host-0002"}, kid, nonce_hex), ("another public key in the message", None, {**reg, "public_key_x962_hex": ec.derive_private_key(7, ec.SECP256R1()).public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint).hex()}, kid, nonce_hex)]),
+            "precheck": [
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "result": None},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": other_kid, "result": "presence_bad_signature"},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex(), "key_id": kid}, "presence_key_id": kid, "result": "bad_request"},
             ],
         },
         "decision": [
@@ -217,7 +240,8 @@ def build() -> dict:
             {"kind": "se", "key_state_of_key_id": "attested", "signature_valid": False, "result": "presence_bad_signature"},
             {"kind": "none", "key_state_of_key_id": "attested", "signature_valid": True, "result": "presence_missing"},
         ],
-        "note": "the signature is ECDSA P-256 over the MESSAGE (the scheme hashes it with SHA-256); a verifier checks it against this very public key; ECDSA signatures are not deterministic — only the verification result is a vector",
+        "confirm_aborting": CONFIRM_ABORTING,
+        "note": "a signature is ECDSA P-256 over the MESSAGE (the scheme hashes it with SHA-256); a verifier checks it against this very public key; ECDSA signatures are not deterministic — only the verification result is a vector",
     }
     scope = {
         "org_id": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", "project_ids": ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"],
@@ -264,8 +288,7 @@ def test_vectors_file_is_what_the_reference_code_makes():
     mine = build()
     have = json.loads(VECTORS.read_text(encoding="utf-8"))
     # the signature is the one non-deterministic value: it must VERIFY (below); every other byte is compared
-    mine["presence"]["signature_der_hex"] = have["presence"]["signature_der_hex"]
-    for part in ("create_invitation", "register"):
+    for part in ("consume", "confirm", "create_invitation", "register"):
         mine["presence"][part]["signature_der_hex"] = have["presence"][part]["signature_der_hex"]
     assert have == mine
 
@@ -282,18 +305,21 @@ def test_presence_signatures_verify_and_changed_messages_do_not():
     p = json.loads(VECTORS.read_text(encoding="utf-8"))["presence"]
     pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(p["public_key_x962_hex"]))
     assert p["key_id_hex"] == key_id_of(bytes.fromhex(p["public_key_x962_hex"]))
-    assert _verifies(pub, p["signature_der_hex"], p["message_hex"])
-    for bad in p["must_not_verify"]:
-        assert not _verifies(pub, p["signature_der_hex"], bad["message_hex"]), bad["name"]
-    for part in ("create_invitation", "register"):
-        q = p[part]
-        assert _verifies(pub, q["signature_der_hex"], q["message_hex"]), part
-        assert q["message_hex"] != p["message_hex"]  # (no operation's message is another's: the op name is inside)
+    seen = set()
+    for op in ("consume", "confirm", "create_invitation", "register"):
+        q = p[op]
+        assert _verifies(pub, q["signature_der_hex"], q["message_hex"]), op
+        assert q["fields"] == MESSAGE_FIELDS["presence_key_register" if op == "register" else op]
+        assert q["message_hex"] not in seen  # (no operation's message is another's: the op name is inside)
+        seen.add(q["message_hex"])
+        assert q["must_not_verify"], op
         for bad in q["must_not_verify"]:
-            assert not _verifies(pub, q["signature_der_hex"], bad["message_hex"]), (part, bad["name"])
+            assert not _verifies(pub, q["signature_der_hex"], bad["message_hex"]), (op, bad["name"])
     # a signature made for one operation is nothing in another
-    assert not _verifies(pub, p["create_invitation"]["signature_der_hex"], p["message_hex"])
-    assert not _verifies(pub, p["register"]["signature_der_hex"], p["create_invitation"]["message_hex"])
+    for a, b in (("create_invitation", "consume"), ("consume", "confirm"), ("register", "create_invitation")):
+        assert not _verifies(pub, p[a]["signature_der_hex"], p[b]["message_hex"]), (a, b)
+    for c in p["register"]["precheck"]:
+        assert register_precheck(c["args"], {"key_id": c["presence_key_id"]}) == c["result"], c
 
 
 def test_the_decision_table_is_what_the_reference_function_says():
@@ -326,11 +352,16 @@ def test_numbers_and_shapes():
     assert isinstance(shapes["push_revoke"]["generation"], str) and U64_STRING.fullmatch(shapes["push_revoke"]["generation"])
 
 
-def test_every_rule_is_in_the_page_word_for_word():
+def test_every_rule_and_field_list_is_in_the_page_word_for_word():
     text = CONTRACT.read_text(encoding="utf-8")
     lines = [ln for ln in text.splitlines() if re.match(r"^- \*\*R\d+\*\* ", ln)]
     assert lines == [f"- **R{i}** {r}" for i, r in enumerate(RULES, 1)], "the page's rule lines are not the reference's rules"
     assert json.loads(VECTORS.read_text(encoding="utf-8"))["rules"] == RULES
+    fl = [ln for ln in text.splitlines() if re.match(r"^- \*\*M\*\* ", ln)]
+    assert fl == [f"- **M** `{op}`: " + ", ".join(names) for op, names in MESSAGE_FIELDS.items()], "the page's signed-message field lists are not the reference's"
+    ab = [ln for ln in text.splitlines() if ln.startswith("- **A** ")]
+    assert ab == ["- **A** " + ", ".join(f"`{w}`" for w in CONFIRM_ABORTING)], "the page's `confirm` aborting errors are not the reference's"
+    assert set(CONFIRM_ABORTING) <= set(ERROR_WORDS)
 
 
 def test_invitation_id_spelling():
