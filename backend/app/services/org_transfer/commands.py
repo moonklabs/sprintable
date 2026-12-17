@@ -1,0 +1,187 @@
+"""story 5154 piece 4b — the two commands a person runs to carry an organization: EXPORT it into a bundle file, IMPORT a bundle file into this server.
+
+One layer for every way of running them (the command line `python -m app.services.org_transfer`, and — piece 4c — the in-app command): a command takes plain arguments and returns a
+`CommandResult` — a verdict, a few tables of counts, notes — that renders as text for a terminal and as JSON for a program. Nothing here prints and nothing here exits.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.database import Base
+from app.services.org_transfer.access import NotOrgOwnerError
+from app.services.org_transfer.blob_files import BlobReadError, FileWriteError
+from app.services.org_transfer.bundle import BundleError, BundleReader
+from app.services.org_transfer.exporter import DestinationExistsError, OrgNotFoundError, export_org
+from app.services.org_transfer.importer import ImportRefused, import_bundle
+from app.services.org_transfer.storage_roles import StorageRoles
+from app.services.storage.base import StorageProvider
+
+OK, REFUSED, FAILED = 0, 2, 1  # exit codes: done · the bundle / request is not taken (nothing written) · something went wrong
+
+
+@dataclass
+class Table:
+    title: str
+    columns: list[str]
+    rows: list[list[Any]]
+
+
+@dataclass
+class CommandResult:
+    command: str  # "export" | "import"
+    ok: bool
+    summary: str
+    dry_run: bool = False
+    tables: list[Table] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    _code: int = FAILED  # the exit code of a command that did not succeed
+
+    @property
+    def exit_code(self) -> int:
+        return OK if self.ok else self._code
+
+    def as_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        d.pop("_code", None)
+        d["exit_code"] = self.exit_code
+        return d
+
+    def text(self) -> str:
+        """a terminal's rendering: the verdict, then each table of counts with aligned columns, then the notes"""
+        out = [("[dry run — nothing was written] " if self.dry_run else "") + self.summary]
+        for t in self.tables:
+            if not t.rows:
+                continue
+            cells = [[str(c) for c in t.columns]] + [[str(c) for c in r] for r in t.rows]
+            widths = [max(len(r[i]) for r in cells) for i in range(len(t.columns))]
+            out.append("")
+            out.append(t.title)
+            for n, r in enumerate(cells):
+                out.append("  " + "  ".join(c.ljust(widths[i]) if i == 0 else c.rjust(widths[i]) for i, c in enumerate(r)).rstrip())
+                if n == 0:
+                    out.append("  " + "  ".join("-" * w for w in widths))
+        if self.notes:
+            out.append("")
+            out.extend(f"- {n}" for n in self.notes)
+        return "\n".join(out) + "\n"
+
+
+def _refused(command: str, summary: str, notes: list[str] | None = None, *, dry_run: bool = False) -> CommandResult:
+    r = CommandResult(command, False, summary, dry_run=dry_run, notes=list(notes or []))
+    r._code = REFUSED
+    return r
+
+
+def _failed(command: str, summary: str, notes: list[str] | None = None) -> CommandResult:
+    r = CommandResult(command, False, summary, notes=list(notes or []))
+    r._code = FAILED
+    return r
+
+
+async def resolve_organization(engine: AsyncEngine, ref: str) -> uuid.UUID | None:
+    """an organization named by its id or by its slug, or None"""
+    orgs = Base.metadata.tables["organizations"]
+    try:
+        as_id = uuid.UUID(ref)
+    except ValueError:
+        as_id = None
+    async with engine.connect() as conn:
+        # an id first; a slug that merely LOOKS like an id still answers (an id and a slug cannot both be the same text of two organizations in practice, but an id wins if they were)
+        if as_id is not None:
+            row = (await conn.execute(select(orgs.c.id).where(orgs.c.id == as_id))).first()
+            if row:
+                return row[0]
+        row = (await conn.execute(select(orgs.c.id).where(orgs.c.slug == ref))).first()
+    return row[0] if row else None
+
+
+def _bytes(n: int) -> str:
+    return f"{n:,}"
+
+
+async def export_command(
+    engine: AsyncEngine, *, org: str, out: Path, as_user: uuid.UUID | None = None, force: bool = False, storage: StorageProvider | None = None, roles: StorageRoles | None = None,
+    check_something_was_found: bool = True, now: datetime | None = None,
+) -> CommandResult:
+    """Write the bundle of the organization `org` (id or slug) to `out`. `as_user`: only an owner of the organization may export — name who is asking (the command line of a server's own
+    operator leaves it out: the machine's operator is the authority there). `force`: replace an existing file."""
+    if out.exists() and not force:
+        return _refused("export", f"{out} already exists — nothing was written (use --force to replace it)")
+    org_id = await resolve_organization(engine, org)
+    if org_id is None:
+        return _refused("export", f"no organization {org!r} on this server — nothing was written")
+    try:
+        res = await export_org(engine, org_id, out, exported_at=now or datetime.now(timezone.utc), requested_by=as_user, storage=storage, roles=roles, check_something_was_found=check_something_was_found, replace=force)
+    except NotOrgOwnerError:
+        return _refused("export", "only an owner of the organization can export it — nothing was written")
+    except OrgNotFoundError:
+        return _refused("export", f"no organization {org!r} on this server — nothing was written")
+    except DestinationExistsError:
+        return _refused("export", f"{out} appeared while the export ran — nothing was written (use --force to replace it)")
+    except BlobReadError as e:
+        return _failed("export", f"the files could not be read from this server's storage — nothing was written: {e}")
+    except OSError as e:
+        return _failed("export", f"the bundle file could not be written to {out} — nothing was left there: {type(e).__name__}: {e}")
+    m = res.manifest
+    r = CommandResult("export", True, f"exported {m['organization']['name']!r} ({m['organization']['slug']}) to {res.path}")
+    r.tables.append(Table("tables", ["table", "kind", "rows", "left out"], [[n, t["kind"], t["rows"], m["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"].get(n, 0)] for n, t in m["tables"].items() if t["rows"]]))
+    b = m["blobs"]
+    r.tables.append(Table("files", ["kind of file", "files", "bytes"], [[role, v["files"], _bytes(v["bytes"])] for role, v in b["by_role"].items()] + [["total", b["files"], _bytes(b["bytes"])]]))
+    nc = {k: v for k, v in b["not_carried"].items() if v}
+    if nc:
+        r.tables.append(Table("files the rows name that the bundle does not hold", ["why", "files"], [[k.replace("_", " "), v] for k, v in nc.items()]))
+    r.tables.append(Table("addresses of stored files", ["column", "this server's own", "something else (left as written)"], [[c, a["ours"], a["not_ours"]] for c, a in m["storage"]["addresses"].items()]))
+    if m["secret_shaped_strings"]:
+        r.notes.append(f"{sum(m['secret_shaped_strings'].values())} secret-shaped string(s) sit inside people's own words (counted per column in the manifest, never shown)")
+    cut = sum(m["references_cut"]["optional_references_written_as_null"].values())
+    if cut:
+        r.notes.append(f"{cut} optional reference(s) to something outside the organization were written as empty")
+    return r
+
+
+async def import_command(
+    engine: AsyncEngine, *, bundle: Path, dry_run: bool = False, dangling: str = "refuse", storage: StorageProvider | None = None, roles: StorageRoles | None = None,
+) -> CommandResult:
+    """Take the bundle file into this server's database and storage. `dry_run`: do everything but write — the files are checked and planned, the rows are put in inside a transaction that
+    is then rolled back — and say what would happen."""
+    if not bundle.is_file():
+        return _refused("import", f"{bundle} is not a file — nothing was written", dry_run=dry_run)
+    try:
+        with BundleReader(bundle) as reader:
+            rep = await import_bundle(engine, reader, dry_run=dry_run, dangling=dangling, storage=storage, roles=roles)
+    except BundleError as e:
+        return _refused("import", f"not a bundle this server can take in — nothing was written: {e}", dry_run=dry_run)
+    except ImportRefused as e:
+        left = list(getattr(e, "__notes__", []))
+        # «nothing was written» is said only when it is true: a file this import put that could not be taken away again is named
+        head = "the bundle is not taken in — no row was written, but " + left[0] if left else f"the bundle is not taken in — nothing was written: {e.summary}"
+        return _refused("import", head, ([e.summary] if left else []) + e.problems + left[1:], dry_run=dry_run)
+    except FileWriteError as e:
+        return _failed("import", f"a file could not be put into this server's storage — no row was written: {e}", list(getattr(e, "__notes__", [])))
+    except OSError as e:
+        return _failed("import", f"the bundle could not be read or its files written: {type(e).__name__}: {e}", list(getattr(e, "__notes__", [])))
+    org = rep.organization
+    verb = "would be taken in" if dry_run else "was taken in"
+    r = CommandResult("import", True, f"{org['name']!r} ({org['slug']}) {verb}: {rep.inserted_total} row(s) {'would be ' if dry_run else ''}added", dry_run=dry_run)
+    rows = [[n, t.bundle_rows, t.inserted, t.already_there, t.mapped_away, t.emptied_refs] for n, t in rep.tables.items() if t.bundle_rows]
+    r.tables.append(Table("tables", ["table", "in the bundle", "added", "already there", "mapped away", "emptied"], rows))
+    f = rep.files
+    planned = sum(v["files"] for v in f.by_role.values())  # every file of the bundle this server is to hold: the ones already there plus the ones to put
+    r.tables.append(Table("files", ["", "files"], [["would be put" if dry_run else "put", planned - f.already_there if dry_run else f.put], ["already there (same bytes)", f.already_there]] + [[f"not in the bundle: {k.replace('_', ' ')}", v] for k, v in f.not_carried_by_the_bundle.items()]))
+    cols = sorted(set(rep.addresses_rewritten) | set(rep.addresses_left_as_written))
+    r.tables.append(Table("addresses of stored files", ["column", "written for this server", "left as written"], [[c, rep.addresses_rewritten.get(c, 0), rep.addresses_left_as_written.get(c, 0)] for c in cols]))
+    r.tables.append(Table("references kept that name a table this bundle does not carry", ["column", "rows"], [[c, n] for c, n in sorted(rep.kept_refs_to_tables_not_carried.items())]))
+    if rep.dangling:
+        r.notes.append(f"{sum(d.count for d in rep.dangling)} row(s) pointed outside the bundle and were emptied (--dangling empty)")
+    if rep.sequences_moved:
+        r.notes.append(f"{len(rep.sequences_moved)} sequence(s) moved past the imported numbers")
+    if dry_run:
+        r.notes.append("a dry run: no row and no file was written; run again without --dry-run to take it in")
+    return r

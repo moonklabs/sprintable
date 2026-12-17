@@ -250,6 +250,16 @@ async def plan_files(zf: zipfile.ZipFile, manifest: dict[str, Any], provider: St
             no_container[e["role"]] = no_container.get(e["role"], 0) + 1
             continue
         planned.append(PlannedFile(entry=e, container=container))
+    # (a container of the source's own role containers is not a clash: a re-import onto a server with the same names puts a file back where it was)
+    # (only the SAME role under the same name: a source avatars container named like this server's attachments container is a clash)
+    src_c = (manifest.get("storage") or {}).get("containers") or {}
+    # a container name is a clash when ANY of this server's role containers has it while the source's container of that role had another name
+    ours = {c for r in (MEMO, AVATARS, CHANNEL_MEDIA) if (c := target.container(r)) and src_c.get(r) != c}
+    clash = sum(1 for e in read_index(zf) if e["status"] == OK and e["role"] == OTHER and e["container"] in ours)
+    if clash:
+        # a file the bundle says is in some OTHER container moves under that name; if the name is one of this server's own containers for avatars / attachments / channel media it would be
+        # added into a container the app reads as such (never over a file with other bytes — that is refused — but a file the source never had there)
+        problems.append(f"{clash} file(s) of the bundle are in a container named like one of this server's own containers for attachments / avatars / channel media — taken in as such they would be added to it")
     for role, n in sorted(no_container.items()):
         problems.append(f"{n} {role} file(s) in the bundle, and this server has no container for that kind of file (set it, or take the bundle in on a server that has one)")
     conflicts: list[str] = []

@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import uuid
 import zipfile
 from dataclasses import dataclass, field
@@ -247,7 +248,7 @@ def _count_secret_shapes(value: Any) -> int:
 
 async def export_org(
     engine: AsyncEngine, org_id: uuid.UUID, dest: Path, *, exported_at: datetime, requested_by: uuid.UUID | None = None, storage: StorageProvider | None = None, roles: StorageRoles | None = None,
-    check_something_was_found: bool = True,
+    check_something_was_found: bool = True, replace: bool = True,
 ) -> ExportResult:
     """Write the bundle of `org_id` to `dest` (a file path). `exported_at` is passed in (the manifest says when). The caller has already checked who may do this
     (`access.ensure_org_owner`). `requested_by` makes the owner check part of the export's own snapshot: the same read-only transaction that cuts the data first confirms the
@@ -362,7 +363,10 @@ async def export_org(
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
-        os.replace(tmp, dest)
+        if replace:
+            os.replace(tmp, dest)
+        else:
+            _place_without_replacing(tmp, dest)  # raises FileExistsError when `dest` is there (also when it appeared while this export ran)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -370,6 +374,46 @@ async def export_org(
             pass
         raise
     return ExportResult(path=dest, manifest=manifest)
+
+
+class DestinationExistsError(FileExistsError):
+    """the bundle file's path was taken by someone else while the export ran (and `replace` was not asked for)"""
+
+
+def _place_without_replacing(tmp: str | Path, dest: Path) -> None:
+    """put the finished temp file at `dest` only if nothing is there: a hard link fails with FileExistsError atomically, so two exports to the same new path cannot both win. On a file
+    system without hard links the destination is created EXCLUSIVELY (`x`) and filled from the temp file — still never over a file that is there, but the file is visible while it is filled."""
+    try:
+        os.link(tmp, dest)
+    except FileExistsError:
+        raise DestinationExistsError(str(dest)) from None
+    except OSError:
+        try:
+            with open(tmp, "rb") as src:  # (opened first: a temp file that cannot be read must not leave an empty `dest`)
+                fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # owner only, like the temp file (a bundle holds an organization's whole content)
+                made = os.fstat(fd)
+                try:
+                    try:
+                        out = os.fdopen(fd, "wb")
+                    except BaseException:
+                        os.close(fd)
+                        raise
+                    with out:  # closing flushes: a failure there is a failed copy too
+                        shutil.copyfileobj(src, out, 1 << 20)
+                except BaseException:
+                    try:  # only the file THIS call created: if the path was swapped meanwhile, what is there now is someone else's
+                        now = os.stat(dest)
+                        if (now.st_dev, now.st_ino) == (made.st_dev, made.st_ino):
+                            os.unlink(dest)
+                    except OSError:
+                        pass
+                    raise
+        except FileExistsError:
+            raise DestinationExistsError(str(dest)) from None
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass  # the bundle IS at `dest`; a leftover temp file is harmless and says nothing about the export
 
 
 def _manifest(
