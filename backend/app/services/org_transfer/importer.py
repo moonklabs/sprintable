@@ -29,7 +29,7 @@ from app.services.org_transfer.bundle import BundleError, BundleReader
 from app.services.org_transfer.decode import decode_value
 from app.services.org_transfer.exporter import row_of_another_organization, table_where
 from app.services.org_transfer.plan import build_plan
-from app.services.org_transfer.ref_rules import ENTITY_TABLE, ref_rules
+from app.services.org_transfer.ref_rules import ENTITY_TABLE, EnforcedKeys, enforced_foreign_keys, ref_rules
 from app.services.org_transfer.refs import Dangling, RefIndex, audit, unchecked_soft_columns
 from app.services.org_transfer.registry import EXCLUDE, TABLES
 from app.services.org_transfer.storage_roles import StorageRoles, current_roles
@@ -124,11 +124,11 @@ async def live_foreign_keys(conn: AsyncConnection, names: list[str]) -> tuple[tu
     return tuple((r[0], r[1], r[2], bool(r[3])) for r in rows)
 
 
-def kept_refs_to_tables_not_carried(reader: BundleReader) -> dict[str, int]:
+def kept_refs_to_tables_not_carried(reader: BundleReader, enforced: EnforcedKeys | None = None) -> dict[str, int]:
     """A few columns point at a row of a table the bundle never carries (session_records.setup_id → a desktop setup, a channel connection …). The value is kept — the new server makes that row
     again, and the database has no key on such a column — so nothing refuses; this counts them so the person reads how many rows hold a reference nobody on this server answers yet."""
     out: dict[str, int] = {}
-    for rule in ref_rules():
+    for rule in ref_rules(enforced):
         if rule.table not in reader.tables or rule.type_column is not None or not rule.targets or rule.carried:
             continue
         n = sum(1 for row in reader.rows(rule.table) if row.get(rule.column) is not None)
@@ -157,7 +157,7 @@ def _canonical_id(value: Any) -> str:
     return str(uuid.UUID(value))
 
 
-async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleReader) -> list[str]:
+async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleReader, enforced: EnforcedKeys | None = None) -> list[str]:
     """A column the exporter lets name a row that is NOT there (`absent_ok`: a computer setup, a connection, a deleted story a log names, the story a published post came from) is taken
     without a word when the id names nothing on THIS server. When it names a row of ANOTHER organization here, it is refused — a bundle is a file, nothing says the exporter that wrote it
     ran the same check, and an id of someone else's row would otherwise ride in. An id that names nothing, or a row of this same organization, is taken (whatever its spelling: upper
@@ -166,7 +166,7 @@ async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleRea
     Runs after the rows are in (the bundle's own rows then count as this organization's) and just before the commit, under a SHARE lock on every table it reads — so no one can add a row of
     another organization under such an id between the question and the commit."""
     mine = uuid.UUID(str(reader.manifest["organization"]["id"]))
-    rules = [r for r in ref_rules() if r.absent_ok and r.table in reader.tables]
+    rules = [r for r in ref_rules(enforced) if r.absent_ok and r.table in reader.tables]
     wanted_tables = sorted({t for r in rules for t in (r.targets or tuple(ENTITY_TABLE.values()))})
     present = {t for t in wanted_tables if (await conn.execute(text("SELECT to_regclass(quote_ident(:n)) IS NOT NULL"), {"n": t})).scalar_one()}
     quote = conn.dialect.identifier_preparer.quote
@@ -341,8 +341,10 @@ async def import_bundle(
     if file_problems:
         raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
     rewriter = Rewriter(source_roles, target_roles, storage.public_url)
-    index = RefIndex(reader)
-    report.kept_refs_to_tables_not_carried = kept_refs_to_tables_not_carried(reader)
+    async with engine.connect() as probe:
+        enforced = await enforced_foreign_keys(probe)  # the keys THIS database holds decide which references may name nothing here
+    index = RefIndex(reader, enforced)
+    report.kept_refs_to_tables_not_carried = kept_refs_to_tables_not_carried(reader, enforced)
     found = audit(reader, index)
     report.dangling = found
     hard = [d for d in found if dangling == "refuse" or not d.nullable]
@@ -384,7 +386,7 @@ async def import_bundle(
             # the links that circle back are put in place only now, when every table they can point into is in
             for table, later in deferred_work:
                 await _apply_deferred(conn, table, later)
-            other = await refs_into_other_organizations(conn, reader)
+            other = await refs_into_other_organizations(conn, reader, enforced)
             if other:
                 raise ImportRefused("rows of the bundle name rows of another organization on this server", other)
             if dry_run:

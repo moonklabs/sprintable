@@ -892,3 +892,164 @@ async def test_an_id_that_names_no_row_leaves_as_written_and_is_counted_per_colu
         assert str(b["owner_member"]).encode() not in everything and str(b["story"]).encode() not in everything
     finally:
         await engine.dispose()
+
+
+async def test_a_row_whose_parent_is_left_out_is_left_out_with_it_and_the_bundle_can_be_taken_in(tmp_path):
+    """a story whose project is ANOTHER organization's is left out (it is not this organization's to carry) — and so is everything the database ties to that story, down the chain:
+    otherwise the bundle holds rows naming a story it does not hold, and the receiving server refuses it"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.importer import import_bundle
+    from tests.org_transfer_empty_server import empty_server
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a, b = await _seed_org(conn, "orphan"), await _seed_org(conn, "orphan-other")
+            theirs, role = uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["stories"].insert().values(id=theirs, org_id=a["org"], project_id=b["project"], title="story filed under their project"))
+            await conn.execute(T["participation_role"].insert().values(id=role, org_id=a["org"], key=f"r-{uuid.uuid4().hex[:6]}", label="role"))
+            for story in (theirs, a["story"]):
+                await conn.execute(T["participation"].insert().values(id=uuid.uuid4(), org_id=a["org"], story_id=story, member_id=a["owner_member"], role_id=role))
+        dest = tmp_path / "orphan.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, _ = _read_bundle(dest)
+        assert [r["title"] for r in data["stories"]] == ["Story orphan"]
+        left = manifest["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"]
+        assert left["stories"] == 1 and left["participation"] == 1  # the story, and the row the database ties to it
+        assert [r["story_id"] for r in data["participation"]] == [str(a["story"])]
+    finally:
+        await engine.dispose()
+    async with empty_server() as target:
+        with BundleReader(dest) as reader:
+            report = await import_bundle(target, reader)
+        assert report.tables["participation"].inserted == 1 and report.tables["stories"].inserted == 1
+
+
+async def test_a_story_whose_project_is_gone_is_carried_as_it_is_where_the_database_holds_no_key_and_counted(tmp_path):
+    """the development database holds stories (and goals, and what hangs on them) whose project row is gone: no key stops it. They are people's rows — they move as written, the manifest says
+    which keys the source does not hold and how many rows name nothing; a receiving server that DOES hold the key refuses them, loudly, by the bundle audit"""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.exporter import export_org
+    from app.services.org_transfer.ref_rules import ref_rules
+    from app.services.org_transfer.refs import RefIndex, audit
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "gone-project")
+            gone, orphan, role = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            await conn.execute(T["stories"].insert().values(id=orphan, org_id=a["org"], project_id=gone, title="story of a project that is gone"))
+            await conn.execute(T["participation_role"].insert().values(id=role, org_id=a["org"], key=f"r-{uuid.uuid4().hex[:6]}", label="role"))
+            await conn.execute(T["participation"].insert().values(id=uuid.uuid4(), org_id=a["org"], story_id=orphan, member_id=a["owner_member"], role_id=role))
+            await conn.execute(T["story_activities"].insert().values(id=uuid.uuid4(), org_id=a["org"], story_id=orphan, project_id=gone, activity_type="x", created_by=a["owner_member"]))
+        dest = tmp_path / "gone.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW, requested_by=a["user"])
+        manifest, data, _ = _read_bundle(dest)
+        assert sorted(r["title"] for r in data["stories"]) == ["Story gone-project", "story of a project that is gone"]
+        assert len(data["participation"]) == 1 and len(data["story_activities"]) == 1
+        assert "stories.project_id -> projects" in manifest["keys_not_enforced_by_source"]
+        assert manifest["references_kept_naming_no_row"]["stories.project_id"] == 1 and manifest["references_kept_naming_no_row"]["story_activities.project_id"] == 1
+        left = manifest["references_cut"]["rows_left_out_for_a_required_reference_outside_the_organization"]
+        assert not left.get("stories") and not left.get("participation")
+        # a database that holds no key on those columns takes the bundle; one that holds the model's keys finds the rows pointing at nothing
+        with BundleReader(dest) as reader:
+            assert [d for d in audit(reader, RefIndex(reader, frozenset())) if d.table == "stories"] == []
+            held = frozenset((r.table, r.column) for r in ref_rules() if r.declared)
+            assert [d.column for d in audit(reader, RefIndex(reader, held)) if d.table == "stories"] == ["project_id"]
+    finally:
+        await engine.dispose()
+    # the importer asks the RECEIVING database: one that holds the key refuses the story (the audit says which key and how many rows), one that holds none takes it as written
+    from sqlalchemy import text
+
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+    from tests.org_transfer_empty_server import empty_server
+
+    async with empty_server() as holds_keys:
+        with BundleReader(dest) as reader, pytest.raises(ImportRefused) as refused:
+            await import_bundle(holds_keys, reader)
+        assert any(p.startswith("stories.project_id: 1 row(s)") for p in refused.value.problems)
+    async with empty_server() as holds_none:
+        async with holds_none.begin() as c:
+            for table in ("stories", "story_activities"):
+                for (name,) in (await c.execute(text("SELECT conname FROM pg_constraint WHERE contype = 'f' AND conrelid = CAST(:t AS regclass) AND conkey && (SELECT array_agg(attnum) FROM pg_attribute WHERE attrelid = CAST(:t AS regclass) AND attname = 'project_id')"), {"t": table})).all():
+                    await c.execute(text(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"'))
+        with BundleReader(dest) as reader:
+            report = await import_bundle(holds_none, reader)
+        assert report.tables["stories"].inserted == 2 and report.tables["participation"].inserted == 1 and report.tables["story_activities"].inserted == 1
+    # …but where that project id is ANOTHER organization's row on the receiving server, the story is refused: a key the database does not hold still must not point into someone else's data
+    async with empty_server() as holds_none_other_org:
+        async with holds_none_other_org.begin() as c:
+            for table in ("stories", "story_activities"):
+                for (name,) in (await c.execute(text("SELECT conname FROM pg_constraint WHERE contype = 'f' AND conrelid = CAST(:t AS regclass) AND conkey && (SELECT array_agg(attnum) FROM pg_attribute WHERE attrelid = CAST(:t AS regclass) AND attname = 'project_id')"), {"t": table})).all():
+                    await c.execute(text(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"'))
+            other_org = uuid.uuid4()
+            await c.execute(Base.metadata.tables["organizations"].insert().values(id=other_org, name="Someone else", slug=f"else-{uuid.uuid4().hex[:6]}"))
+            await c.execute(Base.metadata.tables["projects"].insert().values(id=gone, org_id=other_org, name="a project of someone else"))
+        with BundleReader(dest) as reader, pytest.raises(ImportRefused) as refused_other:
+            await import_bundle(holds_none_other_org, reader)
+        assert any("stories.project_id" in p and "organization" in p for p in refused_other.value.problems), refused_other.value.problems
+
+
+async def test_the_keys_are_read_from_the_tables_this_connection_reaches_not_from_a_table_of_the_same_name_elsewhere():
+    """another schema on the search path may hold a table of the same name with a key this one lacks: the answer is about the table the connection really reads"""
+    from sqlalchemy import text
+
+    from app.services.org_transfer.ref_rules import enforced_foreign_keys
+    from tests.org_transfer_empty_server import empty_server
+
+    async with empty_server() as eng:
+        async with eng.connect() as c:
+            assert ("participation", "story_id") in await enforced_foreign_keys(c)  # the schema built for the test holds the model's key
+        async with eng.begin() as c:
+            for (name,) in (await c.execute(text("SELECT conname FROM pg_constraint WHERE contype = 'f' AND conrelid = CAST('participation' AS regclass) AND conkey && (SELECT array_agg(attnum) FROM pg_attribute WHERE attrelid = CAST('participation' AS regclass) AND attname = 'story_id')"))).all():
+                await c.execute(text(f'ALTER TABLE participation DROP CONSTRAINT "{name}"'))
+        async with eng.connect() as c:
+            held = await enforced_foreign_keys(c)
+        # the shared `public` tables sit behind this schema on the search path and DO hold participation.story_id: they are not the table this connection reads
+        assert ("participation", "story_id") not in held
+
+
+def test_the_keys_a_database_holds_reach_every_hop_of_a_chain_of_required_references(monkeypatch):
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.ref_rules import RefRule
+
+    def rule(table, column, target):
+        return RefRule(table=table, column=column, targets=(target,), nullable=False, declared=True, target_column="id", type_column=None, absent_ok=False)
+
+    chain = {"participation": [rule("participation", "story_id", "stories")], "stories": [rule("stories", "sprint_id", "sprints")], "sprints": []}
+    asked: list = []
+
+    def rules_of(table, enforced=None):
+        asked.append((table, enforced))
+        return chain.get(table, [])
+
+    monkeypatch.setattr(exporter, "_rules_of", rules_of)
+    held = frozenset({("participation", "story_id")})
+    exporter._row_leaves("participation", uuid.uuid4(), (), held)
+    assert [t for t, _ in asked] == ["participation", "stories", "sprints"]
+    assert all(e is held for _, e in asked), asked  # every hop is judged by the keys of the SAME database
+
+
+def test_a_chain_of_required_references_that_leads_back_to_itself_ends(monkeypatch):
+    """no two carried tables require each other today; if two ever do, the filter must still be built (the table already being resolved is checked by organization only)"""
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.ref_rules import RefRule
+
+    def rule(table, column, target):
+        return RefRule(table=table, column=column, targets=(target,), nullable=False, declared=True, target_column="id", type_column=None, absent_ok=False)
+
+    cyc = {"stories": [rule("stories", "project_id", "projects")], "projects": [rule("projects", "org_id", "stories")]}
+    monkeypatch.setattr(exporter, "_rules_of", lambda t, enforced=None: cyc.get(t, []))
+    sql = str(exporter._row_leaves("stories", uuid.uuid4()).compile())
+    # stories → (projects → (stories by organization only)): two nested selects, no more (the cycle ends) and no fewer (the chain is followed, not just the organization)
+    assert sql.count("SELECT") == 2, sql
+
