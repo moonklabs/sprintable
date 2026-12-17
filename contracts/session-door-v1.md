@@ -8,6 +8,8 @@
 - **앱 저장소(감독자)에는 이 글의 사본을 두지 않는다.** 앱 저장소는 `contracts/door-pin.json` = `{ "web_repo": "moonklabs/sprintable", "commit": "<40 hex>", "files": { "<경로>": "<sha256>" } }` 한 파일만 가진다. `scripts/fetch-door-contract.mjs`(앱 저장소 · 문 조각의 첫 PR)가 **그 커밋의** 두 파일(+ 허용표)을 받아 sha256을 핀과 대조한 뒤 git이 무시하는 `.door-contract/`에 놓고, 감독자 시험은 **그것만** 읽는다. 받은 바이트 ≠ 핀 · 핀이 가리키는 파일이 그 커밋에 없음 · 다운로드 실패 = **앱 CI RED**(안 받고 통과하는 길 없음). 로컬에서는 `SPRINTABLE_WEB_CHECKOUT=<경로>`가 있으면 그 체크아웃의 같은 경로 파일을 **같은 sha256으로** 대조한다(네트워크 없이 · 같은 판정 함수).
 - 서버 쪽 대칭: 이 저장소의 `backend/tests/test_5153_session_door_contract.py`가 벡터 파일을 **자기 기준 코드로 다시 만들어 비교**한다 — 벡터를 손으로 고치거나 한쪽 규칙만 바꾸면 빨강. 같은 벡터를 감독자는 TypeScript로 다시 계산한다(다르면 앱 쪽 빨강).
 - **허용표**: 지금 두 저장소에 바이트 같은 사본이 있다(sha256 `bfdae1bd…fff039d` · 측정함) — 앱 쪽은 손으로 옮기고 해시만 핀한다(`contracts/wp-policy-table.json`). 이 장은 새 사본을 만들지 않는다. 허용표를 이 핀 길(`door-pin.json`)로 옮겨 앱 쪽 사본을 없애는 일은 문 조각 첫 앱 PR에서 한다(**정함** · 그 PR 前엔 지금의 해시 핀이 그대로 판정).
+- **받은 뒤에도 다시 해시한다**: 감독자 시험이 `.door-contract/`를 **읽을 때마다** 핀의 sha256과 다시 대조한다(받을 때 한 번이 아님 — 받은 뒤 손으로 고친 사본은 다음 읽기에서 RED). 읽는 함수는 하나(`readDoorContract`)이고 시험은 이 함수로만 읽는다.
+- **지금 상태(정직)**: 앱 저장소에는 아직 `contracts/door-pin.json` · `scripts/fetch-door-contract.mjs` · `readDoorContract`가 **없다** — 문 조각 첫 앱 PR이 만든다. 그 PR이 병합되기 前에는 위 앱 쪽 강제는 문장일 뿐이다.
 - **한계(정직)**: 이 저장소는 앱의 핀이 뒤처졌는지 알 수 없다. 이 두 파일을 바꾸는 PR은 본문에 «앱 `door-pin.json` 올림 필요»를 적는다(강제 아님).
 
 ## 1. 문의 몸 (정함)
@@ -20,6 +22,7 @@
   - `방향 열쇠 = HMAC-SHA256(열쇠, lp(라벨) ‖ lp(서버 nonce) ‖ lp(감독자 nonce) ‖ lp(idServer) ‖ lp(idSupervisor))`, 라벨 = 서버가 보내는 쪽 `door-v1-key-srv2sup` · 감독자가 보내는 쪽 `door-v1-key-sup2srv`. `record mac = HMAC-SHA256(보내는 쪽 방향 열쇠, 0x03 ‖ seq ‖ len ‖ payload)`.
   - 라벨이 **데몬 통로(`ipc-v1-*`)와 달라서** 그 통로의 PROOF · RECORD는 이 문에서 아무것도 아니다. 반사된 PROOF · 다른 연결의 RECORD · 이미 쓴 번호 · 건너뛴 번호 · MAC 불일치 · 인증 前 RECORD · 다른 버전 HELLO = 연결을 **영구히 닫는다**(다음 메시지를 시도하지 않음). 닫히면 열쇠를 지운다.
 - **RECORD의 payload** = UTF-8 JSON 객체 하나(§3), ≤ `record_payload_max`(262,144 B). 요청 한 개 = 레코드 한 개.
+- **번호 범위**: `seq`는 양쪽 모두 **2^53 − 1 미만**이어야 한다(앱의 채널 기계가 `Number.MAX_SAFE_INTEGER` 이상을 거절 — 같은 한계를 이 문에도 둔다). 그 값에 닿으면 채널을 닫고 문을 새로 연다(열쇠도 새것).
 - 시간 상한(HELLO·PROOF 마감 · 요청 하나의 마감 · 동시 처리 수)은 **정함 아님 · 안 잼**(§9).
 
 ## 2. 정한 것 넷
@@ -31,13 +34,23 @@
 - 이 낱말이 지금 `pairing-v3-contract.md`에는 0건이다(읽음). 이 장이 형식의 **정본**이고, `pairing-v3` §6에는 «초대 ID 형식 = session-door-v1 §2.1» 한 줄만 둔다(앱 저장소의 작은 PR · 본문 사본 없음).
 
 ### 2.2 터치 ID 맥과 암호만 되는 맥
-**서버가 «터치 ID 맥»을 아는 길은 단 하나다 — 소유자 폰(`approver`)이 승인(증명)한 Secure Enclave 공개키에 대한 서명.** 그 밖의 모든 경우 서버는 `requires_approver = true`로 적는다(안전한 쪽).
-- **증거 모양**(`consume` · `confirm` · `create_invitation`의 `presence`): `{ "nonce": "<32 hex>", "kind": "se" | "password", "key_id"?: "<64 hex>", "sig"?: "<DER hex>" }`.
-  - `se` = 생체 접근 제어가 걸린 Secure Enclave P-256 키가 **작업 메시지**에 한 ECDSA-SHA256 서명. 메시지 = `"door-v1-presence" ‖ lp(op) ‖ 튜플 ‖ lp(nonce 16바이트)`, 튜플 = `lp(host_id) ‖ lp(invitation_id) ‖ lp(binding_id) ‖ lp(pin_type) ‖ lp(account_id) ‖ lp(role) ‖ lp(scope_hash) ‖ lp(app_key_hash)`(모두 줄 위 문자열의 UTF-8). `presence_challenge` 뒤의 호출은 **같은 작업**의 인자로만 서명이 맞는다(다른 op · 다른 nonce · 다른 역할 · 다른 키 해시는 벡터에서 전부 불일치).
-  - `password` = 감독자가 시스템 계정 암호 평가를 통과했다는 **주장**. 서버는 검증할 수 없으므로 **언제나 `requires_approver = true`**.
-  - 증거가 없거나(`kind` 없음) nonce가 틀리면 `presence_missing` · `presence_stale`. 서명이 안 맞으면 `presence_bad_signature`.
-- **nonce는 서버가 낸다**: `presence_challenge` → `{ nonce(32 hex = 16바이트), expires_in_s: 60, key_state: "none" | "unattested" | "attested" }`. 한 번만 쓰이고(서버가 쓴 nonce 표에 원자적으로 남김) 60초 뒤 죽는다 — **시계를 감독자에게 묻지 않는다**.
-- **공개키가 서버에 등록되는 때**: ① 소유자가 **그 맥에서 «사람 초대» 기능을 처음 켜는 한 번의 등록**(`presence_key_register { key_id, public_key_x962 }`, 터치 ID 맥에서만 · 증거는 `kind: "se"` 서명 자신) — 이때 서버 상태는 `unattested`. ② 소유자 **폰(`approver`)이 그 `key_id`(지문)를 보고 DeviceKey로 승인해야** `attested`가 된다(문 밖 · 서버의 기존 폰 서명 길). **`unattested` 키로 만든 서명은 `password`와 똑같이 취급** → `requires_approver = true`. 이유: 서버는 키가 진짜 Secure Enclave 키인지 증명서 없이 알 수 없으므로(같은 사용자 프로그램이 소프트웨어 키를 «터치 ID»라고 등록하는 길을 막아야 함), **사람이 가진 폰이 그 키를 한 번 본다**. 폰이 없으면 터치 ID 맥의 이점이 없고 폰 승인 길로 가는 것이 같은 높이다(설계 §6 (나+)).
+**서버가 «터치 ID 맥»을 아는 길은 단 하나다 — 소유자 폰(`approver`)이 승인한 Secure Enclave 공개키에 대한, 이 작업에 묶인 서명.** 그 밖의 모든 경우 서버는 `requires_approver = true`로 적는다(안전한 쪽). 글자로 못박는 규칙(아래 `R` 줄은 기준 코드의 같은 문장과 **글자 그대로** 같아야 하고 아니면 시험이 빨갛다):
+- **R1** A `password` presence always gives `requires_approver = true`.
+- **R2** A signature counts as Touch ID only if the key named by `presence.key_id` is `attested` when the operation is decided — the `key_state` that `presence_challenge` answered is a hint and is never used for the decision.
+- **R3** `key_id` is `SHA-256` of the public key's X9.62 bytes (hex) — a caller never chooses it, so one `key_id` is one public key for ever; registering it again is a no-op and never changes its state.
+- **R4** A key is `attested` only when the owner's phone (`approver` DeviceKey) approved that `key_id`; a key in any other state is treated as `password`.
+- **R5** Every operation that needs a presence signs its own message (§2.2): the signature covers the operation name, the nonce and every value the server then uses.
+- **R6** Counters of 64 bits (`generation`) travel as decimal strings; every other number is a JSON integer without fraction or exponent; a boolean or a float where a number is wanted is `bad_request`.
+- **R7** A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).
+
+**증거 모양**(`presence` · `create_invitation` · `consume` · `confirm` · `presence_key_register`): `{ "nonce": "<32 hex>", "kind": "se" | "password", "key_id"?: "<64 hex>", "sig"?: "<DER hex>" }`. `kind: "se"`는 `key_id` · `sig`가 반드시 있다. 증거가 없거나(`kind` 없음) → `presence_missing`, nonce를 모르거나 이미 썼거나 60초가 지났으면 → `presence_stale`, 서명이 이 작업 · 이 키에 안 맞거나 `key_id`가 모르는 키면 → `presence_bad_signature`. 결정표(`vectors.presence.decision`)가 `(kind, key_id의 키 상태, 서명 유효)` → `requires_approver`를 고정한다: 오직 **`se` + `attested` 키 + 유효한 서명**만 «필요 없음».
+- **작업 메시지** = `"door-v1-presence" ‖ lp(op) ‖ …`(연산마다 다름 · 모두 마지막이 `lp(nonce 16바이트)`):
+  - `consume` · `confirm`: `lp(host_id) ‖ lp(invitation_id) ‖ lp(binding_id) ‖ lp(pin_type) ‖ lp(account_id) ‖ lp(role) ‖ lp(scope_hash) ‖ lp(app_key_hash)`.
+  - `create_invitation`(아직 초대 · 결속이 없으므로 만들기 前에 아는 값만): `lp(host_id) ‖ lp(kind) ‖ lp(account_ref) ‖ lp(max_role) ‖ lp(org_id) ‖ lp(scope_hash) ‖ lp(ttl_s 십진 문자열)`, `account_ref` = `device_only:<표시 이름>` 또는 `member:<user_id>`.
+  - `presence_key_register`(등록하는 키 **자신**이 서명 = 키를 쥐고 있다는 증거): `lp(host_id) ‖ lp(key_id) ‖ lp(공개키 X9.62 원본 바이트)`.
+  (모든 칸은 줄 위 문자열의 UTF-8. 다른 op · 다른 nonce · 다른 칸의 서명은 벡터에서 전부 불일치.)
+- **nonce는 서버가 낸다**: `presence_challenge { host_id }` → `{ nonce(32 hex = 16바이트), expires_in_s: 60, key_state }`. 한 번만 쓰이고(서버가 쓴 nonce 표에 원자적으로 남김) 60초 뒤 죽는다 — **시계를 감독자에게 묻지 않는다**. `key_state`(`none` | `unattested` | `attested`)는 **화면에 보이는 힌트**일 뿐 판정에 쓰지 않는다(R2).
+- **공개키가 서버에 등록되는 때**: ① 소유자가 **그 맥에서 «사람 초대» 기능을 처음 켜는 한 번의 등록**(`presence_key_register`, 터치 ID 맥에서만) — 이때 서버 상태는 `unattested`. ② 소유자 **폰(`approver`)이 그 `key_id`(지문)를 보고 DeviceKey로 승인해야** `attested`가 된다(문 밖 · 서버의 기존 폰 서명 길 · R4). `unattested` 키의 서명은 `password`와 똑같이 취급한다. 이유: 서버는 키가 진짜 Secure Enclave 키인지 증명서 없이 알 수 없으므로(같은 사용자 프로그램이 소프트웨어 키를 «터치 ID»라고 등록하는 길을 막아야 함) **사람이 가진 폰이 그 키를 한 번 본다**. 폰이 없으면 터치 ID 맥의 이점이 없고 폰 승인 길로 가는 것이 같은 높이다(설계 §6 (나+)).
 - 지문이 바뀌어 키가 무효가 되면(생체 세트 변경) 서명이 안 만들어지므로 자연히 `password` 길이 된다 — 서버 쪽 해제 작업은 없음.
 
 ### 2.3 서버는 커널 상대 신원을 직접 보지 않는다
@@ -60,11 +73,11 @@
 
 | op | args | result |
 |---|---|---|
-| `presence_challenge` | `{ host_id }` | `{ nonce, expires_in_s, key_state }` |
-| `presence_key_register` | `{ host_id, key_id, public_key_x962, presence }` | `{ state: "unattested" \| "attested" }` |
+| `presence_challenge` | `{ host_id }` | `{ nonce, expires_in_s, key_state }` (`key_state`는 힌트 · R2) |
+| `presence_key_register` | `{ host_id, public_key_x962, presence }` (`key_id`는 R3대로 서버가 계산 · 보내면 `bad_request`) | `{ key_id, state: "unattested" \| "attested" }` |
 | `create_invitation` | `{ host_id, kind: "self"\|"invited", account: {mode:"device_only", display_name} \| {mode:"member", user_id}, max_role, org_id, project_ids[≤16], ttl_s(60..900), presence }` | `{ invitation_id, binding_id, expires_at_ms, account:{user_id, display_name}, role, scope_hash }` |
 | `consume` | `{ host_id, invitation_id, binding_id, pin_type:"workspace", pin_id, app_key_hash, account_id, role, scope_hash, host_instance_nonce(32 hex), presence }` | `{ attempt_handle, generation, lease_expires_in_s, requires_approver }` |
-| `confirm` | `{ binding_id, generation, host_id, pin_id, app_key_hash, attempt_handle, host_instance_nonce }` | 성공 `{ generation, state:"confirmed" }` · 실패 **오류 응답**에 `abort: true \| false` 칸(§6) |
+| `confirm` | `{ binding_id, invitation_id, generation, host_id, pin_type:"workspace", pin_id, app_key_hash, account_id, role, scope_hash, attempt_handle, host_instance_nonce, presence }` — 튜플 칸은 서버가 결속 줄과 **대조**(다르면 `tuple_mismatch`) | 성공 `{ generation, state:"confirmed" }` · 실패 **오류 응답**에 `abort: true \| false` 칸(§6) |
 | `abort` | `{ binding_id, generation, attempt_handle }` | `{ aborted: true \| false }` — 어긋나면 **오류 아님 · 완전한 no-op**(`aborted:false`) |
 | `issue_session` | `{ host_id, pin_id, app_key_hash }` | `{ session_token, expires_in_s: 1800, binding_id, generation }` |
 | `refresh_session` | `{ host_id, pin_id, app_key_hash, generation }` | 위와 같음(서버가 «철회 아님 + 세대 일치 + 소속 살아 있음»을 한 번에 비교 · 교체) |
@@ -72,11 +85,14 @@
 | `revoke` | `{ binding_id, reason: "owner_release" }` | `{ generation }` (철회는 접근을 줄이는 쪽이라 `presence` 없음) |
 | `snapshot` | `{ host_id }` | `{ taken_at_ms, bindings: [{ binding_id, pin_id, app_key_hash, state, generation }] }` — **호스트의 모든 결속**(권위 · 한 번에 · 실패하면 오류 — 감독자는 이때 C9 · 세션 · 갱신 전부 거절) |
 - 입력은 **감독자가 M1–M4 검증으로 얻은** `host_id · pin_id · app_key_hash`뿐(요청이 지정 못 함). 사람 · 역할은 입력이 아니다(서버가 줄에서 읽음 · `consume`의 `account_id` · `role`은 초대와 **대조되는** 값).
+- **숫자(R6)**: `id`는 0 … 4294967295의 JSON 정수. `generation` 같은 64비트 세대는 **십진 문자열**(`^(0|[1-9][0-9]{0,19})$` · 2^64 − 1 이하 · 이 표의 `generation`은 모두 문자열). 그 밖의 숫자(`ttl_s` · `expires_in_s` · `*_ms`)는 2^53 − 1 이하 JSON 정수. 소수 · 지수 · 불리언 · 문자열인 숫자 = `bad_request`.
+- **요청 줄 서기(R7)**: 이미 쓴 `id` · 앞 요청의 응답 前에 온 요청 = 채널을 닫는다(응답 없음). 감독자는 한 번에 하나만 보낸다.
+- **응답 모양**(벡터 `response_shapes`): 성공 `{"v":1,"id":7,"ok":true,"result":{…}}` · 오류 `{"v":1,"id":7,"ok":false,"err":"<낱말>"}`(+ 선택 `detail`) · `confirm` 거절 `{"v":1,"id":7,"ok":false,"err":"<낱말>","abort":true}` · `abort`가 할 일이 없을 때 `{"v":1,"id":7,"ok":true,"result":{"aborted":false}}`.
 - `session_token`은 불투명 문자열(≥ 43자 base64url) — **모양은 서버가 정한다**(§9). 감독자는 값을 해석하지 않고 상류 요청에만 붙인다.
 
 ## 4. 서버가 먼저 보내는 것
 - `{"v":1,"push":"ready","server_gen_id":"<32 hex>"}` — 채널이 열린 직후 **한 번**. 감독자는 이 값을 기대값으로 저장한다(상류 소유 증명 §3.5와 같은 값). 이 알림 前의 요청 = `not_ready`. **서버는 문이 준비되기 前에 게이트웨이 세션을 발급하지 않는다.**
-- `{"v":1,"push":"revoke","binding_id":"…","pin_id":"…","generation":<u64>}` — 철회가 **커밋된 뒤** 서버가 아웃박스에 먼저 적고 보낸다. 감독자는 받으면 핀 잠금 아래 live 철회를 한다. 못 닿으면 감독자가 5초 안에 `snapshot`으로 따라잡는다(설계 §4.4 ②).
+- `{"v":1,"push":"revoke","binding_id":"…","pin_id":"…","generation":"<u64 십진 문자열>"}` — 철회가 **커밋된 뒤** 서버가 아웃박스에 먼저 적고 보낸다. 감독자는 받으면 핀 잠금 아래 live 철회를 한다. 못 닿으면 감독자가 5초 안에 `snapshot`으로 따라잡는다(설계 §4.4 ②).
 
 ## 5. event_stream 줄 (예약 · 아직 켜지 않음 — PO 12-17: 읽기 → 쓰기 → event_stream 순서로 켠다)
 이 줄은 문이 아니라 **허용표의 `web` 항목 한 줄**(`GET /api/event-stream` · `response_kind: event_stream`)이 파이프 위에서 나르는 모양이다. 미르코의 화면이 맞춰 짓도록 모양만 못박는다. **켜지는 때는 B4 뒤**(§9).
