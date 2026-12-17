@@ -366,7 +366,7 @@ _KEEPS = [
     # list item 7: what a decision / merge / recipe gate card reads back (gate-risk.ts · gate-evidence.tsx · approval-request-card.tsx · events.py · gate_service.py:2746)
     (("gate", "neutral_facts"), {"question": "Ship it?", "assumption": "CI is green", "options": ["yes", "no"], "ci_result": "pass", "seed_prediction": "keep", "repo": "owner/name",
                                    "doc_summary": "s", "draft_doc_summary": "d", "channel": "threads", "triggered_by_event": "preset.recipe.x", "draft_author_member_id": _DOC,
-                                   "target_external_comment_id": "17890"}),
+                                   "target_external_comment_id": "17890", "currency": "USD"}),
     (("activity_logs", "context"), {"version_id": _DOC, "head_sha": "a" * 40, "initiated_by": "scheduler"}),
     (("agent_hitl_policies", "config"), {"approval_rules": [{"key": "manual_hitl_request", "request_type": "manual", "timeout_class": "fast", "approval_required": True}],
                                           "timeout_classes": [{"key": "fast", "escalation_mode": "notify", "duration_minutes": 5}]}),
@@ -405,7 +405,9 @@ _BLANKS = [
     (("entity_references", "proof_payload"), {"end_message_id": _DOC, "conversation_id": _DOC}, {"end_message_id": None, "conversation_id": _DOC}),
     (("gate", "neutral_facts"), {"pr_result": "merged", "target_text": "someone else's words", "customer_org_name": "Acme", "ci_result": "fail"},
      {"pr_result": None, "target_text": None, "customer_org_name": None, "ci_result": "fail"}),
-    (("evidence", "payload"), {"ac": "an acceptance line", "beat": "x", "verdict": "fail"}, {"ac": None, "beat": None, "verdict": "fail"}),
+    (("evidence", "payload"), {"ac": "an acceptance line", "beat": "x", "target": "t", "verdict": "fail"}, {"ac": None, "beat": None, "target": None, "verdict": "fail"}),
+    # a free-text key that stays still loses a token-shaped string, whatever the provider's prefix (GitHub: ghp_ · gho_ · ghu_ · ghs_ · ghr_)
+    (("gate", "neutral_facts"), {"question": "use " + "gho_" + "a" * 36, "assumption": "use " + "ghs_" + "b" * 36, "reason": "fine"}, {"question": None, "assumption": None, "reason": "fine"}),
     (("agent_project_profiles", "agent_config"), {"provider": "x", "default_runtime": "y", "plugin_version": "1.2.3"}, {"provider": None, "default_runtime": None, "plugin_version": "1.2.3"}),
     (("activity_logs", "context"), {"content_preview": "hello", "message_id": _DOC, "initiated_by": "scheduler"}, {"content_preview": None, "message_id": None, "initiated_by": "scheduler"}),
 ]

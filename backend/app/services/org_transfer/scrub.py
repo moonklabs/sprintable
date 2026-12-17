@@ -16,7 +16,7 @@ from typing import Any
 
 SECRET_SHAPES = re.compile(
     r"(-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|\bsk-[A-Za-z0-9_\-]{20,}|\bghp_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bxox[abprs]-[A-Za-z0-9\-]{10,}|\bAKIA[0-9A-Z]{16}\b"
+    r"|\bsk-[A-Za-z0-9_\-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bxox[abprs]-[A-Za-z0-9\-]{10,}|\bAKIA[0-9A-Z]{16}\b"
     r"|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
     r"|\b(?:Bearer|Basic)\s+(?:(?=[A-Za-z0-9._~+/=\-]*\d)[A-Za-z0-9._~+/=\-]{12,}|[A-Za-z0-9._~+/=\-]{16,})"
     r"|(?:^|\s)--?(?:[A-Za-z][A-Za-z0-9\-_]*)?(?:token|secret|password|passwd|pwd|key|auth)[A-Za-z0-9\-_]*[= ]\S+"

@@ -225,8 +225,10 @@ JSON_ALLOWED_KEYS.update({
         # gate_service.py:2746 draft_author_member_id (who is told), gate-evidence.tsx the comment id a reply answers. NOT carried (read nowhere as configuration, or other people's
         # words): pr_result / trust_basis (written, no longer read: merge_verdict_gate.py:927), related_work_item_* (written only, gates.py:985), target_text (a provider's comment
         # text), customer_org_name · conversation_summary · detail (a support escalation: another organization's words), the rest of the 48 are history.
+        # READ by code but in NO row of the measured organization (0 rows, so nothing is lost today): draft_target / draft_reason / draft_actual (the hypothesis draft card), the two
+        # *_reference_token keys, pr_links, budget_limit_minor's siblings — add each the day a row holds it (the manifest's `json_blanked_keys` names it).
         "question", "assumption", "options", "ci_result", "seed_prediction", "repo", "doc_summary", "draft_doc_summary", "channel", "triggered_by_event",
-        "draft_author_member_id", "target_external_comment_id",
+        "draft_author_member_id", "target_external_comment_id", "currency",
     }),
     # ---- piece 3 (12-16): each column below was read in the code (writer · reader · the string keys) — the code that writes and reads each is named in the pull request that added it ----
     # list item 7: of the 41 keys real rows hold, the code reads back only version_id (events.py:2330) and initiated_by (gate-evidence.tsx:607); the feed shows the action and the
@@ -239,11 +241,12 @@ JSON_ALLOWED_KEYS.update({
     # «cannot be shown»; stories.py:1755 reads conversation_id). `end_message_id` is written (chat-view.tsx) and read nowhere, so it stays blank.
     ("entity_references", "proof_payload"): frozenset({"conversation_id", "start_message_id", "message_id", "author_id", "content", "created_at"}),
     # list item 7: the production workbench sheets (services/verify.ts: verification_sheet items {name, verdict, note} · concept_brief {concept, rationale} · storyboard shots
-    # {angle, desc} and beats {emotion} · animatic cost_tier · material collection hooks {key, target}); a blank `name` / `verdict` is a sheet row with no words. `beat` · `ac` · `doc` ·
-    # `source` and the rest of the 202 keys are read by nothing.
+    # {angle, desc} and beats {emotion} · animatic cost_tier · material collection hooks {key}, material-lineage-tree.ts:60); a blank `name` / `verdict` is a sheet row with no words. `beat` · `ac` · `doc` ·
+    # `source` and the rest of the 202 keys are read by nothing. Read but in no row of the measured organization: the animatic's `artifact_id` (it would also need `visual_artifacts`
+    # in ID_NAMING_TABLES) — add both the day a row holds one.
     ("evidence", "payload"): frozenset({
         "kind", "event", "snapshot_kind", "stage", "recorded_by", "publication_id", "comment_id",
-        "name", "verdict", "note", "concept", "rationale", "cost_tier", "angle", "desc", "emotion", "key", "target",
+        "name", "verdict", "note", "concept", "rationale", "cost_tier", "angle", "desc", "emotion", "key",
     }),
     ("recipe_repeat_schedules", "last_payload_snapshot"): frozenset({"channel", "source_doc_id", "previous_output_doc_id"}),
     # run history: `metadata.story_id` is the board chip and the duplicate-run guard (workflow_trigger.py:55 · workflow_executions.py:99); the rest is words about the event
