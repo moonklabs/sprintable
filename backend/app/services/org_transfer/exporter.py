@@ -390,19 +390,19 @@ def _place_without_replacing(tmp: str | Path, dest: Path) -> None:
     except OSError:
         try:
             with open(tmp, "rb") as src:  # (opened first: a temp file that cannot be read must not leave an empty `dest`)
-                with open(dest, "xb") as out:
-                    made = os.fstat(out.fileno())
-                    try:
+                fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # owner only, like the temp file (a bundle holds an organization's whole content)
+                made = os.fstat(fd)
+                try:
+                    with os.fdopen(fd, "wb") as out:  # closing flushes: a failure there is a failed copy too
                         shutil.copyfileobj(src, out, 1 << 20)
-                    except BaseException:
-                        out.close()
-                        try:  # only the file THIS call created: if the path was swapped meanwhile, what is there now is someone else's
-                            now = os.stat(dest)
-                            if (now.st_dev, now.st_ino) == (made.st_dev, made.st_ino):
-                                os.unlink(dest)
-                        except OSError:
-                            pass
-                        raise
+                except BaseException:
+                    try:  # only the file THIS call created: if the path was swapped meanwhile, what is there now is someone else's
+                        now = os.stat(dest)
+                        if (now.st_dev, now.st_ino) == (made.st_dev, made.st_ino):
+                            os.unlink(dest)
+                    except OSError:
+                        pass
+                    raise
         except FileExistsError:
             raise DestinationExistsError(str(dest)) from None
     try:

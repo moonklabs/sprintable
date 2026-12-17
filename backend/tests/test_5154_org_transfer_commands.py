@@ -361,7 +361,7 @@ def test_a_bundle_file_is_placed_without_replacing_even_where_hard_links_do_not_
     tmp, dest = tmp_path / "t.part", tmp_path / "d.zip"
     tmp.write_bytes(b"new bundle")
     _place_without_replacing(tmp, dest)
-    assert dest.read_bytes() == b"new bundle" and not tmp.exists()
+    assert dest.read_bytes() == b"new bundle" and not tmp.exists() and (dest.stat().st_mode & 0o777) == 0o600
     # a file that is there — even one that appears after any look — is never replaced
     tmp.write_bytes(b"another")
     monkeypatch.setattr(exporter.os.path, "lexists", lambda p: False)
@@ -438,3 +438,58 @@ def test_the_fallback_leaves_no_empty_file_when_the_temp_file_cannot_be_read_and
     with pytest.raises(OSError):
         _place_without_replacing(tmp, dest)
     assert dest.read_bytes() == b"someone else's bundle"
+
+
+def test_a_failure_while_closing_the_copy_leaves_no_half_bundle(tmp_path, monkeypatch):
+    import errno
+
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.exporter import _place_without_replacing
+
+    def no_links(a, b):
+        raise OSError(errno.ENOTSUP, "no hard links here")
+
+    real_fdopen = os.fdopen
+
+    class FailsOnClose:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self.f
+
+        def __exit__(self, *exc):
+            self.f.close()
+            raise OSError(errno.ENOSPC, "disk full at the last write")
+
+    monkeypatch.setattr(exporter.os, "link", no_links)
+    monkeypatch.setattr(exporter.os, "fdopen", lambda fd, mode: FailsOnClose(real_fdopen(fd, mode)))
+    tmp, dest = tmp_path / "t.part", tmp_path / "d.zip"
+    tmp.write_bytes(b"bundle")
+    with pytest.raises(OSError):
+        _place_without_replacing(tmp, dest)
+    assert not dest.exists()
+
+
+async def test_a_readable_file_that_is_not_a_bundle_is_refused_with_a_reason_whatever_is_wrong_with_its_manifest(tmp_path):
+    import zipfile
+
+    from app.services.org_transfer.commands import import_command
+
+    async with _empty_server() as target:
+        for n, manifest in enumerate(("[]", "{}", '{"format": null}', '"text"')):
+            f = tmp_path / f"m{n}.zip"
+            with zipfile.ZipFile(f, "w") as z:
+                z.writestr("manifest.json", manifest)
+            r = await import_command(target, bundle=f)
+            assert not r.ok and r.exit_code == 2 and "not a bundle" in r.summary, (manifest, r.summary)
+        from app.services.org_transfer.bundle import FORMAT, FORMAT_VERSION
+
+        for n, extra in enumerate(({}, {"organization": []}, {"organization": {"id": "x"}}, {"organization": {"id": "a", "name": "b", "slug": "c"}, "tables": {"members": 5}})):
+            f = tmp_path / f"n{n}.zip"
+            with zipfile.ZipFile(f, "w") as z:
+                z.writestr("manifest.json", json.dumps({"format": FORMAT, "format_version": FORMAT_VERSION, **extra}))
+                if extra.get("tables"):
+                    z.writestr("data/members.jsonl", "")
+            r = await import_command(target, bundle=f)
+            assert not r.ok and r.exit_code == 2 and "not a bundle" in r.summary, (extra, r.summary)

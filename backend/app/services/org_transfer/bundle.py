@@ -33,11 +33,18 @@ class BundleReader:
             self.manifest: dict[str, Any] = json.loads(self._zf.read("manifest.json"))
         except (ValueError, KeyError) as e:
             raise BundleError(f"manifest.json is not JSON: {e}") from e
+        if not isinstance(self.manifest, dict):
+            raise BundleError("manifest.json is not an object")
         if self.manifest.get("format") != FORMAT:
             raise BundleError(f"not a {FORMAT} (format = {self.manifest.get('format')!r})")
         if self.manifest.get("format_version") != FORMAT_VERSION:
             raise BundleError(f"bundle format version {self.manifest.get('format_version')!r}; this server reads {FORMAT_VERSION}")
+        org = self.manifest.get("organization")
+        if not isinstance(org, dict) or not all(isinstance(org.get(k), str) and org.get(k) for k in ("id", "name", "slug")):
+            raise BundleError("manifest.json names no organization (id · name · slug)")
         listed = self.manifest.get("tables") or {}
+        if not isinstance(listed, dict) or not all(isinstance(v, dict) for v in listed.values()):
+            raise BundleError("manifest.json lists its tables wrongly")
         seen: set[str] = set()
         for n in names:
             if n == "manifest.json" or n.startswith("files/"):
