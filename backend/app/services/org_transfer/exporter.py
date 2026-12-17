@@ -393,7 +393,12 @@ def _place_without_replacing(tmp: str | Path, dest: Path) -> None:
                 fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # owner only, like the temp file (a bundle holds an organization's whole content)
                 made = os.fstat(fd)
                 try:
-                    with os.fdopen(fd, "wb") as out:  # closing flushes: a failure there is a failed copy too
+                    try:
+                        out = os.fdopen(fd, "wb")
+                    except BaseException:
+                        os.close(fd)
+                        raise
+                    with out:  # closing flushes: a failure there is a failed copy too
                         shutil.copyfileobj(src, out, 1 << 20)
                 except BaseException:
                     try:  # only the file THIS call created: if the path was swapped meanwhile, what is there now is someone else's

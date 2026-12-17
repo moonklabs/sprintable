@@ -26,6 +26,13 @@ class BundleReader:
             self._zf = zipfile.ZipFile(path)
         except (zipfile.BadZipFile, OSError) as e:
             raise BundleError(f"not a readable bundle: {e}") from e
+        try:
+            self._check_members()
+        except BaseException:
+            self._zf.close()  # a refused bundle leaves no open file behind
+            raise
+
+    def _check_members(self) -> None:
         names = self._zf.namelist()
         if "manifest.json" not in names:
             raise BundleError("no manifest.json in the bundle")
@@ -42,7 +49,7 @@ class BundleReader:
         org = self.manifest.get("organization")
         if not isinstance(org, dict) or not all(isinstance(org.get(k), str) and org.get(k) for k in ("id", "name", "slug")):
             raise BundleError("manifest.json names no organization (id · name · slug)")
-        listed = self.manifest.get("tables") or {}
+        listed = self.manifest.get("tables")
         if not isinstance(listed, dict) or not all(isinstance(v, dict) for v in listed.values()):
             raise BundleError("manifest.json lists its tables wrongly")
         seen: set[str] = set()

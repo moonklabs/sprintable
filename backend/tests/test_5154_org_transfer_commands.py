@@ -485,7 +485,7 @@ async def test_a_readable_file_that_is_not_a_bundle_is_refused_with_a_reason_wha
             assert not r.ok and r.exit_code == 2 and "not a bundle" in r.summary, (manifest, r.summary)
         from app.services.org_transfer.bundle import FORMAT, FORMAT_VERSION
 
-        for n, extra in enumerate(({}, {"organization": []}, {"organization": {"id": "x"}}, {"organization": {"id": "a", "name": "b", "slug": "c"}, "tables": {"members": 5}})):
+        for n, extra in enumerate(({}, {"organization": []}, {"organization": {"id": "x"}}, {"organization": {"id": "a", "name": "b", "slug": "c"}, "tables": {"members": 5}}, {"organization": {"id": "a", "name": "b", "slug": "c"}, "tables": None}, {"organization": {"id": "a", "name": "b", "slug": "c"}, "tables": []})):
             f = tmp_path / f"n{n}.zip"
             with zipfile.ZipFile(f, "w") as z:
                 z.writestr("manifest.json", json.dumps({"format": FORMAT, "format_version": FORMAT_VERSION, **extra}))
@@ -493,3 +493,54 @@ async def test_a_readable_file_that_is_not_a_bundle_is_refused_with_a_reason_wha
                     z.writestr("data/members.jsonl", "")
             r = await import_command(target, bundle=f)
             assert not r.ok and r.exit_code == 2 and "not a bundle" in r.summary, (extra, r.summary)
+
+
+def test_a_refused_bundle_leaves_its_zip_closed_and_a_failing_fdopen_leaks_no_descriptor(tmp_path, monkeypatch):
+    import errno
+    import zipfile
+
+    from app.services.org_transfer import exporter
+    from app.services.org_transfer.bundle import BundleError, BundleReader
+    from app.services.org_transfer.exporter import _place_without_replacing
+
+    f = tmp_path / "m.zip"
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("manifest.json", "[]")
+    opened = []
+    real = zipfile.ZipFile
+
+    class Spy(real):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            opened.append(self)
+
+    monkeypatch.setattr(zipfile, "ZipFile", Spy)
+    with pytest.raises(BundleError):
+        BundleReader(f)
+    assert opened and all(z.fp is None for z in opened)  # closed
+
+    def no_links(a, b):
+        raise OSError(errno.ENOTSUP, "no hard links here")
+
+    made = []
+    real_open = os.open
+
+    def spy_open(*a, **k):
+        fd = real_open(*a, **k)
+        made.append(fd)
+        return fd
+
+    def broken_fdopen(fd, mode):
+        raise OSError(errno.EMFILE, "too many open files")
+
+    monkeypatch.setattr(exporter.os, "link", no_links)
+    monkeypatch.setattr(exporter.os, "open", spy_open)
+    monkeypatch.setattr(exporter.os, "fdopen", broken_fdopen)
+    tmp, dest = tmp_path / "t.part", tmp_path / "d.zip"
+    tmp.write_bytes(b"bundle")
+    with pytest.raises(OSError):
+        _place_without_replacing(tmp, dest)
+    assert not dest.exists() and made
+    for fd in made:
+        with pytest.raises(OSError):
+            os.fstat(fd)  # closed
