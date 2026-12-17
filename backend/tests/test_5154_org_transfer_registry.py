@@ -545,3 +545,18 @@ def test_every_rule_that_can_leave_a_row_out_is_listed_by_what_it_does_with_a_mi
     assert dict(kinds) == EXPECTED_LEDGER
     # only what the database enforces (a declared foreign key) cannot name nothing — every other reference may
     assert {(r.table, r.column) for r in RR.ref_rules() if not r.absent_ok} == {(r.table, r.column) for r in RR.ref_rules() if r.declared}
+
+
+def test_a_proof_item_quoting_a_message_outside_the_organization_loses_its_words_whatever_the_case_of_the_id():
+    from app.services.org_transfer.exporter import PROOF_FOREIGN_ITEM, withhold_foreign_proof_items
+
+    item = lambda mid: {"message_id": mid, "author_id": _DOC, "content": "words", "created_at": "2026-12-01T00:00:00+00:00"}
+    count: dict[str, int] = {}
+    own = "abcdefab-cdef-abcd-efab-cdefabcdefab"  # letters, so that the capital form differs from the lower-case one the id set holds
+    out = withhold_foreign_proof_items({"snapshot": [item("FEDCBAFE-DCBA-FEDC-BAFE-DCBAFEDCBAFE"), item(own.upper()), item(_OTHER), "stray", {"content": "no id"}, item("not-an-id")]}, frozenset({own}), count)
+    gone = {"message_id": out["snapshot"][0]["message_id"], "author_id": None, "content": None, "created_at": None}
+    assert out["snapshot"][0] == gone and out["snapshot"][2]["content"] is None and out["snapshot"][2]["author_id"] is None
+    assert out["snapshot"][1]["content"] == "words"                      # an own message in capitals is still its
+    assert out["snapshot"][3:] == ["stray", {"content": "no id"}, item("not-an-id")]  # no id / not an id: left to the scrubber
+    assert count == {PROOF_FOREIGN_ITEM: 2}
+    assert withhold_foreign_proof_items({"conversation_id": _DOC}, frozenset(), count) == {"conversation_id": _DOC} and withhold_foreign_proof_items(None, frozenset(), count) is None

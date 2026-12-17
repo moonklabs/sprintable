@@ -687,10 +687,13 @@ async def test_a_story_chat_proof_keeps_the_messages_it_quotes_and_drops_the_id_
         manifest, data, everything = _read_bundle(dest)
         got = {r["id"]: r["proof_payload"] for r in data["entity_references"]}
         assert got[str(own)] == {"conversation_id": str(a["conv"]), "start_message_id": str(a["msg1"]), "end_message_id": None, "snapshot": [snap(a["msg1"])]}
-        assert got[str(cross)]["start_message_id"] is None and got[str(cross)]["snapshot"][0]["message_id"] is None
-        assert got[str(cross)]["snapshot"][0]["content"] == "what was said"
+        # a quoted message of another organization: its words · author · time go with its id (PO 12-17) — the page would not draw the item anyway
+        assert got[str(cross)]["start_message_id"] is None
+        assert got[str(cross)]["snapshot"] == [{"message_id": None, "author_id": None, "content": None, "created_at": None}]
         assert str(b["msg1"]).encode() not in everything
         blanked = manifest["json_blanked_keys"]["entity_references.proof_payload"]
+        from app.services.org_transfer.exporter import PROOF_FOREIGN_ITEM
+        assert blanked[PROOF_FOREIGN_ITEM] == 1, "one line in the manifest per withheld item; the own item is not counted"
         assert blanked["end_message_id"] == 2 and blanked["start_message_id (an id outside this organization)"] == 1 and blanked["message_id (an id outside this organization)"] == 1
     finally:
         await engine.dispose()

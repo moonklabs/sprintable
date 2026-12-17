@@ -29,7 +29,7 @@ from app.services.org_transfer.blob_files import write_files
 from app.services.org_transfer.blobs import Collector
 from app.services.org_transfer.encode import encode_value
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, EnforcedKeys, RefRule, enforced_foreign_keys, keys_not_enforced, ref_rules
-from app.services.org_transfer.scrub import SECRET_SHAPES, clean_text_links, scrub_json
+from app.services.org_transfer.scrub import _UUID, SECRET_SHAPES, clean_text_links, scrub_json
 from app.services.org_transfer.storage_roles import StorageRoles, current_roles
 from app.services.storage.base import StorageProvider
 from app.services.org_transfer.registry import (
@@ -132,6 +132,24 @@ def carried_tables() -> list[str]:
     return names
 
 
+PROOF_FOREIGN_ITEM = "snapshot item quoting a message outside this organization (its words, author and time are withheld too)"
+
+
+def withhold_foreign_proof_items(value: Any, valid_ids: frozenset[str], blanked: dict[str, int]) -> Any:
+    """a story's chat proof quotes messages in `snapshot`. A quoted message that is NOT this organization's (its id is not among `valid_ids`) is someone else's words: the item's `content` ·
+    `author_id` · `created_at` go with its `message_id` (the page would not draw the item anyway: it needs all four). Counted in `blanked` once per item (PO decision 12-17)."""
+    if not isinstance(value, dict) or not isinstance(value.get("snapshot"), list):
+        return value
+    items = []
+    for it in value["snapshot"]:
+        mid = it.get("message_id") if isinstance(it, dict) else None
+        if isinstance(mid, str) and _UUID.match(mid) and mid.lower() not in valid_ids:
+            it = {**it, "content": None, "author_id": None, "created_at": None}
+            blanked[PROOF_FOREIGN_ITEM] = blanked.get(PROOF_FOREIGN_ITEM, 0) + 1
+        items.append(it)
+    return {**value, "snapshot": items}
+
+
 def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, int], blanked_keys: dict[str, dict[str, int]], valid_ids: frozenset[str], links: dict[str, int]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     nulled = NULLED_COLUMNS.get(table_name, ())
@@ -144,6 +162,8 @@ def _row_values(table_name: str, cols: list[str], row: Any, scrubbed: dict[str, 
         policy = JSON_POLICY.get((table_name, name))
         if policy in (SCRUB, CONTENT) and v is not None:
             blank_names: dict[str, int] = {}
+            if (table_name, name) == ("entity_references", "proof_payload"):
+                v = withhold_foreign_proof_items(v, valid_ids, blank_names)
             v, n = scrub_json(v, names=policy == SCRUB, allowed=JSON_ALLOWED_KEYS.get((table_name, name)) if policy == SCRUB else None, blanked=blank_names, valid_ids=valid_ids)
             if n:
                 scrubbed[f"{table_name}.{name}"] = scrubbed.get(f"{table_name}.{name}", 0) + n
