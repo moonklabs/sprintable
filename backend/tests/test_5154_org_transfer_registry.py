@@ -557,6 +557,8 @@ def test_a_proof_item_quoting_a_message_outside_the_organization_loses_its_words
     gone = {"message_id": out["snapshot"][0]["message_id"], "author_id": None, "content": None, "created_at": None}
     assert out["snapshot"][0] == gone and out["snapshot"][2]["content"] is None and out["snapshot"][2]["author_id"] is None
     assert out["snapshot"][1]["content"] == "words"                      # an own message in capitals is still its
-    assert out["snapshot"][3:] == ["stray", {"content": "no id"}, item("not-an-id")]  # no id / not an id: left to the scrubber
-    assert count == {PROOF_FOREIGN_ITEM: 2}
+    assert out["snapshot"][3] == "stray"                                    # not an item at all: the scrubber blanks it
+    assert out["snapshot"][4] == {"content": None, "author_id": None, "created_at": None}   # no id: not proven to be ours
+    assert out["snapshot"][5] == {**item("not-an-id"), "content": None, "author_id": None, "created_at": None}
+    assert count == {PROOF_FOREIGN_ITEM: 4}
     assert withhold_foreign_proof_items({"conversation_id": _DOC}, frozenset(), count) == {"conversation_id": _DOC} and withhold_foreign_proof_items(None, frozenset(), count) is None

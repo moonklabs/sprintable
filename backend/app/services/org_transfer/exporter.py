@@ -29,7 +29,7 @@ from app.services.org_transfer.blob_files import write_files
 from app.services.org_transfer.blobs import Collector
 from app.services.org_transfer.encode import encode_value
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, EnforcedKeys, RefRule, enforced_foreign_keys, keys_not_enforced, ref_rules
-from app.services.org_transfer.scrub import _UUID, SECRET_SHAPES, clean_text_links, scrub_json
+from app.services.org_transfer.scrub import SECRET_SHAPES, clean_text_links, scrub_json
 from app.services.org_transfer.storage_roles import StorageRoles, current_roles
 from app.services.storage.base import StorageProvider
 from app.services.org_transfer.registry import (
@@ -132,18 +132,19 @@ def carried_tables() -> list[str]:
     return names
 
 
-PROOF_FOREIGN_ITEM = "snapshot item quoting a message outside this organization (its words, author and time are withheld too)"
+PROOF_FOREIGN_ITEM = "snapshot item not quoting one of this organization's messages (its words, author and time are withheld too)"
 
 
 def withhold_foreign_proof_items(value: Any, valid_ids: frozenset[str], blanked: dict[str, int]) -> Any:
-    """a story's chat proof quotes messages in `snapshot`. A quoted message that is NOT this organization's (its id is not among `valid_ids`) is someone else's words: the item's `content` ·
+    """a story's chat proof quotes messages in `snapshot`. A quoted message that is not PROVEN to be this organization's (no `message_id`, or one that is not among `valid_ids` (which holds only UUIDs)) is possibly someone else's words: the item's `content` ·
     `author_id` · `created_at` go with its `message_id` (the page would not draw the item anyway: it needs all four). Counted in `blanked` once per item (PO decision 12-17)."""
     if not isinstance(value, dict) or not isinstance(value.get("snapshot"), list):
         return value
     items = []
     for it in value["snapshot"]:
         mid = it.get("message_id") if isinstance(it, dict) else None
-        if isinstance(mid, str) and _UUID.match(mid) and mid.lower() not in valid_ids:
+        # only an item PROVEN to quote one of this organization's messages keeps its words: no id, an id that is not an id, or an id of another organization all lose them (PO 12-17)
+        if isinstance(it, dict) and not (isinstance(mid, str) and mid.lower() in valid_ids):
             it = {**it, "content": None, "author_id": None, "created_at": None}
             blanked[PROOF_FOREIGN_ITEM] = blanked.get(PROOF_FOREIGN_ITEM, 0) + 1
         items.append(it)
