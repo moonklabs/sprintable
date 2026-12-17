@@ -50,7 +50,8 @@ def upgrade() -> None:
         sa.CheckConstraint("state IN ('pending', 'confirmed', 'revoked', 'aborted')", name="ck_gateway_bindings_state"),
         sa.CheckConstraint("generation >= 0", name="ck_gateway_bindings_generation"),
         sa.CheckConstraint("char_length(host_id) BETWEEN 1 AND 128 AND char_length(pin_id) BETWEEN 1 AND 128", name="ck_gateway_bindings_ids"),
-        sa.CheckConstraint("state NOT IN ('revoked', 'aborted') OR revoked_at IS NOT NULL", name="ck_gateway_bindings_closed_has_time"),
+        sa.CheckConstraint("(state IN ('revoked', 'aborted')) = (revoked_at IS NOT NULL)", name="ck_gateway_bindings_closed_has_time"),
+        sa.CheckConstraint("revoked_reason IS NULL OR revoked_at IS NOT NULL", name="ck_gateway_bindings_reason_only_when_closed"),
         sa.UniqueConstraint("host_id", "pin_id", name="uq_gateway_bindings_host_pin"),
         sa.UniqueConstraint("host_id", "app_key_hash", name="uq_gateway_bindings_host_key"),
     )

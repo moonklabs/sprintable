@@ -54,8 +54,11 @@ class OrgMemberRepository:
     async def update(self, id: uuid.UUID, **data: Any) -> OrgMember | None:
         role_before = None
         if "role" in data:
-            before = await self.get(id)
-            role_before = before.role if before is not None else None
+            # story 5216 (S1, codex r1): the seat row is locked FOR UPDATE and its role read from the database in the same statement — a concurrent role change cannot slip between «the old role» and the
+            # write, so «the role moved» is judged against the role this write really replaces (an unlocked read could compare a stale role and miss a change, or bump twice)
+            role_before = (await self.session.execute(
+                select(OrgMember.role).where(OrgMember.org_id == self.org_id, OrgMember.id == id).with_for_update()
+            )).scalar_one_or_none()
         await self.session.execute(
             update(OrgMember)
             .where(OrgMember.org_id == self.org_id, OrgMember.id == id)
@@ -73,7 +76,7 @@ class OrgMemberRepository:
                 .values(org_role=data["role"])
             )
         after = await self.get(id)
-        if "role" in data and after is not None and role_before is not None and after.role != role_before:
+        if "role" in data and after is not None and role_before is not None and data["role"] != role_before:
             # story 5216 (S1): a role that moved raises the generation of this person's gateway bindings in this organization (every request of a live session reads it) — the seat row is written
             # above, the binding rows after: the one lock order
             from app.services.gateway_binding import bump

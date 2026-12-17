@@ -207,15 +207,32 @@ async def test_03_the_generation_rises_by_exactly_one_in_every_write_and_the_tab
         assert (await _row(w, selfb))["generation"] == 0
         await w.sql("UPDATE gateway_bindings SET org_id = org_id, generation = generation + 1 WHERE id = :i", i=bid)   # a no-op on the identity is a write like any other: allowed, raised by one
         assert (await _row(w, bid))["generation"] == 2
+        # a binding that is not closed carries no revoke time or reason; a closed one always does (codex r1: an open row stamped «revoked» would later confirm as if nothing happened)
+        await refused("UPDATE gateway_bindings SET revoked_at = now(), generation = generation + 1 WHERE id = :i")
+        await refused("UPDATE gateway_bindings SET revoked_reason = 'x', generation = generation + 1 WHERE id = :i")
+        await refused("UPDATE gateway_bindings SET id = gen_random_uuid(), generation = generation + 1 WHERE id = :i")
         # a state only moves forward
         await _confirm(w, bid)
+        await w.sql("UPDATE gateway_bindings SET generation = generation + 1 WHERE id = :i", i=bid)   # a write that leaves the state where it is is a write like any other
+        await refused("UPDATE gateway_bindings SET state = 'confirmed' WHERE id = :i")   # …and still has to raise the generation
+        assert (await _row(w, bid))["generation"] == 4
         await refused("UPDATE gateway_bindings SET state = 'pending', generation = generation + 1 WHERE id = :i")
         await refused("UPDATE gateway_bindings SET state = 'aborted', revoked_at = now(), generation = generation + 1 WHERE id = :i")
         async with w.Session() as s:
             assert await revoke_binding(s, bid, "done")
             await s.commit()
         closed = await _row(w, bid)
-        assert closed["state"] == "revoked" and closed["generation"] == 4 and closed["revoked_reason"] == "done" and closed["closed"] is True
+        assert closed["state"] == "revoked" and closed["generation"] == 5 and closed["revoked_reason"] == "done" and closed["closed"] is True
+        # a pending binding may be given up (aborted) — the one other way a binding ends
+        ab = await _bind(w, org_id=org_id, user_id=owner)
+        await w.sql("UPDATE gateway_bindings SET state = 'aborted', revoked_at = now(), revoked_reason = 'gave up', generation = generation + 1 WHERE id = :i", i=ab)
+        assert (await _row(w, ab))["state"] == "aborted"
+        cf = await _bind(w, org_id=org_id, user_id=owner)
+        await _confirm(w, cf)
+        with pytest.raises((IntegrityError, DBAPIError)):   # a confirmed binding is revoked, not «given up»
+            await w.sql("UPDATE gateway_bindings SET state = 'aborted', revoked_at = now(), generation = generation + 1 WHERE id = :i", i=cf)
+        with pytest.raises((IntegrityError, DBAPIError)):   # a closed state needs its time
+            await w.sql("UPDATE gateway_bindings SET state = 'revoked', generation = generation + 1 WHERE id = :i", i=cf)
         # a closed row is never written again — by SQL or by the service
         await refused("UPDATE gateway_bindings SET generation = generation + 1 WHERE id = :i")
         async with w.Session() as s:
@@ -374,6 +391,40 @@ async def test_08_a_role_that_moved_raises_the_generation_and_a_role_that_did_no
         r = await w.client.patch(f"/api/v2/org-members/{seat}", headers=_bearer(tokens), json={"role": "admin"})
         assert r.status_code == 200, r.text
         assert (await _row(w, bm))["generation"] == 3, "a promotion moves it too: every reader reads the role again"
+    finally:
+        await _close(engine, w)
+
+
+async def test_08b_a_role_change_that_races_another_is_judged_against_the_role_it_really_replaces():
+    """codex r1: the seat row is locked before the old role is read. A second writer holds the seat and changes member → admin while the patch «member» (the role the patch had seen) waits: after the
+    holder commits, the patch really moves admin → member, and the generation must rise (an unlocked read would compare the stale `member` and miss it)."""
+    engine, w = await _world()
+    try:
+        _, owner_email, org_id = await w.person(org=True, name="Owner")
+        m = await w.add_member(org_id, role="member", name="M")
+        bm = await _bind(w, org_id=org_id, user_id=m)
+        await _confirm(w, bm)
+        seat = await _seat(w, org_id, m)
+        tokens = await w.tokens(owner_email)
+        holder = w.Session()
+        try:
+            await holder.execute(text("SELECT id FROM org_members WHERE id = :i FOR UPDATE"), {"i": seat})
+            task = asyncio.create_task(w.client.patch(f"/api/v2/org-members/{seat}", headers=_bearer(tokens), json={"role": "member"}))
+            for _ in range(400):   # until the patch is waiting on the lock the holder keeps (a database condition, not a wall-clock wait)
+                waiting = (await w.sql(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%org_members%' AND pid <> pg_backend_pid()")).scalar_one()
+                if waiting:
+                    break
+                await asyncio.sleep(0.05)
+            assert waiting, "the patch never reached the seat lock"
+            await holder.execute(text("UPDATE org_members SET role = 'admin' WHERE id = :i"), {"i": seat})
+            await holder.commit()
+        finally:
+            await holder.close()
+        r = await task
+        assert r.status_code == 200, r.text
+        assert (await w.sql("SELECT role FROM org_members WHERE id = :i", i=seat)).scalar_one() == "member"
+        assert (await _row(w, bm))["generation"] == 2, "admin → member is a change of role: the generation rises once"
     finally:
         await _close(engine, w)
 
