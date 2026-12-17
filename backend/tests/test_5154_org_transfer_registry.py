@@ -363,13 +363,22 @@ _KEEPS = [
     (("agent_routing_rules", "action"), {"auto_reply_mode": "reply", "side_effects": [{"type": "update_status", "target_status": "done"}, {"type": "auto_assign", "assign_to_role": "dev"}]}),
     (("agent_routing_rules", "conditions"), {"memo_type": "task", "event_params": {"reply_author_role": "po", "review_type": "final"}}),
     (("gate", "neutral_facts"), {"stage": "draft", "stage_role": "Creator", "reason": "ok"}),
+    # list item 7: what a decision / merge / recipe gate card reads back (gate-risk.ts · gate-evidence.tsx · approval-request-card.tsx · events.py · gate_service.py:2746)
+    (("gate", "neutral_facts"), {"question": "Ship it?", "assumption": "CI is green", "options": ["yes", "no"], "ci_result": "pass", "seed_prediction": "keep", "repo": "owner/name",
+                                   "doc_summary": "s", "draft_doc_summary": "d", "channel": "threads", "triggered_by_event": "preset.recipe.x", "draft_author_member_id": _DOC,
+                                   "target_external_comment_id": "17890"}),
     (("activity_logs", "context"), {"version_id": _DOC, "head_sha": "a" * 40, "initiated_by": "scheduler"}),
     (("agent_hitl_policies", "config"), {"approval_rules": [{"key": "manual_hitl_request", "request_type": "manual", "timeout_class": "fast", "approval_required": True}],
                                           "timeout_classes": [{"key": "fast", "escalation_mode": "notify", "duration_minutes": 5}]}),
     (("agent_watches", "target"), {"repo": "owner/name", "service": "backend", "commit": "b" * 40, "pr": 7}),
     (("channel_post_versions", "channel_payload"), {"title": "A title", "tags": ["x", "y"], "categoryId": "22", "privacyStatus": "public", "thread": ["one", "two"], "subject": "News"}),
     (("entity_references", "proof_payload"), {"conversation_id": _DOC}),
+    # a story's chat proof is drawn only if every quoted message keeps its four strings (chat-proof-section.tsx parseSnapshot)
+    (("entity_references", "proof_payload"), {"conversation_id": _DOC, "start_message_id": _DOC, "snapshot": [{"message_id": _DOC, "author_id": _DOC, "content": "what was said", "created_at": "2026-12-01T00:00:00+00:00"}]}),
     (("evidence", "payload"), {"kind": "generation_cost", "cost_minor": 120, "event": "reserved", "stage": "storyboard", "recorded_by": "platform", "publication_id": _DOC, "comment_id": _DOC, "sequence": 2}),
+    # the production workbench sheets (services/verify.ts)
+    (("evidence", "payload"), {"kind": "verification_sheet", "items": [{"name": "Colour", "verdict": "pass", "note": "checked"}]}),
+    (("evidence", "payload"), {"kind": "storyboard", "shot_list": [{"shot_no": 1, "angle": "wide", "duration_sec": 3, "desc": "opening"}], "emotion_beats": [{"beat_no": 1, "shot_no": 1, "emotion": "calm"}]}),
     (("workflow_execution_logs", "event_context"), {"event_type": "story.status_changed", "metadata": {"story_id": _DOC}}),
     (("recipe_repeat_schedules", "last_payload_snapshot"), {"channel": "threads", "source_doc_id": _DOC, "previous_output_doc_id": _DOC}),
     (("workflow_line_step_runs", "quorum_policy"), {"type": "count", "count": 2, "reject_policy": "any_reject_blocks"}),
@@ -389,6 +398,22 @@ _KEEPS = [
 @pytest.mark.parametrize("column,doc", _KEEPS, ids=[f"{c[0]}.{c[1]}" for c, _ in _KEEPS])
 def test_a_column_keeps_what_its_code_reads(column, doc):
     assert _scrub(column, doc, ids={_DOC}) == doc
+
+
+# list item 7: a string only the data has — read by no backend · web · MCP code — stays blank even in a column that now carries other keys of the same kind
+_BLANKS = [
+    (("entity_references", "proof_payload"), {"end_message_id": _DOC, "conversation_id": _DOC}, {"end_message_id": None, "conversation_id": _DOC}),
+    (("gate", "neutral_facts"), {"pr_result": "merged", "target_text": "someone else's words", "customer_org_name": "Acme", "ci_result": "fail"},
+     {"pr_result": None, "target_text": None, "customer_org_name": None, "ci_result": "fail"}),
+    (("evidence", "payload"), {"ac": "an acceptance line", "beat": "x", "verdict": "fail"}, {"ac": None, "beat": None, "verdict": "fail"}),
+    (("agent_project_profiles", "agent_config"), {"provider": "x", "default_runtime": "y", "plugin_version": "1.2.3"}, {"provider": None, "default_runtime": None, "plugin_version": "1.2.3"}),
+    (("activity_logs", "context"), {"content_preview": "hello", "message_id": _DOC, "initiated_by": "scheduler"}, {"content_preview": None, "message_id": None, "initiated_by": "scheduler"}),
+]
+
+
+@pytest.mark.parametrize("column,doc,expected", _BLANKS, ids=[f"{c[0]}.{c[1]}" for c, _, _ in _BLANKS])
+def test_a_string_no_code_reads_stays_blank_next_to_the_keys_that_are_read(column, doc, expected):
+    assert _scrub(column, doc, ids={_DOC}) == expected
 
 
 def test_a_string_the_code_does_not_read_is_blanked_and_an_id_outside_the_organization_is_too():
@@ -480,7 +505,7 @@ def test_the_tables_whose_ids_an_allowed_key_names_are_declared():
     # (workflow_line_config.py:289), a routing-rule snapshot's deployment_id. A table missing here makes every such id come out blank — silently.
     assert {
         "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions", "docs", "conversations", "agent_deployments", "stories", "tasks", "goals", "sprints",
-        "channel_publications", "channel_post_comments", "workflow_line_definition_versions", "site_posts",
+        "channel_publications", "channel_post_comments", "workflow_line_definition_versions", "site_posts", "conversation_messages",
     } <= set(R.ID_NAMING_TABLES)
 
 

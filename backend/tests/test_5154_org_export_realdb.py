@@ -662,6 +662,40 @@ async def test_a_post_gate_keeps_the_ids_of_its_own_draft_and_version_and_blanks
         await engine.dispose()
 
 
+async def test_a_story_chat_proof_keeps_the_messages_it_quotes_and_drops_the_id_of_a_message_of_another_organization(tmp_path):
+    """list item 7 — the story page draws a chat proof only if every quoted message keeps `message_id`, `author_id`, `content`, `created_at` and the proof its `start_message_id`
+    (chat-proof-section.tsx). Those were blanked before; the message ids are this organization's rows (`conversation_messages` names ids now) and nobody else's."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.database import Base
+    from app.services.org_transfer.exporter import export_org
+
+    engine = create_async_engine(_async_url())
+    try:
+        async with engine.begin() as conn:
+            T = Base.metadata.tables
+            a = await _seed_org(conn, "tau")
+            b = await _seed_org(conn, "ypsilon")
+            own, cross = uuid.uuid4(), uuid.uuid4()
+            snap = lambda mid: {"message_id": str(mid), "author_id": str(a["owner_member"]), "content": "what was said", "created_at": "2026-12-01T00:00:00+00:00"}
+            for rid, quoted in ((own, a["msg1"]), (cross, b["msg1"])):
+                await conn.execute(T["entity_references"].insert().values(
+                    id=rid, org_id=a["org"], source_type="story", source_field="proof", source_id=a["story"], target_type="chat_message", target_id=a["msg1"], form="proof",
+                    proof_payload={"conversation_id": str(a["conv"]), "start_message_id": str(quoted), "end_message_id": str(quoted), "snapshot": [snap(quoted)]}))
+        dest = tmp_path / "tau.zip"
+        await export_org(engine, a["org"], dest, exported_at=NOW)
+        manifest, data, everything = _read_bundle(dest)
+        got = {r["id"]: r["proof_payload"] for r in data["entity_references"]}
+        assert got[str(own)] == {"conversation_id": str(a["conv"]), "start_message_id": str(a["msg1"]), "end_message_id": None, "snapshot": [snap(a["msg1"])]}
+        assert got[str(cross)]["start_message_id"] is None and got[str(cross)]["snapshot"][0]["message_id"] is None
+        assert got[str(cross)]["snapshot"][0]["content"] == "what was said"
+        assert str(b["msg1"]).encode() not in everything
+        blanked = manifest["json_blanked_keys"]["entity_references.proof_payload"]
+        assert blanked["end_message_id"] == 2 and blanked["start_message_id (an id outside this organization)"] == 1 and blanked["message_id (an id outside this organization)"] == 1
+    finally:
+        await engine.dispose()
+
+
 async def test_the_ids_an_allowed_key_may_name_are_this_organizations_rows_of_the_listed_tables_and_nobody_elses():
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import create_async_engine
