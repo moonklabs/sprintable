@@ -1212,7 +1212,14 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     up0519 = (_ROOT / "backend/alembic/versions/0519_wp_sessions_signed.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
     assert up0519.index("SET LOCAL lock_timeout") < up0519.index("UPDATE wp_sessions") < up0519.index("op.drop_constraint(") and not re.search(r"\b(DELETE|TRUNCATE|INSERT|RENAME)\b|add_column|alter_column|create_index", up0519)
     assert up0519.count("op.drop_constraint(") == 1 and up0519.count("op.create_check_constraint(") == 2
-    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_", "0514_", "0515_", "0516_", "0518_", "0519_"))]
+    # story 5216 (S1): 0520 makes ONE NEW table (`gateway_bindings` — nothing reads or writes it until the next pieces; nothing existing is altered, backfilled or locked for long: the foreign keys point at `organizations` / `users` from the new table only), its two indexes, one trigger FUNCTION and one
+    # trigger (BEFORE UPDATE on the new table). The reading lists six lines: the first-line lock bound, the two index builds, the function, and the trigger's own `DROP … IF EXISTS` (a re-run) and `CREATE`. The downgrade() is not read.
+    gw = [h for h in hits if h.startswith("0520_")]
+    assert len(gw) == 6 and sum("SET LOCAL lock_timeout" in h for h in gw) == 1 and sum("create_index(" in h for h in gw) == 2 and sum("op.execute(" in h for h in gw) == 4, gw
+    up0520 = (_ROOT / "backend/alembic/versions/0520_gateway_bindings.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert up0520.index("SET LOCAL lock_timeout") < up0520.index("op.create_table(") and up0520.count("op.create_table(") == 1 and not re.search(r"\b(DELETE|TRUNCATE|UPDATE\s+\w+\s+SET|RENAME)\b|add_column|alter_column|drop_column|drop_table|CONCURRENTLY", up0520), "0520's upgrade() makes one new table, two indexes and a trigger — nothing existing is touched"
+    assert re.findall(r"DROP\s+(\w+)", up0520) == ["TRIGGER"] and "ON gateway_bindings" in up0520
+    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_", "0514_", "0515_", "0516_", "0518_", "0519_", "0520_"))]
     assert len(hits) >= 2 and all("create_index" in line for line in hits), hits
     assert not any("0466_" in h for h in hits), "the version prod is at is not one of the revisions to run"
     assert any(h.startswith("0467_desktop_session_limit_cleared_at.py:") and "create_index" in h for h in hits) and any(h.startswith("0468_refresh_tokens_family_id.py:") and "create_index" in h for h in hits)
