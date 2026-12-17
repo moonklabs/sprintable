@@ -462,7 +462,16 @@ def test_the_page_decides_the_four_things_and_names_where_its_one_copy_lives():
 
 if __name__ == "__main__":
     if "--write" in sys.argv:
-        VECTORS.write_text(_dump(build()), encoding="utf-8")
+        fresh = build()
+        if VECTORS.exists():  # ECDSA is not deterministic: a signature whose message did not change is kept, so a regeneration's diff shows only what really changed
+            old = json.loads(VECTORS.read_text(encoding="utf-8"))["presence"]
+            pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(fresh["presence"]["public_key_x962_hex"]))
+            for part in ("consume", "confirm", "create_invitation", "register"):
+                if old[part]["message_hex"] == fresh["presence"][part]["message_hex"] and _verifies(pub, old[part]["signature_der_hex"], old[part]["message_hex"]):
+                    fresh["presence"][part]["signature_der_hex"] = old[part]["signature_der_hex"]
+                    if part == "register":
+                        fresh["presence"][part]["foreign_signature_der_hex"] = old[part]["foreign_signature_der_hex"]
+        VECTORS.write_text(_dump(fresh), encoding="utf-8")
         print("wrote", VECTORS)
     else:
         print(__doc__)
