@@ -28,7 +28,7 @@ from app.services.org_transfer.access import ensure_org_owner
 from app.services.org_transfer.blob_files import write_files
 from app.services.org_transfer.blobs import Collector
 from app.services.org_transfer.encode import encode_value
-from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules
+from app.services.org_transfer.ref_rules import ENTITY_TABLE, EnforcedKeys, RefRule, enforced_foreign_keys, keys_not_enforced, ref_rules
 from app.services.org_transfer.scrub import SECRET_SHAPES, clean_text_links, scrub_json
 from app.services.org_transfer.storage_roles import StorageRoles, current_roles
 from app.services.storage.base import StorageProvider
@@ -184,9 +184,20 @@ def row_of_another_organization(table: str, org_id: uuid.UUID) -> ColumnElement[
     return and_(tbl.c.org_id.is_not(None), tbl.c.org_id != org_id)  # ORG, and a table the bundle does not carry (told by its own org_id)
 
 
-def _names_a_row_of_organization(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
-    """the value of this column is a row OF THIS ORGANIZATION (not of another one, not of nothing). A typed column (`entity_id` + `entity_type`) is checked against the table
-    of ITS type; a type this list does not know cannot be told to be this organization's."""
+def _row_leaves(table: str, org_id: uuid.UUID, stack: tuple[str, ...] = (), enforced: EnforcedKeys | None = None) -> ColumnElement[bool]:
+    """a row of `table` that will be IN the bundle: the organization's own AND every required reference of it lands on a row that is itself in the bundle (down the chain). A row whose
+    parent is left out (a story whose project row is gone) is left out too — a row that stayed would name a row the bundle does not hold, and the receiving server could not take it in.
+    `stack`: the tables being resolved above this one — a required reference that leads back to one of them is checked by organization only (no endless chain)."""
+    base = _in_org(table, org_id)
+    if table in stack or TABLES[table].kind == EXCLUDE or table == "users":
+        return base
+    required = [_reference_ok(r, org_id, stack + (table,), enforced) for r in _rules_of(table, enforced) if not r.nullable]
+    return and_(base, *required) if required else base
+
+
+def _names_a_row_of_organization(rule: RefRule, org_id: uuid.UUID, stack: tuple[str, ...] = (), enforced: EnforcedKeys | None = None) -> ColumnElement[bool]:
+    """the value of this column is a row OF THIS ORGANIZATION that goes into the bundle (not another organization's, not nothing, not a row that is left out itself). A typed column
+    (`entity_id` + `entity_type`) is checked against the table of ITS type; a type this list does not know cannot be told to be this organization's."""
     tbl = Base.metadata.tables[rule.table]
     col = tbl.c[rule.column]
     if rule.type_column is not None:
@@ -199,18 +210,18 @@ def _names_a_row_of_organization(rule: RefRule, org_id: uuid.UUID) -> ColumnElem
     conds = []
     for t in rule.targets:
         target = Base.metadata.tables[t]
-        conds.append(col.in_(select(target.c[rule.target_column]).where(_in_org(t, org_id))))
+        conds.append(col.in_(select(target.c[rule.target_column]).where(_row_leaves(t, org_id, stack, enforced))))
     return func.coalesce(or_(*conds), false())
 
 
-def _reference_ok(rule: RefRule, org_id: uuid.UUID) -> ColumnElement[bool]:
+def _reference_ok(rule: RefRule, org_id: uuid.UUID, stack: tuple[str, ...] = (), enforced: EnforcedKeys | None = None) -> ColumnElement[bool]:
     """the reference may leave. A declared foreign key must land on a row of THIS organization. Every other reference may also name NO row at all (a deleted story, an erased user, a
     computer setup that was removed): the source holds the row that way, so it moves that way — only an id that is positively a row of ANOTHER organization is refused. A typed column
     whose type word this list does not know cannot be told apart: it is cut (and counted as «unknown type»)."""
     tbl = Base.metadata.tables[rule.table]
     col = tbl.c[rule.column]
     if not rule.absent_ok:
-        return _names_a_row_of_organization(rule, org_id)
+        return _names_a_row_of_organization(rule, org_id, stack, enforced)
     if rule.type_column is not None:
         tcol = tbl.c[rule.type_column]
         outside = [and_(tcol == kind, col.in_(select(Base.metadata.tables[target].c.id).where(row_of_another_organization(target, org_id))))
@@ -224,16 +235,17 @@ def _unmapped_filter(rule: RefRule) -> ColumnElement[bool]:
     return and_(tbl.c[rule.column].is_not(None), or_(tbl.c[rule.type_column].is_(None), tbl.c[rule.type_column].not_in(list(ENTITY_TABLE))))
 
 
-_RULES_BY_TABLE: dict[str, list[RefRule]] | None = None
+_RULES_BY_TABLE: dict[EnforcedKeys | None, dict[str, list[RefRule]]] = {}
 
 
-def _rules_of(table: str) -> list[RefRule]:
-    global _RULES_BY_TABLE
-    if _RULES_BY_TABLE is None:
-        _RULES_BY_TABLE = {}
-        for r in ref_rules():
-            _RULES_BY_TABLE.setdefault(r.table, []).append(r)
-    return _RULES_BY_TABLE.get(table, [])
+def _rules_of(table: str, enforced: EnforcedKeys | None = None) -> list[RefRule]:
+    """the reference rules of a table for a database that holds keys on `enforced` (None: as the models declare them)"""
+    if enforced not in _RULES_BY_TABLE:
+        by_table: dict[str, list[RefRule]] = {}
+        for r in ref_rules(enforced):
+            by_table.setdefault(r.table, []).append(r)
+        _RULES_BY_TABLE[enforced] = by_table
+    return _RULES_BY_TABLE[enforced].get(table, [])
 
 
 def _count_secret_shapes(value: Any) -> int:
@@ -290,6 +302,7 @@ async def export_org(
                 org_info = {"id": str(org_row.id), "name": org_row.name, "slug": org_row.slug}
                 head = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one_or_none()
                 valid_ids = await organization_ids(conn, org_id)
+                enforced = await enforced_foreign_keys(conn)  # the keys THIS database holds: a reference only a model declares may name nothing here, and moves as it is
                 with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                     for name in carried_tables():
                         spec, tbl = TABLES[name], Base.metadata.tables[name]
@@ -298,7 +311,7 @@ async def export_org(
                         # A row is the organization's by its own `org_id` / its parent — but a row of ours can still NAME a row of another organization (a project access of our
                         # project for their member). A reference leaves only when it lands on a row of THIS organization: an optional one is written as NULL (counted), a required
                         # one takes the row out (counted).
-                        rules = {r.column: r for r in _rules_of(name)} if name != "users" else {}
+                        rules = {r.column: r for r in _rules_of(name, enforced)} if name != "users" else {}
                         select_cols: list[Any] = []
                         cut_flags: list[str] = []
                         nothing_flags: list[str] = []
@@ -306,17 +319,17 @@ async def export_org(
                         for c in cols:
                             r = rules.get(c)
                             if r is not None and r.nullable:
-                                ok = _reference_ok(r, org_id)
+                                ok = _reference_ok(r, org_id, (), enforced)
                                 select_cols.append(case((ok, tbl.c[c]), else_=null()).label(c))
                                 select_cols.append(and_(tbl.c[c].is_not(None), not_(ok)).label(f"__cut_{c}"))
                                 cut_flags.append(c)
                             else:
                                 select_cols.append(tbl.c[c])
                                 if r is not None:
-                                    required_ok.append(_reference_ok(r, org_id))
+                                    required_ok.append(_reference_ok(r, org_id, (), enforced))
                             if r is not None and r.absent_ok:
                                 # an id that leaves as written and names NO row at all (not this organization's, not another's): counted per column, so the number moved can be matched with the source
-                                select_cols.append(and_(tbl.c[c].is_not(None), _reference_ok(r, org_id), not_(_names_a_row_of_organization(r, org_id))).label(f"__nothing_{c}"))
+                                select_cols.append(and_(tbl.c[c].is_not(None), _reference_ok(r, org_id, (), enforced), not_(_names_a_row_of_organization(r, org_id, (), enforced))).label(f"__nothing_{c}"))
                                 nothing_flags.append(c)
                         for r in rules.values():
                             if r.type_column is not None and r.column in cols:
@@ -359,7 +372,7 @@ async def export_org(
                     # the rows are all read: let the database snapshot go before the (slow, large) file downloads — the files are read as they are now, the rows as they were at the snapshot
                     await conn.rollback()
                     blobs_section = await write_files(zf, collector, storage, check_something_was_found=check_something_was_found)
-                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links, names_nothing, roles, collector, blobs_section)
+                    manifest = _manifest(org_info, head, exported_at, results, findings, scrubbed, cut, unmapped, blanked_keys, links, names_nothing, roles, collector, blobs_section, keys_not_enforced(enforced))
                     zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True))
             raw.flush()
             os.fsync(raw.fileno())
@@ -418,7 +431,7 @@ def _place_without_replacing(tmp: str | Path, dest: Path) -> None:
 
 def _manifest(
     org: dict[str, Any], head: str | None, exported_at: datetime, results: dict[str, TableResult], findings: dict[str, int], scrubbed: dict[str, int], cut: dict[str, int], unmapped: dict[str, int], blanked_keys: dict[str, dict[str, int]], links: dict[str, int], names_nothing: dict[str, int],
-    roles: StorageRoles, collector: Collector, blobs: dict[str, Any],
+    roles: StorageRoles, collector: Collector, blobs: dict[str, Any], keys_not_held: list[str],
 ) -> dict[str, Any]:
     return {
         "format": FORMAT,
@@ -442,6 +455,8 @@ def _manifest(
         # ids that left AS WRITTEN and name no row at all — not this organization's, not another's (a deleted story, an erased user, a removed computer setup …): the source holds the row
         # that way and it moves that way. Per "table.column", rows counted — the number a transfer check sets beside the source's own
         "references_kept_naming_no_row": dict(sorted(names_nothing.items())),
+        # keys the models declare and the SOURCE database does not hold: a row may name a row that is not there (a story whose project is gone) — such rows move as they are, counted above
+        "keys_not_enforced_by_source": keys_not_held,
         "json_scrubbed": dict(sorted(scrubbed.items())),
         # signed links (a signature / token / key in the query string) whose signature was taken out of a plain text column, by column
         "signed_links_stripped": dict(sorted(links.items())),

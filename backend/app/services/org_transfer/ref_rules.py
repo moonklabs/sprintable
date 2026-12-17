@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from typing import Any
+
+from sqlalchemy import text
 
 import app.models  # noqa: F401
 from app.core.database import Base
@@ -149,7 +152,29 @@ class RefRule:
         return all(t in TABLES and TABLES[t].kind != EXCLUDE for t in self.targets)
 
 
-def ref_rules() -> list[RefRule]:
+EnforcedKeys = frozenset[tuple[str, str]]  # (table, column) of every column a foreign key of the database holds
+
+
+async def enforced_foreign_keys(conn: Any) -> EnforcedKeys:
+    """The columns the DATABASE holds a foreign key on (read from the database itself). The models declare keys the migrations never created (the development database holds
+    stories whose project row is gone: nothing there stops it), so «declared in the model» is not «enforced here» — and a row the source holds that way must move that way."""
+    rows = (await conn.execute(text(
+        "SELECT cl.relname, a.attname FROM pg_constraint c JOIN pg_class cl ON cl.oid = c.conrelid "
+        "JOIN LATERAL unnest(c.conkey) AS k(attnum) ON true JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum "
+        "WHERE c.contype = 'f' AND pg_table_is_visible(cl.oid)"))).all()  # visible = the table this connection's search path really reaches (another schema may hold a table of the same name)
+    return frozenset((r[0], r[1]) for r in rows)
+
+
+def keys_not_enforced(enforced: EnforcedKeys) -> list[str]:
+    """«table.column → parent» for every key a model of a carried table declares and the database does not hold (sorted)"""
+    carried = {n for n, s in TABLES.items() if s.kind != EXCLUDE}
+    return sorted(f"{n}.{fk.parent.name} -> {fk.column.table.name}" for n in carried if n != "users" for fk in Base.metadata.tables[n].foreign_keys
+                  if fk.column.table.name in carried and (n, fk.parent.name) not in enforced)
+
+
+def ref_rules(enforced: EnforcedKeys | None = None) -> list[RefRule]:
+    """`enforced`: what the database in question holds keys on (`enforced_foreign_keys`). A key only the models declare is a reference the database does not enforce: it may name nothing, like
+    every other such reference. None = trust the models (a caller with no database at hand)."""
     carried = {n for n, s in TABLES.items() if s.kind != EXCLUDE}
     rules: list[RefRule] = []
     for n in sorted(carried):
@@ -159,7 +184,7 @@ def ref_rules() -> list[RefRule]:
             parent = fk.column.table.name
             fk_cols.add(fk.parent.name)
             if parent in carried and n != "users":
-                rules.append(RefRule(n, fk.parent.name, (parent,), bool(fk.parent.nullable), True, fk.column.name))
+                rules.append(RefRule(n, fk.parent.name, (parent,), bool(fk.parent.nullable), enforced is None or (n, fk.parent.name) in enforced, fk.column.name))
         for c in tbl.c:
             if c.name in fk_cols or c.primary_key or "UUID" not in type(c.type).__name__.upper():
                 continue
@@ -177,7 +202,9 @@ def ref_rules() -> list[RefRule]:
                 rules.append(RefRule(n, c.name, SOFT_TARGETS[(n, c.name)], bool(c.nullable), False))
             elif (target := _named_table(c.name, carried)) is not None and target != n:
                 rules.append(RefRule(n, c.name, (target,), bool(c.nullable), False))
-    # what the database enforces (a declared foreign key) cannot name nothing; every other reference may, and the source holds such a row as it is
+    # what the database enforces (a declared foreign key) cannot name nothing; every other reference may, and the source holds such a row as it is.
+    # Known limit: a key a MIGRATION made on a column no model declares a key on (project_access.member_id) stays «may name nothing» here — a bundle row naming nothing there fails on the
+    # key at INSERT, loudly, and the whole import rolls back (the rehearsal's own data never does that); making it a hard rule needs the key's real target table, which `enforced` does not carry.
     return [replace(r, absent_ok=not r.declared) for r in rules]
 
 

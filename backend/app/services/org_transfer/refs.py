@@ -14,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from app.services.org_transfer.bundle import BundleReader
-from app.services.org_transfer.ref_rules import ENTITY_TABLE, RefRule, ref_rules, unchecked_soft_columns  # noqa: F401  (the importer's report names the unchecked columns)
+from app.services.org_transfer.ref_rules import ENTITY_TABLE, EnforcedKeys, RefRule, ref_rules, unchecked_soft_columns  # noqa: F401  (the importer's report names the unchecked columns)
 
 
 @dataclass
@@ -31,9 +31,9 @@ class Dangling:
 class RefIndex:
     """the ids a bundle holds, for the tables some rule points at"""
 
-    def __init__(self, reader: BundleReader):
+    def __init__(self, reader: BundleReader, enforced: EnforcedKeys | None = None):
         tables = set(reader.tables)
-        self.rules = [r for r in ref_rules() if r.table in tables and (r.type_column is not None or (r.targets and r.carried))]
+        self.rules = [r for r in ref_rules(enforced) if r.table in tables and (r.type_column is not None or (r.targets and r.carried))]
         wanted = {t for r in self.rules for t in (r.targets or tuple(ENTITY_TABLE.values()))}
         self.ids: dict[str, set[str]] = {t: set() for t in wanted if t in tables}
         for t in self.ids:
