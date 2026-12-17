@@ -218,15 +218,16 @@ class Rewritten:
 class Rewriter:
     """Puts the address columns of a row in terms of THIS server's containers. Only an address of the source's own container of a role is rewritten; everything else stays."""
 
-    def __init__(self, source: StorageRoles, target: StorageRoles, public_url: Any, carried_memo_paths: frozenset[str] | None = None):
+    def __init__(self, source: StorageRoles, target: StorageRoles, public_url: Any, carried_memo_paths: frozenset[str]):
         self.source, self.target, self._public_url = source, target, public_url
         self.counts = Rewritten()
-        # the attachment paths the bundle holds a file for: an old-bucket address (`memo_address`) is written for this server only when its file came along, else it stays as written
+        # the attachment paths the bundle holds a file for: an old-bucket address (`memo_address`) is written for this server only when its file came along, else it stays as written.
+        # REQUIRED on purpose (no default): a caller that forgets it must not silently choose «rewrite» or «keep» — an empty set says «nothing came along»
         self._carried = carried_memo_paths
 
     def _memo_path(self, url: str) -> str | None:
         p, legacy = memo_address(url, self.source.memo)
-        if p is not None and legacy and (self._carried is None or p not in self._carried):
+        if p is not None and legacy and p not in self._carried:
             return None
         return p
 

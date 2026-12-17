@@ -287,6 +287,20 @@ async def test_an_address_of_the_old_attachments_bucket_is_moved_when_the_source
         assert report.addresses_left_as_written["artifact_nodes.props"] == 1
 
 
+def test_an_old_bucket_address_whose_file_did_not_come_along_is_left_exactly_as_written():
+    """the rewriter needs the set of paths the bundle holds a file for (no default): an old-bucket address outside it stays as written, one inside it is written for the receiving server"""
+    import inspect
+
+    from app.services.org_transfer.blobs import Rewriter
+
+    assert inspect.signature(Rewriter).parameters["carried_memo_paths"].default is inspect.Parameter.empty
+    url = LEGACY + "org/o/x.png"
+    for carried, expected in ((frozenset(), url), (frozenset({"org/o/y.png"}), url), (frozenset({"org/o/x.png"}), "org/o/x.png")):
+        values = {"attachments": [{"url": url}]}
+        Rewriter(SRC, TGT, lambda c, p: "", carried).row("conversation_messages", values)
+        assert values["attachments"][0]["url"] == expected
+
+
 def test_the_old_bucket_form_is_read_only_on_a_server_whose_own_container_is_named_otherwise():
     from app.services.org_transfer.blobs import memo_address
 
