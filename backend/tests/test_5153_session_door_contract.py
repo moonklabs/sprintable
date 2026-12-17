@@ -58,6 +58,8 @@ RULES = [
     "Counters of 64 bits (`generation`) travel as decimal strings; both senders write every other number as plain digits (no fraction, exponent, sign or leading zero) — a receiver that can see the text rejects anything else, a receiver that cannot (JSON.parse) accepts exactly the integers of the allowed range; a boolean, a string or a non-integer where a number is wanted is `bad_request`.",
     "A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).",
     "A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again.",
+    "A registration is accepted only with `kind: \"se\"` and a signature that verifies under the very public key being registered (`password`, no signature or another key's signature is `presence_missing` or `presence_bad_signature`); it registers the key as `unattested` and nothing more.",
+    "A nonce is valid once, for 60 seconds from its issue by the server's own clock, for the host it was issued to; the state of the key is read when the operation is decided, not when the nonce was issued.",
 ]
 
 
@@ -124,10 +126,10 @@ MESSAGE_FIELDS = {
     "create_invitation": ["host_id", "kind", "account_ref", "max_role", "org_id", "project_ids", "ttl_s"],
     "presence_key_register": ["host_id", "public_key_x962_hex"],
 }
-# A refused `confirm` says «abort: true» exactly for these errors (the attempt can never succeed); every other error leaves it false (the attempt is still pending and may be tried again).
+# A refused `confirm` says «abort: true» exactly for these errors (the attempt can never succeed); every other error — `handle_mismatch` included: a mistyped handle says nothing about the real attempt, which the lease ends — leaves it false.
 CONFIRM_ABORTING = [
     "invitation_unknown", "invitation_expired", "invitation_revoked", "binding_unknown", "binding_revoked", "membership_gone",
-    "tuple_mismatch", "generation_mismatch", "lease_expired", "handle_mismatch",
+    "tuple_mismatch", "generation_mismatch", "lease_expired",
 ]
 
 
@@ -138,8 +140,27 @@ def op_message(op: str, values: dict, key_id: str, nonce_hex: str) -> bytes:
     return b"door-v1-presence" + lp(op.encode()) + lp(b"se") + lp(key_id.encode()) + b"".join(lp(str(values[n]).encode()) for n in names) + lp(bytes.fromhex(nonce_hex))
 
 
+class NonceTable:
+    """the server's used-nonce table, as the page states it (R10): one use, 60 seconds, one host; the clock is the server's own (a number of seconds is given)"""
+
+    def __init__(self) -> None:
+        self.issued: dict[str, tuple[str, float, bool]] = {}
+
+    def issue(self, nonce: str, host_id: str, now: float) -> None:
+        self.issued[nonce] = (host_id, now, False)
+
+    def use(self, nonce: str, host_id: str, now: float) -> str | None:
+        got = self.issued.get(nonce)
+        if got is None or got[0] != host_id or got[2] or now - got[1] > 60:
+            return "presence_stale"
+        self.issued[nonce] = (got[0], got[1], True)
+        return None
+
+
 def register_precheck(args: dict, presence: dict) -> str | None:
     """the checks on a registration's wire objects BEFORE the signature: the error word, or None"""
+    if presence.get("kind") != "se":
+        return "presence_missing"
     if "key_id" in args:
         return "bad_request"
     if presence.get("key_id") != key_id_of(bytes.fromhex(args["public_key_x962"])):
@@ -230,7 +251,9 @@ def build() -> dict:
                 {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "result": None},
                 {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": other_kid, "result": "presence_bad_signature"},
                 {"args": {"host_id": "host-0001", "public_key_x962": pub.hex(), "key_id": kid}, "presence_key_id": kid, "result": "bad_request"},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "presence_kind": "password", "result": "presence_missing"},
             ],
+            "foreign_signature_der_hex": ec.derive_private_key(7, ec.SECP256R1()).sign(op_message("presence_key_register", reg, kid, nonce_hex), ecd).hex(),
         },
         "decision": [
             {"kind": "password", "key_state_of_key_id": "attested", "signature_valid": True, "result": True},
@@ -241,6 +264,7 @@ def build() -> dict:
             {"kind": "none", "key_state_of_key_id": "attested", "signature_valid": True, "result": "presence_missing"},
         ],
         "confirm_aborting": CONFIRM_ABORTING,
+        "key_state_read_at_decision": {"note": "R10: the challenge said `attested`, the key was un-attested before the decision → `requires_approver` is true (decide_requires_approver is called with the state AT the decision)", "challenge_key_state": "attested", "state_at_decision": "unattested", "result": True},
         "note": "a signature is ECDSA P-256 over the MESSAGE (the scheme hashes it with SHA-256); a verifier checks it against this very public key; ECDSA signatures are not deterministic — only the verification result is a vector",
     }
     scope = {
@@ -264,8 +288,17 @@ def build() -> dict:
         "constants": {"record_payload_max": RECORD_PAYLOAD_MAX, "frame_message_max": FRAME_MAX, "nonce_len": NONCE_LEN, "mac_len": 32},
         "handshake": handshake, "negative": negatives, "presence": presence, "scope_hash": scope, "invitation_id": invitation,
         "ops": OPS, "error_words": ERROR_WORDS, "rules": RULES,
+        "nonce_scenarios": [
+            {"name": "used once", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 30}], "expect": [None]},
+            {"name": "used twice", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 1}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 2}], "expect": [None, "presence_stale"]},
+            {"name": "used after 60 seconds", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 61}], "expect": ["presence_stale"]},
+            {"name": "used at exactly 60 seconds", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 60}], "expect": [None]},
+            {"name": "used for another host", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0002", "at": 1}], "expect": ["presence_stale"]},
+            {"name": "never issued", "steps": [{"do": "use", "nonce": "bb" * 16, "host": "host-0001", "at": 1}], "expect": ["presence_stale"]},
+        ],
         "numbers": {
-            "id_valid": [0, 1, 4294967295], "id_invalid": [-1, 4294967296, 1.5, 1.0, True, "1", None],
+            "id_valid": [0, 1, 4294967295], "id_invalid": [-1, 4294967296, 1.5, True, "1", None],
+            "id_invalid_by_text_only": ["1.0", "1e0", "01", "+1"],
             "u64_string_valid": ["0", "1", "9007199254740993", "18446744073709551615"], "u64_string_invalid": ["", "01", "-1", "18446744073709551616", "1e3", " 1"],
             "seq_limit": SEQ_LIMIT,
         },
@@ -290,6 +323,7 @@ def test_vectors_file_is_what_the_reference_code_makes():
     # the signature is the one non-deterministic value: it must VERIFY (below); every other byte is compared
     for part in ("consume", "confirm", "create_invitation", "register"):
         mine["presence"][part]["signature_der_hex"] = have["presence"][part]["signature_der_hex"]
+    mine["presence"]["register"]["foreign_signature_der_hex"] = have["presence"]["register"]["foreign_signature_der_hex"]
     assert have == mine
 
 
@@ -319,7 +353,18 @@ def test_presence_signatures_verify_and_changed_messages_do_not():
     for a, b in (("create_invitation", "consume"), ("consume", "confirm"), ("register", "create_invitation")):
         assert not _verifies(pub, p[a]["signature_der_hex"], p[b]["message_hex"]), (a, b)
     for c in p["register"]["precheck"]:
-        assert register_precheck(c["args"], {"key_id": c["presence_key_id"]}) == c["result"], c
+        assert register_precheck(c["args"], {"kind": c.get("presence_kind", "se"), "key_id": c["presence_key_id"]}) == c["result"], c
+    foreign = p["register"]["foreign_signature_der_hex"]  # (made by ANOTHER private key over the very message: it must not verify under the supplied public key)
+    assert not _verifies(pub, foreign, p["register"]["message_hex"])
+    # the nonce rules, scenario by scenario
+    for sc in json.loads(VECTORS.read_text(encoding="utf-8"))["nonce_scenarios"]:
+        nt, got = NonceTable(), []
+        for st in sc["steps"]:
+            if st["do"] == "issue":
+                nt.issue(st["nonce"], st["host"], st["at"])
+            else:
+                got.append(nt.use(st["nonce"], st["host"], st["at"]))
+        assert got == sc["expect"], sc["name"]
 
 
 def test_the_decision_table_is_what_the_reference_function_says():
@@ -344,6 +389,8 @@ def test_numbers_and_shapes():
         assert type(ok) is int and 0 <= ok <= 0xFFFFFFFF
     for bad in n["id_invalid"]:
         assert not (type(bad) is int and 0 <= bad <= 0xFFFFFFFF), bad
+    for bad in n["id_invalid_by_text_only"]:  # (a receiver that sees the TEXT of the number rejects these; JSON.parse cannot tell them from a valid integer or throws — R6)
+        assert not re.fullmatch(r"0|[1-9][0-9]{0,9}", bad), bad
     assert n["seq_limit"] == 2**53 - 1
     shapes = v["response_shapes"]
     assert shapes["confirm_refused"]["err"] in ERROR_WORDS and shapes["error"]["err"] in ERROR_WORDS

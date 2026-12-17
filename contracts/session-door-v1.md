@@ -43,6 +43,8 @@
 - **R6** Counters of 64 bits (`generation`) travel as decimal strings; both senders write every other number as plain digits (no fraction, exponent, sign or leading zero) — a receiver that can see the text rejects anything else, a receiver that cannot (JSON.parse) accepts exactly the integers of the allowed range; a boolean, a string or a non-integer where a number is wanted is `bad_request`.
 - **R7** A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).
 - **R8** A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again.
+- **R9** A registration is accepted only with `kind: "se"` and a signature that verifies under the very public key being registered (`password`, no signature or another key's signature is `presence_missing` or `presence_bad_signature`); it registers the key as `unattested` and nothing more.
+- **R10** A nonce is valid once, for 60 seconds from its issue by the server's own clock, for the host it was issued to; the state of the key is read when the operation is decided, not when the nonce was issued.
 
 **증거 모양**(`presence` · `create_invitation` · `consume` · `confirm` · `presence_key_register`): `{ "nonce": "<32 hex>", "kind": "se" | "password", "key_id"?: "<64 hex>", "sig"?: "<DER hex>" }`. `kind: "se"`는 `key_id` · `sig`가 반드시 있다. 증거가 없거나(`kind` 없음) → `presence_missing`, nonce를 모르거나 이미 썼거나 60초가 지났으면 → `presence_stale`, 서명이 이 작업 · 이 키에 안 맞거나 `key_id`가 모르는 키면 → `presence_bad_signature`. 결정표(`vectors.presence.decision`)가 `(kind, key_id의 키 상태, 서명 유효)` → `requires_approver`를 고정한다: 오직 **`se` + `attested` 키 + 유효한 서명**만 «필요 없음».
 - **작업 메시지** = `"door-v1-presence" ‖ lp(op) ‖ lp("se") ‖ lp(key_id) ‖ lp(아래 칸 1) ‖ … ‖ lp(nonce 16바이트)` — 연산마다 칸 목록이 다르다(모든 칸은 줄 위 문자열의 UTF-8 · 이 목록이 **서버가 서명 뒤에 쓰는 요청 값의 전부**여야 한다 · R5). 칸이 둘 이상 겹치는 문자열은 없다(모두 `lp`). `project_ids`는 오름차순으로 `,`로 이은 한 문자열, `generation`은 십진 문자열, `ttl_s`는 십진 문자열, `account_ref`는 `device_only:<표시 이름>` 또는 `member:<user_id>`, `public_key_x962_hex`는 소문자 hex:
@@ -125,7 +127,7 @@
 | `binding_unknown` | 그런 결속이 없음 |
 | `generation_mismatch` | 기대 세대가 다름 |
 | `lease_expired` | pending의 임대 지남 |
-| `handle_mismatch` | 시도 손잡이 · 호스트 인스턴스 nonce가 다름 |
+| `handle_mismatch` | 시도 손잡이 · 호스트 인스턴스 nonce가 다름(**`abort:false`** — 잘못 친 손잡이는 진짜 시도를 알려 주지 않는다 · 진짜 시도는 임대가 끝낸다) |
 | `approver_required` | `requires_approver`인데 승인 기록이 아직 없음(결속은 pending 그대로) |
 | `binding_revoked` | 철회됨 |
 | `membership_gone` | 조직 소속이 사라짐 |
@@ -134,7 +136,7 @@
 | `pin_type_forbidden` | `workspace`가 아님 · 없음 · 모름 |
 | `pin_reused` | `(host_id, pin_id)` 또는 `(host_id, app_key_hash)`가 이미 쓰였음 |
 - `confirm` 실패 응답은 칸 `abort`(true/false)를 더한다 — `true`면 호스트가 `abort`를 부르고 핀을 정리한다(R8). 이 칸은 **오류 낱말이 아니다**. `confirm` aborting errors(이 목록의 오류만 `abort: true`, 그 밖은 `false` = 아직 pending · 다시 시도 가능):
-- **A** `invitation_unknown`, `invitation_expired`, `invitation_revoked`, `binding_unknown`, `binding_revoked`, `membership_gone`, `tuple_mismatch`, `generation_mismatch`, `lease_expired`, `handle_mismatch`
+- **A** `invitation_unknown`, `invitation_expired`, `invitation_revoked`, `binding_unknown`, `binding_revoked`, `membership_gone`, `tuple_mismatch`, `generation_mismatch`, `lease_expired`
 
 ## 7. 시작 순서와 닫힘
 1. 감독자가 열쇠 파이프 + `socketpair`를 만들고 서버를 띄운다(서버는 직접 자식). 2. 양쪽이 HELLO → PROOF → 열림. 3. 서버가 `ready`를 보낸다. 4. 그 뒤에만 요청 · 세션 발급. 5. **어느 쪽이든 닫히면 문 전체가 닫힌다** — 감독자는 모든 세션 · 큐를 버리고 서버를 다시 띄워 처음부터(열쇠도 새것). 서버가 죽으면 `server_gen_id`가 바뀌어 낡은 소유 증명은 불일치.

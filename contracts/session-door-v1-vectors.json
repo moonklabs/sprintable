@@ -128,7 +128,7 @@
         "host_instance_nonce": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
       },
       "message_hex": "646f6f722d76312d70726573656e63650007636f6e73756d65000273650040633664623563356564336330346663303564646133623862643239653232366366343638626338643263316534646661373962663231343232356265353463310009686f73742d3030303100203030313132323333343435353636373738383939616162626363646465656666002431313131313131312d323232322d343333332d383434342d3535353535353535353535350009776f726b7370616365000870696e2d30303031002436363636363636362d373737372d343838382d393939392d61616161616161616161616100066d656d6265720040353565346139386135346539386165316633393966386437303832353434333334346633353530343135623737623932616564353232356266636261653539390040616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261620020633363336333633363336333633363336333633363336333633363336333633300100f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-      "signature_der_hex": "3046022100ea342da1111a678a44a5eadc6f774cfe875212cf39e6f81d6e90718b02e88650022100ff4cbebd0050bd193700285cd6ac23d5bf1079b063a51a231653e98c19ea78bc",
+      "signature_der_hex": "30450221008fb7a9be9b705e224d9222c64546fef8ddee661335f96dd252756511fdcf7b5f02204cfd6a22aa5dae989c245e07e93e51d80e41fff4e8d345b7904570cbaaa97c0f",
       "must_not_verify": [
         {
           "name": "another op",
@@ -190,7 +190,7 @@
         "attempt_handle": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
       },
       "message_hex": "646f6f722d76312d70726573656e63650007636f6e6669726d000273650040633664623563356564336330346663303564646133623862643239653232366366343638626338643263316534646661373962663231343232356265353463310009686f73742d3030303100203030313132323333343435353636373738383939616162626363646465656666002431313131313131312d323232322d343333332d383434342d3535353535353535353535350009776f726b7370616365000870696e2d30303031002436363636363636362d373737372d343838382d393939392d61616161616161616161616100066d656d626572004035356534613938613534653938616531663339396638643730383235343433333434663335353034313562373762393261656435323235626663626165353939004061626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162002063336333633363336333633363336333633363336333633363336333633363330001310020643464346434643464346434643464346434643464346434643464346434643400100f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-      "signature_der_hex": "3046022100cffc75d0a6035bf39d980a9be2da79e4951d47390b425448019bcd9549b38522022100f772106a23286122b7fc92a3872a5660311d8cd70bf839265766e5fa49464ae0",
+      "signature_der_hex": "30450220413cc7ec1c26a06159810cd2cd9b9c7a888c108a93fe19c26c732394e126c22d022100b2ff1c8dab379e427bbaa0484c45a8f856aceb310d2c0dbadd6e02c7c94735a2",
       "must_not_verify": [
         {
           "name": "another generation",
@@ -230,7 +230,7 @@
         "ttl_s": "600"
       },
       "message_hex": "646f6f722d76312d70726573656e636500116372656174655f696e7669746174696f6e000273650040633664623563356564336330346663303564646133623862643239653232366366343638626338643263316534646661373962663231343232356265353463310009686f73742d303030310007696e766974656400176465766963655f6f6e6c793a54656163686572204d616300066d656d626572002462626262626262622d636363632d346464642d386565652d666666666666666666666666004931313131313131312d313131312d343131312d383131312d3131313131313131313131312c32323232323232322d323232322d343232322d383232322d323232323232323232323232000336303000100f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-      "signature_der_hex": "3046022100c4869378746e596568c47519d779373bf07fb79c66011f69f153780b1bcdc0620221009f823eddd84f4b130409f244b36188bf38dd65d88995fb8d0235204af191d5ec",
+      "signature_der_hex": "3046022100cf5adab2344dab09a5118d7f35769e1edcc22d75d831412c9616a9b8002add2d022100b1aaae94475e58337ca411e6f18236a9a94d88f6d0ac733591c75ee7d08ef5cc",
       "must_not_verify": [
         {
           "name": "another ttl",
@@ -264,7 +264,7 @@
         "public_key_x962_hex": "04b227360ed52b6c8380cd20e93982eea507022361a670157b60cec688e66bd2c0be9188ed6031e4598f6b59ef7aaeea804f6aa6bee85761198c3367ae18a25964"
       },
       "message_hex": "646f6f722d76312d70726573656e6365001570726573656e63655f6b65795f7265676973746572000273650040633664623563356564336330346663303564646133623862643239653232366366343638626338643263316534646661373962663231343232356265353463310009686f73742d3030303100823034623232373336306564353262366338333830636432306539333938326565613530373032323336316136373031353762363063656336383865363662643263306265393138386564363033316534353938663662353965663761616565613830346636616136626565383537363131393863333336376165313861323539363400100f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-      "signature_der_hex": "3046022100f035ba6f41aaad3ca641a7114694b5789c5e4b40f0a6da8b1fec01d531cb34930221008bd3ee0be4d278c601270f26b1bce215dcb21b6290374ebdb066e4ad52d829d0",
+      "signature_der_hex": "3045022100e696ea8f9757a7c250a939a840247ae37104e2b851ce622ff5eb690afdd3cf1d0220582a4407bab07eed40dea4a0fb96f4a73b6a80c12e929fe910142f05493e59ea",
       "must_not_verify": [
         {
           "name": "another host",
@@ -300,8 +300,18 @@
           },
           "presence_key_id": "c6db5c5ed3c04fc05dda3b8bd29e226cf468bc8d2c1e4dfa79bf214225be54c1",
           "result": "bad_request"
+        },
+        {
+          "args": {
+            "host_id": "host-0001",
+            "public_key_x962": "04b227360ed52b6c8380cd20e93982eea507022361a670157b60cec688e66bd2c0be9188ed6031e4598f6b59ef7aaeea804f6aa6bee85761198c3367ae18a25964"
+          },
+          "presence_key_id": "c6db5c5ed3c04fc05dda3b8bd29e226cf468bc8d2c1e4dfa79bf214225be54c1",
+          "presence_kind": "password",
+          "result": "presence_missing"
         }
-      ]
+      ],
+      "foreign_signature_der_hex": "30450220773979b2ace5e99a330b58e8016d51f48fd52e6e7e81444901421dac0cd648bd022100a1caf80257e97dcac08e4fc6e703d3c31343e36d7de7c3124345b154b4742099"
     },
     "decision": [
       {
@@ -350,9 +360,14 @@
       "membership_gone",
       "tuple_mismatch",
       "generation_mismatch",
-      "lease_expired",
-      "handle_mismatch"
+      "lease_expired"
     ],
+    "key_state_read_at_decision": {
+      "note": "R10: the challenge said `attested`, the key was un-attested before the decision → `requires_approver` is true (decide_requires_approver is called with the state AT the decision)",
+      "challenge_key_state": "attested",
+      "state_at_decision": "unattested",
+      "result": true
+    },
     "note": "a signature is ECDSA P-256 over the MESSAGE (the scheme hashes it with SHA-256); a verifier checks it against this very public key; ECDSA signatures are not deterministic — only the verification result is a vector"
   },
   "scope_hash": {
@@ -432,7 +447,132 @@
     "Every operation that needs a presence signs its own message (§2.2): the signature covers the operation name, the evidence's `kind` and `key_id`, every value of that operation's field list and the server's nonce — and the server uses no value from the request that is not in that list.",
     "Counters of 64 bits (`generation`) travel as decimal strings; both senders write every other number as plain digits (no fraction, exponent, sign or leading zero) — a receiver that can see the text rejects anything else, a receiver that cannot (JSON.parse) accepts exactly the integers of the allowed range; a boolean, a string or a non-integer where a number is wanted is `bad_request`.",
     "A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).",
-    "A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again."
+    "A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again.",
+    "A registration is accepted only with `kind: \"se\"` and a signature that verifies under the very public key being registered (`password`, no signature or another key's signature is `presence_missing` or `presence_bad_signature`); it registers the key as `unattested` and nothing more.",
+    "A nonce is valid once, for 60 seconds from its issue by the server's own clock, for the host it was issued to; the state of the key is read when the operation is decided, not when the nonce was issued."
+  ],
+  "nonce_scenarios": [
+    {
+      "name": "used once",
+      "steps": [
+        {
+          "do": "issue",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 0
+        },
+        {
+          "do": "use",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 30
+        }
+      ],
+      "expect": [
+        null
+      ]
+    },
+    {
+      "name": "used twice",
+      "steps": [
+        {
+          "do": "issue",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 0
+        },
+        {
+          "do": "use",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 1
+        },
+        {
+          "do": "use",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 2
+        }
+      ],
+      "expect": [
+        null,
+        "presence_stale"
+      ]
+    },
+    {
+      "name": "used after 60 seconds",
+      "steps": [
+        {
+          "do": "issue",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 0
+        },
+        {
+          "do": "use",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 61
+        }
+      ],
+      "expect": [
+        "presence_stale"
+      ]
+    },
+    {
+      "name": "used at exactly 60 seconds",
+      "steps": [
+        {
+          "do": "issue",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 0
+        },
+        {
+          "do": "use",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 60
+        }
+      ],
+      "expect": [
+        null
+      ]
+    },
+    {
+      "name": "used for another host",
+      "steps": [
+        {
+          "do": "issue",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0001",
+          "at": 0
+        },
+        {
+          "do": "use",
+          "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "host": "host-0002",
+          "at": 1
+        }
+      ],
+      "expect": [
+        "presence_stale"
+      ]
+    },
+    {
+      "name": "never issued",
+      "steps": [
+        {
+          "do": "use",
+          "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "host": "host-0001",
+          "at": 1
+        }
+      ],
+      "expect": [
+        "presence_stale"
+      ]
+    }
   ],
   "numbers": {
     "id_valid": [
@@ -444,10 +584,15 @@
       -1,
       4294967296,
       1.5,
-      1.0,
       true,
       "1",
       null
+    ],
+    "id_invalid_by_text_only": [
+      "1.0",
+      "1e0",
+      "01",
+      "+1"
     ],
     "u64_string_valid": [
       "0",
