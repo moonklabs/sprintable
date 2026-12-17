@@ -376,13 +376,15 @@ def _apply_referral_attribution(user: User, accept_result: dict) -> None:
     user.signup_utm_campaign = accept_result.get("org_id")
 
 
+# story 5216 (S2): a device-only account (`users.device_only` — made by an invitation for a person with no account here) is never found by the lookups below, so no sign-in, refresh, account switch,
+# password reset or verification mail starts from it: the COLUMN says so, not the look of its address. It signs in only through the gateway's device session.
 async def _get_user_by_email(session: AsyncSession, email: str) -> User | None:
-    result = await session.execute(select(User).where(User.email == email, User.is_active.is_(True)))
+    result = await session.execute(select(User).where(User.email == email, User.is_active.is_(True), User.device_only.is_(False)))
     return result.scalar_one_or_none()
 
 
 async def _get_user_by_id(session: AsyncSession, user_id: uuid.UUID) -> User | None:
-    result = await session.execute(select(User).where(User.id == user_id, User.is_active.is_(True)))
+    result = await session.execute(select(User).where(User.id == user_id, User.is_active.is_(True), User.device_only.is_(False)))
     return result.scalar_one_or_none()
 
 
@@ -1390,6 +1392,7 @@ async def register(
     existing = await _get_user_by_email(session, body.email)
     if existing:
         return _err("EMAIL_TAKEN", "Email already registered", 409)
+    # (story 5216 S2: the address of a device-only account is taken like any other — the e-mail column is unique, the insert below answers EMAIL_TAKEN)
     from app.routers.local_auth import is_reserved_owner_address
     if is_reserved_owner_address(body.email):  # story 4825: embedded installs only (False on a hosted deployment) — the owner's address is made by local-bootstrap alone
         return _err("EMAIL_TAKEN", "Email already registered", 409)
@@ -2480,7 +2483,7 @@ async def oauth_callback(
     # AttributeError로 바로 터지는 게 맞다 — _OAUTH_CONFIGS에 provider가 있는데 컬럼이
     # 없는 상태는 배포 순서 실수(마이그레이션 누락)지 조용히 넘길 상황이 아니다.
     id_col = getattr(User, f"{provider}_id")
-    result = await session.execute(select(User).where(id_col == oauth_id, User.is_active.is_(True)))
+    result = await session.execute(select(User).where(id_col == oauth_id, User.is_active.is_(True), User.device_only.is_(False)))
     user = result.scalar_one_or_none()
     # story #3204 — sign_up 전환 이벤트 발화 신호. "신규 유저 생성" 분기(아래)에서만
     # true — 기존 유저를 provider_id/email로 찾아 링크만 한 경우는 로그인이지 가입이
@@ -2496,7 +2499,7 @@ async def oauth_callback(
         # 자동 병합에 기대지 않는다 — Apple의 sub만이 신뢰 가능한 1차 키). 수동 "계정 연결"
         # UI는 별도 후속 스토리(PO 등재 예정) — 여기서는 항상 신규 생성한다.
         user = None if provider == "apple" else (
-            await session.execute(select(User).where(User.email == email, User.is_active.is_(True)))
+            await session.execute(select(User).where(User.email == email, User.is_active.is_(True), User.device_only.is_(False)))
         ).scalar_one_or_none()
         if user:
             # story 4724 (found by the 4722 codex read): linking this provider identity to an EXISTING account because the e-mail text matches
@@ -2687,7 +2690,7 @@ async def oauth_link_callback(
 
     id_col = getattr(User, f"{provider}_id")
     existing = (await session.execute(
-        select(User).where(id_col == oauth_id, User.is_active.is_(True))
+        select(User).where(id_col == oauth_id, User.is_active.is_(True), User.device_only.is_(False))
     )).scalar_one_or_none()
 
     current_user_id = uuid.UUID(auth.user_id)

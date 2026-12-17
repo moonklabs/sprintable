@@ -71,7 +71,7 @@ async def _bind(w, *, org_id, user_id, host="host-a", pin=None, key=None, kind="
 
 async def _confirm(w, bid) -> None:
     """The confirmation is the next piece; here a confirmed row is made the one way the table allows: a write that raises the generation by one."""
-    await w.sql("UPDATE gateway_bindings SET state = 'confirmed', generation = generation + 1 WHERE id = :i", i=bid)
+    await w.sql("UPDATE gateway_bindings SET state = 'confirmed', confirmed_at = now(), generation = generation + 1 WHERE id = :i", i=bid)
 
 
 async def _row(w, bid) -> dict:
@@ -435,8 +435,13 @@ def test_09_only_the_service_names_the_table():
     """`generation` is written by one statement (`_raise`) and the table by one module: another module that names `gateway_bindings` or `GatewayBinding` is a second writer of the line."""
     app_dir = Path(__file__).resolve().parents[1] / "app"
     # (the org-transfer registry names the table once, in its list of tables the bundle does not carry — a name, no statement)
-    allowed = {"models/__init__.py", "models/gateway_binding.py", "services/gateway_binding.py", "services/org_transfer/registry.py"}
-    named = {str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if ("gateway_bindings" in p.read_text() or "GatewayBinding" in p.read_text())}
+    allowed = {"models/__init__.py", "models/gateway_binding.py", "models/gateway_invitation.py", "services/gateway_binding.py", "services/org_transfer/registry.py", "services/project_purge.py"}
+    # (the invitation service imports the service's error class, `GatewayBindingError` — a name for a refusal, not the table: that word is taken out before looking)
+    def names_table(text: str) -> bool:
+        text = text.replace("GatewayBindingError", "")
+        return "gateway_bindings" in text or "GatewayBinding" in text
+
+    named = {str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if names_table(p.read_text())}
     assert named == allowed, sorted(named ^ allowed)
     service = (app_dir / "services" / "gateway_binding.py").read_text()
     assert service.count("GatewayBinding.generation + 1") == 1, "one statement writes the generation"

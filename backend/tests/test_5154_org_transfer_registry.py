@@ -319,15 +319,21 @@ def test_every_difference_between_main_and_develop_sits_in_a_table_the_bundle_do
 
     tables, columns = develop_vs_main()
     for t in list(columns) + tables:
-        assert R.TABLES[t].kind == R.EXCLUDE, f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
+        # (a carried table may differ only by columns that `UNCARRIED_COLUMNS` leaves out of the bundle)
+        assert R.TABLES[t].kind == R.EXCLUDE or (t in columns and t not in tables and set(columns[t]) <= set(R.UNCARRIED_COLUMNS.get(t, {}))), f"{t} differs between main and develop and is carried: a bundle from develop would not fit the app's own server"
     # not vacuous: the tables this tree has and main lacks are exactly the registry lines that name a table main has no model for (a second way to the same list) — on main both are empty
     here, main = shapes()
     assert tables == sorted(n for n in R.TABLES if n in here and n not in main)
     # the same for columns, by a different road: every carried table has exactly the same columns in both trees, and the columns that differ are the ones of excluded tables both trees have
     for n, spec in R.TABLES.items():
         if spec.kind != R.EXCLUDE and n in here:
-            assert here[n] == main.get(n), f"carried table {n} has different columns in main and develop"
-    assert columns == {n: sorted(set(here[n]) - set(main[n])) for n, spec in sorted(R.TABLES.items()) if spec.kind == R.EXCLUDE and n in here and n in main and set(here[n]) - set(main[n])}
+            # (a column only develop has, in a carried table, is left out of the bundle by `UNCARRIED_COLUMNS` — the bundle's columns are the same in both trees)
+            left_out = set(R.UNCARRIED_COLUMNS.get(n, {}))
+            assert [c for c in here[n] if c not in left_out] == main.get(n), f"carried table {n} has different columns in main and develop"
+    for n, cols_left_out in R.UNCARRIED_COLUMNS.items():
+        assert R.TABLES[n].kind != R.EXCLUDE and all(len(why) > 20 for why in cols_left_out.values())
+        assert set(cols_left_out) == set(here[n]) - set(main.get(n, ())), f"{n}: the left-out columns are exactly the ones only develop has (a stale line stays after main has the column)"
+    assert columns == {n: sorted(set(here[n]) - set(main[n])) for n, spec in sorted(R.TABLES.items()) if (spec.kind == R.EXCLUDE or n in R.UNCARRIED_COLUMNS) and n in here and n in main and set(here[n]) - set(main[n])}
 
 
 # ---- piece 3: every configuration column was read in the code: it either keeps the strings the code reads, or says why it needs none -----------------------------------------------

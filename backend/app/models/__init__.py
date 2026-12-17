@@ -39,6 +39,7 @@ from app.models.ga4_connection import GA4Connection
 from app.models.gate import Gate
 from app.models.gate_github_check_event import GateGithubCheckEvent
 from app.models.gateway_binding import GatewayBinding
+from app.models.gateway_invitation import GatewayInvitation, GatewayUsedNonce
 from app.models.github_installation import GithubInstallation, GithubInstallNonce, GithubWebhookDelivery
 from app.models.hitl import HitlPolicy, HitlRequest
 from app.models.judgment import Judgment
@@ -230,6 +231,8 @@ __all__ = [
     "Gate",
     "GateGithubCheckEvent",
     "GatewayBinding",
+    "GatewayInvitation",
+    "GatewayUsedNonce",
     "GithubInstallation",
     "GithubInstallNonce",
     "GithubWebhookDelivery",
