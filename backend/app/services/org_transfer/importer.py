@@ -35,13 +35,30 @@ from app.services.org_transfer.registry import EXCLUDE, TABLES
 from app.services.org_transfer.storage_roles import MEMO, StorageRoles, current_roles
 from app.services.storage.base import StorageProvider
 
-#: columns that hold a USER id (the person, not the member row) — rewritten when a bundle user is mapped onto a user of this server
+#: columns that hold a USER id (the person, not the member row) and are certain to — the floor of the columns rewritten when a bundle user is mapped onto a user of this server
 USER_REF_COLUMNS: dict[str, tuple[str, ...]] = {
     "members": ("user_id",),
     "notifications": ("user_id",),
     "org_members": ("user_id",),
     "permission_audit_logs": ("target_user_id",),
 }
+
+
+def user_reference_columns() -> tuple[dict[str, frozenset[str]], list[tuple[str, str, str]]]:
+    """every column that may hold a USER id, and so is rewritten when a person is mapped (story 5154 piece 5): the floor above, plus every reference rule that can land on `users` (a person column
+    is a member row or a user row — an id is one or the other, never both, so a value equal to a mapped user id is that user), plus the typed ones — `(table, column, type column)` where the type
+    column says `user`. A value that is not a mapped id stays as it is."""
+    from app.services.org_transfer.ref_rules import ENTITY_TABLE, ref_rules
+
+    plain: dict[str, set[str]] = {t: set(c) for t, c in USER_REF_COLUMNS.items()}
+    typed: list[tuple[str, str, str]] = []
+    for r in ref_rules():
+        if r.type_column is not None:
+            if any(t == "users" for t in ENTITY_TABLE.values()):
+                typed.append((r.table, r.column, r.type_column))
+        elif "users" in r.targets:
+            plain.setdefault(r.table, set()).add(r.column)
+    return {t: frozenset(c) for t, c in plain.items()}, typed
 
 
 class ImportRefused(RuntimeError):
@@ -68,6 +85,7 @@ class ImportReport:
     dry_run: bool
     tables: dict[str, TableReport] = field(default_factory=dict)
     user_map: dict[str, str] = field(default_factory=dict)
+    people_rewritten: dict[str, int] = field(default_factory=dict)  # «table.column» → how many ids of a mapped person were rewritten to this server's account
     dangling: list[Dangling] = field(default_factory=list)
     unchecked_soft_columns: list[str] = field(default_factory=list)
     kept_refs_to_tables_not_carried: dict[str, int] = field(default_factory=dict)  # "table.column" → rows whose value points at a table the bundle does not carry (kept as it is, by design)
@@ -326,11 +344,9 @@ async def import_bundle(
     source_roles = StorageRoles.from_manifest(reader.manifest["storage"]) if isinstance(reader.manifest.get("storage"), dict) else target_roles
     if dangling not in ("refuse", "empty"):
         raise ValueError("dangling must be 'refuse' or 'empty'")
-    user_map = {str(k): str(v) for k, v in (user_map or {}).items()}
-    if user_map:
-        # the mapping below rewrites only the columns named in USER_REF_COLUMNS; a reference TYPED as a user (notifications.reference_id, activity_events.object_id …) would keep the bundle's
-        # id and point at nobody — wrong data without a word. Until piece 5 of story 5154 (people and agents re-connect) does the whole job, a map is refused, nothing is written.
-        raise ImportRefused("mapping people onto this server's users is not supported yet (story 5154, piece 5)", [f"user_map names {len(user_map)} person(s); import without it — people are re-connected in piece 5"])
+    user_map = {_id_text(k): _id_text(v) for k, v in (user_map or {}).items()}  # the operator's choice, never a guess; an id in either case is the same id
+    if len(set(user_map.values())) != len(user_map):
+        raise ImportRefused("two people of the bundle are mapped onto the same person of this server", [f"user_map names {len(user_map)} bundle person(s) and {len(set(user_map.values()))} target(s)"])
     org = reader.manifest["organization"]
     report = ImportReport(organization=org, dry_run=dry_run, user_map=dict(user_map), unchecked_soft_columns=unchecked_soft_columns())
 
@@ -450,17 +466,35 @@ async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: d
     for bundle_id, target_id in user_map.items():
         if bundle_id not in {i for i, _ in people}:
             raise ImportRefused("the person mapping names a user the bundle does not hold", [f"users.id {bundle_id}"])
-        if (await conn.execute(select(users.c.id).where(users.c.id == uuid.UUID(target_id)))).first() is None:
+        found = (await conn.execute(select(users.c.is_active, users.c.deleted_at).where(users.c.id == uuid.UUID(target_id)))).first()
+        if found is None:
             raise ImportRefused("the person mapping names a user this server does not have", [f"users.id {target_id}"])
+        if not found[0] or found[1] is not None:
+            raise ImportRefused("the person mapping names a user of this server who cannot sign in (deactivated or removed)", [f"users.id {target_id}"])
+        if target_id in by_id:
+            raise ImportRefused("the person mapping names a user the bundle also holds under that id", [f"users.id {target_id}"])
     collisions = []
     for bundle_id, email in people:
         if bundle_id in user_map or bundle_id in by_id:
             continue
         other = by_email.get(email)
         if other is not None and other != bundle_id:
-            collisions.append(f"users.email {email!r}: this server has that e-mail under another user id — this server cannot take them in yet (mapping people comes with story 5154 piece 5)")
+            collisions.append(f"users.email {email!r}: this server has that e-mail under another user id ({other}) — if that is the same person, say so: --map-user {bundle_id}={other}")
     if collisions:
         raise ImportRefused("people of the bundle collide with people already on this server", collisions)
+    if not user_map and not by_id:
+        # nobody of the bundle is here yet, no map was given, and this server has ONE person (its owner): the organization would arrive with nobody who can open it. Refused BEFORE anything is
+        # written. (A second import of a bundle already taken in finds its people here; a server with several people is a server somebody can invite from.)
+        here = (await conn.execute(select(func.count()).select_from(users).where(users.c.is_active.is_(True), users.c.deleted_at.is_(None)))).scalar_one()
+        if here == 1:
+            mine = (await conn.execute(select(users.c.id, users.c.email).where(users.c.is_active.is_(True), users.c.deleted_at.is_(None)))).first()
+            email_of = {i: e for i, e in people}
+            owners = [r["user_id"] for r in reader.rows("org_members") if r.get("role") == "owner" and r.get("user_id") and not r.get("deleted_at")] if "org_members" in reader.tables else []
+            raise ImportRefused(
+                "this server has one person (its owner) and nobody of the bundle is that person: the organization would arrive with nobody who can open it — say who of the bundle is this server's owner",
+                [f"the bundle's owners: users.id {i} · {email_of.get(i) or '(no e-mail)'}" for i in dict.fromkeys(owners)]
+                + [f"this server's person: users.id {mine[0]} · {mine[1]}", "import again with  --map-user <the bundle person's id>=<this server's person's id>"],
+            )
     return set(user_map)
 
 
@@ -472,7 +506,11 @@ async def _insert_table(
     cols = reader.manifest["tables"][table]["columns"]
     pk = [c.name for c in tbl.primary_key]
     rules = {r.column: r for r in index.by_table.get(table, [])}
-    user_cols = USER_REF_COLUMNS.get(table, ())
+    plain_user_cols, typed_user_cols = user_reference_columns() if user_map else ({}, [])
+    user_cols = plain_user_cols.get(table, frozenset())
+    typed_user = {c: tc for t, c, tc in typed_user_cols if t == table}
+    from app.services.org_transfer.ref_rules import ENTITY_TABLE
+    user_kinds = {k for k, v in ENTITY_TABLE.items() if v == "users"}
     rep = TableReport(bundle_rows=reader.manifest["tables"][table]["rows"])
     batch_size = max(1, min(500, _BATCH_PARAM_BUDGET // max(1, len(cols))))
     later: list[dict[str, Any]] = []  # deferred columns of the rows that were really inserted
@@ -527,9 +565,12 @@ async def _insert_table(
         row: dict[str, Any] = {}
         for c in cols:
             v = raw[c]
-            if c in user_cols and v is not None:
-                v = user_map.get(v, v)
-            if c in rules and index.dangles(rules[c], v, raw) and dangling == "empty":
+            said = v  # what the bundle says: «does it point outside the bundle» is asked of this, not of the account this server holds in its place
+            if v is not None and isinstance(v, str) and (c in user_cols or (c in typed_user and raw.get(typed_user[c]) in user_kinds)) and v in user_map:
+                v = user_map[v]
+                if report is not None:
+                    report.people_rewritten[f"{table}.{c}"] = report.people_rewritten.get(f"{table}.{c}", 0) + 1
+            if c in rules and index.dangles(rules[c], said, raw) and dangling == "empty":
                 v = None
                 rep.emptied_refs += 1
             raw[c] = v
@@ -545,6 +586,14 @@ async def _insert_table(
     await flush()
 
     return rep, later
+
+
+def _id_text(value: Any) -> str:
+    """an id the operator typed, in its one canonical (lower-case) form; text that is not an id is refused with its own words"""
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        raise ImportRefused("a person mapping names something that is not an id", [f"{str(value)[:60]!r}"]) from None
 
 
 def _uuid_text(value: Any) -> str | None:

@@ -337,6 +337,35 @@ async def test_the_command_line_parses_runs_and_prints_json(tmp_path, monkeypatc
         build_parser().parse_args(["import", "x.zip", "--dangling", "maybe"])
 
 
+async def test_the_command_line_takes_a_map_user_that_the_operator_chose_and_refuses_a_malformed_one(tmp_path, monkeypatch):
+    """list item 8 — `--map-user BUNDLE_ID=THIS_SERVER_ID` (repeatable): the person of the bundle that IS this server's owner. Without it a one-person server refuses; a malformed pair exits 2 before anything is read."""
+    from app.services.org_transfer.__main__ import build_parser, run
+    from app.services.org_transfer.commands import export_command
+    from tests.test_5154_org_import_realdb import _owner_only_server
+
+    ids, engine, storage = await _source(tmp_path, monkeypatch)
+    try:
+        bundle = tmp_path / "m.zip"
+        assert (await export_command(engine, org=str(ids["org"]), out=bundle, storage=storage, roles=SRC)).ok
+    finally:
+        await engine.dispose()
+    a = build_parser().parse_args(["import", "x.zip", "--map-user", "a=b", "--map-user", "c=d"])
+    assert a.map_user == ["a=b", "c=d"]
+    async with _empty_server() as target:
+        mine, _ = await _owner_only_server(target)
+        tgt = _local(tmp_path / "tgt", monkeypatch)
+        bad = io.StringIO()
+        assert await run(["import", str(bundle), "--map-user", "no-equals-sign"], target, bad, storage=tgt, roles=TGT) == 2 and "BUNDLE_ID=THIS_SERVER_ID" in bad.getvalue()
+        refused = io.StringIO()
+        assert await run(["import", str(bundle)], target, refused, storage=tgt, roles=TGT) == 2
+        assert "nobody who can open it" in refused.getvalue() and f"--map-user" in refused.getvalue() and _tree(tmp_path / "tgt") == {}
+        ok = io.StringIO()
+        code = await run(["import", str(bundle), "--map-user", f"{ids['user']}={mine}", "--json"], target, ok, storage=tgt, roles=TGT)
+        payload = json.loads(ok.getvalue())
+        assert code == 0 and payload["ok"] is True
+        assert any(t["title"] == "people mapped onto this server's accounts" for t in payload["tables"]) and any("is this server's own account" in n or "this server's own account" in n for n in payload["notes"])
+
+
 def test_python_dash_m_runs_the_command_line_and_exits_2_for_an_organization_that_is_not_there(tmp_path):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     backend = Path(__file__).resolve().parents[1]

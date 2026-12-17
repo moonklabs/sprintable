@@ -150,14 +150,15 @@ async def export_command(
 
 async def import_command(
     engine: AsyncEngine, *, bundle: Path, dry_run: bool = False, dangling: str = "refuse", storage: StorageProvider | None = None, roles: StorageRoles | None = None,
+    user_map: dict[str, str] | None = None,
 ) -> CommandResult:
-    """Take the bundle file into this server's database and storage. `dry_run`: do everything but write — the files are checked and planned, the rows are put in inside a transaction that
+    """Take the bundle file into this server's database and storage. `user_map`: bundle person id → the account of this server that person IS (chosen by whoever imports, never guessed). `dry_run`: do everything but write — the files are checked and planned, the rows are put in inside a transaction that
     is then rolled back — and say what would happen."""
     if not bundle.is_file():
         return _refused("import", f"{bundle} is not a file — nothing was written", dry_run=dry_run)
     try:
         with BundleReader(bundle) as reader:
-            rep = await import_bundle(engine, reader, dry_run=dry_run, dangling=dangling, storage=storage, roles=roles)
+            rep = await import_bundle(engine, reader, user_map=user_map, dry_run=dry_run, dangling=dangling, storage=storage, roles=roles)
     except BundleError as e:
         return _refused("import", f"not a bundle this server can take in — nothing was written: {e}", dry_run=dry_run)
     except ImportRefused as e:
@@ -179,6 +180,9 @@ async def import_command(
     r.tables.append(Table("files", ["", "files"], [["would be put" if dry_run else "put", planned - f.already_there if dry_run else f.put], ["already there (same bytes)", f.already_there]] + [[f"not in the bundle: {k.replace('_', ' ')}", v] for k, v in f.not_carried_by_the_bundle.items()]))
     cols = sorted(set(rep.addresses_rewritten) | set(rep.addresses_left_as_written))
     r.tables.append(Table("addresses of stored files", ["column", "written for this server", "left as written"], [[c, rep.addresses_rewritten.get(c, 0), rep.addresses_left_as_written.get(c, 0)] for c in cols]))
+    if rep.user_map:
+        r.tables.append(Table("people mapped onto this server's accounts", ["column", "ids rewritten"], [[c, n] for c, n in sorted(rep.people_rewritten.items())]))
+        r.notes.append(f"{len(rep.user_map)} person(s) of the bundle are this server's own account(s): their row is not written, and every id of theirs in the bundle now names this server's account")
     if rep.role_templates:
         pointed = rep.role_templates.get("personas_pointed_at_the_row_here", 0)
         r.tables.append(Table("role templates the agents' roles name", ["", "templates"], [[k.replace("_", " "), v] for k, v in rep.role_templates.items() if k != "personas_pointed_at_the_row_here"]))

@@ -284,7 +284,7 @@ async def test_a_declared_foreign_key_that_lands_outside_the_bundle_is_named_bef
         assert await _count(target, "organizations") == 0
 
 
-async def test_a_person_with_the_same_email_under_another_id_is_refused_and_a_user_map_is_refused_until_piece_5(tmp_path):
+async def test_a_person_with_the_same_email_under_another_id_is_refused_and_says_how_to_map_them(tmp_path):
     from app.core.database import Base
     from app.services.org_transfer.bundle import BundleReader
     from app.services.org_transfer.importer import ImportRefused, import_bundle
@@ -297,15 +297,171 @@ async def test_a_person_with_the_same_email_under_another_id_is_refused_and_a_us
             await c.execute(T["users"].insert().values(id=mine, email=ids["email"].upper(), hashed_password="x"))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target, r)
-        assert "users.email" in str(e.value) and "piece 5" in str(e.value) and await _count(target, "organizations") == 0
+        assert "users.email" in str(e.value) and f"--map-user {ids['user']}={mine}" in str(e.value) and await _count(target, "organizations") == 0
 
-        # a user_map would rewrite only some of the columns that name a person: a typed reference (notifications.reference_id, activity_events.object_id) would keep the bundle's id
-        # and point at nobody. It is refused whole — before anything is read from the database — and nothing is written, dry run or not.
-        for dry in (False, True):
-            with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e2:
-                await import_bundle(target, r, user_map={str(ids["user"]): str(mine)}, dry_run=dry)
-            assert "piece 5" in str(e2.value) and "user_map names 1 person" in str(e2.value)
-            assert await _count(target, "organizations") == 0 and await _count(target, "members") == 0
+
+async def _owner_only_server(target, email="owner@local.sprintable", **kw):
+    """this server as the app first starts it: ONE person, its owner, with an organization of their own"""
+    from app.core.database import Base
+
+    T = Base.metadata.tables
+    mine, org = uuid.uuid4(), uuid.uuid4()
+    async with target.begin() as c:
+        await c.execute(T["users"].insert().values(id=mine, email=email, hashed_password="", **kw))
+        await c.execute(T["organizations"].insert().values(id=org, name="My workspace", slug=f"mine-{uuid.uuid4().hex[:8]}"))
+        await c.execute(T["org_members"].insert().values(org_id=org, user_id=mine, role="owner"))
+    return mine, org
+
+
+async def _what_the_owner_sees(target, user_id, org_id):
+    """the questions the app asks to draw the organization list and to let a person open an organization (repositories/organization.py): (the ids listed, the role in `org_id`)"""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.repositories.organization import OrganizationRepository
+
+    async with AsyncSession(target) as s:
+        repo = OrganizationRepository(s)
+        listed = {o.id for o in await repo.list_for_user(user_id)}
+        role = await repo.get_member_role(org_id=org_id, user_id=user_id)
+        await s.rollback()
+    return listed, role
+
+
+async def test_a_person_of_the_bundle_who_is_this_servers_owner_opens_the_organization_and_every_id_of_theirs_follows(tmp_path):
+    """list item 8 — the app's own server has ONE person; the bundle's people have no account here. Before the map the organization was in and nobody could see it (404 / 403). The operator says which
+    person of the bundle IS the server's owner; their row is not written and EVERY id of theirs — the four certain columns, the soft ones (`stories.assignee_id`), a typed one (a `user` reference) —
+    names the server's own account."""
+    from sqlalchemy import select
+
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    T = Base.metadata.tables
+
+    async def mutate(conn, ids):
+        await conn.execute(T["stories"].update().where(T["stories"].c.id == ids["story"]).values(assignee_id=ids["user"]))
+        for kind, rid in (("user", ids["user"]), ("member", ids["owner_member"])):
+            await conn.execute(T["notifications"].insert().values(org_id=ids["org"], user_id=ids["user"], type="t", title=kind, reference_type=kind, reference_id=rid))
+
+    ids, bundle = await _export_seeded(tmp_path, "owner", extras=False, mutate=mutate)
+    async with _empty_server() as target:
+        mine, own_org = await _owner_only_server(target)
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r, user_map={str(ids["user"]).upper(): str(mine)})  # the id in either case is the same id
+        assert rep.tables["users"].mapped_away == 1 and await _count(target, "users") == 1
+        listed, role = await _what_the_owner_sees(target, mine, ids["org"])
+        assert listed == {own_org, ids["org"]}, "the owner sees the organization that was taken in"
+        assert role == "owner"
+        async with target.connect() as c:
+            assert (await c.execute(select(T["org_members"].c.user_id).where(T["org_members"].c.org_id == ids["org"]))).scalars().all() == [mine]
+            assert (await c.execute(select(T["members"].c.user_id).where(T["members"].c.id == ids["owner_member"]))).scalar_one() == mine
+            assert (await c.execute(select(T["stories"].c.assignee_id).where(T["stories"].c.id == ids["story"]))).scalar_one() == mine
+            notes = {r[0]: (r[1], r[2]) for r in (await c.execute(select(T["notifications"].c.title, T["notifications"].c.reference_id, T["notifications"].c.user_id))).all()}
+            assert notes["user"] == (mine, mine), "a reference TYPED as a user follows the person"
+            assert notes["member"] == (ids["owner_member"], mine), "a member id is not a user id: it stays"
+        assert {"org_members.user_id", "members.user_id", "notifications.user_id", "notifications.reference_id", "stories.assignee_id"} <= set(rep.people_rewritten)
+        # the same bundle with the same map again adds nothing
+        with BundleReader(bundle) as r:
+            again = await import_bundle(target, r, user_map={str(ids["user"]): str(mine)})
+        assert again.inserted_total == 0 and await _count(target, "users") == 1
+
+
+async def test_a_server_with_one_person_refuses_a_bundle_without_a_map_before_writing_and_an_unreasonable_map_is_refused_too(tmp_path):
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    T = Base.metadata.tables
+    ids, bundle = await _export_seeded(tmp_path, "nobody", extras=False)
+    async with _empty_server() as target:
+        mine, _ = await _owner_only_server(target)
+        for dry in (True, False):
+            with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+                await import_bundle(target, r, dry_run=dry)
+            text = str(e.value)
+            assert "nobody who can open it" in text and f"users.id {ids['user']}" in text and f"users.id {mine}" in text and "--map-user" in text
+            assert await _count(target, "organizations") == 1 and await _count(target, "members") == 0 and await _count(target, "users") == 1
+        # the chosen map has to name a person the bundle holds and an account that can sign in
+        for bad, why in (
+            ({str(uuid.uuid4()): str(mine)}, "the bundle does not hold"),
+            ({str(ids["user"]): str(uuid.uuid4())}, "this server does not have"),
+            ({"not-an-id": str(mine)}, "not an id"),
+        ):
+            with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+                await import_bundle(target, r, user_map=bad)
+            assert why in str(e.value) and await _count(target, "members") == 0
+        # two people of the bundle cannot be one account here
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r, user_map={str(ids["user"]): str(mine), str(uuid.uuid4()): str(mine)})
+        assert "same person" in str(e.value) and await _count(target, "members") == 0
+        async with target.begin() as c:
+            gone = uuid.uuid4()
+            await c.execute(T["users"].insert().values(id=gone, email="gone@example.test", hashed_password="x", is_active=False))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r, user_map={str(ids["user"]): str(gone)})
+        assert "cannot sign in" in str(e.value) and await _count(target, "members") == 0
+    # a server that already has several people is a server somebody can invite from: no map needed, nothing refused
+    async with _empty_server() as target:
+        await _owner_only_server(target)
+        await _owner_only_server(target, email="second@example.test")
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r)
+        assert rep.inserted_total > 0 and rep.tables["users"].inserted == 1
+        # and once the bundle's people are here, mapping one of them onto itself (the same id) is not a mapping
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r, user_map={str(ids["user"]): str(ids["user"])})
+        assert "also holds under that id" in str(e.value)
+
+
+async def test_a_bundle_already_in_is_not_refused_when_it_comes_again_even_where_its_one_person_is_the_only_person_the_server_has(tmp_path):
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "again", extras=False)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r)).inserted_total > 0
+        assert await _count(target, "users") == 1
+        with BundleReader(bundle) as r:
+            assert (await import_bundle(target, r)).inserted_total == 0
+
+
+async def test_a_person_mapped_onto_the_account_that_has_their_e_mail_is_not_a_collision(tmp_path):
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "samemail", extras=False)
+    async with _empty_server() as target:
+        mine, _ = await _owner_only_server(target, email=ids["email"].upper())  # the account here carries the person's e-mail under another id
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r, user_map={str(ids["user"]): str(mine)})
+        assert rep.tables["users"].mapped_away == 1
+        listed, role = await _what_the_owner_sees(target, mine, ids["org"])
+        assert ids["org"] in listed and role == "owner"
+
+
+async def test_a_map_together_with_dangling_empty_does_not_empty_the_account_the_person_became(tmp_path):
+    """`--dangling empty` empties a column that points outside the bundle. The account a mapped person became is not in the bundle — but the bundle SAID the person (who is in it): it is asked of
+    what the bundle says, so the person stays attached."""
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "dangle", extras=False)
+    async with _empty_server() as target:
+        mine, _ = await _owner_only_server(target)
+        with BundleReader(bundle) as r:
+            rep = await import_bundle(target, r, user_map={str(ids["user"]): str(mine)}, dangling="empty")
+        listed, role = await _what_the_owner_sees(target, mine, ids["org"])
+        assert ids["org"] in listed and role == "owner" and not rep.dangling
+        async with target.connect() as c:
+            from sqlalchemy import select
+
+            from app.core.database import Base
+
+            assert (await c.execute(select(Base.metadata.tables["members"].c.user_id).where(Base.metadata.tables["members"].c.id == ids["owner_member"]))).scalar_one() == mine
+        assert rep.tables["members"].emptied_refs == 0 and rep.tables["org_members"].emptied_refs == 0
 
 
 async def test_a_bundle_that_is_damaged_or_does_not_fit_is_refused_before_anything_is_written(tmp_path):
