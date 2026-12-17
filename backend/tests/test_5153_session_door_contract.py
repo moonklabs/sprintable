@@ -379,6 +379,7 @@ def test_presence_signatures_verify_and_changed_messages_do_not():
     assert decide_requires_approver("se", d["challenge_key_state"], True) is False  # (the stale state WOULD have let it through: that is what the rule forbids)
     foreign = p["register"]["foreign_signature_der_hex"]  # (made by ANOTHER private key over the very message: it must not verify under the supplied public key)
     assert not _verifies(pub, foreign, p["register"]["message_hex"])
+    assert _verifies(ec.derive_private_key(7, ec.SECP256R1()).public_key(), foreign, p["register"]["message_hex"])  # (it is a real signature, of ANOTHER key)
     # the nonce rules, scenario by scenario
     for sc in json.loads(VECTORS.read_text(encoding="utf-8"))["nonce_scenarios"]:
         nt, got = NonceTable(), []
@@ -469,8 +470,10 @@ if __name__ == "__main__":
             for part in ("consume", "confirm", "create_invitation", "register"):
                 if old[part]["message_hex"] == fresh["presence"][part]["message_hex"] and _verifies(pub, old[part]["signature_der_hex"], old[part]["message_hex"]):
                     fresh["presence"][part]["signature_der_hex"] = old[part]["signature_der_hex"]
-                    if part == "register":
-                        fresh["presence"][part]["foreign_signature_der_hex"] = old[part]["foreign_signature_der_hex"]
+                    if part == "register":  # the foreign one is kept only if it is a REAL signature of that other key over this message (a malformed one would pass «does not verify under the right key»)
+                        other = ec.derive_private_key(7, ec.SECP256R1()).public_key()
+                        if _verifies(other, old[part]["foreign_signature_der_hex"], old[part]["message_hex"]):
+                            fresh["presence"][part]["foreign_signature_der_hex"] = old[part]["foreign_signature_der_hex"]
         VECTORS.write_text(_dump(fresh), encoding="utf-8")
         print("wrote", VECTORS)
     else:
