@@ -157,12 +157,21 @@ class NonceTable:
         return None
 
 
+def register_signature_error(presence_kind: str, has_sig: bool, verified: bool) -> str | None:
+    """R9 after the precheck: a registration is accepted only with `se` and a signature that verifies under the registered key"""
+    if presence_kind != "se" or not has_sig:
+        return "presence_missing"
+    return None if verified else "presence_bad_signature"
+
+
 def register_precheck(args: dict, presence: dict) -> str | None:
     """the checks on a registration's wire objects BEFORE the signature: the error word, or None"""
     if presence.get("kind") != "se":
         return "presence_missing"
     if "key_id" in args:
         return "bad_request"
+    if not presence.get("sig"):
+        return "presence_missing"
     if presence.get("key_id") != key_id_of(bytes.fromhex(args["public_key_x962"])):
         return "presence_bad_signature"
     return None
@@ -248,10 +257,17 @@ def build() -> dict:
         "register": {
             **case("presence_key_register", reg, [("another host", None, {**reg, "host_id": "host-0002"}, kid, nonce_hex), ("another public key in the message", None, {**reg, "public_key_x962_hex": ec.derive_private_key(7, ec.SECP256R1()).public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint).hex()}, kid, nonce_hex)]),
             "precheck": [
-                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "result": None},
-                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": other_kid, "result": "presence_bad_signature"},
-                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex(), "key_id": kid}, "presence_key_id": kid, "result": "bad_request"},
-                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "presence_kind": "password", "result": "presence_missing"},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "presence_sig": True, "result": None},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "presence_sig": False, "result": "presence_missing"},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": other_kid, "presence_sig": True, "result": "presence_bad_signature"},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex(), "key_id": kid}, "presence_key_id": kid, "presence_sig": True, "result": "bad_request"},
+                {"args": {"host_id": "host-0001", "public_key_x962": pub.hex()}, "presence_key_id": kid, "presence_kind": "password", "presence_sig": True, "result": "presence_missing"},
+            ],
+            "signature_outcome": [
+                {"presence_kind": "se", "has_sig": True, "verified": True, "result": None},
+                {"presence_kind": "se", "has_sig": True, "verified": False, "result": "presence_bad_signature"},
+                {"presence_kind": "se", "has_sig": False, "verified": False, "result": "presence_missing"},
+                {"presence_kind": "password", "has_sig": True, "verified": True, "result": "presence_missing"},
             ],
             "foreign_signature_der_hex": ec.derive_private_key(7, ec.SECP256R1()).sign(op_message("presence_key_register", reg, kid, nonce_hex), ecd).hex(),
         },
@@ -353,7 +369,14 @@ def test_presence_signatures_verify_and_changed_messages_do_not():
     for a, b in (("create_invitation", "consume"), ("consume", "confirm"), ("register", "create_invitation")):
         assert not _verifies(pub, p[a]["signature_der_hex"], p[b]["message_hex"]), (a, b)
     for c in p["register"]["precheck"]:
-        assert register_precheck(c["args"], {"kind": c.get("presence_kind", "se"), "key_id": c["presence_key_id"]}) == c["result"], c
+        assert register_precheck(c["args"], {"kind": c.get("presence_kind", "se"), "key_id": c["presence_key_id"], **({"sig": "00"} if c["presence_sig"] else {})}) == c["result"], c
+    for c in p["register"]["signature_outcome"]:
+        assert register_signature_error(c["presence_kind"], c["has_sig"], c["verified"]) == c["result"], c
+    assert _verifies(pub, p["register"]["signature_der_hex"], p["register"]["message_hex"]) is True  # (the verified=True case is this one)
+    d = p["key_state_read_at_decision"]
+    now = decide_requires_approver("se", d["state_at_decision"], True)
+    assert now == d["result"] is True
+    assert decide_requires_approver("se", d["challenge_key_state"], True) is False  # (the stale state WOULD have let it through: that is what the rule forbids)
     foreign = p["register"]["foreign_signature_der_hex"]  # (made by ANOTHER private key over the very message: it must not verify under the supplied public key)
     assert not _verifies(pub, foreign, p["register"]["message_hex"])
     # the nonce rules, scenario by scenario
