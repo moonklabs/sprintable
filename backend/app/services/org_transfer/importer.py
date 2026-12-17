@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.types import JSON
 
 from app.core.database import Base
-from app.services.org_transfer.blob_files import FilesReport, plan_files, put_files, remove_created
+from app.services.org_transfer.blob_files import OK, FilesReport, plan_files, put_files, read_index, remove_created
 from app.services.org_transfer.blobs import Rewriter
 from app.services.org_transfer.bundle import BundleError, BundleReader
 from app.services.org_transfer.decode import decode_value
@@ -32,7 +32,7 @@ from app.services.org_transfer.plan import build_plan
 from app.services.org_transfer.ref_rules import ENTITY_TABLE, EnforcedKeys, enforced_foreign_keys, ref_rules
 from app.services.org_transfer.refs import Dangling, RefIndex, audit, unchecked_soft_columns
 from app.services.org_transfer.registry import EXCLUDE, TABLES
-from app.services.org_transfer.storage_roles import StorageRoles, current_roles
+from app.services.org_transfer.storage_roles import MEMO, StorageRoles, current_roles
 from app.services.storage.base import StorageProvider
 
 #: columns that hold a USER id (the person, not the member row) — rewritten when a bundle user is mapped onto a user of this server
@@ -72,6 +72,9 @@ class ImportReport:
     unchecked_soft_columns: list[str] = field(default_factory=list)
     kept_refs_to_tables_not_carried: dict[str, int] = field(default_factory=dict)  # "table.column" → rows whose value points at a table the bundle does not carry (kept as it is, by design)
     sequences_moved: list[str] = field(default_factory=list)  # "table.column" whose sequence was moved past the imported numbers
+    # the platform role templates the bundle's personas name: how each was met on this server (same id here · same slug under another id · put in as it came), how many differ in version,
+    # and how many personas were pointed at this server's own row
+    role_templates: dict[str, int] = field(default_factory=dict)
     files: FilesReport = field(default_factory=FilesReport)  # the files of the bundle: put / already here / not carried by the bundle (a dry run: what would be put)
     addresses_rewritten: dict[str, int] = field(default_factory=dict)  # "table.column" → addresses written for THIS server's containers
     addresses_left_as_written: dict[str, int] = field(default_factory=dict)  # "table.column" → addresses of something that is not the source's own container (another bucket, a web page)
@@ -340,7 +343,8 @@ async def import_bundle(
     planned, report.files, file_problems = await plan_files(reader.zip, reader.manifest, storage, target_roles)
     if file_problems:
         raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
-    rewriter = Rewriter(source_roles, target_roles, storage.public_url)
+    carried_memo = frozenset(e["path"] for e in read_index(reader.zip) if e.get("status") == OK and e.get("role") == MEMO)
+    rewriter = Rewriter(source_roles, target_roles, storage.public_url, carried_memo)
     async with engine.connect() as probe:
         enforced = await enforced_foreign_keys(probe)  # the keys THIS database holds decide which references may name nothing here
     index = RefIndex(reader, enforced)
@@ -376,11 +380,13 @@ async def import_bundle(
             plan = build_plan(await live_foreign_keys(conn, [t for t in reader.tables]))
             await _check_organization(conn, org)
             skip_users = await _check_people(conn, reader, user_map)
+            template_map, skip_templates = await _meet_role_templates(conn, reader, report)
             deferred_work: list[tuple[str, list[dict[str, Any]]]] = []
             for table in plan.order:
                 if table not in reader.tables:
                     continue
-                report.tables[table], later = await _insert_table(conn, reader, table, plan.deferred.get(table, ()), index, user_map, skip_users if table == "users" else set(), dangling, rewriter)
+                skip = skip_users if table == "users" else skip_templates if table == "role_templates" else set()
+                report.tables[table], later = await _insert_table(conn, reader, table, plan.deferred.get(table, ()), index, user_map, skip, dangling, rewriter, template_map, report)
                 if later:
                     deferred_work.append((table, later))
             # the links that circle back are put in place only now, when every table they can point into is in
@@ -460,6 +466,7 @@ async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: d
 
 async def _insert_table(
     conn: AsyncConnection, reader: BundleReader, table: str, deferred_cols: tuple[str, ...], index: RefIndex, user_map: dict[str, str], skip_ids: set[str], dangling: str, rewriter: Rewriter | None = None,
+    template_map: dict[str, str] | None = None, report: ImportReport | None = None,
 ) -> tuple[TableReport, list[dict[str, Any]]]:
     tbl = Base.metadata.tables[table]
     cols = reader.manifest["tables"][table]["columns"]
@@ -507,11 +514,16 @@ async def _insert_table(
         pending_raw.clear()
 
     for raw in reader.rows(table):
-        if table == "users" and raw["id"] in skip_ids:
+        if table in ("users", "role_templates") and raw["id"] in skip_ids:
             rep.mapped_away += 1
             continue
         if rewriter is not None:
             rewriter.row(table, raw)
+        named = _uuid_text(raw["config"].get("role_template_id")) if table == "agent_personas" and isinstance(raw.get("config"), dict) else None  # (only text that IS an id: a list or a number under the key is left alone)
+        if template_map and named in template_map:
+            raw["config"]["role_template_id"] = template_map[named]  # the persona points at the row THIS server holds for that role
+            if report is not None:
+                report.role_templates["personas_pointed_at_the_row_here"] = report.role_templates.get("personas_pointed_at_the_row_here", 0) + 1
         row: dict[str, Any] = {}
         for c in cols:
             v = raw[c]
@@ -533,6 +545,45 @@ async def _insert_table(
     await flush()
 
     return rep, later
+
+
+def _uuid_text(value: Any) -> str | None:
+    """the canonical (lower-case) text of an id written as text, else None — `role_template_id` may be written in either case, and anything that is not an id text names nothing"""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+async def _meet_role_templates(conn: AsyncConnection, reader: BundleReader, report: ImportReport) -> tuple[dict[str, str], set[str]]:
+    """The platform's role templates the bundle's personas name. This server's own row wins — never overwritten: the same id here is used as it is; the same slug under ANOTHER id here
+    is the row the persona is pointed at (`{bundle id: this server's id}`; those bundle ids are therefore not written); a template this server lacks entirely is put in as it came. The
+    counts go in the report, with how many of the rows met here differ in `version`."""
+    if "role_templates" not in reader.tables:
+        return {}, set()
+    tbl = Base.metadata.tables["role_templates"]
+    rows = list(reader.rows("role_templates"))
+    ids = [decode_value(tbl.c.id.type, r["id"]) for r in rows]
+    here_by_id = {str(i): v for i, v in (await conn.execute(select(tbl.c.id, tbl.c.version).where(tbl.c.id.in_(ids)))).all()} if ids else {}
+    slugs = [r["slug"] for r in rows]
+    here_by_slug = {s: (str(i), v) for i, s, v in (await conn.execute(select(tbl.c.id, tbl.c.slug, tbl.c.version).where(tbl.c.slug.in_(slugs)))).all()} if slugs else {}
+    mapping: dict[str, str] = {}
+    counts = {"same_id_here": 0, "same_slug_under_another_id": 0, "put_in_as_it_came": 0, "version_differs": 0}
+    for r in rows:
+        if r["id"] in here_by_id:
+            counts["same_id_here"] += 1
+            counts["version_differs"] += int(here_by_id[r["id"]] != r.get("version"))
+        elif r["slug"] in here_by_slug:
+            other_id, other_version = here_by_slug[r["slug"]]
+            mapping[r["id"]] = other_id
+            counts["same_slug_under_another_id"] += 1
+            counts["version_differs"] += int(other_version != r.get("version"))
+        else:
+            counts["put_in_as_it_came"] += 1
+    report.role_templates = counts
+    return mapping, set(mapping)
 
 
 async def _apply_deferred(conn: AsyncConnection, table: str, later: list[dict[str, Any]]) -> None:

@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from app.services.asset_registry import canonical_object_path
-from app.services.org_transfer.storage_roles import AVATARS, CHANNEL_MEDIA, MEMO, OTHER, StorageRoles
+from app.services.org_transfer.storage_roles import AVATARS, CHANNEL_MEDIA, DEFAULT_MEMO_CONTAINER, MEMO, OTHER, StorageRoles
 
 GCS_HOST = "storage.googleapis.com"
 LOCAL_PUBLIC_PREFIX = "/api/storage/local/"  # what `LocalStorageProvider.public_url` writes (storage/local.py)
@@ -89,6 +89,18 @@ def memo_object_path(url: str, memo_container: str) -> str | None:
     return p if p is not None and valid_object_path(p) else None
 
 
+def memo_address(url: str, memo_container: str) -> tuple[str | None, bool]:
+    """`(object path, legacy)` of an attachments address. `legacy` is True for the https form of the attachments container's COMPILED-IN name (`sprintable-memo-attachments`) on a server
+    whose own container is named otherwise (a cloud server that split its buckets by environment): rows written before the split still carry that address. The server's own container is
+    where its files are (the registry rows of such attachments already say so), so the file is looked for THERE by the same path — and the address is rewritten only if it was found; a file
+    that is not there leaves the address as written (the old bucket is not ours to read)."""
+    p = memo_object_path(url, memo_container)
+    if p is not None:
+        return p, False
+    q = memo_object_path(url, DEFAULT_MEMO_CONTAINER)  # (on a server whose own container IS that name the first look found it already: nothing is «old» there)
+    return (q, True) if q is not None and urlsplit(url).scheme in ("http", "https") else (None, False)  # (the https form the app wrote — not whatever scheme a string carries)
+
+
 def blob_key(role: str, container: str, path: str) -> str:
     """the name of a file inside the bundle: stable, flat, nothing of the path in it"""
     ident = f"{role}\0{container if role == OTHER else ''}\0{path}"
@@ -104,6 +116,7 @@ class BlobRef:
     declared_bytes: int | None = None
     declared_sha256: str | None = None
     live: bool = True  # False: every row that names it is a deleted one
+    legacy_only: bool = False  # every address that names it is the old-bucket form (`memo_address`): if the source does not hold the file, that is «the old bucket's file», not «ours and gone»
     sources: set[str] = field(default_factory=set)
 
 
@@ -128,16 +141,17 @@ class Collector:
         else:
             c.not_ours += 1
 
-    def _add(self, role: str, container: str, path: str, source: str, *, content_type: str | None = None, declared_bytes: int | None = None, declared_sha256: str | None = None, live: bool = True) -> None:
+    def _add(self, role: str, container: str, path: str, source: str, *, content_type: str | None = None, declared_bytes: int | None = None, declared_sha256: str | None = None, live: bool = True, legacy: bool = False) -> None:
         if not valid_object_path(path) or not valid_container_name(container):
             self._count(source, False)  # a path a bundle may not carry: the row keeps its address as written, and it is counted
             return
         key = blob_key(role, container, path)
         ref = self.refs.get(key)
         if ref is None:
-            ref = self.refs[key] = BlobRef(role=role, container=container, path=path, content_type=content_type, declared_bytes=declared_bytes, declared_sha256=declared_sha256, live=live)
+            ref = self.refs[key] = BlobRef(role=role, container=container, path=path, content_type=content_type, declared_bytes=declared_bytes, declared_sha256=declared_sha256, live=live, legacy_only=legacy)
         else:
             ref.live = ref.live or live
+            ref.legacy_only = ref.legacy_only and legacy
             ref.content_type = ref.content_type or content_type
             if ref.declared_bytes is None:
                 ref.declared_bytes = declared_bytes
@@ -157,18 +171,18 @@ class Collector:
                 url = entry.get("url") if isinstance(entry, dict) else None
                 if not isinstance(url, str):
                     continue
-                p = memo_object_path(url, r.memo)
+                p, legacy = memo_address(url, r.memo)
                 self._count(f"{table}.attachments", p is not None)
                 if p is not None:
-                    self._add(MEMO, r.memo, p, f"{table}.attachments", content_type=entry.get("content_type"), declared_bytes=entry.get("size") if isinstance(entry.get("size"), int) else None, live=values.get("deleted_at") is None)
+                    self._add(MEMO, r.memo, p, f"{table}.attachments", legacy=legacy, content_type=entry.get("content_type"), declared_bytes=entry.get("size") if isinstance(entry.get("size"), int) else None, live=values.get("deleted_at") is None)
         elif table == "artifact_nodes":
             props = values.get("props")
             src = props.get("src") if isinstance(props, dict) else None
             if isinstance(src, str) and src:
-                p = memo_object_path(src, r.memo) if urlsplit(src).scheme in ("", "http", "https") else None
+                p, legacy = memo_address(src, r.memo) if urlsplit(src).scheme in ("", "http", "https") else (None, False)
                 self._count("artifact_nodes.props", p is not None)
                 if p is not None:
-                    self._add(MEMO, r.memo, p, "artifact_nodes.props")
+                    self._add(MEMO, r.memo, p, "artifact_nodes.props", legacy=legacy)
         elif table == "members":
             url = values.get("avatar_url")
             if isinstance(url, str) and url:
@@ -204,9 +218,17 @@ class Rewritten:
 class Rewriter:
     """Puts the address columns of a row in terms of THIS server's containers. Only an address of the source's own container of a role is rewritten; everything else stays."""
 
-    def __init__(self, source: StorageRoles, target: StorageRoles, public_url: Any):
+    def __init__(self, source: StorageRoles, target: StorageRoles, public_url: Any, carried_memo_paths: frozenset[str] | None = None):
         self.source, self.target, self._public_url = source, target, public_url
         self.counts = Rewritten()
+        # the attachment paths the bundle holds a file for: an old-bucket address (`memo_address`) is written for this server only when its file came along, else it stays as written
+        self._carried = carried_memo_paths
+
+    def _memo_path(self, url: str) -> str | None:
+        p, legacy = memo_address(url, self.source.memo)
+        if p is not None and legacy and (self._carried is None or p not in self._carried):
+            return None
+        return p
 
     def row(self, table: str, values: dict[str, Any]) -> None:
         s, t, c = self.source, self.target, self.counts
@@ -223,7 +245,7 @@ class Rewriter:
                     url = e.get("url") if isinstance(e, dict) else None
                     if not isinstance(url, str):
                         continue
-                    p = memo_object_path(url, s.memo)
+                    p = self._memo_path(url)
                     if p is None:
                         c._bump(c.left_as_written, col)
                     elif p != url:
@@ -233,7 +255,7 @@ class Rewriter:
             props = values.get("props")
             src = props.get("src") if isinstance(props, dict) else None
             if isinstance(src, str) and src:
-                p = memo_object_path(src, s.memo) if urlsplit(src).scheme in ("", "http", "https") else None
+                p = self._memo_path(src) if urlsplit(src).scheme in ("", "http", "https") else None
                 if p is None:
                     c._bump(c.left_as_written, "artifact_nodes.props")
                 elif urlsplit(src).scheme:

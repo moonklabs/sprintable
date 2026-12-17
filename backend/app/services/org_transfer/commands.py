@@ -137,6 +137,8 @@ async def export_command(
     nc = {k: v for k, v in b["not_carried"].items() if v}
     if nc:
         r.tables.append(Table("files the rows name that the bundle does not hold", ["why", "files"], [[k.replace("_", " "), v] for k, v in nc.items()]))
+        if nc.get("missing_old_bucket_address"):
+            r.notes.append(f"{nc['missing_old_bucket_address']} file(s) are named only by an address of the old attachments bucket and this server does not hold them: not carried, the addresses stay as written")
     r.tables.append(Table("addresses of stored files", ["column", "this server's own", "something else (left as written)"], [[c, a["ours"], a["not_ours"]] for c, a in m["storage"]["addresses"].items()]))
     if m["secret_shaped_strings"]:
         r.notes.append(f"{sum(m['secret_shaped_strings'].values())} secret-shaped string(s) sit inside people's own words (counted per column in the manifest, never shown)")
@@ -177,6 +179,11 @@ async def import_command(
     r.tables.append(Table("files", ["", "files"], [["would be put" if dry_run else "put", planned - f.already_there if dry_run else f.put], ["already there (same bytes)", f.already_there]] + [[f"not in the bundle: {k.replace('_', ' ')}", v] for k, v in f.not_carried_by_the_bundle.items()]))
     cols = sorted(set(rep.addresses_rewritten) | set(rep.addresses_left_as_written))
     r.tables.append(Table("addresses of stored files", ["column", "written for this server", "left as written"], [[c, rep.addresses_rewritten.get(c, 0), rep.addresses_left_as_written.get(c, 0)] for c in cols]))
+    if rep.role_templates:
+        pointed = rep.role_templates.get("personas_pointed_at_the_row_here", 0)
+        r.tables.append(Table("role templates the agents' roles name", ["", "templates"], [[k.replace("_", " "), v] for k, v in rep.role_templates.items() if k != "personas_pointed_at_the_row_here"]))
+        if pointed:
+            r.notes.append(f"{pointed} agent persona(s) were pointed at the role template this server already holds (same name, another id)")
     r.tables.append(Table("references kept that name a table this bundle does not carry", ["column", "rows"], [[c, n] for c, n in sorted(rep.kept_refs_to_tables_not_carried.items())]))
     if rep.dangling:
         r.notes.append(f"{sum(d.count for d in rep.dangling)} row(s) pointed outside the bundle and were emptied (--dangling empty)")
