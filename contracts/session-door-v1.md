@@ -1,0 +1,134 @@
+# session-door-v1 계약 — 서버 ↔ 감독자 «기기 세션 문» (초안 1 · 2026-12-17 · 카디르 · 검토 = 디디)
+
+범위: 본체 맥의 **감독자**(앱 본체)와 **서버 자식**(번들 파이썬) 사이의 문 하나. 이 장은 **바이트 모양 · 메시지 · 칸 · 오류 낱말 · 벡터**를 정한다. 결속 줄 · 초대 · confirm 원자 조건 · 철회 같은 **서버 안 일**은 서버 설계(디디 메모 §1 ⓐ)가 정하고, 이 장은 그 결과가 문 위에서 어떻게 보이는지만 정한다. 설계 정본은 `gateway-design-v3-draft8` §2.2 · §4.2 · §4.4 · §6. 낱말·칸 이름이 두 곳에서 부딪히면 **이 장이 이긴다**.
+상태 표시: **정함** = 이 장이 결정 · **읽음** = 코드 · 문서에서 본 사실 · **안 잼** = 측정하지 않은 것.
+
+## 0. 이 장의 하나뿐인 사본
+- **정본은 이 저장소(웹 · 공개)의 두 파일뿐**이다: `contracts/session-door-v1.md` + `contracts/session-door-v1-vectors.json`. 서버 시험(실 DB)은 같은 체크아웃에서 이 둘과 허용표 `contracts/wp-gateway-allow-v1.json`을 읽는다. 이유: 서버가 · 허용표가 · 서버 시험이 이미 여기 있고, 공개 저장소라 앱 쪽 CI가 비밀 없이 커밋 고정으로 받을 수 있다.
+- **앱 저장소(감독자)에는 이 글의 사본을 두지 않는다.** 앱 저장소는 `contracts/door-pin.json` = `{ "web_repo": "moonklabs/sprintable", "commit": "<40 hex>", "files": { "<경로>": "<sha256>" } }` 한 파일만 가진다. `scripts/fetch-door-contract.mjs`(앱 저장소 · 문 조각의 첫 PR)가 **그 커밋의** 두 파일(+ 허용표)을 받아 sha256을 핀과 대조한 뒤 git이 무시하는 `.door-contract/`에 놓고, 감독자 시험은 **그것만** 읽는다. 받은 바이트 ≠ 핀 · 핀이 가리키는 파일이 그 커밋에 없음 · 다운로드 실패 = **앱 CI RED**(안 받고 통과하는 길 없음). 로컬에서는 `SPRINTABLE_WEB_CHECKOUT=<경로>`가 있으면 그 체크아웃의 같은 경로 파일을 **같은 sha256으로** 대조한다(네트워크 없이 · 같은 판정 함수).
+- 서버 쪽 대칭: 이 저장소의 `backend/tests/test_5153_session_door_contract.py`가 벡터 파일을 **자기 기준 코드로 다시 만들어 비교**한다 — 벡터를 손으로 고치거나 한쪽 규칙만 바꾸면 빨강. 같은 벡터를 감독자는 TypeScript로 다시 계산한다(다르면 앱 쪽 빨강).
+- **허용표**: 지금 두 저장소에 바이트 같은 사본이 있다(sha256 `bfdae1bd…fff039d` · 측정함) — 앱 쪽은 손으로 옮기고 해시만 핀한다(`contracts/wp-policy-table.json`). 이 장은 새 사본을 만들지 않는다. 허용표를 이 핀 길(`door-pin.json`)로 옮겨 앱 쪽 사본을 없애는 일은 문 조각 첫 앱 PR에서 한다(**정함** · 그 PR 前엔 지금의 해시 핀이 그대로 판정).
+- **한계(정직)**: 이 저장소는 앱의 핀이 뒤처졌는지 알 수 없다. 이 두 파일을 바꾸는 PR은 본문에 «앱 `door-pin.json` 올림 필요»를 적는다(강제 아님).
+
+## 1. 문의 몸 (정함)
+- **통로**: 감독자가 서버 자식을 띄울 때 넘긴 **이름 없는 `socketpair` 한 끝**(경로 · 리스닝 소켓 없음 · 웹 포트에 이 길 0). 서버는 시작 때 이 FD에서 **한 연결만** 받는다. 서버는 감독자의 **직접 자식**이어야 한다(중간 실행기 금지 — 아래 신원 칸이 부모 pid로 계산됨).
+- **열쇠**: per-start 32바이트 CSPRNG. 감독자가 **상속 파이프 FD로만** 준다(argv · env · 파일 아님 · 다른 자식으로 안 넘기고 부모 쪽 복사본은 즉시 폐기). FD 번호 · 파일 액션은 서버 자식 띄우는 조각(앱)이 정하고, 이 장은 «문 FD 하나 + 열쇠 FD 하나 · 그 밖 상속 FD 0 · 모두 `CLOEXEC`»만 요구한다.
+- **틀(frame)**: `u32 BE 길이 ‖ 본문`, 길이 ≥ 1 · ≤ `frame_message_max`(= 1 + 8 + 4 + 262,144 + 32 = 262,189). 길이 0 · 상한 초과는 **본문을 기다리기 前에** 연결을 닫는다(`wp-link-frame.ts`와 같은 규칙).
+- **채널 기계**(앱의 `wp-channel-proto.ts`와 **같은 바이트 모양** · 이름만 다름): `HELLO = 0x01 ‖ version(1)=1 ‖ nonce(32)` · `PROOF = 0x02 ‖ mac(32)` · `RECORD = 0x03 ‖ seq(u64 BE) ‖ len(u32 BE) ‖ payload ‖ mac(32)`. `lp(x) = u16 BE 길이 ‖ x`. 양쪽이 먼저 HELLO를 하나씩 보내고, **상대의 HELLO에 대한 PROOF**를 보내며, 둘 다 통과한 뒤에만 RECORD를 읽는다.
+  - 역할: `server` · `supervisor`. 신원 `idServer` = 서버 프로세스의 pid(u32 BE · 4바이트) · `idSupervisor` = 감독자 pid(u32 BE · 4바이트) — 서버는 `os.getpid()` · `os.getppid()`, 감독자는 자기 pid · 자식 pid. (**커널 서명 검사가 아니다** — §2.3.)
+  - `proof(응답하는 쪽) = HMAC-SHA256(열쇠, lp(라벨) ‖ lp(묻는 쪽 nonce) ‖ lp(답하는 쪽 nonce) ‖ lp(idServer) ‖ lp(idSupervisor))`, 라벨 = 서버의 PROOF는 `door-v1-srv` · 감독자의 PROOF는 `door-v1-sup`.
+  - `방향 열쇠 = HMAC-SHA256(열쇠, lp(라벨) ‖ lp(서버 nonce) ‖ lp(감독자 nonce) ‖ lp(idServer) ‖ lp(idSupervisor))`, 라벨 = 서버가 보내는 쪽 `door-v1-key-srv2sup` · 감독자가 보내는 쪽 `door-v1-key-sup2srv`. `record mac = HMAC-SHA256(보내는 쪽 방향 열쇠, 0x03 ‖ seq ‖ len ‖ payload)`.
+  - 라벨이 **데몬 통로(`ipc-v1-*`)와 달라서** 그 통로의 PROOF · RECORD는 이 문에서 아무것도 아니다. 반사된 PROOF · 다른 연결의 RECORD · 이미 쓴 번호 · 건너뛴 번호 · MAC 불일치 · 인증 前 RECORD · 다른 버전 HELLO = 연결을 **영구히 닫는다**(다음 메시지를 시도하지 않음). 닫히면 열쇠를 지운다.
+- **RECORD의 payload** = UTF-8 JSON 객체 하나(§3), ≤ `record_payload_max`(262,144 B). 요청 한 개 = 레코드 한 개.
+- 시간 상한(HELLO·PROOF 마감 · 요청 하나의 마감 · 동시 처리 수)은 **정함 아님 · 안 잼**(§9).
+
+## 2. 정한 것 넷
+
+### 2.1 초대 ID
+- **줄 위(wire) 형식**: 소문자 16진 **32자**(= CSPRNG 128비트), 정규식 `^[0-9a-f]{32}$`. 대문자 · 길이 틀림 · 구분 기호 포함 · 앞뒤 공백 = `bad_request`. 서버는 이 길이 · 철자로만 받는다.
+- **사람에게 보이는 형식**: 같은 32자를 **4자씩 8묶음 · 하이픈 · 대문자**(`0011-2233-…-EEFF`). **전체를 보인다**(앞자리만 잘라 보이지 않음). 눈으로 대조하는 일은 6자리 확인 코드와 이 전체 표기가 한다.
+- 초대 ID는 **서버가 만들고**(`create_invitation`의 결과) 기기가 보내는 값이 아니다. 페어링 QR · 코드와의 연결 `pairing_ref → invitation_id`는 **호스트 안에서만**(줄 위에 안 나감).
+- 이 낱말이 지금 `pairing-v3-contract.md`에는 0건이다(읽음). 이 장이 형식의 **정본**이고, `pairing-v3` §6에는 «초대 ID 형식 = session-door-v1 §2.1» 한 줄만 둔다(앱 저장소의 작은 PR · 본문 사본 없음).
+
+### 2.2 터치 ID 맥과 암호만 되는 맥
+**서버가 «터치 ID 맥»을 아는 길은 단 하나다 — 소유자 폰(`approver`)이 승인(증명)한 Secure Enclave 공개키에 대한 서명.** 그 밖의 모든 경우 서버는 `requires_approver = true`로 적는다(안전한 쪽).
+- **증거 모양**(`consume` · `confirm` · `create_invitation`의 `presence`): `{ "nonce": "<32 hex>", "kind": "se" | "password", "key_id"?: "<64 hex>", "sig"?: "<DER hex>" }`.
+  - `se` = 생체 접근 제어가 걸린 Secure Enclave P-256 키가 **작업 메시지**에 한 ECDSA-SHA256 서명. 메시지 = `"door-v1-presence" ‖ lp(op) ‖ 튜플 ‖ lp(nonce 16바이트)`, 튜플 = `lp(host_id) ‖ lp(invitation_id) ‖ lp(binding_id) ‖ lp(pin_type) ‖ lp(account_id) ‖ lp(role) ‖ lp(scope_hash) ‖ lp(app_key_hash)`(모두 줄 위 문자열의 UTF-8). `presence_challenge` 뒤의 호출은 **같은 작업**의 인자로만 서명이 맞는다(다른 op · 다른 nonce · 다른 역할 · 다른 키 해시는 벡터에서 전부 불일치).
+  - `password` = 감독자가 시스템 계정 암호 평가를 통과했다는 **주장**. 서버는 검증할 수 없으므로 **언제나 `requires_approver = true`**.
+  - 증거가 없거나(`kind` 없음) nonce가 틀리면 `presence_missing` · `presence_stale`. 서명이 안 맞으면 `presence_bad_signature`.
+- **nonce는 서버가 낸다**: `presence_challenge` → `{ nonce(32 hex = 16바이트), expires_in_s: 60, key_state: "none" | "unattested" | "attested" }`. 한 번만 쓰이고(서버가 쓴 nonce 표에 원자적으로 남김) 60초 뒤 죽는다 — **시계를 감독자에게 묻지 않는다**.
+- **공개키가 서버에 등록되는 때**: ① 소유자가 **그 맥에서 «사람 초대» 기능을 처음 켜는 한 번의 등록**(`presence_key_register { key_id, public_key_x962 }`, 터치 ID 맥에서만 · 증거는 `kind: "se"` 서명 자신) — 이때 서버 상태는 `unattested`. ② 소유자 **폰(`approver`)이 그 `key_id`(지문)를 보고 DeviceKey로 승인해야** `attested`가 된다(문 밖 · 서버의 기존 폰 서명 길). **`unattested` 키로 만든 서명은 `password`와 똑같이 취급** → `requires_approver = true`. 이유: 서버는 키가 진짜 Secure Enclave 키인지 증명서 없이 알 수 없으므로(같은 사용자 프로그램이 소프트웨어 키를 «터치 ID»라고 등록하는 길을 막아야 함), **사람이 가진 폰이 그 키를 한 번 본다**. 폰이 없으면 터치 ID 맥의 이점이 없고 폰 승인 길로 가는 것이 같은 높이다(설계 §6 (나+)).
+- 지문이 바뀌어 키가 무효가 되면(생체 세트 변경) 서명이 안 만들어지므로 자연히 `password` 길이 된다 — 서버 쪽 해제 작업은 없음.
+
+### 2.3 서버는 커널 상대 신원을 직접 보지 않는다
+**정함: 서버(파이썬)는 `LOCAL_PEERTOKEN` · `SecCodeCheckValidity`를 부르지 않는다. 감독자가 서버를 띄울 때 하는 확인 + per-start 열쇠 + 양방향 challenge로 갈음한다.**
+- 이유(한 줄): 문의 반대편은 감독자가 만든 `socketpair`의 한 쌍뿐이라 그 FD를 쥔 쪽 + 같은 실행의 열쇠를 가진 쪽만 PROOF를 만들 수 있고, 서버가 ctypes로 Security.framework를 부르는 무게(번들 파이썬 · 서명 지정 요구 동기화)에 비해 **얻는 것이 «상대가 감독자 바이너리인가»인데 그 FD는 감독자 외에는 쥘 수 없기 때문**이다.
+- 대신 감독자가 한다: 서버 자식을 띄우기 前에 **자기가 띄우는 서버 바이너리**를 확인하고(앱의 5c 포장 검사가 번들을 고정함) · 자식 pid가 곧 서버 pid이며 · 열쇠 FD를 그 자식에게만 넘긴다. 서버의 확인은 «FD 위에서 열쇠로 PROOF가 맞음 + `getppid()`가 신원 칸의 감독자 pid와 같음»까지다.
+- **잔여(정직)**: 같은 사용자의 다른 프로세스가 감독자의 열쇠 FD나 서버의 FD를 **디버거로 붙여** 읽는 길은 이 문의 보장 밖이다(앱의 강화된 런타임 · 디버그 권한 없음 · 5c의 권한 파일 검사가 막는 것) — 설계 §5.1과 같은 선언.
+- 이 걷기(대역 감독자)로는 커널 신원 부분을 재지 않는다(디디 메모 §4와 같음).
+
+### 2.4 한 사본
+§0 그대로. 한 줄 요약: **정본 = 웹 저장소 · 앱은 `contracts/door-pin.json`(커밋 + sha256)으로만 읽음 · 불일치 = 앱 CI RED · 손으로 옮기는 사본 0.**
+
+## 3. 메시지
+- **요청**(감독자 → 서버): `{"v":1,"id":<u32>,"op":"<op>","args":{…}}`. `id`는 감독자가 고르고 연결 안에서 **다시 쓰지 않는다**. 한 번에 하나만 살아 있다(서버는 응답 前에 다음 요청을 읽지 않음 · 줄 서기는 감독자 몫).
+- **응답**(서버 → 감독자): 성공 `{"v":1,"id":<같은 id>,"ok":true,"result":{…}}` · 실패 `{"v":1,"id":…,"ok":false,"err":"<§6 낱말>","detail"?:"<≤ 120자 · 비밀 없음>"}`. 모르는 칸은 서버가 **무시하지 않고** `bad_request`.
+- **밀어 알림**(서버 → 감독자 · `id` 없음): `{"v":1,"push":"<이름>",…}` — §4.
+- 모든 id 칸: `host_id` · `pin_id` = 1~128자(서버의 `gateway_bindings` 제약과 같음 · 읽음) · `binding_id` · `account_id` · `org_id` · 프로젝트 id = 소문자 UUID · `app_key_hash` = 소문자 hex 64 · `scope_hash` = 소문자 hex 64 · `invitation_id` = §2.1.
+- `scope_hash = SHA-256("door-v1-scope" ‖ lp(org_id) ‖ u16 BE(프로젝트 수) ‖ lp(프로젝트 id)…)`, 프로젝트 id는 **오름차순 정렬 뒤**. 서버가 줄에서 다시 계산하며 호출자가 준 값은 권위가 아니다(§8 벡터).
+- 역할 낱말 = `owner` · `admin` · `member`(서버 제약과 같음). `invited`는 `member`만.
+
+| op | args | result |
+|---|---|---|
+| `presence_challenge` | `{ host_id }` | `{ nonce, expires_in_s, key_state }` |
+| `presence_key_register` | `{ host_id, key_id, public_key_x962, presence }` | `{ state: "unattested" \| "attested" }` |
+| `create_invitation` | `{ host_id, kind: "self"\|"invited", account: {mode:"device_only", display_name} \| {mode:"member", user_id}, max_role, org_id, project_ids[≤16], ttl_s(60..900), presence }` | `{ invitation_id, binding_id, expires_at_ms, account:{user_id, display_name}, role, scope_hash }` |
+| `consume` | `{ host_id, invitation_id, binding_id, pin_type:"workspace", pin_id, app_key_hash, account_id, role, scope_hash, host_instance_nonce(32 hex), presence }` | `{ attempt_handle, generation, lease_expires_in_s, requires_approver }` |
+| `confirm` | `{ binding_id, generation, host_id, pin_id, app_key_hash, attempt_handle, host_instance_nonce }` | 성공 `{ generation, state:"confirmed" }` · 실패 **오류 응답**에 `abort: true \| false` 칸(§6) |
+| `abort` | `{ binding_id, generation, attempt_handle }` | `{ aborted: true \| false }` — 어긋나면 **오류 아님 · 완전한 no-op**(`aborted:false`) |
+| `issue_session` | `{ host_id, pin_id, app_key_hash }` | `{ session_token, expires_in_s: 1800, binding_id, generation }` |
+| `refresh_session` | `{ host_id, pin_id, app_key_hash, generation }` | 위와 같음(서버가 «철회 아님 + 세대 일치 + 소속 살아 있음»을 한 번에 비교 · 교체) |
+| `list_bindings` | `{ host_id }` | `{ bindings: [{ binding_id, pin_id, kind, account:{user_id, display_name}, role, state, generation, requires_approver, created_at_ms }] }` — 비밀 · 토큰 · 키 해시 없음 |
+| `revoke` | `{ binding_id, reason: "owner_release" }` | `{ generation }` (철회는 접근을 줄이는 쪽이라 `presence` 없음) |
+| `snapshot` | `{ host_id }` | `{ taken_at_ms, bindings: [{ binding_id, pin_id, app_key_hash, state, generation }] }` — **호스트의 모든 결속**(권위 · 한 번에 · 실패하면 오류 — 감독자는 이때 C9 · 세션 · 갱신 전부 거절) |
+- 입력은 **감독자가 M1–M4 검증으로 얻은** `host_id · pin_id · app_key_hash`뿐(요청이 지정 못 함). 사람 · 역할은 입력이 아니다(서버가 줄에서 읽음 · `consume`의 `account_id` · `role`은 초대와 **대조되는** 값).
+- `session_token`은 불투명 문자열(≥ 43자 base64url) — **모양은 서버가 정한다**(§9). 감독자는 값을 해석하지 않고 상류 요청에만 붙인다.
+
+## 4. 서버가 먼저 보내는 것
+- `{"v":1,"push":"ready","server_gen_id":"<32 hex>"}` — 채널이 열린 직후 **한 번**. 감독자는 이 값을 기대값으로 저장한다(상류 소유 증명 §3.5와 같은 값). 이 알림 前의 요청 = `not_ready`. **서버는 문이 준비되기 前에 게이트웨이 세션을 발급하지 않는다.**
+- `{"v":1,"push":"revoke","binding_id":"…","pin_id":"…","generation":<u64>}` — 철회가 **커밋된 뒤** 서버가 아웃박스에 먼저 적고 보낸다. 감독자는 받으면 핀 잠금 아래 live 철회를 한다. 못 닿으면 감독자가 5초 안에 `snapshot`으로 따라잡는다(설계 §4.4 ②).
+
+## 5. event_stream 줄 (예약 · 아직 켜지 않음 — PO 12-17: 읽기 → 쓰기 → event_stream 순서로 켠다)
+이 줄은 문이 아니라 **허용표의 `web` 항목 한 줄**(`GET /api/event-stream` · `response_kind: event_stream`)이 파이프 위에서 나르는 모양이다. 미르코의 화면이 맞춰 짓도록 모양만 못박는다. **켜지는 때는 B4 뒤**(§9).
+- **머리(요청)**: `GET /api/event-stream`, 허용 머리는 `Accept: text/event-stream` 하나와 **`Last-Event-ID`**(다시 잇기 때만 · `^[0-9A-Za-z._:-]{1,128}$` · 감독자는 **받은 값을 그대로** 서버에 넘기고 **스스로 만들지 않는다**). 쿼리 키는 없음(`last_event_id`를 쿼리로 보내는 길은 허용표에 안 적음 — 머리 하나만).
+- **머리(응답)**: 상태 `200` · `Content-Type: text/event-stream` · `Cache-Control: no-store`(게이트웨이가 다시 씀). 몸은 **이벤트 단위 레코드**(표준 SSE 알고리즘으로 감독자가 다시 직렬화 · 레코드 하나 ≤ 16 KiB · 너무 큰 · 모호한 이벤트는 RESET).
+- **끊김**: 스트림은 감독자의 하드 수명 **55초**에서 `END`로 끝난다(오류가 아님). 철회 알림이 오면 큐를 비우고 `RESET`. 서버가 5초마다 결속을 다시 읽어 어긋나면 생산자를 취소한다(서버 몫 · §9).
+- **다시 잇기**: 화면은 **마지막으로 받은 이벤트의 `id`**를 `Last-Event-ID`로 새 요청에 실어 보낸다. 웹 라우트는 이 머리 또는 쿼리 `last_event_id`를 상류로 그대로 넘긴다(**읽음**: `apps/web/src/app/api/event-stream/route.ts`). **백엔드가 그 값에서부터 이어 주는지는 안 잼** — 이어 주지 않으면 «지금부터»가 되고 사이의 이벤트는 사라지므로, 화면은 다시 잇기 뒤 **한 번 목록을 다시 읽는다**(빈 틈 가정).
+- 한 파이프 한 요청 규칙과의 관계: 스트림은 파이프의 **스트림 하나**를 55초 동안 쥔다(파이프당 SSE 1 · 설계 §2.3 잠정 숫자). 안 잼.
+
+## 6. 오류 낱말
+닫힌 목록이다 — 모르는 낱말을 만들지 않는다(서버 안 사정은 `internal` + 서버 로그).
+| 낱말 | 뜻 |
+|---|---|
+| `bad_request` | 칸 없음 · 모르는 칸 · 철자 틀림 · 길이 틀림 · 모르는 `v` |
+| `unknown_op` | 목록에 없는 `op` |
+| `too_large` | 요청이 payload 상한 초과 |
+| `not_ready` | `ready` 前 · 서버가 아직 결속 표를 못 읽음 |
+| `rate_limited` | 초대 생성 · consume · confirm · 갱신의 속도 제한 |
+| `internal` | 서버 안 오류(자세한 것은 로그만) |
+| `presence_missing` | 증거가 없음 · `kind` 없음 |
+| `presence_stale` | nonce를 모름 · 이미 씀 · 60초 지남 |
+| `presence_bad_signature` | `se` 서명이 이 작업 · 이 키에 안 맞음 |
+| `invitation_unknown` | 그런 초대가 없음 |
+| `invitation_expired` | 만료 |
+| `invitation_locked` | 이미 소비됨(두 번째 consume) |
+| `invitation_revoked` | 철회된 초대 |
+| `tuple_mismatch` | consume의 전체 튜플이 초대 줄과 하나라도 다름 |
+| `binding_unknown` | 그런 결속이 없음 |
+| `generation_mismatch` | 기대 세대가 다름 |
+| `lease_expired` | pending의 임대 지남 |
+| `handle_mismatch` | 시도 손잡이 · 호스트 인스턴스 nonce가 다름 |
+| `approver_required` | `requires_approver`인데 승인 기록이 아직 없음(결속은 pending 그대로) |
+| `binding_revoked` | 철회됨 |
+| `membership_gone` | 조직 소속이 사라짐 |
+| `scope_forbidden` | 결속의 범위 밖 |
+| `role_forbidden` | `invited`가 소유자 · 관리자를 요구 |
+| `pin_type_forbidden` | `workspace`가 아님 · 없음 · 모름 |
+| `pin_reused` | `(host_id, pin_id)` 또는 `(host_id, app_key_hash)`가 이미 쓰였음 |
+- `confirm` 실패 응답은 칸 `abort`(true/false)를 더한다 — `true`면 호스트가 `abort`를 부르고 핀을 정리한다. 이 칸은 **오류 낱말이 아니다**.
+
+## 7. 시작 순서와 닫힘
+1. 감독자가 열쇠 파이프 + `socketpair`를 만들고 서버를 띄운다(서버는 직접 자식). 2. 양쪽이 HELLO → PROOF → 열림. 3. 서버가 `ready`를 보낸다. 4. 그 뒤에만 요청 · 세션 발급. 5. **어느 쪽이든 닫히면 문 전체가 닫힌다** — 감독자는 모든 세션 · 큐를 버리고 서버를 다시 띄워 처음부터(열쇠도 새것). 서버가 죽으면 `server_gen_id`가 바뀌어 낡은 소유 증명은 불일치.
+
+## 8. 시험과 벡터 (`contracts/session-door-v1-vectors.json`)
+- `handshake`: 고정 열쇠 · nonce · pid로 HELLO · PROOF(양쪽) · 방향 열쇠 · RECORD · 틀 바이트 전부 + `negative`(반사 PROOF · 인증 前 RECORD · MAC 한 비트 · 같은 번호 두 번 · 번호 건너뜀 · 다른 버전 · 길이 0 틀 · 상한 + 1 틀 — 되돌리면 RED).
+- `presence`: 작업 메시지 · 공개키 · 서명(검증이 참) + 바꾼 메시지 넷(검증이 거짓). ECDSA 서명은 매번 다르므로 **검증 결과만** 벡터다.
+- `scope_hash` · `invitation_id`(허용 · 거절 목록 · 표시 형식) · `ops` · `error_words`.
+- **서버 몫**(디디 · 실 DB): T11 · T12 · T15 · T16 · T23b · T23c · T26 · T27(서버 쪽) · T28 · T30 · T31 · T32 · T33 · T34(서버 쪽). **감독자 몫**: 위 벡터 재생 · 가짜 서버로 요청 · 응답 · 줄 서기 · 철회 live C6 · 커널 신원(T1).
+
+## 9. 안 정한 것 · 안 잰 것
+- 세션 토큰 **모양**(클레임 얹기 vs 불투명 + 표) · 서버 SSE 5초 재확인의 구현 자리 · 범위 강제의 크기: 서버 설계(디디 메모 §5의 5 · 6 · 7).
+- 문의 마감 · 동시 처리 수 · 속도 제한 숫자: **안 잼**(측정 前에 계약으로 올리지 않음).
+- event_stream: 백엔드가 `Last-Event-ID`에서 이어 주는지 · 청크 나눔이 파이프 규칙과 부딪히는지 **안 잼**. 켜는 때는 읽기 · 쓰기 줄 뒤(PO 순서).
+- 기기 전용 계정 표지(`users` 칸 vs 예약 주소) · 알림 푸시 길: 서버 설계 몫.
+- 허용표를 핀 길로 옮기는 앱 PR의 때: 문 조각 첫 앱 PR(정함)이지만 아직 안 열렸다.
