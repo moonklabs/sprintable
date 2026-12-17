@@ -38,6 +38,7 @@ from app.models.channel_oauth_pending_selection import ChannelOAuthPendingSelect
 from app.models.ga4_connection import GA4Connection
 from app.models.gate import Gate
 from app.models.gate_github_check_event import GateGithubCheckEvent
+from app.models.gateway_binding import GatewayBinding
 from app.models.github_installation import GithubInstallation, GithubInstallNonce, GithubWebhookDelivery
 from app.models.hitl import HitlPolicy, HitlRequest
 from app.models.judgment import Judgment
@@ -228,6 +229,7 @@ __all__ = [
     "DeliveryJob",
     "Gate",
     "GateGithubCheckEvent",
+    "GatewayBinding",
     "GithubInstallation",
     "GithubInstallNonce",
     "GithubWebhookDelivery",

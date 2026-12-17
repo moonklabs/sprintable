@@ -388,6 +388,10 @@ class OrganizationRepository:
             .where(OrgMember.org_id == org_id, OrgMember.deleted_at.is_(None))
             .values(deleted_at=func.now())
         )
+        # story 5216 (S1): the organization's gateway bindings end with it (the seats above first, then the binding rows — the one lock order); the rows go with the organization (cascade) right after
+        from app.services.gateway_binding import revoke_bindings_of_organization
+
+        await revoke_bindings_of_organization(self.session, org_id=org_id)
         # story #4771 — the one lock order: the agent member rows, then the setup rows, BEFORE any key row. The statements below revoke the organization's agent keys, and the
         # final delete cascades to `desktop_setups`; with the keys first this was the opposite of a disconnect, the account deletion's closer, a member removal and migrations
         # 0463 / 0464 (all: agent member rows → setup rows → keys → tokens), a deadlock pair whenever they overlapped (3 + 1 of 20 randomly started rounds on develop,

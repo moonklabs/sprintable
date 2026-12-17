@@ -52,6 +52,10 @@ class OrgMemberRepository:
         return obj
 
     async def update(self, id: uuid.UUID, **data: Any) -> OrgMember | None:
+        role_before = None
+        if "role" in data:
+            before = await self.get(id)
+            role_before = before.role if before is not None else None
         await self.session.execute(
             update(OrgMember)
             .where(OrgMember.org_id == self.org_id, OrgMember.id == id)
@@ -68,7 +72,14 @@ class OrgMemberRepository:
                 .where(Member.id == id, Member.type == "human")
                 .values(org_role=data["role"])
             )
-        return await self.get(id)
+        after = await self.get(id)
+        if "role" in data and after is not None and role_before is not None and after.role != role_before:
+            # story 5216 (S1): a role that moved raises the generation of this person's gateway bindings in this organization (every request of a live session reads it) — the seat row is written
+            # above, the binding rows after: the one lock order
+            from app.services.gateway_binding import bump
+
+            await bump(self.session, org_id=self.org_id, account_user_id=after.user_id)
+        return after
 
     async def soft_delete(self, id: uuid.UUID) -> bool:
         """deleted_at 설정으로 soft delete."""
