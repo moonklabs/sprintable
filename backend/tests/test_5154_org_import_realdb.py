@@ -202,6 +202,7 @@ async def test_a_reference_the_database_does_not_enforce_names_nothing_and_is_ta
     async with _empty_server() as target2:
         async with target2.begin() as c:
             other = await _seed_org(c, "holder6")
+            await _another_person(c)
             await c.execute(T["members"].insert().values(id=ghost, org_id=other["org"], type="human", name="theirs"))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target2, r)
@@ -233,6 +234,7 @@ async def test_an_id_naming_a_person_of_no_organization_on_this_server_is_taken(
     async with _empty_server() as target:
         async with target.begin() as c:
             await c.execute(T["users"].insert().values(id=loose, email=f"loose-{uuid.uuid4().hex[:8]}@example.test", hashed_password=f"pw-{uuid.uuid4().hex}", display_name="Loose"))
+            await _another_person(c)
         with BundleReader(bundle) as r:
             await import_bundle(target, r)
         async with target.connect() as c:
@@ -311,6 +313,13 @@ async def _owner_only_server(target, email="owner@local.sprintable", **kw):
         await c.execute(T["organizations"].insert().values(id=org, name="My workspace", slug=f"mine-{uuid.uuid4().hex[:8]}"))
         await c.execute(T["org_members"].insert().values(org_id=org, user_id=mine, role="owner"))
     return mine, org
+
+
+async def _another_person(conn):
+    """a server with two people is one somebody can be invited to (the one-person guard of `_check_people` does not apply) — for tests that mean to reach a LATER refusal"""
+    from app.core.database import Base
+
+    await conn.execute(Base.metadata.tables["users"].insert().values(id=uuid.uuid4(), email=f"p-{uuid.uuid4().hex[:8]}@example.test", hashed_password=""))
 
 
 async def _what_the_owner_sees(target, user_id, org_id):
@@ -440,6 +449,39 @@ async def test_a_person_mapped_onto_the_account_that_has_their_e_mail_is_not_a_c
         assert rep.tables["users"].mapped_away == 1
         listed, role = await _what_the_owner_sees(target, mine, ids["org"])
         assert ids["org"] in listed and role == "owner"
+
+
+async def test_a_bundle_person_who_is_here_but_cannot_sign_in_is_nobody_who_can_open_the_organization(tmp_path):
+    from app.core.database import Base
+    from app.services.org_transfer.bundle import BundleReader
+    from app.services.org_transfer.importer import ImportRefused, import_bundle
+
+    ids, bundle = await _export_seeded(tmp_path, "inactive", extras=False)
+    async with _empty_server() as target:
+        await _owner_only_server(target)
+        async with target.begin() as c:  # the bundle's owner id is on this server already — but deactivated
+            await c.execute(Base.metadata.tables["users"].insert().values(id=ids["user"], email=f"gone-{uuid.uuid4().hex[:8]}@example.test", hashed_password="", is_active=False))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "nobody who can open it" in str(e.value) and await _count(target, "members") == 0
+    async with _empty_server() as target:  # the same for one that was removed (still marked active)
+        await _owner_only_server(target)
+        async with target.begin() as c:
+            await c.execute(Base.metadata.tables["users"].insert().values(id=ids["user"], email=f"rm-{uuid.uuid4().hex[:8]}@example.test", hashed_password="", deleted_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc)))
+        with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
+            await import_bundle(target, r)
+        assert "nobody who can open it" in str(e.value)
+
+
+async def test_a_person_mapping_with_no_users_in_the_bundle_is_refused_not_ignored():
+    from types import SimpleNamespace
+
+    from app.services.org_transfer.importer import ImportRefused, _check_people
+
+    with pytest.raises(ImportRefused) as e:
+        await _check_people(None, SimpleNamespace(tables={}), {str(uuid.uuid4()): str(uuid.uuid4())})
+    assert "does not hold" in str(e.value)
+    assert await _check_people(None, SimpleNamespace(tables={}), {}) == set()
 
 
 async def test_a_map_together_with_dangling_empty_does_not_empty_the_account_the_person_became(tmp_path):
@@ -961,6 +1003,7 @@ async def test_an_id_that_names_a_row_of_another_organization_on_this_server_is_
     async with _empty_server() as target:
         async with target.begin() as c:
             other = await _seed_org(c, "holder")
+            await _another_person(c)
             await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other["org"]))
             await c.execute(T["stories"].insert().values(id=x_story, org_id=other["org"], project_id=other["project"], title="theirs"))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
@@ -984,6 +1027,7 @@ async def test_an_id_that_names_a_row_of_another_organization_on_this_server_is_
     async with _empty_server() as target3:
         async with target3.begin() as c:
             other3 = await _seed_org(c, "holder3")
+            await _another_person(c)
             await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other3["org"]))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused):
             await import_bundle(target3, r, dry_run=True)
@@ -1042,6 +1086,7 @@ async def test_another_organizations_id_in_another_spelling_is_the_same_row_and_
     async with _empty_server() as target:
         async with target.begin() as c:
             other = await _seed_org(c, "holder4")
+            await _another_person(c)
             await c.execute(T["desktop_setups"].insert().values(id=x_setup, code_hash=f"h-{uuid.uuid4().hex}", code_challenge="c", device_name="mac", expires_at=NOW, org_id=other["org"]))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target, r)
@@ -1069,6 +1114,7 @@ async def test_a_row_with_an_empty_optional_reference_beside_a_foreign_one_is_re
     async with _empty_server() as target:
         async with target.begin() as c:
             other = await _seed_org(c, "holder5")
+            await _another_person(c)
             await c.execute(T["agent_runs"].insert().values(id=x_run, org_id=other["org"], project_id=other["project"], agent_id=other["agent"], trigger="manual", status="running"))
         with BundleReader(bundle) as r, pytest.raises(ImportRefused) as e:
             await import_bundle(target, r)

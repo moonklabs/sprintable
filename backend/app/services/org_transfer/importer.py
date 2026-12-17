@@ -459,6 +459,8 @@ async def _check_organization(conn: AsyncConnection, org: dict[str, Any]) -> Non
 async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: dict[str, str]) -> set[str]:
     """returns the bundle user ids whose rows are NOT written (mapped onto a user of this server); refuses an e-mail that belongs to somebody else here"""
     if "users" not in reader.tables:
+        if user_map:
+            raise ImportRefused("the person mapping names a user the bundle does not hold", [f"users.id {i}" for i in user_map])
         return set()
     people = [(r["id"], (r["email"] or "").lower()) for r in reader.rows("users")]
     by_id, by_email = await _target_users(conn, [uuid.UUID(i) for i, _ in people], [e for _, e in people if e])
@@ -482,7 +484,11 @@ async def _check_people(conn: AsyncConnection, reader: BundleReader, user_map: d
             collisions.append(f"users.email {email!r}: this server has that e-mail under another user id ({other}) — if that is the same person, say so: --map-user {bundle_id}={other}")
     if collisions:
         raise ImportRefused("people of the bundle collide with people already on this server", collisions)
-    if not user_map and not by_id:
+    here_and_able = (
+        {str(r[0]) for r in (await conn.execute(select(users.c.id).where(users.c.id.in_([uuid.UUID(i) for i in by_id]), users.c.is_active.is_(True), users.c.deleted_at.is_(None)))).all()}
+        if by_id and not user_map else set()
+    )  # a bundle person who is here but cannot sign in is nobody who can open the organization
+    if not user_map and not here_and_able:
         # nobody of the bundle is here yet, no map was given, and this server has ONE person (its owner): the organization would arrive with nobody who can open it. Refused BEFORE anything is
         # written. (A second import of a bundle already taken in finds its people here; a server with several people is a server somebody can invite from.)
         here = (await conn.execute(select(func.count()).select_from(users).where(users.c.is_active.is_(True), users.c.deleted_at.is_(None)))).scalar_one()

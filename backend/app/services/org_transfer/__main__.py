@@ -54,7 +54,9 @@ async def run(argv: list[str], engine: AsyncEngine, out: TextIO = sys.stdout, **
         try:
             user_map = dict(_split_pair(p) for p in args.map_user)
         except ValueError as e:
-            out.write(f"--map-user: {e}\n")
+            bad = CommandResult("import", False, f"--map-user: {e}")
+            bad._code = 2
+            out.write(json.dumps(bad.as_dict(), ensure_ascii=False, indent=2) + "\n" if args.json else f"--map-user: {e}\n")
             return 2
         result = await import_command(engine, bundle=args.bundle, dry_run=args.dry_run, dangling=args.dangling, user_map=user_map, **kw)
     out.write(json.dumps(result.as_dict(), ensure_ascii=False, indent=2) + "\n" if args.json else result.text())

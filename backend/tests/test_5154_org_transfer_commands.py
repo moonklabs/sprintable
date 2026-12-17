@@ -356,6 +356,9 @@ async def test_the_command_line_takes_a_map_user_that_the_operator_chose_and_ref
         tgt = _local(tmp_path / "tgt", monkeypatch)
         bad = io.StringIO()
         assert await run(["import", str(bundle), "--map-user", "no-equals-sign"], target, bad, storage=tgt, roles=TGT) == 2 and "BUNDLE_ID=THIS_SERVER_ID" in bad.getvalue()
+        bad_json = io.StringIO()
+        assert await run(["import", str(bundle), "--map-user", "no-equals-sign", "--json"], target, bad_json, storage=tgt, roles=TGT) == 2
+        assert json.loads(bad_json.getvalue())["ok"] is False and json.loads(bad_json.getvalue())["exit_code"] == 2
         refused = io.StringIO()
         assert await run(["import", str(bundle)], target, refused, storage=tgt, roles=TGT) == 2
         assert "nobody who can open it" in refused.getvalue() and f"--map-user" in refused.getvalue() and _tree(tmp_path / "tgt") == {}

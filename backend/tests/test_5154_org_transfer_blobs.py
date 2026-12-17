@@ -19,7 +19,7 @@ import pytest
 
 from tests.org_transfer_empty_server import empty_server as _empty_server
 from tests.test_5154_org_export_realdb import NOW, _seed_org
-from tests.test_5154_org_import_realdb import _REAL_DB_URL, _count, _export_seeded, _rewrite
+from tests.test_5154_org_import_realdb import _REAL_DB_URL, _another_person, _count, _export_seeded, _rewrite
 
 from app.services.org_transfer.storage_roles import StorageRoles
 
@@ -443,6 +443,7 @@ async def test_when_the_import_fails_the_files_it_put_are_taken_away_again(tmp_p
         T = Base.metadata.tables
         async with target.begin() as c:
             other = await _seed_org(c, "holder-files")
+            await _another_person(c)
             await c.execute(T["members"].insert().values(id=foreign, org_id=other["org"], type="human", name="theirs"))
         root = tmp_path / "cleanup"
         _put(root, "sprintable-memo-attachments", "org/o/f2.png", F2)  # already there with the same bytes: not this run's to remove
@@ -785,6 +786,7 @@ async def test_a_failed_import_takes_its_files_away_before_it_rolls_back_and_let
         T = Base.metadata.tables
         async with target.begin() as c:
             other = await _seed_org(c, "holder-order")
+            await _another_person(c)
             await c.execute(T["members"].insert().values(id=foreign, org_id=other["org"], type="human", name="theirs"))
         monkeypatch.setattr(importer, "remove_created", watching_remove)
         monkeypatch.setattr(AsyncTransaction, "rollback", watching_rollback)
