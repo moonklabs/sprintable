@@ -235,7 +235,7 @@ def build() -> dict:
 
     cons = {k: t[k] for k in MESSAGE_FIELDS["consume"]}
     conf = {**{k: t[k] for k in MESSAGE_FIELDS["confirm"] if k in t}, "generation": "1", "attempt_handle": "d4" * 16}
-    inv = {"host_id": "host-0001", "kind": "invited", "account_ref": "device_only:Teacher Mac", "max_role": "member", "org_id": org, "project_ids": ",".join(sorted(projects)), "ttl_s": "600"}
+    inv = {"host_id": "host-0001", "kind": "invited", "account_ref": "device_only:Studio Mac", "max_role": "member", "org_id": org, "project_ids": ",".join(sorted(projects)), "ttl_s": "600"}
     reg = {"host_id": "host-0001", "public_key_x962_hex": pub.hex()}
     other_kid = "00" * 32
     presence = {
