@@ -19,10 +19,11 @@ import uuid
 from datetime import timedelta
 from typing import Iterable
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, exists, false, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.gateway_approval import GatewayApproverPin, GatewayBindingApproval
 from app.models.gateway_invitation import GatewayInvitation
 from app.models.gateway_binding import GatewayBinding
 
@@ -184,20 +185,35 @@ async def binding_facts(session: AsyncSession, binding_id: uuid.UUID):
     """The fixed values of a binding and where it stands (a read, no lock): organization · account · invitation · state · generation — what a caller needs to take its locks in the one order before it writes."""
     return (await session.execute(
         select(GatewayBinding.id, GatewayBinding.org_id, GatewayBinding.account_user_id, GatewayBinding.invitation_id, GatewayBinding.state, GatewayBinding.generation,
-               GatewayBinding.requires_approver, GatewayBinding.max_role, GatewayBinding.kind, GatewayBinding.project_id, GatewayBinding.pin_type)
+               GatewayBinding.requires_approver, GatewayBinding.max_role, GatewayBinding.kind, GatewayBinding.project_id, GatewayBinding.pin_type,
+               GatewayBinding.host_id, GatewayBinding.pin_id, GatewayBinding.app_key_hash, GatewayBinding.host_instance_nonce)
         .where(GatewayBinding.id == binding_id)
     )).one_or_none()
 
 
+def _approved_now():
+    """An approval of THIS binding at its CURRENT generation, signed by a key that is still in the host's approver list at the moment of the statement (a phone taken off the host's list takes its approvals with it)."""
+    return exists().where(
+        GatewayBindingApproval.binding_id == GatewayBinding.id, GatewayBindingApproval.generation == GatewayBinding.generation, GatewayBindingApproval.host_id == GatewayBinding.host_id,
+        exists().where(GatewayApproverPin.host_id == GatewayBindingApproval.host_id, GatewayApproverPin.key_id == GatewayBindingApproval.key_id).correlate(GatewayBindingApproval),
+    ).correlate(GatewayBinding)
+
+
 async def confirm_binding(
-    session: AsyncSession, *, binding_id: uuid.UUID, generation: int, attempt_handle_hash: bytes, host_id: str, pin_id: str, app_key_hash: str, host_instance_nonce: str,
+    session: AsyncSession, *, binding_id: uuid.UUID, generation: int, attempt_handle_hash: bytes, host_id: str, pin_id: str, app_key_hash: str, host_instance_nonce: str, needs_approval: bool = False,
 ) -> bool:
     """pending → confirmed, in ONE statement, only if EVERY condition holds at this moment: the binding is pending · the generation is the one the caller saw · the attempt handle, the host, the pin, the key
-    and the host instance are the ones recorded · the lease (the DATABASE's clock — `clock_timestamp()`, the moment of the statement, not of the transaction's start) has not run out · it does not need an approver (S3 adds the approval record). A false answer changed nothing."""
+    and the host instance are the ones recorded · the lease (the DATABASE's clock — `clock_timestamp()`, the moment of the statement, not of the transaction's start) has not run out · it needs no approver — or an approval of this binding at this generation is there, by a key still on the host's list (S3b) (S3 adds the approval record). A false answer changed nothing."""
+    # the approving keys' rows on the host's list are held FOR SHARE BEFORE the statement starts (its snapshot is taken then): a replacement of the list waits for this transaction, and one that has already committed is seen
+    await session.execute(
+        select(GatewayApproverPin.key_id).join(GatewayBindingApproval, and_(GatewayBindingApproval.host_id == GatewayApproverPin.host_id, GatewayBindingApproval.key_id == GatewayApproverPin.key_id))
+        .where(GatewayBindingApproval.binding_id == binding_id, GatewayBindingApproval.generation == generation).with_for_update(read=True, of=GatewayApproverPin)
+    )
     return bool(await _raise(
         session, GatewayBinding.id == binding_id, GatewayBinding.generation == generation, GatewayBinding.attempt_handle_hash == attempt_handle_hash,
         GatewayBinding.host_id == host_id, GatewayBinding.pin_id == pin_id, GatewayBinding.app_key_hash == app_key_hash,
-        GatewayBinding.host_instance_nonce == host_instance_nonce, GatewayBinding.lease_expires_at > func.clock_timestamp(), GatewayBinding.requires_approver.is_(False),
+        GatewayBinding.host_instance_nonce == host_instance_nonce, GatewayBinding.lease_expires_at > func.clock_timestamp(),
+        or_(false() if needs_approval else GatewayBinding.requires_approver.is_(False), _approved_now()),
         states=("pending",), move_to="confirmed",
     ))
 

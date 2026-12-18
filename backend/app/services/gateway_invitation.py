@@ -37,6 +37,7 @@ from app.models.gateway_invitation import GatewayInvitation, GatewayUsedNonce
 from app.models.organization import Organization
 from app.models.project import OrgMember, Project
 from app.models.user import User
+from app.services.gateway_approval import approval_exists, make_notice
 from app.services.gateway_presence import Presence, genuine, scope_hash, still_spent
 from app.services.gateway_binding import (
     GatewayBindingError,
@@ -303,6 +304,7 @@ async def consume(
                 )
             except GatewayBindingError as exc:
                 raise _Refused(exc.code) from None
+            await make_notice(session, binding)   # «a new device came in»: from the binding's own values, until a pin of the host acknowledges it
             # the insert above can wait for a binding another transaction holds on the same pin or key: the invitation's time is judged again at the end, on the statement clock
             if (await session.execute(select(func.clock_timestamp() >= GatewayInvitation.expires_at).where(GatewayInvitation.id == inv.id))).scalar_one():
                 raise _Refused("invitation_not_open")
@@ -377,8 +379,9 @@ async def confirm(
     if not genuine(presence, op="confirm", host_id=host_id, signed={
         "account_id": facts.account_user_id, "role": facts.max_role, "pin_type": facts.pin_type, "scope_hash": scope_hash(facts.org_id, [] if facts.project_id is None else [facts.project_id])}):
         return Result(False, "tuple_mismatch")
-    if facts.requires_approver or presence.requires_approver:
-        return Result(False, "approval_required")   # the binding needs the approver, or the person at this confirmation proved less than the Touch ID of an attested key   # the approver's record is the next piece (S3): until it exists such a binding is never confirmed
+    needs_approval = bool(facts.requires_approver or presence.requires_approver)
+    if needs_approval and not await approval_exists(session, binding_id=binding_id, generation=facts.generation, host_id=facts.host_id):
+        return Result(False, "approval_required")   # (the statement that confirms asks for the approval again, in itself: this read only gives the word)
     digest = _id_hash(attempt_handle)
     if digest is None:
         return Result(False, "refused")
@@ -397,7 +400,7 @@ async def confirm(
             if _id_hash(invitation_id) != inv.id_hash:
                 raise _Refused("tuple_mismatch")   # the invitation the person's evidence named is not the one this binding was made from
             if not await confirm_binding(session, binding_id=binding_id, generation=generation, attempt_handle_hash=digest, host_id=host_id, pin_id=pin_id, app_key_hash=app_key_hash,
-                                         host_instance_nonce=host_instance_nonce):
+                                         host_instance_nonce=host_instance_nonce, needs_approval=needs_approval):
                 raise _Refused("refused")
             inv.state = "consumed"
             await session.flush()
