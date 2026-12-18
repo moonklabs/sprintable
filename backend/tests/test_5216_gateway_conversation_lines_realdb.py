@@ -248,3 +248,29 @@ async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a
         assert r.status_code == 201, r.text[:200]
     finally:
         await _close(s["engine"], w)
+
+
+async def test_09_a_server_command_in_a_message_is_refused_for_a_gateway_session():
+    """codex round 1: `/priority [x](entity:story:<other project's story>) high` would change a story outside the bound project as the sender — a gateway session writes no story"""
+    s = await _scene(); w = s["w"]
+    try:
+        url = f"/api/v2/conversations/{s['r1']}/messages"
+        theirs = await _story(w, s["org"], s["q"])
+        before = (await w.sql("SELECT count(*) FROM chat_command_audit_logs")).scalar_one()
+        n = 0
+        for text in (f"/priority [Q](entity:story:{theirs}) high", "/done 1", f"/assign [Q](entity:story:{theirs}) Mate", "/priority 1 high", "/done"):
+            n += 1
+            r = await _call(w, s["tok"], "POST", url, json={"content": text, "mentioned_ids": [], "client_nonce": f"c-{n}"})
+            assert (r.status_code, _word(r)) == (403, "scope_forbidden"), text
+        assert (await w.sql("SELECT count(*) FROM chat_command_audit_logs")).scalar_one() == before      # nothing was run
+        # the person's OWN session is not touched by the refusal: their command is carried (a story that is not there is answered by the command's own card, the message is made)
+        email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
+        human = (await w.tokens(email))["access_token"]
+        r = await w.client.post(url, headers={"Authorization": f"Bearer {human}"}, json={"content": "/done 999999", "mentioned_ids": []})
+        assert r.status_code == 201, r.text[:200]
+        for text in ("hello", "/unknown-word x", "use /done later"):
+            n += 1
+            r = await _call(w, s["tok"], "POST", url, json={"content": text, "mentioned_ids": [], "client_nonce": f"c-{n}"})
+            assert r.status_code == 201, (text, r.text[:200])
+    finally:
+        await _close(s["engine"], w)

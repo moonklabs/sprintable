@@ -10,6 +10,8 @@ come from the session, a header or a query value can only AGREE with them.
   · `room_in_scope`      — a room the path names: it must be a room of the bound organization AND of the bound project; anything else answers the one 404 of a room that is not there
                            (a room of another project is not told apart from no room).
   · `work_item_in_scope` — the story / doc a message is tagged with must be one of the bound project.
+  · `refuse_server_command` — a gateway session's message is never a SERVER COMMAND (`/done` · `/priority` · `/assign`): those change a story as the sender, by an id the text names, and the story
+                           writes of the allow table are not rows (a command naming another project's story would walk round the project bound here).
   · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
 
 A person's own session (and an agent key) passes every function here untouched: they are about gateway sessions only.
@@ -107,3 +109,16 @@ def require_client_nonce(auth, client_nonce: str | None) -> None:
     gw = gateway_of(auth)
     if gw is not None and not client_nonce:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=CLIENT_NONCE_REQUIRED)
+
+
+def refuse_server_command(auth, content: str | None) -> None:
+    """a gateway session's message is not a server command (the catalog of `chat_command_catalog`): the command would act on a story by an id the text names, as the sender, outside the bound
+    project — and the story writes of the allow table are not rows. Any other text, a `/word` the catalog does not know included, is an ordinary message."""
+    if gateway_of(auth) is None or not content:
+        return
+    from app.services.chat_command_catalog import CATALOG
+    from app.services.command_classifier import classify_command
+
+    candidate = classify_command(content)
+    if candidate is not None and candidate.name in CATALOG:
+        raise _forbid()
