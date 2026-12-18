@@ -267,6 +267,11 @@ async def consume(
             inv = (await session.execute(select(GatewayInvitation).where(GatewayInvitation.id == found.id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
             if inv is None:
                 raise _Refused("invitation_not_found")   # the organization or the account was deleted while this waited, and took the invitation with it
+            # the whole tuple the person signed is the invitation's own (contract §3: `tuple_mismatch`): the binding id the server picked, the account, the role, the scope — read from the row this transaction holds locked, never
+            # from the caller; compared FIRST, before anything below is written (a lapsed attempt is ended only by a call that is for this invitation)
+            if not genuine(presence, op="consume", host_id=host_id, signed={
+                "binding_id": inv.planned_binding_id, "account_id": inv.account_user_id, "role": inv.max_role, "scope_hash": scope_hash(inv.org_id, [] if inv.project_id is None else [inv.project_id])}):
+                raise _Refused("tuple_mismatch")
             if inv.state == "locked" and inv.binding_id is not None and await abort_lapsed_binding(session, inv.binding_id):
                 # the attempt that held it lapsed (its binding is `aborted`; its pin and key stay spent): an ended attempt ends its invitation (one invitation = one binding id = one signed tuple) — a new try is a new invitation
                 inv.state = "expired"
@@ -289,10 +294,6 @@ async def consume(
                 raise _Refused("no_seat")
             if not parents.project:
                 raise _Refused("project_gone")   # the project the invitation was for is deleted (the bindings of it ended with it)
-            # the whole tuple the person signed is the invitation's own (contract §3: `tuple_mismatch`): the binding id the server picked, the account, the role, the scope — read from the row this transaction holds locked, never from the caller
-            if not genuine(presence, op="consume", host_id=host_id, signed={
-                "binding_id": inv.planned_binding_id, "account_id": inv.account_user_id, "role": inv.max_role, "scope_hash": scope_hash(inv.org_id, [] if inv.project_id is None else [inv.project_id])}):
-                raise _Refused("tuple_mismatch")
             handle = secrets.token_bytes(16).hex()
             try:
                 binding = await create_binding(

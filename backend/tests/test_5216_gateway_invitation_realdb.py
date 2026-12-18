@@ -500,6 +500,27 @@ async def test_11_an_attempt_whose_lease_ran_out_ends_its_invitation_and_keeps_i
         await _close(engine, w)
 
 
+async def test_11b_a_consume_whose_signed_tuple_is_not_the_rows_changes_nothing_not_even_a_lapse(monkeypatch):
+    """The tuple is compared FIRST, before anything is written: evidence for another account cannot end an attempt that has lapsed (or do anything else to the invitation)."""
+    import app.services.gateway_invitation as gi
+
+    engine, w = await _world()
+    try:
+        owner, _, org_id = await w.person(org=True)
+        plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
+        monkeypatch.setattr(gi, "LEASE_SECONDS", -5)
+        first = await _consume(w, plain)
+        assert first.ok
+        monkeypatch.setattr(gi, "LEASE_SECONDS", 120)
+        pin = _pin()
+        bad = await decide_for(w, "consume", pin["host_id"], values=await consume_values(w, plain, pin, account_id=str(uuid.uuid4())))
+        r = await _consume(w, plain, pin, presence=bad)
+        assert (r.ok, r.reason) == (False, "tuple_mismatch")
+        assert await _inv_state(w, plain) == "locked" and (await _binding(w, first.binding_id))["state"] == "pending", "nothing was written by the refused call"
+    finally:
+        await _close(engine, w)
+
+
 async def test_12_a_confirmation_does_not_seat_a_person_who_was_removed_and_needs_the_plans_room():
     engine, w = await _world()
     try:
