@@ -407,3 +407,30 @@ async def capture_review_verdict(
     except Exception:
         pass
     return {"recorded": True, "source": source or role_key, "result": result, "skipped_reason": None}
+
+
+async def capture_cross_review_verdict(
+    session: AsyncSession,
+    org_id: uuid.UUID,
+    story_id: uuid.UUID,
+    reviewer_member_id: uuid.UUID,
+    outcome: str,
+) -> dict[str, Any]:
+    """Record a cross-runtime review as a verdict without resolving the QA gate.
+
+    The merge gate's evidence (``merge_verdict_gate.record_cross_review_evidence``) is
+    the place this result is shown. ``role_key`` for ``capture_review_verdict`` would
+    also call ``resolve_gate_from_verdict`` and could approve or reject a pending QA
+    gate, which this review is not.
+    """
+    participation = await ensure_review_participation(session, org_id, story_id, reviewer_member_id, "qa")
+    if participation is None:
+        return {"recorded": False, "skipped_reason": "no_qa_role"}
+    result = "pass" if outcome == "PASS" else "fail"
+    await record_verdict(
+        session, org_id, participation.id,
+        source="cross_review",
+        result=result,
+        rounds=None,
+    )
+    return {"recorded": True, "source": "cross_review", "result": result, "skipped_reason": None}
