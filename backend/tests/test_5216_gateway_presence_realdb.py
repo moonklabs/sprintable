@@ -409,6 +409,10 @@ async def test_13_a_presence_is_sealed_and_for_one_step_and_one_host():
         assert not gp.genuine(dataclasses.replace(p, key_id="ab" * 32), op="consume", host_id=h)
         assert not gp.genuine(dataclasses.replace(p, host_id="other"), op="consume", host_id="other")
         assert not gp.genuine(dataclasses.replace(p, op="confirm"), op="confirm", host_id=h)
+        assert not gp.genuine(p, op="consume", host_id=h, signed={"a_field_that_was_never_signed": "x"}), "a value the step names that the evidence never carried"
+        assert gp.genuine(p, op="consume", host_id=h, signed={"host_id": h}) and not gp.genuine(p, op="consume", host_id=h, signed={"host_id": "other"})
+        assert not gp.genuine(dataclasses.replace(p, values=()), op="consume", host_id=h), "the signed values are under the seal too"
+        assert not gp.genuine(dataclasses.replace(p, values=p.values + (("pin_id", "pin-of-someone-else"),)), op="consume", host_id=h)
         assert gp.genuine(dataclasses.replace(p), op="consume", host_id=h), "an untouched copy is the same presence"
         with pytest.raises(dataclasses.FrozenInstanceError):
             p.requires_approver = False
@@ -446,16 +450,16 @@ async def test_15_a_confirmation_that_proved_less_than_the_consume_needs_the_app
         plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
         c = await _consume(w, plain)
         assert c.ok and c.requires_approver is False
-        weak = await sup.decide_for(w, "confirm", c.pin["host_id"], kind="password")
+        weak = await sup.decide_for(w, "confirm", c.pin["host_id"], kind="password", values=sup.confirm_values(c))
         r = await _confirm(w, c, presence=weak)
         assert (r.ok, r.reason) == (False, "approval_required"), "the password at the confirmation: the approver is needed"
         assert (await _binding(w, c.binding_id))["state"] == "pending"
-        strong = await sup.decide_for(w, "confirm", c.pin["host_id"])
+        strong = await sup.decide_for(w, "confirm", c.pin["host_id"], values=sup.confirm_values(c))
         assert (await _confirm(w, c, presence=strong)).ok
         # and the other way: a weak consume is not made strong by a strong confirmation
         plain2, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Lee")
         pin2 = _pin(host_id=_host())
-        c2 = await _consume(w, plain2, pin2, presence=await sup.decide_for(w, "consume", pin2["host_id"], kind="password"))
+        c2 = await _consume(w, plain2, pin2, presence=await sup.decide_for(w, "consume", pin2["host_id"], kind="password", values=sup.consume_values(plain2, pin2)))
         assert c2.ok and c2.requires_approver is True
         assert (await _confirm(w, c2)).reason == "approval_required"
     finally:

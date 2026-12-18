@@ -19,7 +19,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from tests.gateway_presence_support import decide_for
+from tests.gateway_presence_support import decide_for, values_for
 from tests.test_4752_account_delete_realdb import _close, _world
 
 _REAL_DB_URL = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
@@ -70,7 +70,7 @@ async def _run(w, fn, *a, **kw):
 async def _invite(w, org_id, by, **kw):
     from app.services import gateway_invitation as gi
     host = kw.pop("host_id", "host-of-the-owner")
-    presence = kw.pop("presence", None) or await decide_for(w, "create_invitation", host)
+    presence = kw.pop("presence", None) or await decide_for(w, "create_invitation", host, values=values_for("create_invitation", host, kind=kw.get("kind"), org_id=org_id))
     return await _run(w, lambda s, **k: gi.create_invitation(s, host_id=host, presence=presence, org_id=org_id, created_by=by, **k), **kw)
 
 
@@ -78,7 +78,10 @@ async def _consume(w, plain, pin=None, **over):
     from app.services import gateway_invitation as gi
     pin = pin or _pin()
     weak = over.pop("weak", False)
-    presence = over.pop("presence", None) or await decide_for(w, "consume", over.get("host_id", pin["host_id"]), weak=weak)
+    host = over.get("host_id", pin["host_id"])
+    args = {**pin, **over}
+    presence = over.pop("presence", None) or await decide_for(w, "consume", host, weak=weak, values=values_for(
+        "consume", host, invitation_id=plain, pin_id=args["pin_id"], app_key_hash=args["app_key_hash"], pin_type=args.get("pin_type"), host_instance_nonce=args["host_instance_nonce"]))
     r = await _run(w, lambda s, **k: gi.consume(s, invitation_id=plain, presence=presence, **{**pin, **k}), **over)
     r.pin = pin
     return r
@@ -91,7 +94,9 @@ async def _confirm(w, c, **over):
     args.update(over)
     weak = args.pop("weak", False)
     if "presence" not in args:
-        args["presence"] = await decide_for(w, "confirm", args["host_id"], weak=weak)
+        args["presence"] = await decide_for(w, "confirm", args["host_id"], weak=weak, values=values_for(
+            "confirm", args["host_id"], binding_id=args["binding_id"], generation=args["generation"], attempt_handle=args["attempt_handle"], pin_id=args["pin_id"],
+            app_key_hash=args["app_key_hash"], host_instance_nonce=args["host_instance_nonce"]))
     return await _run(w, lambda s, **k: gi.confirm(s, **k), **args)
 
 
@@ -518,10 +523,10 @@ async def test_14_a_presence_is_spent_once_and_is_taken_only_for_its_own_step_t2
         owner, _, org_id = await w.person(org=True)
         plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
         pin = _pin()
-        presence = await decide_for(w, "consume", pin["host_id"])
+        presence = await decide_for(w, "consume", pin["host_id"], values=values_for("consume", pin["host_id"], invitation_id=plain, pin_id=pin["pin_id"], app_key_hash=pin["app_key_hash"], pin_type=pin["pin_type"], host_instance_nonce=pin["host_instance_nonce"]))
         first = await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=presence, **pin))
         assert first.ok
-        again = await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=presence, **_pin(host_id=pin["host_id"])))
+        again = await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=presence, **pin))
         assert (again.ok, again.reason) == (False, "nonce_invalid"), "the same proof of presence cannot be used for a second call"
         # what is not a `Presence` out of `decide` for THIS step and THIS host is refused before anything is read
         mine = await decide_for(w, "confirm", pin["host_id"])
@@ -536,7 +541,8 @@ async def test_14_a_presence_is_spent_once_and_is_taken_only_for_its_own_step_t2
         c.pin = pin
         reuse = await _confirm(w, c, presence=presence)   # the consume's proof cannot be used by the confirmation
         assert (reuse.ok, reuse.reason) == (False, "presence_invalid")
-        ok = await decide_for(w, "confirm", pin["host_id"])
+        ok = await decide_for(w, "confirm", pin["host_id"], values=values_for("confirm", pin["host_id"], binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle,
+                                                                           pin_id=pin["pin_id"], app_key_hash=pin["app_key_hash"], host_instance_nonce=pin["host_instance_nonce"]))
         assert (await _confirm(w, c, presence=ok)).ok
         stale = await _confirm(w, c, presence=ok)
         assert (stale.ok, stale.reason) == (False, "nonce_invalid"), "and the confirmation's own proof is spent as well"
@@ -793,6 +799,87 @@ async def test_23_the_checks_of_an_invitation():
 
 # ── conditions that two layers hold, each pinned where it is made ───────────────────────────────────────────────────────────────────────────────
 
+async def test_14b_a_presence_is_for_the_values_the_person_signed_and_for_a_spend_that_stands_and_is_fresh():
+    """codex round 2: a presence signed for one pin, key or handle does not carry a step that uses another; a presence whose spend rolled back, or is older than 60 s, carries nothing."""
+    import app.services.gateway_invitation as gi
+    import app.services.gateway_presence as gp
+    from tests import gateway_presence_support as sup
+
+    engine, w = await _world()
+    try:
+        owner, _, org_id = await w.person(org=True)
+        plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
+        pin = _pin()
+        host = pin["host_id"]
+        signed = values_for("consume", host, invitation_id=plain, pin_id=pin["pin_id"], app_key_hash=pin["app_key_hash"], pin_type=pin["pin_type"], host_instance_nonce=pin["host_instance_nonce"])
+        presence = await decide_for(w, "consume", host, values=signed)
+        for field, other in (("pin_id", "pin-of-someone-else"), ("app_key_hash", "f" * 64), ("host_instance_nonce", "inst-other"), ("pin_type", "approver")):
+            r = await _run(w, lambda s, f=field, o=other: gi.consume(s, invitation_id=plain, presence=presence, **{**pin, f: o}))
+            assert (r.ok, r.reason) == (False, "presence_invalid"), field
+        r = await _run(w, lambda s: gi.consume(s, invitation_id=plain + "0", presence=presence, **pin))
+        assert (r.ok, r.reason) == (False, "presence_invalid"), "another invitation"
+        assert (await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=presence, **pin))).ok, "the refusals spent nothing: the same presence still carries the call it was signed for"
+
+        # the confirmation: one field at a time, the presence was signed for another value than the call uses (each decision spends its own nonce)
+        plain_c, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Han")
+        c = await _consume(w, plain_c, _pin())
+        assert c.ok
+        real = dict(binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle, pin_id=c.pin["pin_id"], app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"])
+        for field in real:
+            other = {**real, field: "7" if field == "generation" else "another-" + field}
+            p = await decide_for(w, "confirm", c.pin["host_id"], values=values_for("confirm", c.pin["host_id"], **other))
+            r = await _confirm(w, c, presence=p)
+            assert (r.ok, r.reason) == (False, "presence_invalid"), field
+        # the invitation: signed for another kind / another organization
+        p = await decide_for(w, "create_invitation", "host-of-the-owner", values=values_for("create_invitation", "host-of-the-owner", kind="self", org_id=org_id))
+        with pytest.raises(gi.GatewayInvitationError) as e:
+            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, kind="invited", new_person_name="Park"))
+        assert e.value.code == "presence_invalid"
+
+        # a spend that rolled back: the nonce is unspent again, the object must not carry a step
+        owner2, _, org2 = await w.person(org=True)
+        plain2, _ = await _invite(w, org2, owner2, kind="invited", new_person_name="Lee")
+        pin2 = _pin()
+        v2 = values_for("consume", pin2["host_id"], invitation_id=plain2, pin_id=pin2["pin_id"], app_key_hash=pin2["app_key_hash"], pin_type=pin2["pin_type"], host_instance_nonce=pin2["host_instance_nonce"])
+        await sup.put_key(w, sup.ATTESTED, "attested")
+        ev = await sup.evidence(w, "consume", pin2["host_id"], v2)
+        async with w.Session() as s:
+            lost = await gp.decide(s, op="consume", host_id=pin2["host_id"], values=v2, evidence=ev)
+            await s.rollback()
+        r = await _run(w, lambda s: gi.consume(s, invitation_id=plain2, presence=lost, **pin2))
+        assert (r.ok, r.reason) == (False, "nonce_invalid"), "its spend was rolled back"
+
+        # the same for the other two steps: a spend that rolled back (the nonce is unspent again) carries neither a confirmation nor an invitation
+        c3 = await _consume(w, plain2, _pin())
+        assert c3.ok
+        await sup.put_key(w, sup.ATTESTED, "attested")
+        cv = sup.confirm_values(c3)
+        ev = await sup.evidence(w, "confirm", c3.pin["host_id"], cv)
+        async with w.Session() as s:
+            lost_c = await gp.decide(s, op="confirm", host_id=c3.pin["host_id"], values=cv, evidence=ev)
+            await s.rollback()
+        r = await _confirm(w, c3, presence=lost_c)
+        assert (r.ok, r.reason) == (False, "nonce_invalid"), "a confirmation whose proof's spend was rolled back"
+        iv = values_for("create_invitation", "host-of-the-owner", kind="invited", org_id=org2)
+        ev = await sup.evidence(w, "create_invitation", "host-of-the-owner", iv)
+        async with w.Session() as s:
+            lost_i = await gp.decide(s, op="create_invitation", host_id="host-of-the-owner", values=iv, evidence=ev)
+            await s.rollback()
+        with pytest.raises(gi.GatewayInvitationError) as e:
+            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=lost_i, org_id=org2, created_by=owner2, kind="invited", new_person_name="Choi"))
+        assert e.value.code == "nonce_invalid"
+
+        # a spend older than 60 s (the clock is the database's: move the row, not our wait)
+        held = await decide_for(w, "consume", pin2["host_id"], values=v2)
+        async with w.Session() as s:
+            await s.execute(text("UPDATE gateway_presence_nonces SET used_at = used_at - interval '2 minutes', issued_at = issued_at - interval '2 minutes' WHERE nonce = :n"), {"n": held.nonce})
+            await s.commit()
+        r = await _run(w, lambda s: gi.consume(s, invitation_id=plain2, presence=held, **pin2))
+        assert (r.ok, r.reason) == (False, "nonce_invalid"), "its spend is older than 60 s"
+    finally:
+        await _close(engine, w)
+
+
 async def test_24_the_lease_is_judged_at_the_moment_of_the_statement_not_at_the_start_of_the_transaction(monkeypatch):
     """A confirmation whose transaction began while the lease was alive but whose statement runs after it ran out is refused (the database sleeps; no wall-clock budget of ours)."""
     import app.services.gateway_invitation as gi
@@ -803,7 +890,8 @@ async def test_24_the_lease_is_judged_at_the_moment_of_the_statement_not_at_the_
         monkeypatch.setattr(gi, "LEASE_SECONDS", 2)
         plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
         c = await _consume(w, plain)
-        held = await decide_for(w, "confirm", c.pin["host_id"])
+        held = await decide_for(w, "confirm", c.pin["host_id"], values=values_for("confirm", c.pin["host_id"], binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle,
+                                                                                    pin_id=c.pin["pin_id"], app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"]))
         async with w.Session() as s:
             await s.execute(text("SELECT now()"))   # the transaction starts: now() is fixed from here
             alive = (await s.execute(text("SELECT lease_expires_at > now() FROM gateway_bindings WHERE id = :i"), {"i": c.binding_id})).scalar_one()
@@ -879,7 +967,7 @@ async def test_27_taking_an_invitation_back_reads_it_after_whoever_holds_it_is_d
         pin = _pin()
         holder = w.Session()
         try:
-            taken = await gi.consume(holder, invitation_id=plain, presence=await decide_for(w, "consume", pin["host_id"]), **pin)   # holds the invitation row, not committed
+            taken = await gi.consume(holder, invitation_id=plain, presence=await decide_for(w, "consume", pin["host_id"], values=values_for("consume", pin["host_id"], invitation_id=plain, pin_id=pin["pin_id"], app_key_hash=pin["app_key_hash"], pin_type=pin["pin_type"], host_instance_nonce=pin["host_instance_nonce"])), **pin)   # holds the invitation row, not committed
             assert taken.ok
             task = asyncio.create_task(_run(w, revoke_invitation, inv.id))
             await _wait_blocked(w, "gateway_invitations")
@@ -1228,7 +1316,7 @@ async def test_42_an_invitations_time_is_the_time_it_was_made_not_the_time_the_t
     engine, w = await _world()
     try:
         owner, _, org_id = await w.person(org=True)
-        held = await decide_for(w, "create_invitation", "host-of-the-owner")
+        held = await decide_for(w, "create_invitation", "host-of-the-owner", values=values_for("create_invitation", "host-of-the-owner", kind="invited", org_id=org_id))
         async with w.Session() as s:
             from app.services import gateway_invitation as gi
             await s.execute(text("SELECT now()"))                 # the transaction begins: now() stands still from here

@@ -66,24 +66,31 @@ class Presence:
     nonce: bytes
     requires_approver: bool
     key_id: str | None
+    values: tuple[tuple[str, str], ...] = ()      # the request values the evidence was for (sorted name/value pairs): what the step is about to use must be among them
     _seal: bytes = field(default=b"", repr=False, compare=False)
 
 
-def _seal_of(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None) -> bytes:
+def _seal_of(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None, values: tuple[tuple[str, str], ...]) -> bytes:
     body = b"".join(_lp(x) for x in (op.encode(), host_id.encode(), nonce, b"1" if requires_approver else b"0", (key_id or "").encode()))
+    body += b"".join(_lp(k.encode()) + _lp(v.encode()) for k, v in values)
     return hmac.new(_SEAL_KEY, body, hashlib.sha256).digest()
 
 
-def _sealed(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None) -> Presence:
-    return Presence(op, host_id, nonce, requires_approver, key_id, _seal_of(op, host_id, nonce, requires_approver, key_id))
+def _sealed(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None, values: Mapping[str, str]) -> Presence:
+    pairs = tuple(sorted((k, v) for k, v in values.items()))
+    return Presence(op, host_id, nonce, requires_approver, key_id, pairs, _seal_of(op, host_id, nonce, requires_approver, key_id, pairs))
 
 
-def genuine(presence: object, *, op: str, host_id: str) -> bool:
-    """`presence` came out of `decide` for THIS operation and THIS host, with the values `decide` gave it (a step takes nothing that was made for another, or edited)."""
+def genuine(presence: object, *, op: str, host_id: str, signed: Mapping[str, object] | None = None) -> bool:
+    """`presence` came out of `decide` for THIS operation and THIS host, with the values `decide` gave it (a step takes nothing that was made for another, or edited). `signed` — the request values the step is about to
+    use (name → value): each must be the value the evidence was for (None counts as the empty string); a step that uses another pin, key, handle … than the one the person's evidence named is refused."""
     if not isinstance(presence, Presence) or not isinstance(presence._seal, bytes) or presence.op != op or presence.host_id != host_id:
         return False
     try:
-        return hmac.compare_digest(presence._seal, _seal_of(presence.op, presence.host_id, presence.nonce, presence.requires_approver, presence.key_id))
+        if not hmac.compare_digest(presence._seal, _seal_of(presence.op, presence.host_id, presence.nonce, presence.requires_approver, presence.key_id, presence.values)):
+            return False
+        have = dict(presence.values)
+        return all(k in have and have[k] == ("" if v is None else str(v)) for k, v in (signed or {}).items())
     except (AttributeError, TypeError, UnicodeError, PresenceError):
         return False
 
@@ -158,6 +165,16 @@ async def _spend(session: AsyncSession, nonce: bytes, host_id: str, used_for: st
         raise PresenceError("presence_stale")
 
 
+async def still_spent(session: AsyncSession, presence: Presence) -> bool:
+    """The step that takes a presence asks the database whether its nonce is spent HERE (this transaction sees the spend: a spend that was rolled back is not) for this host (the nonce is the row's key, and only `decide` spends it, for the presence's own operation), and whether the spend is fresh
+    (not more than 60 s ago by the database clock): a presence that was held back, or whose transaction rolled back, does not carry a later step."""
+    got = (await session.execute(
+        text("SELECT 1 FROM gateway_presence_nonces WHERE nonce = :n AND host_id = :h AND used_at IS NOT NULL AND used_at >= clock_timestamp() - interval '60 seconds'"),
+        {"n": presence.nonce, "h": presence.host_id},
+    )).first()
+    return got is not None
+
+
 async def key_state(session: AsyncSession, key_id: str | None) -> str:
     """`none` | `unattested` | `attested` — what `presence_challenge` shows (a hint)."""
     if not key_id:
@@ -219,9 +236,9 @@ async def decide(session: AsyncSession, *, op: str, host_id: str, values: Mappin
     message = operation_message(op, values, ev.key_id or "", ev.nonce) if ev.kind == "se" else b""
     await _spend(session, ev.nonce, host_id, op)
     if ev.kind == "password":
-        return _sealed(op, host_id, ev.nonce, True, None)         # R1
+        return _sealed(op, host_id, ev.nonce, True, None, values)         # R1
     # the key's state is read NOW, and held (FOR SHARE) until this transaction ends: the one step that changes it waits (R2 · R10)
     row = (await session.execute(text("SELECT public_key, state FROM gateway_presence_keys WHERE key_id = :k FOR SHARE"), {"k": ev.key_id})).first()
     if row is None or not _verify(bytes(row.public_key), ev.sig, message):
         raise PresenceError("presence_bad_signature")
-    return _sealed(op, host_id, ev.nonce, row.state != "attested", ev.key_id)
+    return _sealed(op, host_id, ev.nonce, row.state != "attested", ev.key_id, values)

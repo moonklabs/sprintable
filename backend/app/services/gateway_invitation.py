@@ -37,7 +37,7 @@ from app.models.gateway_invitation import GatewayInvitation, GatewayUsedNonce
 from app.models.organization import Organization
 from app.models.project import OrgMember, Project
 from app.models.user import User
-from app.services.gateway_presence import Presence, genuine
+from app.services.gateway_presence import Presence, genuine, still_spent
 from app.services.gateway_binding import (
     GatewayBindingError,
     ROLES,
@@ -118,9 +118,9 @@ async def create_invitation(
     """Returns `(id, row)`; the id is the only time it is seen. Raises `GatewayInvitationError`: bad_kind · bad_max_role · invited_role_too_high · bad_target · creator_not_allowed · bad_project ·
     account_unavailable · account_not_verified · use_self_kind · bad_name · plan_limit · presence_invalid · nonce_invalid. The `presence` is what `gateway_presence.decide` made of THIS operation's evidence
     at THIS host: an invitation is made by someone who was at the computer. Its `requires_approver` is not kept — it belongs to the steps that bind a computer."""
-    if not genuine(presence, op="create_invitation", host_id=host_id):
+    if not genuine(presence, op="create_invitation", host_id=host_id, signed={"kind": kind, "org_id": org_id}):
         raise GatewayInvitationError("presence_invalid")
-    if not await _spend_nonce(session, presence.nonce, "create_invitation"):
+    if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "create_invitation"):
         raise GatewayInvitationError("nonce_invalid")
     if kind not in ("self", "invited"):
         raise GatewayInvitationError("bad_kind")
@@ -233,9 +233,9 @@ async def consume(
 ) -> Result:
     """A computer takes an invitation. Refusals (`reason`): nonce_invalid · invitation_not_found · invitation_not_open · invitation_locked · account_unavailable · pin_already_bound · key_already_bound ·
     bad_pin_type · bad_app_key_hash · bad_host_id · bad_pin_id · bad_host_instance · presence_invalid. `requires_approver` of the binding is what the presence decided (an approver must approve before it is confirmed)."""
-    if not genuine(presence, op="consume", host_id=host_id):
+    if not genuine(presence, op="consume", host_id=host_id, signed={"invitation_id": invitation_id, "pin_id": pin_id, "app_key_hash": app_key_hash, "pin_type": pin_type, "host_instance_nonce": host_instance_nonce}):
         return Result(False, "presence_invalid")
-    if not await _spend_nonce(session, presence.nonce, "consume"):
+    if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "consume"):
         return Result(False, "nonce_invalid")
     requires_approver = presence.requires_approver
     digest = _id_hash(invitation_id)
@@ -352,9 +352,9 @@ async def confirm(
 ) -> Result:
     """Confirm a pending binding. Refusals: presence_invalid · nonce_invalid · not_found · not_pending · no_seat · plan_limit · invitation_not_locked · refused (the statement's conditions did not all hold: another generation,
     another handle, a lapsed lease, another host instance, an approver still needed …) · approval_required. A refusal keeps nothing — not the seat, not the invitation's state — and means «give up this attempt»."""
-    if not genuine(presence, op="confirm", host_id=host_id):
+    if not genuine(presence, op="confirm", host_id=host_id, signed={"binding_id": binding_id, "generation": generation, "attempt_handle": attempt_handle, "pin_id": pin_id, "app_key_hash": app_key_hash, "host_instance_nonce": host_instance_nonce}):
         return Result(False, "presence_invalid")
-    if not await _spend_nonce(session, presence.nonce, "confirm"):
+    if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "confirm"):
         return Result(False, "nonce_invalid")
     facts = await binding_facts(session, binding_id)
     if facts is None:

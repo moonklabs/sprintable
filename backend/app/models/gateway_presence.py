@@ -8,6 +8,8 @@ from app.core.database import Base
 
 
 class GatewayPresenceKey(Base):
+    """The table's rules are the migration's (0522): the point is checked ON the curve by `gateway_presence_point_ok`, and a trigger lets a key be born only `unattested` and move only forward. This model carries the
+    shape and the checks that are plain SQL; a schema made from it alone (`create_all`, tests only) lacks the function and the trigger, as the model of the gateway bindings lacks its own."""
     __tablename__ = "gateway_presence_keys"
     __table_args__ = (
         CheckConstraint("octet_length(public_key) = 65 AND get_byte(public_key, 0) = 4", name="ck_gateway_presence_keys_point"),

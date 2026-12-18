@@ -45,6 +45,21 @@ async def challenge(w, host_id: str, key_id: str | None = None) -> dict:
     return r
 
 
+def values_for(op: str, host_id: str, **args) -> dict:
+    """The signed values of a step, made from the arguments the step will be called with (None → the empty string, anything else → its `str`): what a door that reads one request does."""
+    return default_values(op, host_id, **{k: ("" if v is None else str(v)) for k, v in args.items()})
+
+
+def consume_values(plain: str, pin: dict) -> dict:
+    return values_for("consume", pin["host_id"], invitation_id=plain, pin_id=pin["pin_id"], app_key_hash=pin["app_key_hash"], pin_type=pin.get("pin_type"), host_instance_nonce=pin["host_instance_nonce"])
+
+
+def confirm_values(c) -> dict:
+    """The signed values of the confirmation of a consumed binding `c` (what `_confirm` of the invitation tests calls the step with)."""
+    return values_for("confirm", c.pin["host_id"], binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle, pin_id=c.pin["pin_id"],
+                      app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"])
+
+
 def default_values(op: str, host_id: str, **over) -> dict:
     v = {n: f"{n}-value" for n in gp.MESSAGE_FIELDS[op]}
     v["host_id"] = host_id
