@@ -62,7 +62,7 @@ async def create_binding(
     session: AsyncSession, *, host_id: str, pin_id: str, app_key_hash: str, pin_type: str | None, kind: str,
     org_id: uuid.UUID, account_user_id: uuid.UUID, max_role: str, requires_approver: bool = False,
     project_id: uuid.UUID | None = None, invitation_id: uuid.UUID | None = None, host_instance_nonce: str | None = None,
-    attempt_handle_hash: bytes | None = None, lease_seconds: int | None = None,
+    attempt_handle_hash: bytes | None = None, lease_seconds: int | None = None, binding_id: uuid.UUID | None = None,
 ) -> GatewayBinding:
     """A new `pending` binding. Raises `GatewayBindingError` with one of: bad_host_id · bad_pin_id · bad_app_key_hash · bad_pin_type · bad_kind · bad_max_role · invited_role_too_high ·
     pin_already_bound · key_already_bound."""
@@ -79,7 +79,7 @@ async def create_binding(
     if kind == "invited" and max_role != "member":
         raise GatewayBindingError("invited_role_too_high")
     row = GatewayBinding(
-        id=uuid.uuid4(), host_id=host_id, pin_id=pin_id, app_key_hash=app_key_hash, pin_type=pin_type, kind=kind, org_id=org_id,
+        id=binding_id or uuid.uuid4(), host_id=host_id, pin_id=pin_id, app_key_hash=app_key_hash, pin_type=pin_type, kind=kind, org_id=org_id,
         account_user_id=account_user_id, max_role=max_role, requires_approver=bool(requires_approver), state="pending", generation=0,
         project_id=project_id, invitation_id=invitation_id, host_instance_nonce=host_instance_nonce, attempt_handle_hash=attempt_handle_hash,
         lease_expires_at=(func.clock_timestamp() + timedelta(seconds=lease_seconds)) if lease_seconds is not None else None,
@@ -184,7 +184,7 @@ async def binding_facts(session: AsyncSession, binding_id: uuid.UUID):
     """The fixed values of a binding and where it stands (a read, no lock): organization · account · invitation · state · generation — what a caller needs to take its locks in the one order before it writes."""
     return (await session.execute(
         select(GatewayBinding.id, GatewayBinding.org_id, GatewayBinding.account_user_id, GatewayBinding.invitation_id, GatewayBinding.state, GatewayBinding.generation,
-               GatewayBinding.requires_approver, GatewayBinding.max_role, GatewayBinding.kind, GatewayBinding.project_id)
+               GatewayBinding.requires_approver, GatewayBinding.max_role, GatewayBinding.kind, GatewayBinding.project_id, GatewayBinding.pin_type)
         .where(GatewayBinding.id == binding_id)
     )).one_or_none()
 
