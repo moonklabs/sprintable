@@ -12,7 +12,7 @@ nonce is issued by the server, valid once for 60 s; the signature is checked; `r
     attempt handle (returned once, kept hashed), and the invitation is `locked`.
   · `confirm` — ONE conditional statement turns the binding `confirmed` (see `confirm_binding`), in the same savepoint as the seat the person needs in the organization (made here for a new person) and the
     invitation turning `consumed`: if the statement changes nothing, the savepoint is rolled back and NOTHING is kept — not the seat, not the invitation's new state.
-  · `abort` — the attempt gives up: the same three values must match (binding · generation · attempt handle); the invitation is open again.
+  · `abort` — the attempt gives up: the same three values must match (binding · generation · attempt handle); the invitation ends with it (`expired`): a new try is a new invitation.
   · `revoke_invitation` — the owner takes it back: the invitation is `revoked` and its binding, pending or confirmed, ends in the same transaction.
 
 Lock order, outermost first: the ACCOUNTS · the ORGANIZATION · the PROJECT (all FOR SHARE: the deleters of those hold their own row first) · the person's SEAT row · the INVITATION row · the BINDING rows (a removal, an account / organization / project deletion ends the invitations first, then the bindings — `gateway_binding._end_invitations`).
@@ -37,7 +37,7 @@ from app.models.gateway_invitation import GatewayInvitation, GatewayUsedNonce
 from app.models.organization import Organization
 from app.models.project import OrgMember, Project
 from app.models.user import User
-from app.services.gateway_presence import Presence, genuine, still_spent
+from app.services.gateway_presence import Presence, genuine, scope_hash, still_spent
 from app.services.gateway_binding import (
     GatewayBindingError,
     ROLES,
@@ -200,7 +200,7 @@ async def create_invitation(
     plain = secrets.token_bytes(16).hex()
     row = GatewayInvitation(
         id=uuid.uuid4(), id_hash=_sha(bytes.fromhex(plain)), org_id=org_id, project_id=project_id, created_by=created_by, account_user_id=account_id, kind=kind, max_role=max_role,
-        state="open", expires_at=func.clock_timestamp() + timedelta(seconds=ttl_s), seat_on_confirm=needs_seat,
+        state="open", expires_at=func.clock_timestamp() + timedelta(seconds=ttl_s), seat_on_confirm=needs_seat, planned_binding_id=uuid.uuid4(),
     )
     session.add(row)
     await session.flush()
@@ -234,11 +234,11 @@ async def _spend_nonce(session: AsyncSession, nonce: object, used_for: str) -> b
 
 
 async def consume(
-    session: AsyncSession, *, invitation_id: str, host_id: str, pin_id: str, app_key_hash: str, pin_type: str | None, host_instance_nonce: str, presence: Presence,
+    session: AsyncSession, *, invitation_id: str, binding_id: uuid.UUID, host_id: str, pin_id: str, app_key_hash: str, pin_type: str | None, host_instance_nonce: str, presence: Presence,
 ) -> Result:
-    """A computer takes an invitation. Refusals (`reason`): nonce_invalid · invitation_not_found · invitation_not_open · invitation_locked · account_unavailable · pin_already_bound · key_already_bound ·
-    bad_pin_type · bad_app_key_hash · bad_host_id · bad_pin_id · bad_host_instance · presence_invalid. `requires_approver` of the binding is what the presence decided (an approver must approve before it is confirmed)."""
-    if not genuine(presence, op="consume", host_id=host_id, signed={"invitation_id": invitation_id, "pin_id": pin_id, "app_key_hash": app_key_hash, "pin_type": pin_type, "host_instance_nonce": host_instance_nonce}):
+    """A computer takes an invitation. `binding_id` is the one the server picked for the invitation (`planned_binding_id`; the creation returned it): the evidence signs it and it is compared with the row — it is never used as given. Refusals (`reason`): nonce_invalid · invitation_not_found · invitation_not_open · invitation_locked · account_unavailable · pin_already_bound · key_already_bound ·
+    bad_pin_type · bad_app_key_hash · bad_host_id · bad_pin_id · bad_host_instance · tuple_mismatch · presence_invalid. `requires_approver` of the binding is what the presence decided (an approver must approve before it is confirmed)."""
+    if not genuine(presence, op="consume", host_id=host_id, signed={"invitation_id": invitation_id, "binding_id": binding_id, "pin_id": pin_id, "app_key_hash": app_key_hash, "pin_type": pin_type, "host_instance_nonce": host_instance_nonce}):
         return Result(False, "presence_invalid")
     if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "consume"):
         return Result(False, "nonce_invalid")
@@ -268,8 +268,10 @@ async def consume(
             if inv is None:
                 raise _Refused("invitation_not_found")   # the organization or the account was deleted while this waited, and took the invitation with it
             if inv.state == "locked" and inv.binding_id is not None and await abort_lapsed_binding(session, inv.binding_id):
-                inv.state, inv.binding_id = "open", None   # the attempt that held it lapsed: it is free again (the binding is `aborted` — its pin and key stay spent)
+                # the attempt that held it lapsed (its binding is `aborted`; its pin and key stay spent): an ended attempt ends its invitation (one invitation = one binding id = one signed tuple) — a new try is a new invitation
+                inv.state = "expired"
                 await session.flush()
+                return Result(False, "invitation_not_open")   # leaves the savepoint WITHOUT raising: the lapse is kept
             if inv.state == "locked":
                 raise _Refused("invitation_locked")
             expired = (await session.execute(select(func.clock_timestamp() >= GatewayInvitation.expires_at).where(GatewayInvitation.id == inv.id))).scalar_one()
@@ -287,12 +289,16 @@ async def consume(
                 raise _Refused("no_seat")
             if not parents.project:
                 raise _Refused("project_gone")   # the project the invitation was for is deleted (the bindings of it ended with it)
+            # the whole tuple the person signed is the invitation's own (contract §3: `tuple_mismatch`): the binding id the server picked, the account, the role, the scope — read from the row this transaction holds locked, never from the caller
+            if not genuine(presence, op="consume", host_id=host_id, signed={
+                "binding_id": inv.planned_binding_id, "account_id": inv.account_user_id, "role": inv.max_role, "scope_hash": scope_hash(inv.org_id, [] if inv.project_id is None else [inv.project_id])}):
+                raise _Refused("tuple_mismatch")
             handle = secrets.token_bytes(16).hex()
             try:
                 binding = await create_binding(
                     session, host_id=host_id, pin_id=pin_id, app_key_hash=app_key_hash, pin_type=pin_type, kind=inv.kind, org_id=inv.org_id, account_user_id=inv.account_user_id,
                     max_role=inv.max_role, requires_approver=requires_approver, project_id=inv.project_id, invitation_id=inv.id, host_instance_nonce=host_instance_nonce,
-                    attempt_handle_hash=_sha(bytes.fromhex(handle)), lease_seconds=LEASE_SECONDS,
+                    attempt_handle_hash=_sha(bytes.fromhex(handle)), lease_seconds=LEASE_SECONDS, binding_id=inv.planned_binding_id,
                 )
             except GatewayBindingError as exc:
                 raise _Refused(exc.code) from None
@@ -353,11 +359,11 @@ async def _ensure_seat(session: AsyncSession, *, org_id: uuid.UUID, account_user
 
 
 async def confirm(
-    session: AsyncSession, *, binding_id: uuid.UUID, generation: int, attempt_handle: str, host_id: str, pin_id: str, app_key_hash: str, host_instance_nonce: str, presence: Presence,
+    session: AsyncSession, *, binding_id: uuid.UUID, invitation_id: str, generation: int, attempt_handle: str, host_id: str, pin_id: str, app_key_hash: str, host_instance_nonce: str, presence: Presence,
 ) -> Result:
-    """Confirm a pending binding. Refusals: presence_invalid · nonce_invalid · not_found · not_pending · no_seat · plan_limit · invitation_not_locked · refused (the statement's conditions did not all hold: another generation,
+    """Confirm a pending binding. Refusals: presence_invalid · nonce_invalid · tuple_mismatch · not_found · not_pending · no_seat · plan_limit · invitation_not_locked · refused (the statement's conditions did not all hold: another generation,
     another handle, a lapsed lease, another host instance, an approver still needed …) · approval_required. A refusal keeps nothing — not the seat, not the invitation's state — and means «give up this attempt»."""
-    if not genuine(presence, op="confirm", host_id=host_id, signed={"binding_id": binding_id, "generation": generation, "attempt_handle": attempt_handle, "pin_id": pin_id, "app_key_hash": app_key_hash, "host_instance_nonce": host_instance_nonce}):
+    if not genuine(presence, op="confirm", host_id=host_id, signed={"binding_id": binding_id, "invitation_id": invitation_id, "generation": generation, "attempt_handle": attempt_handle, "pin_id": pin_id, "app_key_hash": app_key_hash, "host_instance_nonce": host_instance_nonce}):
         return Result(False, "presence_invalid")
     if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "confirm"):
         return Result(False, "nonce_invalid")
@@ -366,6 +372,10 @@ async def confirm(
         return Result(False, "not_found")
     if facts.state != "pending":
         return Result(False, "not_pending")
+    # the tuple the person signed is the binding's own (contract §3): account · role · scope · pin type are read from the binding row (fixed at its insert — a trigger lets none change); the invitation is the one this binding came from
+    if not genuine(presence, op="confirm", host_id=host_id, signed={
+        "account_id": facts.account_user_id, "role": facts.max_role, "pin_type": facts.pin_type, "scope_hash": scope_hash(facts.org_id, [] if facts.project_id is None else [facts.project_id])}):
+        return Result(False, "tuple_mismatch")
     if facts.requires_approver or presence.requires_approver:
         return Result(False, "approval_required")   # the binding needs the approver, or the person at this confirmation proved less than the Touch ID of an attested key   # the approver's record is the next piece (S3): until it exists such a binding is never confirmed
     digest = _id_hash(attempt_handle)
@@ -383,6 +393,8 @@ async def confirm(
             inv = (await session.execute(select(GatewayInvitation).where(GatewayInvitation.id == facts.invitation_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
             if inv is None or inv.state != "locked" or inv.binding_id != binding_id:
                 raise _Refused("invitation_not_locked")
+            if _id_hash(invitation_id) != inv.id_hash:
+                raise _Refused("tuple_mismatch")   # the invitation the person's evidence named is not the one this binding was made from
             if not await confirm_binding(session, binding_id=binding_id, generation=generation, attempt_handle_hash=digest, host_id=host_id, pin_id=pin_id, app_key_hash=app_key_hash,
                                          host_instance_nonce=host_instance_nonce):
                 raise _Refused("refused")
@@ -397,7 +409,7 @@ async def confirm(
 
 
 async def abort(session: AsyncSession, *, binding_id: uuid.UUID, generation: int, attempt_handle: str) -> Result:
-    """The attempt gives up. Only the attempt that made the binding can: its id, the generation it saw and its handle must all match, or nothing changes (`refused`). On success the invitation is open again."""
+    """The attempt gives up. Only the attempt that made the binding can: its id, the generation it saw and its handle must all match, or nothing changes (`refused`). On success the invitation is ended too (`expired`): one invitation = one binding id = one signed tuple; a new try needs a new invitation."""
     digest = _id_hash(attempt_handle)
     facts = await binding_facts(session, binding_id)
     if digest is None or facts is None or facts.state != "pending" or facts.invitation_id is None:
@@ -408,7 +420,7 @@ async def abort(session: AsyncSession, *, binding_id: uuid.UUID, generation: int
             if not await abort_binding(session, binding_id=binding_id, generation=generation, attempt_handle_hash=digest):
                 raise _Refused("refused")
             if inv is not None and inv.state == "locked" and inv.binding_id == binding_id:
-                inv.state, inv.binding_id = "open", None
+                inv.state = "expired"   # an ended attempt ends its invitation (one invitation = one binding id = one signed tuple): a new try is a new invitation
                 await session.flush()
     except _Refused as r:
         return Result(False, r.reason)

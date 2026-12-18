@@ -10,7 +10,7 @@ on this server, or a new device-only account the invitation makes). It is single
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, Text, UniqueConstraint, false, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, Text, UniqueConstraint, false, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,6 +47,8 @@ class GatewayInvitation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     # the person had no seat in the organization when the invitation was made: the confirmation makes it (never when the seat was ended afterwards — a removed person is not seated again by a confirmation)
     seat_on_confirm: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # the id of the invitation's one binding: the server picks it when the invitation is made (the creation answers with it; the person signs it at `consume`, which compares it with this)
+    planned_binding_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, default=uuid.uuid4, server_default=text("gen_random_uuid()"))
     binding_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # the pending / confirmed binding this invitation was taken by (no foreign key: the line outlives a lock)
 
 

@@ -4,7 +4,9 @@
      ever (R3); the state is `unattested` at the registration and `attested` only when the owner's phone approved it (written by a later piece) — the trigger lets nothing but that one step forward change a row;
      The point is checked to be ON the P-256 curve by the table itself (`gateway_presence_point_ok`), and a row can only be BORN `unattested` (the trigger also runs on INSERT);
   2. `gateway_presence_nonces` — what `presence_challenge` issues: 16 random bytes for ONE host, valid once and for 60 seconds by the server's own clock (R10). A used or old nonce is the same answer: not known.
-Two new, empty tables; nothing existing is touched. Downgrade drops them.
+  3. `gateway_invitations.planned_binding_id` — the id of the invitation's one binding, picked by the server (the door's evidence signs it; `consume` compares it). One column, NOT NULL with a
+     random default: a row that exists already gets one of its own.
+Two new, empty tables and one new column; nothing else is touched. Downgrade drops them.
 
 Revision ID: 0522
 Revises: 0521
@@ -12,6 +14,7 @@ Create Date: 2026-12-18
 """
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision = "0522"
 down_revision = "0521"
@@ -24,6 +27,8 @@ _B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B   # the 
 
 def upgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '10s'")
+    # the id of an invitation's one binding: the server picks it (a row that exists already gets one of its own), the person signs it, `consume` compares it
+    op.add_column("gateway_invitations", sa.Column("planned_binding_id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_random_uuid()"), nullable=False))
     op.execute(
         f"""
         CREATE OR REPLACE FUNCTION gateway_presence_point_ok(pt bytea) RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog AS $fn$
@@ -101,6 +106,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("gateway_invitations", "planned_binding_id")
     op.execute("DROP TRIGGER IF EXISTS gateway_presence_keys_guard ON gateway_presence_keys")
     op.execute("DROP FUNCTION IF EXISTS gateway_presence_keys_guard()")
     op.drop_table("gateway_presence_nonces")

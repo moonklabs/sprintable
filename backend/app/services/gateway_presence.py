@@ -116,6 +116,12 @@ def operation_message(op: str, values: Mapping[str, str], key_id: str, nonce: by
     return b"door-v1-presence" + _lp(op.encode()) + _lp(b"se") + _lp(key_id.encode()) + b"".join(_lp(values[n].encode()) for n in names) + _lp(nonce)
 
 
+def scope_hash(org_id: object, project_ids: list[object]) -> str:
+    """The contract's scope hash (§2: `SHA-256("door-v1-scope" ‖ lp(org_id) ‖ u16 BE(count) ‖ lp(project id)…)`, project ids ascending): the server computes it from the invitation's own row — a value the caller gives is no authority."""
+    ps = sorted(str(x) for x in project_ids)
+    return hashlib.sha256(b"door-v1-scope" + _lp(str(org_id).encode()) + struct.pack(">H", len(ps)) + b"".join(_lp(x.encode()) for x in ps)).hexdigest()
+
+
 def _verify(public_key_x962: bytes, signature_der: bytes, message: bytes) -> bool:
     try:
         key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), public_key_x962)

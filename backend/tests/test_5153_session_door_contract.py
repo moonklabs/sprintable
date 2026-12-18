@@ -298,11 +298,22 @@ def build() -> dict:
         ],
         "display_of": {"00112233445566778899aabbccddeeff": "0011-2233-4455-6677-8899-AABB-CCDD-EEFF"},
     }
+    # the display name of a device-only person (contract §3): the outer whitespace is cut, the rest is kept AS SENT (no normalisation, no cut), and the length is counted in code points (Python `len`): 1..80
+    names = {
+        "rule": "name = sent.strip() (Python); valid iff 1 <= len(name) <= 80 code points; the stored and returned name is `name`, byte for byte",
+        "cases": [
+            {"name": "80 emoji pass", "repeat": {"text": "\U0001F600", "count": 80}, "code_points": 80, "valid": True},
+            {"name": "81 emoji are refused", "repeat": {"text": "\U0001F600", "count": 81}, "code_points": 81, "valid": False},
+            {"name": "a decomposed accent is kept as sent", "text": "e\u0301", "code_points": 2, "valid": True, "stored": "e\u0301"},
+            {"name": "outer whitespace is cut, inner is kept", "text": "  Kim  Lee ", "code_points": 8, "valid": True, "stored": "Kim  Lee"},
+            {"name": "only whitespace is empty", "text": "   ", "code_points": 0, "valid": False},
+        ],
+    }
     return {
         "_about": "[SID:5153 · session door v1] vectors of contracts/session-door-v1.md — made by backend/tests/test_5153_session_door_contract.py (`--write`), recomputed by that test; the supervisor replays them from a pinned copy.",
         "version": 1,
         "constants": {"record_payload_max": RECORD_PAYLOAD_MAX, "frame_message_max": FRAME_MAX, "nonce_len": NONCE_LEN, "mac_len": 32},
-        "handshake": handshake, "negative": negatives, "presence": presence, "scope_hash": scope, "invitation_id": invitation,
+        "handshake": handshake, "negative": negatives, "presence": presence, "scope_hash": scope, "invitation_id": invitation, "display_name": names,
         "ops": OPS, "error_words": ERROR_WORDS, "rules": RULES,
         "nonce_scenarios": [
             {"name": "used once", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 30}], "expect": [None]},
@@ -341,6 +352,18 @@ def test_vectors_file_is_what_the_reference_code_makes():
         mine["presence"][part]["signature_der_hex"] = have["presence"][part]["signature_der_hex"]
     mine["presence"]["register"]["foreign_signature_der_hex"] = have["presence"]["register"]["foreign_signature_der_hex"]
     assert have == mine
+
+
+def test_display_name_vectors_follow_the_rule():
+    cases = json.loads(VECTORS.read_text(encoding="utf-8"))["display_name"]["cases"]
+    assert len(cases) >= 5
+    for c in cases:
+        sent = c["repeat"]["text"] * c["repeat"]["count"] if "repeat" in c else c["text"]
+        name = sent.strip()
+        assert len(name) == c["code_points"], c["name"]
+        assert (1 <= len(name) <= 80) is c["valid"], c["name"]
+        if "stored" in c:
+            assert name == c["stored"], c["name"]
 
 
 def _verifies(pub, sig_hex: str, msg_hex: str) -> bool:

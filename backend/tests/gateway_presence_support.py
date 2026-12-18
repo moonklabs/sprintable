@@ -50,14 +50,29 @@ def values_for(op: str, host_id: str, **args) -> dict:
     return default_values(op, host_id, **{k: ("" if v is None else str(v)) for k, v in args.items()})
 
 
-def consume_values(plain: str, pin: dict) -> dict:
-    return values_for("consume", pin["host_id"], invitation_id=plain, pin_id=pin["pin_id"], app_key_hash=pin["app_key_hash"], pin_type=pin.get("pin_type"), host_instance_nonce=pin["host_instance_nonce"])
+async def consume_values(w, plain: str, pin: dict, **over) -> dict:
+    """The signed values of a consume — all ten of the contract: the ones the step is called with, and the account · role · scope the invitation's own row holds (what a door shows the person)."""
+    import hashlib
+
+    try:
+        h = hashlib.sha256(bytes.fromhex(plain)).digest()
+    except ValueError:
+        h = b""
+    row = (await w.sql("SELECT planned_binding_id, account_user_id, max_role, org_id, project_id FROM gateway_invitations WHERE id_hash = :h", h=h)).one_or_none()
+    if row is None:        # an invitation nobody has (the step answers `invitation_not_found`): any values will do
+        row = type("NoRow", (), {"planned_binding_id": "", "account_user_id": "", "max_role": "", "org_id": "", "project_id": None})()
+    return values_for("consume", pin["host_id"], **{
+        "invitation_id": plain, "binding_id": row.planned_binding_id, "pin_type": pin.get("pin_type"), "pin_id": pin["pin_id"], "account_id": row.account_user_id, "role": row.max_role,
+        "scope_hash": gp.scope_hash(row.org_id, [] if row.project_id is None else [row.project_id]), "app_key_hash": pin["app_key_hash"], "host_instance_nonce": pin["host_instance_nonce"], **over})
 
 
-def confirm_values(c) -> dict:
-    """The signed values of the confirmation of a consumed binding `c` (what `_confirm` of the invitation tests calls the step with)."""
-    return values_for("confirm", c.pin["host_id"], binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle, pin_id=c.pin["pin_id"],
-                      app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"])
+def confirm_values(c, **over) -> dict:
+    """The signed values of the confirmation of a consumed binding `c` — all twelve of the contract (`c.plain` is the invitation's id as the door has it)."""
+    host = over.pop("host_id", c.pin["host_id"])
+    return values_for("confirm", host, **{
+        "invitation_id": c.plain, "binding_id": c.binding_id, "pin_type": c.pin.get("pin_type"), "pin_id": c.pin["pin_id"], "account_id": c.account_user_id, "role": c.max_role,
+        "scope_hash": gp.scope_hash(c.org_id, [] if c.project_id is None else [c.project_id]), "app_key_hash": c.pin["app_key_hash"], "host_instance_nonce": c.pin["host_instance_nonce"],
+        "generation": c.generation, "attempt_handle": c.attempt_handle, **over})
 
 
 def default_values(op: str, host_id: str, **over) -> dict:

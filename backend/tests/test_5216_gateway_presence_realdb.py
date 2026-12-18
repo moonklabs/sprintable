@@ -466,7 +466,7 @@ async def test_15_a_confirmation_that_proved_less_than_the_consume_needs_the_app
         # and the other way: a weak consume is not made strong by a strong confirmation
         plain2, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Lee")
         pin2 = _pin(host_id=_host())
-        c2 = await _consume(w, plain2, pin2, presence=await sup.decide_for(w, "consume", pin2["host_id"], kind="password", values=sup.consume_values(plain2, pin2)))
+        c2 = await _consume(w, plain2, pin2, presence=await sup.decide_for(w, "consume", pin2["host_id"], kind="password", values=await sup.consume_values(w, plain2, pin2)))
         assert c2.ok and c2.requires_approver is True
         assert (await _confirm(w, c2)).reason == "approval_required"
     finally:

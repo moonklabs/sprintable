@@ -438,6 +438,49 @@
       "00112233445566778899aabbccddeeff": "0011-2233-4455-6677-8899-AABB-CCDD-EEFF"
     }
   },
+  "display_name": {
+    "rule": "name = sent.strip() (Python); valid iff 1 <= len(name) <= 80 code points; the stored and returned name is `name`, byte for byte",
+    "cases": [
+      {
+        "name": "80 emoji pass",
+        "repeat": {
+          "text": "😀",
+          "count": 80
+        },
+        "code_points": 80,
+        "valid": true
+      },
+      {
+        "name": "81 emoji are refused",
+        "repeat": {
+          "text": "😀",
+          "count": 81
+        },
+        "code_points": 81,
+        "valid": false
+      },
+      {
+        "name": "a decomposed accent is kept as sent",
+        "text": "é",
+        "code_points": 2,
+        "valid": true,
+        "stored": "é"
+      },
+      {
+        "name": "outer whitespace is cut, inner is kept",
+        "text": "  Kim  Lee ",
+        "code_points": 8,
+        "valid": true,
+        "stored": "Kim  Lee"
+      },
+      {
+        "name": "only whitespace is empty",
+        "text": "   ",
+        "code_points": 0,
+        "valid": false
+      }
+    ]
+  },
   "ops": [
     "presence_challenge",
     "presence_key_register",

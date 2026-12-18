@@ -43,6 +43,7 @@
 - **R6** Counters of 64 bits (`generation`) travel as decimal strings; both senders write every other number as plain digits (no fraction, exponent, sign or leading zero) — a receiver that can see the text rejects anything else, a receiver that cannot (JSON.parse) accepts exactly the integers of the allowed range; a boolean, a string or a non-integer where a number is wanted is `bad_request`.
 - **R7** A request whose `id` was already used on this connection, or one that arrives while another is open, closes the channel (no answer is sent).
 - **R8** A refused `confirm` carries `abort: true` exactly when its error is one of the list in §6 (`confirm` aborting errors); every other error leaves `abort: false` — the attempt is still pending and may be tried again.
+- **R8b** An ended attempt ends its invitation: a `confirm` refused with `abort: true`, an `abort`, and a lease that ran out (120 s after `consume`) all leave the invitation `invitation_expired` — a new try needs a new `create_invitation`. One invitation = one `binding_id` (the server picks it when the invitation is made and returns it; `consume` compares the signed value with it) = one signed tuple. A refusal with `abort: false` leaves the attempt as it was (same id).
 - **R9** A registration is accepted only with `kind: "se"` and a signature that verifies under the very public key being registered (`password`, no signature or another key's signature is `presence_missing` or `presence_bad_signature`); it registers the key as `unattested` and nothing more.
 - **R10** A nonce is valid once, for 60 seconds from its issue by the server's own clock, for the host it was issued to; the state of the key is read when the operation is decided, not when the nonce was issued.
 
@@ -124,7 +125,7 @@
 | `invitation_expired` | 만료 |
 | `invitation_locked` | 이미 소비됨(두 번째 consume) |
 | `invitation_revoked` | 철회된 초대 |
-| `tuple_mismatch` | consume의 전체 튜플이 초대 줄과 하나라도 다름 |
+| `tuple_mismatch` | consume의 전체 튜플(`binding_id` · `account_id` · `role` · `scope_hash` 포함)이 초대 줄과, confirm의 전체 튜플(+ `invitation_id` · `pin_type`)이 결속 줄과 하나라도 다름 |
 | `binding_unknown` | 그런 결속이 없음 |
 | `generation_mismatch` | 기대 세대가 다름 |
 | `lease_expired` | pending의 임대 지남 |
