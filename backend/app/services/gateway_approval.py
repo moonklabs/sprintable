@@ -2,7 +2,7 @@
 
 Nothing here is reachable from a web route (a test pins it, as it does for the invitation steps and the presence): the door the supervisor holds calls these.
 
-  · `set_approver_pins`   — the supervisor's list of the keys of the host's `approver` pins (the phones the owner confirmed on the host's screen): `[{pin_id, phone_spki}]`, ALL of them, replacing the old list in
+  · `set_approver_pins`   — the supervisor's list of the keys of the host's `approver` pins (the phones the owner confirmed on the host's screen): `[{approver_pin_id, phone_spki}]`, ALL of them, replacing the old list in
                             one transaction (the last one wins). The server trusts a phone's signature only if its key is on THIS host's list.
   · `approve_binding`     — a pin's signed «yes» for ONE pending binding at its CURRENT generation: the signed tuple is compared with the binding's own row; the row it makes is what `confirm` looks for.
   · `acknowledge_notice`  — «a new device came in» is acknowledged by a pin's signature, once; `revoke_notice` — the same notice answered with a revocation (the binding ends, the notice is acknowledged).
@@ -95,9 +95,9 @@ async def set_approver_pins(session: AsyncSession, *, host_id: str, pins: object
         raise ApprovalError("bad_request")
     rows: dict[str, bytes] = {}
     for p in pins:
-        if not isinstance(p, dict) or set(p) != {"pin_id", "phone_spki"}:
+        if not isinstance(p, dict) or set(p) != {"approver_pin_id", "phone_spki"}:
             raise ApprovalError("bad_request")
-        pin_id, spki_hex = p["pin_id"], p["phone_spki"]
+        pin_id, spki_hex = p["approver_pin_id"], p["phone_spki"]
         if not isinstance(pin_id, str) or not 1 <= len(pin_id) <= 128 or pin_id in rows or not isinstance(spki_hex, str) or not re.fullmatch(r"(?:[0-9a-f]{2}){91}", spki_hex):
             raise ApprovalError("bad_request")
         spki = bytes.fromhex(spki_hex)
@@ -106,7 +106,7 @@ async def set_approver_pins(session: AsyncSession, *, host_id: str, pins: object
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"approver-pins:{host_id}"})      # two lists for one host do not interleave
     await session.execute(text("DELETE FROM gateway_approver_pins WHERE host_id = :h"), {"h": host_id})
     for pin_id, spki in rows.items():
-        session.add(GatewayApproverPin(host_id=host_id, pin_id=pin_id, phone_spki=spki, key_id=key_id_of_spki(spki)))
+        session.add(GatewayApproverPin(host_id=host_id, approver_pin_id=pin_id, phone_spki=spki, key_id=key_id_of_spki(spki)))
     await session.flush()
     return len(rows)
 

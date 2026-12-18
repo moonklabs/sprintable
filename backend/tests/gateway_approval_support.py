@@ -25,7 +25,7 @@ def kid(priv) -> str:
 
 
 def pin_row(pin_id: str, priv) -> dict:
-    return {"pin_id": pin_id, "phone_spki": spki(priv).hex()}
+    return {"approver_pin_id": pin_id, "phone_spki": spki(priv).hex()}
 
 
 async def evidence(w, op: str, host_id: str, values: dict, priv=PHONE_A, **over) -> dict:

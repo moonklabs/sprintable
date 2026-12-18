@@ -15,15 +15,15 @@ from app.core.database import Base
 class GatewayApproverPin(Base):
     __tablename__ = "gateway_approver_pins"
     __table_args__ = (
-        PrimaryKeyConstraint("host_id", "pin_id"),
-        CheckConstraint("char_length(host_id) BETWEEN 1 AND 128 AND char_length(pin_id) BETWEEN 1 AND 128", name="ck_gateway_approver_pins_ids"),
+        PrimaryKeyConstraint("host_id", "approver_pin_id"),
+        CheckConstraint("char_length(host_id) BETWEEN 1 AND 128 AND char_length(approver_pin_id) BETWEEN 1 AND 128", name="ck_gateway_approver_pins_ids"),
         CheckConstraint("octet_length(phone_spki) = 91", name="ck_gateway_approver_pins_spki_shape"),
         CheckConstraint("key_id = encode(sha256(phone_spki), 'hex')", name="ck_gateway_approver_pins_id_is_hash"),
         Index("ix_gateway_approver_pins_host_key", "host_id", "key_id"),
     )
 
     host_id: Mapped[str] = mapped_column(Text, nullable=False)
-    pin_id: Mapped[str] = mapped_column(Text, nullable=False)
+    approver_pin_id: Mapped[str] = mapped_column(Text, nullable=False)      # the phone's pin on the host — not the workspace pin of a binding (`pin_id`)
     phone_spki: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)     # the phone's DeviceKey: a P-256 SubjectPublicKeyInfo (91 bytes)
     key_id: Mapped[str] = mapped_column(Text, nullable=False)                  # SHA-256 of `phone_spki`, hex — the table checks it
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()"))

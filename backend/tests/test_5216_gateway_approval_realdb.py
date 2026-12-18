@@ -88,7 +88,7 @@ async def test_01_the_hosts_list_is_replaced_whole_and_a_bad_list_changes_nothin
         assert await _pins(w, other, pin_row("q1", PHONE_A)) == 1
         assert await _count(w, "gateway_approver_pins", host_id=h) == 2
         assert await _pins(w, h, pin_row("p3", PHONE_B)) == 1, "the last list wins"
-        rows = (await w.sql("SELECT pin_id, key_id FROM gateway_approver_pins WHERE host_id = :h", h=h)).all()
+        rows = (await w.sql("SELECT approver_pin_id AS pin_id, key_id FROM gateway_approver_pins WHERE host_id = :h", h=h)).all()
         assert [(r.pin_id, r.key_id) for r in rows] == [("p3", kid(PHONE_B))]
         assert await _count(w, "gateway_approver_pins", host_id=other) == 1, "another host's list is not touched"
         good = pin_row("p9", PHONE_A)
@@ -96,21 +96,22 @@ async def test_01_the_hosts_list_is_replaced_whole_and_a_bad_list_changes_nothin
             "duplicate pin_id": [good, pin_row("p9", PHONE_B)],
             "more than 16": [pin_row(f"x{i}", PHONE_A) for i in range(17)],
             "extra field": [{**good, "note": "x"}],
-            "missing field": [{"pin_id": "p9"}],
-            "not hex": [{"pin_id": "p9", "phone_spki": "zz" * 91}],
-            "upper case hex": [{"pin_id": "p9", "phone_spki": spki(PHONE_A).hex().upper()}],
-            "short": [{"pin_id": "p9", "phone_spki": spki(PHONE_A).hex()[:-2]}],
-            "wrong header": [{"pin_id": "p9", "phone_spki": ("00" + spki(PHONE_A).hex()[2:])}],
-            "off the curve": [{"pin_id": "p9", "phone_spki": spki(PHONE_A).hex()[:-2] + format((spki(PHONE_A)[-1] + 1) % 256, "02x")}],
-            "empty pin_id": [{"pin_id": "", "phone_spki": spki(PHONE_A).hex()}],
-            "pin_id too long": [{"pin_id": "p" * 129, "phone_spki": spki(PHONE_A).hex()}],
-            "a good one and a bad one": [good, {"pin_id": "p8", "phone_spki": "00"}],
+            "the old name of the field": [{"pin_id": "p9", "phone_spki": spki(PHONE_A).hex()}],
+            "missing field": [{"approver_pin_id": "p9"}],
+            "not hex": [{"approver_pin_id": "p9", "phone_spki": "zz" * 91}],
+            "upper case hex": [{"approver_pin_id": "p9", "phone_spki": spki(PHONE_A).hex().upper()}],
+            "short": [{"approver_pin_id": "p9", "phone_spki": spki(PHONE_A).hex()[:-2]}],
+            "wrong header": [{"approver_pin_id": "p9", "phone_spki": ("00" + spki(PHONE_A).hex()[2:])}],
+            "off the curve": [{"approver_pin_id": "p9", "phone_spki": spki(PHONE_A).hex()[:-2] + format((spki(PHONE_A)[-1] + 1) % 256, "02x")}],
+            "empty pin_id": [{"approver_pin_id": "", "phone_spki": spki(PHONE_A).hex()}],
+            "pin_id too long": [{"approver_pin_id": "p" * 129, "phone_spki": spki(PHONE_A).hex()}],
+            "a good one and a bad one": [good, {"approver_pin_id": "p8", "phone_spki": "00"}],
         }
         for name, lst in bad_lists.items():
             assert await _try(w, ga.set_approver_pins, host_id=h, pins=lst) == "bad_request", name
         assert await _try(w, ga.set_approver_pins, host_id=h, pins="nope") == "bad_request"
         assert await _try(w, ga.set_approver_pins, host_id="", pins=[]) == "bad_request"
-        rows = (await w.sql("SELECT pin_id FROM gateway_approver_pins WHERE host_id = :h", h=h)).all()
+        rows = (await w.sql("SELECT approver_pin_id AS pin_id FROM gateway_approver_pins WHERE host_id = :h", h=h)).all()
         assert [r.pin_id for r in rows] == ["p3"], "nothing a bad list said was kept"
         assert await _pins(w, h) == 0 and await _count(w, "gateway_approver_pins", host_id=h) == 0, "an empty list takes every phone off"
         sixteen = [pin_row(f"y{i}", PHONE_A) for i in range(16)]
@@ -289,7 +290,7 @@ async def test_08_the_tables_guard_themselves():
                     await s.commit()
 
         await refused("UPDATE gateway_binding_approvals SET key_id = :k", k="00" * 32)
-        await refused("UPDATE gateway_approver_pins SET pin_id = 'z' WHERE host_id = :h", h=host)
+        await refused("UPDATE gateway_approver_pins SET approver_pin_id = 'z' WHERE host_id = :h", h=host)
         await refused("UPDATE gateway_binding_notices SET max_role = 'owner' WHERE binding_id = :b", b=c.binding_id)
         await refused("UPDATE gateway_binding_notices SET acknowledged_at = now() WHERE binding_id = :b", b=c.binding_id)   # a time without a key
         # a notice of an invited person is never owner or admin (as the binding's own rule): the unique row is made room for first, so only that rule can refuse it

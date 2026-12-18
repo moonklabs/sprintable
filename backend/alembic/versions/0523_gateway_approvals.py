@@ -30,12 +30,12 @@ def upgrade() -> None:
     op.create_table(
         "gateway_approver_pins",
         sa.Column("host_id", sa.Text(), nullable=False),
-        sa.Column("pin_id", sa.Text(), nullable=False),
+        sa.Column("approver_pin_id", sa.Text(), nullable=False),     # the name of the PHONE's pin on the host (not the workspace pin of a binding)
         sa.Column("phone_spki", sa.LargeBinary(), nullable=False),
         sa.Column("key_id", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("clock_timestamp()"), nullable=False),
-        sa.PrimaryKeyConstraint("host_id", "pin_id"),
-        sa.CheckConstraint("char_length(host_id) BETWEEN 1 AND 128 AND char_length(pin_id) BETWEEN 1 AND 128", name="ck_gateway_approver_pins_ids"),
+        sa.PrimaryKeyConstraint("host_id", "approver_pin_id"),
+        sa.CheckConstraint("char_length(host_id) BETWEEN 1 AND 128 AND char_length(approver_pin_id) BETWEEN 1 AND 128", name="ck_gateway_approver_pins_ids"),
         sa.CheckConstraint(f"octet_length(phone_spki) = 91 AND substring(phone_spki from 1 for 26) = decode('{_SPKI_HEADER}', 'hex')", name="ck_gateway_approver_pins_spki_shape"),
         sa.CheckConstraint("gateway_presence_point_ok(substring(phone_spki from 27))", name="ck_gateway_approver_pins_point"),
         sa.CheckConstraint("key_id = encode(sha256(phone_spki), 'hex')", name="ck_gateway_approver_pins_id_is_hash"),
