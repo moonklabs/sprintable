@@ -298,6 +298,15 @@ async def test_08_the_tables_guard_themselves():
         await refused(ins.format(r="admin"), b=c.binding_id)
         await refused(ins.format(r="owner"), b=c.binding_id)
         await w.sql(ins.format(r="member"), b=c.binding_id)      # (the control: the same row with the member role is fine)
+        # the same length rules as the binding's own columns, and the shape of a key id
+        await w.sql("DELETE FROM gateway_binding_notices WHERE binding_id = :b", b=c.binding_id)
+        await refused("INSERT INTO gateway_binding_notices (binding_id, org_id, host_id, pin_id, account_user_id, kind, max_role) SELECT id, org_id, '', pin_id, account_user_id, 'self', 'owner' FROM gateway_bindings WHERE id = :b", b=c.binding_id)
+        await refused("INSERT INTO gateway_binding_notices (binding_id, org_id, host_id, pin_id, account_user_id, kind, max_role) SELECT id, org_id, host_id, repeat('p', 129), account_user_id, 'self', 'owner' FROM gateway_bindings WHERE id = :b", b=c.binding_id)
+        await w.sql("INSERT INTO gateway_binding_notices (binding_id, org_id, host_id, pin_id, account_user_id, kind, max_role) SELECT id, org_id, host_id, pin_id, account_user_id, 'self', 'owner' FROM gateway_bindings WHERE id = :b", b=c.binding_id)
+        await refused("UPDATE gateway_binding_notices SET acknowledged_at = clock_timestamp(), acknowledged_key_id = 'x' WHERE binding_id = :b", b=c.binding_id)
+        for bad_host in ("''", "repeat('h', 129)"):
+            await refused(f"INSERT INTO gateway_binding_approvals (binding_id, host_id, generation, tuple_hash, key_id, nonce, signature) VALUES (:b, {bad_host}, 77, decode(:t, 'hex'), :k, :n, decode('3000000000000000', 'hex'))",
+                          b=c.binding_id, t="00" * 32, k=kid(PHONE_A), n=uuid.uuid4().bytes)
         await refused("INSERT INTO gateway_approver_pins (host_id, pin_id, phone_spki, key_id) VALUES ('h', 'p', decode('00', 'hex'), 'x')")
         await refused("INSERT INTO gateway_binding_approvals (binding_id, host_id, generation, tuple_hash, key_id, nonce, signature) VALUES (:b, 'h', 5, decode('00', 'hex'), 'x', decode('00','hex'), decode('00','hex'))", b=c.binding_id)
     finally:
@@ -394,5 +403,41 @@ async def test_11_a_revocation_by_the_phone_locks_the_binding_before_the_notice(
             await holder.rollback()
         assert await asyncio.wait_for(task, 30) is True
         assert (await _binding(w, c.binding_id))["state"] == "revoked"
+    finally:
+        await _close(engine, w)
+
+
+async def test_12_a_replacement_of_the_hosts_list_cannot_slip_between_the_confirm_and_its_approval():
+    """The confirming statement's snapshot is taken when it starts: the approving key's row on the list is held FOR SHARE before that, so a replacement of the list waits for the confirmation (and one that already
+    committed is seen). While the confirmation waits for the binding's row, the replacement is blocked on the pin row; when the confirmation is done, the replacement goes through and the binding stays confirmed."""
+    import asyncio
+
+    from app.services import gateway_binding as gb
+    from app.services.gateway_invitation import _sha
+
+    engine, w = await _world()
+    try:
+        _, c = await _weak(w)
+        host = c.pin["host_id"]
+        await _pins(w, host, pin_row("ph", PHONE_A))
+        assert await _approve(w, c) is True
+
+        async def confirm_now():
+            async with w.Session() as s:
+                ok = await gb.confirm_binding(s, binding_id=c.binding_id, generation=c.generation, attempt_handle_hash=_sha(bytes.fromhex(c.attempt_handle)), host_id=host, pin_id=c.pin["pin_id"],
+                                              app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"], needs_approval=True)
+                await s.commit()
+                return ok
+
+        async with w.Session() as holder:
+            await holder.execute(text("SELECT 1 FROM gateway_bindings WHERE id = :b FOR UPDATE"), {"b": c.binding_id})
+            confirming = asyncio.create_task(confirm_now())
+            await _wait_blocked(w, "gateway_bindings")           # the confirmation holds the pin row and waits for the binding
+            removing = asyncio.create_task(_try(w, ga.set_approver_pins, host_id=host, pins=[]))
+            await _wait_blocked(w, "DELETE FROM gateway_approver_pins")      # the replacement (its DELETE) waits for the confirmation
+            await holder.rollback()
+        assert await asyncio.wait_for(confirming, 30) is True
+        assert await asyncio.wait_for(removing, 30) == 0
+        assert (await _binding(w, c.binding_id))["state"] == "confirmed"
     finally:
         await _close(engine, w)

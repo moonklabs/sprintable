@@ -19,7 +19,7 @@ import uuid
 from datetime import timedelta
 from typing import Iterable
 
-from sqlalchemy import exists, false, func, or_, select, update
+from sqlalchemy import and_, exists, false, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -204,6 +204,11 @@ async def confirm_binding(
 ) -> bool:
     """pending → confirmed, in ONE statement, only if EVERY condition holds at this moment: the binding is pending · the generation is the one the caller saw · the attempt handle, the host, the pin, the key
     and the host instance are the ones recorded · the lease (the DATABASE's clock — `clock_timestamp()`, the moment of the statement, not of the transaction's start) has not run out · it needs no approver — or an approval of this binding at this generation is there, by a key still on the host's list (S3b) (S3 adds the approval record). A false answer changed nothing."""
+    # the approving keys' rows on the host's list are held FOR SHARE BEFORE the statement starts (its snapshot is taken then): a replacement of the list waits for this transaction, and one that has already committed is seen
+    await session.execute(
+        select(GatewayApproverPin.key_id).join(GatewayBindingApproval, and_(GatewayBindingApproval.host_id == GatewayApproverPin.host_id, GatewayBindingApproval.key_id == GatewayApproverPin.key_id))
+        .where(GatewayBindingApproval.binding_id == binding_id, GatewayBindingApproval.generation == generation).with_for_update(read=True, of=GatewayApproverPin)
+    )
     return bool(await _raise(
         session, GatewayBinding.id == binding_id, GatewayBinding.generation == generation, GatewayBinding.attempt_handle_hash == attempt_handle_hash,
         GatewayBinding.host_id == host_id, GatewayBinding.pin_id == pin_id, GatewayBinding.app_key_hash == app_key_hash,

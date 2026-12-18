@@ -36,6 +36,7 @@ class GatewayBindingApproval(Base):
         UniqueConstraint("nonce", name="uq_gateway_binding_approvals_nonce"),
         CheckConstraint("generation >= 0 AND octet_length(tuple_hash) = 32 AND octet_length(nonce) = 16 AND octet_length(signature) BETWEEN 8 AND 72", name="ck_gateway_binding_approvals_shape"),
         CheckConstraint("key_id ~ '^[0-9a-f]{64}$'", name="ck_gateway_binding_approvals_key_id"),
+        CheckConstraint("char_length(host_id) BETWEEN 1 AND 128", name="ck_gateway_binding_approvals_host"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -54,6 +55,8 @@ class GatewayBindingNotice(Base):
     __table_args__ = (
         UniqueConstraint("binding_id", name="uq_gateway_binding_notices_binding"),
         CheckConstraint("(acknowledged_at IS NULL) = (acknowledged_key_id IS NULL)", name="ck_gateway_binding_notices_ack_both_or_none"),
+        CheckConstraint("acknowledged_key_id IS NULL OR acknowledged_key_id ~ '^[0-9a-f]{64}$'", name="ck_gateway_binding_notices_ack_key_id"),
+        CheckConstraint("char_length(host_id) BETWEEN 1 AND 128 AND char_length(pin_id) BETWEEN 1 AND 128", name="ck_gateway_binding_notices_ids"),
         CheckConstraint("kind IN ('self', 'invited') AND max_role IN ('owner', 'admin', 'member')", name="ck_gateway_binding_notices_words"),
         CheckConstraint("kind = 'self' OR max_role = 'member'", name="ck_gateway_binding_notices_invited_not_admin"),
         Index("ix_gateway_binding_notices_org_open", "org_id", postgresql_where=text("acknowledged_at IS NULL")),
