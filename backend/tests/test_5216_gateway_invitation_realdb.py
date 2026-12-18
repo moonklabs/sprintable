@@ -75,7 +75,7 @@ def _invite_values(host, org_id, by, kw) -> dict:
     elif kw.get("existing_account_id") is not None:
         ref = f"member:{kw['existing_account_id']}"
     elif kw.get("new_person_name") is not None:
-        ref = f"device_only:{kw['new_person_name']}"
+        ref = f"device_only:{kw['new_person_name'].strip()}"       # the name the server stores is the name that is signed
     else:
         ref = ""
     role = "member" if kind == "invited" else (kw.get("max_role") or "owner")
@@ -892,6 +892,24 @@ async def test_14b_a_presence_is_for_the_values_the_person_signed_and_for_a_spen
         with pytest.raises(gi.GatewayInvitationError) as e:
             await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, kind="self"))
         assert e.value.code == "presence_invalid", "the default role is signed too"
+        # the name that is signed is the name that is stored (outer whitespace trimmed): a presence signed for the untrimmed spelling carries nothing
+        raw = "  Alice  "
+        p = await decide_for(w, "create_invitation", "host-of-the-owner", values=values_for("create_invitation", "host-of-the-owner", kind="invited", account_ref=f"device_only:{raw}", max_role="member",
+                                                                                              org_id=org_id, project_ids="", ttl_s=300))
+        with pytest.raises(gi.GatewayInvitationError) as e:
+            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, kind="invited", new_person_name=raw))
+        assert e.value.code == "presence_invalid"
+        # only `None` is «no role given»: an empty or false role is not the default
+        for odd in ("", False):
+            p = await decide_for(w, "create_invitation", "host-of-the-owner", values=_invite_values("host-of-the-owner", org_id, owner, dict(kind="self")))   # signed for `owner`
+            with pytest.raises(gi.GatewayInvitationError) as e:
+                await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, kind="self", max_role=odd))
+            assert e.value.code == "presence_invalid", repr(odd)
+        # an empty role that WAS signed is still not the default: it is refused as a role, not made an owner's
+        pe = await decide_for(w, "create_invitation", "host-of-the-owner", values=values_for("create_invitation", "host-of-the-owner", kind="self", account_ref=f"member:{owner}", max_role="", org_id=org_id, project_ids="", ttl_s=300))
+        with pytest.raises(gi.GatewayInvitationError) as e:
+            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=pe, org_id=org_id, created_by=owner, kind="self", max_role=""))
+        assert e.value.code == "bad_max_role"
         # the time is the one signed, and in the contract's range
         for bad in (59, 901, True, 300.5):
             with pytest.raises(gi.GatewayInvitationError) as e:
@@ -943,6 +961,20 @@ async def test_14b_a_presence_is_for_the_values_the_person_signed_and_for_a_spen
             await s.commit()
         r = await _run(w, lambda s: gi.consume(s, invitation_id=plain2, presence=held, **pin2))
         assert (r.ok, r.reason) == (False, "nonce_invalid"), "its spend is older than 60 s"
+        # spent more than 60 s ago while issued just now (only the spend is old)
+        old_spend = await decide_for(w, "consume", pin2["host_id"], values=v2)
+        async with w.Session() as s:
+            await s.execute(text("UPDATE gateway_presence_nonces SET used_at = used_at - interval '2 minutes' WHERE nonce = :n"), {"n": old_spend.nonce})
+            await s.commit()
+        r = await _run(w, lambda s: gi.consume(s, invitation_id=plain2, presence=old_spend, **pin2))
+        assert (r.ok, r.reason) == (False, "nonce_invalid"), "its spend was more than 60 s ago"
+        # issued 59 s before it was spent and used 2 minutes after the issue: the nonce itself is older than 60 s
+        old_issue = await decide_for(w, "consume", pin2["host_id"], values=v2)
+        async with w.Session() as s:
+            await s.execute(text("UPDATE gateway_presence_nonces SET issued_at = issued_at - interval '2 minutes' WHERE nonce = :n"), {"n": old_issue.nonce})
+            await s.commit()
+        r = await _run(w, lambda s: gi.consume(s, invitation_id=plain2, presence=old_issue, **pin2))
+        assert (r.ok, r.reason) == (False, "nonce_invalid"), "its nonce was issued more than 60 s ago"
     finally:
         await _close(engine, w)
 

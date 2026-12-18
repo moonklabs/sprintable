@@ -119,8 +119,8 @@ async def create_invitation(
     account_unavailable · account_not_verified · use_self_kind · bad_name · bad_ttl · plan_limit · presence_invalid · nonce_invalid. The `presence` is what `gateway_presence.decide` made of THIS operation's evidence
     at THIS host: an invitation is made by someone who was at the computer. Its `requires_approver` is not kept — it belongs to the steps that bind a computer."""
     # every value this step uses is one the person's evidence was for (contract R5): the account (`member:<id>` · `device_only:<name>`; `self` is the maker's own), the role it will really have, the project, the time
-    account_ref = f"member:{created_by}" if kind == "self" else (f"member:{existing_account_id}" if existing_account_id is not None else (f"device_only:{new_person_name}" if new_person_name is not None else ""))
-    signed = {"kind": kind, "account_ref": account_ref, "max_role": "member" if kind == "invited" else (max_role or "owner"), "org_id": org_id, "project_ids": "" if project_id is None else project_id, "ttl_s": ttl_s}
+    account_ref = f"member:{created_by}" if kind == "self" else (f"member:{existing_account_id}" if existing_account_id is not None else (f"device_only:{new_person_name.strip()}" if isinstance(new_person_name, str) else ""))
+    signed = {"kind": kind, "account_ref": account_ref, "max_role": "member" if kind == "invited" else ("owner" if max_role is None else max_role), "org_id": org_id, "project_ids": "" if project_id is None else project_id, "ttl_s": ttl_s}
     if not genuine(presence, op="create_invitation", host_id=host_id, signed=signed):
         raise GatewayInvitationError("presence_invalid")
     if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "create_invitation"):
@@ -138,7 +138,7 @@ async def create_invitation(
     else:
         if existing_account_id is not None or new_person_name is not None:
             raise GatewayInvitationError("bad_target")             # `self` is the owner's own account — nothing to name
-        max_role = max_role or "owner"
+        max_role = "owner" if max_role is None else max_role
         if max_role not in ROLES:
             raise GatewayInvitationError("bad_max_role")
     # the accounts, the organization and the project first (the one lock order), then the maker's seat: a live seat, owner or admin (`self`: owner). FOR SHARE — a demotion in flight is waited for.

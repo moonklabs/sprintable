@@ -170,9 +170,9 @@ async def _spend(session: AsyncSession, nonce: bytes, host_id: str, used_for: st
 
 async def still_spent(session: AsyncSession, presence: Presence) -> bool:
     """The step that takes a presence asks the database whether its nonce is spent HERE (this transaction sees the spend: a spend that was rolled back is not) for this host (the nonce is the row's key, and only `decide` spends it, for the presence's own operation), and whether the spend is fresh
-    (not more than 60 s ago by the database clock): a presence that was held back, or whose transaction rolled back, does not carry a later step."""
+    (the nonce was issued not more than 60 s ago, and spent not more than 60 s ago, by the database clock): a presence that was held back, or whose transaction rolled back, does not carry a later step."""
     got = (await session.execute(
-        text("SELECT 1 FROM gateway_presence_nonces WHERE nonce = :n AND host_id = :h AND used_at IS NOT NULL AND used_at >= clock_timestamp() - interval '60 seconds'"),
+        text("SELECT 1 FROM gateway_presence_nonces WHERE nonce = :n AND host_id = :h AND used_at IS NOT NULL AND used_at >= clock_timestamp() - interval '60 seconds' AND issued_at >= clock_timestamp() - interval '60 seconds'"),
         {"n": presence.nonce, "h": presence.host_id},
     )).first()
     return got is not None
