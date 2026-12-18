@@ -121,8 +121,10 @@ def _word(r) -> str:
     return r.json()["error"]["message"]
 
 
-async def _get(w, token, path="/__gw_probe/seen", headers=None, method="GET"):
+async def _get(w, token, path="/__gw_probe/seen", headers=None, method="GET", extra=None):
     h = {"Authorization": f"Bearer {token}", **(GOOD if headers is None else headers)}
+    if extra:
+        h = [*h.items(), *extra]                    # a header sent twice (a dict cannot say that)
     return await w.client.request(method, path, headers=h)
 
 
@@ -192,6 +194,15 @@ async def test_02_the_token_names_no_role_no_organization_no_project():
                      {"gw": {**claims["gw"], "generation": "1"}}, {"type": "access"}, {"gw": "x"}):
             with pytest.raises(JWTError):
                 decode_gateway_session_token(forge(**over))
+        # the top-level claims are exactly these: no `exp` (it would never expire), an extra claim, an `iat` / `exp` that is `true` or a string
+        no_exp = {k: v for k, v in claims.items() if k != "exp"}
+        for bad in (no_exp, {**claims, "role": "owner"}, {**claims, "iat": True}, {**claims, "exp": True}, {**claims, "exp": str(claims["exp"])}, {**claims, "sub": 7}, {k: v for k, v in claims.items() if k != "iat"}):
+            tok = jwt.encode(bad, _get_secret(), algorithm="HS256", headers={"kid": "gateway"})
+            with pytest.raises(JWTError):
+                decode_gateway_session_token(tok)
+            _probe(w)
+            r = await w.client.get("/__gw_probe/seen", headers={"Authorization": f"Bearer {tok}", **GOOD})
+            assert r.status_code == 401, bad
         expired = _token(owner, b, expires_delta=timedelta(seconds=-5))
         r = await w.client.get("/__gw_probe/seen", headers={"Authorization": f"Bearer {expired}", **GOOD})
         assert r.status_code == 401
@@ -382,6 +393,13 @@ async def test_08_the_headers_are_an_exact_set_and_a_missing_one_is_a_refusal():
         for name, h in bad.items():
             r = await _get(w, tok, headers=h)
             assert (r.status_code, _word(r)) == (403, "bad_upstream_headers"), (name, r.status_code, r.text)
+        # a header sent twice is a refusal, whichever comes first (`Headers.get` would answer with the first)
+        for name, dup in (("origin", "http://evil.example"), ("origin", ORIGIN), ("sec-fetch-site", "cross-site"), ("sec-fetch-mode", "no-cors"), ("sec-fetch-dest", "iframe")):
+            r = await _get(w, tok, extra=[(name, dup)])
+            assert (r.status_code, _word(r)) == (403, "bad_upstream_headers"), (name, dup)
+            first = {k: v for k, v in GOOD.items() if k != name}
+            r = await _get(w, tok, headers=first, extra=[(name, dup), (name, GOOD[name])])
+            assert (r.status_code, _word(r)) == (403, "bad_upstream_headers"), ("evil first", name)
         # a navigation is a screen read: a change that claims to be one is refused
         r = await _get(w, tok, headers={**GOOD, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}, method="POST")
         assert (r.status_code, _word(r)) == (403, "bad_upstream_headers")
@@ -439,5 +457,32 @@ async def test_11_the_persons_cut_off_ends_a_gateway_session_too():
         assert r.status_code == 401
         await w.sql("INSERT INTO auth_migrations (user_id, state) VALUES (:u, 'reset_required')", u=c)
         assert (await _get(w, tc)).status_code == 401
+    finally:
+        await _close(engine, w)
+
+
+async def test_12_a_project_that_is_deleted_or_not_of_the_bindings_organization_is_not_a_scope():
+    engine, w = await _world()
+    try:
+        _probe(w)
+        owner, _, org_id = await w.person(org=True)
+        m = await w.add_member(org_id, role="member", name="M")
+        pid = await _project(w, org_id, member_user=m, role="member")
+        b = await _binding(w, org_id=org_id, user_id=m, project_id=pid)
+        tok = _token(m, b)
+        assert (await _get(w, tok)).status_code == 200
+        # the project is soft-deleted and its grant row is still there (`get_project_role` reads grants, not the project)
+        await w.sql("UPDATE projects SET deleted_at = now() WHERE id = :p", p=pid)
+        assert (await w.sql("SELECT count(*) FROM project_access WHERE project_id = :p", p=pid)).scalar_one() == 1
+        r = await _get(w, tok)
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+        await w.sql("UPDATE projects SET deleted_at = NULL WHERE id = :p", p=pid)
+        assert (await _get(w, tok)).status_code == 200
+        # a project of ANOTHER organization is no scope of this binding, whatever grants say
+        _, _, other_org = await w.person(org=True)
+        foreign = await _project(w, other_org)
+        bf = await _binding(w, org_id=org_id, user_id=m, project_id=foreign)
+        r = await _get(w, _token(m, bf))
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
     finally:
         await _close(engine, w)

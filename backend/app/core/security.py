@@ -134,8 +134,11 @@ def decode_gateway_session_token(token: str) -> dict:
     """signature · expiry · type `gateway` · a subject and a complete `gw` claim, or `JWTError`"""
     payload = decode_jwt(token)
     gw = payload.get("gw")
-    if payload.get("type") != "gateway" or not payload.get("sub") or not isinstance(gw, dict):
+    # the claims are EXACTLY these (a signed token with `exp` taken out would never expire; an `iat` that is `true` is read as 1): our own minting is the only way to have one, and still it is checked
+    if set(payload) != {"sub", "iat", "exp", "type", "gw"} or payload["type"] != "gateway" or not isinstance(payload["sub"], str) or not payload["sub"] or not isinstance(gw, dict):
         raise JWTError("not a gateway session token")
+    if any(isinstance(payload[k], bool) or not isinstance(payload[k], int) for k in ("iat", "exp")):
+        raise JWTError("a gateway session token with a bad time claim")
     if set(gw) != {"binding_id", "generation", "host_id", "pin_id", "app_key_hash"} or isinstance(gw["generation"], bool) or not isinstance(gw["generation"], int):
         raise JWTError("a gateway session token with an incomplete claim")
     return payload

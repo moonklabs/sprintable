@@ -59,9 +59,13 @@ def check_upstream_headers(headers, method: str, origin: str) -> None:
     """design §4.3: the CSRF defence this server does not have is an EXACT value, for a gateway session only. `origin` empty (not configured) = nothing is let in."""
     if not origin:
         raise GatewaySessionRefused(HEADERS, 403)
-    if headers.get("origin") != origin or headers.get("sec-fetch-site") != "same-origin":
+    # each header exactly once: a second `Origin` (or any of them) is a refusal, not «the first one wins»
+    one = {name: (headers.getlist(name) if hasattr(headers, "getlist") else [headers[name]] if name in headers else []) for name in ("origin", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest")}
+    if any(len(v) != 1 for v in one.values()):
         raise GatewaySessionRefused(HEADERS, 403)
-    mode, dest = headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest")
+    if one["origin"][0] != origin or one["sec-fetch-site"][0] != "same-origin":
+        raise GatewaySessionRefused(HEADERS, 403)
+    mode, dest = one["sec-fetch-mode"][0], one["sec-fetch-dest"][0]
     if mode == "navigate":
         if method.upper() not in NAVIGATE_METHODS:
             raise GatewaySessionRefused(HEADERS, 403)
@@ -96,8 +100,13 @@ async def read_line(db: AsyncSession, claims: dict) -> GatewayLine:
         raise GatewaySessionRefused(ENDED, 401)
     roles = [org_role, max_role]
     if project_id is not None:
+        from app.models.project import Project
         from app.services.project_auth import get_project_role
 
+        # the project must be a LIVE project of the binding's organization (`get_project_role` reads grants, not the project: a soft-deleted project keeps its grant rows)
+        live = (await db.execute(select(Project.id).where(Project.id == project_id, Project.org_id == org_id, Project.deleted_at.is_(None)))).scalar_one_or_none()
+        if live is None:
+            raise GatewaySessionRefused(SCOPE, 403)
         project_role = await get_project_role(db, account, project_id)
         if project_role is None:
             raise GatewaySessionRefused(SCOPE, 403)
