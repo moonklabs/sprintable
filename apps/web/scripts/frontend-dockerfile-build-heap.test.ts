@@ -54,6 +54,22 @@ describe('frontend Dockerfile 빌드 힙 상한(story #4225)', () => {
     expect(builder.filter((l) => /NODE_OPTIONS|max-old-space-size/.test(l))).toEqual([env]);
   });
 
+  // story 5171 — the number of `next build` workers is a build argument too (a small Docker VM builds with 3): empty by default, the ENV takes it, and only the builder stage has it.
+  it('⭐NEXT_BUILD_CPUS는 builder 스테이지의 빌드 인자 — 기본은 빈 값(= 지금과 같은 빌드) · ENV가 그 인자에서 오고 `pnpm build` 앞에 있다 · runner에는 없다', () => {
+    const builder = s['builder'] ?? [];
+    const argIdx = builder.findIndex((l) => l === 'ARG NEXT_BUILD_CPUS=""');
+    const envIdx = builder.findIndex((l) => l === 'ENV NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS}');
+    const buildIdx = builder.findIndex((l) => l === 'RUN pnpm build');
+    expect(argIdx).toBeGreaterThanOrEqual(0);
+    expect(envIdx).toBeGreaterThan(argIdx);
+    expect(buildIdx).toBeGreaterThan(envIdx);
+    expect(builder.filter((l) => /NEXT_BUILD_CPUS/.test(l))).toHaveLength(2);
+    expect((s['runner'] ?? []).filter((l) => /NEXT_BUILD_CPUS/.test(l))).toEqual([]);
+    expect(cloudbuild).not.toMatch(/NEXT_BUILD_CPUS/);
+    expect(readFileSync(path.join(repoRoot, 'cloudbuild-vm.yaml'), 'utf8')).not.toMatch(/NEXT_BUILD_CPUS/);
+    expect(readFileSync(path.join(repoRoot, 'deploy/vm/bin/build-frontend-vm.sh'), 'utf8')).not.toMatch(/NEXT_BUILD_CPUS/);
+  });
+
   it('Cloud Build는 이 인자를 넘기지 않는다 — 기본값 그대로 빌드(story 5171: 클라우드 빌드 무변화)', () => {
     expect(cloudbuild).not.toMatch(/NEXT_BUILD_HEAP_MB/);
     expect(readFileSync(path.join(repoRoot, 'cloudbuild-vm.yaml'), 'utf8')).not.toMatch(/NEXT_BUILD_HEAP_MB/);
