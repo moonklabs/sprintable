@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 async function loadConfig(env: Record<string, string | undefined>) {
   vi.resetModules();
-  for (const [k, v] of Object.entries(env)) { if (v === undefined) vi.stubEnv(k, ''); else vi.stubEnv(k, v); }
+  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v); // undefined removes the variable: the truly-unset input
   const mod = (await import('./next.config')) as { default: { experimental?: Record<string, unknown> } };
   return mod.default;
 }

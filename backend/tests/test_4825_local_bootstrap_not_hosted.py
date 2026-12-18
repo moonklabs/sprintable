@@ -29,6 +29,8 @@ ALLOWED = {
     "backend/tests/test_5023a_first_owner_realdb.py",  # story 5023: a test that switches the embedded install on to try the server's first-owner rule
     "backend/tests/test_5023d_owner_reset_realdb.py",  # story 5023 (d): a test that switches the embedded install on (the same way) to try the owner's password-reset link, which exists only on a server host
     "deploy/vm/bin/render_env.py",
+    # story 5171: the test of the web build's worker count — it sets/clears the embedded build switch to show the count is added beside the embedded setting and that nothing is added when it is empty
+    "apps/web/next.config.build-cpus.test.ts",
     # story 4824's web side: SOURCE code (and its test) that reads the switch the app sets for its own server — not a deployment file; a hosted
     # web deployment never sets it and keeps the build-time rewrite
     "apps/web/src/lib/embedded-api-origin.ts",
