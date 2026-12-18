@@ -292,6 +292,12 @@ async def test_08_the_tables_guard_themselves():
         await refused("UPDATE gateway_approver_pins SET pin_id = 'z' WHERE host_id = :h", h=host)
         await refused("UPDATE gateway_binding_notices SET max_role = 'owner' WHERE binding_id = :b", b=c.binding_id)
         await refused("UPDATE gateway_binding_notices SET acknowledged_at = now() WHERE binding_id = :b", b=c.binding_id)   # a time without a key
+        # a notice of an invited person is never owner or admin (as the binding's own rule): the unique row is made room for first, so only that rule can refuse it
+        await w.sql("DELETE FROM gateway_binding_notices WHERE binding_id = :b", b=c.binding_id)
+        ins = "INSERT INTO gateway_binding_notices (binding_id, org_id, host_id, pin_id, account_user_id, kind, max_role) SELECT id, org_id, host_id, pin_id, account_user_id, 'invited', '{r}' FROM gateway_bindings WHERE id = :b"
+        await refused(ins.format(r="admin"), b=c.binding_id)
+        await refused(ins.format(r="owner"), b=c.binding_id)
+        await w.sql(ins.format(r="member"), b=c.binding_id)      # (the control: the same row with the member role is fine)
         await refused("INSERT INTO gateway_approver_pins (host_id, pin_id, phone_spki, key_id) VALUES ('h', 'p', decode('00', 'hex'), 'x')")
         await refused("INSERT INTO gateway_binding_approvals (binding_id, host_id, generation, tuple_hash, key_id, nonce, signature) VALUES (:b, 'h', 5, decode('00', 'hex'), 'x', decode('00','hex'), decode('00','hex'))", b=c.binding_id)
     finally:

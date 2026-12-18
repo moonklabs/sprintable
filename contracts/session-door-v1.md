@@ -54,6 +54,7 @@
 - **M** `create_invitation`: host_id, kind, account_ref, max_role, org_id, project_ids, ttl_s
 - **M** `presence_key_register`: host_id, public_key_x962_hex
 
+- **v1 `password` 증거 = 초대당 한 번의 사람 확인(PO 12-18)**: 감독자는 사람 확인(암호)을 초대를 만들 때만 받고, 같은 초대의 `consume` · `confirm`에는 그 확인이 유효한 동안 연산 직전에 `presence_challenge`로 받은 **새 nonce**만 붙여 `{nonce, kind:"password"}`를 보낸다(다시 쓰는 nonce 없음). 서버는 `password` 증거를 연산마다 **똑같이** 본다(nonce를 이 호스트에 한 번 · 60초 · R1로 `requires_approver = true`) — «초대당 한 번»을 서버가 세지 않는다. v1은 R1로 모든 결속이 `requires_approver`이고 `confirm`은 폰 서명 승인(§2.5)이 있어야만 열린다. `se`가 열리면 R5대로 연산마다 새 서명이다.
 - **nonce는 서버가 낸다**: `presence_challenge { host_id, key_id? }` → `{ nonce(32 hex = 16바이트), expires_in_s: 60, key_state }` (`key_state`는 **그 `key_id`의 키** 상태 · `key_id`가 없거나 모르면 `none`). 한 번만 쓰이고(서버가 쓴 nonce 표에 원자적으로 남김) 60초 뒤 죽는다 — **시계를 감독자에게 묻지 않는다**. `key_state`(`none` | `unattested` | `attested`)는 **화면에 보이는 힌트**일 뿐 판정에 쓰지 않는다(R2).
 - **공개키가 서버에 등록되는 때**: ① 소유자가 **그 맥에서 «사람 초대» 기능을 처음 켜는 한 번의 등록**(`presence_key_register`, 터치 ID 맥에서만) — 이때 서버 상태는 `unattested`. ② 소유자 **폰(`approver`)이 그 `key_id`(지문)를 보고 DeviceKey로 승인해야** `attested`가 된다(문 밖 · 서버의 기존 폰 서명 길 · R4). `unattested` 키의 서명은 `password`와 똑같이 취급한다. 이유: 서버는 키가 진짜 Secure Enclave 키인지 증명서 없이 알 수 없으므로(같은 사용자 프로그램이 소프트웨어 키를 «터치 ID»라고 등록하는 길을 막아야 함) **사람이 가진 폰이 그 키를 한 번 본다**. 폰이 없으면 터치 ID 맥의 이점이 없고 폰 승인 길로 가는 것이 같은 높이다(설계 §6 (나+)).
 - 지문이 바뀌어 키가 무효가 되면(생체 세트 변경) 서명이 안 만들어지므로 자연히 `password` 길이 된다 — 서버 쪽 해제 작업은 없음.

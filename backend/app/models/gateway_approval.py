@@ -55,6 +55,7 @@ class GatewayBindingNotice(Base):
         UniqueConstraint("binding_id", name="uq_gateway_binding_notices_binding"),
         CheckConstraint("(acknowledged_at IS NULL) = (acknowledged_key_id IS NULL)", name="ck_gateway_binding_notices_ack_both_or_none"),
         CheckConstraint("kind IN ('self', 'invited') AND max_role IN ('owner', 'admin', 'member')", name="ck_gateway_binding_notices_words"),
+        CheckConstraint("kind = 'self' OR max_role = 'member'", name="ck_gateway_binding_notices_invited_not_admin"),
         Index("ix_gateway_binding_notices_org_open", "org_id", postgresql_where=text("acknowledged_at IS NULL")),
     )
 

@@ -74,6 +74,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("binding_id", name="uq_gateway_binding_notices_binding"),
         sa.CheckConstraint("(acknowledged_at IS NULL) = (acknowledged_key_id IS NULL)", name="ck_gateway_binding_notices_ack_both_or_none"),
         sa.CheckConstraint("kind IN ('self', 'invited') AND max_role IN ('owner', 'admin', 'member')", name="ck_gateway_binding_notices_words"),
+        sa.CheckConstraint("kind = 'self' OR max_role = 'member'", name="ck_gateway_binding_notices_invited_not_admin"),     # as the binding's own rule: an invited person is never owner or admin
     )
     op.create_index("ix_gateway_binding_notices_org_open", "gateway_binding_notices", ["org_id"], postgresql_where=sa.text("acknowledged_at IS NULL"))
     op.execute(
