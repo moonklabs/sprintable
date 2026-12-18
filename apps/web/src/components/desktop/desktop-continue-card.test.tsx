@@ -19,7 +19,7 @@ let container: HTMLDivElement;
 let root: Root;
 const assign = vi.fn();
 
-function mount(locale: 'ko' | 'en', returnApp: 'dev' | 'check' | null = null) {
+function mount(locale: 'ko' | 'en', returnApp: 'dev' | 'check' | 'lane' | 'measure' | null = null) {
   const messages = locale === 'ko' ? koMessages : enMessages;
   act(() => {
     root.render(
@@ -79,6 +79,20 @@ describe('DesktopContinueCard', () => {
     expect(submit.textContent).toBe('열기');
     expect(submit.hasAttribute('disabled')).toBe(false); // a disabled-until-hydrated button would be the same «nothing happens»
     expect(html).not.toContain('onClick');
+  });
+
+  it('[5153] the Lane and Measure apps: the form carries their own return_app (each exactly, nothing else changes)', () => {
+    for (const app of ['lane', 'measure'] as const) {
+      const html = renderToStaticMarkup(
+        <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
+          <DesktopContinueCard account="jay@example.com" start={{ challenge: CH, returnApp: app }} here={HERE} />
+        </NextIntlClientProvider>,
+      );
+      const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+      const form = doc.querySelector('form[data-testid=continue-form]') as HTMLFormElement;
+      const fields = Object.fromEntries([...form.querySelectorAll('input')].map((i) => [i.getAttribute('name'), i.getAttribute('value')]));
+      expect(fields, app).toEqual({ code_challenge: CH, cc_method: 'S256', callback_mode: 'custom_scheme', return_app: app });
+    }
   });
 
   it('no return_app field when the app is the host\'s default; the card makes no request by itself and the press is not a fetch (the browser posts the form)', () => {
