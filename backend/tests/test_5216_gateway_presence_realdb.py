@@ -411,6 +411,13 @@ async def test_13_a_presence_is_sealed_and_for_one_step_and_one_host():
         assert not gp.genuine(dataclasses.replace(p, op="confirm"), op="confirm", host_id=h)
         assert not gp.genuine(p, op="consume", host_id=h, signed={"a_field_that_was_never_signed": "x"}), "a value the step names that the evidence never carried"
         assert gp.genuine(p, op="consume", host_id=h, signed={"host_id": h}) and not gp.genuine(p, op="consume", host_id=h, signed={"host_id": "other"})
+        # one spelling per value (codex round 3): no key is not the empty key, and False is the bool and nothing else
+        pw = await sup.decide_for(w, "consume", h, kind="password")
+        assert pw.key_id is None and pw.requires_approver is True and gp.genuine(pw, op="consume", host_id=h)
+        assert not gp.genuine(dataclasses.replace(pw, key_id=""), op="consume", host_id=h), "None is not the empty string"
+        assert not gp.genuine(dataclasses.replace(pw, requires_approver=1), op="consume", host_id=h), "1 is not True"
+        assert not gp.genuine(dataclasses.replace(p, requires_approver=0), op="consume", host_id=h), "0 is not False"
+        assert not gp.genuine(dataclasses.replace(p, requires_approver=None), op="consume", host_id=h), "None is not False"
         assert not gp.genuine(dataclasses.replace(p, values=()), op="consume", host_id=h), "the signed values are under the seal too"
         assert not gp.genuine(dataclasses.replace(p, values=p.values + (("pin_id", "pin-of-someone-else"),)), op="consume", host_id=h)
         assert gp.genuine(dataclasses.replace(p), op="consume", host_id=h), "an untouched copy is the same presence"

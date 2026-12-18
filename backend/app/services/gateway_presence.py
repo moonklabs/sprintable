@@ -71,7 +71,10 @@ class Presence:
 
 
 def _seal_of(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None, values: tuple[tuple[str, str], ...]) -> bytes:
-    body = b"".join(_lp(x) for x in (op.encode(), host_id.encode(), nonce, b"1" if requires_approver else b"0", (key_id or "").encode()))
+    if not isinstance(requires_approver, bool) or not (key_id is None or isinstance(key_id, str)):
+        raise TypeError("requires_approver is a bool and key_id a str or None")     # (`0`, `None`, `""` are not spellings of the same value here)
+    tagged_key = b"\x00" if key_id is None else b"\x01" + key_id.encode()
+    body = b"".join(_lp(x) for x in (op.encode(), host_id.encode(), nonce, b"1" if requires_approver else b"0", tagged_key))
     body += b"".join(_lp(k.encode()) + _lp(v.encode()) for k, v in values)
     return hmac.new(_SEAL_KEY, body, hashlib.sha256).digest()
 
