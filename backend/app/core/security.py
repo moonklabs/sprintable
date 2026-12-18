@@ -16,6 +16,7 @@ from app.core.config import settings
 __all__ = [
     "decode_jwt", "JWTError",
     "create_access_token", "create_refresh_token", "create_tokens",
+    "create_gateway_session_token", "decode_gateway_session_token", "looks_like_gateway_token",
     "create_password_reset_token", "decode_password_reset_token",
     "create_email_verification_token", "decode_email_verification_token",
     "hash_password", "verify_password",
@@ -100,6 +101,44 @@ def create_access_token(
     if session_started_at is not None:
         payload["session_started_at"] = session_started_at
     return jwt.encode(payload, _get_secret(), algorithm="HS256")
+
+
+GATEWAY_SESSION_MINUTES = 30
+GATEWAY_TOKEN_KID = "gateway"
+
+
+def create_gateway_session_token(
+    *, account_user_id: str, binding_id: str, generation: int, host_id: str, pin_id: str, app_key_hash: str, expires_delta: timedelta | None = None,
+) -> str:
+    """story 5216 (S4a) — the session token of a gateway: its OWN type (`gateway`, never `access`), so every route that reads a person's access token (`verify_access_token`, the websocket,
+    the streaming variant) refuses it, and the one dependency that reads it (`get_current_user`'s gateway branch) refuses an access token. It names the account and the binding it came from and the
+    generation it was made at — and NOTHING about a role, an organization or a project: those are read from the database by every request."""
+    now = datetime.now(timezone.utc)
+    exp = now + (expires_delta or timedelta(minutes=GATEWAY_SESSION_MINUTES))
+    payload: dict[str, Any] = {
+        "sub": account_user_id, "iat": int(now.timestamp()), "exp": int(exp.timestamp()), "type": "gateway",
+        "gw": {"binding_id": binding_id, "generation": generation, "host_id": host_id, "pin_id": pin_id, "app_key_hash": app_key_hash},
+    }
+    return jwt.encode(payload, _get_secret(), algorithm="HS256", headers={"kid": GATEWAY_TOKEN_KID})
+
+
+def looks_like_gateway_token(token: str) -> bool:
+    """a cheap look at the (unverified) header: only a token whose header says `gateway` is decoded as one; the decode below then checks the signature and the type, so a forged header gains nothing"""
+    try:
+        return jwt.get_unverified_header(token).get("kid") == GATEWAY_TOKEN_KID
+    except JWTError:
+        return False
+
+
+def decode_gateway_session_token(token: str) -> dict:
+    """signature · expiry · type `gateway` · a subject and a complete `gw` claim, or `JWTError`"""
+    payload = decode_jwt(token)
+    gw = payload.get("gw")
+    if payload.get("type") != "gateway" or not payload.get("sub") or not isinstance(gw, dict):
+        raise JWTError("not a gateway session token")
+    if set(gw) != {"binding_id", "generation", "host_id", "pin_id", "app_key_hash"} or isinstance(gw["generation"], bool) or not isinstance(gw["generation"], int):
+        raise JWTError("a gateway session token with an incomplete claim")
+    return payload
 
 
 def create_refresh_token(

@@ -30,6 +30,16 @@ class AuthContext:
 
 
 @dataclass
+class GatewayAuth(AuthContext):
+    """story 5216 (S4a) — the AuthContext of a request that came in on a GATEWAY session, built in one place (`_resolve_gateway_session`) from what the database says NOW. Nothing a request carries can
+    make one. The `claims` are those a route reads for a person (`app_metadata.org_id` · `role` · `project_id`), filled from the current line — the role is the `min()` of organization · project · the binding."""
+    binding_id: uuid.UUID | None = None
+    generation: int | None = None
+    project_id: uuid.UUID | None = None
+    role: str | None = None
+
+
+@dataclass
 class ServerIssuedAuth(AuthContext):
     """story #4846 — an AuthContext that only SERVER code builds, for a message or notice the server itself issues (the system publisher's automatic
     notices, an operator alert, the repeat scheduler, a server-executed chat command). `get_current_user` and every other dependency return a plain
@@ -608,6 +618,14 @@ async def get_current_user(
     return auth
 
 
+async def get_gateway_auth(auth: AuthContext = Depends(get_current_user)) -> GatewayAuth:
+    """story 5216 (S4a) — the dependency of a route a gateway session may call: the request MUST be one (a person's own session is refused here, `gateway_session_required`). The routes of the
+    allow table take it in the next piece (S4b); `get_current_user` alone lets both kinds in, as every route did before."""
+    if not isinstance(auth, GatewayAuth):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="gateway_session_required")
+    return auth
+
+
 _ORG_SCOPED_CLAIMS = ("org_id", "project_id", "project_ids", "role")
 
 
@@ -642,6 +660,38 @@ async def _drop_org_claims_without_live_seat(payload: dict, user_id: str, db: As
         if isinstance(projects, list):
             meta["projects"] = [p for p in projects if not (isinstance(p, dict) and str(p.get("org_id")) == str(org_id))]
         meta["org_left"] = str(org_id)
+
+
+async def _resolve_gateway_session(token: str, request: Request | None) -> GatewayAuth:
+    """story 5216 (S4a): the headers the gateway's upstream sends, the token, then the CURRENT line (binding · seat · account · project · role) — every request, nothing cached."""
+    from app.core.config import settings as _settings
+    from app.core.security import JWTError, decode_gateway_session_token
+    from app.services import gateway_session as gs
+
+    try:
+        if request is None:
+            raise gs.GatewaySessionRefused(gs.HEADERS, 403)
+        gs.check_upstream_headers(request.headers, request.method, _settings.gateway_upstream_origin)
+        try:
+            claims = decode_gateway_session_token(token)
+        except JWTError:
+            raise gs.GatewaySessionRefused(gs.ENDED, 401) from None
+        async with async_session_factory() as db:
+            try:
+                await _reject_if_before_cutover(claims["sub"], claims.get("iat"), db)
+            except ValueError:
+                raise gs.GatewaySessionRefused(gs.ENDED, 401) from None
+            line = await gs.read_line(db, claims)
+    except gs.GatewaySessionRefused as r:
+        raise HTTPException(status_code=r.status_code, detail=r.word) from None
+    meta: dict = {"org_id": str(line.org_id), "role": line.role, "gateway": True}
+    if line.project_id is not None:
+        meta["project_id"] = str(line.project_id)
+        meta["project_ids"] = [str(line.project_id)]
+    return GatewayAuth(
+        user_id=str(line.account_user_id), email=None, claims={"sub": str(line.account_user_id), "type": "gateway", "app_metadata": meta}, org_id=str(line.org_id),
+        binding_id=line.binding_id, generation=line.generation, project_id=line.project_id, role=line.role,
+    )
 
 
 async def _resolve_current_user_auth_context(
@@ -688,6 +738,12 @@ async def _resolve_current_user_auth_context(
             await _drop_org_claims_without_live_seat(ctx.claims, ctx.user_id, db, request)
             ctx.org_id = (ctx.claims.get("app_metadata") or {}).get("org_id")
             return ctx
+
+    # story 5216 (S4a): a gateway session token (its own type, its own header) is read by its own branch and by nothing else; an access token never gets there, a gateway token never gets past here
+    from app.core.security import looks_like_gateway_token
+
+    if looks_like_gateway_token(token):
+        return await _resolve_gateway_session(token, request)
 
     # JWT 경로 (기존) — story 4725: 서명·타입·sub·cut-off는 verify_access_token 한 곳
     async with async_session_factory() as db:
