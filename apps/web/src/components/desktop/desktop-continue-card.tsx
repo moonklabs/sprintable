@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { fetchWithAuth } from '@/lib/db/client';
+import type { NativeReturnApp } from '@/lib/auth/native-return-app';
 
 // story 4712 — the confirm card of «브라우저 이어받기». [열기] is the only thing that makes a code (a person's press — no auto-submit); the answer is
 // the return page's address, which a person taps there (the existing page). [다른 계정으로] signs this browser out and comes back to this same page.
@@ -11,7 +12,7 @@ import { fetchWithAuth } from '@/lib/db/client';
 // walk of c1372ee9c: a click handler that is not attached yet made the press do nothing for ~2 s). The page's script only adds the «여는 중…» look.
 interface Props {
   account: string;
-  start: { challenge: string; returnApp: 'check' | 'dev' | null };
+  start: { challenge: string; returnApp: NativeReturnApp | null };
   /** this page's own address with the app's start parameters — where a sign-in (or a switch of account) comes back to */
   here: string;
   /** the form route came back with a failure (the code could not be made): say so, the button is there again */
