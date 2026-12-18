@@ -19,6 +19,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 
+from tests.gateway_presence_support import decide_for
 from tests.test_4752_account_delete_realdb import _close, _world
 
 _REAL_DB_URL = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
@@ -68,13 +69,17 @@ async def _run(w, fn, *a, **kw):
 
 async def _invite(w, org_id, by, **kw):
     from app.services import gateway_invitation as gi
-    return await _run(w, lambda s, **k: gi.create_invitation(s, org_id=org_id, created_by=by, **k), **kw)
+    host = kw.pop("host_id", "host-of-the-owner")
+    presence = kw.pop("presence", None) or await decide_for(w, "create_invitation", host)
+    return await _run(w, lambda s, **k: gi.create_invitation(s, host_id=host, presence=presence, org_id=org_id, created_by=by, **k), **kw)
 
 
 async def _consume(w, plain, pin=None, **over):
     from app.services import gateway_invitation as gi
     pin = pin or _pin()
-    r = await _run(w, lambda s, **k: gi.consume(s, invitation_id=plain, nonce=os.urandom(16), **{**pin, **k}), **over)
+    weak = over.pop("weak", False)
+    presence = over.pop("presence", None) or await decide_for(w, "consume", over.get("host_id", pin["host_id"]), weak=weak)
+    r = await _run(w, lambda s, **k: gi.consume(s, invitation_id=plain, presence=presence, **{**pin, **k}), **over)
     r.pin = pin
     return r
 
@@ -82,8 +87,11 @@ async def _consume(w, plain, pin=None, **over):
 async def _confirm(w, c, **over):
     from app.services import gateway_invitation as gi
     args = dict(binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle, host_id=c.pin["host_id"], pin_id=c.pin["pin_id"],
-                app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"], nonce=os.urandom(16))
+                app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"])
     args.update(over)
+    weak = args.pop("weak", False)
+    if "presence" not in args:
+        args["presence"] = await decide_for(w, "confirm", args["host_id"], weak=weak)
     return await _run(w, lambda s, **k: gi.confirm(s, **k), **args)
 
 
@@ -501,27 +509,37 @@ async def test_13_the_plans_member_limit_is_asked_at_the_invitation_for_a_person
 
 # ── the nonce (T27) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-async def test_14_a_nonce_is_spent_once_and_no_web_route_reaches_the_steps_t27():
+async def test_14_a_presence_is_spent_once_and_is_taken_only_for_its_own_step_t27():
     import app.services.gateway_invitation as gi
+    from app.services.gateway_presence import Presence
 
     engine, w = await _world()
     try:
         owner, _, org_id = await w.person(org=True)
         plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
-        nonce = os.urandom(16)
         pin = _pin()
-        first = await _run(w, lambda s: gi.consume(s, invitation_id=plain, nonce=nonce, **pin))
+        presence = await decide_for(w, "consume", pin["host_id"])
+        first = await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=presence, **pin))
         assert first.ok
-        again = await _run(w, lambda s: gi.consume(s, invitation_id=plain, nonce=nonce, **_pin()))
+        again = await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=presence, **_pin(host_id=pin["host_id"])))
         assert (again.ok, again.reason) == (False, "nonce_invalid"), "the same proof of presence cannot be used for a second call"
-        for bad in (b"", b"short", os.urandom(65), "text", None):
-            r = await _run(w, lambda s, n=bad: gi.consume(s, invitation_id=plain, nonce=n, **_pin()))
-            assert (r.ok, r.reason) == (False, "nonce_invalid"), bad
+        # what is not a `Presence` out of `decide` for THIS step and THIS host is refused before anything is read
+        mine = await decide_for(w, "confirm", pin["host_id"])
+        forged = Presence("consume", pin["host_id"], os.urandom(16), False, None)           # made by hand: no seal
+        for name, bad in (("none", None), ("a flag", True), ("forged", forged), ("another step's", mine), ("an old-style nonce", os.urandom(16))):
+            r = await _run(w, lambda s, p=bad: gi.consume(s, invitation_id=plain, presence=p, **_pin(host_id=pin["host_id"])))
+            assert (r.ok, r.reason) == (False, "presence_invalid"), name
+        other_host = await decide_for(w, "consume", "another-host")
+        r = await _run(w, lambda s: gi.consume(s, invitation_id=plain, presence=other_host, **_pin(host_id=pin["host_id"])))
+        assert (r.ok, r.reason) == (False, "presence_invalid"), "a presence made for another host"
         c = first
         c.pin = pin
-        reuse = await _confirm(w, c, nonce=nonce)   # the consume's nonce cannot be spent again by the confirmation
-        assert (reuse.ok, reuse.reason) == (False, "nonce_invalid")
-        assert (await _confirm(w, c)).ok
+        reuse = await _confirm(w, c, presence=presence)   # the consume's proof cannot be used by the confirmation
+        assert (reuse.ok, reuse.reason) == (False, "presence_invalid")
+        ok = await decide_for(w, "confirm", pin["host_id"])
+        assert (await _confirm(w, c, presence=ok)).ok
+        stale = await _confirm(w, c, presence=ok)
+        assert (stale.ok, stale.reason) == (False, "nonce_invalid"), "and the confirmation's own proof is spent as well"
     finally:
         await _close(engine, w)
     # nothing reachable from the web port calls them: no router imports the module, and no route of the app mentions it (the door that holds it is a later piece)
@@ -648,7 +666,7 @@ async def test_19_a_binding_that_needs_an_approver_is_not_confirmed_until_the_ap
         owner, _, org_id = await w.person(org=True)
         users0, seats0 = await _counts(w, org_id)
         plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
-        c = await _consume(w, plain, requires_approver=True)
+        c = await _consume(w, plain, weak=True)
         assert c.ok and c.requires_approver is True
         r = await _confirm(w, c)
         assert (r.ok, r.reason) == (False, "approval_required")
@@ -785,13 +803,14 @@ async def test_24_the_lease_is_judged_at_the_moment_of_the_statement_not_at_the_
         monkeypatch.setattr(gi, "LEASE_SECONDS", 2)
         plain, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
         c = await _consume(w, plain)
+        held = await decide_for(w, "confirm", c.pin["host_id"])
         async with w.Session() as s:
             await s.execute(text("SELECT now()"))   # the transaction starts: now() is fixed from here
             alive = (await s.execute(text("SELECT lease_expires_at > now() FROM gateway_bindings WHERE id = :i"), {"i": c.binding_id})).scalar_one()
             assert alive, "(the lease was alive when the transaction began)"
             await s.execute(text("SELECT pg_sleep(2.5)"))
             r = await gi.confirm(s, binding_id=c.binding_id, generation=c.generation, attempt_handle=c.attempt_handle, host_id=c.pin["host_id"], pin_id=c.pin["pin_id"],
-                                 app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"], nonce=os.urandom(16))
+                                 app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"], presence=held)
             await s.commit()
         assert (r.ok, r.reason) == (False, "refused")
         assert (await _binding(w, c.binding_id))["state"] == "pending"
@@ -806,7 +825,7 @@ async def test_25_the_one_statement_itself_refuses_what_the_steps_around_it_also
     try:
         owner, _, org_id = await w.person(org=True)
         p1, _ = await _invite(w, org_id, owner, kind="invited", new_person_name="Kim")
-        c = await _consume(w, p1, requires_approver=True)
+        c = await _consume(w, p1, weak=True)
         args = dict(binding_id=c.binding_id, generation=c.generation, attempt_handle_hash=__import__("hashlib").sha256(bytes.fromhex(c.attempt_handle)).digest(), host_id=c.pin["host_id"],
                     pin_id=c.pin["pin_id"], app_key_hash=c.pin["app_key_hash"], host_instance_nonce=c.pin["host_instance_nonce"])
         assert await _run(w, lambda s: confirm_binding(s, **args)) is False, "a binding that needs an approver is not confirmed by the statement, whoever calls it"
@@ -860,7 +879,7 @@ async def test_27_taking_an_invitation_back_reads_it_after_whoever_holds_it_is_d
         pin = _pin()
         holder = w.Session()
         try:
-            taken = await gi.consume(holder, invitation_id=plain, nonce=os.urandom(16), **pin)   # holds the invitation row, not committed
+            taken = await gi.consume(holder, invitation_id=plain, presence=await decide_for(w, "consume", pin["host_id"]), **pin)   # holds the invitation row, not committed
             assert taken.ok
             task = asyncio.create_task(_run(w, revoke_invitation, inv.id))
             await _wait_blocked(w, "gateway_invitations")
@@ -1209,11 +1228,12 @@ async def test_42_an_invitations_time_is_the_time_it_was_made_not_the_time_the_t
     engine, w = await _world()
     try:
         owner, _, org_id = await w.person(org=True)
+        held = await decide_for(w, "create_invitation", "host-of-the-owner")
         async with w.Session() as s:
             from app.services import gateway_invitation as gi
             await s.execute(text("SELECT now()"))                 # the transaction begins: now() stands still from here
             await s.execute(text("SELECT pg_sleep(1.5)"))
-            plain, inv = await gi.create_invitation(s, org_id=org_id, created_by=owner, kind="invited", new_person_name="Kim")
+            plain, inv = await gi.create_invitation(s, host_id="host-of-the-owner", presence=held, org_id=org_id, created_by=owner, kind="invited", new_person_name="Kim")
             await s.flush()
             gap = (await s.execute(text("SELECT expires_at - now() FROM gateway_invitations WHERE id = :i"), {"i": inv.id})).scalar_one()
             await s.commit()

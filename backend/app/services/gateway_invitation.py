@@ -1,7 +1,8 @@
 """[SID:5216 · S2] the invitation of a second computer's person, and the three steps that turn it into a binding: consume → confirm (or abort) (gateway design v3 §6).
 
 Nothing here is reachable from a web route: the three steps are called only by the door the supervisor holds (a later piece) — a test pins that no route module imports this one. What a caller must bring
-for the steps that bind a computer is the proof it was at the computer, as a one-time `nonce` (spent once, ever, in `gateway_used_nonces`).
+for the three steps that need it (`create_invitation` · `consume` · `confirm`) is the proof the person was at the computer: a `Presence` that `gateway_presence.decide` made of THAT operation's evidence for THAT host (the
+nonce is issued by the server, valid once for 60 s; the signature is checked; `requires_approver` is decided there). Its nonce is spent once, ever, in `gateway_used_nonces` as well.
 
   · `create_invitation` — an owner or admin makes it for ONE account, fixed now: `self` (the owner's own second computer: the account is the owner's, nothing new), `invited` + an account that is on this
     server (it must be a member of the organization already, or a VERIFIED account — an unverified one proves nothing, a sign-up with anyone's address makes one), or `invited` + a new person: the
@@ -36,6 +37,7 @@ from app.models.gateway_invitation import GatewayInvitation, GatewayUsedNonce
 from app.models.organization import Organization
 from app.models.project import OrgMember, Project
 from app.models.user import User
+from app.services.gateway_presence import Presence, genuine
 from app.services.gateway_binding import (
     GatewayBindingError,
     ROLES,
@@ -110,11 +112,16 @@ async def _lock_parents(session: AsyncSession, *, org_id: uuid.UUID, user_ids: l
 
 
 async def create_invitation(
-    session: AsyncSession, *, org_id: uuid.UUID, created_by: uuid.UUID, kind: str, max_role: str | None = None, project_id: uuid.UUID | None = None,
+    session: AsyncSession, *, host_id: str, presence: Presence, org_id: uuid.UUID, created_by: uuid.UUID, kind: str, max_role: str | None = None, project_id: uuid.UUID | None = None,
     existing_account_id: uuid.UUID | None = None, new_person_name: str | None = None,
 ) -> tuple[str, GatewayInvitation]:
     """Returns `(id, row)`; the id is the only time it is seen. Raises `GatewayInvitationError`: bad_kind · bad_max_role · invited_role_too_high · bad_target · creator_not_allowed · bad_project ·
-    account_unavailable · account_not_verified · use_self_kind · bad_name · plan_limit."""
+    account_unavailable · account_not_verified · use_self_kind · bad_name · plan_limit · presence_invalid · nonce_invalid. The `presence` is what `gateway_presence.decide` made of THIS operation's evidence
+    at THIS host: an invitation is made by someone who was at the computer. Its `requires_approver` is not kept — it belongs to the steps that bind a computer."""
+    if not genuine(presence, op="create_invitation", host_id=host_id):
+        raise GatewayInvitationError("presence_invalid")
+    if not await _spend_nonce(session, presence.nonce, "create_invitation"):
+        raise GatewayInvitationError("nonce_invalid")
     if kind not in ("self", "invited"):
         raise GatewayInvitationError("bad_kind")
     if kind == "invited":
@@ -222,13 +229,15 @@ async def _spend_nonce(session: AsyncSession, nonce: object, used_for: str) -> b
 
 
 async def consume(
-    session: AsyncSession, *, invitation_id: str, host_id: str, pin_id: str, app_key_hash: str, pin_type: str | None, host_instance_nonce: str, nonce: bytes,
-    requires_approver: bool = False,
+    session: AsyncSession, *, invitation_id: str, host_id: str, pin_id: str, app_key_hash: str, pin_type: str | None, host_instance_nonce: str, presence: Presence,
 ) -> Result:
     """A computer takes an invitation. Refusals (`reason`): nonce_invalid · invitation_not_found · invitation_not_open · invitation_locked · account_unavailable · pin_already_bound · key_already_bound ·
-    bad_pin_type · bad_app_key_hash · bad_host_id · bad_pin_id · bad_host_instance."""
-    if not await _spend_nonce(session, nonce, "consume"):
+    bad_pin_type · bad_app_key_hash · bad_host_id · bad_pin_id · bad_host_instance · presence_invalid. `requires_approver` of the binding is what the presence decided (an approver must approve before it is confirmed)."""
+    if not genuine(presence, op="consume", host_id=host_id):
+        return Result(False, "presence_invalid")
+    if not await _spend_nonce(session, presence.nonce, "consume"):
         return Result(False, "nonce_invalid")
+    requires_approver = presence.requires_approver
     digest = _id_hash(invitation_id)
     if digest is None:
         return Result(False, "invitation_not_found")
@@ -339,19 +348,21 @@ async def _ensure_seat(session: AsyncSession, *, org_id: uuid.UUID, account_user
 
 
 async def confirm(
-    session: AsyncSession, *, binding_id: uuid.UUID, generation: int, attempt_handle: str, host_id: str, pin_id: str, app_key_hash: str, host_instance_nonce: str, nonce: bytes,
+    session: AsyncSession, *, binding_id: uuid.UUID, generation: int, attempt_handle: str, host_id: str, pin_id: str, app_key_hash: str, host_instance_nonce: str, presence: Presence,
 ) -> Result:
-    """Confirm a pending binding. Refusals: nonce_invalid · not_found · not_pending · no_seat · plan_limit · invitation_not_locked · refused (the statement's conditions did not all hold: another generation,
+    """Confirm a pending binding. Refusals: presence_invalid · nonce_invalid · not_found · not_pending · no_seat · plan_limit · invitation_not_locked · refused (the statement's conditions did not all hold: another generation,
     another handle, a lapsed lease, another host instance, an approver still needed …) · approval_required. A refusal keeps nothing — not the seat, not the invitation's state — and means «give up this attempt»."""
-    if not await _spend_nonce(session, nonce, "confirm"):
+    if not genuine(presence, op="confirm", host_id=host_id):
+        return Result(False, "presence_invalid")
+    if not await _spend_nonce(session, presence.nonce, "confirm"):
         return Result(False, "nonce_invalid")
     facts = await binding_facts(session, binding_id)
     if facts is None:
         return Result(False, "not_found")
     if facts.state != "pending":
         return Result(False, "not_pending")
-    if facts.requires_approver:
-        return Result(False, "approval_required")   # the approver's record is the next piece (S3): until it exists such a binding is never confirmed
+    if facts.requires_approver or presence.requires_approver:
+        return Result(False, "approval_required")   # the binding needs the approver, or the person at this confirmation proved less than the Touch ID of an attested key   # the approver's record is the next piece (S3): until it exists such a binding is never confirmed
     digest = _id_hash(attempt_handle)
     if digest is None:
         return Result(False, "refused")
