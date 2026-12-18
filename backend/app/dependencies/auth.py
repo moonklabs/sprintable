@@ -566,13 +566,21 @@ def is_au_billable_agent(auth: AuthContext) -> bool:
     return is_api_key and not is_human_claimed
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
-    x_mcp_transport: str | None = Header(default=None, alias="X-MCP-Transport"),
-    request: Request = None,  # type: ignore[assignment]
+GATEWAY_ROUTE_NOT_ALLOWED = "gateway_route_not_allowed"
+
+
+async def _authenticate_request(
+    credentials: HTTPAuthorizationCredentials | None,
+    x_agent_api_key: str | None,
+    x_mcp_transport: str | None,
+    request: Request,
+    *,
+    allow_gateway: bool,
 ) -> AuthContext:
-    """story #2459(§6 봉합①): 요청-수명 ``Depends(get_db)`` 대신 브랜치별 전용 단명 세션 —
+    """story 5216 (S4a, PO 12-18): the one body of `get_current_user` and `get_current_user_or_gateway`. `allow_gateway` is the ROUTE's own choice: a gateway session is let in only where the
+    route took the dependency that says so (default: refused, `gateway_route_not_allowed`), so a new kind of session is never «allowed everywhere» by being an AuthContext.
+
+    story #2459(§6 봉합①): 요청-수명 ``Depends(get_db)`` 대신 브랜치별 전용 단명 세션 —
     get_current_user_streaming(SSE 전용 변형, 아래)과 동일 패턴을 기본 경로에도 적용한다.
 
     ⚠️ 이 전환이 안전한 전제(story #2457로 이미 성립): 이 함수가 건드리는 모든 DB 접근
@@ -584,8 +592,10 @@ async def get_current_user(
     """
     auth = await _resolve_current_user_auth_context(
         credentials=credentials, x_agent_api_key=x_agent_api_key,
-        x_mcp_transport=x_mcp_transport, request=request,
+        x_mcp_transport=x_mcp_transport, request=request, allow_gateway=allow_gateway,
     )
+    if isinstance(auth, GatewayAuth) and not allow_gateway:      # the same refusal once more, on the result (the resolver refuses a gateway token before it reads anything)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GATEWAY_ROUTE_NOT_ALLOWED)
     # story #3173(결제②-B) — 소비처①: app/services/au_metering.py(AUMeteringMiddleware,
     # app/main.py에 등록)가 응답 완료 후 이 값들을 읽어 AU 계측 대상 여부·귀속 조직을 정한다.
     # FastAPI dependency는 라우터 안에서만 살고 ASGI 미들웨어 레이어로 안 새어나가므로,
@@ -618,9 +628,30 @@ async def get_current_user(
     return auth
 
 
-async def get_gateway_auth(auth: AuthContext = Depends(get_current_user)) -> GatewayAuth:
-    """story 5216 (S4a) — the dependency of a route a gateway session may call: the request MUST be one (a person's own session is refused here, `gateway_session_required`). The routes of the
-    allow table take it in the next piece (S4b); `get_current_user` alone lets both kinds in, as every route did before."""
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
+    x_mcp_transport: str | None = Header(default=None, alias="X-MCP-Transport"),
+    request: Request = None,  # type: ignore[assignment]
+) -> AuthContext:
+    """Who is calling — a person, a person's key or an agent key. A GATEWAY session is refused here (403 `gateway_route_not_allowed`), and so by every dependency built on this one: the
+    routes a gateway session may call say so themselves (`get_current_user_or_gateway` · `get_gateway_auth`). The body is `_authenticate_request` (story #2459 and the rest)."""
+    return await _authenticate_request(credentials, x_agent_api_key, x_mcp_transport, request, allow_gateway=False)
+
+
+async def get_current_user_or_gateway(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
+    x_mcp_transport: str | None = Header(default=None, alias="X-MCP-Transport"),
+    request: Request = None,  # type: ignore[assignment]
+) -> AuthContext:
+    """story 5216 (S4a): `get_current_user` that ALSO lets a gateway session in — a person and a gateway session both. A route takes it by choice (S4b: the routes of the allow table); no route does yet."""
+    return await _authenticate_request(credentials, x_agent_api_key, x_mcp_transport, request, allow_gateway=True)
+
+
+async def get_gateway_auth(auth: AuthContext = Depends(get_current_user_or_gateway)) -> GatewayAuth:
+    """story 5216 (S4a) — the dependency of a route ONLY a gateway session may call: the request MUST be one (a person's own session is refused here, `gateway_session_required`). The routes of the
+    allow table that are for the gateway alone take it in the next piece (S4b)."""
     if not isinstance(auth, GatewayAuth):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="gateway_session_required")
     return auth
@@ -699,6 +730,7 @@ async def _resolve_current_user_auth_context(
     x_agent_api_key: str | None,
     x_mcp_transport: str | None,
     request: Request,
+    allow_gateway: bool = False,
 ) -> AuthContext:
     # x-agent-api-key 헤더 우선 처리 (SSE 브릿지 직접 연결용)
     if x_agent_api_key and x_agent_api_key.startswith("sk_live_"):
@@ -743,6 +775,8 @@ async def _resolve_current_user_auth_context(
     from app.core.security import looks_like_gateway_token
 
     if looks_like_gateway_token(token):
+        if not allow_gateway:      # default: refused before anything is read — only a route that chose `get_current_user_or_gateway` / `get_gateway_auth` lets one in (PO 12-18)
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GATEWAY_ROUTE_NOT_ALLOWED)
         return await _resolve_gateway_session(token, request)
 
     # JWT 경로 (기존) — story 4725: 서명·타입·sub·cut-off는 verify_access_token 한 곳

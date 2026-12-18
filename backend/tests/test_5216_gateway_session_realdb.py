@@ -53,21 +53,25 @@ def _origin(monkeypatch):
 
 
 def _probe(w):
-    """two routes that exist in the test only: what a route sees of the request (`get_current_user`) and the dependency of the allow table (`get_gateway_auth`)"""
+    """three routes that exist in the test only: an ordinary route (`get_current_user`), a route that chose to let a gateway session in (`get_current_user_or_gateway`), and one for the gateway alone (`get_gateway_auth`)"""
     from fastapi import Depends
 
-    from app.dependencies.auth import AuthContext, get_current_user, get_gateway_auth
+    from app.dependencies.auth import AuthContext, get_current_user, get_current_user_or_gateway, get_gateway_auth
 
     if getattr(w.app.state, "_gw_probe", False):
         return
 
-    async def seen(auth: AuthContext = Depends(get_current_user)):
+    async def plain(auth: AuthContext = Depends(get_current_user)):
+        return {"user": auth.user_id}
+
+    async def seen(auth: AuthContext = Depends(get_current_user_or_gateway)):
         meta = auth.claims.get("app_metadata", {})
         return {"role": meta.get("role"), "org": meta.get("org_id"), "project": meta.get("project_id"), "gateway": bool(meta.get("gateway"))}
 
     async def only_gateway(auth=Depends(get_gateway_auth)):
         return {"generation": auth.generation}
 
+    w.app.add_api_route("/__gw_probe/plain", plain, methods=["GET", "POST"])
     w.app.add_api_route("/__gw_probe/seen", seen, methods=["GET", "POST"])
     w.app.add_api_route("/__gw_probe/only", only_gateway, methods=["GET"])
     w.app.state._gw_probe = True
@@ -489,5 +493,69 @@ async def test_12_a_project_that_is_deleted_or_not_of_the_bindings_organization_
         bf = await _binding(w, org_id=org_id, user_id=m, project_id=foreign)
         r = await _get(w, _token(m, bf))
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+    finally:
+        await _close(engine, w)
+
+
+async def test_13_a_gateway_session_is_refused_by_default_and_let_in_only_where_a_route_chose_it():
+    """PO 12-18: a new kind of session must not be «allowed everywhere» by being an AuthContext — `get_current_user` (and every dependency built on it) refuses it with ONE word, before anything is read"""
+    engine, w = await _world()
+    try:
+        _probe(w)
+        owner, owner_email, org_id = await w.person(org=True)
+        m = await w.add_member(org_id, role="member", name="M")
+        b = await _binding(w, org_id=org_id, user_id=m)
+        tok = _token(m, b)
+        # the same valid session: an ordinary route says no, the routes that chose it say yes
+        for method in ("GET", "POST"):
+            r = await _get(w, tok, path="/__gw_probe/plain", method=method)
+            assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), method
+        assert (await _get(w, tok, path="/__gw_probe/seen")).status_code == 200
+        assert (await _get(w, tok, path="/__gw_probe/only")).status_code == 200
+        # refused before anything is read: a broken binding or a missing header on an ordinary route is the same one word
+        await w.sql("UPDATE gateway_bindings SET state = 'revoked', revoked_at = now(), revoked_reason = 'owner_phone', generation = generation + 1 WHERE id = :b", b=b[0])
+        r = await _get(w, tok, path="/__gw_probe/plain")
+        assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed")
+        r = await _get(w, tok, path="/__gw_probe/plain", headers={})
+        assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed")
+        # a person's own session is unaffected on every route
+        human = (await w.tokens(owner_email))["access_token"]
+        for path in ("/__gw_probe/plain", "/__gw_probe/seen"):
+            r = await w.client.get(path, headers={"Authorization": f"Bearer {human}"})
+            assert r.status_code == 200, path
+        # the existing product routes: a gateway session is no way in (an allow-table route is chosen by S4b, none is yet)
+        for path in ("/api/v2/org-members", "/api/v2/auth/me"):
+            r = await _get(w, tok, path=path)
+            assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), path
+    finally:
+        await _close(engine, w)
+
+
+async def test_14_the_refusal_stands_on_two_layers_and_a_new_caller_gets_the_refusing_default(monkeypatch):
+    """the resolver refuses a gateway token before it reads anything (and by DEFAULT: a caller that says nothing gets the refusal); `get_current_user` refuses a gateway result once more, so a resolver that answered with one is still refused"""
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    import app.dependencies.auth as auth_mod
+
+    engine, w = await _world()
+    try:
+        owner, _, org_id = await w.person(org=True)
+        b = await _binding(w, org_id=org_id, user_id=owner)
+        tok = _token(owner, b)
+        creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=tok)
+        # layer 1, by default: no `allow_gateway` given
+        with pytest.raises(HTTPException) as e:
+            await auth_mod._resolve_current_user_auth_context(credentials=creds, x_agent_api_key=None, x_mcp_transport=None, request=None)
+        assert (e.value.status_code, e.value.detail) == (403, "gateway_route_not_allowed")
+        # layer 2: a resolver that returns a gateway context to a caller that did not choose it
+        ctx = auth_mod.GatewayAuth(user_id=str(owner), email=None, claims={"app_metadata": {}}, org_id=str(org_id))
+        monkeypatch.setattr(auth_mod, "_resolve_current_user_auth_context", AsyncMock(return_value=ctx))
+        with pytest.raises(HTTPException) as e:
+            await auth_mod.get_current_user(credentials=creds, x_agent_api_key=None, x_mcp_transport=None, request=None)
+        assert (e.value.status_code, e.value.detail) == (403, "gateway_route_not_allowed")
+        assert (await auth_mod.get_current_user_or_gateway(credentials=creds, x_agent_api_key=None, x_mcp_transport=None, request=None)) is ctx
     finally:
         await _close(engine, w)
