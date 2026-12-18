@@ -481,6 +481,11 @@ async def test_12_a_project_that_is_deleted_or_not_of_the_bindings_organization_
         # a project of ANOTHER organization is no scope of this binding, whatever grants say
         _, _, other_org = await w.person(org=True)
         foreign = await _project(w, other_org)
+        # …even when the person is an admin of that other organization (then `get_project_role` itself says «admin»; only the organization check refuses)
+        from app.models.project import OrgMember
+        async with w.Session() as sess:
+            sess.add(OrgMember(id=uuid.uuid4(), org_id=other_org, user_id=m, role="admin"))
+            await sess.commit()
         bf = await _binding(w, org_id=org_id, user_id=m, project_id=foreign)
         r = await _get(w, _token(m, bf))
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
