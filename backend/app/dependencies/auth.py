@@ -979,6 +979,21 @@ async def get_verified_org_id_no_project_gate(
     return await _resolve_verified_org_id(auth, x_org_id, request)
 
 
+async def get_verified_org_id_no_project_gate_or_gateway(
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+    request: Request = None,
+) -> uuid.UUID:
+    """story 5216 (S4b): `get_verified_org_id_no_project_gate` for the routes that took `get_current_user_or_gateway`. A gateway session's organization is the binding's (an `X-Org-Id` that names
+    another one is refused, never followed — `services/gateway_scope.organization_for`); anyone else is resolved exactly as before."""
+    from app.services.gateway_scope import organization_for
+
+    bound = organization_for(auth, x_org_id)
+    if bound is not None:
+        return bound
+    return await _resolve_verified_org_id(auth, x_org_id, request)
+
+
 async def _resolve_verified_org_id_with_project(
     auth: AuthContext,
     x_org_id: str | None,

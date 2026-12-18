@@ -1,0 +1,109 @@
+"""story 5216 (S4b) — what a GATEWAY session may reach, judged by the SERVER (the allow table's `resource_scope_check` cells, line by line).
+
+A gateway session is one person on a second computer, bound to ONE organization and (optionally) ONE project (`GatewayAuth.org_id` · `.project_id`, read fresh each request by
+`gateway_session.read_line`). The gateway's own refusals are a first line, never the only one: a route a gateway session may call asks THIS module, so a request that slips past
+the gateway (or a gateway with a bug) still meets the bound scope here. Nothing in this module trusts anything the request carries about its scope — the organization and the project
+come from the session, a header or a query value can only AGREE with them.
+
+  · `organization_for`   — the organization of the request is the session's; an `X-Org-Id` that names another one is refused (403 `scope_forbidden`), never followed.
+  · `list_filter`        — the room list: the project filter is the bound project (an absent one is filled in, another one refused, `none` refused), the agents' view is refused.
+  · `room_in_scope`      — a room the path names: it must be a room of the bound organization AND of the bound project; anything else answers the one 404 of a room that is not there
+                           (a room of another project is not told apart from no room).
+  · `work_item_in_scope` — the story / doc a message is tagged with must be one of the bound project.
+  · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
+
+A person's own session (and an agent key) passes every function here untouched: they are about gateway sessions only.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import HTTPException, status
+
+SCOPE_FORBIDDEN = "scope_forbidden"
+CLIENT_NONCE_REQUIRED = "client_nonce_required"
+_ROOM_GONE = "Conversation not found"
+
+
+def gateway_of(auth):
+    """the `GatewayAuth` of the request, or None for anything else (a person · a key)."""
+    from app.dependencies.auth import GatewayAuth
+
+    return auth if isinstance(auth, GatewayAuth) else None
+
+
+def _forbid() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SCOPE_FORBIDDEN)
+
+
+def organization_for(auth, x_org_id: str | None) -> uuid.UUID | None:
+    """the bound organization for a gateway session (None for anything else — the caller goes on with its own resolution). An `X-Org-Id` is accepted only when it IS the bound one."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return None
+    bound = uuid.UUID(str(gw.org_id))
+    if x_org_id:
+        try:
+            named = uuid.UUID(str(x_org_id))
+        except ValueError:
+            raise _forbid()
+        if named != bound:
+            raise _forbid()
+    return bound
+
+
+def list_filter(auth, project_id: str | None, include_agent_conversations: bool) -> tuple[str | None, bool]:
+    """GET /conversations: `(project_id, include_agent_conversations)` the handler goes on with. A person's own session: unchanged. A gateway session: the agents' view is refused;
+    with a bound project the filter IS that project (absent → filled in; any other value, `none` included, refused); an organization-wide binding keeps its own filter."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return project_id, include_agent_conversations
+    if include_agent_conversations:
+        raise _forbid()
+    if gw.project_id is None:
+        return project_id, False
+    bound = str(gw.project_id)
+    if project_id is None:
+        return bound, False
+    if project_id.strip().lower() != bound:
+        raise _forbid()
+    return bound, False
+
+
+async def room_in_scope(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID) -> None:
+    """a room named by the path: for a gateway session it must be a room of the bound organization and, when a project is bound, of that project — else the 404 of a room that is not there."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return
+    from app.services.conversation_auth import conversation_project
+
+    exists, room_project = await conversation_project(db, conversation_id, org_id)
+    if not exists or (gw.project_id is not None and room_project != gw.project_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ROOM_GONE)
+
+
+async def work_item_in_scope(db, auth, org_id: uuid.UUID, work_item) -> None:
+    """the `work_item` tag of a message: for a gateway session with a bound project it must name a story or a doc OF that project (the tag is stored and shown to the room — it must not point at
+    another project's thing); any other kind of thing is refused. Without a bound project only the organization is judged."""
+    gw = gateway_of(auth)
+    if gw is None or work_item is None:
+        return
+    from sqlalchemy import select
+
+    from app.models.doc import Doc
+    from app.models.pm import Story
+
+    model = {"story": Story, "doc": Doc}.get(str(work_item.type))
+    if model is None:
+        raise _forbid()
+    cond = [model.id == work_item.id, model.org_id == org_id, model.deleted_at.is_(None)]
+    if gw.project_id is not None:
+        cond.append(model.project_id == gw.project_id)
+    if (await db.execute(select(model.id).where(*cond))).first() is None:
+        raise _forbid()
+
+
+def require_client_nonce(auth, client_nonce: str | None) -> None:
+    gw = gateway_of(auth)
+    if gw is not None and not client_nonce:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=CLIENT_NONCE_REQUIRED)

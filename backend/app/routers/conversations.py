@@ -26,8 +26,10 @@ from app.dependencies.auth import (
     RecipeBoundAuth,
     ServerIssuedAuth,
     get_current_user,
+    get_current_user_or_gateway,
     get_verified_org_id,
     get_verified_org_id_no_project_gate,
+    get_verified_org_id_no_project_gate_or_gateway,
 )
 from app.dependencies.database import get_db, get_read_db
 from app.models.conversation import Conversation, ConversationMessage, ConversationMessageNonce, ConversationParticipant
@@ -42,6 +44,7 @@ from app.models.user_block import UserBlock
 from app.routers.events import _push_to_agent
 from app.schemas.attachment import validate_attachment_url
 from app.services import chat_presence
+from app.services import gateway_scope as _gateway_scope
 from app.services.agent_runtime import supports_deterministic_command
 from app.services.conversation_auth import channel_project_valid  # story #5032 (C2)
 from app.services.text_preview import NOTIFICATION_BODY_PREVIEW_MAX, plain_text_preview
@@ -2092,8 +2095,8 @@ async def list_conversations(
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),  # story #4846: the project is a filter here — a stale or lost X-Project-Id must not 403 the list; the admin's project view checks the project itself
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),  # story #4846: the project is a filter here — a stale or lost X-Project-Id must not 403 the list; the admin's project view checks the project itself
 ) -> dict:
     """GET /api/v2/conversations — 최근 메시지 미리보기 + 참여 대화 목록.
 
@@ -2102,6 +2105,7 @@ async def list_conversations(
     lists it, as it is what reads it: the rooms are gathered and then kept through the SAME readable predicate as every read (so a room I cannot read is not
     listed with its last line — an agent without the room's project, for one). `include_agent_conversations` (an admin's view of the agents' rooms of ONE
     project, or `none`: the agents' rooms that have no project) needs a project id or `none`."""
+    project_id, include_agent_conversations = _gateway_scope.list_filter(auth, project_id, include_agent_conversations)   # story 5216 S4b: a gateway session sees its bound project's rooms only
     project_none = project_id is not None and project_id.strip().lower() == "none"
     project_uuid: uuid.UUID | None = None
     if project_id is not None and not project_none:
@@ -2502,8 +2506,8 @@ async def list_recent_conversations_outside_project(
 async def get_conversation(
     conversation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),  # story #4846: room-bound — being in the room is the access, the X-Project-Id tab project is not asked
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),  # story #4846: room-bound — being in the room is the access, the X-Project-Id tab project is not asked
 ) -> ConversationResponse:
     """GET /api/v2/conversations/{id} — 단독 메타 조회(project_id 포함).
 
@@ -2512,6 +2516,7 @@ async def get_conversation(
     인가(#1262 갱신): admin-bypass=agent-only 대화 한정 — 휴먼 참가 대화(=private)는
     owner/admin도 participant only(사적 DM 프라이버시). 본인 참여 대화는 항상 정상.
     """
+    await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)   # story 5216 S4b: a room of another project is no room to a gateway session
     conv = (await db.execute(
         select(Conversation).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
     )).scalar_one_or_none()
@@ -2695,6 +2700,7 @@ async def _authorize_message_read(
     """
     from app.services.conversation_auth import conversation_project
 
+    await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)   # story 5216 S4b: a gateway session reads the bound project's rooms only (a room of another project = no room)
     scope = await conversation_project(db, conversation_id, org_id)
     if not scope[0]:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -2743,8 +2749,8 @@ async def list_messages(
     around: uuid.UUID | None = Query(default=None),
     thread_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
     response: Response = None,  # type: ignore[assignment]
 ) -> dict:
     """GET /api/v2/conversations/{id}/messages — cursor 기반 페이지네이션.
@@ -2867,8 +2873,8 @@ async def search_messages(
     limit: int = Query(default=20, ge=1, le=50),
     cursor: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
     response: Response = None,  # type: ignore[assignment]
 ) -> dict:
     """GET /api/v2/conversations/{id}/messages/search?q= — story 5060: find a word inside ONE room, newest first.
@@ -2936,8 +2942,8 @@ async def get_message(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
 ) -> dict:
     """GET /api/v2/conversations/{id}/messages/{message_id} — 단건 원문 조회(최상위+리플 공용).
 
@@ -3161,8 +3167,8 @@ async def answer_message_block(
     block_index: int,
     body: BlockAnswerBody,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
 ) -> dict:
     """POST /api/v2/conversations/{id}/messages/{message_id}/blocks/{index}/answer — story 5062 (K2): a person presses a button of a card (a `choices` / `actions` block).
 
@@ -3435,8 +3441,8 @@ async def list_message_replies(
 async def list_working_members(
     conversation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
 ) -> dict:
     """1aeecdde P2: GET /api/v2/conversations/{id}/working — 지금 답장 생성 중인 member 목록.
 
@@ -3444,6 +3450,7 @@ async def list_working_members(
     online dot 과 분리 표시(AC2). ephemeral·TTL 기반(미reply 시 자동 소멸). participant 만 조회 가능.
     응답: {"data": [{"member_id", "state", "updated_at"}]}.
     """
+    await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)   # story 5216 S4b: a room of another project is no room to a gateway session
     from app.services.conversation_auth import conversation_project
 
     if not (await conversation_project(db, conversation_id, org_id))[0]:
@@ -3514,8 +3521,8 @@ async def mark_conversation_read(
     conversation_id: uuid.UUID,
     body: MarkReadRequest,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
 ) -> dict:
     """POST /api/v2/conversations/{id}/read — read state 서버 truth 갱신(멱등·GREATEST 래칫).
 
@@ -3526,6 +3533,7 @@ async def mark_conversation_read(
     호출해도 안전 — 오래된 up_to가 늦게 도착해도 무해). 비참여자는 403(읽음 상태는 본인 것만
     의미 있음 — admin-bypass 없음).
     """
+    await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)   # story 5216 S4b: a room of another project is no room to a gateway session
     conv = (await db.execute(
         select(Conversation).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
     )).scalar_one_or_none()
@@ -3741,11 +3749,15 @@ async def send_message(
     body: HttpSendMessageRequest,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5216 S4b: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
     response: Response = None,  # type: ignore[assignment]  # injected by FastAPI; LAST and optional so a direct call of this function (tests) is unchanged
 ) -> dict:
     """POST /api/v2/conversations/{id}/messages — 전송 + SSE dispatch."""
+    # story 5216 S4b: a gateway session writes into the bound project's rooms only, tags only that project's story / doc, and always says its `client_nonce` (a retry makes no second message)
+    await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)
+    _gateway_scope.require_client_nonce(auth, body.client_nonce)
+    await _gateway_scope.work_item_in_scope(db, auth, org_id, body.work_item)
     out = await send_message_core(conversation_id, body, background_tasks, db=db, auth=auth, org_id=org_id)
     if isinstance(out, SendReplay) and response is not None:
         response.status_code = 200  # story 5043: the SAME message answered again (nothing new was made) — not a «created»

@@ -1,0 +1,250 @@
+"""story 5216 (S4b) — the nine conversation lines of the gateway allow table, judged by the SERVER (real PG).
+
+A gateway session (a person on a second computer, bound to one organization and one project) reaches the conversation routes only through `get_current_user_or_gateway`, and each of the
+nine answers within the bound project:
+  GET  /conversations · /conversations/{id} · …/messages · …/messages/{id} · …/messages/search · …/working        POST …/messages · …/read · …/blocks/{i}/answer
+Rooms of the person: R1 (the bound project) · R2 (another project of the organization) · R3 (no project) · R4 (the bound project, the person is NOT in it).
+The list is the bound project's rooms whatever the query says; the agents' view and `none` and another project are refused; a room of another project is «no room» (404); a message carries
+a `client_nonce`; its work item is a story or doc of the bound project; the rest of the routers refuse a gateway session by default (S4a)."""
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from tests.test_5216_gateway_session_realdb import (  # noqa: F401  (fixtures + helpers of the session test)
+    GOOD, _binding, _close, _dispose_global_engine_after_test, _no_rate_limit, _origin, _project, _token, _word, _world, anyio_backend, pytestmark,
+)
+
+pytestmark = pytestmark
+
+
+async def _seat(w, org_id, user_id):
+    return (await w.sql("SELECT id FROM org_members WHERE org_id = :o AND user_id = :u AND deleted_at IS NULL", o=org_id, u=user_id)).scalar_one()
+
+
+async def _room(w, org_id, project_id, seats, *, title="room"):
+    from app.models.conversation import Conversation, ConversationParticipant
+
+    cid = uuid.uuid4()
+    async with w.Session() as s:
+        s.add(Conversation(id=cid, org_id=org_id, project_id=project_id, type="group", title=title))
+        await s.commit()
+        for seat in seats:
+            s.add(ConversationParticipant(conversation_id=cid, member_id=seat))
+        await s.commit()
+    return cid
+
+
+async def _line(w, cid, sender_seat, content, *, blocks=None):
+    from app.models.conversation import ConversationMessage
+
+    mid = uuid.uuid4()
+    async with w.Session() as s:
+        s.add(ConversationMessage(id=mid, conversation_id=cid, sender_id=sender_seat, content=content, mentioned_ids=[], msg_metadata=({"blocks": blocks} if blocks else None)))
+        await s.commit()
+    return mid
+
+
+async def _story(w, org_id, project_id):
+    from app.models.pm import Story
+
+    sid = uuid.uuid4()
+    async with w.Session() as s:
+        s.add(Story(id=sid, org_id=org_id, project_id=project_id, title="a story", status="backlog"))
+        await s.commit()
+    return sid
+
+
+async def _call(w, tok, method, path, *, json=None, headers=None):
+    h = {"Authorization": f"Bearer {tok}", **GOOD, **(headers or {})}
+    return await w.client.request(method, path, headers=h, json=json)
+
+
+async def _scene():
+    engine, w = await _world()
+    owner, owner_email, org_id = await w.person(org=True)
+    me = await w.add_member(org_id, role="member", name="Me")
+    mate = await w.add_member(org_id, role="member", name="Mate")
+    p, q = await _project(w, org_id, member_user=me), await _project(w, org_id, member_user=me)
+    my_seat, mate_seat = await _seat(w, org_id, me), await _seat(w, org_id, mate)
+    r1 = await _room(w, org_id, p, [my_seat, mate_seat], title="R1")
+    r2 = await _room(w, org_id, q, [my_seat, mate_seat], title="R2")
+    r3 = await _room(w, org_id, None, [my_seat, mate_seat], title="R3")
+    r4 = await _room(w, org_id, p, [mate_seat], title="R4")
+    m1 = await _line(w, r1, mate_seat, "hello from r1 needle")
+    m2 = await _line(w, r2, mate_seat, "hello from r2 needle")
+    b = await _binding(w, org_id=org_id, user_id=me, project_id=p)
+    s = dict(engine=engine, w=w, org=org_id, me=me, owner_email=owner_email, p=p, q=q, my_seat=my_seat, mate_seat=mate_seat, r1=r1, r2=r2, r3=r3, r4=r4, m1=m1, m2=m2, b=b, tok=_token(me, b))
+    return s
+
+
+async def test_01_the_room_list_is_the_bound_projects_whatever_the_query_says():
+    s = await _scene(); w = s["w"]
+    try:
+        def ids(r):
+            body = r.json()
+            rows = body["data"] if isinstance(body, dict) and "data" in body else body
+            return sorted(x["id"] for x in rows)
+        want = [str(s["r1"])]
+        for q in ("", f"?project_id={s['p']}", f"?project_id={str(s['p']).upper()}"):
+            r = await _call(w, s["tok"], "GET", "/api/v2/conversations" + q)
+            assert r.status_code == 200, (q, r.text[:200])
+            assert ids(r) == want, q                    # absent = filled in; R2 · R3 never; R4 (not in it) never
+        for q in (f"?project_id={s['q']}", "?project_id=none", "?project_id=garbage", f"?project_id={s['p']}&include_agent_conversations=true", "?include_agent_conversations=true"):
+            r = await _call(w, s["tok"], "GET", "/api/v2/conversations" + q)
+            assert (r.status_code, _word(r)) == (403, "scope_forbidden"), q
+        # the person's OWN session is unchanged: every room of theirs (the filter is only a filter)
+        email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
+        human = (await w.tokens(email))["access_token"]
+        r = await w.client.get("/api/v2/conversations", headers={"Authorization": f"Bearer {human}"})
+        assert r.status_code == 200 and ids(r) == sorted(str(s[k]) for k in ("r1", "r2", "r3"))
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_02_a_room_of_another_project_is_no_room_and_the_bound_ones_answer():
+    s = await _scene(); w = s["w"]
+    try:
+        tok, r1 = s["tok"], s["r1"]
+        paths_ok = [f"/api/v2/conversations/{r1}", f"/api/v2/conversations/{r1}/messages", f"/api/v2/conversations/{r1}/messages/{s['m1']}",
+                    f"/api/v2/conversations/{r1}/messages/search?q=needle", f"/api/v2/conversations/{r1}/working"]
+        for path in paths_ok:
+            r = await _call(w, tok, "GET", path)
+            assert r.status_code == 200, (path, r.text[:200])
+        for room, msg in ((s["r2"], s["m2"]), (s["r3"], s["m2"]), (uuid.uuid4(), s["m2"])):
+            for path in (f"/api/v2/conversations/{room}", f"/api/v2/conversations/{room}/messages", f"/api/v2/conversations/{room}/messages/{msg}",
+                         f"/api/v2/conversations/{room}/messages/search?q=needle", f"/api/v2/conversations/{room}/working"):
+                r = await _call(w, tok, "GET", path)
+                assert r.status_code == 404, (path, r.status_code)
+        # a room of the bound project the person is not in: the room's own answer (not a participant), as for a person
+        r = await _call(w, tok, "GET", f"/api/v2/conversations/{s['r4']}/messages")
+        assert r.status_code in (403, 404), r.status_code
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_03_the_organization_is_the_bindings_and_an_other_organization_header_is_refused():
+    s = await _scene(); w = s["w"]
+    try:
+        other = uuid.uuid4()
+        r = await _call(w, s["tok"], "GET", f"/api/v2/conversations/{s['r1']}", headers={"X-Org-Id": str(other)})
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+        r = await _call(w, s["tok"], "GET", f"/api/v2/conversations/{s['r1']}", headers={"X-Org-Id": "not-a-uuid"})
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+        r = await _call(w, s["tok"], "GET", f"/api/v2/conversations/{s['r1']}", headers={"X-Org-Id": str(s["org"])})
+        assert r.status_code == 200
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_04_a_message_is_written_in_the_bound_project_with_a_nonce_and_a_work_item_of_that_project():
+    s = await _scene(); w = s["w"]
+    try:
+        tok, r1 = s["tok"], s["r1"]
+        url = f"/api/v2/conversations/{r1}/messages"
+        r = await _call(w, tok, "POST", url, json={"content": "x", "mentioned_ids": []})
+        assert (r.status_code, _word(r)) == (422, "client_nonce_required"), r.text[:200]
+        first = await _call(w, tok, "POST", url, json={"content": "hi", "mentioned_ids": [], "client_nonce": "n-1"})
+        assert first.status_code == 201, first.text[:300]
+        again = await _call(w, tok, "POST", url, json={"content": "hi", "mentioned_ids": [], "client_nonce": "n-1"})
+        assert again.status_code == 200 and (again.json().get("data") or again.json())["id"] == (first.json().get("data") or first.json())["id"]
+        # another room's project: no room
+        for room in (s["r2"], s["r3"]):
+            r = await _call(w, tok, "POST", f"/api/v2/conversations/{room}/messages", json={"content": "x", "mentioned_ids": [], "client_nonce": "n-2"})
+            assert r.status_code == 404, room
+        # the work item: a story of the bound project is carried, one of another project / a kind that is not story|doc / a missing one is refused
+        mine, theirs = await _story(w, s["org"], s["p"]), await _story(w, s["org"], s["q"])
+        ok = await _call(w, tok, "POST", url, json={"content": "w", "mentioned_ids": [], "client_nonce": "n-3", "work_item": {"type": "story", "id": str(mine)}})
+        assert ok.status_code == 201, ok.text[:300]
+        for i, wi in enumerate(({"type": "story", "id": str(theirs)}, {"type": "task", "id": str(mine)}, {"type": "story", "id": str(uuid.uuid4())}), start=4):
+            r = await _call(w, tok, "POST", url, json={"content": "w", "mentioned_ids": [], "client_nonce": f"n-{i}", "work_item": wi})
+            assert (r.status_code, _word(r)) == (403, "scope_forbidden"), wi
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_05_read_mark_and_block_answer_stay_in_the_bound_project_and_are_safe_to_repeat():
+    s = await _scene(); w = s["w"]
+    try:
+        tok, r1 = s["tok"], s["r1"]
+        for _ in range(2):                                        # the ratchet: a repeat is harmless
+            r = await _call(w, tok, "POST", f"/api/v2/conversations/{r1}/read", json={})
+            assert r.status_code == 200, r.text[:200]
+        r = await _call(w, tok, "POST", f"/api/v2/conversations/{s['r2']}/read", json={})
+        assert r.status_code == 404
+        card = await _line(w, r1, s["mate_seat"], "", blocks=[{"type": "choices", "question": "q", "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}]}])
+        card2 = await _line(w, s["r2"], s["mate_seat"], "", blocks=[{"type": "choices", "question": "q", "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}]}])
+        r = await _call(w, tok, "POST", f"/api/v2/conversations/{s['r2']}/messages/{card2}/blocks/0/answer", json={"value": "a"})
+        assert r.status_code == 404
+        r = await _call(w, tok, "POST", f"/api/v2/conversations/{r1}/messages/{card}/blocks/0/answer", json={"value": "a"})
+        assert r.status_code == 200, r.text[:300]
+        r = await _call(w, tok, "POST", f"/api/v2/conversations/{r1}/messages/{card}/blocks/0/answer", json={"value": "a"})
+        assert r.status_code == 409                               # taken once; the answer that stands comes with it
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_06_every_other_conversation_route_still_refuses_a_gateway_session():
+    s = await _scene(); w = s["w"]
+    try:
+        for method, path in (("GET", "/api/v2/conversations/unread-count"), ("GET", "/api/v2/conversations/recent-outside-project"), ("POST", "/api/v2/conversations"),
+                             ("PATCH", f"/api/v2/conversations/{s['r1']}/mute"), ("DELETE", f"/api/v2/conversations/{s['r1']}/messages/{s['m1']}"),
+                             ("GET", f"/api/v2/conversations/{s['r1']}/messages/{s['m1']}/replies"), ("POST", f"/api/v2/conversations/{s['r1']}/participants")):
+            r = await _call(w, s["tok"], method, path, json={})
+            assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), (method, path)
+    finally:
+        await _close(s["engine"], w)
+
+
+def _routes_that_take_the_gateway_dependencies():
+    """(method, path) of every route of the app whose dependency tree holds `get_current_user_or_gateway` or `get_gateway_auth`"""
+    from fastapi.routing import APIRoute
+
+    from app.dependencies.auth import get_current_user_or_gateway, get_gateway_auth
+    from app.main import app
+
+    chosen = {get_current_user_or_gateway, get_gateway_auth}
+
+    def walk(dep):
+        yield dep.call
+        for sub in dep.dependencies:
+            yield from walk(sub)
+
+    found = set()
+    for route in app.routes:
+        if isinstance(route, APIRoute) and chosen & set(walk(route.dependant)):
+            found |= {(m, route.path) for m in route.methods if m != "HEAD"}
+    return found
+
+
+async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_active_lines_of_the_allow_table():
+    """PO 12-18: a gateway session is refused by default, so the set of routes that CHOSE it is the whole of what it can reach — and it must be the active rows of the allow table, no more (a route
+    that took the dependency without its row), no fewer (a row switched on whose route does not answer a gateway session)"""
+    import json
+    import pathlib
+
+    table = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-allow-v1.json").read_text())
+    active = {(r["method"], r["backend_path"]) for r in table["allow"] if r["active"]}
+    assert len(active) == 9 and _routes_that_take_the_gateway_dependencies() == active
+
+
+async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a_bound_project():
+    s = await _scene(); w = s["w"]
+    try:
+        url = f"/api/v2/conversations/{s['r1']}/messages"
+        mine = await _story(w, s["org"], s["p"])
+        await w.sql("UPDATE stories SET deleted_at = now() WHERE id = :i", i=mine)
+        r = await _call(w, s["tok"], "POST", url, json={"content": "w", "mentioned_ids": [], "client_nonce": "d-1", "work_item": {"type": "story", "id": str(mine)}})
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")                         # a deleted story is no work item
+        # a binding of the whole organization (no project): its work item is still a thing of THIS organization
+        wide = _token(s["me"], await _binding(w, org_id=s["org"], user_id=s["me"], project_id=None))
+        _, _, other_org = await w.person(org=True)
+        foreign = await _story(w, other_org, await _project(w, other_org))
+        r = await _call(w, wide, "POST", url, json={"content": "w", "mentioned_ids": [], "client_nonce": "d-2", "work_item": {"type": "story", "id": str(foreign)}})
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+        live = await _story(w, s["org"], s["q"])                                              # any project of the organization is fine for an organization-wide binding
+        r = await _call(w, wide, "POST", url, json={"content": "w", "mentioned_ids": [], "client_nonce": "d-3", "work_item": {"type": "story", "id": str(live)}})
+        assert r.status_code == 201, r.text[:200]
+    finally:
+        await _close(s["engine"], w)
