@@ -113,17 +113,22 @@ async def _lock_parents(session: AsyncSession, *, org_id: uuid.UUID, user_ids: l
 
 async def create_invitation(
     session: AsyncSession, *, host_id: str, presence: Presence, org_id: uuid.UUID, created_by: uuid.UUID, kind: str, max_role: str | None = None, project_id: uuid.UUID | None = None,
-    existing_account_id: uuid.UUID | None = None, new_person_name: str | None = None,
+    existing_account_id: uuid.UUID | None = None, new_person_name: str | None = None, ttl_s: int = INVITATION_TTL_SECONDS,
 ) -> tuple[str, GatewayInvitation]:
     """Returns `(id, row)`; the id is the only time it is seen. Raises `GatewayInvitationError`: bad_kind · bad_max_role · invited_role_too_high · bad_target · creator_not_allowed · bad_project ·
-    account_unavailable · account_not_verified · use_self_kind · bad_name · plan_limit · presence_invalid · nonce_invalid. The `presence` is what `gateway_presence.decide` made of THIS operation's evidence
+    account_unavailable · account_not_verified · use_self_kind · bad_name · bad_ttl · plan_limit · presence_invalid · nonce_invalid. The `presence` is what `gateway_presence.decide` made of THIS operation's evidence
     at THIS host: an invitation is made by someone who was at the computer. Its `requires_approver` is not kept — it belongs to the steps that bind a computer."""
-    if not genuine(presence, op="create_invitation", host_id=host_id, signed={"kind": kind, "org_id": org_id}):
+    # every value this step uses is one the person's evidence was for (contract R5): the account (`member:<id>` · `device_only:<name>`; `self` is the maker's own), the role it will really have, the project, the time
+    account_ref = f"member:{created_by}" if kind == "self" else (f"member:{existing_account_id}" if existing_account_id is not None else (f"device_only:{new_person_name}" if new_person_name is not None else ""))
+    signed = {"kind": kind, "account_ref": account_ref, "max_role": "member" if kind == "invited" else (max_role or "owner"), "org_id": org_id, "project_ids": "" if project_id is None else project_id, "ttl_s": ttl_s}
+    if not genuine(presence, op="create_invitation", host_id=host_id, signed=signed):
         raise GatewayInvitationError("presence_invalid")
     if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "create_invitation"):
         raise GatewayInvitationError("nonce_invalid")
     if kind not in ("self", "invited"):
         raise GatewayInvitationError("bad_kind")
+    if not isinstance(ttl_s, int) or not 60 <= ttl_s <= 900:   # (`True` is 1: out of range)
+        raise GatewayInvitationError("bad_ttl")             # the contract's range (§3 `create_invitation`)
     if kind == "invited":
         if max_role not in (None, "member"):
             raise GatewayInvitationError("invited_role_too_high")   # an invited person is never owner or admin
@@ -195,7 +200,7 @@ async def create_invitation(
     plain = secrets.token_bytes(16).hex()
     row = GatewayInvitation(
         id=uuid.uuid4(), id_hash=_sha(bytes.fromhex(plain)), org_id=org_id, project_id=project_id, created_by=created_by, account_user_id=account_id, kind=kind, max_role=max_role,
-        state="open", expires_at=func.clock_timestamp() + timedelta(seconds=INVITATION_TTL_SECONDS), seat_on_confirm=needs_seat,
+        state="open", expires_at=func.clock_timestamp() + timedelta(seconds=ttl_s), seat_on_confirm=needs_seat,
     )
     session.add(row)
     await session.flush()

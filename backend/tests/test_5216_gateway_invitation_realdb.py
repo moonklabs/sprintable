@@ -67,10 +67,25 @@ async def _run(w, fn, *a, **kw):
         return r
 
 
+def _invite_values(host, org_id, by, kw) -> dict:
+    """What a door signs for an invitation: the contract's six values, spelled out from the call's arguments (the contract's `account_ref`, ascending `project_ids`, decimal `ttl_s`)."""
+    kind = kw.get("kind")
+    if kind == "self":
+        ref = f"member:{by}"
+    elif kw.get("existing_account_id") is not None:
+        ref = f"member:{kw['existing_account_id']}"
+    elif kw.get("new_person_name") is not None:
+        ref = f"device_only:{kw['new_person_name']}"
+    else:
+        ref = ""
+    role = "member" if kind == "invited" else (kw.get("max_role") or "owner")
+    return values_for("create_invitation", host, kind=kind, account_ref=ref, max_role=role, org_id=org_id, project_ids=kw.get("project_id") or "", ttl_s=kw.get("ttl_s", 300))
+
+
 async def _invite(w, org_id, by, **kw):
     from app.services import gateway_invitation as gi
     host = kw.pop("host_id", "host-of-the-owner")
-    presence = kw.pop("presence", None) or await decide_for(w, "create_invitation", host, values=values_for("create_invitation", host, kind=kw.get("kind"), org_id=org_id))
+    presence = kw.pop("presence", None) or await decide_for(w, "create_invitation", host, values=_invite_values(host, org_id, by, kw))
     return await _run(w, lambda s, **k: gi.create_invitation(s, host_id=host, presence=presence, org_id=org_id, created_by=by, **k), **kw)
 
 
@@ -179,6 +194,31 @@ async def test_02_a_new_person_gets_a_device_only_account_and_a_seat_only_at_the
         seat = (await w.sql("SELECT role FROM org_members WHERE org_id = :o AND user_id = :u AND deleted_at IS NULL", o=org_id, u=inv.account_user_id)).scalar_one()
         assert seat == "member"
         assert (await w.sql("SELECT count(*) FROM members WHERE org_id = :o AND user_id = :u AND type = 'human'", o=org_id, u=inv.account_user_id)).scalar_one() == 1, "the human anchor row is made like an accepted invitation's"
+    finally:
+        await _close(engine, w)
+
+
+async def test_02b_a_new_persons_name_comes_back_as_sent_less_its_outer_whitespace_and_its_length_is_in_code_points():
+    """Contract §3 (display name): the owner screen compares the answer with what it sent — no normalization, no inner change, no cutting; the length 1..80 counts code points (not UTF-16 units)."""
+    from app.services.gateway_invitation import GatewayInvitationError
+
+    engine, w = await _world()
+    try:
+        owner, _, org_id = await w.person(org=True)
+        for sent, back in (
+            ("\U0001F600" * 80, "\U0001F600" * 80),                 # 80 code points, 160 UTF-16 units: passes
+            ("  Kim  of   the Mac\t", "Kim  of   the Mac"),           # inner whitespace is kept
+            ("e\u0301", "e\u0301"),                                  # decomposed stays decomposed (no NFC)
+            ("\u00e9", "\u00e9"),
+            ("x", "x"),
+        ):
+            _, inv = await _invite(w, org_id, owner, kind="invited", new_person_name=sent)
+            got = (await w.sql("SELECT display_name FROM users WHERE id = :i", i=inv.account_user_id)).scalar_one()
+            assert got == back and got.encode() == back.encode(), repr(sent[:6])
+        for bad in ("\U0001F600" * 81, "", "   ", "\t\n"):
+            with pytest.raises(GatewayInvitationError) as e:
+                await _invite(w, org_id, owner, kind="invited", new_person_name=bad)
+            assert e.value.code == "bad_name", repr(bad[:6])
     finally:
         await _close(engine, w)
 
@@ -831,10 +871,37 @@ async def test_14b_a_presence_is_for_the_values_the_person_signed_and_for_a_spen
             r = await _confirm(w, c, presence=p)
             assert (r.ok, r.reason) == (False, "presence_invalid"), field
         # the invitation: signed for another kind / another organization
-        p = await decide_for(w, "create_invitation", "host-of-the-owner", values=values_for("create_invitation", "host-of-the-owner", kind="self", org_id=org_id))
+        base = dict(kind="invited", new_person_name="Park")
+        call = dict(kind="invited", new_person_name="Park")
+        friend = await w.add_member(org_id, role="member", name="F")
+        for name, signed_for in (
+            ("kind", {**base, "kind": "self"}), ("another person", {**base, "new_person_name": "Someone Else"}), ("a person of this server instead", {"kind": "invited", "existing_account_id": friend}),
+            ("another project", {**base, "project_id": uuid.uuid4()}), ("another time", {**base, "ttl_s": 900}),
+        ):
+            p = await decide_for(w, "create_invitation", "host-of-the-owner", values=_invite_values("host-of-the-owner", org_id, owner, signed_for))
+            with pytest.raises(gi.GatewayInvitationError) as e:
+                await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, **call))
+            assert e.value.code == "presence_invalid", name
+        other_org = uuid.uuid4()
+        p = await decide_for(w, "create_invitation", "host-of-the-owner", values=_invite_values("host-of-the-owner", other_org, owner, base))
         with pytest.raises(gi.GatewayInvitationError) as e:
-            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, kind="invited", new_person_name="Park"))
-        assert e.value.code == "presence_invalid"
+            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, **call))
+        assert e.value.code == "presence_invalid", "another organization"
+        # the role the invitation will really have: `self` with no role is an owner's — a presence signed for `member` does not carry it
+        p = await decide_for(w, "create_invitation", "host-of-the-owner", values=_invite_values("host-of-the-owner", org_id, owner, dict(kind="self", max_role="member")))
+        with pytest.raises(gi.GatewayInvitationError) as e:
+            await _run(w, lambda s: gi.create_invitation(s, host_id="host-of-the-owner", presence=p, org_id=org_id, created_by=owner, kind="self"))
+        assert e.value.code == "presence_invalid", "the default role is signed too"
+        # the time is the one signed, and in the contract's range
+        for bad in (59, 901, True, 300.5):
+            with pytest.raises(gi.GatewayInvitationError) as e:
+                await _invite(w, org_id, owner, kind="invited", new_person_name="Range", ttl_s=bad)
+            assert e.value.code == "bad_ttl", bad
+        _, inv900 = await _invite(w, org_id, owner, kind="invited", new_person_name="Long", ttl_s=900)
+        _, inv60 = await _invite(w, org_id, owner, kind="invited", new_person_name="Short", ttl_s=60)
+        async with w.Session() as s:
+            spans = {str(i): (await s.execute(text("SELECT extract(epoch FROM expires_at - created_at) FROM gateway_invitations WHERE id = :i"), {"i": i})).scalar_one() for i in (inv900.id, inv60.id)}
+        assert 899 <= spans[str(inv900.id)] <= 901 and 59 <= spans[str(inv60.id)] <= 61, spans
 
         # a spend that rolled back: the nonce is unspent again, the object must not carry a step
         owner2, _, org2 = await w.person(org=True)
@@ -860,7 +927,7 @@ async def test_14b_a_presence_is_for_the_values_the_person_signed_and_for_a_spen
             await s.rollback()
         r = await _confirm(w, c3, presence=lost_c)
         assert (r.ok, r.reason) == (False, "nonce_invalid"), "a confirmation whose proof's spend was rolled back"
-        iv = values_for("create_invitation", "host-of-the-owner", kind="invited", org_id=org2)
+        iv = _invite_values("host-of-the-owner", org2, owner2, dict(kind="invited", new_person_name="Choi"))
         ev = await sup.evidence(w, "create_invitation", "host-of-the-owner", iv)
         async with w.Session() as s:
             lost_i = await gp.decide(s, op="create_invitation", host_id="host-of-the-owner", values=iv, evidence=ev)
@@ -1316,7 +1383,7 @@ async def test_42_an_invitations_time_is_the_time_it_was_made_not_the_time_the_t
     engine, w = await _world()
     try:
         owner, _, org_id = await w.person(org=True)
-        held = await decide_for(w, "create_invitation", "host-of-the-owner", values=values_for("create_invitation", "host-of-the-owner", kind="invited", org_id=org_id))
+        held = await decide_for(w, "create_invitation", "host-of-the-owner", values=_invite_values("host-of-the-owner", org_id, owner, dict(kind="invited", new_person_name="Kim")))
         async with w.Session() as s:
             from app.services import gateway_invitation as gi
             await s.execute(text("SELECT now()"))                 # the transaction begins: now() stands still from here
