@@ -6,7 +6,7 @@ Real PG, the real routes where a route ends a binding. Pins (each is RED when th
   · the generation rises by exactly one in every write — the trigger refuses a write that leaves it, lowers it, skips it, changes who the binding is, moves a state backward or writes a closed row;
     two writers at once end with both counted;
   · a person removed from an organization / an account deleted / an organization deleted ends the bindings in the same transaction (reason named, generation raised once), and only the ones it should;
-  · a role that moved raises the generation (state untouched); a role that did not move does not;
+  · a role that moved (or did not) never touches the generation — it is read afresh by every request (S4, PO 12-18);
   · nothing but the service names the table."""
 from __future__ import annotations
 
@@ -368,7 +368,8 @@ async def test_07_deleting_an_organization_ends_its_bindings_first(monkeypatch):
         await _close(engine, w)
 
 
-async def test_08_a_role_that_moved_raises_the_generation_and_a_role_that_did_not_does_not():
+async def test_08_a_role_change_never_touches_the_generation():
+    """PO 12-18 (S4): the generation is the binding's own life; a role that moved (down or up, or not at all) is read by the next request of the session, it does not end or change the binding."""
     engine, w = await _world()
     try:
         owner, owner_email, org_id = await w.person(org=True, name="Owner")
@@ -377,33 +378,29 @@ async def test_08_a_role_that_moved_raises_the_generation_and_a_role_that_did_no
         bm = await _bind(w, org_id=org_id, user_id=m)
         await _confirm(w, bm)
         bn = await _bind(w, org_id=org_id, user_id=n)
+        before = (await _row(w, bm))["generation"]
         tokens = await w.tokens(owner_email)
         seat = await _seat(w, org_id, m)
-
-        r = await w.client.patch(f"/api/v2/org-members/{seat}", headers=_bearer(tokens), json={"role": "member"})
-        assert r.status_code == 200, r.text
-        after = await _row(w, bm)
-        assert (after["state"], after["generation"]) == ("confirmed", 2), "a demotion raises the generation by one and does not end the binding"
-        r = await w.client.patch(f"/api/v2/org-members/{seat}", headers=_bearer(tokens), json={"role": "member"})
-        assert r.status_code == 200, r.text
-        assert (await _row(w, bm))["generation"] == 2, "the same role again is not a change"
-        assert (await _row(w, bn))["generation"] == 0, "another person's binding is not touched"
-        r = await w.client.patch(f"/api/v2/org-members/{seat}", headers=_bearer(tokens), json={"role": "admin"})
-        assert r.status_code == 200, r.text
-        assert (await _row(w, bm))["generation"] == 3, "a promotion moves it too: every reader reads the role again"
+        for role in ("member", "member", "admin"):
+            r = await w.client.patch(f"/api/v2/org-members/{seat}", headers=_bearer(tokens), json={"role": role})
+            assert r.status_code == 200, r.text
+            after = await _row(w, bm)
+            assert (after["state"], after["generation"]) == ("confirmed", before), f"role -> {role}: the binding and its generation are as they were"
+        assert (await w.sql("SELECT role FROM org_members WHERE id = :i", i=seat)).scalar_one() == "admin"
+        assert (await _row(w, bn))["generation"] == 0
     finally:
         await _close(engine, w)
 
 
-async def test_08b_a_role_change_that_races_another_is_judged_against_the_role_it_really_replaces():
-    """codex r1: the seat row is locked before the old role is read. A second writer holds the seat and changes member → admin while the patch «member» (the role the patch had seen) waits: after the
-    holder commits, the patch really moves admin → member, and the generation must rise (an unlocked read would compare the stale `member` and miss it)."""
+async def test_08b_a_role_change_that_races_another_leaves_the_generation_and_the_last_write_wins():
+    """The seat row is no longer locked for the generation (nothing is compared any more): a second writer holds the seat and changes member → admin while the patch «member» waits; after the holder commits the patch wins (role member) and the generation is as it was."""
     engine, w = await _world()
     try:
         _, owner_email, org_id = await w.person(org=True, name="Owner")
         m = await w.add_member(org_id, role="member", name="M")
         bm = await _bind(w, org_id=org_id, user_id=m)
         await _confirm(w, bm)
+        before = (await _row(w, bm))["generation"]
         seat = await _seat(w, org_id, m)
         tokens = await w.tokens(owner_email)
         holder = w.Session()
@@ -424,7 +421,7 @@ async def test_08b_a_role_change_that_races_another_is_judged_against_the_role_i
         r = await task
         assert r.status_code == 200, r.text
         assert (await w.sql("SELECT role FROM org_members WHERE id = :i", i=seat)).scalar_one() == "member"
-        assert (await _row(w, bm))["generation"] == 2, "admin → member is a change of role: the generation rises once"
+        assert (await _row(w, bm))["generation"] == before
     finally:
         await _close(engine, w)
 
