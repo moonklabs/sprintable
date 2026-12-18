@@ -51,7 +51,9 @@ _KEEP = (
     # a copy that resolves an old person id — without it the kept records cannot be read
     "member_identity_aliases team_members_legacy "
     # PO 11-28: what the agents did and cost (Q1) · where a material came from (Q3) · three tables no code reads (Q2 — «usage 0 · cleaned up elsewhere»)
-    "agent_runs material_lineage mcp_connection_requests workflow_change_events org_integrations"
+    "agent_runs material_lineage mcp_connection_requests workflow_change_events org_integrations "
+    # story 5216 (S2): who was bound where, and the invitation that bound them — no foreign key on purpose; the project's deletion ENDS its bindings (`ProjectRepository.delete`), the rows stay as the record
+    "gateway_bindings gateway_invitations"
 )
 _DETACH = "conversations events"
 _FK = (

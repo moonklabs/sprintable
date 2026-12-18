@@ -43,4 +43,8 @@ class ProjectRepository(BaseRepository[Project]):
         from app.services.project_purge import purge
 
         await purge(self.session, id)
+        # story 5216 (S2): what a second computer was bound to in this project ends with it (the binding rows keep the project's id — no foreign key — so the record stays)
+        from app.services.gateway_binding import revoke_bindings_of_project
+
+        await revoke_bindings_of_project(self.session, org_id=self.org_id, project_id=id)
         return await super().delete(id)

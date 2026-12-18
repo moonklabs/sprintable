@@ -68,6 +68,8 @@ async def check(session: AsyncSession, *, org_id: uuid.UUID, caller: OrgMember |
         raise ResetLinkRefused(409, "ORG_RESET_SELF", "this is your own account — change your password in your settings")
     if target.role == "owner":
         raise ResetLinkRefused(403, "ORG_RESET_OWNER_FORBIDDEN", "the password of an owner is reset by that owner")
+    if (await session.execute(select(User.device_only).where(User.id == target.user_id))).scalar_one_or_none():   # story 5216 (S2): judged here too, so the route answers before it uses up the owner's hourly limit
+        raise ResetLinkRefused(404, "org_member_not_found", "this member has no account here")
     n = (await other_org_counts(session, org_id, [target.user_id])).get(target.user_id, 0)
     if n:
         raise ResetLinkRefused(409, "ORG_RESET_PERSON_IN_OTHER_ORGS", "this person is also a member of another organization on this server — only they can reset their password")
@@ -77,7 +79,7 @@ async def issue(session: AsyncSession, *, org_id: uuid.UUID, caller: OrgMember |
     await check(session, org_id=org_id, caller=caller, target=target)
     assert target is not None
     user = (await session.execute(select(User).where(User.id == target.user_id))).scalar_one_or_none()
-    if user is None or not user.hashed_password:
+    if user is None or user.device_only or not user.hashed_password:   # story 5216 (S2): a device-only account (the column) never gets a password by a link
         raise ResetLinkRefused(404, "org_member_not_found", "this member has no account here")
     token = create_password_reset_token(str(user.id), user.hashed_password)
     return ResetLink(url=f"{settings.app_url}/reset-password?token={token}", expires_in_seconds=RESET_TOKEN_EXPIRE_MINUTES * 60)

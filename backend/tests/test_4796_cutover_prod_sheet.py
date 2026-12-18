@@ -1219,7 +1219,16 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     up0520 = (_ROOT / "backend/alembic/versions/0520_gateway_bindings.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
     assert up0520.index("SET LOCAL lock_timeout") < up0520.index("op.create_table(") and up0520.count("op.create_table(") == 1 and not re.search(r"\b(DELETE|TRUNCATE|UPDATE\s+\w+\s+SET|RENAME)\b|add_column|alter_column|drop_column|drop_table|CONCURRENTLY", up0520), "0520's upgrade() makes one new table, two indexes and a trigger — nothing existing is touched"
     assert re.findall(r"DROP\s+(\w+)", up0520) == ["TRIGGER"] and "ON gateway_bindings" in up0520
-    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_", "0514_", "0515_", "0516_", "0518_", "0519_", "0520_"))]
+    # story 5216 (S2): 0521 adds ONE column to an existing table — `users.device_only`, NOT NULL with a CONSTANT default (`false`: no rewrite of the table, the lock is short and `SET LOCAL lock_timeout` bounds it; an old release that never names the column
+    # keeps working: it inserts the default) — makes two NEW tables (`gateway_invitations`, `gateway_used_nonces`, empty), adds six nullable columns + four CHECKs to the still-EMPTY `gateway_bindings` (nothing writes it before this release), one index, and REPLACES the trigger function of 0520.
+    # Nothing is deleted, rewritten or backfilled. The downgrade() is not read.
+    inv = [h for h in hits if h.startswith("0521_")]
+    up0521 = (_ROOT / "backend/alembic/versions/0521_gateway_invitations.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
+    assert up0521.index("SET LOCAL lock_timeout") < up0521.index("op.add_column(") and up0521.count("op.create_table(") == 2 and sum("SET LOCAL lock_timeout" in h for h in inv) == 1, inv
+    assert not re.search(r"\b(DELETE|TRUNCATE|UPDATE\s+\w+\s+SET|RENAME|DROP)\b|alter_column|drop_column|drop_table|CONCURRENTLY", up0521)
+    assert re.findall(r'op\.add_column\("(\w+)"', up0521) == ["users"] + ["gateway_bindings"] * 6, "one column on an existing table, the rest on the new, empty one"
+    assert re.search(r'op\.add_column\("users", sa\.Column\("device_only", sa\.Boolean\(\), server_default=sa\.text\("false"\), nullable=False\)\)', up0521), "NOT NULL with a constant default"
+    hits = [h for h in hits if not h.startswith(("0471_", "0505_", "0506_", "0507_", "0472_", "0473_", "0474_", "0475_", "0477_", "0479_", "0480_", "0482_", "0483_", "0484_", "0485_", "0486_", "0488_", "0489_", "0490_", "0491_", "0492_", "0494_", "0495_", "0497_", "0499_", "0500_", "0501_", "0502_", "0503_", "0512_", "0514_", "0515_", "0516_", "0518_", "0519_", "0520_", "0521_"))]
     assert len(hits) >= 2 and all("create_index" in line for line in hits), hits
     assert not any("0466_" in h for h in hits), "the version prod is at is not one of the revisions to run"
     assert any(h.startswith("0467_desktop_session_limit_cleared_at.py:") and "create_index" in h for h in hits) and any(h.startswith("0468_refresh_tokens_family_id.py:") and "create_index" in h for h in hits)

@@ -40,7 +40,7 @@ def test_the_guard_would_catch_a_table_added_without_a_decision():
 
 def test_decisions_are_one_of_the_four_words_and_the_lists_do_not_overlap():
     assert set(pp.PROJECT_TABLE_POLICY.values()) == {"purge", "keep", "detach", "fk"}
-    assert len(pp.PROJECT_TABLE_POLICY) == 82, "the policy covers the 82 tables measured on develop 88479bb98 — a new table adds one line and this number"
+    assert len(pp.PROJECT_TABLE_POLICY) == 84, "the policy covers the 82 tables measured on develop 88479bb98 + the two tables of story 5216 — a new table adds one line and this number"
 
 
 def test_the_kept_records_are_the_ones_the_po_ruled_on():

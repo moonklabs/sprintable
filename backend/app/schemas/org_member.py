@@ -33,6 +33,8 @@ class OrgMemberResponse(BaseModel):
     name: str | None = None  # E-ONBOARDING S2: 실명(canonical Member.name → display_name, story #3758부터 email 폴백 0)
     # story 5023 (d): the caller may hand THIS person a password-reset link (a server host, the caller an owner, the person eligible — `services/owner_password_reset.eligible`). False everywhere else (hosted · the desktop app · every list but the owner's)
     password_reset_link_available: bool = False
+    # story 5216 (S2): this person is a device-only account — made by an invitation for a second computer's person who has no account on this server (the roster of an owner or admin tells them apart; the e-mail is a placeholder)
+    device_only: bool | None = None   # None: this list does not say (only the owner's roster does)
 
 
 class PasswordResetLinkResponse(BaseModel):

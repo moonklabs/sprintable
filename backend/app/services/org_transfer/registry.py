@@ -137,7 +137,7 @@ TABLES: dict[str, TableSpec] = {
           "desktop_clock_views", "desktop_commands", "desktop_device_token_codes", "desktop_device_tokens", "desktop_direct_asks",
           "desktop_direct_counts", "desktop_file_chunks", "desktop_file_reads", "desktop_record_handoffs", "desktop_sessions",
           "desktop_setup_closures", "desktop_setups", "desktop_usage", "doc_chat_nudge_dispatches", "embedded_timer_runs", "event_outbox", "events",
-          "file_locks", "gateway_bindings", "github_install_nonce", "publication_attempts", "remote_device_pairing_offers", "remote_device_pairing_sessions",
+          "file_locks", "gateway_bindings", "gateway_invitations", "gateway_used_nonces", "github_install_nonce", "publication_attempts", "remote_device_pairing_offers", "remote_device_pairing_sessions",
           "remote_device_pairings", "remote_devices", "sse_lease_taken", "sse_leases", "webhook_delivery_nonces", "wp_exchange_ids", "wp_sessions"),
     **_ex(TELEMETRY, "usage · run telemetry · analytics numbers — not the workspace's content",
           "agent_api_key_usage_logs", "agent_auth_failure", "agent_run_tool_calls", "agent_runs", "login_audit_logs", "onboarding_events",
@@ -152,10 +152,21 @@ TABLES: dict[str, TableSpec] = {
           "pricing_versions", "release_notes", "workflow_templates"),
 }
 
+#: columns of a CARRIED table that a bundle does not carry at all (not written as NULL — absent): the database fills its own default on the new server. A bundle made on develop must fit a database made from `main`, so a
+#: column only develop has, in a carried table, leaves out of the bundle with a reason here (a test holds the list to exactly the columns that differ).
+UNCARRIED_COLUMNS: dict[str, dict[str, str]] = {
+    "users": {
+        "device_only": "story 5216: marks the account an invitation makes for a second computer's person who has no account on the server (one seat, no password, a placeholder address) — an account of the person's own "
+                       "devices on THIS server; the line is new, none exists on the server a move comes from, and a person who is invited again on the new server gets the mark there",
+    },
+}
+
+
 def exportable_columns(table_name: str) -> list[str]:
     """the columns a bundle carries for a table: every column the database does not compute itself (a generated column — the document's search vector — is rebuilt by the database
-    on the new server, and cannot be written into)"""
-    return [c.name for c in Base.metadata.tables[table_name].c if c.computed is None]
+    on the new server, and cannot be written into) and that is not in `UNCARRIED_COLUMNS`"""
+    left_out = UNCARRIED_COLUMNS.get(table_name, {})
+    return [c.name for c in Base.metadata.tables[table_name].c if c.computed is None and c.name not in left_out]
 
 
 SCRUB = "scrub"      # configuration / event / raw-payload JSON: a value under a secret-NAMED key and any credential-SHAPED string is blanked; the count goes into the manifest
