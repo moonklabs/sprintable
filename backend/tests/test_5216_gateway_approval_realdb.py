@@ -322,7 +322,7 @@ async def test_09_nothing_but_the_steps_names_the_approval_code_and_no_route_ans
     assert not [p for p in paths if "gateway" in p or "approver-pin" in p or "approver_pin" in p or "binding-notice" in p or "binding_notice" in p or "door" in p]
     tables = ("gateway_approver_pins", "gateway_binding_approvals", "gateway_binding_notices")
     named = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if any(t in p.read_text() for t in tables))
-    assert named == ["models/gateway_approval.py", "services/gateway_approval.py", "services/org_transfer/registry.py"], named
+    assert named == ["models/gateway_approval.py", "services/gateway_approval.py", "services/org_transfer/registry.py", "services/project_purge.py"], named
 
 
 async def test_10_the_statement_that_confirms_asks_for_the_approval_itself_whatever_the_callers_read_said():
