@@ -62,6 +62,18 @@ async def claim_story(args: ClaimStoryInput) -> list[TextContent]:
             f"/api/v2/team-members/{client.member_id}/claim",
             json={"story_id": args.story_id},
         )
+        if isinstance(result, dict):
+            from ..worktree import materialize_worktree
+            planned = result.get("worktree") if isinstance(result.get("worktree"), dict) else {}
+            local = materialize_worktree(
+                str(result.get("story_id") or args.story_id),
+                planned.get("runtime"),
+                allow_cwd=True,
+            )
+            if local.get("materialized") in ("created", "exists"):
+                result["worktree"] = local
+            elif not planned:
+                result["worktree"] = local
         return ok(result)
     except Exception as exc:
         return err(exc)

@@ -107,6 +107,8 @@ class ConflictInfo(BaseModel):
     file_path: str
     locked_by_member_id: str
     locked_at: datetime
+    # harness P1 — the holder's SID branch when the lock names a story. None when it does not.
+    holder_branch: str | None = None
 
 
 # ─── 충돌 감지 헬퍼 ──────────────────────────────────────────────────────────
@@ -135,11 +137,38 @@ async def _find_conflicts(
         )
     )
     conflicts = result.scalars().all()
+    runtimes: dict[uuid.UUID, str | None] = {}
+    member_ids = [
+        c.member_id for c in conflicts
+        if isinstance(getattr(c, "story_id", None), uuid.UUID) and isinstance(getattr(c, "member_id", None), uuid.UUID)
+    ]
+    if member_ids:
+        runtime_rows = (await session.execute(
+            select(TeamMember.id, TeamMember.runtime_type).where(TeamMember.id.in_(member_ids))
+        )).all()
+        for row in runtime_rows:
+            rid = getattr(row, "id", None)
+            if isinstance(rid, uuid.UUID) and rid not in runtimes:
+                runtimes[rid] = getattr(row, "runtime_type", None)
+    from sprintable_mcp.worktree import branch_name
+
+    def _holder_branch(lock) -> str | None:
+        story_id = getattr(lock, "story_id", None)
+        member_id = getattr(lock, "member_id", None)
+        if not isinstance(story_id, uuid.UUID):
+            return None
+        runtime = runtimes.get(member_id) if isinstance(member_id, uuid.UUID) else None
+        try:
+            return branch_name(str(story_id), runtime if isinstance(runtime, str) else None)
+        except (ValueError, TypeError):
+            return None
+
     return [
         ConflictInfo(
             file_path=c.file_path,
             locked_by_member_id=str(c.member_id),
             locked_at=c.locked_at,
+            holder_branch=_holder_branch(c),
         )
         for c in conflicts
     ]
