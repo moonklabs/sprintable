@@ -68,6 +68,18 @@
 ### 2.4 한 사본
 §0 그대로. 한 줄 요약: **정본 = 웹 저장소 · 앱은 `contracts/door-pin.json`(커밋 + sha256)으로만 읽음 · 불일치 = 앱 CI RED · 손으로 옮기는 사본 0.**
 
+### 2.5 소유자 폰의 승인 서명 (문 밖 · 서버의 승인 기록)
+**누가 «소유자 폰»인가: 호스트 감독자가 문으로 올려 준 `approver` 핀의 `phoneSpki` 목록(`set_approver_pins`) — 이 목록의 권위 = 감독자(기준선 · PO 12-18).** 서버는 그 호스트의 목록에 있는 키의 서명만 승인으로 읽고, **`confirm`이 열리는 순간에도 그 키가 목록에 있어야 한다**(폰을 호스트에서 뺀 순간 그 폰의 승인은 무효 · 다시 넣으면 다시 유효). 서명은 앱이 폰에서 만들어 서버 경로로 보낸다(문 밖 · 라우트는 S7) — 이 절은 **무엇에 서명하는가**만 못박는다.
+- **S1** The signature is ECDSA P-256 / SHA-256 (DER, hex) by a phone's DeviceKey over `"door-v1-approval" ‖ lp(op) ‖ lp(key_id) ‖ lp(each value of THAT operation's list) ‖ lp(nonce 16 bytes)`; `key_id` is the SHA-256 (hex) of the phone's SubjectPublicKeyInfo (DER, 91 bytes) as the host listed it.
+- **S2** The nonce is the one `presence_challenge` gives for the host (once, 60 seconds, that host) — a nonce spent by an approval is spent for presence too; the server uses no value from the request that is not in the operation's list, except the binding it names (which must be the list's `binding_id`).
+- **S3** `approve_binding` covers the binding's own tuple AND its `generation`: the server compares every value with the binding row at that moment (`tuple_mismatch` on any difference); an approval is for ONE binding at ONE generation and opens `confirm` only for that pair, while its key is still on the host's list; a binding that is not `pending` is `not_pending`.
+- **S4** `acknowledge_notice` is «I saw the new device» and approves nothing (a binding that needs an approver stays `approver_required` after it); `revoke_notice` ends the binding (reason `owner_phone`) and acknowledges the notice; a notice is acknowledged once, and nothing but a listed phone's signature acknowledges or revokes it (not the host, not the owner's web session, not the local bootstrap).
+- **S** `approve_binding`: host_id, binding_id, pin_type, pin_id, account_id, role, scope_hash, app_key_hash, host_instance_nonce, generation
+- **S** `acknowledge_notice`: host_id, binding_id, pin_id, account_id, role, scope_hash
+- **S** `revoke_notice`: host_id, binding_id, pin_id, account_id, role, scope_hash
+- 승인 쪽 오류 낱말(웹 경로 · §6 문 낱말이 아님): `bad_request` · `presence_stale`(nonce) · `approver_missing`(증거 없음) · `approver_unknown`(그 호스트 목록에 없는 키) · `approval_bad_signature` · `tuple_mismatch` · `binding_unknown` · `not_pending` · `notice_unknown` · `already_acknowledged`.
+- **`attest_key`(= R4의 «폰이 `key_id`를 승인»)는 이 조각에 없다**: v1 증거는 `password`뿐이라 `se` 키를 `attested`로 올릴 일이 없다. `se` 조각을 열 때의 필수 항목은 §9.
+
 ## 3. 메시지
 - **요청**(감독자 → 서버): `{"v":1,"id":<u32>,"op":"<op>","args":{…}}`. `id`는 감독자가 고르고 연결 안에서 **다시 쓰지 않는다**. 한 번에 하나만 살아 있다(서버는 응답 前에 다음 요청을 읽지 않음 · 줄 서기는 감독자 몫).
 - **응답**(서버 → 감독자): 성공 `{"v":1,"id":<같은 id>,"ok":true,"result":{…}}` · 실패 `{"v":1,"id":…,"ok":false,"err":"<§6 낱말>","detail"?:"<≤ 120자 · 비밀 없음>"}`. 모르는 칸은 서버가 **무시하지 않고** `bad_request`.
@@ -88,6 +100,7 @@
 | `refresh_session` | `{ host_id, pin_id, app_key_hash, generation }` | 위와 같음(서버가 «철회 아님 + 세대 일치 + 소속 살아 있음»을 한 번에 비교 · 교체) |
 | `list_bindings` | `{ host_id }` | `{ bindings: [{ binding_id, pin_id, kind, account:{user_id, display_name, device_only}, role, state, generation, requires_approver, created_at_ms }] }` — 비밀 · 토큰 · 키 해시 없음 |
 | `revoke` | `{ binding_id, reason: "owner_release" }` | `{ generation }` (철회는 접근을 줄이는 쪽이라 `presence` 없음) |
+| `set_approver_pins` | `{ host_id, pins: [{ pin_id, phone_spki }] }` — `pins`는 **통째 교체**(0~16개 · 빈 목록 = 전부 뺌 · 마지막 것이 이김 · `pin_id` 중복 = `bad_request` · `phone_spki` = 소문자 hex 182자(P-256 SPKI DER 91바이트) · 곡선 밖 · 16 초과 = `bad_request`) | `{ count }` (`presence` 없음: 이 목록은 호스트가 이미 가진 페어링 핀이고 승인은 폰 서명이 확인한다 · 권위 = 감독자 §2.5 · 서버는 호스트별로 저장하며 `ready`마다 다시 올려도 같은 결과) |
 | `snapshot` | `{ host_id }` | `{ taken_at_ms, bindings: [{ binding_id, pin_id, app_key_hash, state, generation }] }` — **호스트의 모든 결속**(권위 · 한 번에 · 실패하면 오류 — 감독자는 이때 C9 · 세션 · 갱신 전부 거절) |
 - 입력은 **감독자가 M1–M4 검증으로 얻은** `host_id · pin_id · app_key_hash`뿐(요청이 지정 못 함). 사람 · 역할은 입력이 아니다(서버가 줄에서 읽음 · `consume`의 `account_id` · `role`은 초대와 **대조되는** 값).
 - **표시 이름(`account:{mode:"device_only"}`)**: 서명하는 이름은 앞뒤 공백을 지운 값(파이썬 `str.strip`)이고(다듬지 않은 철자로 서명하면 서명이 이 작업의 값에 안 맞는 것이므로 `presence_bad_signature`), 서버는 그 값을 **그대로** 저장하고 돌려준다 — 유니코드 정규화 · 안쪽 공백 줄임 · 자르기 없음. 길이 1~80의 단위는 **코드 포인트**(파이썬 `len` · 이모지 하나 = 1 · 자바스크립트 `length`(UTF-16)가 아님)이고, 밖이면 줄이지 않고 거절한다(`bad_request` · 서버 안쪽 낱말은 `bad_name`). 예(`backend/tests/test_5216_gateway_invitation_realdb.py` `test_02b`): 이모지 80개 = 통과(UTF-16으로는 160) · 81개 = 거절 · `e`+결합 악센트(분해형)는 분해형 그대로 돌아온다. `member` 계정의 `display_name`은 보낸 값이 아니라 그 계정에 저장된 이름이다.
@@ -154,4 +167,6 @@
 - 문의 마감 · 동시 처리 수 · 속도 제한 숫자: **안 잼**(측정 前에 계약으로 올리지 않음).
 - event_stream: 백엔드가 `Last-Event-ID`에서 이어 주는지 · 청크 나눔이 파이프 규칙과 부딪히는지 **안 잼**. 켜는 때는 읽기 · 쓰기 줄 뒤(PO 순서).
 - 기기 전용 계정 표지: **정함** — 서버 칸 `users.device_only`(0521)를 `list_bindings`의 `account.device_only`(bool)로 읽는다(예약 주소로 알아내지 않는다 · 주소는 줄 위에 안 나간다). 화면은 이름 옆에 «기기 전용»만 그린다(5217 미르코군 합의 12-18). 알림 푸시 길: 서버 설계 몫(S3b).
+- **`se` 조각을 열 때의 필수 항목(PO 12-18)**: `gateway_presence_keys`에 host 열을 두고 attest(R4)를 그 호스트에 묶는다 — 지금 서버에는 `attested`로 올리는 길이 없어 `se` 증거는 `requires_approver`를 끄지 못한다(시험 `test_19` · `test_15`).
+- 임대 120초(R8b)가 «consume → 폰 승인 → confirm»에 짧은지는 **걷기(⑦)에서 걸린 초를 재서** 정한다(상수 + R8b 한 줄).
 - 허용표를 핀 길로 옮기는 앱 PR의 때: 문 조각 첫 앱 PR(정함)이지만 아직 안 열렸다.

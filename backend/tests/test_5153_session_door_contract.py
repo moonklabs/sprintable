@@ -42,7 +42,7 @@ ERROR_WORDS = [
 ]
 OPS = [
     "presence_challenge", "presence_key_register", "create_invitation", "consume", "confirm", "abort",
-    "issue_session", "refresh_session", "list_bindings", "revoke", "snapshot",
+    "issue_session", "refresh_session", "list_bindings", "revoke", "snapshot", "set_approver_pins",
 ]
 INVITATION_ID = re.compile(r"^[0-9a-f]{32}$")
 U64_STRING = re.compile(r"^(0|[1-9][0-9]{0,19})$")
@@ -126,6 +126,13 @@ MESSAGE_FIELDS = {
     "create_invitation": ["host_id", "kind", "account_ref", "max_role", "org_id", "project_ids", "ttl_s"],
     "presence_key_register": ["host_id", "public_key_x962_hex"],
 }
+# What the owner's phone signs (§2.5): its DeviceKey over `"door-v1-approval" ‖ lp(op) ‖ lp(key_id) ‖ lp(each value of THAT operation's list) ‖ lp(nonce)`, `key_id` = SHA-256 of the phone's SPKI DER (hex).
+APPROVAL_FIELDS = {
+    "approve_binding": ["host_id", "binding_id", "pin_type", "pin_id", "account_id", "role", "scope_hash", "app_key_hash", "host_instance_nonce", "generation"],
+    "acknowledge_notice": ["host_id", "binding_id", "pin_id", "account_id", "role", "scope_hash"],
+    "revoke_notice": ["host_id", "binding_id", "pin_id", "account_id", "role", "scope_hash"],
+}
+SPKI_HEADER = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")   # SubjectPublicKeyInfo of a P-256 key up to its 0x04 point (26 bytes) — a phone key is this + 65 bytes = 91
 # A refused `confirm` says «abort: true» exactly for these errors (the attempt can never succeed); every other error — `handle_mismatch` included: a mistyped handle says nothing about the real attempt, which the lease ends — leaves it false.
 CONFIRM_ABORTING = [
     "invitation_unknown", "invitation_expired", "invitation_revoked", "binding_unknown", "binding_revoked", "membership_gone",
@@ -138,6 +145,13 @@ def op_message(op: str, values: dict, key_id: str, nonce_hex: str) -> bytes:
     names = MESSAGE_FIELDS[op]
     assert set(values) == set(names), (op, sorted(set(values) ^ set(names)))
     return b"door-v1-presence" + lp(op.encode()) + lp(b"se") + lp(key_id.encode()) + b"".join(lp(str(values[n]).encode()) for n in names) + lp(bytes.fromhex(nonce_hex))
+
+
+def approval_message(op: str, values: dict, key_id: str, nonce_hex: str) -> bytes:
+    """what a phone's DeviceKey signs (§2.5)"""
+    names = APPROVAL_FIELDS[op]
+    assert set(values) == set(names), (op, sorted(set(values) ^ set(names)))
+    return b"door-v1-approval" + lp(op.encode()) + lp(key_id.encode()) + b"".join(lp(str(values[n]).encode()) for n in names) + lp(bytes.fromhex(nonce_hex))
 
 
 class NonceTable:
@@ -283,6 +297,42 @@ def build() -> dict:
         "key_state_read_at_decision": {"note": "R10: the challenge said `attested`, the key was un-attested before the decision → `requires_approver` is true (decide_requires_approver is called with the state AT the decision)", "challenge_key_state": "attested", "state_at_decision": "unattested", "result": True},
         "note": "a signature is ECDSA P-256 over the MESSAGE (the scheme hashes it with SHA-256); a verifier checks it against this very public key; ECDSA signatures are not deterministic — only the verification result is a vector",
     }
+    phone = ec.derive_private_key(0x5216B0A5E5216B0A5E5216B0A5E5216B0A5E5216B0A5E5216B0A5E5216B00001, ec.SECP256R1())
+    spki = phone.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    assert len(spki) == 91 and spki[:26] == SPKI_HEADER
+    phone_kid = key_id_of(spki)
+    appr = {k: t[k] for k in APPROVAL_FIELDS["approve_binding"] if k in t}
+    appr["generation"] = "1"
+    note = {k: t[k] for k in APPROVAL_FIELDS["acknowledge_notice"]}
+    approval_nonce = "1e" * 16
+
+    def acase(op: str, values: dict, bads: list[tuple[str, str | None, dict, str, str]]) -> dict:
+        m = approval_message(op, values, phone_kid, approval_nonce)
+        return {
+            "fields": APPROVAL_FIELDS[op], "values": values, "message_hex": m.hex(), "signature_der_hex": phone.sign(m, ecd).hex(),
+            "must_not_verify": [{"name": n, "message_hex": approval_message(op if o is None else o, v, k, nn).hex()} for n, o, v, k, nn in bads],
+        }
+
+    approval = {
+        "nonce_hex": approval_nonce, "phone_spki_hex": spki.hex(), "key_id_hex": phone_kid,
+        "approve_binding": acase("approve_binding", appr, [
+            ("another generation", None, {**appr, "generation": "2"}, phone_kid, approval_nonce), ("another role", None, {**appr, "role": "admin"}, phone_kid, approval_nonce),
+            ("another pin", None, {**appr, "pin_id": "pin-0002"}, phone_kid, approval_nonce), ("another key hash", None, {**appr, "app_key_hash": "cd" * 32}, phone_kid, approval_nonce),
+            ("another binding", None, {**appr, "binding_id": "11111111-2222-4333-8444-555555555556"}, phone_kid, approval_nonce), ("another nonce", None, appr, phone_kid, "f0" * 16),
+            ("another key id in the message", None, appr, "00" * 32, approval_nonce),
+        ]),
+        "acknowledge_notice": acase("acknowledge_notice", note, [
+            ("another binding", None, {**note, "binding_id": "11111111-2222-4333-8444-555555555556"}, phone_kid, approval_nonce),
+            ("the revocation's message", "revoke_notice", note, phone_kid, approval_nonce),
+        ]),
+        "revoke_notice": acase("revoke_notice", note, [("the acknowledgement's message", "acknowledge_notice", note, phone_kid, approval_nonce)]),
+        "spki_valid": [spki.hex()],
+        "spki_invalid": {
+            "short": spki.hex()[:-2], "wrong_header": "00" + spki.hex()[2:], "upper_case": spki.hex().upper(), "off_the_curve": spki.hex()[:-2] + format((spki[-1] + 1) % 256, "02x"), "empty": "",
+        },
+        "pins_max": 16,
+        "note": "the signature is ECDSA P-256 over the MESSAGE (SHA-256); the verifier holds the phone's SPKI (the host's `approver` pin) and `key_id` is SHA-256 of that SPKI, hex; signatures are not deterministic — only the verification result is a vector",
+    }
     scope = {
         "org_id": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", "project_ids": ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"],
         "scope_hash_hex": t["scope_hash"],
@@ -313,7 +363,7 @@ def build() -> dict:
         "_about": "[SID:5153 · session door v1] vectors of contracts/session-door-v1.md — made by backend/tests/test_5153_session_door_contract.py (`--write`), recomputed by that test; the supervisor replays them from a pinned copy.",
         "version": 1,
         "constants": {"record_payload_max": RECORD_PAYLOAD_MAX, "frame_message_max": FRAME_MAX, "nonce_len": NONCE_LEN, "mac_len": 32},
-        "handshake": handshake, "negative": negatives, "presence": presence, "scope_hash": scope, "invitation_id": invitation, "display_name": names,
+        "handshake": handshake, "negative": negatives, "presence": presence, "approval": approval, "scope_hash": scope, "invitation_id": invitation, "display_name": names,
         "ops": OPS, "error_words": ERROR_WORDS, "rules": RULES,
         "nonce_scenarios": [
             {"name": "used once", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 30}], "expect": [None]},
@@ -351,6 +401,8 @@ def test_vectors_file_is_what_the_reference_code_makes():
     for part in ("consume", "confirm", "create_invitation", "register"):
         mine["presence"][part]["signature_der_hex"] = have["presence"][part]["signature_der_hex"]
     mine["presence"]["register"]["foreign_signature_der_hex"] = have["presence"]["register"]["foreign_signature_der_hex"]
+    for part in APPROVAL_FIELDS:
+        mine["approval"][part]["signature_der_hex"] = have["approval"][part]["signature_der_hex"]
     assert have == mine
 
 
@@ -425,6 +477,38 @@ def test_the_decision_table_is_what_the_reference_function_says():
                 assert (r is False) == (kind == "se" and st == "attested" and ok), (kind, st, ok, r)
 
 
+def test_approval_signatures_verify_and_changed_messages_do_not():
+    a = json.loads(VECTORS.read_text(encoding="utf-8"))["approval"]
+    spki = bytes.fromhex(a["phone_spki_hex"])
+    assert len(spki) == 91 and spki[:26] == SPKI_HEADER and a["key_id_hex"] == key_id_of(spki)
+    pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), spki[26:])
+    seen = set()
+    for op in APPROVAL_FIELDS:
+        q = a[op]
+        assert q["fields"] == APPROVAL_FIELDS[op]
+        assert _verifies(pub, q["signature_der_hex"], q["message_hex"]), op
+        assert q["message_hex"] not in seen
+        seen.add(q["message_hex"])
+        assert q["must_not_verify"], op
+        for bad in q["must_not_verify"]:
+            assert not _verifies(pub, q["signature_der_hex"], bad["message_hex"]), (op, bad["name"])
+    # (an approval is nothing as a presence signature and the other way round: the tags differ)
+    p = json.loads(VECTORS.read_text(encoding="utf-8"))["presence"]
+    assert all(a[op]["message_hex"].startswith(b"door-v1-approval".hex()) for op in APPROVAL_FIELDS)
+    assert p["consume"]["message_hex"].startswith(b"door-v1-presence".hex())
+    for good in a["spki_valid"]:
+        assert re.fullmatch(r"(?:[0-9a-f]{2}){91}", good)
+    for name, bad in a["spki_invalid"].items():
+        ok = bool(re.fullmatch(r"(?:[0-9a-f]{2}){91}", bad)) and bytes.fromhex(bad)[:26] == SPKI_HEADER
+        if ok:
+            try:
+                ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(bad)[26:])
+            except ValueError:
+                ok = False
+        assert not ok, name
+    assert a["pins_max"] == 16
+
+
 def test_numbers_and_shapes():
     v = json.loads(VECTORS.read_text(encoding="utf-8"))
     n = v["numbers"]
@@ -453,6 +537,8 @@ def test_every_rule_and_field_list_is_in_the_page_word_for_word():
     assert json.loads(VECTORS.read_text(encoding="utf-8"))["rules"] == RULES
     fl = [ln for ln in text.splitlines() if re.match(r"^- \*\*M\*\* ", ln)]
     assert fl == [f"- **M** `{op}`: " + ", ".join(names) for op, names in MESSAGE_FIELDS.items()], "the page's signed-message field lists are not the reference's"
+    sl = [ln for ln in text.splitlines() if re.match(r"^- \*\*S\*\* ", ln)]
+    assert sl == [f"- **S** `{op}`: " + ", ".join(names) for op, names in APPROVAL_FIELDS.items()], "the page's approval field lists are not the reference's"
     ab = [ln for ln in text.splitlines() if ln.startswith("- **A** ")]
     assert ab == ["- **A** " + ", ".join(f"`{w}`" for w in CONFIRM_ABORTING)], "the page's `confirm` aborting errors are not the reference's"
     assert set(CONFIRM_ABORTING) <= set(ERROR_WORDS)
@@ -490,6 +576,12 @@ if __name__ == "__main__":
         if VECTORS.exists():  # ECDSA is not deterministic: a signature whose message did not change is kept, so a regeneration's diff shows only what really changed
             old = json.loads(VECTORS.read_text(encoding="utf-8"))["presence"]
             pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(fresh["presence"]["public_key_x962_hex"]))
+            oa = json.loads(VECTORS.read_text(encoding="utf-8")).get("approval")
+            if oa:
+                ph = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(fresh["approval"]["phone_spki_hex"])[26:])
+                for part in APPROVAL_FIELDS:
+                    if oa[part]["message_hex"] == fresh["approval"][part]["message_hex"] and _verifies(ph, oa[part]["signature_der_hex"], oa[part]["message_hex"]):
+                        fresh["approval"][part]["signature_der_hex"] = oa[part]["signature_der_hex"]
             for part in ("consume", "confirm", "create_invitation", "register"):
                 if old[part]["message_hex"] == fresh["presence"][part]["message_hex"] and _verifies(pub, old[part]["signature_der_hex"], old[part]["message_hex"]):
                     fresh["presence"][part]["signature_der_hex"] = old[part]["signature_der_hex"]
