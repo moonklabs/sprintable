@@ -19,7 +19,7 @@ from app.services import gateway_approval as ga
 from tests.gateway_approval_support import PHONE_A, PHONE_B, STRANGER, approve_values, evidence, kid, notice_values, pin_row, spki
 from tests.gateway_presence_support import challenge
 from tests.test_4752_account_delete_realdb import _close, _world
-from tests.test_5216_gateway_invitation_realdb import _abort, _binding, _confirm, _consume, _invite, _pin, _run
+from tests.test_5216_gateway_invitation_realdb import _abort, _binding, _confirm, _consume, _invite, _pin, _run, _wait_blocked
 
 _REAL_DB_URL = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
 
@@ -362,5 +362,31 @@ async def test_10_the_statement_that_confirms_asks_for_the_approval_itself_whate
         async with w.Session() as s:
             assert await gb.confirm_binding(s, binding_id=c3.binding_id, generation=c3.generation, attempt_handle_hash=_sha(bytes.fromhex(c3.attempt_handle)), host_id=host, pin_id=c3.pin["pin_id"],
                                             app_key_hash=c3.pin["app_key_hash"], host_instance_nonce=c3.pin["host_instance_nonce"], needs_approval=True) is False
+    finally:
+        await _close(engine, w)
+
+
+async def test_11_a_revocation_by_the_phone_locks_the_binding_before_the_notice():
+    """The one lock order of the gateway (seat → invitation → binding; the notice hangs on the binding): while another transaction holds the binding, the revoking call has NOT yet taken the notice's row."""
+    import asyncio
+
+    engine, w = await _world()
+    try:
+        _, c = await _weak(w)
+        host = c.pin["host_id"]
+        await _pins(w, host, pin_row("ph", PHONE_A))
+        v = notice_values(c)
+        ev = await evidence(w, "revoke_notice", host, v)
+        async with w.Session() as holder:
+            await holder.execute(text("SELECT 1 FROM gateway_bindings WHERE id = :b FOR UPDATE"), {"b": c.binding_id})
+            task = asyncio.create_task(_try(w, ga.revoke_notice, host_id=host, binding_id=c.binding_id, values=v, evidence=ev))
+            await _wait_blocked(w, "gateway_bindings")
+            async with w.Session() as probe:
+                got = (await probe.execute(text("SELECT 1 FROM gateway_binding_notices WHERE binding_id = :b FOR UPDATE NOWAIT"), {"b": c.binding_id})).first()
+                assert got is not None, "the notice's row is free while the revocation waits for the binding"
+                await probe.rollback()
+            await holder.rollback()
+        assert await asyncio.wait_for(task, 30) is True
+        assert (await _binding(w, c.binding_id))["state"] == "revoked"
     finally:
         await _close(engine, w)

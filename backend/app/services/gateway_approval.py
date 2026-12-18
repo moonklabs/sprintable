@@ -205,9 +205,13 @@ def _notice_values(n: GatewayBindingNotice) -> dict[str, str]:
             "scope_hash": scope_hash(n.org_id, [] if n.project_id is None else [n.project_id])}
 
 
-async def _notice_for(session: AsyncSession, *, host_id: str, binding_id: uuid.UUID, values: Mapping[str, str]) -> GatewayBindingNotice:
+async def _notice_for(session: AsyncSession, *, host_id: str, binding_id: uuid.UUID, values: Mapping[str, str], binding_first: bool = False) -> GatewayBindingNotice:
+    """The notice of `binding_id` (locked) whose facts the signed values are. `binding_first`: the caller is about to end the binding, so the binding's row is locked BEFORE the notice's — the one order of every gateway
+    path (the seat, the invitation, the binding; the notice hangs on the binding and goes with it), so an organization that is being deleted and a phone that revokes never wait for each other's row."""
     if values.get("binding_id") != str(binding_id):
         raise ValueError("the signed binding_id is the binding the call is for")
+    if binding_first:
+        await session.execute(text("SELECT 1 FROM gateway_bindings WHERE id = :b FOR UPDATE"), {"b": binding_id})
     n = (await session.execute(select(GatewayBindingNotice).where(GatewayBindingNotice.binding_id == binding_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
     if n is None or n.host_id != host_id:
         raise ApprovalError("notice_unknown")
@@ -235,7 +239,7 @@ async def acknowledge_notice(session: AsyncSession, *, host_id: str, binding_id:
 async def revoke_notice(session: AsyncSession, *, host_id: str, binding_id: uuid.UUID, values: Mapping[str, str], evidence: object) -> bool:
     """A pin's signature answers the notice with a revocation: the binding ends (`owner_phone`) and the notice is acknowledged, in one transaction. False when the binding was already over."""
     signed = await _verified(session, op="revoke_notice", host_id=host_id, values=values, evidence=evidence)
-    n = await _notice_for(session, host_id=host_id, binding_id=binding_id, values=values)
+    n = await _notice_for(session, host_id=host_id, binding_id=binding_id, values=values, binding_first=True)
     ended = await revoke_binding(session, binding_id, REASON_OWNER_PHONE)
     if n.acknowledged_at is None:
         await _acknowledge(session, n, signed.key_id)
