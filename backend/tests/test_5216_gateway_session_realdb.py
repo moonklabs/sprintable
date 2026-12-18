@@ -421,3 +421,23 @@ async def test_10_a_persons_own_session_is_judged_as_before_whatever_the_headers
             assert r.status_code == 200 and r.json()["gateway"] is False
     finally:
         await _close(engine, w)
+
+
+async def test_11_the_persons_cut_off_ends_a_gateway_session_too():
+    """the per-user cut-off every access token is judged by (`auth_valid_after`, a forced reset) is judged here as well: a session made before it is over"""
+    engine, w = await _world()
+    try:
+        _probe(w)
+        _, _, org_id = await w.person(org=True)
+        a = await w.add_member(org_id, role="member", name="A")
+        c = await w.add_member(org_id, role="member", name="C")
+        ba, bc = await _binding(w, org_id=org_id, user_id=a), await _binding(w, org_id=org_id, user_id=c)
+        ta, tc = _token(a, ba), _token(c, bc)
+        assert (await _get(w, ta)).status_code == 200 and (await _get(w, tc)).status_code == 200
+        await w.sql("INSERT INTO auth_migrations (user_id, state, auth_valid_after) VALUES (:u, 'legacy', now() + interval '1 hour')", u=a)
+        r = await _get(w, ta)
+        assert r.status_code == 401
+        await w.sql("INSERT INTO auth_migrations (user_id, state) VALUES (:u, 'reset_required')", u=c)
+        assert (await _get(w, tc)).status_code == 401
+    finally:
+        await _close(engine, w)
