@@ -97,3 +97,13 @@ def test_the_contract_page_lists_the_same_field_lines():
     page = (Path(__file__).resolve().parents[2] / "contracts" / "session-door-v1.md").read_text()
     for op, names in gp.MESSAGE_FIELDS.items():
         assert f"- **M** `{op}`: {', '.join(names)}" in page, op
+
+
+def test_the_servers_scope_hash_is_the_contracts_vector():
+    """The server computes `scope_hash` from a row (consume · confirm); the door client matches the contract's vectors. The two must be the SAME function: the server's is compared with the vectors file, which the
+    reference code of the contract test makes — not with itself."""
+    sc = json.loads((Path(__file__).resolve().parents[2] / "contracts" / "session-door-v1-vectors.json").read_text(encoding="utf-8"))["scope_hash"]
+    assert gp.scope_hash(sc["org_id"], sc["project_ids"]) == sc["scope_hash_hex"]
+    assert gp.scope_hash(sc["org_id"], list(reversed(sc["project_ids"]))) == sc["scope_hash_hex"] and sc["same_for_reordered_projects"]
+    assert gp.scope_hash("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", ["11111111-1111-4111-8111-111111111111"]) == sc["other_for_one_project_less"]
+    assert gp.scope_hash(sc["org_id"], []) not in (sc["scope_hash_hex"], sc["other_for_one_project_less"])
