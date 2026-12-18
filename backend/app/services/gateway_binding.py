@@ -3,8 +3,8 @@
 Three things live here and nowhere else:
   · `create_binding` — the row a pin gets when an invitation is taken (the next piece, S2, calls it); it starts `pending`. It refuses what the table refuses (a pin type this server does not know, a key
     that is not 64 lower-case hex, an invited binding above `member`, a pin or key that was ever bound) with a NAMED reason instead of a database error.
-  · `bump` — raise the generation of the OPEN bindings of one person in one organization (or the given ones) by one: what a role change is. Every reader of a binding compares the generation, so a bump
-    is how «something that matters moved» reaches a session that is already alive.
+  · `bump` — raise the generation of the OPEN bindings of one person in one organization (or the given ones) by one, the binding staying open. A role change is NOT a bump (S4, PO 12-18): a role is read afresh by every request, the generation is the binding's own life. No path calls it today —
+    it stays as the one way to raise the generation without ending a binding (a later piece that changes a binding in place), pinned by its tests.
   · `revoke_binding` and the three closers (`revoke_bindings_of_member` · `_of_account` · `_of_organization`) — the one way a binding ends: `state = 'revoked'`, the time, the reason and the generation
     raised by one, in ONE statement. Every path that takes a person's place away calls one of them in the same transaction (a removal, an account deletion, an organization deletion).
   · `confirm_binding` / `abort_binding` / `abort_lapsed_binding` — the three steps of a pending binding (S2): confirmed (every fixed value matches, the lease is alive, the generation is the one seen), given up, or lapsed.

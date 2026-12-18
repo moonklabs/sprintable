@@ -14,7 +14,7 @@ PATTERN = re.compile(r"\b(?:decode_jwt\w*|jose_jwt\.decode|jwt\.decode|get_unver
 TABLE = {
     "dependencies/auth.py": (1, "verify_access_token — THE access-token decode (type · sub · cut-off)"),
     "routers/auth.py": (3, "two refresh-token decodes (refresh · switch-account: refresh tokens are rows that the reclaim revokes) + the Apple id_token"),
-    "core/security.py": (7, "decode_jwt itself + the typed e-mail-verification / password-reset / oauth-state / handoff tokens (own `type` claim each)"),
+    "core/security.py": (8, "decode_jwt itself + the typed e-mail-verification / password-reset / oauth-state / handoff / gateway-session tokens (own `type` claim each)"),
     "routers/account.py": (1, "decode_jwt_ignore_exp on the REFRESH token of the signing-out session (a row the reclaim revokes), read only"),
     "routers/github_integration.py": (1, "unverified OAuth state of the GitHub install flow"),
     "routers/support_gateway_token.py": (1, "support-gateway delivery token (own secret and audience)"),
