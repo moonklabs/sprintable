@@ -52,6 +52,12 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # The shared Mac's dev deployer (a team tool, not in this repository) passes it; so does anyone who builds this image on a small machine.
 ARG NEXT_BUILD_HEAP_MB=6144
 ENV NODE_OPTIONS=--max-old-space-size=${NEXT_BUILD_HEAP_MB}
+# story 5171 — `next build` starts one worker per CPU minus one to collect page data and make the static pages: 9 on a 10-CPU Docker VM, each loading the whole server bundle. On a Docker VM of 8 GB (7.75 GiB seen
+# by the build, ~5 GB free beside the stack that runs there) nine workers ran it out of memory («cannot allocate memory», `pnpm build` rc 1): the free memory fell to 88 MB; with three workers the same build's lowest
+# was 422 MB. `next.config.ts` turns this argument into `experimental.cpus`. EMPTY by default = Next's own count, exactly the build Cloud Build has always made (it passes nothing); the machine that needs fewer passes it
+# with `--build-arg NEXT_BUILD_CPUS=<n>` (a positive whole number — anything else fails the build, it is never ignored). It is a builder-stage value like the heap and does not reach the runtime image.
+ARG NEXT_BUILD_CPUS=""
+ENV NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS}
 # rewrites()가 빌드 시점에 routes-manifest.json으로 베이크인되므로 ARG로 주입 필요
 ARG NEXT_PUBLIC_FASTAPI_URL
 ENV NEXT_PUBLIC_FASTAPI_URL=${NEXT_PUBLIC_FASTAPI_URL}
