@@ -274,3 +274,40 @@ async def test_09_a_server_command_in_a_message_is_refused_for_a_gateway_session
             assert r.status_code == 201, (text, r.text[:200])
     finally:
         await _close(s["engine"], w)
+
+
+async def test_10_the_words_of_a_gateway_message_link_only_things_of_the_bound_project_and_carry_no_upload():
+    """codex round 2: an `entity:` token / a PR address in the text becomes a reference (a backlink on the thing); an attachment is read before it is judged — a gateway session does neither outside its project"""
+    s = await _scene(); w = s["w"]
+    try:
+        url = f"/api/v2/conversations/{s['r1']}/messages"
+        mine, theirs = await _story(w, s["org"], s["p"]), await _story(w, s["org"], s["q"])
+        n = 0
+
+        async def send(text, **extra):
+            nonlocal n
+            n += 1
+            return await _call(w, s["tok"], "POST", url, json={"content": text, "mentioned_ids": [], "client_nonce": f"l-{n}", **extra})
+
+        refs_before = (await w.sql("SELECT count(*) FROM entity_references")).scalar_one()
+        for text in (f"see [Q](entity:story:{theirs})", f"see [Q](entity:story:{mine}) and [Q](entity:story:{theirs})", f"see [x](entity:story:{uuid.uuid4()})",
+                     f"see [x](entity:task:{uuid.uuid4()})", f"see [x](entity:doc:{uuid.uuid4()})"):
+            r = await send(text)
+            assert (r.status_code, _word(r)) == (403, "scope_forbidden"), text
+        assert (await w.sql("SELECT count(*) FROM entity_references")).scalar_one() == refs_before      # nothing was written
+        r = await send(f"see [mine](entity:story:{mine})")
+        assert r.status_code == 201, r.text[:200]
+        # a PR address that leads to the other project's story
+        await w.sql("INSERT INTO pull_request_story_link (id, org_id, repo_full_name, pr_number, story_id, link_source, confidence) VALUES (gen_random_uuid(), :o, 'acme/app', 77, :s, 'explicit', 'high')", o=s["org"], s=theirs)
+        r = await send("review https://github.com/acme/app/pull/77 please")
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+        # the person's OWN session links any story of the organization (the rule is the gateway's)
+        email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
+        human = (await w.tokens(email))["access_token"]
+        r = await w.client.post(url, headers={"Authorization": f"Bearer {human}"}, json={"content": f"see [Q](entity:story:{theirs})", "mentioned_ids": []})
+        assert r.status_code == 201, r.text[:200]
+        # an upload
+        r = await send("pic", attachments=[{"url": "org/x/project/y/chat/z/file.png", "name": "file.png", "content_type": "image/png", "size": 10}])
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+    finally:
+        await _close(s["engine"], w)

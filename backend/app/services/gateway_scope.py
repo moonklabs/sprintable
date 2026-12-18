@@ -12,6 +12,9 @@ come from the session, a header or a query value can only AGREE with them.
   · `work_item_in_scope` — the story / doc a message is tagged with must be one of the bound project.
   · `refuse_server_command` — a gateway session's message is never a SERVER COMMAND (`/done` · `/priority` · `/assign`): those change a story as the sender, by an id the text names, and the story
                            writes of the allow table are not rows (a command naming another project's story would walk round the project bound here).
+  · `links_in_scope`     — what the TEXT of a message points at is written as references (a backlink on the thing): an `entity:` token must name a story or doc of the bound project, and a GitHub PR
+                           address must lead only to stories of it (a link would put this message on another project's thing).
+  · `refuse_attachments` — a gateway session sends no upload in v1 (the allow table rejects `attachments`): the server refuses it too, before any object is read.
   · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
 
 A person's own session (and an agent key) passes every function here untouched: they are about gateway sessions only.
@@ -121,4 +124,44 @@ def refuse_server_command(auth, content: str | None) -> None:
 
     candidate = classify_command(content)
     if candidate is not None and candidate.name in CATALOG:
+        raise _forbid()
+
+
+async def links_in_scope(db, auth, org_id: uuid.UUID, content: str | None) -> None:
+    """the `entity:` tokens and the GitHub PR addresses in a gateway session's text: only stories / docs of the bound project (of the organization when no project is bound) — anything else is refused."""
+    gw = gateway_of(auth)
+    if gw is None or not content:
+        return
+    from sqlalchemy import select
+
+    from app.models.doc import Doc
+    from app.models.pm import Story
+    from app.services.mention_parser import extract_chat_entity_mentions
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    async def _inside(model, ids) -> bool:
+        ids = set(ids)
+        if not ids:
+            return True
+        cond = [model.id.in_(ids), model.org_id == org_id, model.deleted_at.is_(None)]
+        if gw.project_id is not None:
+            cond.append(model.project_id == gw.project_id)
+        return len((await db.execute(select(model.id).where(*cond))).all()) == len(ids)
+
+    stories: set[uuid.UUID] = set()
+    docs: set[uuid.UUID] = set()
+    for kind, ident in extract_chat_entity_mentions(content):
+        if kind == "story":
+            stories.add(ident)
+        elif kind == "doc":
+            docs.add(ident)
+        else:
+            raise _forbid()
+    stories |= set(await linked_pr_url_story_ids(db, org_id=org_id, content=content))
+    if not await _inside(Story, stories) or not await _inside(Doc, docs):
+        raise _forbid()
+
+
+def refuse_attachments(auth, attachments) -> None:
+    if gateway_of(auth) is not None and attachments:
         raise _forbid()

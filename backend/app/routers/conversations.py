@@ -3758,6 +3758,8 @@ async def send_message(
     await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)
     _gateway_scope.require_client_nonce(auth, body.client_nonce)
     _gateway_scope.refuse_server_command(auth, body.content)
+    _gateway_scope.refuse_attachments(auth, body.attachments)
+    await _gateway_scope.links_in_scope(db, auth, org_id, body.content)
     await _gateway_scope.work_item_in_scope(db, auth, org_id, body.work_item)
     out = await send_message_core(conversation_id, body, background_tasks, db=db, auth=auth, org_id=org_id)
     if isinstance(out, SendReplay) and response is not None:
