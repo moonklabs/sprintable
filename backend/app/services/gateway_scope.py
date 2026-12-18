@@ -14,6 +14,8 @@ come from the session, a header or a query value can only AGREE with them.
                            writes of the allow table are not rows (a command naming another project's story would walk round the project bound here).
   · `links_in_scope`     — what the TEXT of a message points at is written as references (a backlink on the thing): an `entity:` token must name a story or doc of the bound project, and a GitHub PR
                            address must lead only to stories of it (a link would put this message on another project's thing).
+  · `mentions_in_room`   — `mentioned_ids` of a gateway session's message are people / agents ALREADY in the room (a mention would seat an organization member of another project into this room).
+  · `thread_in_room`     — a reply's `thread_id` is a live message of THIS room (a deleted root still carries the metadata that triggers deliveries).
   · `refuse_attachments` — a gateway session sends no upload in v1 (the allow table rejects `attachments`): the server refuses it too, before any object is read.
   · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
 
@@ -165,3 +167,33 @@ async def links_in_scope(db, auth, org_id: uuid.UUID, content: str | None) -> No
 def refuse_attachments(auth, attachments) -> None:
     if gateway_of(auth) is not None and attachments:
         raise _forbid()
+
+
+async def mentions_in_room(db, auth, conversation_id: uuid.UUID, mentioned_ids) -> None:
+    """a mention of someone who is not in the room SEATS them there (the message route admits a mentioned organization member): for a gateway session only those already in the room may be mentioned."""
+    gw = gateway_of(auth)
+    ids = {i for i in (mentioned_ids or [])}
+    if gw is None or not ids:
+        return
+    from sqlalchemy import select
+
+    from app.models.conversation import ConversationParticipant
+
+    inside = set((await db.execute(select(ConversationParticipant.member_id).where(
+        ConversationParticipant.conversation_id == conversation_id, ConversationParticipant.member_id.in_(ids)))).scalars().all())
+    if inside != ids:
+        raise _forbid()
+
+
+async def thread_in_room(db, auth, conversation_id: uuid.UUID, thread_id) -> None:
+    """a reply's root must be a live message of this room (the room route's own check answers for a missing one; a deleted one is a tombstone that still carries its metadata)."""
+    if gateway_of(auth) is None or thread_id is None:
+        return
+    from sqlalchemy import select
+
+    from app.models.conversation import ConversationMessage
+
+    live = (await db.execute(select(ConversationMessage.id).where(
+        ConversationMessage.id == thread_id, ConversationMessage.conversation_id == conversation_id, ConversationMessage.deleted_at.is_(None)))).first()
+    if live is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")

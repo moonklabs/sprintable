@@ -311,3 +311,46 @@ async def test_10_the_words_of_a_gateway_message_link_only_things_of_the_bound_p
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
     finally:
         await _close(s["engine"], w)
+
+
+async def test_11_shorthand_references_mentions_and_replies_stay_inside_the_room_of_the_bound_project():
+    """codex round 3: `owner/repo#N` is promoted through the pull-request ledger to a story of ANY project · `mentioned_ids` seat a mentioned member into the room · a reply to a deleted root keeps its delivery metadata"""
+    s = await _scene(); w = s["w"]
+    try:
+        url = f"/api/v2/conversations/{s['r1']}/messages"
+        theirs = await _story(w, s["org"], s["q"])
+        await w.sql("INSERT INTO pull_request_story_link (id, org_id, repo_full_name, pr_number, story_id, link_source, confidence) VALUES (gen_random_uuid(), :o, 'acme/app', 78, :s, 'explicit', 'high')", o=s["org"], s=theirs)
+        n = 0
+
+        async def send(text, **extra):
+            nonlocal n
+            n += 1
+            return await _call(w, s["tok"], "POST", url, json={"content": text, "mentioned_ids": [], "client_nonce": f"m-{n}", **extra})
+
+        refs_before = (await w.sql("SELECT count(*) FROM entity_references")).scalar_one()
+        r = await send("see acme/app#78 and #1")
+        assert r.status_code == 201, r.text[:200]
+        assert (await w.sql("SELECT count(*) FROM entity_references")).scalar_one() == refs_before          # the shorthand wrote nothing
+        assert "acme/app#78" in (r.json().get("data") or r.json())["content"]                                # …and the words stay as written
+        # mentions: the person already in the room is fine; an organization member who is not in it would be SEATED — refused
+        outsider = await w.add_member(s["org"], role="member", name="Outsider")
+        outsider_seat = await _seat(w, s["org"], outsider)
+        r = await send("hi", mentioned_ids=[str(outsider_seat)])
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+        assert (await w.sql("SELECT count(*) FROM conversation_participants WHERE conversation_id = :c AND member_id = :m", c=s["r1"], m=outsider_seat)).scalar_one() == 0
+        email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
+        human = (await w.tokens(email))["access_token"]
+        r = await w.client.post(url, headers={"Authorization": f"Bearer {human}"}, json={"content": "hi outsider", "mentioned_ids": [str(outsider_seat)]})
+        assert r.status_code == 201, r.text[:200]                          # the person's OWN session may mention anyone of the organization
+        r = await send("hi mate", mentioned_ids=[str(s["mate_seat"])])
+        assert r.status_code == 201, r.text[:200]
+        # a reply: to a live message of the room, yes; to a deleted one or one of another room, no
+        r = await send("reply", thread_id=str(s["m1"]))
+        assert r.status_code == 201, r.text[:200]
+        gone = await _line(w, s["r1"], s["mate_seat"], "to be deleted")
+        await w.sql("UPDATE conversation_messages SET deleted_at = now() WHERE id = :i", i=gone)
+        for root in (gone, s["m2"], uuid.uuid4()):
+            r = await send("reply", thread_id=str(root))
+            assert r.status_code == 404, (str(root), r.status_code)
+    finally:
+        await _close(s["engine"], w)

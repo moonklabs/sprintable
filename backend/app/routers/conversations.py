@@ -3760,6 +3760,8 @@ async def send_message(
     _gateway_scope.refuse_server_command(auth, body.content)
     _gateway_scope.refuse_attachments(auth, body.attachments)
     await _gateway_scope.links_in_scope(db, auth, org_id, body.content)
+    await _gateway_scope.mentions_in_room(db, auth, conversation_id, body.mentioned_ids)
+    await _gateway_scope.thread_in_room(db, auth, conversation_id, body.thread_id)
     await _gateway_scope.work_item_in_scope(db, auth, org_id, body.work_item)
     out = await send_message_core(conversation_id, body, background_tasks, db=db, auth=auth, org_id=org_id)
     if isinstance(out, SendReplay) and response is not None:
@@ -4288,7 +4290,8 @@ async def send_message_core(
         eid for etype, eid in extract_chat_entity_mentions(body.content or "") if etype == "story"
     }
     # story #4846: a bare story number («#123») is a number inside ONE project — a room without a project has none to read it in, so nothing is promoted.
-    if conv.project_id is not None:
+    # story 5216 S4b: a gateway session's words are not promoted — a `repo#N` / `owner/repo#N` leads to a story of ANY project through the pull-request ledger
+    if conv.project_id is not None and _gateway_scope.gateway_of(auth) is None:
         body.content, _auto_story_ids = await promote_bare_story_refs(
             db, org_id=org_id, project_id=conv.project_id, content=body.content or "",
         )
