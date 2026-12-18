@@ -16,6 +16,7 @@ spend with it — the caller commits the refusals it wants to keep (the invitati
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import secrets
 import struct
@@ -45,7 +46,7 @@ _NONCE_HEX = re.compile(r"\A[0-9a-f]{32}\Z")
 _KEY_ID = re.compile(r"\A[0-9a-f]{64}\Z")
 _POINT_HEX = re.compile(r"\A04[0-9a-f]{128}\Z")
 _SIG_HEX = re.compile(r"\A(?:[0-9a-f]{2}){8,72}\Z")     # a DER ECDSA signature over P-256 is at most 72 bytes
-_SEAL = object()
+_SEAL_KEY = secrets.token_bytes(32)      # per process: a seal made by `decide` cannot be copied onto other values (see `_seal_of`)
 
 
 class PresenceError(Exception):
@@ -58,18 +59,33 @@ class PresenceError(Exception):
 
 @dataclass(frozen=True)
 class Presence:
-    """What `decide` made of one operation's evidence — the only thing a step that needs a presence takes. Made by `decide` alone (`genuine` says so)."""
+    """What `decide` made of one operation's evidence — the only thing a step that needs a presence takes. Made by `decide` alone (`genuine` says so): the seal is a MAC of every value it carries, so a copy with
+    one value changed (`dataclasses.replace(p, requires_approver=False)`) or built by hand does not pass."""
     op: str
     host_id: str
     nonce: bytes
     requires_approver: bool
     key_id: str | None
-    _seal: object = field(default=None, repr=False, compare=False)
+    _seal: bytes = field(default=b"", repr=False, compare=False)
+
+
+def _seal_of(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None) -> bytes:
+    body = b"".join(_lp(x) for x in (op.encode(), host_id.encode(), nonce, b"1" if requires_approver else b"0", (key_id or "").encode()))
+    return hmac.new(_SEAL_KEY, body, hashlib.sha256).digest()
+
+
+def _sealed(op: str, host_id: str, nonce: bytes, requires_approver: bool, key_id: str | None) -> Presence:
+    return Presence(op, host_id, nonce, requires_approver, key_id, _seal_of(op, host_id, nonce, requires_approver, key_id))
 
 
 def genuine(presence: object, *, op: str, host_id: str) -> bool:
-    """`presence` came out of `decide` for THIS operation and THIS host (a step takes nothing that was made for another)."""
-    return isinstance(presence, Presence) and presence._seal is _SEAL and presence.op == op and presence.host_id == host_id
+    """`presence` came out of `decide` for THIS operation and THIS host, with the values `decide` gave it (a step takes nothing that was made for another, or edited)."""
+    if not isinstance(presence, Presence) or not isinstance(presence._seal, bytes) or presence.op != op or presence.host_id != host_id:
+        return False
+    try:
+        return hmac.compare_digest(presence._seal, _seal_of(presence.op, presence.host_id, presence.nonce, presence.requires_approver, presence.key_id))
+    except (AttributeError, TypeError, UnicodeError, PresenceError):
+        return False
 
 
 def key_id_of(public_key_x962: bytes) -> str:
@@ -203,9 +219,9 @@ async def decide(session: AsyncSession, *, op: str, host_id: str, values: Mappin
     message = operation_message(op, values, ev.key_id or "", ev.nonce) if ev.kind == "se" else b""
     await _spend(session, ev.nonce, host_id, op)
     if ev.kind == "password":
-        return Presence(op, host_id, ev.nonce, True, None, _SEAL)         # R1
+        return _sealed(op, host_id, ev.nonce, True, None)         # R1
     # the key's state is read NOW, and held (FOR SHARE) until this transaction ends: the one step that changes it waits (R2 · R10)
     row = (await session.execute(text("SELECT public_key, state FROM gateway_presence_keys WHERE key_id = :k FOR SHARE"), {"k": ev.key_id})).first()
     if row is None or not _verify(bytes(row.public_key), ev.sig, message):
         raise PresenceError("presence_bad_signature")
-    return Presence(op, host_id, ev.nonce, row.state != "attested", ev.key_id, _SEAL)
+    return _sealed(op, host_id, ev.nonce, row.state != "attested", ev.key_id)

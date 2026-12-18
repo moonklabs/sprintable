@@ -362,6 +362,20 @@ async def test_12_the_key_table_itself_keeps_the_rules_whoever_writes_it():
         pub = sup.pub(k)
         assert "ck_gateway_presence_keys_id_is_hash" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key) VALUES (:k, :p)", k="ab" * 32, p=pub))
         assert "ck_gateway_presence_keys_point" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key) VALUES (:k, :p)", k=__import__("hashlib").sha256(b"\x04" + b"\x00" * 10).hexdigest(), p=b"\x04" + b"\x00" * 10))
+        off = b"\x04" + b"\x01" * 64     # 65 bytes, the right shape, NOT a point of P-256 (codex round 1)
+        assert "ck_gateway_presence_keys_point" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key) VALUES (:k, :p)", k=__import__("hashlib").sha256(off).hexdigest(), p=off))
+        big = b"\x04" + b"\xff" * 64     # x and y not below the field prime
+        assert "ck_gateway_presence_keys_point" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key) VALUES (:k, :p)", k=__import__("hashlib").sha256(big).hexdigest(), p=big))
+        # the same point written with x + p (not reduced): the curve equation still holds mod p, so only the field bound refuses it
+        P256 = 2**256 - 2**224 + 2**192 + 2**96 - 1
+        B256 = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+        x0 = next(x for x in range(1, 5000) if pow((x**3 - 3 * x + B256) % P256, (P256 - 1) // 2, P256) == 1)
+        y0 = pow((x0**3 - 3 * x0 + B256) % P256, (P256 + 1) // 4, P256)
+        assert (y0 * y0 - (x0**3 - 3 * x0 + B256)) % P256 == 0
+        unreduced = b"\x04" + (x0 + P256).to_bytes(32, "big") + y0.to_bytes(32, "big")
+        assert "ck_gateway_presence_keys_point" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key) VALUES (:k, :p)", k=__import__("hashlib").sha256(unreduced).hexdigest(), p=unreduced))
+        born = _fresh_key()
+        assert "born unattested" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key, state, attested_at) VALUES (:k, :p, 'attested', now())", k=sup.kid(born), p=sup.pub(born))), "a key cannot be born attested (codex round 1)"
         fresh = _fresh_key()
         assert "ck_gateway_presence_keys_state" in (await sql("INSERT INTO gateway_presence_keys (key_id, public_key, state) VALUES (:k, :p, 'trusted')", k=sup.kid(fresh), p=sup.pub(fresh)))
         assert "ck_gateway_presence_keys_attested_time" in (await sql("UPDATE gateway_presence_keys SET state = 'attested' WHERE key_id = :k", k=kid)), "attested without a time"
@@ -389,6 +403,13 @@ async def test_13_a_presence_is_sealed_and_for_one_step_and_one_host():
         assert not gp.genuine(gp.Presence("consume", h, p.nonce, False, None), op="consume", host_id=h), "made by hand: no seal"
         import dataclasses
         assert not gp.genuine(dataclasses.replace(p, _seal=object()), op="consume", host_id=h)
+        # a copy that keeps the seal but changes ANY value it covers is not what `decide` made (codex round 1: `replace(p, requires_approver=False)` used to pass)
+        assert not gp.genuine(dataclasses.replace(p, requires_approver=not p.requires_approver), op="consume", host_id=h)
+        assert not gp.genuine(dataclasses.replace(p, nonce=b"x" * 16), op="consume", host_id=h)
+        assert not gp.genuine(dataclasses.replace(p, key_id="ab" * 32), op="consume", host_id=h)
+        assert not gp.genuine(dataclasses.replace(p, host_id="other"), op="consume", host_id="other")
+        assert not gp.genuine(dataclasses.replace(p, op="confirm"), op="confirm", host_id=h)
+        assert gp.genuine(dataclasses.replace(p), op="consume", host_id=h), "an untouched copy is the same presence"
         with pytest.raises(dataclasses.FrozenInstanceError):
             p.requires_approver = False
     finally:

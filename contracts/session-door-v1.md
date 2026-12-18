@@ -85,7 +85,7 @@
 | `abort` | `{ binding_id, generation, attempt_handle }` | `{ aborted: true \| false }` — 어긋나면 **오류 아님 · 완전한 no-op**(`aborted:false`) |
 | `issue_session` | `{ host_id, pin_id, app_key_hash }` | `{ session_token, expires_in_s: 1800, binding_id, generation }` |
 | `refresh_session` | `{ host_id, pin_id, app_key_hash, generation }` | 위와 같음(서버가 «철회 아님 + 세대 일치 + 소속 살아 있음»을 한 번에 비교 · 교체) |
-| `list_bindings` | `{ host_id }` | `{ bindings: [{ binding_id, pin_id, kind, account:{user_id, display_name}, role, state, generation, requires_approver, created_at_ms }] }` — 비밀 · 토큰 · 키 해시 없음 |
+| `list_bindings` | `{ host_id }` | `{ bindings: [{ binding_id, pin_id, kind, account:{user_id, display_name, device_only}, role, state, generation, requires_approver, created_at_ms }] }` — 비밀 · 토큰 · 키 해시 없음 |
 | `revoke` | `{ binding_id, reason: "owner_release" }` | `{ generation }` (철회는 접근을 줄이는 쪽이라 `presence` 없음) |
 | `snapshot` | `{ host_id }` | `{ taken_at_ms, bindings: [{ binding_id, pin_id, app_key_hash, state, generation }] }` — **호스트의 모든 결속**(권위 · 한 번에 · 실패하면 오류 — 감독자는 이때 C9 · 세션 · 갱신 전부 거절) |
 - 입력은 **감독자가 M1–M4 검증으로 얻은** `host_id · pin_id · app_key_hash`뿐(요청이 지정 못 함). 사람 · 역할은 입력이 아니다(서버가 줄에서 읽음 · `consume`의 `account_id` · `role`은 초대와 **대조되는** 값).
@@ -151,5 +151,5 @@
 - 세션 토큰 **모양**(클레임 얹기 vs 불투명 + 표) · 서버 SSE 5초 재확인의 구현 자리 · 범위 강제의 크기: 서버 설계(디디 메모 §5의 5 · 6 · 7).
 - 문의 마감 · 동시 처리 수 · 속도 제한 숫자: **안 잼**(측정 前에 계약으로 올리지 않음).
 - event_stream: 백엔드가 `Last-Event-ID`에서 이어 주는지 · 청크 나눔이 파이프 규칙과 부딪히는지 **안 잼**. 켜는 때는 읽기 · 쓰기 줄 뒤(PO 순서).
-- 기기 전용 계정 표지(`users` 칸 vs 예약 주소) · 알림 푸시 길: 서버 설계 몫.
+- 기기 전용 계정 표지: **정함** — 서버 칸 `users.device_only`(0521)를 `list_bindings`의 `account.device_only`(bool)로 읽는다(예약 주소로 알아내지 않는다 · 주소는 줄 위에 안 나간다). 화면은 이름 옆에 «기기 전용»만 그린다(5217 미르코군 합의 12-18). 알림 푸시 길: 서버 설계 몫(S3b).
 - 허용표를 핀 길로 옮기는 앱 PR의 때: 문 조각 첫 앱 PR(정함)이지만 아직 안 열렸다.

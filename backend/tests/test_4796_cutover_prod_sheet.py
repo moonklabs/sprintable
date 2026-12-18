@@ -1229,7 +1229,7 @@ def test_the_migration_reading_block_lists_what_a_running_old_revision_could_not
     assert re.findall(r'op\.add_column\("(\w+)"', up0521) == ["users"] + ["gateway_bindings"] * 6, "one column on an existing table, the rest on the new, empty one"
     assert re.search(r'op\.add_column\("users", sa\.Column\("device_only", sa\.Boolean\(\), server_default=sa\.text\("false"\), nullable=False\)\)', up0521), "NOT NULL with a constant default"
     # story 5216 (S3a): 0522 makes TWO NEW tables, both empty and read by nothing that already runs (`gateway_presence_keys` — the public keys of the computers' hardware-held keys and whether the owner's phone vouched for each; `gateway_presence_nonces` — the
-    # challenges the server issues and spends), one plain `create_index` on the new nonce table, and one trigger function + trigger on the new key table (a key's identity is immutable, its state only goes unattested → attested). `SET LOCAL lock_timeout = '10s'` is the
+    # challenges the server issues and spends), one plain `create_index` on the new nonce table, and one immutable point-check function (arithmetic only, reads no table) + one trigger function + trigger on the new key table (a key is born unattested, its identity is immutable, its state only goes unattested → attested). `SET LOCAL lock_timeout = '10s'` is the
     # first line; nothing existing is altered, backfilled, dropped, renamed or deleted (the one `DROP TRIGGER IF EXISTS` drops the trigger this very revision creates — a re-run). The downgrade() is not read.
     pres = [h for h in hits if h.startswith("0522_")]
     up0522 = (_ROOT / "backend/alembic/versions/0522_gateway_presence.py").read_text().split("def upgrade()")[1].split("def downgrade()")[0]
