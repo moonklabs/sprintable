@@ -229,7 +229,7 @@ def build() -> dict:
         {"name": "a frame announcing one byte more than the largest message", "frame_hex": struct.pack(">I", FRAME_MAX + 1).hex(), "reader_closes_because": "too_long"},
     ]
     org = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
-    projects = ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"]
+    projects = ["22222222-2222-4222-8222-222222222222"]  # (v1: a request names ONE project or none — the scope-hash vector below keeps a list of two because the function takes any list)
     t = {
         "host_id": "host-0001", "invitation_id": "00112233445566778899aabbccddeeff", "binding_id": "11111111-2222-4333-8444-555555555555",
         "pin_type": "workspace", "pin_id": "pin-0001", "account_id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "role": "member",
@@ -266,7 +266,7 @@ def build() -> dict:
         ]),
         "create_invitation": case("create_invitation", inv, [
             ("another ttl", None, {**inv, "ttl_s": "900"}, kid, nonce_hex), ("another account", None, {**inv, "account_ref": "device_only:Other"}, kid, nonce_hex),
-            ("another role", None, {**inv, "max_role": "admin"}, kid, nonce_hex), ("one project less", None, {**inv, "project_ids": sorted(projects)[0]}, kid, nonce_hex),
+            ("another role", None, {**inv, "max_role": "admin"}, kid, nonce_hex), ("no project", None, {**inv, "project_ids": ""}, kid, nonce_hex),
             ("another org", None, {**inv, "org_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}, kid, nonce_hex),
         ]),
         "register": {
@@ -336,8 +336,9 @@ def build() -> dict:
     }
     scope = {
         "org_id": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", "project_ids": ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"],
-        "scope_hash_hex": t["scope_hash"],
+        "scope_hash_hex": scope_hash("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"]),
         "same_for_reordered_projects": True,
+        "note": "the function takes any list (the hash is over the sorted ids); a v1 invitation names at most ONE project (section 3), so these two-id vectors check the function, not a request",
         "other_for_one_project_less": scope_hash("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", ["11111111-1111-4111-8111-111111111111"]),
     }
     invitation = {
@@ -555,6 +556,8 @@ def test_numbers_and_shapes():
         assert set(row) == {"binding_id", "pin_id", "kind", "account", "role", "org_id", "project_ids", "state", "generation", "requires_approver", "created_at_ms"}
         assert set(row["account"]) == {"user_id", "display_name", "device_only"}
         assert uuid_lower.fullmatch(row["org_id"]) and isinstance(row["project_ids"], list) and len(row["project_ids"]) <= 1 and all(uuid_lower.fullmatch(x) for x in row["project_ids"])
+    signed_projects = v["presence"]["create_invitation"]["values"]["project_ids"]  # the joined string a person signs: none or ONE id (v1) — a canonical vector must not show a request the page refuses
+    assert "," not in signed_projects and (signed_projects == "" or uuid_lower.fullmatch(signed_projects)), signed_projects
     cp = v["request_shapes"]["create_invitation_project_ids"]
     assert cp["max"] == 1 and cp["valid"] == [[], [cp["valid"][1][0]]] and len(cp["valid"][1]) == 1 and all(len(x) == 2 for x in cp["bad_request"]) and cp["bad_request"]
     page = CONTRACT.read_text(encoding="utf-8")
