@@ -1308,8 +1308,8 @@ async def get_story_backlinks(
     # «전에» FastAPI/Pydantic이 422로 거절한다(list_entity_backlinks의 방어적 두 번째
     # 검증은 UnsupportedBacklinkSourceTypeError 참조 — target_type 형제와 동형 이유).
     source_type: Literal["doc", "chat_message", "meeting", "story"] | None = Query(default=None),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """GET /api/v2/stories/{id}/backlinks — 이 story를 가리키는 chat_message/doc 목록(#2266,
     C-8 "역방향"). docs.py의 get_doc_backlinks와 동일 convention(cursor pagination, 응답
@@ -1322,12 +1322,16 @@ async def get_story_backlinks(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import bound_project_of, story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1b): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
 
     from app.services.backlinks import list_entity_backlinks
     return await list_entity_backlinks(
         repo.session, org_id=repo.org_id, target_type="story", target_id=id,
         auth=auth, limit=limit, cursor=before, source_type=source_type,
+        project_scope=bound_project_of(auth),   # a project binding sees the sources of that project only
     )
 
 
@@ -1699,6 +1703,7 @@ async def _visible_target_ids(
     session: AsyncSession, org_id: uuid.UUID, caller_id: uuid.UUID,
     ids_by_type: dict[str, set[uuid.UUID]], auth: AuthContext,
     conversation_id_by_target_id: dict[uuid.UUID, uuid.UUID] | None = None,
+    project_scope: uuid.UUID | None = None,
 ) -> dict[str, set[uuid.UUID]]:
     """story #2263 AC6 — outgoing references의 TARGET 측 가시성. C-3(#2261)의 존재-비노출
     규율 그대로: 등록되지 않은 target_type이거나 project_id를 못 구하면(row 없음) 안 보이는
@@ -1719,10 +1724,24 @@ async def _visible_target_ids(
     for target_type, target_ids in ids_by_type.items():
         if target_type == "chat_message":
             from app.routers.conversations import _can_read_conversation
+            from app.services.conversation_auth import conversation_project
 
             for target_id in target_ids:
                 conv_id = conversation_id_by_target_id.get(target_id)
-                if conv_id is not None and await _can_read_conversation(conv_id, session, auth, org_id):
+                if conv_id is None:
+                    continue
+                if project_scope is not None:
+                    # story 5216 (piece B1b): a gateway session bound to a project sees a chat line only when its ROOM is of that project (a room with no project is not). The room is the one the
+                    # MESSAGE is really in — the reference's payload is its writer's word (the write path checks the room is readable, not that the message is in it).
+                    from app.models.conversation import ConversationMessage
+
+                    real_room = (await session.execute(select(ConversationMessage.conversation_id).where(ConversationMessage.id == target_id))).scalar_one_or_none()
+                    if real_room != conv_id:
+                        continue
+                    found, room_project = await conversation_project(session, real_room, org_id)
+                    if not found or room_project != project_scope:
+                        continue
+                if await _can_read_conversation(conv_id, session, auth, org_id):
                     visible.setdefault(target_type, set()).add(target_id)
             continue
 
@@ -1731,6 +1750,8 @@ async def _visible_target_ids(
             continue
         for target_id in target_ids:
             project_id = await resolver(session, org_id, target_id)
+            if project_scope is not None and project_id != project_scope:
+                continue   # story 5216 (piece B1b): a project binding sees the targets of that project only
             if project_id is not None and await has_project_access(session, caller_id, project_id, org_id):
                 visible.setdefault(target_type, set()).add(target_id)
     return visible
@@ -1740,8 +1761,8 @@ async def _visible_target_ids(
 async def get_story_outgoing_references(
     id: uuid.UUID,
     direction: str = Query(default="outgoing"),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """GET /api/v2/stories/{id}/references?direction=outgoing — story #2263 AC6(오르테가
     판정 2026-07-29): 이 story가 가리키는 것(reference_core.list_references의 첫 실제
@@ -1766,6 +1787,9 @@ async def get_story_outgoing_references(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import bound_project_of, story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1b): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
 
     from app.models.reference import Reference
@@ -1786,6 +1810,7 @@ async def get_story_outgoing_references(
     caller_id = uuid.UUID(str(auth.user_id))
     visible = await _visible_target_ids(
         repo.session, repo.org_id, caller_id, ids_by_type, auth, conversation_id_by_target_id,
+        project_scope=bound_project_of(auth),   # story 5216 (piece B1b): a project binding sees the targets of that project only
     )
 
     refs = await list_references(

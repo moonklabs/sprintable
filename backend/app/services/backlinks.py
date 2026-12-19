@@ -548,6 +548,7 @@ async def list_entity_backlinks(
     limit: int,
     cursor: str | None,
     source_type: str | None = None,
+    project_scope: uuid.UUID | None = None,
 ) -> dict:
     """GET /api/v2/{docs,stories}/{id}/backlinks 코어(#2266 — target_type 일반화). 호출부
     (docs.py/stories.py)가 target 접근을 이미 검증했다는 전제(§8① target read access는 별도·
@@ -783,6 +784,15 @@ async def list_entity_backlinks(
         # 스스로 게이트) 결과 집합만 좁힌다 — "타입을 좁히니 새로 보이는 행이 생긴다" 류
         # 회귀가 구조적으로 성립하지 않는다.
         stmt = stmt.where(Reference.source_type == source_type)
+    if project_scope is not None:
+        # story 5216 (piece B1b) — a gateway session bound to ONE project reads the sources of that project only. Like the source_type filter this is an AND «outside» the authz OR: it narrows the
+        # result and never changes what a branch lets through. A chat line is of the project of its room (a room with no project is not «of» any project); every other source by its own project column.
+        stmt = stmt.where(
+            or_(
+                and_(Reference.source_type == "chat_message", Conversation.project_id == project_scope),
+                *[and_(Reference.source_type == st_key, spec.project_id_col == project_scope) for st_key, spec in _SIMPLE_SOURCE_TYPE_SPECS.items()],
+            )
+        )
     if cursor_key is not None:
         cursor_created_at, cursor_id = cursor_key
         stmt = stmt.where(tuple_(Reference.created_at, Reference.id) < tuple_(cursor_created_at, cursor_id))

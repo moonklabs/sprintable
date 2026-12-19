@@ -1,5 +1,5 @@
 /**
- * story 5216 (piece B1a) — the WEB half of «a second computer reads the story list · the backlog · the comments · the activities», web → backend.
+ * story 5216 (piece B1a) — the WEB half of «a second computer reads the story list · the backlog · the comments · the activities · the backlinks · the references», web → backend.
  *
  * Like `[id]/gateway-read.5216.test.ts`: the real route handlers, the real `getOrgProjectAuthContext` / `getSpAt` / `proxyToFastapi` / `fastapiCall` run; only the network is replaced (a recorder). The request
  * carries ONLY `Authorization: Bearer <gateway token>` (no cookie). Held: every backend call of a line is one of its hops in contracts/wp-gateway-web-hops-v1.json (the backend half answers each of them with
@@ -24,6 +24,8 @@ import { GET as listGET } from './route';
 import { GET as backlogGET } from './backlog/route';
 import { GET as commentsGET } from './[id]/comments/route';
 import { GET as activitiesGET } from './[id]/activities/route';
+import { GET as backlinksGET } from './[id]/backlinks/route';
+import { GET as referencesGET } from './[id]/references/route';
 
 const HOPS = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../../../contracts/wp-gateway-web-hops-v1.json'), 'utf8')) as {
   lines: Record<string, Array<{ method: string; path: string; query: string[] }>>;
@@ -45,7 +47,8 @@ function backend() {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'x-total-count': '0' } });
     if (url.pathname === '/api/v2/me') return json({ id: 'seat', org_id: ORG, project_id: PROJECT, project_name: 'P', type: 'human', role: 'member' });
     if (url.pathname === '/api/v2/stories') return json([]);
-    if (url.pathname.endsWith('/comments') || url.pathname.endsWith('/activities')) return json({ data: [], meta: { has_more: false, next_cursor: null } });
+    if (url.pathname.endsWith('/comments') || url.pathname.endsWith('/activities') || url.pathname.endsWith('/backlinks')) return json({ data: [], meta: { has_more: false, next_cursor: null } });
+    if (url.pathname.endsWith('/references')) return json({ data: [], bare_number_targets: {} });
     return new Response('{}', { status: 404 });
   });
 }
@@ -72,6 +75,8 @@ describe('story lines with a second computer token — web → backend', () => {
     ['GET /api/stories/backlog', () => backlogGET(request(`/api/stories/backlog?project_id=${PROJECT}`))],
     ['GET /api/stories/{id}/comments', () => commentsGET(request(`/api/stories/${SID}/comments`), ctx())],
     ['GET /api/stories/{id}/activities', () => activitiesGET(request(`/api/stories/${SID}/activities`), ctx())],
+    ['GET /api/stories/{id}/backlinks', () => backlinksGET(request(`/api/stories/${SID}/backlinks`), ctx())],
+    ['GET /api/stories/{id}/references', () => referencesGET(request(`/api/stories/${SID}/references?direction=outgoing`), ctx())],
   ];
 
   for (const [line, call] of cases) {
