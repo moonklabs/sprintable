@@ -122,10 +122,14 @@ def project_query_in_scope(auth, project_id) -> None:
         raise _forbid()
 
 
-def story_in_scope(auth, project_id, *, detail: str = "Story not found") -> None:
-    """a story (or any project-owned thing) read by id: for a gateway session bound to a project it must be of that project, else the 404 of no such thing (a thing of another project is not told apart from none)."""
+def story_in_scope(auth, project_id, *, detail: str = "Story not found", deleted_at=None) -> None:
+    """a story (or any project-owned thing) read by id: for a gateway session bound to a project it must be of that project (and not deleted), else the 404 of no such thing (a thing of another project is not told apart from none)."""
     gw = gateway_of(auth)
-    if gw is None or gw.project_id is None:
+    if gw is None:
+        return
+    if deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+    if gw.project_id is None:
         return
     if project_id is None or uuid.UUID(str(project_id)) != uuid.UUID(str(gw.project_id)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
@@ -153,6 +157,20 @@ async def story_id_in_scope(db, auth, org_id: uuid.UUID, story_id, *, detail: st
         cond.append(Story.project_id == gw.project_id)
     if (await db.execute(select(Story.id).where(*cond))).first() is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
+def refuse_story_ids_batch(auth, ids) -> None:
+    """an `ids` batch lists stories by id across projects: a gateway session does not take it (403 `scope_forbidden`)."""
+    if gateway_of(auth) is not None and ids is not None:
+        raise _forbid()
+
+
+def list_project_for(auth, project_id):
+    """the project a gateway session's list is of: the bound one when the binding has a project (a different one was refused by the dependency), else what the caller named (a whole-organization binding)."""
+    gw = gateway_of(auth)
+    if gw is None or gw.project_id is None:
+        return project_id
+    return uuid.UUID(str(gw.project_id))
 
 
 def require_client_nonce(auth, client_nonce: str | None) -> None:

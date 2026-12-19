@@ -1042,6 +1042,12 @@ async def get_project_scoped_org_id_or_gateway(
     bound = organization_for(auth, x_org_id)
     if bound is not None:
         project_query_in_scope(auth, project_id)
+        if project_id is not None and getattr(auth, "project_id", None) is None:
+            # a whole-organization binding that names a project: the person's own project access still decides (a project they cannot read is «no project»)
+            from app.services.project_auth import require_project_access
+
+            async with async_session_factory() as db:
+                await require_project_access(db, uuid.UUID(auth.user_id), project_id, bound, not_found_detail="Project not found")
         return bound
     return await get_project_scoped_org_id(project_id=project_id, auth=auth, x_org_id=x_org_id, request=request)
 

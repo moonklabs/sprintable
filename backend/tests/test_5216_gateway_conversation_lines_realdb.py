@@ -224,6 +224,9 @@ WEB_HOPS = {
     ("GET", "/api/v2/me"): "the identity of every web route that reads `getOrgProjectAuthContext` / `getAuthContext` (the binding's organization and project only)",
     ("GET", "/api/v2/stories/{id}"): "web `GET /api/stories/{id}`: the story itself",
     ("GET", "/api/v2/tasks"): "web `GET /api/stories/{id}`: the tasks of that story (`story_id` required, nothing wider)",
+    ("GET", "/api/v2/stories"): "web `GET /api/stories` and `GET /api/stories/backlog`: the list of the bound project (an `ids` batch refused)",
+    ("GET", "/api/v2/stories/{id}/comments"): "web `GET /api/stories/{id}/comments`: the comments of a story of the binding",
+    ("GET", "/api/v2/stories/{id}/activities"): "web `GET /api/stories/{id}/activities`: the activities of a story of the binding",
 }
 
 
