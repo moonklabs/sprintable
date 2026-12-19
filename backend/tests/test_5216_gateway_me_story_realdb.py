@@ -224,8 +224,8 @@ async def test_10_the_story_lines_after_the_line_ends_are_the_same_401():
 async def test_11_the_other_story_routes_still_refuse_a_gateway_session():
     s = await _scene(); w = s["w"]
     try:
-        for method, path, body in (("GET", "/api/v2/stories", None), ("PATCH", f"/api/v2/stories/{s['sp']}", {"title": "x"}), ("DELETE", f"/api/v2/stories/{s['sp']}", None),
-                                   ("POST", "/api/v2/stories", {"title": "x"}), ("GET", f"/api/v2/stories/{s['sp']}/comments", None), ("GET", f"/api/v2/tasks/{uuid.uuid4()}", None),
+        for method, path, body in (("PATCH", f"/api/v2/stories/{s['sp']}", {"title": "x"}), ("DELETE", f"/api/v2/stories/{s['sp']}", None),
+                                   ("POST", "/api/v2/stories", {"title": "x"}), ("POST", f"/api/v2/stories/{s['sp']}/comments", {"content": "x"}), ("GET", f"/api/v2/tasks/{uuid.uuid4()}", None),
                                    ("POST", "/api/v2/tasks", {"story_id": str(s["sp"]), "title": "x"})):
             r = await _call(w, s["tok"], method, path, json=body)
             assert r.status_code == 403 and _word(r) == "gateway_route_not_allowed", (method, path, r.status_code, r.text[:200])
@@ -233,24 +233,26 @@ async def test_11_the_other_story_routes_still_refuse_a_gateway_session():
         await _close(s["engine"], w)
 
 
-async def test_13_every_hop_the_web_makes_for_the_story_line_answers_a_real_gateway_token_and_the_list_is_the_one_the_web_test_holds():
-    """the BACKEND half of the end-to-end line `GET /api/stories/{id}` (the web half: apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts runs the real web handler and holds its outgoing calls to
-    the same file, contracts/wp-gateway-web-hops-v1.json): each hop is answered here with a real gateway token, and the hops are exactly the routes this server lets a gateway session in for."""
+async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gateway_token_and_the_list_is_the_one_the_web_tests_hold():
+    """the BACKEND half of the end-to-end lines (the web half: apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts and gateway-lines.5216.test.ts run the real web handlers and hold their outgoing
+    calls to the same file, contracts/wp-gateway-web-hops-v1.json): each hop is answered here with a real gateway token, and the hops of all the lines are exactly the routes this server lets a gateway
+    session in for (besides the table's own rows)."""
     import json
     import pathlib
 
     contract = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-web-hops-v1.json").read_text())
-    hops = contract["lines"]["GET /api/stories/{id}"]
-    assert {(h["method"], h["path"]) for h in hops} == set(WEB_HOPS)
+    every = {(h["method"], h["path"]) for hops in contract["lines"].values() for h in hops}
+    assert every == set(WEB_HOPS)
     s = await _scene(); w = s["w"]
     try:
-        for hop in hops:
-            path = hop["path"].replace("{id}", str(s["sp"]))
-            if hop["query"]:
-                assert hop["query"] == ["story_id"]
-                path += f"?story_id={s['sp']}"
-            r = await _call(w, s["tok"], hop["method"], path)
-            assert r.status_code == 200, (hop, r.status_code, r.text[:200])
+        for line, hops in contract["lines"].items():
+            for hop in hops:
+                path = hop["path"].replace("{id}", str(s["sp"]))
+                if hop["query"]:
+                    assert hop["query"] == ["story_id"]
+                    path += f"?story_id={s['sp']}"
+                r = await _call(w, s["tok"], hop["method"], path)
+                assert r.status_code == 200, (line, hop, r.status_code, r.text[:200])
     finally:
         await _close(s["engine"], w)
 

@@ -119,9 +119,6 @@ def _get_repo(
     return StoryRepository(session, org_id)
 
 
-# story #2451(§6 Phase3 A2): list_stories 전용 — kanban board 목록 조회는 create→self-read
-# 흐름이 약하고(replica lag 실측 0.86s, PO 승인) 최대 트래픽 자리라 read replica. 다른
-# 라우트가 공유하는 위 _get_repo(get_db)는 그대로 둔다(최소 diff).
 def _get_repo_or_gateway(
     session: AsyncSession = Depends(get_db),
     org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
@@ -130,10 +127,21 @@ def _get_repo_or_gateway(
     return StoryRepository(session, org_id)
 
 
+# story #2451(§6 Phase3 A2): list_stories 전용 — kanban board 목록 조회는 create→self-read
+# 흐름이 약하고(replica lag 실측 0.86s, PO 승인) 최대 트래픽 자리라 read replica. 다른
+# 라우트가 공유하는 위 _get_repo(get_db)는 그대로 둔다(최소 diff).
 def _get_repo_read(
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_project_scoped_org_id),
 ) -> StoryRepository:
+    return StoryRepository(session, org_id)
+
+
+def _get_repo_read_or_gateway(
+    session: AsyncSession = Depends(get_read_db),
+    org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
+) -> StoryRepository:
+    """story 5216 (piece B1a): `_get_repo_read` for the list a gateway session may read."""
     return StoryRepository(session, org_id)
 
 
@@ -274,10 +282,19 @@ async def list_stories(
         ),
     ),
     response: Response = None,  # type: ignore[assignment]
-    repo: StoryRepository = Depends(_get_repo_read),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_read_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> list[StoryResponse]:
     from datetime import datetime
+
+    # story 5216 (piece B1a): a gateway session lists the BOUND project's stories whatever the query says — an `ids` batch is refused, an absent `project_id` is the bound one (another one was refused by the
+    # dependency), a semantic boost names a story of the binding. A whole-organization binding lists what the person may read (the rule below, unchanged).
+    from app.services.gateway_scope import list_project_for, refuse_story_ids_batch, story_id_in_scope
+
+    refuse_story_ids_batch(auth, ids)
+    project_id = list_project_for(auth, project_id)
+    if isinstance(boost_candidates_from, uuid.UUID):
+        await story_id_in_scope(repo.session, auth, repo.org_id, boost_candidates_from)
 
     # same Query(...) sentinel trap as the lines below: a direct call (an old test) that leaves `slim` out gets the Query object, which is always truthy
     slim = slim if isinstance(slim, bool) else False
@@ -3134,8 +3151,8 @@ async def list_comments(
     limit: int = Query(default=20, le=100),
     cursor: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """story #2230: cursor 파라미터가 시그니처에만 있고 쿼리에 안 물려 있었다(선언-미사용
     죽은 파라미터) — FE(story-detail-panel.tsx)는 이미 이 파라미터로 「더보기」를 완결해
@@ -3157,6 +3174,9 @@ async def list_comments(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1a): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
     q = select(StoryComment).where(StoryComment.story_id == id)
     # #2540 CI 교훈(오르테가군): "값이 있는지"만 보면 안 되고 "그 값이 문자열인지"까지 봐야
@@ -3319,8 +3339,8 @@ async def list_activities(
     limit: int = Query(default=20, le=100),
     cursor: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """story #2247: FE(story-detail-panel.tsx)의 「더보기」가 이미 완결돼 기다리고 있었는데
     이 엔드포인트에 cursor 자체가 없어 원천적으로 도달 불가였다(#2231 표 CAPPED-NO-NEXT-PAGE).
@@ -3334,6 +3354,9 @@ async def list_activities(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1a): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
     q = select(StoryActivity).where(StoryActivity.story_id == id)
     # #2540 CI 교훈(오르테가군): "값이 있는지"만 보면 안 되고 "그 값이 문자열인지"까지 봐야
