@@ -369,3 +369,47 @@ async def test_10_a_line_that_cannot_be_read_closes_the_stream_and_nothing_more_
     finally:
         await _close(s["engine"], w)
 
+
+async def _lock_race(s, change_sql: str, **binds):
+    """the commit check's transaction stays open (as a write waiting for its commit); a person's change to a row the line is read from must WAIT for it, and lands after the commit"""
+    from app.services import gateway_session as gs
+
+    w = s["w"]
+    async with w.Session() as db:
+        line = await gs.read_line(db, _claims(s))
+    auth = _auth_of(s, line)
+    done = asyncio.Event()
+
+    async def changer():
+        async with w.Session() as other:
+            await other.execute(__import__("sqlalchemy").text(change_sql), binds)
+            await other.commit()
+        done.set()
+
+    async with w.Session() as checker:
+        await gs.recheck(checker, auth, at_commit=True)          # passes, and holds its locks
+        task = asyncio.create_task(changer())
+        await asyncio.sleep(1.0)
+        assert not done.is_set(), "the change must wait for the transaction that checked the line"
+        await checker.commit()
+    await asyncio.wait_for(task, 10)
+    assert done.is_set()
+
+
+async def test_11_a_persons_change_to_the_seat_a_grant_or_the_project_waits_for_the_commit_of_a_checked_write():
+    s = await _scene(role="admin"); w = s["w"]
+    try:
+        await _lock_race(s, "UPDATE org_members SET role = 'member' WHERE id = :m", m=s["my_seat"])
+        await w.sql("UPDATE org_members SET role = 'admin' WHERE id = :m", m=s["my_seat"])
+        await _lock_race(s, "DELETE FROM project_access WHERE project_id = :p AND org_member_id = :m", p=s["p"], m=s["my_seat"])
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_12_the_project_row_is_locked_too():
+    s = await _scene(); w = s["w"]
+    try:
+        await _lock_race(s, "UPDATE projects SET deleted_at = now() WHERE id = :p", p=s["p"])
+    finally:
+        await _close(s["engine"], w)
+

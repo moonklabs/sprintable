@@ -19,7 +19,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.gateway_binding import GatewayBinding
@@ -118,15 +118,36 @@ async def read_line(db: AsyncSession, claims: dict, *, lock_binding: bool = Fals
     return GatewayLine(binding_id, generation, host_id, pin_id, org_id, account, project_id, min(roles, key=lambda r: RANK[r]))
 
 
+async def lock_line_rows(db: AsyncSession, line: GatewayLine) -> None:
+    """the rows `read_line` read the rest of the line from — the account's organization seat, the project, the account's grants on it — taken `FOR SHARE`: a person who removes the seat, lowers its role, deletes
+    a grant or the project (an `UPDATE` / `DELETE` of one of these rows) waits for this transaction's end, so that change is either seen by the read that follows or happens after this commit, never in between."""
+    await db.execute(
+        text("SELECT id FROM org_members WHERE org_id = :o AND user_id = :u AND deleted_at IS NULL FOR SHARE"),
+        {"o": line.org_id, "u": line.account_user_id},
+    )
+    if line.project_id is not None:
+        await db.execute(text("SELECT id FROM projects WHERE id = :p FOR SHARE"), {"p": line.project_id})
+        await db.execute(
+            text(
+                "SELECT id FROM project_access WHERE project_id = :p AND permission = 'granted' AND (member_id = :u OR org_member_id IN "
+                "(SELECT id FROM org_members WHERE org_id = :o AND user_id = :u AND deleted_at IS NULL)) FOR SHARE"
+            ),
+            {"p": line.project_id, "u": line.account_user_id, "o": line.org_id},
+        )
+
+
 async def recheck(db: AsyncSession, auth, *, at_commit: bool = False) -> GatewayLine:
     """story 5216 (S5) — the line of a request or a stream that is ALREADY running, read again: the same current-row reads as at its start (`read_line`), and the answer must still be the line it started with
     (the binding, its generation, the organization and the project it was bound to). A refusal is the one of any request (`gateway_session_ended` · `scope_forbidden`).
-    `at_commit` (a write, just before its commit): the binding's row is locked `FOR SHARE`, and the role must not be LOWER than the request started with — a write that began as an admin's and meets a member's line is
+    `at_commit` (a write, just before its commit): the binding's row and the rows the rest of the line is read from are locked `FOR SHARE` (`lock_line_rows`) and the line is read once more under them, and the role must not be LOWER than the request started with — a write that began as an admin's and meets a member's line is
     not committed (`scope_forbidden`). A stream (`at_commit` false) lives on a lowered role: what it reads is no more than a member's."""
     claims = getattr(auth, "token_claims", None)
     if not claims:
         raise GatewaySessionRefused(ENDED, 401)      # a session that cannot say what it is has nothing to be read against
     line = await read_line(db, claims, lock_binding=at_commit)
+    if at_commit:
+        await lock_line_rows(db, line)
+        line = await read_line(db, claims)           # read again UNDER the locks: what it answers now cannot change before this transaction ends
     if (line.binding_id, line.generation, str(line.org_id), line.project_id) != (auth.binding_id, auth.generation, str(auth.org_id), auth.project_id):
         raise GatewaySessionRefused(ENDED, 401)
     if at_commit and RANK[line.role] < RANK[auth.role]:
