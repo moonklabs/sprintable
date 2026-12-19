@@ -243,10 +243,15 @@ async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gatewa
     every = {(h["method"], h["path"]) for hops in contract["lines"].values() for h in hops}
     assert every == set(WEB_HOPS)
     s = await _scene(); w = s["w"]
+    from tests.test_5216_gateway_story_relations_realdb import _doc   # (a doc of the bound project: the doc lines' hops are answered with it)
+
+    doc = await _doc(w, s["org"], s["p"])
     try:
         for line, hops in contract["lines"].items():
             for hop in hops:
-                path = hop["path"].replace("{id}", str(s["sp"]))
+                path = hop["path"].replace("{id}", str(doc if "/docs" in hop["path"] else s["sp"]))
+                if hop["path"] == "/api/v2/docs/preview":
+                    path += f"?q={doc}"
                 if hop["query"]:
                     assert hop["query"] == ["story_id"]
                     path += f"?story_id={s['sp']}"
