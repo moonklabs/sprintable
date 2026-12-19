@@ -422,3 +422,70 @@ async def test_13_the_accounts_active_flag_is_locked_too():
     finally:
         await _close(s["engine"], w)
 
+
+async def test_14_the_lock_order_is_the_writers_the_seat_first_then_the_binding_no_deadlock_with_a_member_removal():
+    """a member removal locks the SEAT, then the binding rows (`revoke_bindings_of_member`). The commit check must not hold the binding row while it waits for the seat — that is a deadlock pair (one of the two
+    is aborted: a 500). With the order «seat rows first, binding last» the check waits for the removal, the removal ends the binding, and the check then answers `gateway_session_ended`."""
+    from sqlalchemy import text
+
+    from app.services import gateway_session as gs
+    from app.services.gateway_binding import revoke_bindings_of_member
+
+    s = await _scene(); w = s["w"]
+    try:
+        async with w.Session() as db:
+            line = await gs.read_line(db, _claims(s))
+        auth = _auth_of(s, line)
+        result: dict = {}
+
+        async def checker():
+            async with w.Session() as c:
+                try:
+                    await gs.recheck(c, auth, at_commit=True)
+                    result["checker"] = "passed"
+                except gs.GatewaySessionRefused as r:
+                    result["checker"] = r.word
+                except Exception as e:                              # a deadlock abort lands here
+                    result["checker"] = f"error:{type(e).__name__}"
+
+        async with w.Session() as remover:
+            await remover.execute(text("SELECT id FROM org_members WHERE id = :m FOR UPDATE"), {"m": s["my_seat"]})     # the removal has the seat
+            task = asyncio.create_task(checker())
+            await asyncio.sleep(1.5)                                  # the check is waiting for the seat (it holds nothing the removal needs)
+            assert "checker" not in result, result
+            await revoke_bindings_of_member(remover, org_id=s["org"], user_id=s["me"])        # the removal reaches the binding row
+            await remover.commit()
+        await asyncio.wait_for(task, 10)
+        assert result["checker"] == gs.ENDED, result
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_15_the_transient_replay_is_one_bundle_asked_after_its_read_and_before_its_send(monkeypatch):
+    """the replay read can be slow (Redis): a line that ended WHILE it ran must not receive what it returned"""
+    from app.routers import events as ev
+    from app.services import sse_transient_replay
+
+    s = await _scene(); w = s["w"]
+    try:
+        seat = str(s["my_seat"])
+
+        async def replay(member_id, since):
+            await _revoke(s)                                          # the binding ends while the read runs
+            return [{"event_type": "probe", "project_id": str(s["p"]), "note": "T-AFTER-REVOKE", "_sse_transient_id": str(uuid.uuid4())}]
+
+        monkeypatch.setattr(sse_transient_replay, "replay", replay)
+        got: list[str] = []
+        async with _Server(w.app) as srv:
+            async with httpx.AsyncClient(timeout=20) as c:
+                async with c.stream("GET", f"http://127.0.0.1:{srv.port}/api/v2/events/stream?member_id={seat}", headers={"Authorization": f"Bearer {s['tok']}", **GOOD}) as resp:
+                    got.append(f"STATUS {resp.status_code}")
+                    async for line in resp.aiter_lines():
+                        if line:
+                            got.append(line)
+        text_ = "\n".join(got)
+        assert "T-AFTER-REVOKE" not in text_, got
+        assert "access_revoked" in text_ and "gateway_session_ended" in text_, got
+    finally:
+        await _close(s["engine"], w)
+

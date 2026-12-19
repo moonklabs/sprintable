@@ -76,11 +76,14 @@ def _gateway_project_clause(project_id) -> list:
     return [Event.project_id == project_id] if project_id is not None else []
 
 
-def _in_project(payloads, project_id):
-    """story 5216 S5: a transient push has no row to ask — a gateway session bound to a project carries only what NAMES that project (fail closed); anyone else, all"""
+async def _replay_bundle(payloads, project_id, access):
+    """story 5216 S5: the transient replay is one bundle, and a gateway stream asks its line AFTER the (possibly slow) read of it and BEFORE sending it — the line can have ended while the read ran. A transient push
+    has no row to ask, so a gateway session bound to a project carries only what NAMES that project (fail closed). Returns (payloads to send, the refusal word or None)."""
+    if access is not None and payloads and (why := await access.due(RECHECK_BEFORE_SEND_SEC)):
+        return [], why
     if project_id is None:
-        return payloads
-    return [p for p in payloads if str(p.get("project_id")) == str(project_id)]
+        return payloads, None
+    return [p for p in payloads if str(p.get("project_id")) == str(project_id)], None
 
 
 async def _gateway_event_in_project(event_id, project_id) -> bool:
@@ -904,7 +907,11 @@ async def agent_event_stream(
             from app.services import sse_transient_replay
             _replay_cutoff = _ref.timestamp() if _ref is not None else None
             # story 5216 S5: a transient push has no row to ask — a gateway session bound to a project carries only what NAMES that project (fail closed)
-            for _r_payload in _in_project(await sse_transient_replay.replay(member_id_str, since=_replay_cutoff), _gw_project):
+            _bundle, _why = await _replay_bundle(await sse_transient_replay.replay(member_id_str, since=_replay_cutoff), _gw_project, _access)
+            if _why:
+                yield _access_revoked_frame(_why)
+                return
+            for _r_payload in _bundle:
                 _r_event_type = _r_payload.get("event_type", "message")
                 # #2158 리뷰 반영(오르테가군 ①): 원 push가 부여한 id를 그대로 재사용 —
                 # 여기서 새 uuid4를 만들면 이미 라이브로 받은 탭(또는 다른 재연결)이 받은
