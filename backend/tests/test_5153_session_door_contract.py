@@ -562,8 +562,8 @@ def test_numbers_and_shapes():
     assert "org_id, project_ids, state, generation }] }`" in page, "the page's `snapshot` rows do not carry the scope"
     assert "role, org_id, project_ids, state, generation, requires_approver, created_at_ms }" in page, "the page's `list_bindings` rows do not carry the scope"
     assert "**둘 이상은 `bad_request`**" in page and "감독자 쪽 초대 만들기도 둘 이상을 보내지 않는다" in page
-    assert "**`project_ids: []`가 무엇을 뜻하는지(조직 전체 · 아무 프로젝트도 아님)는 안 정함**" in page and "«범위를 모름 = 거절»" in page
-    assert "- **`project_ids: []`(서버 줄의 `project_id` null)의 뜻**" in page.split("## 9. ")[1], "§9 no longer lists the open meaning of an empty scope"
+    assert "**`project_ids: []`는 «조직 전체»(정함 · PO 12-19)**" in page and "«아무 프로젝트도 아님»이라는 상태는 서버에 없다" in page and "범위 모름 = 거절" not in page
+    assert "`project_id` null)의 뜻**" not in page, "the open item was closed: §9 must not list it any more"
 
 
 def test_every_rule_and_field_list_is_in_the_page_word_for_word():
