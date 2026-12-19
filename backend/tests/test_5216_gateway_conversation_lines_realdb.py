@@ -436,3 +436,25 @@ async def test_13_the_persons_room_with_an_agent_is_listed_and_only_the_agents_o
         assert r.status_code in (403, 404), r.status_code               # the agents' own room is not theirs to open
     finally:
         await _close(s["engine"], w)
+
+
+async def test_14_a_message_id_of_another_room_is_no_signal_in_the_list_cursors():
+    """까디르군's question ⓐ: `thread_id` / `around` of a message of ANOTHER room (another project) answers exactly what an id that exists nowhere answers — the list is always cut to THIS room, and `before` / `after` are (time, id) cursors, not message ids."""
+    s = await _scene(); w = s["w"]
+    try:
+        base = f"/api/v2/conversations/{s['r1']}/messages"
+
+        async def shape(q):
+            r = await _call(w, s["tok"], "GET", base + q)
+            body = r.json()
+            data = body.get("data") if isinstance(body, dict) else body
+            return r.status_code, (len(data) if isinstance(data, list) else None), _word(r) if r.status_code >= 400 else None
+
+        nowhere = uuid.uuid4()
+        assert await shape(f"?thread_id={s['m2']}") == await shape(f"?thread_id={nowhere}")          # another room's message as a thread root: an empty list, like any unknown id
+        assert (await shape(f"?thread_id={nowhere}"))[:2] == (200, 0)
+        assert await shape(f"?around={s['m2']}") == await shape(f"?around={nowhere}")                # another room's message as the centre: the same 404
+        assert (await shape(f"?around={nowhere}"))[0] == 404
+        assert (await shape(f"?around={s['m1']}"))[0] == 200                                           # this room's own message works
+    finally:
+        await _close(s["engine"], w)
