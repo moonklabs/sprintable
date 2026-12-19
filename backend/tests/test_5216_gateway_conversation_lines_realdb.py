@@ -410,3 +410,29 @@ async def test_12_no_declared_answerer_an_old_alias_id_is_the_living_member_and_
             await two.commit()
     finally:
         await _close(s["engine"], w)
+
+
+async def test_13_the_persons_room_with_an_agent_is_listed_and_only_the_agents_own_rooms_are_not():
+    """PO's question (⑦): refusing `include_agent_conversations` takes away only the admin's view of rooms the person is NOT in (rooms of agents alone). A room the person shares with an agent is «a room they are in» and is listed like any other."""
+    from app.models.member import Member
+
+    s = await _scene(); w = s["w"]
+    try:
+        agent_a, agent_b = uuid.uuid4(), uuid.uuid4()
+        async with w.Session() as db:
+            for aid, name in ((agent_a, "Agent A"), (agent_b, "Agent B")):
+                db.add(Member(id=aid, org_id=s["org"], type="agent", name=name))
+            await db.commit()
+        dm = await _room(w, s["org"], s["p"], [s["my_seat"], agent_a], title="DM with an agent")
+        alone = await _room(w, s["org"], s["p"], [agent_a, agent_b], title="agents alone")
+        r = await _call(w, s["tok"], "GET", "/api/v2/conversations")
+        assert r.status_code == 200, r.text[:200]
+        body = r.json()
+        got = {x["id"] for x in (body["data"] if isinstance(body, dict) and "data" in body else body)}
+        assert str(dm) in got and str(s["r1"]) in got and str(alone) not in got
+        r = await _call(w, s["tok"], "GET", f"/api/v2/conversations/{dm}")
+        assert r.status_code == 200, r.text[:200]                       # …and it opens
+        r = await _call(w, s["tok"], "GET", f"/api/v2/conversations/{alone}")
+        assert r.status_code in (403, 404), r.status_code               # the agents' own room is not theirs to open
+    finally:
+        await _close(s["engine"], w)
