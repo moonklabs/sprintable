@@ -16,6 +16,7 @@ come from the session, a header or a query value can only AGREE with them.
                            address must lead only to stories of it (a link would put this message on another project's thing).
   · `mentions_in_room`   — `mentioned_ids` of a gateway session's message are people / agents ALREADY in the room (a mention would seat an organization member of another project into this room).
   · `thread_in_room`     — a reply's `thread_id` is a live message of THIS room (a deleted root still carries the metadata that triggers deliveries).
+  · `refuse_activation_fields` — `audience` · `message_kind` · `expects_response` (a declared answerer may be an agent of another project) are refused.
   · `refuse_attachments` — a gateway session sends no upload in v1 (the allow table rejects `attachments`): the server refuses it too, before any object is read.
   · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
 
@@ -169,15 +170,19 @@ def refuse_attachments(auth, attachments) -> None:
         raise _forbid()
 
 
-async def mentions_in_room(db, auth, conversation_id: uuid.UUID, mentioned_ids) -> None:
-    """a mention of someone who is not in the room SEATS them there (the message route admits a mentioned organization member): for a gateway session only those already in the room may be mentioned."""
+async def mentions_in_room(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID, mentioned_ids) -> None:
+    """a mention of someone who is not in the room SEATS them there (the message route admits a mentioned organization member): for a gateway session only those already in the room may be mentioned. An old alias id is read as the living member it stands for (the route's own rule), and an id that is no member of the organization is dropped by the route, so only the members that remain are judged."""
     gw = gateway_of(auth)
-    ids = {i for i in (mentioned_ids or [])}
-    if gw is None or not ids:
+    if gw is None or not mentioned_ids:
         return
     from sqlalchemy import select
 
     from app.models.conversation import ConversationParticipant
+    from app.services.member_resolver import org_mention_ids
+
+    ids = set(await org_mention_ids(list(mentioned_ids), org_id, db))
+    if not ids:
+        return
 
     inside = set((await db.execute(select(ConversationParticipant.member_id).where(
         ConversationParticipant.conversation_id == conversation_id, ConversationParticipant.member_id.in_(ids)))).scalars().all())
@@ -193,7 +198,14 @@ async def thread_in_room(db, auth, conversation_id: uuid.UUID, thread_id) -> Non
 
     from app.models.conversation import ConversationMessage
 
+    # the root row is LOCKED (no key update: the delete of it waits, and so do other replies, which bump its counters anyway) until this send ends, so it cannot be deleted between this read and the route's own
     live = (await db.execute(select(ConversationMessage.id).where(
-        ConversationMessage.id == thread_id, ConversationMessage.conversation_id == conversation_id, ConversationMessage.deleted_at.is_(None)))).first()
+        ConversationMessage.id == thread_id, ConversationMessage.conversation_id == conversation_id, ConversationMessage.deleted_at.is_(None)).with_for_update(key_share=True))).first()
     if live is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+
+def refuse_activation_fields(auth, *, audience, message_kind, expects_response) -> None:
+    """`audience` / `message_kind` / `expects_response` declare who must answer (activation of agents, org-wide filtered only): a gateway session's message does not carry them."""
+    if gateway_of(auth) is not None and (audience or message_kind is not None or expects_response is not None):
+        raise _forbid()

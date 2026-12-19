@@ -354,3 +354,59 @@ async def test_11_shorthand_references_mentions_and_replies_stay_inside_the_room
             assert r.status_code == 404, (str(root), r.status_code)
     finally:
         await _close(s["engine"], w)
+
+
+async def test_12_no_declared_answerer_an_old_alias_id_is_the_living_member_and_a_reply_root_is_held():
+    """codex round 4: `audience` / `message_kind` / `expects_response` · a mention by an old alias id of a member who IS in the room · the live root is LOCKED against a delete until the send ends"""
+    import asyncio
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.dependencies.auth import GatewayAuth
+    from app.models.member import MemberIdentityAlias
+    from app.services import gateway_scope
+
+    s = await _scene(); w = s["w"]
+    try:
+        url = f"/api/v2/conversations/{s['r1']}/messages"
+        n = 0
+
+        async def send(text_, **extra):
+            nonlocal n
+            n += 1
+            return await _call(w, s["tok"], "POST", url, json={"content": text_, "mentioned_ids": [], "client_nonce": f"a-{n}", **extra})
+
+        agent_elsewhere = uuid.uuid4()
+        for extra in ({"audience": [str(agent_elsewhere)]}, {"message_kind": "request"}, {"expects_response": True}, {"expects_response": False}):
+            r = await send("who answers", **extra)
+            assert (r.status_code, _word(r)) == (403, "scope_forbidden"), extra
+        r = await send("plain")
+        assert r.status_code == 201, r.text[:200]
+        # the person's OWN session may declare them
+        email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
+        human = (await w.tokens(email))["access_token"]
+        r = await w.client.post(url, headers={"Authorization": f"Bearer {human}"}, json={"content": "ask", "mentioned_ids": [], "message_kind": "request", "expects_response": True})
+        assert r.status_code == 201, r.text[:200]
+        # an old alias id of the member who is in the room is that member
+        old = uuid.uuid4()
+        async with AsyncSession(s["engine"]) as db:
+            db.add(MemberIdentityAlias(alias_id=old, member_id=s["mate_seat"], org_id=s["org"], alias_source="human_team_member"))
+            await db.commit()
+        r = await send("hi by the old id", mentioned_ids=[str(old)])
+        assert r.status_code == 201, r.text[:200]
+        # the root of a reply is held: another transaction cannot delete it while this one lives
+        auth = GatewayAuth(user_id=str(s["me"]), email=None, claims={}, org_id=str(s["org"]), binding_id=uuid.uuid4(), generation=1, project_id=s["p"], role="member")
+        async with AsyncSession(s["engine"]) as one, AsyncSession(s["engine"]) as two:
+            await gateway_scope.thread_in_room(one, auth, s["r1"], s["m1"])
+            await two.execute(text("SET LOCAL lock_timeout = '700ms'"))
+            with pytest.raises(Exception) as held:
+                await two.execute(text("UPDATE conversation_messages SET deleted_at = now() WHERE id = :i"), {"i": s["m1"]})
+            assert "lock" in str(held.value).lower()
+            await one.rollback()
+            await two.rollback()
+            await two.execute(text("SET LOCAL lock_timeout = '700ms'"))
+            await two.execute(text("UPDATE conversation_messages SET deleted_at = NULL WHERE id = :i"), {"i": s["m1"]})   # free again once the first one ended
+            await two.commit()
+    finally:
+        await _close(s["engine"], w)
