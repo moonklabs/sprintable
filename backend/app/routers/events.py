@@ -51,7 +51,7 @@ from app.dependencies.ownership import _is_org_admin
 from app.models.event import Event
 from app.services.event_room_gate import stored_event, withheld_payloads
 from app.services.agent_onboarding_config import resolve_locale_from_request
-from app.services.stream_access import GATEWAY_RECHECK_MAX_SEC, RECHECK_BEFORE_SEND_SEC, AccessRecheck, GatewayRecheck, SeatRecheck
+from app.services.stream_access import GATEWAY_RECHECK_FAILED, GATEWAY_RECHECK_MAX_SEC, RECHECK_BEFORE_SEND_SEC, AccessRecheck, GatewayRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
 from app.core.error_envelope import human_error
 from app.services.event_definition_lock import event_definition_use_lock as _event_definition_use_lock
@@ -97,6 +97,8 @@ async def _gateway_event_in_project(event_id, project_id) -> bool:
 
 def _access_revoked_frame(reason: str) -> str:
     """story #4565 — the same frame /agent/stream ends with when its key is no longer allowed."""
+    if reason == GATEWAY_RECHECK_FAILED:   # story 5216 S5: the line could not be read — close like a dropped connection (no word; a reconnect authenticates from the database again)
+        return ""
     return f"event: access_revoked\ndata: {json.dumps({'reason': reason})}\n\n"
 
 

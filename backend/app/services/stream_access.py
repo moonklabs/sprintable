@@ -132,12 +132,17 @@ async def gateway_line_ended_db(auth: object) -> str | None:
     return None
 
 
+# what a gateway stream's recheck answers when it could NOT read the line (database error / timeout): not a word of the line, but «close». «Ended within 5 s of a revoke» is this
+# stream's promise, and a check that keeps failing would keep a revoked line open; a person's seat / key recheck skips one failed check (`SeatRecheck`) — a gateway stream does not.
+GATEWAY_RECHECK_FAILED = "gateway_recheck_failed"
+
+
 async def gateway_line_ended(auth: object, *, db_check=None) -> str | None:
     try:
         return await (db_check or gateway_line_ended_db)(auth)
     except (SQLAlchemyError, TimeoutError):
-        logger.warning("stream gateway recheck failed binding_id=%s — skipped this time", getattr(auth, "binding_id", None), exc_info=True)
-        return None
+        logger.warning("stream gateway recheck failed binding_id=%s — closing the stream", getattr(auth, "binding_id", None), exc_info=True)
+        return GATEWAY_RECHECK_FAILED
 
 
 # how long a gateway stream may go without reading its line again (design §4.4④ · AC5: «at most 5 seconds»); the stream waits at most this long for its next event, so a quiet stream asks too

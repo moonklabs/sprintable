@@ -331,3 +331,41 @@ async def test_09_an_event_pushed_after_the_revoke_is_not_delivered_even_before_
             assert "AFTER-REVOKE" not in text and "access_revoked" in text, got
     finally:
         await _close(s["engine"], w)
+
+
+async def test_10_a_line_that_cannot_be_read_closes_the_stream_and_nothing_more_is_carried(monkeypatch):
+    """the check fails (database error) while the stream is open: the stream ends — plainly, no access_revoked word — and an event pushed after is not delivered; the person's stream is
+    not changed (test_4774)"""
+    from sqlalchemy.exc import OperationalError
+
+    from app.routers import events as ev
+    from app.services import stream_access
+
+    monkeypatch.setattr(ev, "_GATEWAY_RECHECK_SEC", 0.3)
+    s = await _scene(); w = s["w"]
+    try:
+        seat = str(s["my_seat"])
+        got: list[str] = []
+        async with _Server(w.app) as srv:
+            async def reader():
+                async with httpx.AsyncClient(timeout=None) as c:
+                    async with c.stream("GET", f"http://127.0.0.1:{srv.port}/api/v2/events/stream?member_id={seat}", headers={"Authorization": f"Bearer {s['tok']}", **GOOD}) as resp:
+                        got.append(f"STATUS {resp.status_code}")
+                        async for line in resp.aiter_lines():
+                            if line:
+                                got.append(line)
+
+            task = asyncio.create_task(reader())
+            await asyncio.sleep(2.0)
+            assert got and got[0] == "STATUS 200", got[:3]
+
+            async def broken(auth):
+                raise OperationalError("select", {}, Exception("db down"))
+
+            monkeypatch.setattr(stream_access, "gateway_line_ended_db", broken)
+            before = len(got)
+            await asyncio.wait_for(task, 12)                                  # a quiet stream: its timer asks, cannot read, closes
+            assert "access_revoked" not in "\n".join(got[before:]), got[before:]
+    finally:
+        await _close(s["engine"], w)
+

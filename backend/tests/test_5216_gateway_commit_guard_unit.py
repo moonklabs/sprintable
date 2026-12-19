@@ -188,3 +188,26 @@ async def test_05_a_session_that_cannot_say_what_it_is_has_nothing_to_be_read_ag
         with pytest.raises(gs.GatewaySessionRefused) as e:
             await gs.recheck(None, gw, at_commit=at_commit)
         assert (e.value.word, e.value.status_code) == (gs.ENDED, 401)
+
+
+async def test_06_a_gateway_recheck_that_cannot_read_the_line_closes_the_stream_a_person_seat_skips_one_check():
+    """PO 12-19: «ended within 5 s of a revoke» is the gateway stream's promise — a check that fails (database error / timeout) answers «close», not «same line»; the closing is a plain end (no
+    access_revoked word); a PERSON's seat recheck is untouched (it skips one failed check, test_4774)."""
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy.exc import OperationalError
+
+    from app.routers import events
+    from app.services import stream_access as sa
+
+    auth = type("A", (), {"binding_id": uuid.uuid4()})()
+    for error in (OperationalError("select", {}, Exception("db down")), TimeoutError()):
+        assert await sa.gateway_line_ended(auth, db_check=AsyncMock(side_effect=error)) == sa.GATEWAY_RECHECK_FAILED
+        assert await sa.GatewayRecheck(auth, db_check=AsyncMock(side_effect=error)).due(0) == sa.GATEWAY_RECHECK_FAILED
+    assert await sa.gateway_line_ended(auth, db_check=AsyncMock(return_value=None)) is None
+    with pytest.raises(ValueError):                                  # a bug is a bug: not turned into a close
+        await sa.gateway_line_ended(auth, db_check=AsyncMock(side_effect=ValueError("a bug in the check")))
+    assert events._access_revoked_frame(sa.GATEWAY_RECHECK_FAILED) == ""
+    assert events._access_revoked_frame("gateway_session_ended").startswith("event: access_revoked")
+    assert await sa.person_seat_revoked(str(uuid.uuid4()), str(uuid.uuid4()), db_check=AsyncMock(side_effect=TimeoutError())) is None
+
