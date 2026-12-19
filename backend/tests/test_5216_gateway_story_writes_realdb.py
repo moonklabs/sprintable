@@ -270,3 +270,59 @@ def test_14_the_servers_field_lists_are_the_allow_tables_lists():
     assert STORY_CREATE_FIELDS == set(create["body"]["allowed"]) | set(create["body"]["scope_bound"])
     assert STORY_PATCH_FIELDS == set(patch["body"]["allowed"]) | set(patch["body"]["scope_bound"])
     assert set(status["body"]["allowed"]) == {"status"} and set(comment["body"]["allowed"]) == {"content", "mentioned_ids"}
+
+
+# ── what the text points at (codex round on piece C2 found it here too) ──────────────────────────────────────────────────────────────────────
+
+async def test_15_a_link_in_the_text_to_a_thing_outside_the_binding_is_refused_not_stored():
+    """the description / acceptance criteria become references (`_reconcile_story_references_and_candidates`): a story of P pointing at a story of Q would write a reference row outside the binding"""
+    s = await _scene(); w = s["w"]
+    try:
+        link_q, link_p = f"[Q](entity:story:{s['sq']})", f"[P](entity:story:{s['sp']})"
+        before = await _count(w, s["p"])
+        for field in ("description", "acceptance_criteria"):
+            r = await _call(w, s["tok"], "POST", "/api/v2/stories", json=_body(s, **{field: f"see {link_q}"}))
+            assert _say(r) == (403, "scope_forbidden"), (field, _say(r))
+            r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}", json={field: f"see {link_q}"})
+            assert _say(r) == (403, "scope_forbidden"), (field, _say(r))
+        assert await _count(w, s["p"]) == before
+        assert (await w.sql("SELECT count(*) FROM entity_references WHERE target_id = :t", t=s["sq"])).scalar_one() == 0
+        r = await _call(w, s["tok"], "POST", "/api/v2/stories", json=_body(s, description=f"see {link_p}"))          # a link inside the binding is an ordinary link
+        assert r.status_code == 201, r.text[:200]
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_15b_a_bare_number_never_reaches_another_projects_story():
+    """codex round 3 asked for the bare `#number` to be scope-checked: it is resolved inside the WRITTEN story's own project (`resolve_bare_number_story_refs(project_id=story.project_id)`), so another project's story can not be reached by number — pinned here. (A deleted story of the SAME project is the person's path too: card 5219.)"""
+    from tests.test_5216_gateway_me_story_realdb import _story
+
+    s = await _scene(); w = s["w"]
+    try:
+        sq2 = await _story(w, s["org"], s["q"])
+        await w.sql("UPDATE stories SET story_number = 5 WHERE id = :i", i=s["sp"])                 # the scene's stories carry no number: give them one
+        await w.sql("UPDATE stories SET story_number = 777 WHERE id = :i", i=sq2)                   # a number the bound project does not have
+        assert (await w.sql("SELECT count(*) FROM stories WHERE project_id = :p AND story_number = 777", p=s["p"])).scalar_one() == 0
+        for field in ("description", "acceptance_criteria"):
+            r = await _call(w, s["tok"], "POST", "/api/v2/stories", json=_body(s, **{field: "see #777 here"}))
+            assert r.status_code == 201, (field, r.text[:200])
+            r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}", json={field: "see #777 again"})
+            assert r.status_code == 200, (field, r.text[:200])
+        assert (await w.sql("SELECT count(*) FROM entity_references WHERE target_id = :t", t=sq2)).scalar_one() == 0
+        # the path itself runs: a number of the bound project's own story IS stored
+        r = await _call(w, s["tok"], "POST", "/api/v2/stories", json=_body(s, description="see #5 here"))
+        assert r.status_code == 201, r.text[:200]
+        assert (await w.sql("SELECT count(*) FROM entity_references WHERE target_id = :t", t=s["sp"])).scalar_one() >= 1
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_16_a_key_sent_twice_is_refused_what_was_checked_is_what_is_applied():
+    s = await _scene(); w = s["w"]
+    try:
+        hdr = {"Authorization": f"Bearer {s['tok']}", **GOOD, "content-type": "application/json"}
+        r = await w.client.request("PATCH", f"/api/v2/stories/{s['sp']}", headers=hdr, content='{"title": "safe", "title": "overwritten"}')
+        assert _say(r) == (403, "scope_forbidden"), _say(r)
+        assert (await _row(w, s["sp"])).title == "a story"
+    finally:
+        await _close(s["engine"], w)

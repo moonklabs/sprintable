@@ -239,6 +239,9 @@ WEB_HOPS = {
     ("GET", "/api/v2/docs/{id}/revisions"): "web `GET /api/docs/{id}/revisions`: the revisions of a live doc of the binding",
     ("GET", "/api/v2/docs/{id}/backlinks"): "web `GET /api/docs/{id}/backlinks`: the sources that point at a doc of the binding (the bound project's only)",
     ("GET", "/api/v2/docs/preview"): "web `GET /api/docs/preview`: the preview of a live doc of the binding",
+    ("POST", "/api/v2/docs"): "web `POST /api/docs`: create a doc in the bound project (`project_id` + `org_id` required, the allow table's fields only)",
+    ("PATCH", "/api/v2/docs/{id}"): "web `PATCH /api/docs/{id}`: edit a live doc of the binding (the allow table's fields only)",
+    ("POST", "/api/v2/docs/{id}/comments"): "web `POST /api/docs/{id}/comments`: comment on a live doc of the binding",
 }
 
 
