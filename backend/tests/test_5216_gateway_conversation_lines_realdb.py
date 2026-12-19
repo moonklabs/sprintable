@@ -233,6 +233,12 @@ WEB_HOPS = {
     ("PATCH", "/api/v2/stories/{id}"): "web `PATCH /api/stories/{id}`: edit a live story of the binding (the allow table's fields only)",
     ("PATCH", "/api/v2/stories/{id}/status"): "web `PATCH /api/stories/{id}/status`: move a live story of the binding",
     ("POST", "/api/v2/stories/{id}/comments"): "web `POST /api/stories/{id}/comments`: comment on a live story of the binding (mentions of its project's people only)",
+    ("GET", "/api/v2/docs"): "web `GET /api/docs`: the docs of the bound project (an `ids` batch refused)",
+    ("GET", "/api/v2/docs/{id}"): "web `GET /api/docs/{id}`, `/summary`, `/updated-at` (and the single-doc hop of a slug read): a live doc of the binding",
+    ("GET", "/api/v2/docs/{id}/comments"): "web `GET /api/docs/{id}/comments`: the comments of a live doc of the binding",
+    ("GET", "/api/v2/docs/{id}/revisions"): "web `GET /api/docs/{id}/revisions`: the revisions of a live doc of the binding",
+    ("GET", "/api/v2/docs/{id}/backlinks"): "web `GET /api/docs/{id}/backlinks`: the sources that point at a doc of the binding (the bound project's only)",
+    ("GET", "/api/v2/docs/preview"): "web `GET /api/docs/preview`: the preview of a live doc of the binding",
 }
 
 

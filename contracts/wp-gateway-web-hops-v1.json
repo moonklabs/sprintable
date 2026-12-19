@@ -169,6 +169,118 @@
         "query": [],
         "why": "comment: a live story of the binding, mentions of people of its project only"
       }
+    ],
+    "GET /api/docs": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs",
+        "query": [],
+        "why": "the list: the bound project's docs whatever the query says (an `ids` batch is refused)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the one doc a slug names (a live doc of the binding)"
+      }
+    ],
+    "GET /api/docs/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the doc itself (a live doc of the binding, else the 404 of no doc — never the other-organization fallback)"
+      }
+    ],
+    "GET /api/docs/{id}/summary": [
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the doc itself; the web keeps `id` · `title` · `slug`"
+      }
+    ],
+    "GET /api/docs/{id}/updated-at": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the doc itself; the web keeps `updated_at`"
+      }
+    ],
+    "GET /api/docs/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}/comments",
+        "query": [],
+        "why": "the comments of a live doc of the binding"
+      }
+    ],
+    "GET /api/docs/{id}/revisions": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}/revisions",
+        "query": [],
+        "why": "the revisions of a live doc of the binding"
+      }
+    ],
+    "GET /api/docs/{id}/backlinks": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}/backlinks",
+        "query": [],
+        "why": "the sources that point at a doc of the binding (a project binding sees the sources of that project only)"
+      }
+    ],
+    "GET /api/docs/preview": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/preview",
+        "query": [],
+        "why": "the preview of a live doc of the binding (by slug or id)"
+      }
     ]
   }
 }

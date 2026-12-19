@@ -933,10 +933,11 @@ async def list_doc_backlinks(
     auth: AuthContext,
     limit: int,
     cursor: str | None,
+    project_scope: uuid.UUID | None = None,
 ) -> dict:
     """하위호환 wrapper(story #2266) — 기존 호출부(docs.py)·기존 테스트(test_1994_*)가 이
     이름·시그니처 그대로 쓴다. 실제 로직은 `list_entity_backlinks(target_type="doc", ...)`로
     위임한다(둘이 서로 다른 코드가 아니다 — 하나의 SSOT)."""
     return await list_entity_backlinks(
-        db, org_id=org_id, target_type="doc", target_id=doc_id, auth=auth, limit=limit, cursor=cursor,
+        db, org_id=org_id, target_type="doc", target_id=doc_id, auth=auth, limit=limit, cursor=cursor, project_scope=project_scope,
     )
