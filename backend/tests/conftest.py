@@ -127,6 +127,8 @@ _register_stall_evidence_dumps()
 _DEPENDENCY_TWINS = {
     "get_current_user": "get_current_user_or_gateway",
     "get_verified_org_id_no_project_gate": "get_verified_org_id_no_project_gate_or_gateway",
+    "get_current_user_streaming": "get_current_user_streaming_or_gateway",   # story 5216 S5: the event stream's twins
+    "get_verified_org_id_streaming": "get_verified_org_id_streaming_or_gateway",
 }
 
 
