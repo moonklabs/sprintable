@@ -388,8 +388,10 @@ def build() -> dict:
             "push_ready": {"v": 1, "push": "ready", "server_gen_id": "0123456789abcdef0123456789abcdef"},
             "push_revoke": {"v": 1, "push": "revoke", "binding_id": "11111111-2222-4333-8444-555555555555", "pin_id": "pin-0001", "generation": "7"},
             "approve_binding_ok": {"v": 1, "id": 7, "ok": True, "result": {"binding_id": "11111111-2222-4333-8444-555555555555", "generation": "1", "state": "approved"}},
+            "snapshot_ok": {"v": 1, "id": 3, "ok": True, "result": {"taken_at_ms": 1800000000000, "bindings": [{"binding_id": "11111111-2222-4333-8444-555555555555", "pin_id": "pin-1", "app_key_hash": "a" * 64, "org_id": "44444444-2222-4222-8222-222222222222", "project_ids": ["55555555-2222-4222-8222-222222222222"], "state": "confirmed", "generation": "1"}]}},
+            "list_bindings_ok": {"v": 1, "id": 4, "ok": True, "result": {"bindings": [{"binding_id": "11111111-2222-4333-8444-555555555555", "pin_id": "pin-1", "kind": "workspace", "account": {"user_id": "22222222-2222-4222-8222-222222222222", "display_name": "Anna", "device_only": True}, "role": "member", "org_id": "44444444-2222-4222-8222-222222222222", "project_ids": ["55555555-2222-4222-8222-222222222222"], "state": "confirmed", "generation": "1", "requires_approver": True, "created_at_ms": 1800000000000}]}},
         },
-        "request_shapes": {"approve_binding": {"args": APPROVAL_FIELDS["approve_binding"] + ["approval"], "approval": ["nonce", "key_id", "sig"], "approval_nonce_hex_len": 32, "approval_key_id_hex_len": 64, "check_order": ["bad_request", "approver_missing", "presence_stale", "approver_missing", "approval_bad_signature", "presence_stale", "approver_unknown", "approval_bad_signature", "binding_unknown", "not_pending", "tuple_mismatch"], "nonce_spent_at_step": 6,
+        "request_shapes": {"create_invitation_project_ids": {"max": 1, "valid": [[], ["55555555-2222-4222-8222-222222222222"]], "bad_request": [["55555555-2222-4222-8222-222222222222", "66666666-2222-4222-8222-222222222222"]]}, "approve_binding": {"args": APPROVAL_FIELDS["approve_binding"] + ["approval"], "approval": ["nonce", "key_id", "sig"], "approval_nonce_hex_len": 32, "approval_key_id_hex_len": 64, "check_order": ["bad_request", "approver_missing", "presence_stale", "approver_missing", "approval_bad_signature", "presence_stale", "approver_unknown", "approval_bad_signature", "binding_unknown", "not_pending", "tuple_mismatch"], "nonce_spent_at_step": 6,
             "nonce_scenarios": [
                 {"name": "a nonce read by an approval that failed a later check is spent", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 1, "key": "not on the host's list"}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 2, "key": "on the host's list"}], "expect": ["approver_unknown", "presence_stale"]},
                 {"name": "a request that failed before step 6 does not spend the nonce", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 1, "key": "empty"}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 2, "key": "on the host's list"}], "expect": ["approver_missing", None]},
@@ -540,6 +542,28 @@ def test_numbers_and_shapes():
     assert rq["approval"] == ["nonce", "key_id", "sig"] and rq["approval_nonce_hex_len"] == 32 and rq["approval_key_id_hex_len"] == 64
     ok = shapes["approve_binding_ok"]
     assert set(ok["result"]) == {"binding_id", "generation", "state"} and ok["result"]["state"] == "approved" and U64_STRING.fullmatch(ok["result"]["generation"])
+    # the scope every line of `snapshot` and `list_bindings` carries (PO 12-19): org_id and project_ids — [] or exactly one, in v1
+    uuid_lower = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    snap = shapes["snapshot_ok"]["result"]
+    assert set(snap) == {"taken_at_ms", "bindings"} and snap["bindings"]
+    for row in snap["bindings"]:
+        assert set(row) == {"binding_id", "pin_id", "app_key_hash", "org_id", "project_ids", "state", "generation"}
+        assert uuid_lower.fullmatch(row["org_id"]) and isinstance(row["project_ids"], list) and len(row["project_ids"]) <= 1 and all(uuid_lower.fullmatch(x) for x in row["project_ids"])
+    lst = shapes["list_bindings_ok"]["result"]
+    assert set(lst) == {"bindings"} and lst["bindings"]
+    for row in lst["bindings"]:
+        assert set(row) == {"binding_id", "pin_id", "kind", "account", "role", "org_id", "project_ids", "state", "generation", "requires_approver", "created_at_ms"}
+        assert set(row["account"]) == {"user_id", "display_name", "device_only"}
+        assert uuid_lower.fullmatch(row["org_id"]) and isinstance(row["project_ids"], list) and len(row["project_ids"]) <= 1 and all(uuid_lower.fullmatch(x) for x in row["project_ids"])
+    cp = v["request_shapes"]["create_invitation_project_ids"]
+    assert cp["max"] == 1 and cp["valid"] == [[], [cp["valid"][1][0]]] and len(cp["valid"][1]) == 1 and all(len(x) == 2 for x in cp["bad_request"]) and cp["bad_request"]
+    page = CONTRACT.read_text(encoding="utf-8")
+    assert "project_ids([] 또는 하나 · v1)" in page and "project_ids[≤16]" not in page, "the page still allows up to 16 projects"
+    assert "org_id, project_ids, state, generation }] }`" in page, "the page's `snapshot` rows do not carry the scope"
+    assert "role, org_id, project_ids, state, generation, requires_approver, created_at_ms }" in page, "the page's `list_bindings` rows do not carry the scope"
+    assert "**둘 이상은 `bad_request`**" in page and "감독자 쪽 초대 만들기도 둘 이상을 보내지 않는다" in page
+    assert "**`project_ids: []`가 무엇을 뜻하는지(조직 전체 · 아무 프로젝트도 아님)는 안 정함**" in page and "«범위를 모름 = 거절»" in page
+    assert "- **`project_ids: []`(서버 줄의 `project_id` null)의 뜻**" in page.split("## 9. ")[1], "§9 no longer lists the open meaning of an empty scope"
 
 
 def test_every_rule_and_field_list_is_in_the_page_word_for_word():

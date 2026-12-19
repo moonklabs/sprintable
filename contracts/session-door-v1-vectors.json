@@ -878,9 +878,73 @@
         "generation": "1",
         "state": "approved"
       }
+    },
+    "snapshot_ok": {
+      "v": 1,
+      "id": 3,
+      "ok": true,
+      "result": {
+        "taken_at_ms": 1800000000000,
+        "bindings": [
+          {
+            "binding_id": "11111111-2222-4333-8444-555555555555",
+            "pin_id": "pin-1",
+            "app_key_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "org_id": "44444444-2222-4222-8222-222222222222",
+            "project_ids": [
+              "55555555-2222-4222-8222-222222222222"
+            ],
+            "state": "confirmed",
+            "generation": "1"
+          }
+        ]
+      }
+    },
+    "list_bindings_ok": {
+      "v": 1,
+      "id": 4,
+      "ok": true,
+      "result": {
+        "bindings": [
+          {
+            "binding_id": "11111111-2222-4333-8444-555555555555",
+            "pin_id": "pin-1",
+            "kind": "workspace",
+            "account": {
+              "user_id": "22222222-2222-4222-8222-222222222222",
+              "display_name": "Anna",
+              "device_only": true
+            },
+            "role": "member",
+            "org_id": "44444444-2222-4222-8222-222222222222",
+            "project_ids": [
+              "55555555-2222-4222-8222-222222222222"
+            ],
+            "state": "confirmed",
+            "generation": "1",
+            "requires_approver": true,
+            "created_at_ms": 1800000000000
+          }
+        ]
+      }
     }
   },
   "request_shapes": {
+    "create_invitation_project_ids": {
+      "max": 1,
+      "valid": [
+        [],
+        [
+          "55555555-2222-4222-8222-222222222222"
+        ]
+      ],
+      "bad_request": [
+        [
+          "55555555-2222-4222-8222-222222222222",
+          "66666666-2222-4222-8222-222222222222"
+        ]
+      ]
+    },
     "approve_binding": {
       "args": [
         "host_id",
