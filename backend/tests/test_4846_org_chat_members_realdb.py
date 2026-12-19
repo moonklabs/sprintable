@@ -240,7 +240,8 @@ async def test_every_route_of_one_room_checks_the_organization_only():
     assert len(room_bound) >= 16, [r.path for r in room_bound]                    # the list is not accidentally empty
     for route in room_bound:
         names = _dependency_names(route.dependant)
-        assert "get_verified_org_id_no_project_gate" in names, (route.path, route.methods)
+        # story 5216 (S4b): a route that lets a gateway session in takes the TWIN of the org-only dependency (the bound organization for that session, the same resolution for anyone else)
+        assert names & {"get_verified_org_id_no_project_gate", "get_verified_org_id_no_project_gate_or_gateway"}, (route.path, route.methods)
         assert "get_verified_org_id" not in names, (route.path, route.methods)
 
 

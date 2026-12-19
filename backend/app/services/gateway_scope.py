@@ -1,0 +1,211 @@
+"""story 5216 (S4b) — what a GATEWAY session may reach, judged by the SERVER (the allow table's `resource_scope_check` cells, line by line).
+
+A gateway session is one person on a second computer, bound to ONE organization and (optionally) ONE project (`GatewayAuth.org_id` · `.project_id`, read fresh each request by
+`gateway_session.read_line`). The gateway's own refusals are a first line, never the only one: a route a gateway session may call asks THIS module, so a request that slips past
+the gateway (or a gateway with a bug) still meets the bound scope here. Nothing in this module trusts anything the request carries about its scope — the organization and the project
+come from the session, a header or a query value can only AGREE with them.
+
+  · `organization_for`   — the organization of the request is the session's; an `X-Org-Id` that names another one is refused (403 `scope_forbidden`), never followed.
+  · `list_filter`        — the room list: the project filter is the bound project (an absent one is filled in, another one refused, `none` refused), the agents' view is refused.
+  · `room_in_scope`      — a room the path names: it must be a room of the bound organization AND of the bound project; anything else answers the one 404 of a room that is not there
+                           (a room of another project is not told apart from no room).
+  · `work_item_in_scope` — the story / doc a message is tagged with must be one of the bound project.
+  · `refuse_server_command` — a gateway session's message is never a SERVER COMMAND (`/done` · `/priority` · `/assign`): those change a story as the sender, by an id the text names, and the story
+                           writes of the allow table are not rows (a command naming another project's story would walk round the project bound here).
+  · `links_in_scope`     — what the TEXT of a message points at is written as references (a backlink on the thing): an `entity:` token must name a story or doc of the bound project, and a GitHub PR
+                           address must lead only to stories of it (a link would put this message on another project's thing).
+  · `mentions_in_room`   — `mentioned_ids` of a gateway session's message are people / agents ALREADY in the room (a mention would seat an organization member of another project into this room).
+  · `thread_in_room`     — a reply's `thread_id` is a live message of THIS room (a deleted root still carries the metadata that triggers deliveries).
+  · `refuse_activation_fields` — `audience` · `message_kind` · `expects_response` (a declared answerer may be an agent of another project) are refused.
+  · `refuse_attachments` — a gateway session sends no upload in v1 (the allow table rejects `attachments`): the server refuses it too, before any object is read.
+  · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
+
+A person's own session (and an agent key) passes every function here untouched: they are about gateway sessions only.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import HTTPException, status
+
+SCOPE_FORBIDDEN = "scope_forbidden"
+CLIENT_NONCE_REQUIRED = "client_nonce_required"
+_ROOM_GONE = "Conversation not found"
+
+
+def gateway_of(auth):
+    """the `GatewayAuth` of the request, or None for anything else (a person · a key)."""
+    from app.dependencies.auth import GatewayAuth
+
+    return auth if isinstance(auth, GatewayAuth) else None
+
+
+def _forbid() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SCOPE_FORBIDDEN)
+
+
+def organization_for(auth, x_org_id: str | None) -> uuid.UUID | None:
+    """the bound organization for a gateway session (None for anything else — the caller goes on with its own resolution). An `X-Org-Id` is accepted only when it IS the bound one."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return None
+    bound = uuid.UUID(str(gw.org_id))
+    if x_org_id:
+        try:
+            named = uuid.UUID(str(x_org_id))
+        except ValueError:
+            raise _forbid()
+        if named != bound:
+            raise _forbid()
+    return bound
+
+
+def list_filter(auth, project_id: str | None, include_agent_conversations: bool) -> tuple[str | None, bool]:
+    """GET /conversations: `(project_id, include_agent_conversations)` the handler goes on with. A person's own session: unchanged. A gateway session: the agents' view is refused;
+    with a bound project the filter IS that project (absent → filled in; any other value, `none` included, refused); an organization-wide binding keeps its own filter."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return project_id, include_agent_conversations
+    if include_agent_conversations:
+        raise _forbid()
+    if gw.project_id is None:
+        return project_id, False
+    bound = str(gw.project_id)
+    if project_id is None:
+        return bound, False
+    if project_id.strip().lower() != bound:
+        raise _forbid()
+    return bound, False
+
+
+async def room_in_scope(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID) -> None:
+    """a room named by the path: for a gateway session it must be a room of the bound organization and, when a project is bound, of that project — else the 404 of a room that is not there."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return
+    from app.services.conversation_auth import conversation_project
+
+    exists, room_project = await conversation_project(db, conversation_id, org_id)
+    if not exists or (gw.project_id is not None and room_project != gw.project_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ROOM_GONE)
+
+
+async def work_item_in_scope(db, auth, org_id: uuid.UUID, work_item) -> None:
+    """the `work_item` tag of a message: for a gateway session with a bound project it must name a story or a doc OF that project (the tag is stored and shown to the room — it must not point at
+    another project's thing); any other kind of thing is refused. Without a bound project only the organization is judged."""
+    gw = gateway_of(auth)
+    if gw is None or work_item is None:
+        return
+    from sqlalchemy import select
+
+    from app.models.doc import Doc
+    from app.models.pm import Story
+
+    model = {"story": Story, "doc": Doc}.get(str(work_item.type))
+    if model is None:
+        raise _forbid()
+    cond = [model.id == work_item.id, model.org_id == org_id, model.deleted_at.is_(None)]
+    if gw.project_id is not None:
+        cond.append(model.project_id == gw.project_id)
+    if (await db.execute(select(model.id).where(*cond))).first() is None:
+        raise _forbid()
+
+
+def require_client_nonce(auth, client_nonce: str | None) -> None:
+    gw = gateway_of(auth)
+    if gw is not None and not client_nonce:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=CLIENT_NONCE_REQUIRED)
+
+
+def refuse_server_command(auth, content: str | None) -> None:
+    """a gateway session's message is not a server command (the catalog of `chat_command_catalog`): the command would act on a story by an id the text names, as the sender, outside the bound
+    project — and the story writes of the allow table are not rows. Any other text, a `/word` the catalog does not know included, is an ordinary message."""
+    if gateway_of(auth) is None or not content:
+        return
+    from app.services.chat_command_catalog import CATALOG
+    from app.services.command_classifier import classify_command
+
+    candidate = classify_command(content)
+    if candidate is not None and candidate.name in CATALOG:
+        raise _forbid()
+
+
+async def links_in_scope(db, auth, org_id: uuid.UUID, content: str | None) -> None:
+    """the `entity:` tokens and the GitHub PR addresses in a gateway session's text: only stories / docs of the bound project (of the organization when no project is bound) — anything else is refused."""
+    gw = gateway_of(auth)
+    if gw is None or not content:
+        return
+    from sqlalchemy import select
+
+    from app.models.doc import Doc
+    from app.models.pm import Story
+    from app.services.mention_parser import extract_chat_entity_mentions
+    from app.services.story_ref_promoter import linked_pr_url_story_ids
+
+    async def _inside(model, ids) -> bool:
+        ids = set(ids)
+        if not ids:
+            return True
+        cond = [model.id.in_(ids), model.org_id == org_id, model.deleted_at.is_(None)]
+        if gw.project_id is not None:
+            cond.append(model.project_id == gw.project_id)
+        return len((await db.execute(select(model.id).where(*cond))).all()) == len(ids)
+
+    stories: set[uuid.UUID] = set()
+    docs: set[uuid.UUID] = set()
+    for kind, ident in extract_chat_entity_mentions(content):
+        if kind == "story":
+            stories.add(ident)
+        elif kind == "doc":
+            docs.add(ident)
+        else:
+            raise _forbid()
+    stories |= set(await linked_pr_url_story_ids(db, org_id=org_id, content=content))
+    if not await _inside(Story, stories) or not await _inside(Doc, docs):
+        raise _forbid()
+
+
+def refuse_attachments(auth, attachments) -> None:
+    if gateway_of(auth) is not None and attachments:
+        raise _forbid()
+
+
+async def mentions_in_room(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID, mentioned_ids) -> None:
+    """a mention of someone who is not in the room SEATS them there (the message route admits a mentioned organization member): for a gateway session only those already in the room may be mentioned. An old alias id is read as the living member it stands for (the route's own rule), and an id that is no member of the organization is dropped by the route, so only the members that remain are judged."""
+    gw = gateway_of(auth)
+    if gw is None or not mentioned_ids:
+        return
+    from sqlalchemy import select
+
+    from app.models.conversation import ConversationParticipant
+    from app.services.member_resolver import org_mention_ids
+
+    ids = set(await org_mention_ids(list(mentioned_ids), org_id, db))
+    if not ids:
+        return
+
+    inside = set((await db.execute(select(ConversationParticipant.member_id).where(
+        ConversationParticipant.conversation_id == conversation_id, ConversationParticipant.member_id.in_(ids)))).scalars().all())
+    if inside != ids:
+        raise _forbid()
+
+
+async def thread_in_room(db, auth, conversation_id: uuid.UUID, thread_id) -> None:
+    """a reply's root must be a live message of this room (the room route's own check answers for a missing one; a deleted one is a tombstone that still carries its metadata)."""
+    if gateway_of(auth) is None or thread_id is None:
+        return
+    from sqlalchemy import select
+
+    from app.models.conversation import ConversationMessage
+
+    # the root row is LOCKED (no key update: the delete of it waits, and so do other replies, which bump its counters anyway) until this send ends, so it cannot be deleted between this read and the route's own
+    live = (await db.execute(select(ConversationMessage.id).where(
+        ConversationMessage.id == thread_id, ConversationMessage.conversation_id == conversation_id, ConversationMessage.deleted_at.is_(None)).with_for_update(key_share=True))).first()
+    if live is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+
+def refuse_activation_fields(auth, *, audience, message_kind, expects_response) -> None:
+    """`audience` / `message_kind` / `expects_response` declare who must answer (activation of agents, org-wide filtered only): a gateway session's message does not carry them."""
+    if gateway_of(auth) is not None and (audience or message_kind is not None or expects_response is not None):
+        raise _forbid()

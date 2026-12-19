@@ -119,6 +119,68 @@ def _register_stall_evidence_dumps() -> None:
 
 _register_stall_evidence_dumps()
 
+# story 5216 (S4b): a route that lets a gateway session in takes `get_current_user_or_gateway` / `get_verified_org_id_no_project_gate_or_gateway` — the TWINS of
+# `get_current_user` / `get_verified_org_id_no_project_gate` (the same work, one door more). ~400 test files say «this request is this person» by overriding the
+# original; for a route that took the twin that sentence would no longer reach it (a 401 from the real dependency). So an override of an original also sets its twin,
+# in every FastAPI app a test builds: the tests mean the same thing they always meant, and the twins are still overridable on their own. (A gateway test sends a
+# real gateway token and overrides neither.)
+_DEPENDENCY_TWINS = {
+    "get_current_user": "get_current_user_or_gateway",
+    "get_verified_org_id_no_project_gate": "get_verified_org_id_no_project_gate_or_gateway",
+}
+
+
+class _OverridesWithTwins(dict):
+    @staticmethod
+    def _twin_of(key):
+        name = _DEPENDENCY_TWINS.get(getattr(key, "__name__", None))
+        if name is None or getattr(key, "__module__", None) != "app.dependencies.auth":
+            return None
+        return getattr(sys.modules["app.dependencies.auth"], name, None)
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        twin = self._twin_of(key)
+        if twin is not None:
+            super().__setitem__(twin, value)
+
+    def __delitem__(self, key):
+        super().__delitem__(key)
+        twin = self._twin_of(key)
+        if twin is not None:
+            super().pop(twin, None)
+
+    def pop(self, key, *default):
+        twin = self._twin_of(key)
+        if twin is not None:
+            super().pop(twin, None)
+        return super().pop(key, *default)
+
+    def update(self, *args, **kwargs):
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+
+def _apps_keep_overrides_with_twins():
+    from fastapi import FastAPI
+
+    original = FastAPI.__init__
+
+    @functools.wraps(original)
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.dependency_overrides = _OverridesWithTwins(self.dependency_overrides)
+
+    FastAPI.__init__ = init
+
+
+_apps_keep_overrides_with_twins()
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 

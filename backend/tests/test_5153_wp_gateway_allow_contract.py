@@ -429,12 +429,24 @@ def test_the_reference_matcher_vectors(method, path, expected):
     assert (got and (got["method"], got["path"])) == (expected or None) or (got is None and expected is None)
 
 
+# story 5216 S4b: the rows whose cells are all filled — the nine conversation lines (the server judges each: test_5216_gateway_conversation_lines_realdb.py). A row joins this set only
+# with the review that filled its cells AND the server-side check + test behind its `resource_scope_check`; the set of routes that take the gateway dependencies is held equal to it
+# (test_5216_gateway_conversation_lines_realdb.py::test_07).
+ACTIVE_ROWS = {
+    ("GET", "/api/conversations"), ("GET", "/api/conversations/{conversation_id}"), ("GET", "/api/conversations/{conversation_id}/messages"),
+    ("GET", "/api/conversations/{conversation_id}/messages/{message_id}"), ("GET", "/api/conversations/{conversation_id}/messages/search"), ("GET", "/api/conversations/{conversation_id}/working"),
+    ("POST", "/api/conversations/{conversation_id}/messages"), ("POST", "/api/conversations/{conversation_id}/read"),
+    ("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer"),
+}
+
+
 def test_the_table_carries_nothing_until_a_row_is_complete():
     """the file is a first read: every row still has a blank cell, so nothing is carried (default deny) — filling a cell is a reviewed change."""
     c = _load()
     for r in c["allow"]:
         assert not carries(c, r["method"], r["path"].replace("{", "x").replace("}", "")) or r["active"]
-    assert c["active_rows"] == 0, "a row became active: its cells were filled — update this test with the review that filled them"
+    assert {(r["method"], r["path"]) for r in c["allow"] if r["active"]} == ACTIVE_ROWS, "a row became active (or went off): its cells were filled — update this test with the review that filled them"
+    assert c["active_rows"] == len(ACTIVE_ROWS)
 
 @pytest.mark.parametrize(
     "source,expect_export_get,expect_unmodelled",
@@ -519,7 +531,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
     assert sorted(lst["query"]) == ["limit", "offset", "project_id"]
     assert all(r["query"] == [] and r["query_bound"] == [] for r in c["allow"] if r["kind"] == "write"), "a write row carries no query key in v1 (a caller-chosen project is not carried)"
-    assert all(r["active"] is False for r in c["allow"]), "no row is on yet: a row needs every cell"
+    assert all(r["active"] is ((r["method"], r["path"]) in ACTIVE_ROWS) for r in c["allow"]), "only the rows with every cell are on"
 
 
 # files that read the raw query WITHOUT declaring a parameter, each with what it does with it. A file that reads the raw query is a query key the `query` cells cannot see:
@@ -649,7 +661,7 @@ def test_every_response_kind_cell_is_filled_closed_and_not_a_guess_about_the_api
         assert isinstance(ex, list) and len(set(ex)) == len(ex) and all(isinstance(k, str) and re.fullmatch(r"[a-z_]{1,40}", k) for k in ex), f"{where}: extra_top_level_keys"
         assert not ex or cell["kind"] == "envelope", f"{where}: only an envelope has a top-level key beside data / error / meta"
         assert "response_kind" not in r["blank_cells"], f"{where}: a filled cell is not blank"
-        assert r["active"] is False, f"{where}: the scope cell of every row is still blank — the row stays off"
+        assert r["active"] is ((r["method"], r["path"]) in ACTIVE_ROWS), f"{where}: a row is on only when every cell (the scope cell too) is filled"
     notes = c["response_notes"]
     assert "errors" in notes and all(isinstance(v, str) and len(v) >= 40 for v in notes.values())
     assert set(notes) - {"errors"} <= {f'{r["method"]} {r["path"]}' for r in c["allow"]}, "a note names a row that does not exist"

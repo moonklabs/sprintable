@@ -23,7 +23,7 @@
     "work_item"
   ],
   "resource_scope_notes": {
-    "GET /api/conversations": "read (backend/app/routers/conversations.py list_conversations): `project_id` is only a filter — absent = ALL my rooms in the organization; `none` = rooms without a project (outside the bound project); `include_agent_conversations` is an admin view. To fill the cell the gateway must require `project_id` = the bound value, refuse `none` and refuse `include_agent_conversations`.",
+    "GET /api/conversations": "read and settled (story 5216 S4b): the server forces the bound `project_id`, refuses `none`, any other project and `include_agent_conversations` for a gateway session (`gateway_scope.list_filter`).",
     "GET /api/docs": "read (apps/web/src/app/api/docs/route.ts GET): an `ids` batch branch answers org-wide WITHOUT project_id; otherwise `project_id` is required. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
     "GET /api/stories": "read (apps/web/src/app/api/stories/route.ts GET): `project_id` is passed to the server only when present and there is an `ids` batch branch; absent = not narrowed to the bound project. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
     "GET /api/stories/backlog": "not read yet — the cell stays blank until the project handling of this route is read",
@@ -32,8 +32,9 @@
     "GET /api/stories/{id}": "read: the web route compares the story project with the caller project only for AGENT callers (apps/web/.../stories/[id]/route.ts GET); a person caller is left to the backend",
     "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
-    "POST /api/conversations/{conversation_id}/messages": "read (backend/app/routers/conversations.py HttpSendMessageRequest.work_item): the body names a story or doc by id; whether the server checks that resource against the caller scope is not read yet",
-    "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first"
+    "POST /api/conversations/{conversation_id}/messages": "read and settled (story 5216 S4b): `work_item` is only a tag stored in the message (`msg_metadata.work_item`), never fetched by the server; for a gateway session the server now refuses a tag that is not a story or doc of the bound project (`gateway_scope.work_item_in_scope`).",
+    "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first",
+    "message pointers (read side)": "read (story 5216 S4b, codex round 2): a message the room already holds may carry pointers to things of another project (`references`, `card`, `unfurl`, `under_refs`: `{kind, ref}` ids, no title or body) — they are ids only, and every route that would resolve one (stories · docs) is not carried for a gateway session. Baseline, not narrowed here."
   },
   "response_notes": {
     "errors": "Error bodies are not one shape: the web envelope `{data:null, error:{code, message, details?}, meta:null}` (apiError · handleApiError · the server's global handler) · the rate-limit answer `ApiErrors.tooManyRequests` = `{\"error\":\"Rate limit exceeded\"}` with status 429 and `X-RateLimit-*` · `Retry-After` headers (NOT the envelope; only the rows whose handler calls it can answer it) · FastAPI's own 422 `{\"detail\":[…]}` · the stream's `{error:{code,message}}` with no data or meta · a proxy-built envelope for an unreachable or slow server (503 · 499 · 502). What the gateway does with an error body is decided on the daemon side, not here.",
@@ -195,11 +196,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.list_filter`): the list of a gateway session is the bound project's rooms the person is in — an absent `project_id` is filled in with the bound value, any other value (`none` and garbage included) and `include_agent_conversations` are refused 403 `scope_forbidden`; an `X-Org-Id` other than the binding's organization is refused the same way. Tested: test_5216_gateway_conversation_lines_realdb.py test_01 · test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -220,11 +219,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -251,11 +248,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. The list is always cut to THIS room: `thread_id` of a message of another room answers an empty list and `around` of one the same 404 as an id that exists nowhere; `before` / `after` are (time, id) cursors, not message ids. Tested: test_5216_gateway_conversation_lines_realdb test_14.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -276,11 +271,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -305,11 +298,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -330,11 +321,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -752,13 +741,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "`client_nonce` is required of a gateway session; the same nonce with the same content answers the same message again (200, nothing new made), the same nonce with other content is 409. Tested: test_5216_gateway_conversation_lines_realdb.py test_04.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. The body: `work_item` must name a story or a doc of the bound project; the `entity:` tokens and GitHub PR addresses in `content` may lead only to stories / docs of the bound project (else no reference is written); `content` is never a server command (`/done` `/priority` `/assign` — refused); `repo#N` / `owner/repo#N` shorthands are not promoted to references; `mentioned_ids` may name only people already in the room (a mention would seat them); `thread_id` must be a live message of this room; `audience` / `message_kind` / `expects_response` (a declared answerer) are refused; the reply root is locked until the send ends; `attachments` are refused; `client_nonce` is required (422 `client_nonce_required`). Every refusal is 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_04 · test_08 · test_09 · test_10 · test_11 · test_12. `delivery_mode` is stored as the delivery hint of the message only (an agent host's way of taking it) and is unrelated to scope.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -788,13 +774,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "the read mark is a GREATEST ratchet: a repeat changes nothing (200). Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. Tested: test_5216_gateway_conversation_lines_realdb.py test_05. `up_to` is a time (not a message id): it names nothing of another room.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -824,13 +807,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "a button is taken once: a repeat answers 409 `BLOCK_ALREADY_ANSWERED` with the answer that stands, nothing new made. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. The message is looked for inside that room only. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -1310,5 +1290,5 @@
       "path": "/api/stories/{id}/workflow-line/withdraw"
     }
   ],
-  "active_rows": 0
+  "active_rows": 9
 }
