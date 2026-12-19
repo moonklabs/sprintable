@@ -624,7 +624,8 @@
     "list_bindings",
     "revoke",
     "snapshot",
-    "set_approver_pins"
+    "set_approver_pins",
+    "approve_binding"
   ],
   "error_words": [
     "bad_request",
@@ -651,7 +652,11 @@
     "scope_forbidden",
     "role_forbidden",
     "pin_type_forbidden",
-    "pin_reused"
+    "pin_reused",
+    "approver_missing",
+    "approver_unknown",
+    "approval_bad_signature",
+    "not_pending"
   ],
   "rules": [
     "A `password` presence always gives `requires_approver = true`.",
@@ -863,6 +868,114 @@
       "binding_id": "11111111-2222-4333-8444-555555555555",
       "pin_id": "pin-0001",
       "generation": "7"
+    },
+    "approve_binding_ok": {
+      "v": 1,
+      "id": 7,
+      "ok": true,
+      "result": {
+        "binding_id": "11111111-2222-4333-8444-555555555555",
+        "generation": "1",
+        "state": "approved"
+      }
+    }
+  },
+  "request_shapes": {
+    "approve_binding": {
+      "args": [
+        "host_id",
+        "binding_id",
+        "pin_type",
+        "pin_id",
+        "account_id",
+        "role",
+        "scope_hash",
+        "app_key_hash",
+        "host_instance_nonce",
+        "generation",
+        "approval"
+      ],
+      "approval": [
+        "nonce",
+        "key_id",
+        "sig"
+      ],
+      "approval_nonce_hex_len": 32,
+      "approval_key_id_hex_len": 64,
+      "check_order": [
+        "bad_request",
+        "approver_missing",
+        "presence_stale",
+        "approver_missing",
+        "approval_bad_signature",
+        "presence_stale",
+        "approver_unknown",
+        "approval_bad_signature",
+        "binding_unknown",
+        "not_pending",
+        "tuple_mismatch"
+      ],
+      "nonce_spent_at_step": 6,
+      "nonce_scenarios": [
+        {
+          "name": "a nonce read by an approval that failed a later check is spent",
+          "steps": [
+            {
+              "do": "issue",
+              "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "host": "host-0001",
+              "at": 0
+            },
+            {
+              "do": "approve_binding",
+              "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "host": "host-0001",
+              "at": 1,
+              "key": "not on the host's list"
+            },
+            {
+              "do": "approve_binding",
+              "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "host": "host-0001",
+              "at": 2,
+              "key": "on the host's list"
+            }
+          ],
+          "expect": [
+            "approver_unknown",
+            "presence_stale"
+          ]
+        },
+        {
+          "name": "a request that failed before step 6 does not spend the nonce",
+          "steps": [
+            {
+              "do": "issue",
+              "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "host": "host-0001",
+              "at": 0
+            },
+            {
+              "do": "approve_binding",
+              "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "host": "host-0001",
+              "at": 1,
+              "key": "empty"
+            },
+            {
+              "do": "approve_binding",
+              "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "host": "host-0001",
+              "at": 2,
+              "key": "on the host's list"
+            }
+          ],
+          "expect": [
+            "approver_missing",
+            null
+          ]
+        }
+      ]
     }
   }
 }
