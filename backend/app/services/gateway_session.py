@@ -119,8 +119,9 @@ async def read_line(db: AsyncSession, claims: dict, *, lock_binding: bool = Fals
 
 
 async def lock_line_rows(db: AsyncSession, line: GatewayLine) -> None:
-    """the rows `read_line` read the rest of the line from — the account's organization seat, the project, the account's grants on it — taken `FOR SHARE`: a person who removes the seat, lowers its role, deletes
+    """the rows `read_line` read the rest of the line from — the account (`is_active`), its organization seat, the project, the account's grants on it — taken `FOR SHARE`: a person who removes the seat, lowers its role, deletes
     a grant or the project (an `UPDATE` / `DELETE` of one of these rows) waits for this transaction's end, so that change is either seen by the read that follows or happens after this commit, never in between."""
+    await db.execute(text("SELECT id FROM users WHERE id = :u FOR SHARE"), {"u": line.account_user_id})      # `read_line` reads `users.is_active` too
     await db.execute(
         text("SELECT id FROM org_members WHERE org_id = :o AND user_id = :u AND deleted_at IS NULL FOR SHARE"),
         {"o": line.org_id, "u": line.account_user_id},

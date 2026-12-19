@@ -413,3 +413,12 @@ async def test_12_the_project_row_is_locked_too():
     finally:
         await _close(s["engine"], w)
 
+
+async def test_13_the_accounts_active_flag_is_locked_too():
+    """`read_line` also reads `users.is_active`: an account deactivated between the check and the commit must wait for the commit"""
+    s = await _scene(); w = s["w"]
+    try:
+        await _lock_race(s, "UPDATE users SET is_active = false WHERE id = :u", u=s["me"])
+    finally:
+        await _close(s["engine"], w)
+
