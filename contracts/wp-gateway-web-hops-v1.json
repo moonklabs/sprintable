@@ -79,6 +79,34 @@
         "query": [],
         "why": "the activities of a story of the binding (another project's story is no story)"
       }
+    ],
+    "GET /api/stories/{id}/backlinks": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}/backlinks",
+        "query": [],
+        "why": "the sources that point at a story of the binding (a project binding sees the sources of that project only)"
+      }
+    ],
+    "GET /api/stories/{id}/references": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}/references",
+        "query": [],
+        "why": "what a story of the binding points to (a project binding sees the targets of that project only)"
+      }
     ]
   }
 }

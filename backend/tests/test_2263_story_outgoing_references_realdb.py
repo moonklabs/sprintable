@@ -259,7 +259,7 @@ async def test_outgoing_references_mutation_self_check_visibility_gate_actually_
 
         original_visible = stories_module._visible_target_ids
 
-        async def _always_all_visible(session, org_id, caller_id, ids_by_type, auth, conversation_id_by_target_id=None):
+        async def _always_all_visible(session, org_id, caller_id, ids_by_type, auth, conversation_id_by_target_id=None, project_scope=None):
             return {t: set(ids) for t, ids in ids_by_type.items()}
 
         stories_module._visible_target_ids = _always_all_visible

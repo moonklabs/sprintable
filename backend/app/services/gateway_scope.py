@@ -159,6 +159,14 @@ async def story_id_in_scope(db, auth, org_id: uuid.UUID, story_id, *, detail: st
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
+def bound_project_of(auth):
+    """the project a gateway session is bound to (None for a person, an API key, or a whole-organization binding): what a read of OTHER things (links · backlinks) is narrowed to."""
+    gw = gateway_of(auth)
+    if gw is None or gw.project_id is None:
+        return None
+    return uuid.UUID(str(gw.project_id))
+
+
 def refuse_story_ids_batch(auth, ids) -> None:
     """an `ids` batch lists stories by id across projects: a gateway session does not take it (403 `scope_forbidden`)."""
     if gateway_of(auth) is not None and ids is not None:

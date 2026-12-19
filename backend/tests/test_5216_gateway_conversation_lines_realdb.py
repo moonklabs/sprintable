@@ -227,6 +227,8 @@ WEB_HOPS = {
     ("GET", "/api/v2/stories"): "web `GET /api/stories` and `GET /api/stories/backlog`: the list of the bound project (an `ids` batch refused)",
     ("GET", "/api/v2/stories/{id}/comments"): "web `GET /api/stories/{id}/comments`: the comments of a story of the binding",
     ("GET", "/api/v2/stories/{id}/activities"): "web `GET /api/stories/{id}/activities`: the activities of a story of the binding",
+    ("GET", "/api/v2/stories/{id}/backlinks"): "web `GET /api/stories/{id}/backlinks`: the sources that point at a story of the binding (the bound project's only)",
+    ("GET", "/api/v2/stories/{id}/references"): "web `GET /api/stories/{id}/references`: what a story of the binding points to (the bound project's only)",
 }
 
 
