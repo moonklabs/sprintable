@@ -167,6 +167,45 @@ def bound_project_of(auth):
     return uuid.UUID(str(gw.project_id))
 
 
+# the body fields of the story write lines a gateway session may send — the allow table's `body.allowed` + `body.scope_bound` (contracts/wp-gateway-allow-v1.json), kept here so the SERVER refuses the rest (the daemon
+# refuses them first; the server is the single verifier and does not rely on that)
+STORY_CREATE_FIELDS = frozenset({"title", "description", "acceptance_criteria", "priority", "story_points", "epic_id", "project_id", "org_id"})
+STORY_PATCH_FIELDS = frozenset({"title", "description", "acceptance_criteria", "priority", "story_points", "expected_updated_at"})
+
+
+async def refuse_body_fields(auth, request, allowed: frozenset[str]) -> None:
+    """a gateway session's write body carries only the fields the allow table lists: any other KEY the caller SENT is refused with 403 `scope_forbidden` — never silently dropped (the schema ignores keys it does not
+    know, so the check reads the raw body keys, not the parsed model). A body that is not a JSON object is refused too. (A key sent twice is the daemon's to refuse: it is gone once the body is parsed.)"""
+    if gateway_of(auth) is None:
+        return
+    if request is None:
+        raise _forbid()
+    import json
+
+    try:
+        raw = json.loads((await request.body()) or b"null")
+    except ValueError:
+        raise _forbid() from None
+    if not isinstance(raw, dict) or (set(raw) - allowed):
+        raise _forbid()
+
+
+async def mentions_in_project(db, auth, org_id: uuid.UUID, project_id: uuid.UUID, mentioned_ids) -> None:
+    """a comment's mention notifies the person mentioned (with the story's title and the comment): for a gateway session only people who hold the story's project NOW may be mentioned — asked the way a project
+    channel asks it (`members_holding_channel_project`: team seat · grant · organization owner/admin · an agent placed on the project), not by one table."""
+    if gateway_of(auth) is None or not mentioned_ids:
+        return
+    from app.services.conversation_auth import members_holding_channel_project
+    from app.services.member_resolver import org_mention_ids
+
+    ids = set(await org_mention_ids(list(mentioned_ids), org_id, db))
+    if not ids:
+        return
+    holders = await members_holding_channel_project(db, is_project_channel=True, project_id=project_id, org_id=org_id, member_ids=ids)
+    if holders != ids:
+        raise _forbid()
+
+
 def refuse_story_ids_batch(auth, ids) -> None:
     """an `ids` batch lists stories by id across projects: a gateway session does not take it (403 `scope_forbidden`)."""
     if gateway_of(auth) is not None and ids is not None:

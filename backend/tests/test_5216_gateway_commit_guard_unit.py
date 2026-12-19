@@ -46,11 +46,15 @@ def test_01_every_write_route_of_a_gateway_session_carries_the_commit_guard():
         if set(route.methods) - {"GET", "HEAD", "OPTIONS"}:
             seen_write_routes.append((sorted(route.methods), route.path))
             assert gateway_commit_guard in calls, f"a write route a gateway session may call without the commit guard: {route.methods} {route.path}"
-    # the three write lines of the allow table (S4b) are the ones that exist today
+    # the write lines of the allow table that exist today: three of the conversation lines (S4b) and the four story lines (B2)
     assert sorted(p for _m, p in seen_write_routes) == sorted([
         "/api/v2/conversations/{conversation_id}/messages",
         "/api/v2/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
         "/api/v2/conversations/{conversation_id}/read",
+        "/api/v2/stories",
+        "/api/v2/stories/{id}",
+        "/api/v2/stories/{id}/status",
+        "/api/v2/stories/{id}/comments",
     ]), seen_write_routes
 
 

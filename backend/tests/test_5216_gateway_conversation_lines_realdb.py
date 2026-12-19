@@ -229,6 +229,10 @@ WEB_HOPS = {
     ("GET", "/api/v2/stories/{id}/activities"): "web `GET /api/stories/{id}/activities`: the activities of a story of the binding",
     ("GET", "/api/v2/stories/{id}/backlinks"): "web `GET /api/stories/{id}/backlinks`: the sources that point at a story of the binding (the bound project's only)",
     ("GET", "/api/v2/stories/{id}/references"): "web `GET /api/stories/{id}/references`: what a story of the binding points to (the bound project's only)",
+    ("POST", "/api/v2/stories"): "web `POST /api/stories`: create a story in the bound project (`project_id` required, the allow table's fields only)",
+    ("PATCH", "/api/v2/stories/{id}"): "web `PATCH /api/stories/{id}`: edit a live story of the binding (the allow table's fields only)",
+    ("PATCH", "/api/v2/stories/{id}/status"): "web `PATCH /api/stories/{id}/status`: move a live story of the binding",
+    ("POST", "/api/v2/stories/{id}/comments"): "web `POST /api/stories/{id}/comments`: comment on a live story of the binding (mentions of its project's people only)",
 }
 
 

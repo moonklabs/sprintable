@@ -107,6 +107,68 @@
         "query": [],
         "why": "what a story of the binding points to (a project binding sees the targets of that project only)"
       }
+    ],
+    "POST /api/stories": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/stories",
+        "query": [],
+        "why": "create: the body names its project (required), the bound one; only the allow table's fields"
+      }
+    ],
+    "PATCH /api/stories/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}",
+        "query": [],
+        "why": "the story before the edit"
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v2/stories/{id}",
+        "query": [],
+        "why": "edit: only the allow table's fields, a live story of the binding"
+      }
+    ],
+    "PATCH /api/stories/{id}/status": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v2/stories/{id}/status",
+        "query": [],
+        "why": "status: a live story of the binding"
+      }
+    ],
+    "POST /api/stories/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/stories/{id}/comments",
+        "query": [],
+        "why": "comment: a live story of the binding, mentions of people of its project only"
+      }
     ]
   }
 }
