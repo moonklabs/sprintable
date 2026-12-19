@@ -118,3 +118,39 @@ class SeatRecheck:
     async def due(self, age: float) -> str | None:   # `age` is ignored: a person's seat is asked every time
         return await person_seat_revoked(self.user_id, self.org_id, db_check=self._db_check)
 
+
+async def gateway_line_ended_db(auth: object) -> str | None:
+    """story 5216 (S5) — the recheck of a GATEWAY session's open stream: the line the stream began with, read again from the database (`gateway_session.recheck` — the binding still confirmed at the same generation, the seat, the
+    account, the project, the organization; the same current-row reads as any request). None = still the same line; otherwise the word of the refusal (`gateway_session_ended` · `scope_forbidden`)."""
+    from app.services import gateway_session as gs
+
+    async with async_session_factory() as db:
+        try:
+            await gs.recheck(db, auth)
+        except gs.GatewaySessionRefused as r:
+            return r.word
+    return None
+
+
+async def gateway_line_ended(auth: object, *, db_check=None) -> str | None:
+    try:
+        return await (db_check or gateway_line_ended_db)(auth)
+    except (SQLAlchemyError, TimeoutError):
+        logger.warning("stream gateway recheck failed binding_id=%s — skipped this time", getattr(auth, "binding_id", None), exc_info=True)
+        return None
+
+
+# how long a gateway stream may go without reading its line again (design §4.4④ · AC5: «at most 5 seconds»); the stream waits at most this long for its next event, so a quiet stream asks too
+GATEWAY_RECHECK_MAX_SEC: float = 5.0
+
+
+class GatewayRecheck:
+    """`SeatRecheck`'s counterpart for a stream a GATEWAY session opened: the same `due(age)` interface. It asks the database EVERY time the stream asks — before each batch of events and before every single live send
+    (a person's seat is asked the same way), and on each timer tick of a quiet stream (`GATEWAY_RECHECK_MAX_SEC`). The open of the stream (the request authentication) counts as the first read."""
+
+    def __init__(self, auth: object, *, db_check=None) -> None:
+        self.auth = auth
+        self._db_check = db_check
+
+    async def due(self, age: float) -> str | None:   # `age` is ignored, as a person's seat's is: the line is asked every time
+        return await gateway_line_ended(self.auth, db_check=self._db_check)

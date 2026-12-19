@@ -40,6 +40,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction
@@ -161,7 +162,10 @@ class CommitBeforeResponseMiddleware:
                 except Exception as exc:  # noqa: BLE001 — any commit failure becomes the handler's response, never a false success
                     replaced = True
                     request = Request(scope, replay_receive if body_chunks is not None else receive)
-                    response = await self.error_handler(request, exc)  # inside `except`: its log keeps the traceback
+                    # story 5216 (S5): a commit that REFUSES (a gateway session's line is no longer the one the write began with — `HTTPException` from the session's commit check) is answered as that refusal,
+                    # by the app's own HTTP handler, not as a failed commit (500): nothing was committed, and the word is the one the client acts on
+                    http_handler = scope.get("app").exception_handlers.get(HTTPException) if isinstance(exc, HTTPException) and scope.get("app") is not None else None
+                    response = await (http_handler or self.error_handler)(request, exc)  # inside `except`: its log keeps the traceback
                     await response(scope, replay_receive, send)
                     return
             await send(message)

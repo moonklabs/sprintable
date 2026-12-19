@@ -37,6 +37,7 @@ class GatewayAuth(AuthContext):
     generation: int | None = None
     project_id: uuid.UUID | None = None
     role: str | None = None
+    token_claims: dict | None = None   # the token's own `sub` + `gw`: what the later reads of the SAME line (the stream's rechecks · the commit-time check) ask the database with
 
 
 @dataclass
@@ -649,6 +650,17 @@ async def get_current_user_or_gateway(
     return await _authenticate_request(credentials, x_agent_api_key, x_mcp_transport, request, allow_gateway=True)
 
 
+async def gateway_commit_guard(
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+) -> None:
+    """story 5216 (S5): the dependency of every WRITE route a gateway session may call — its commits are checked against the line the write began with (`gateway_scope.install_commit_guard`). The session is the
+    request's own (`get_db` is one per request); a person's session or a key passes untouched. A write route of the allow table without this dependency is a RED test (test_5216_gateway_commit_recheck)."""
+    from app.services.gateway_scope import install_commit_guard
+
+    install_commit_guard(db, auth)
+
+
 async def get_gateway_auth(auth: AuthContext = Depends(get_current_user_or_gateway)) -> GatewayAuth:
     """story 5216 (S4a) — the dependency of a route ONLY a gateway session may call: the request MUST be one (a person's own session is refused here, `gateway_session_required`). The routes of the
     allow table that are for the gateway alone take it in the next piece (S4b)."""
@@ -722,6 +734,7 @@ async def _resolve_gateway_session(token: str, request: Request | None) -> Gatew
     return GatewayAuth(
         user_id=str(line.account_user_id), email=None, claims={"sub": str(line.account_user_id), "type": "gateway", "app_metadata": meta}, org_id=str(line.org_id),
         binding_id=line.binding_id, generation=line.generation, project_id=line.project_id, role=line.role,
+        token_claims={"sub": claims["sub"], "gw": claims["gw"]},
     )
 
 
@@ -1420,3 +1433,33 @@ async def get_verified_org_id_streaming(
             await _verify_project_in_org(project_id, org_id, db, request)
 
     return org_id
+
+
+async def get_current_user_streaming_or_gateway(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
+    request: Request = None,  # type: ignore[assignment]
+) -> AuthContext:
+    """story 5216 (S5): `get_current_user_streaming` that ALSO lets a gateway session in — the one stream route the gateway may open (`/events/stream`). A gateway token is read by its own branch (the headers
+    of the upstream, the token, the CURRENT line — short sessions, none held across the stream); every other token goes the way it always went."""
+    from app.core.security import looks_like_gateway_token
+
+    if credentials is not None and not (x_agent_api_key and x_agent_api_key.startswith("sk_live_")) and looks_like_gateway_token(credentials.credentials):
+        return await _resolve_gateway_session(credentials.credentials, request)
+    return await get_current_user_streaming(credentials, x_agent_api_key, request)
+
+
+async def get_verified_org_id_streaming_or_gateway(
+    auth: AuthContext = Depends(get_current_user_streaming_or_gateway),
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+    x_project_id: str | None = Header(default=None, alias="X-Project-Id"),
+    request: Request = None,
+) -> uuid.UUID:
+    """story 5216 (S5): `get_verified_org_id_streaming` for the stream route that took `get_current_user_streaming_or_gateway`. A gateway session's organization is the binding's (another `X-Org-Id` is refused, never
+    followed); anyone else is resolved exactly as before."""
+    from app.services.gateway_scope import organization_for
+
+    bound = organization_for(auth, x_org_id)
+    if bound is not None:
+        return bound
+    return await get_verified_org_id_streaming(auth, x_org_id, x_project_id, request)

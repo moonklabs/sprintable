@@ -75,14 +75,15 @@ def check_upstream_headers(headers, method: str, origin: str) -> None:
         raise GatewaySessionRefused(HEADERS, 403)
 
 
-async def read_line(db: AsyncSession, claims: dict) -> GatewayLine:
-    """the current line for the token's claims — or `GatewaySessionRefused`. Every call asks the database."""
+async def read_line(db: AsyncSession, claims: dict, *, lock_binding: bool = False) -> GatewayLine:
+    """the current line for the token's claims — or `GatewaySessionRefused`. Every call asks the database. `lock_binding`: the binding's row is read `FOR SHARE` (the commit-time check, S5) — a revoke
+    (`UPDATE` of that row) then waits for this transaction's end, so it is either seen here or happens after this commit, never in between."""
     gw = claims["gw"]
     try:
         binding_id, account = uuid.UUID(str(gw["binding_id"])), uuid.UUID(str(claims["sub"]))
     except ValueError:
         raise GatewaySessionRefused(ENDED, 401) from None
-    row = (await db.execute(
+    q = (
         select(
             GatewayBinding.state, GatewayBinding.generation, GatewayBinding.host_id, GatewayBinding.pin_id, GatewayBinding.app_key_hash, GatewayBinding.account_user_id,
             GatewayBinding.org_id, GatewayBinding.project_id, GatewayBinding.max_role, OrgMember.role, User.is_active,
@@ -91,7 +92,10 @@ async def read_line(db: AsyncSession, claims: dict) -> GatewayLine:
         .outerjoin(OrgMember, and_(OrgMember.org_id == GatewayBinding.org_id, OrgMember.user_id == GatewayBinding.account_user_id, OrgMember.deleted_at.is_(None)))
         .outerjoin(User, User.id == GatewayBinding.account_user_id)
         .where(GatewayBinding.id == binding_id)
-    )).first()
+    )
+    if lock_binding:
+        q = q.with_for_update(read=True, of=GatewayBinding)
+    row = (await db.execute(q)).first()
     if row is None:
         raise GatewaySessionRefused(ENDED, 401)
     state, generation, host_id, pin_id, key, bound_account, org_id, project_id, max_role, org_role, active = row
@@ -112,3 +116,19 @@ async def read_line(db: AsyncSession, claims: dict) -> GatewayLine:
             raise GatewaySessionRefused(SCOPE, 403)
         roles.append(project_role)
     return GatewayLine(binding_id, generation, host_id, pin_id, org_id, account, project_id, min(roles, key=lambda r: RANK[r]))
+
+
+async def recheck(db: AsyncSession, auth, *, at_commit: bool = False) -> GatewayLine:
+    """story 5216 (S5) — the line of a request or a stream that is ALREADY running, read again: the same current-row reads as at its start (`read_line`), and the answer must still be the line it started with
+    (the binding, its generation, the organization and the project it was bound to). A refusal is the one of any request (`gateway_session_ended` · `scope_forbidden`).
+    `at_commit` (a write, just before its commit): the binding's row is locked `FOR SHARE`, and the role must not be LOWER than the request started with — a write that began as an admin's and meets a member's line is
+    not committed (`scope_forbidden`). A stream (`at_commit` false) lives on a lowered role: what it reads is no more than a member's."""
+    claims = getattr(auth, "token_claims", None)
+    if not claims:
+        raise GatewaySessionRefused(ENDED, 401)      # a session that cannot say what it is has nothing to be read against
+    line = await read_line(db, claims, lock_binding=at_commit)
+    if (line.binding_id, line.generation, str(line.org_id), line.project_id) != (auth.binding_id, auth.generation, str(auth.org_id), auth.project_id):
+        raise GatewaySessionRefused(ENDED, 401)
+    if at_commit and RANK[line.role] < RANK[auth.role]:
+        raise GatewaySessionRefused(SCOPE, 403)
+    return line

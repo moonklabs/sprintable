@@ -29,6 +29,7 @@ from app.dependencies.auth import (
     get_current_user_or_gateway,
     get_verified_org_id,
     get_verified_org_id_no_project_gate,
+    gateway_commit_guard,
     get_verified_org_id_no_project_gate_or_gateway,
 )
 from app.dependencies.database import get_db, get_read_db
@@ -3160,7 +3161,7 @@ async def _announce_block_answered(
         logger.warning("conversation.block_answered announce failed conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
 
 
-@router.post("/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer", status_code=200)
+@router.post("/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer", status_code=200, dependencies=[Depends(gateway_commit_guard)])   # story 5216 S5
 async def answer_message_block(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,
@@ -3516,7 +3517,7 @@ async def set_conversation_mute(
     return {"conversation_id": str(conversation_id), "muted": body.muted}
 
 
-@router.post("/{conversation_id}/read")
+@router.post("/{conversation_id}/read", dependencies=[Depends(gateway_commit_guard)])   # story 5216 S5
 async def mark_conversation_read(
     conversation_id: uuid.UUID,
     body: MarkReadRequest,
@@ -3743,7 +3744,7 @@ async def add_participant(
     }
 
 
-@router.post("/{conversation_id}/messages", status_code=201)
+@router.post("/{conversation_id}/messages", status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 S5: a gateway session's commit asks its line again
 async def send_message(
     conversation_id: uuid.UUID,
     body: HttpSendMessageRequest,

@@ -19,6 +19,8 @@ come from the session, a header or a query value can only AGREE with them.
   · `refuse_activation_fields` — `audience` · `message_kind` · `expects_response` (a declared answerer may be an agent of another project) are refused.
   · `refuse_attachments` — a gateway session sends no upload in v1 (the allow table rejects `attachments`): the server refuses it too, before any object is read.
   · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
+  · `install_commit_guard` — (S5) every COMMIT of a gateway session's write asks the line again, in the same transaction: the same current-row reads as at the start, the binding's row locked `FOR SHARE`,
+                           and a line that is no longer the one the write began with (ended · lost the project · a LOWER role) is rolled back (`gateway_session.recheck(at_commit=True)`).
 
 A person's own session (and an agent key) passes every function here untouched: they are about gateway sessions only.
 """
@@ -209,3 +211,32 @@ def refuse_activation_fields(auth, *, audience, message_kind, expects_response) 
     """`audience` / `message_kind` / `expects_response` declare who must answer (activation of agents, org-wide filtered only): a gateway session's message does not carry them."""
     if gateway_of(auth) is not None and (audience or message_kind is not None or expects_response is not None):
         raise _forbid()
+
+
+GUARD_KEY = "gateway_commit_guard"
+
+
+def install_commit_guard(db, auth) -> None:
+    """story 5216 (S5, PO 12-18 decision 2): a write of a gateway session is committed only while the line it began with is still there. `db.commit` of THIS request's session is replaced by one that, when the session has
+    written anything, reads the line again first (`gateway_session.recheck(at_commit=True)` — the binding's row locked `FOR SHARE`, so a revoke either shows here or comes after this commit) and rolls back with the word of
+    the refusal when it is not the same line (a lowered role included). Every commit goes through it — a handler's own `await db.commit()`, the early commit before the response headers, the teardown's — because it is the
+    session's own method. Once per session; a person's session and a key are not touched."""
+    gw = gateway_of(auth)
+    if gw is None or db.info.get(GUARD_KEY):
+        return
+    from app.core.commit_before_response import session_wrote
+    from app.services import gateway_session as gs
+
+    commit = db.commit
+
+    async def guarded_commit() -> None:
+        if session_wrote(db):
+            try:
+                await gs.recheck(db, gw, at_commit=True)
+            except gs.GatewaySessionRefused as r:
+                await db.rollback()
+                raise HTTPException(status_code=r.status_code, detail=r.word) from None
+        await commit()
+
+    db.commit = guarded_commit   # type: ignore[method-assign]
+    db.info[GUARD_KEY] = True

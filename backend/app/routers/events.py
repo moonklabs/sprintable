@@ -38,17 +38,20 @@ from app.dependencies.auth import (
     ServerIssuedAuth,
     get_current_user,
     get_current_user_streaming,
+    get_current_user_streaming_or_gateway,
     get_verified_org_id,
     get_verified_org_id_streaming,
+    get_verified_org_id_streaming_or_gateway,
 )
 from app.core import shutdown as _shutdown_module
+from app.services import gateway_scope as _gateway_scope
 from app.core.sse_event_name import sse_event_name, validate_event_type
 from app.dependencies.database import get_db
 from app.dependencies.ownership import _is_org_admin
 from app.models.event import Event
 from app.services.event_room_gate import stored_event, withheld_payloads
 from app.services.agent_onboarding_config import resolve_locale_from_request
-from app.services.stream_access import RECHECK_BEFORE_SEND_SEC, AccessRecheck, SeatRecheck
+from app.services.stream_access import GATEWAY_RECHECK_MAX_SEC, RECHECK_BEFORE_SEND_SEC, AccessRecheck, GatewayRecheck, SeatRecheck
 from app.services.org_locale import resolve_org_locale
 from app.core.error_envelope import human_error
 from app.services.event_definition_lock import event_definition_use_lock as _event_definition_use_lock
@@ -63,6 +66,33 @@ from app.services.member_resolver import (
     resolve_member_identity,
     UNNAMED_MEMBER_LABEL,
 )
+
+
+_GATEWAY_RECHECK_SEC: float = GATEWAY_RECHECK_MAX_SEC   # a seam for the test of the timer (the contract is `GATEWAY_RECHECK_MAX_SEC` ≤ 5)
+
+
+def _gateway_project_clause(project_id) -> list:
+    """story 5216 (S5): the events of ONE project — a gateway session bound to a project is carried only those (no project bound: no extra term). `Event.project_id` NULL (an organization-level event) is not that project's."""
+    return [Event.project_id == project_id] if project_id is not None else []
+
+
+def _in_project(payloads, project_id):
+    """story 5216 S5: a transient push has no row to ask — a gateway session bound to a project carries only what NAMES that project (fail closed); anyone else, all"""
+    if project_id is None:
+        return payloads
+    return [p for p in payloads if str(p.get("project_id")) == str(project_id)]
+
+
+async def _gateway_event_in_project(event_id, project_id) -> bool:
+    """story 5216 (S5): a LIVE event asked against its stored row — the row's project must be the bound one. An event with no row (a transient push) or one that is not a UUID is not vouched for: not carried."""
+    try:
+        eid = uuid.UUID(str(event_id))
+    except (TypeError, ValueError):
+        return False
+    from app.core.database import async_session_factory
+
+    async with async_session_factory() as db:
+        return (await db.execute(select(Event.id).where(Event.id == eid, Event.project_id == project_id))).scalar_one_or_none() is not None
 
 
 def _access_revoked_frame(reason: str) -> str:
@@ -617,8 +647,8 @@ async def agent_event_stream(
             "called with the same X-Org-Id header (both endpoints resolve the org the same way)."
         ),
     ),
-    auth: AuthContext = Depends(get_current_user_streaming),  # AC1: Bearer {API_KEY} 또는 JWT — 없으면 401 (AC3). P0(#abaf6279): SSE 커넥션 비점유 변형
-    org_id: uuid.UUID = Depends(get_verified_org_id_streaming),
+    auth: AuthContext = Depends(get_current_user_streaming_or_gateway),  # AC1: Bearer {API_KEY} 또는 JWT — 없으면 401 (AC3). P0(#abaf6279): SSE 커넥션 비점유 변형. story 5216 S5: + a GATEWAY session (its own branch)
+    org_id: uuid.UUID = Depends(get_verified_org_id_streaming_or_gateway),
     # story #4294 — 오프셋 없는 일시는 422(`app/core/datetime_query.py`).
     since_timestamp: datetime | None = _SINCE_TIMESTAMP_QUERY,
     last_event_id: uuid.UUID | None = Query(default=None),
@@ -677,7 +707,14 @@ async def agent_event_stream(
     # key to revoke; its seat is asked instead (story #4774, below).
     _key_id = auth.claims.get("app_metadata", {}).get("api_key_id")
     # story #4774: a PERSON's session has no key to revoke, but it has a seat — asked again before every send and on every heartbeat (a removal ends the seat), as a key's is
-    _access = AccessRecheck(_key_id, resolved_member_id, agent_only=False) if _key_id else SeatRecheck(auth.user_id, org_id)
+    # story 5216 (S5): a GATEWAY session's stream asks its whole line again (the binding at its generation · the seat · the account · the project) before every batch and every live send, and on a timer of at most
+    # `GATEWAY_RECHECK_MAX_SEC` while it is quiet — and it carries ONLY the bound project's events (an organization-wide binding: the organization's)
+    _gw = _gateway_scope.gateway_of(auth)
+    _gw_project = _gw.project_id if _gw is not None else None
+    if _gw is not None:
+        _access = GatewayRecheck(_gw)
+    else:
+        _access = AccessRecheck(_key_id, resolved_member_id, agent_only=False) if _key_id else SeatRecheck(auth.user_id, org_id)
 
     async def generate():
         # story #3026(실사고, PO 확定 2026-08-24) — 이 연결이 실제로 클라에 내보낸(yield
@@ -743,6 +780,7 @@ async def agent_event_stream(
                         Event.org_id == org_id,
                         Event.recipient_id == resolved_member_id,
                         _status_filter,
+                        *_gateway_project_clause(_gw_project),
                     ]
                     if _ref is not None:
                         if last_event_id is not None:
@@ -767,6 +805,7 @@ async def agent_event_stream(
                         Event.org_id == org_id,
                         Event.recipient_id == resolved_member_id,
                         _status_filter,
+                        *_gateway_project_clause(_gw_project),
                     ]
                     if _ref is not None:
                         if last_event_id is not None:
@@ -803,7 +842,7 @@ async def agent_event_stream(
                         _after_cursor.append(Event.created_at > _ref)
                     _left_out = (await db.execute(
                         select(func.count()).select_from(Event).where(
-                            Event.org_id == org_id, Event.recipient_id == resolved_member_id, *_after_cursor, _outside_backfill_filter(now),
+                            Event.org_id == org_id, Event.recipient_id == resolved_member_id, *_after_cursor, _outside_backfill_filter(now), *_gateway_project_clause(_gw_project),
                         )
                     )).scalar_one()
                     if _left_out == 0:
@@ -862,7 +901,8 @@ async def agent_event_stream(
             # vs Redis ZSET) 이 replay가 위 backfill과 겹쳐 중복 배달할 일은 구조적으로 없다.
             from app.services import sse_transient_replay
             _replay_cutoff = _ref.timestamp() if _ref is not None else None
-            for _r_payload in await sse_transient_replay.replay(member_id_str, since=_replay_cutoff):
+            # story 5216 S5: a transient push has no row to ask — a gateway session bound to a project carries only what NAMES that project (fail closed)
+            for _r_payload in _in_project(await sse_transient_replay.replay(member_id_str, since=_replay_cutoff), _gw_project):
                 _r_event_type = _r_payload.get("event_type", "message")
                 # #2158 리뷰 반영(오르테가군 ①): 원 push가 부여한 id를 그대로 재사용 —
                 # 여기서 새 uuid4를 만들면 이미 라이브로 받은 탭(또는 다른 재연결)이 받은
@@ -882,6 +922,7 @@ async def agent_event_stream(
             # 생성한다(루프마다 재생성하면 테스트 타이밍이 흔들려 test_s20 케이스가 불안정해짐 —
             # 뮤테이션 셀프체크로 확認됨, 매 iteration 재생성 버전은 실패).
             shutdown_wait_task = asyncio.create_task(_shutdown_module.shutdown_event.wait())
+            _last_heartbeat = time.monotonic()
             try:
                 while not await request.is_disconnected():
                     # story #2128 ①본체: 좀비가 스스로 늘릴 수 없는 유일한 축 — disconnect
@@ -895,7 +936,7 @@ async def agent_event_stream(
                     try:
                         done, _pending = await asyncio.wait(
                             {get_task, shutdown_wait_task},
-                            timeout=_SSE_HEARTBEAT_TIMEOUT,
+                            timeout=min(_SSE_HEARTBEAT_TIMEOUT, _GATEWAY_RECHECK_SEC) if _gw is not None else _SSE_HEARTBEAT_TIMEOUT,   # story 5216 S5: a quiet gateway stream still wakes within 5 s to ask its line
                             return_when=asyncio.FIRST_COMPLETED,
                         )
                         if shutdown_wait_task in done:
@@ -905,6 +946,14 @@ async def agent_event_stream(
                         if get_task not in done:
                             # 타임아웃 — 기존 heartbeat 분기
                             get_task.cancel()
+                            if _gw is not None:
+                                # story 5216 S5: the timer tick of a gateway stream asks its line FIRST (nothing is sent to a session whose line is gone — not even a heartbeat), and sends a heartbeat only when one is due
+                                if _why := await _access.due(0):
+                                    yield _access_revoked_frame(_why)
+                                    return
+                                if time.monotonic() - _last_heartbeat < _SSE_HEARTBEAT_TIMEOUT:
+                                    continue
+                                _last_heartbeat = time.monotonic()
                             # #2121: 연결 살아있음 → lease score 재갱신(TTL 만료 방지). off/다운 no-op.
                             await sse_lease.refresh("events_global", _lease_conn_id)
                             yield "event: heartbeat\ndata: {}\n\n"
@@ -918,6 +967,8 @@ async def agent_event_stream(
                         if _access is not None and (_why := await _access.due(RECHECK_BEFORE_SEND_SEC)):
                             yield _access_revoked_frame(_why)
                             return
+                        if _gw_project is not None and not await _gateway_event_in_project(event_data.get("event_id"), _gw_project):
+                            continue   # story 5216 S5: another project's event (or one no row can vouch for) is not carried to a gateway session bound to a project
                         event_type = event_data.get("event_type", "message")
                         # story #3026 — dedup 판단은 이 연결이 이미 보냈는지(연결-로컬
                         # `_sent_event_ids`)만 본다. ⚠️예전엔 여기서 `Event.status`(DB, org
