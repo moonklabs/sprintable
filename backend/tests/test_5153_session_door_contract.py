@@ -39,10 +39,11 @@ ERROR_WORDS = [
     "tuple_mismatch", "binding_unknown", "generation_mismatch", "lease_expired", "handle_mismatch",
     "approver_required", "binding_revoked", "membership_gone",
     "scope_forbidden", "role_forbidden", "pin_type_forbidden", "pin_reused",
+    "approver_missing", "approver_unknown", "approval_bad_signature", "not_pending",
 ]
 OPS = [
     "presence_challenge", "presence_key_register", "create_invitation", "consume", "confirm", "abort",
-    "issue_session", "refresh_session", "list_bindings", "revoke", "snapshot", "set_approver_pins",
+    "issue_session", "refresh_session", "list_bindings", "revoke", "snapshot", "set_approver_pins", "approve_binding",
 ]
 INVITATION_ID = re.compile(r"^[0-9a-f]{32}$")
 U64_STRING = re.compile(r"^(0|[1-9][0-9]{0,19})$")
@@ -386,7 +387,13 @@ def build() -> dict:
             "abort_noop": {"v": 1, "id": 7, "ok": True, "result": {"aborted": False}},
             "push_ready": {"v": 1, "push": "ready", "server_gen_id": "0123456789abcdef0123456789abcdef"},
             "push_revoke": {"v": 1, "push": "revoke", "binding_id": "11111111-2222-4333-8444-555555555555", "pin_id": "pin-0001", "generation": "7"},
+            "approve_binding_ok": {"v": 1, "id": 7, "ok": True, "result": {"binding_id": "11111111-2222-4333-8444-555555555555", "generation": "1", "state": "approved"}},
         },
+        "request_shapes": {"approve_binding": {"args": APPROVAL_FIELDS["approve_binding"] + ["approval"], "approval": ["nonce", "key_id", "sig"], "approval_nonce_hex_len": 32, "approval_key_id_hex_len": 64, "check_order": ["bad_request", "approver_missing", "presence_stale", "approver_missing", "approval_bad_signature", "presence_stale", "approver_unknown", "approval_bad_signature", "binding_unknown", "not_pending", "tuple_mismatch"], "nonce_spent_at_step": 6,
+            "nonce_scenarios": [
+                {"name": "a nonce read by an approval that failed a later check is spent", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 1, "key": "not on the host's list"}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 2, "key": "on the host's list"}], "expect": ["approver_unknown", "presence_stale"]},
+                {"name": "a request that failed before step 6 does not spend the nonce", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 1, "key": "empty"}, {"do": "approve_binding", "nonce": "aa" * 16, "host": "host-0001", "at": 2, "key": "on the host's list"}], "expect": ["approver_missing", None]},
+            ]}},
     }
 
 
@@ -528,6 +535,11 @@ def test_numbers_and_shapes():
     assert set(shapes["confirm_refused"]) == {"v", "id", "ok", "err", "abort"}
     assert set(shapes["abort_noop"]["result"]) == {"aborted"}
     assert isinstance(shapes["push_revoke"]["generation"], str) and U64_STRING.fullmatch(shapes["push_revoke"]["generation"])
+    rq = v["request_shapes"]["approve_binding"]  # the door op carries the ten values the phone signed (the supervisor builds them from its own table) and the three the phone sends
+    assert rq["args"] == ["host_id", "binding_id", "pin_type", "pin_id", "account_id", "role", "scope_hash", "app_key_hash", "host_instance_nonce", "generation", "approval"]
+    assert rq["approval"] == ["nonce", "key_id", "sig"] and rq["approval_nonce_hex_len"] == 32 and rq["approval_key_id_hex_len"] == 64
+    ok = shapes["approve_binding_ok"]
+    assert set(ok["result"]) == {"binding_id", "generation", "state"} and ok["result"]["state"] == "approved" and U64_STRING.fullmatch(ok["result"]["generation"])
 
 
 def test_every_rule_and_field_list_is_in_the_page_word_for_word():
@@ -561,6 +573,41 @@ def test_the_page_names_every_op_and_every_error_word_and_no_other_error_word():
     section = text.split("## 6. 오류 낱말", 1)[1].split("\n## ", 1)[0]
     named = set(re.findall(r"^\| `([a-z_]+)` \|", section, flags=re.M))
     assert named == set(ERROR_WORDS), sorted(named ^ set(ERROR_WORDS))
+
+
+def test_the_op_table_has_one_row_per_op_and_the_approve_binding_row_names_its_args():
+    text = CONTRACT.read_text(encoding="utf-8")
+    rows = {m.group(1): m.group(0) for m in re.finditer(r"^\| `([a-z_]+)` \| `\{.*$", text, flags=re.M)}
+    ops_table = {k: r for k, r in rows.items() if k in OPS}
+    assert set(ops_table) == set(OPS), sorted(set(OPS) ^ set(ops_table))
+    row = ops_table["approve_binding"]
+    rq = json.loads(VECTORS.read_text(encoding="utf-8"))["request_shapes"]["approve_binding"]
+    for arg in rq["args"]:
+        assert arg in row, arg
+    for part in ("nonce", "key_id", "sig"):
+        assert part in row.split("approval:{", 1)[1].split("}", 1)[0], part
+    answers = row.split("실패 낱말 =", 1)[1].split("(`abort`", 1)[0]  # (the words the op can answer — the list after «실패 낱말 =», not any mention in the args text)
+    order = rq["check_order"]
+    assert re.findall(r"`([a-z_]+)`", answers) and set(re.findall(r"`([a-z_]+)`", answers)) == set(order), (answers, order)  # (exactly these words: an extra word such as `lease_expired` or `binding_revoked` fails)
+    tail = row.split("검사 순서", 1)[1]
+    steps = re.findall(r"(\d+) `([a-z_]+)`", tail.split("‖", 1)[0])
+    assert [int(n) for n, _ in steps] == list(range(1, len(order) + 1)) and [w for _, w in steps] == order, (steps, order)  # (the page states the steps, in the order and with the words the vectors state — the service's own order)
+    assert rq["nonce_spent_at_step"] == 6 and order[5] == "presence_stale" and order[:5].count("presence_stale") == 1  # (step 6 is the nonce spend; step 3 is only the spelling of the nonce)
+    assert [w for w in order[6:]] == ["approver_unknown", "approval_bad_signature", "binding_unknown", "not_pending", "tuple_mismatch"]  # (the binding is read only after the signature verified)
+    s1, s2 = rq["nonce_scenarios"]
+    assert s1["expect"] == ["approver_unknown", "presence_stale"] and [(st["do"], st.get("key")) for st in s1["steps"]] == [("issue", None), ("approve_binding", "not on the host's list"), ("approve_binding", "on the host's list")]  # (a failure AFTER step 6 spends the nonce)
+    assert s2["expect"] == ["approver_missing", None] and [(st["do"], st.get("key")) for st in s2["steps"]] == [("issue", None), ("approve_binding", "empty"), ("approve_binding", "on the host's list")]  # (a failure BEFORE step 6 does not)
+    for sc in (s1, s2):
+        assert len({st["nonce"] for st in sc["steps"]}) == 1 and [st["at"] for st in sc["steps"]] == [0, 1, 2]
+    for sentence in ("6단계 이후의 실패는 nonce를 되돌리지 않고 1~5단계의 실패는 쓰지 않는다(S2)", "결속은 **서명이 맞은 뒤에야 읽는다**", "pending 결속의 임대는 보지 않는다", "같은 세대의 두 번째 승인은 오류가 아니라 성공이다"):
+        assert sentence in tail, sentence  # (the rules the order and the scenarios show, each said in the row — the whole sentence)
+    assert "binding_revoked" in tail and "lease_expired" in tail and "답하지 않는다" in tail  # (and says the op does not answer those two)
+    assert "(확정됨 · 철회됨 · 끝남)는 `not_pending` 하나" in tail and "이미 승인됨" not in row  # (the row and section 6 name the same states: a binding that is only approved is still pending, and its second approval is a success)
+    assert "열 칸 중 빠진 칸(`approval` 자체가 빠진 것은 2단계)" in tail  # (step 1 does not claim the missing `approval`)
+    section = text.split("## 6. 오류 낱말", 1)[1].split("\n## ", 1)[0]
+    w6 = {m.group(1): m.group(0) for m in re.finditer(r"^\| `([a-z_]+)` \|.*$", section, flags=re.M)}
+    assert "임대 지남은 보지 않고" in w6["not_pending"] and "두 번째 승인은 성공" in w6["not_pending"] and "이미 승인됨" not in w6["not_pending"]  # (section 6 says what the row says: an expired lease and a repeated approval are not `not_pending`)
+    assert "S5" in w6["approver_required"] and "호스트 목록에 더는 없음" in w6["approver_required"]  # (the word of S5: the approval is there, its key left the list)
 
 
 def test_the_page_decides_the_four_things_and_names_where_its_one_copy_lives():

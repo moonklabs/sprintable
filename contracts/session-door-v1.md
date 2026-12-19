@@ -70,7 +70,7 @@
 §0 그대로. 한 줄 요약: **정본 = 웹 저장소 · 앱은 `contracts/door-pin.json`(커밋 + sha256)으로만 읽음 · 불일치 = 앱 CI RED · 손으로 옮기는 사본 0.**
 
 ### 2.5 소유자 폰의 승인 서명 (문 밖 · 서버의 승인 기록)
-**누가 «소유자 폰»인가: 호스트 감독자가 문으로 올려 준 `approver` 핀의 `phoneSpki` 목록(`set_approver_pins`) — 이 목록의 권위 = 감독자(기준선 · PO 12-18).** 서버는 그 호스트의 목록에 있는 키의 서명만 승인으로 읽고, **`confirm`이 열리는 순간에도 그 키가 목록에 있어야 한다**(폰을 호스트에서 뺀 순간 그 폰의 승인은 무효 · 다시 넣으면 다시 유효). 서명은 앱이 폰에서 만들어 서버 경로로 보낸다(문 밖 · 라우트는 S7) — 이 절은 **무엇에 서명하는가**만 못박는다.
+**누가 «소유자 폰»인가: 호스트 감독자가 문으로 올려 준 `approver` 핀의 `phoneSpki` 목록(`set_approver_pins`) — 이 목록의 권위 = 감독자(기준선 · PO 12-18).** 서버는 그 호스트의 목록에 있는 키의 서명만 승인으로 읽고, **`confirm`이 열리는 순간에도 그 키가 목록에 있어야 한다**(폰을 호스트에서 뺀 순간 그 폰의 승인은 무효 · 다시 넣으면 다시 유효). 서명은 앱이 폰에서 만든다. 그 «승인»은 호스트 감독자가 문으로 나르거나(`approve_binding` op · §3 · 폰 승인 길 H · PO 12-19) 서버 경로로 보낸다(문 밖 · 라우트는 S7). 이 절은 **무엇에 서명하는가**를 못박고, 문 위의 모양은 §3 · §6이 정한다.
 - **S1** The signature is ECDSA P-256 / SHA-256 (DER, hex) by a phone's DeviceKey over `"door-v1-approval" ‖ lp(op) ‖ lp(key_id) ‖ lp(each value of THAT operation's list) ‖ lp(nonce 16 bytes)`; `key_id` is the SHA-256 (hex) of the phone's SubjectPublicKeyInfo (DER, 91 bytes) as the host listed it.
 - **S2** The nonce is the one `presence_challenge` gives for the host (once, 60 seconds, that host) — a nonce spent by an approval is spent for presence too; the server uses no value from the request that is not in the operation's list, except the binding it names (which must be the list's `binding_id`).
 - **S3** `approve_binding` covers the binding's own tuple AND its `generation`: the server compares every value with the binding row at that moment (`tuple_mismatch` on any difference); an approval is for ONE binding at ONE generation and opens `confirm` only for that pair, while its key is still on the host's list; a binding that is not `pending` is `not_pending`.
@@ -79,7 +79,7 @@
 - **S** `approve_binding`: host_id, binding_id, pin_type, pin_id, account_id, role, scope_hash, app_key_hash, host_instance_nonce, generation
 - **S** `acknowledge_notice`: host_id, binding_id, pin_id, account_id, role, scope_hash
 - **S** `revoke_notice`: host_id, binding_id, pin_id, account_id, role, scope_hash
-- 승인 쪽 오류 낱말(웹 경로 · §6 문 낱말이 아님): `bad_request` · `presence_stale`(nonce) · `approver_missing`(증거 없음) · `approver_unknown`(그 호스트 목록에 없는 키) · `approval_bad_signature` · `tuple_mismatch` · `binding_unknown` · `not_pending` · `notice_unknown` · `already_acknowledged`.
+- 승인 쪽 오류 낱말(서버 서비스의 낱말 · 웹 경로는 이대로 · 문 op `approve_binding`은 이 중 `approver_missing` · `approver_unknown` · `approval_bad_signature` · `not_pending`을 §6에 올려 쓰고 `bad_request` · `presence_stale` · `tuple_mismatch` · `binding_unknown`은 §6에 이미 있다): `bad_request` · `presence_stale`(nonce) · `approver_missing`(증거 없음) · `approver_unknown`(그 호스트 목록에 없는 키) · `approval_bad_signature` · `tuple_mismatch` · `binding_unknown` · `not_pending` · `notice_unknown` · `already_acknowledged`.
 - **`attest_key`(= R4의 «폰이 `key_id`를 승인»)는 이 조각에 없다**: v1 증거는 `password`뿐이라 `se` 키를 `attested`로 올릴 일이 없다. `se` 조각을 열 때의 필수 항목은 §9.
 
 ## 3. 메시지
@@ -104,6 +104,7 @@
 | `revoke` | `{ binding_id, reason: "owner_release" }` | `{ generation }` (철회는 접근을 줄이는 쪽이라 `presence` 없음) |
 | `set_approver_pins` | `{ host_id, pins: [{ approver_pin_id, phone_spki }] }` — `pins`는 **통째 교체**(0~16개 · 빈 목록 = 전부 뺌 · 마지막 것이 이김 · `approver_pin_id`(= 폰의 핀 이름 · 결속의 워크스페이스 `pin_id`와 다른 것) 1~128자 · 중복 = `bad_request` · `phone_spki` = 소문자 hex 182자(P-256 SPKI DER 91바이트) · 곡선 밖 · 16 초과 = `bad_request`) | `{ count }`(저장한 개수 = 보낸 개수 · 중복이 `bad_request`라 항상 같다) (`presence` 없음: 이 목록은 호스트가 이미 가진 페어링 핀이고 승인은 폰 서명이 확인한다 · 권위 = 감독자 §2.5 · 서버는 호스트별로 저장하며 `ready`마다 다시 올려도 같은 결과) |
 | `snapshot` | `{ host_id }` | `{ taken_at_ms, bindings: [{ binding_id, pin_id, app_key_hash, state, generation }] }` — **호스트의 모든 결속**(권위 · 한 번에 · 실패하면 오류 — 감독자는 이때 C9 · 세션 · 갱신 전부 거절) |
+| `approve_binding` | `{ host_id, binding_id, generation, pin_type:"workspace", pin_id, account_id, role, scope_hash, app_key_hash, host_instance_nonce, approval:{ nonce, key_id, sig } }` — 폰의 서명(S1)을 감독자가 나름: 칸 열 개는 **감독자가 자기 결속 표에서 지은 값**이고 폰에서 온 것은 `approval` 셋뿐(`nonce` = 소문자 hex 32 · `key_id` = 소문자 hex 64 · `sig` = DER hex)이라 중계가 튜플을 바꾸지 못한다 · 서버가 서명 뒤에 쓰는 값은 S의 `approve_binding` 칸 열 개뿐 · `presence`는 이 op에 없다(사람 확인이 아니라 폰 서명) | `{ binding_id, generation, state:"approved" }`(`generation`은 서명한 칸의 값 · 서버 서비스는 성공만 돌려주고 문 처리기가 이 결과를 만든다) · 실패 낱말 = `bad_request` · `approver_missing` · `approver_unknown` · `approval_bad_signature` · `presence_stale` · `tuple_mismatch` · `binding_unknown` · `not_pending` (`abort` 칸은 `confirm`만 가진다) · **검사 순서(서버 서비스와 같다 · 앞에서 걸리는 낱말 하나만 답한다)**: 1 `bad_request`(문 처리기가 서비스 前에 거르는 칸 모양: 모르는 칸 · 열 칸 중 빠진 칸(`approval` 자체가 빠진 것은 2단계) · 열 칸의 철자 · `approval`의 모르는 키 · 문자열이 아닌 값) → 2 `approver_missing`(`approval`이 없거나 객체가 아님) → 3 `presence_stale`(`nonce`가 hex 32가 아님) → 4 `approver_missing`(`key_id` 또는 `sig`가 빔) → 5 `approval_bad_signature`(`key_id` · `sig`의 철자 틀림) → 6 `presence_stale`(nonce를 모름 · 다른 호스트 것 · 이미 씀 · 60초 지남 — **여기서 nonce가 소진된다**) → 7 `approver_unknown`(키가 호스트 목록에 없음) → 8 `approval_bad_signature`(서명 검증 실패) → 9 `binding_unknown` → 10 `not_pending` → 11 `tuple_mismatch` ‖ 결속은 **서명이 맞은 뒤에야 읽는다**(유효한 승인자 서명 없이는 결속이 있는지 · pending인지 물을 수 없다) · 6단계 이후의 실패는 nonce를 되돌리지 않고 1~5단계의 실패는 쓰지 않는다(S2) · 결속이 pending이 아닌 모든 상태(확정됨 · 철회됨 · 끝남)는 `not_pending` 하나이고 이 op는 `binding_revoked` · `lease_expired`를 답하지 않는다 · pending 결속의 임대는 보지 않는다(임대 만료 직전 · 직후의 승인도 성공일 수 있고 `confirm`이 임대로 거절한다) · 같은 세대의 두 번째 승인은 오류가 아니라 성공이다(처음 것이 남는다) |
 - 입력은 **감독자가 M1–M4 검증으로 얻은** `host_id · pin_id · app_key_hash`뿐(요청이 지정 못 함). 사람 · 역할은 입력이 아니다(서버가 줄에서 읽음 · `consume`의 `account_id` · `role`은 초대와 **대조되는** 값).
 - **표시 이름(`account:{mode:"device_only"}`)**: 서명하는 이름은 앞뒤 공백을 지운 값(파이썬 `str.strip`)이고(다듬지 않은 철자로 서명하면 서명이 이 작업의 값에 안 맞는 것이므로 `presence_bad_signature`), 서버는 그 값을 **그대로** 저장하고 돌려준다 — 유니코드 정규화 · 안쪽 공백 줄임 · 자르기 없음. 길이 1~80의 단위는 **코드 포인트**(파이썬 `len` · 이모지 하나 = 1 · 자바스크립트 `length`(UTF-16)가 아님)이고, 밖이면 줄이지 않고 거절한다(`bad_request` · 서버 안쪽 낱말은 `bad_name`). 예(`backend/tests/test_5216_gateway_invitation_realdb.py` `test_02b`): 이모지 80개 = 통과(UTF-16으로는 160) · 81개 = 거절 · `e`+결합 악센트(분해형)는 분해형 그대로 돌아온다. `member` 계정의 `display_name`은 보낸 값이 아니라 그 계정에 저장된 이름이다.
 - **숫자(R6)**: `id`는 0 … 4294967295의 JSON 정수. `generation` 같은 64비트 세대는 **십진 문자열**(`^(0|[1-9][0-9]{0,19})$` · 2^64 − 1 이하 · 이 표의 `generation`은 모두 문자열). 그 밖의 숫자(`ttl_s` · `expires_in_s` · `*_ms`)는 2^53 − 1 이하 JSON 정수. 소수 · 지수 · 불리언 · 문자열인 숫자 = `bad_request`.
@@ -145,13 +146,17 @@
 | `generation_mismatch` | 기대 세대가 다름 |
 | `lease_expired` | pending의 임대 지남 |
 | `handle_mismatch` | 시도 손잡이 · 호스트 인스턴스 nonce가 다름(**`abort:false`** — 잘못 친 손잡이는 진짜 시도를 알려 주지 않는다 · 진짜 시도는 임대가 끝낸다) |
-| `approver_required` | `requires_approver`인데 승인 기록이 아직 없음(결속은 pending 그대로) |
+| `approver_required` | `requires_approver`인데 승인 기록이 아직 없거나, 승인한 키가 호스트 목록에 더는 없음(S5 · 결속은 pending 그대로) |
 | `binding_revoked` | 철회됨 |
 | `membership_gone` | 조직 소속이 사라짐 |
 | `scope_forbidden` | 결속의 범위 밖 |
 | `role_forbidden` | `invited`가 소유자 · 관리자를 요구 |
 | `pin_type_forbidden` | `workspace`가 아님 · 없음 · 모름 |
 | `pin_reused` | `(host_id, pin_id)` 또는 `(host_id, app_key_hash)`가 이미 쓰였음 |
+| `approver_missing` | `approve_binding`에 `approval`이 없거나 객체가 아님 · `key_id` 또는 `sig`가 빔 |
+| `approver_unknown` | 서명한 키(`key_id`)가 그 호스트의 승인자 목록에 없음(`set_approver_pins`) |
+| `approval_bad_signature` | 서명이 `approve_binding`의 메시지(S1) · 그 키에 안 맞음 |
+| `not_pending` | 결속의 상태가 pending이 아님(확정됨 · 철회됨 · 끝남) — 승인은 pending 결속 · 한 세대에만(S3). pending 결속의 임대 지남은 보지 않고, 같은 세대의 두 번째 승인은 성공이다(이 낱말이 아님) |
 - `confirm` 실패 응답은 칸 `abort`(true/false)를 더한다 — `true`면 호스트가 `abort`를 부르고 핀을 정리한다(R8). 이 칸은 **오류 낱말이 아니다**. `confirm` aborting errors(이 목록의 오류만 `abort: true`, 그 밖은 `false` = 아직 pending · 다시 시도 가능):
 - **A** `invitation_unknown`, `invitation_expired`, `invitation_revoked`, `binding_unknown`, `binding_revoked`, `membership_gone`, `tuple_mismatch`, `generation_mismatch`, `lease_expired`
 
