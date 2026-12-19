@@ -113,6 +113,48 @@ async def work_item_in_scope(db, auth, org_id: uuid.UUID, work_item) -> None:
         raise _forbid()
 
 
+def project_query_in_scope(auth, project_id) -> None:
+    """a `project_id` a gateway session names in a query: the bound project only (an organization-wide binding judges the organization only; the caller's own project access check follows as for a person)."""
+    gw = gateway_of(auth)
+    if gw is None or project_id is None or gw.project_id is None:
+        return
+    if uuid.UUID(str(project_id)) != uuid.UUID(str(gw.project_id)):
+        raise _forbid()
+
+
+def story_in_scope(auth, project_id, *, detail: str = "Story not found") -> None:
+    """a story (or any project-owned thing) read by id: for a gateway session bound to a project it must be of that project, else the 404 of no such thing (a thing of another project is not told apart from none)."""
+    gw = gateway_of(auth)
+    if gw is None or gw.project_id is None:
+        return
+    if project_id is None or uuid.UUID(str(project_id)) != uuid.UUID(str(gw.project_id)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
+def refuse_unscoped_task_list(auth, *, story_id, ids) -> None:
+    """a gateway session lists the tasks of one story: without `story_id`, or with an `ids` batch, the list would be organization-wide — refused (403 `scope_forbidden`)."""
+    if gateway_of(auth) is None:
+        return
+    if story_id is None or ids is not None:
+        raise _forbid()
+
+
+async def story_id_in_scope(db, auth, org_id: uuid.UUID, story_id, *, detail: str = "Story not found") -> None:
+    """a story named by id (the tasks of a story, …): for a gateway session it must be a live story of the binding's organization and, when a project is bound, of that project — else the 404 of no such story."""
+    gw = gateway_of(auth)
+    if gw is None:
+        return
+    from sqlalchemy import select
+
+    from app.models.pm import Story
+
+    cond = [Story.id == story_id, Story.org_id == org_id, Story.deleted_at.is_(None)]
+    if gw.project_id is not None:
+        cond.append(Story.project_id == gw.project_id)
+    if (await db.execute(select(Story.id).where(*cond))).first() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
 def require_client_nonce(auth, client_nonce: str | None) -> None:
     gw = gateway_of(auth)
     if gw is not None and not client_nonce:

@@ -23,6 +23,34 @@ describe('/api/event-stream — REALTIME_URL 전환(story #2078)', () => {
     vi.unstubAllGlobals();
   });
 
+  // story 5216 (piece A): a second computer has no cookie — its gateway session token comes as `Authorization: Bearer` and goes on to the backend as it is (the backend verifies it).
+  describe('a second computer (gateway session token)', () => {
+    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const GATEWAY = `${b64({ alg: 'HS256', kid: 'gateway' })}.${b64({ sub: 'u' })}.sig`;
+    const call = (authorization: string) =>
+      GET(new Request('http://localhost/api/event-stream?member_id=m1', { headers: { authorization } }) as unknown as Parameters<typeof GET>[0]);
+
+    it('the Bearer is handed on unchanged with no cookie session asked', async () => {
+      h.getServerSession.mockResolvedValue(null);
+      const res = await call(`Bearer ${GATEWAY}`);
+      expect(res.status).toBe(200);
+      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${GATEWAY}`);
+      expect(h.getServerSession).not.toHaveBeenCalled();
+    });
+
+    it('a Bearer of another kind opens nothing here: the cookie session decides, as before', async () => {
+      h.getServerSession.mockResolvedValue(null);
+      const res = await call('Bearer not-a-gateway-token');
+      expect(res.status).toBe(401);
+      expect(global.fetch).not.toHaveBeenCalled();
+      h.getServerSession.mockResolvedValue({ access_token: 'cookie-tok' });
+      await call('Bearer sk_live_whatever');
+      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
+      expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer cookie-tok');
+    });
+  });
+
   it('인증 없으면 401 — 업스트림 호출 자체를 안 한다', async () => {
     h.getServerSession.mockResolvedValue(null);
     const res = await GET(new Request('http://localhost/api/event-stream') as unknown as Parameters<typeof GET>[0]);

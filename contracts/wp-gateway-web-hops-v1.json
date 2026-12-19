@@ -1,0 +1,11 @@
+{
+  "about": "story 5216 (piece A): the calls the WEB makes to the backend INSIDE one web line, carrying the second computer's session token unchanged (`Authorization: Bearer <token>` — the web opens nothing, the backend is the single verifier). The web half (apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts) runs the real route handler and holds its outgoing calls to this list; the backend half (backend/tests/test_5216_gateway_me_story_realdb.py) answers each of them with a real gateway token and holds the routes that take the gateway dependencies to this list. A hop added on either side without the other fails one of them.",
+  "version": 1,
+  "lines": {
+    "GET /api/stories/{id}": [
+      {"method": "GET", "path": "/api/v2/me", "query": [], "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"},
+      {"method": "GET", "path": "/api/v2/stories/{id}", "query": [], "why": "the story itself (a story of the bound project, else the 404 of no story)"},
+      {"method": "GET", "path": "/api/v2/tasks", "query": ["story_id"], "why": "the tasks of that one story (`story_id` required; nothing wider)"}
+    ]
+  }
+}

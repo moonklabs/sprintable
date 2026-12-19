@@ -218,15 +218,24 @@ def _routes_that_take_the_gateway_dependencies():
     return found
 
 
+# story 5216 (piece A): the hops the WEB makes with the second computer's token for a web line that is not a plain proxy — each is a backend route the web calls INSIDE one web line, never a row of the table.
+# `GET /api/stories/{id}` (the web route) asks `/me` (who · which project), the story, and the story's tasks. A new hop is a decision made here, with the web line that needs it.
+WEB_HOPS = {
+    ("GET", "/api/v2/me"): "the identity of every web route that reads `getOrgProjectAuthContext` / `getAuthContext` (the binding's organization and project only)",
+    ("GET", "/api/v2/stories/{id}"): "web `GET /api/stories/{id}`: the story itself",
+    ("GET", "/api/v2/tasks"): "web `GET /api/stories/{id}`: the tasks of that story (`story_id` required, nothing wider)",
+}
+
+
 async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_active_lines_of_the_allow_table():
-    """PO 12-18: a gateway session is refused by default, so the set of routes that CHOSE it is the whole of what it can reach — and it must be the active rows of the allow table, no more (a route
-    that took the dependency without its row), no fewer (a row switched on whose route does not answer a gateway session)"""
+    """PO 12-18: a gateway session is refused by default, so the set of routes that CHOSE it is the whole of what it can reach — and it must be the active rows of the allow table (plus the named
+    hops the web makes inside one web line, `WEB_HOPS`), no more (a route that took the dependency without its row), no fewer (a row switched on whose route does not answer a gateway session)"""
     import json
     import pathlib
 
     table = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-allow-v1.json").read_text())
     active = {(r["method"], r["backend_path"]) for r in table["allow"] if r["active"]}
-    assert len(active) == 9 and _routes_that_take_the_gateway_dependencies() == active
+    assert len(active) == 9 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS)
 
 
 async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a_bound_project():

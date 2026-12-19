@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.pagination import assemble_page, decode_cursor
-from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_project_scoped_org_id, get_verified_org_id
+from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_current_user_or_gateway, get_project_scoped_org_id, get_project_scoped_org_id_or_gateway, get_verified_org_id
 from app.dependencies.database import get_db, get_read_db
 from app.models.deletion_audit import DeletionAuditLog
 from app.models.pm import Goal, Story, StoryActivity, StoryComment
@@ -122,6 +122,14 @@ def _get_repo(
 # story #2451(§6 Phase3 A2): list_stories 전용 — kanban board 목록 조회는 create→self-read
 # 흐름이 약하고(replica lag 실측 0.86s, PO 승인) 최대 트래픽 자리라 read replica. 다른
 # 라우트가 공유하는 위 _get_repo(get_db)는 그대로 둔다(최소 diff).
+def _get_repo_or_gateway(
+    session: AsyncSession = Depends(get_db),
+    org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
+) -> StoryRepository:
+    """story 5216 (piece A): `_get_repo` for the routes a gateway session may read (`get_project_scoped_org_id_or_gateway`)."""
+    return StoryRepository(session, org_id)
+
+
 def _get_repo_read(
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_project_scoped_org_id),
@@ -1190,14 +1198,17 @@ async def get_workflow_line_metrics(
 @router.get("/{id}", response_model=StoryResponse)
 async def get_story(
     id: uuid.UUID,
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> StoryResponse:
     story = await repo.get(id)
     # story 4615 (Kadir qa:changes · PO): a deleted story reads as one that does not exist — the same 404, nothing of it (repo.get
     # does not filter deleted_at, and the MCP get_story reads through here)
     if story is None or story.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import story_in_scope
+
+    story_in_scope(auth, story.project_id)   # story 5216 (piece A): a gateway session reads the bound project's stories only (another project's = no story)
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
     await _attach_list_fields(repo.session, repo.org_id, [story])
     return StoryResponse.model_validate(story)
