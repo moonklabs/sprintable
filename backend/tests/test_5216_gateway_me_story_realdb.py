@@ -224,8 +224,7 @@ async def test_10_the_story_lines_after_the_line_ends_are_the_same_401():
 async def test_11_the_other_story_routes_still_refuse_a_gateway_session():
     s = await _scene(); w = s["w"]
     try:
-        for method, path, body in (("PATCH", f"/api/v2/stories/{s['sp']}", {"title": "x"}), ("DELETE", f"/api/v2/stories/{s['sp']}", None),
-                                   ("POST", "/api/v2/stories", {"title": "x"}), ("POST", f"/api/v2/stories/{s['sp']}/comments", {"content": "x"}), ("GET", f"/api/v2/tasks/{uuid.uuid4()}", None),
+        for method, path, body in (("DELETE", f"/api/v2/stories/{s['sp']}", None), ("GET", f"/api/v2/tasks/{uuid.uuid4()}", None),
                                    ("POST", "/api/v2/tasks", {"story_id": str(s["sp"]), "title": "x"})):
             r = await _call(w, s["tok"], method, path, json=body)
             assert r.status_code == 403 and _word(r) == "gateway_route_not_allowed", (method, path, r.status_code, r.text[:200])
@@ -251,8 +250,10 @@ async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gatewa
                 if hop["query"]:
                     assert hop["query"] == ["story_id"]
                     path += f"?story_id={s['sp']}"
-                r = await _call(w, s["tok"], hop["method"], path)
-                assert r.status_code == 200, (line, hop, r.status_code, r.text[:200])
+                body = {("POST", "/api/v2/stories"): {"project_id": str(s["p"]), "org_id": str(s["org"]), "title": "a hop"}, ("PATCH", "/api/v2/stories/{id}"): {"title": "a hop"},
+                        ("PATCH", "/api/v2/stories/{id}/status"): {"status": "in-progress"}, ("POST", "/api/v2/stories/{id}/comments"): {"content": "a hop"}}.get((hop["method"], hop["path"]))
+                r = await _call(w, s["tok"], hop["method"], path, json=body)
+                assert r.status_code in ((201,) if hop["method"] == "POST" else (200,)), (line, hop, r.status_code, r.text[:200])
     finally:
         await _close(s["engine"], w)
 

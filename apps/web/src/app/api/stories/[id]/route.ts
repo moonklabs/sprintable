@@ -8,6 +8,7 @@ import { handleApiError } from '@/lib/api-error';
 import { apiSuccess, ApiErrors } from '@/lib/api-response';
 import { getAuthContext, getOrgProjectAuthContext } from '@/lib/auth-helpers';
 import { createStoryRepository } from '@/lib/storage/factory';
+import { gatewayBearer } from '@/lib/gateway-token';
 import { NotificationService } from '@/services/notification.service';
 
 // story #2315 AC1: BE(`references{stored, dropped[]}`)의 형제 필드 — `parseDroppedReferences`
@@ -73,9 +74,11 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
     const actorId = me.id;
     const orgId = me.org_id;
+    // story 5216 (piece B2): a second computer's edit makes the three calls above and nothing more — the activity record below is a separate backend call that is not one of its lines
+    const secondComputer = gatewayBearer(request.headers.get('authorization')) !== null;
 
     // 담당자 변경 알림 + activity log
-    if ('assignee_id' in body && body.assignee_id !== before.assignee_id) {
+    if (!secondComputer && 'assignee_id' in body && body.assignee_id !== before.assignee_id) {
       const newAssigneeId = body.assignee_id as string | null;
       const oldAssigneeId = before.assignee_id as string | null;
 
@@ -93,12 +96,12 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     }
 
     // 상태 변경 activity log
-    if (body.status && body.status !== before.status) {
+    if (!secondComputer && body.status && body.status !== before.status) {
       service.logActivity({ story_id: id, org_id: orgId, actor_id: actorId, action_type: 'status_changed', old_value: before.status as string, new_value: body.status }).catch(() => {});
     }
 
     // 제목 변경 activity log
-    if (body.title && body.title !== before.title) {
+    if (!secondComputer && body.title && body.title !== before.title) {
       service.logActivity({ story_id: id, org_id: orgId, actor_id: actorId, action_type: 'title_changed', old_value: before.title ?? null, new_value: body.title }).catch(() => {});
     }
 

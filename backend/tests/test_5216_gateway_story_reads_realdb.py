@@ -154,7 +154,7 @@ async def test_07_the_neighbours_of_these_lines_still_refuse_a_gateway_session()
     try:
         for method, path, body in (("GET", f"/api/v2/stories/{s['sp']}/attachment-suggestions", None), ("GET", "/api/v2/stories/workflow-line/status", None),
                                    ("GET", f"/api/v2/stories/{s['sp']}/reference-candidates", None), ("GET", f"/api/v2/stories/{s['sp']}/rejected-relations", None),
-                                   ("POST", f"/api/v2/stories/{s['sp']}/comments", {"content": "x"}), ("PATCH", "/api/v2/stories/bulk", [])):
+                                   ("PATCH", "/api/v2/stories/bulk", [])):
             r = await _call(w, s["tok"], method, path, json=body)
             assert r.status_code == 403 and _word(r) == "gateway_route_not_allowed", (method, path, r.status_code, r.text[:160])
     finally:
