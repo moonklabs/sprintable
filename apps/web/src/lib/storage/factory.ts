@@ -15,6 +15,7 @@ import type {
   IStorageService,
 } from '@sprintable/core-storage';
 import { STORAGE_PROVIDER } from './config';
+import { gatewayBearer } from '../gateway-token';
 
 async function getSpAt(): Promise<string> {
   try {
@@ -25,6 +26,9 @@ async function getSpAt(): Promise<string> {
     if (xApiKey) return xApiKey;
     const authHeader = headerStore.get('authorization');
     if (authHeader?.startsWith('Bearer sk_live_')) return authHeader.slice(7);
+    // story 5216 (piece A): a second computer's session token goes on to the backend as it is (the backend is the one that verifies it)
+    const gatewayToken = gatewayBearer(authHeader);
+    if (gatewayToken) return gatewayToken;
     // OAuth 세션: sp_at 쿠키
     const store = await cookies();
     return store.get('sp_at')?.value ?? '';

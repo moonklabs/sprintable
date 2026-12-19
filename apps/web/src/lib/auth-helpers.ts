@@ -205,7 +205,7 @@ async function resolveApiKeyAuthContext(rawApiKey: string): Promise<AuthContext 
   try {
     const { fastapiCall } = await import('@sprintable/storage-api');
     const apiKeyMember = await fastapiCall<{
-      id: string; org_id: string; project_id: string; project_name: string;
+      id: string; org_id: string; project_id: string | null; project_name: string | null;
       type: 'human' | 'agent'; scope?: string[];
     }>('GET', '/api/v2/me', rawApiKey);
 
@@ -216,7 +216,8 @@ async function resolveApiKeyAuthContext(rawApiKey: string): Promise<AuthContext 
     return {
       id: apiKeyMember.id,
       org_id: apiKeyMember.org_id,
-      project_id: apiKeyMember.project_id,
+      // story 5216 (piece A): a second computer bound to the whole organization has no project — `null` from `/me` is the empty string here, as for a person with none (never a default project)
+      project_id: apiKeyMember.project_id ?? '',
       project_name: apiKeyMember.project_name ?? '',
       type: apiKeyMember.type,
       scope: apiKeyMember.scope,

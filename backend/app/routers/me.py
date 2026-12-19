@@ -6,7 +6,7 @@ from sqlalchemy import update as sa_update
 from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.auth import AuthContext, get_current_user
+from app.dependencies.auth import AuthContext, get_current_user, get_current_user_or_gateway
 from app.dependencies.database import get_db
 from app.routers.auth import _OAUTH_CONFIGS
 from app.models.member import Member
@@ -144,12 +144,44 @@ async def revoke_my_api_key(
     return {"ok": True}
 
 
+async def _gateway_me(session: AsyncSession, gw, member_id: uuid.UUID | None) -> MeResponse:
+    """story 5216 (piece A): who a gateway session is, for the web routes that read `me` (story / doc create, the lists …). ONLY what the binding says: its organization, its project (null = the whole
+    organization — never another project, never a default one), the person's seat id in that organization, and the line's role (org role · project role · the binding's cap, already the lowest). Nothing
+    of the account's settings (e-mail, password, providers, 2-step) — a second computer is not a settings screen. A `member_id` other than the person's own seat is refused like any other person's."""
+    org_id = uuid.UUID(str(gw.org_id))
+    account = uuid.UUID(str(gw.user_id))
+    seat = (await session.execute(
+        select(OrgMember.id).where(OrgMember.org_id == org_id, OrgMember.user_id == account, OrgMember.deleted_at.is_(None))
+    )).scalar_one_or_none()
+    if seat is None or (member_id is not None and member_id != seat):
+        raise HTTPException(status_code=403, detail="scope_forbidden")
+    name = (await session.execute(
+        select(Member.name).where(Member.user_id == account, Member.org_id == org_id, Member.type == "human", Member.deleted_at.is_(None))
+    )).scalar_one_or_none()
+    if name is None:
+        name = (await session.execute(select(User.display_name).where(User.id == account))).scalar_one_or_none()
+    project_id = uuid.UUID(str(gw.project_id)) if gw.project_id is not None else None
+    project_name = None
+    if project_id is not None:
+        project_name = (await session.execute(
+            select(Project.name).where(Project.id == project_id, Project.org_id == org_id, Project.deleted_at.is_(None))
+        )).scalar_one_or_none()
+    return MeResponse(
+        id=seat, org_id=org_id, project_id=project_id, project_name=project_name, user_id=account, name=name, type="human", role=gw.role, is_active=True,
+    )
+
+
 @router.get("", response_model=MeResponse)
 async def get_me(
     member_id: uuid.UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> MeResponse:
+    from app.services.gateway_scope import gateway_of
+
+    gw = gateway_of(auth)
+    if gw is not None:
+        return await _gateway_me(session, gw, member_id)
     uid = uuid.UUID(auth.user_id)
     is_api_key = bool(auth.claims.get("app_metadata", {}).get("api_key_id"))
 

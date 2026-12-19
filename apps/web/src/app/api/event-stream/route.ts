@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/db/server';
 import { fastapiBaseUrl } from '@/lib/fastapi-url';
+import { gatewayBearer } from '@/lib/gateway-token';
 
 const FASTAPI_URL = () => fastapiBaseUrl();
 
@@ -26,7 +27,9 @@ const EVENT_STREAM_UPSTREAM_URL = () => process.env['REALTIME_URL'] || FASTAPI_U
 const UPSTREAM_HARD_TIMEOUT_MS = 55_000;
 
 export async function GET(request: NextRequest): Promise<Response> {
-  const session = await getServerSession();
+  // story 5216 (piece A): a second computer carries a gateway session token as `Authorization: Bearer` (no cookie) — it is handed to the backend as it is; the backend verifies it and judges the line.
+  const gatewayToken = gatewayBearer(request.headers.get('authorization'));
+  const session = gatewayToken ? { access_token: gatewayToken } : await getServerSession();
   if (!session?.access_token) {
     return NextResponse.json(
       { error: { code: 'UNAUTHORIZED', message: 'Authentication required' } },
