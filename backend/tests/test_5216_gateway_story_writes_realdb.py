@@ -390,3 +390,20 @@ async def test_17_create_with_an_epic_of_another_project_is_no_epic_and_makes_no
         assert (await _row(w, r.json()["id"])).epic_id == mine
     finally:
         await _close(s["engine"], w)
+
+
+async def test_18_status_and_comment_on_a_deleted_story_are_no_story_and_change_nothing():
+    """the «live story» of the status and the comment line: a story that was deleted answers the 404 of no story (the patch line has this in test_09) and nothing is written"""
+    s = await _scene(); w = s["w"]
+    try:
+        gone = await _story(w, s["org"], s["p"])
+        await w.sql("UPDATE stories SET deleted_at = now() WHERE id = :i", i=gone)
+        before = tuple(await _row(w, gone))
+        r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{gone}/status", json={"status": "in-progress"})
+        assert r.status_code == 404, (r.status_code, r.text[:160])
+        r = await _call(w, s["tok"], "POST", f"/api/v2/stories/{gone}/comments", json={"content": "x"})
+        assert r.status_code == 404, (r.status_code, r.text[:160])
+        assert tuple(await _row(w, gone)) == before
+        assert (await w.sql("SELECT count(*) FROM story_comments WHERE story_id = :s", s=gone)).scalar_one() == 0
+    finally:
+        await _close(s["engine"], w)
