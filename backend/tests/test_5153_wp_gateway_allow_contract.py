@@ -518,18 +518,22 @@ def test_the_story_reads_are_narrowed_to_the_bound_project_by_their_cells():
 
 
 def test_every_active_rows_scope_cell_names_server_tests_that_exist():
-    """the scope cell of an active row ends with `Tested: <file> test_NN · test_MM …`: each file is in backend/tests and holds each named test — a cell cannot cite a test that is not there (or was renamed away)."""
+    """the scope cell of an active read row holds one or more `Tested: <file>[.py] test_NN · test_MM …` citations: there is at least one, EACH marker parses completely (a malformed or oddly written one fails instead of being skipped),
+    and each file is in backend/tests and holds each named test — a cell cannot cite a test that is not there (or was renamed away)."""
     tests_dir = Path(__file__).resolve().parent
+    citation = re.compile(r"\s*(test_5\d{3}_[a-z0-9_]+?)(?:\.py)?((?:\s+test_\d\d(?!\d)(?:\s*·)?)+)")
     for r in _load()["allow"]:
         if not r["active"] or r["kind"] != "read":
             continue
         cell, where = r["resource_scope_check"], f'{r["method"]} {r["path"]}'
-        cited = re.findall(r"(test_5\d{3}_[a-z0-9_]+\.py)((?:\s*(?:·\s*)?test_\d\d)+)", cell)
-        assert cited, f"{where}: the scope cell names no `Tested:` file"
-        for fname, nums in cited:
-            src = (tests_dir / fname).read_text(encoding="utf-8")
-            for n in re.findall(r"test_(\d\d)", nums):
-                assert re.search(rf"^(?:async )?def test_{n}_", src, re.M), f"{where}: {fname} holds no test_{n}_…"
+        parts = cell.split("Tested:")[1:]
+        assert parts, f"{where}: the scope cell names no `Tested:` citation"
+        for part in parts:
+            m = citation.match(part)
+            assert m, f"{where}: a `Tested:` marker is not followed by `<file> test_NN · …`: {part[:60]!r}"
+            src = (tests_dir / (m.group(1) + ".py")).read_text(encoding="utf-8")
+            for n in re.findall(r"test_(\d\d)", m.group(2)):
+                assert re.search(rf"^(?:async )?def test_{n}_", src, re.M), f"{where}: {m.group(1)}.py holds no test_{n}_…"
 
 
 HOPS = json.loads((ROOT / "contracts" / "wp-gateway-web-hops-v1.json").read_text(encoding="utf-8"))["lines"]
