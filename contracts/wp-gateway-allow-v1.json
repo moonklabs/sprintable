@@ -554,7 +554,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": "server (story 5216 B1, the backlog form of the same list: the web route sets `no_sprint` / `exclude_status` and proxies to `GET /api/v2/stories`): the bound project's unplanned stories only — `project_id` is required and must be the bound value (query_bound), another project and an `ids` batch are refused 403 `scope_forbidden`. Tested: test_5216_gateway_story_reads_realdb.py test_01 (the `no_sprint` · `status=backlog` forms) · test_03.",
+      "resource_scope_check": "server (story 5216 B1, the backlog form of the same list: the web route sets `no_sprint` / `exclude_status` and proxies to `GET /api/v2/stories`): the bound project's unplanned stories only — `project_id` is required and must be the bound value (query_bound), another project and an `ids` batch are refused 403 `scope_forbidden`. Tested: test_5216_gateway_story_reads_realdb.py test_01 · test_03. (test_01 holds the `no_sprint` and `status=backlog` forms of the list.)",
       "blank_cells": [],
       "active": true
     },

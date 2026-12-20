@@ -521,7 +521,8 @@ def test_every_active_rows_scope_cell_names_server_tests_that_exist():
     """the scope cell of an active read row holds one or more `Tested: <file>[.py] test_NN · test_MM …` citations: there is at least one, EACH marker parses completely (a malformed or oddly written one fails instead of being skipped),
     and each file is in backend/tests and holds each named test — a cell cannot cite a test that is not there (or was renamed away)."""
     tests_dir = Path(__file__).resolve().parent
-    citation = re.compile(r"\s*(test_5\d{3}_[a-z0-9_]+?)(?:\.py)?((?:\s+test_\d\d(?!\d)(?:\s*·)?)+)")
+    # the citation runs to the end of its sentence: nothing but the closing full stop (or the end of the cell) may follow the last number, so no part of it is skipped
+    citation = re.compile(r"\s*(test_5\d{3}_[a-z0-9_]+?)(?:\.py)?((?:\s+test_\d\d(?!\d))(?:\s*·\s*test_\d\d(?!\d))*)(?=\.(?:\s|$)|$)")
     for r in _load()["allow"]:
         if not r["active"] or r["kind"] != "read":
             continue
