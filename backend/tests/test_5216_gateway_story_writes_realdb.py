@@ -136,6 +136,7 @@ async def test_07_patch_changes_the_listed_fields_of_a_story_of_the_binding():
         assert (row.title, row.description, row.acceptance_criteria, row.priority, row.story_points) == ("new title", "dd", "aa", "low", 5)
         stale = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}", json={"title": "again", "expected_updated_at": "2000-01-01T00:00:00Z"})
         assert stale.status_code == 409, stale.text[:200]                     # the optimistic-concurrency field is allowed and works as for a person
+        assert (await _row(w, s["sp"])).title == "new title"                   # and the refused edit changed nothing
     finally:
         await _close(s["engine"], w)
 
