@@ -285,6 +285,8 @@ async def resolve_bare_number_story_targets(
             Story.org_id == org_id,
             Story.project_id == project_id,
             Story.story_number.in_(numbers),
+            # story 5219: a deleted story is not a target — a bare number must not link to (or draw a card for) a story in the bin
+            Story.deleted_at.is_(None),
         )
     )).all()
     return {row.story_number: row.id for row in rows}
