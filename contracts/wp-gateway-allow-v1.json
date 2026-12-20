@@ -889,7 +889,8 @@
           "acceptance_criteria",
           "priority",
           "story_points",
-          "expected_updated_at"
+          "expected_updated_at",
+          "position"
         ],
         "scope_bound": [],
         "rejected": {
@@ -899,7 +900,6 @@
           "sprint_id": "v1 out",
           "assignee_id": "v1 does not assign",
           "assignee_ids": "v1 does not assign",
-          "position": "v1 out",
           "success_hypothesis": "v1 out",
           "metric_definition": "v1 out",
           "measure_after": "v1 out",

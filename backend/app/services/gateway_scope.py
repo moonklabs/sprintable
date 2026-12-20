@@ -170,7 +170,7 @@ def bound_project_of(auth):
 # the body fields of the story write lines a gateway session may send — the allow table's `body.allowed` + `body.scope_bound` (contracts/wp-gateway-allow-v1.json), kept here so the SERVER refuses the rest (the daemon
 # refuses them first; the server is the single verifier and does not rely on that)
 STORY_CREATE_FIELDS = frozenset({"title", "description", "acceptance_criteria", "priority", "story_points", "epic_id", "project_id", "org_id"})
-STORY_PATCH_FIELDS = frozenset({"title", "description", "acceptance_criteria", "priority", "story_points", "expected_updated_at"})
+STORY_PATCH_FIELDS = frozenset({"title", "description", "acceptance_criteria", "priority", "story_points", "expected_updated_at", "position"})
 
 
 # the body fields of the doc write lines a gateway session may send — the allow table's `body.allowed` + `body.scope_bound` (contracts/wp-gateway-allow-v1.json); a drift test pins them to the table
