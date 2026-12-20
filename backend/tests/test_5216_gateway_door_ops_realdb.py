@@ -218,10 +218,65 @@ async def test_08_the_door_reads_a_hosts_open_lines_oldest_first_and_marks_them_
         open_ = await _ops(s, ops.open_revokes, host_id=host)
         assert [o["binding_id"] for o in open_] == [str(s["b"][0]), str(extra[0])]                 # this host's two, oldest first; the other host's is not here
         assert set(open_[0]) == {"outbox_id", "binding_id", "pin_id", "generation"} and isinstance(open_[0]["generation"], str)
-        assert (await _ops(s, ops.mark_revokes_delivered, outbox_ids=[open_[0]["outbox_id"]])) == 1
-        assert (await _ops(s, ops.mark_revokes_delivered, outbox_ids=[open_[0]["outbox_id"]])) == 0       # told once
+        assert (await _ops(s, ops.mark_revokes_delivered, host_id=host, outbox_ids=[open_[0]["outbox_id"]])) == 1
+        assert (await _ops(s, ops.mark_revokes_delivered, host_id=host, outbox_ids=[open_[0]["outbox_id"]])) == 0       # told once
         assert [o["binding_id"] for o in await _ops(s, ops.open_revokes, host_id=host)] == [str(extra[0])]
         assert [o["binding_id"] for o in await _ops(s, ops.open_revokes, host_id="host-other")] == [str(foreign[0])]
-        assert await _ops(s, ops.mark_revokes_delivered, outbox_ids=[]) == 0
+        assert await _ops(s, ops.mark_revokes_delivered, host_id=host, outbox_ids=[]) == 0
     finally:
         await _close(s["engine"], w)
+
+
+async def _outbox_of_host(w, host):
+    return [tuple(r) for r in (await w.sql("SELECT binding_id, pin_id, generation FROM gateway_revoke_outbox WHERE host_id = :h ORDER BY id", h=host)).all()]
+
+
+async def test_09_the_outbox_line_outlives_the_binding_the_organization_delete_takes_with_it():
+    """the real organization delete ends the bindings first (a line is written) and then the organization row goes, which cascades the binding rows away: the line must stay (it is the record the door pushes from)"""
+    s = await _scene(); w = s["w"]
+    try:
+        host = f"host-{uuid.uuid4().hex[:10]}"
+        b = await _binding_on(w, host, org_id=s["org"], user_id=s["me"], project_id=None)
+        async with w.Session() as db:
+            assert b[0] in await bindings.revoke_bindings_of_organization(db, org_id=s["org"])        # (the scene's own line goes with it)
+            await db.commit()
+        revoked_gen = await _generation(w, b[0])
+        await w.sql("DELETE FROM organizations WHERE id = :o", o=s["org"])
+        assert (await w.sql("SELECT count(*) FROM gateway_bindings WHERE id = :i", i=b[0])).scalar_one() == 0, "the binding row went with the organization"
+        assert await _outbox_of_host(w, host) == [(b[0], b[2], revoked_gen)]
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_10_a_confirmed_binding_deleted_outright_leaves_one_line_and_nothing_else_does():
+    """a row that goes WITHOUT a revoking update (a hard delete of the account row) still tells the host: one line, the generation a revocation would have written; a pending or already-told binding adds nothing"""
+    s = await _scene(); w = s["w"]
+    try:
+        host = f"host-{uuid.uuid4().hex[:10]}"
+        confirmed = await _binding_on(w, host, org_id=s["org"], user_id=s["me"], project_id=None)
+        pending = await _binding_on(w, host, org_id=s["org"], user_id=s["me"], project_id=None, confirmed=False)
+        ended = await _binding_on(w, host, org_id=s["org"], user_id=s["me"], project_id=None)
+        async with w.Session() as db:
+            assert await bindings.revoke_binding(db, ended[0], "owner_release") is True
+            await db.commit()
+        ended_gen = await _generation(w, ended[0])
+        await w.sql("DELETE FROM gateway_bindings WHERE id IN (:a, :b, :c)", a=confirmed[0], b=pending[0], c=ended[0])
+        assert await _outbox_of_host(w, host) == [(ended[0], ended[2], ended_gen), (confirmed[0], confirmed[2], confirmed[4] + 1)]
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_11_the_door_marks_only_its_own_hosts_lines_told():
+    s = await _scene(); w = s["w"]
+    try:
+        host = s["b"][1]
+        mine = await _binding_on(w, host, org_id=s["org"], user_id=s["me"], project_id=None)
+        other = await _binding_on(w, "host-other", org_id=s["org"], user_id=s["me"], project_id=None)
+        for b, h in ((mine, host), (other, "host-other")):
+            await _ops(s, ops.revoke, host_id=h, binding_id=b[0], reason="owner_release")
+        ids = {r.binding_id: r.id for r in (await w.sql("SELECT id, binding_id FROM gateway_revoke_outbox WHERE binding_id IN (:a, :b)", a=mine[0], b=other[0])).all()}
+        assert await _ops(s, ops.mark_revokes_delivered, host_id=host, outbox_ids=[ids[mine[0]], ids[other[0]]]) == 1       # the other host's line is not this door's to mark
+        assert (await w.sql("SELECT delivered_at IS NOT NULL FROM gateway_revoke_outbox WHERE id = :i", i=ids[other[0]])).scalar_one() is False
+    finally:
+        await _close(s["engine"], w)
+

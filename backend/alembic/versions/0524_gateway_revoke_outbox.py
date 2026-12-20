@@ -7,7 +7,12 @@ The door's process reads the rows a host has not been told about (`delivered_at 
 `snapshot` within 5 s (design §4.4 ②), so the outbox is «at least once», never «exactly once».
 
 `aborted` (a pending attempt given up) is not a revocation: no session ever came from it, so it writes nothing.
-New table + one trigger function + one trigger; nothing existing changes. Downgrade drops them.
+
+The line is a RECORD OF AN EVENT, so it has no foreign key to the binding: a binding row can go WITHOUT being revoked first, or right after (an organization delete ends its bindings and then
+the cascade of the organization row removes the rows; a hard delete of an account row cascades the same way) — a line tied to the row by `ON DELETE CASCADE` would vanish with it. A second trigger
+(AFTER DELETE, only a `confirmed` row — one a session could have come from) writes the line for a row that is deleted outright, with the generation a revocation would have written (the old one + 1;
+nothing wrote it, and the host only needs to see the number move past the one it holds). A row that was revoked first already has its line (`ON CONFLICT DO NOTHING` keeps it one).
+New table + two trigger functions + two triggers; nothing existing changes. Downgrade drops them.
 
 Revision ID: 0524
 Revises: 0523
@@ -28,7 +33,7 @@ def upgrade() -> None:
     op.create_table(
         "gateway_revoke_outbox",
         sa.Column("id", sa.BigInteger(), sa.Identity(always=True), primary_key=True),
-        sa.Column("binding_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("gateway_bindings.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("binding_id", postgresql.UUID(as_uuid=True), nullable=False),      # NO foreign key: the line outlives the row (see above)
         sa.Column("host_id", sa.Text(), nullable=False),
         sa.Column("pin_id", sa.Text(), nullable=False),
         sa.Column("generation", sa.BigInteger(), nullable=False),     # the generation the revocation WROTE (what the push carries and `revoke` answers)
@@ -48,14 +53,31 @@ def upgrade() -> None:
         $fn$
         """
     )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION gateway_revoke_outbox_write_deleted() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $fn$
+        BEGIN
+            INSERT INTO gateway_revoke_outbox (binding_id, host_id, pin_id, generation) VALUES (OLD.id, OLD.host_id, OLD.pin_id, OLD.generation + 1) ON CONFLICT (binding_id) DO NOTHING;
+            RETURN NULL;
+        END
+        $fn$
+        """
+    )
     op.execute("DROP TRIGGER IF EXISTS gateway_bindings_revoke_outbox ON gateway_bindings")
+    op.execute("DROP TRIGGER IF EXISTS gateway_bindings_revoke_outbox_deleted ON gateway_bindings")
     op.execute(
         "CREATE TRIGGER gateway_bindings_revoke_outbox AFTER UPDATE ON gateway_bindings FOR EACH ROW "
         "WHEN (NEW.state = 'revoked' AND OLD.state IS DISTINCT FROM 'revoked') EXECUTE FUNCTION gateway_revoke_outbox_write()"
     )
+    op.execute(
+        "CREATE TRIGGER gateway_bindings_revoke_outbox_deleted AFTER DELETE ON gateway_bindings FOR EACH ROW "
+        "WHEN (OLD.state = 'confirmed') EXECUTE FUNCTION gateway_revoke_outbox_write_deleted()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS gateway_bindings_revoke_outbox_deleted ON gateway_bindings")
     op.execute("DROP TRIGGER IF EXISTS gateway_bindings_revoke_outbox ON gateway_bindings")
+    op.execute("DROP FUNCTION IF EXISTS gateway_revoke_outbox_write_deleted()")
     op.execute("DROP FUNCTION IF EXISTS gateway_revoke_outbox_write()")
     op.drop_table("gateway_revoke_outbox")

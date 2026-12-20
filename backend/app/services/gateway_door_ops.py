@@ -138,12 +138,12 @@ async def open_revokes(db: AsyncSession, *, host_id: str, limit: int = 100) -> l
     return [{"outbox_id": r.id, "binding_id": str(r.binding_id), "pin_id": r.pin_id, "generation": str(r.generation)} for r in rows]
 
 
-async def mark_revokes_delivered(db: AsyncSession, *, outbox_ids: list[int]) -> int:
-    """after the push was written to the door: the rows are told (a push that is lost is caught up by `snapshot` — at least once, never silently dropped)"""
+async def mark_revokes_delivered(db: AsyncSession, *, host_id: str, outbox_ids: list[int]) -> int:
+    """after the push was written to the door: this host's rows are told (the same reach as `open_revokes`: a door never marks another host's line) (a push that is lost is caught up by `snapshot` — at least once, never silently dropped)"""
     if not outbox_ids:
         return 0
     result = await db.execute(
-        update(GatewayRevokeOutbox).where(GatewayRevokeOutbox.id.in_(outbox_ids), GatewayRevokeOutbox.delivered_at.is_(None)).values(delivered_at=datetime.now(timezone.utc))
+        update(GatewayRevokeOutbox).where(GatewayRevokeOutbox.id.in_(outbox_ids), GatewayRevokeOutbox.host_id == host_id, GatewayRevokeOutbox.delivered_at.is_(None)).values(delivered_at=datetime.now(timezone.utc))
         .execution_options(synchronize_session=False)
     )
     return result.rowcount or 0
