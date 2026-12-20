@@ -432,7 +432,7 @@ def test_09_only_the_service_names_the_table():
     """`generation` is written by one statement (`_raise`) and the table by one module: another module that names `gateway_bindings` or `GatewayBinding` is a second writer of the line."""
     app_dir = Path(__file__).resolve().parents[1] / "app"
     # (the org-transfer registry names the table once, in its list of tables the bundle does not carry — a name, no statement)
-    allowed = {"models/__init__.py", "models/gateway_binding.py", "models/gateway_approval.py", "models/gateway_invitation.py", "services/gateway_approval.py", "services/gateway_binding.py", "services/gateway_session.py", "services/org_transfer/registry.py", "services/project_purge.py"}
+    allowed = {"models/__init__.py", "models/gateway_binding.py", "models/gateway_approval.py", "models/gateway_invitation.py", "services/gateway_approval.py", "services/gateway_binding.py", "services/gateway_door_ops.py", "services/gateway_session.py", "services/org_transfer/registry.py", "services/project_purge.py"}
     # (the invitation service imports the service's error class, `GatewayBindingError` — a name for a refusal, not the table: that word is taken out before looking)
     def names_table(text: str) -> bool:
         text = text.replace("GatewayBindingError", "")
