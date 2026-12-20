@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import GATEWAY_SESSION_MINUTES, create_gateway_session_token
@@ -147,3 +147,35 @@ async def mark_revokes_delivered(db: AsyncSession, *, host_id: str, outbox_ids: 
         .execution_options(synchronize_session=False)
     )
     return result.rowcount or 0
+
+
+async def confirmed_self_accounts(db: AsyncSession, *, host_id: str, org_id: uuid.UUID) -> list[uuid.UUID]:
+    """the accounts of the `confirmed` `self` bindings of THIS host in this organization — who may be named the maker of an invited invitation (contract §3: the bullet on who makes an invitation)"""
+    rows = (await db.execute(
+        select(GatewayBinding.account_user_id).where(
+            GatewayBinding.host_id == host_id, GatewayBinding.org_id == org_id, GatewayBinding.kind == "self", GatewayBinding.state == "confirmed",
+        ).distinct()
+    )).scalars().all()
+    return list(rows)
+
+
+async def explain_refused_confirm(db: AsyncSession, *, binding_id: uuid.UUID, generation: int) -> tuple[str, bool]:
+    """the service's `confirm` answers one word (`refused`) for «one of the conditions of the statement did not hold»; the page has a word for each. Read the line again and say which: (word, aborts) — the
+    attempt is over for a binding that is gone, revoked or ended, for another generation, or for a lapsed lease; a wrong handle or host instance (`handle_mismatch`) leaves it pending (§6 · R8)."""
+    row = (await db.execute(
+        select(GatewayBinding.state, GatewayBinding.generation, GatewayBinding.revoked_reason, (GatewayBinding.lease_expires_at <= func.clock_timestamp()).label("lapsed")).where(GatewayBinding.id == binding_id)
+    )).one_or_none()
+    if row is None:
+        return "binding_unknown", True
+    if row.state == "revoked":
+        return "binding_revoked", True
+    if row.state == "aborted":
+        return ("lease_expired" if row.revoked_reason == "lease_expired" else "invitation_expired"), True
+    if row.generation != generation:
+        return "generation_mismatch", True
+    if row.state != "pending":
+        return "not_pending", False
+    if row.lapsed:
+        return "lease_expired", True
+    return "handle_mismatch", False
+

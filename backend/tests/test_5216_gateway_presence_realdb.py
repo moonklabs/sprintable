@@ -476,8 +476,8 @@ async def test_15_a_confirmation_that_proved_less_than_the_consume_needs_the_app
 async def test_16_no_route_and_no_module_but_the_steps_touch_the_presence_code():
     app_dir = Path(__file__).resolve().parents[1] / "app"
     importers = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if "gateway_presence" in p.read_text() and p.name != "gateway_presence.py")
-    # (the model package and the org-transfer list of tables not carried NAME it; the invitation steps are the one caller)
-    assert importers == ["models/__init__.py", "models/gateway_approval.py", "services/gateway_approval.py", "services/gateway_invitation.py", "services/org_transfer/registry.py"], importers
+    # (the model package and the org-transfer list of tables not carried NAME it; the invitation steps and the session door's handler — which is no web route — are the callers)
+    assert importers == ["models/__init__.py", "models/gateway_approval.py", "services/gateway_approval.py", "services/gateway_door_handler.py", "services/gateway_invitation.py", "services/org_transfer/registry.py"], importers
     from app.main import app
     paths = [getattr(r, "path", "").lower() for r in app.routes]
     assert not [p for p in paths if "gateway" in p or "presence-challenge" in p or "presence_challenge" in p or "presence-key" in p or "presence_key" in p], "no route of the web port answers a presence challenge or takes a presence key"

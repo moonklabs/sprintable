@@ -624,8 +624,8 @@ async def test_14_a_presence_is_spent_once_and_is_taken_only_for_its_own_step_t2
     # nothing reachable from the web port calls them: no router imports the module, and no route of the app mentions it (the door that holds it is a later piece)
     app_dir = Path(__file__).resolve().parents[1] / "app"
     importers = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if "gateway_invitation" in p.read_text() and p.name != "gateway_invitation.py")
-    # (the model package, the binding model's foreign key and the org-transfer list of tables not carried NAME it; none of them calls a step)
-    assert importers == ["models/__init__.py", "models/gateway_binding.py", "services/gateway_binding.py", "services/org_transfer/registry.py", "services/project_purge.py"], importers
+    # (the model package, the binding model's foreign key and the org-transfer list of tables not carried NAME it; none of them calls a step. The session door's handler — no web route — is the door that holds the steps)
+    assert importers == ["models/__init__.py", "models/gateway_binding.py", "services/gateway_binding.py", "services/gateway_door_handler.py", "services/org_transfer/registry.py", "services/project_purge.py"], importers
     from app.main import app
     paths = [getattr(r, "path", "") for r in app.routes]
     assert not [p for p in paths if "gateway" in p.lower()], "no route of the web port is a gateway invitation / consume / confirm"
