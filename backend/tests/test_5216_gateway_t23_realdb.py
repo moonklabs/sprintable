@@ -1,14 +1,15 @@
 """story 5216 (AC6 · S6) — design tests T23b and T23c, judged by the SERVER (real PG).
 
 T23b — a card answer reaches NO gate: a gateway session answering a card whose message carries an `approval_target` leaves every gate row exactly as it was, before and after the
-       work that follows the answer; and the routes that decide a gate (`/api/v2/gates/*`) are not routes a gateway session may call at all. A person's own session answering the
+       work that follows the answer; and every write route under `/api/v2/gates` (read from the app itself, so a route added later is covered) refuses a gateway session. A person's own session answering the
        same kind of card leaves the gates alone too (the baseline is the same).
-T23c — a story status change sent through a gateway session is judged by the same rules as the person's own: the merge gate / «done needs approval» answer is the same code, the story
-       ends in the same status, the same gate rows are made — and a story with nothing to gate moves in both.
+T23c — a story status change sent through a gateway session is judged by the same rules as the person's own: the «done needs approval» answer is the same code, the story
+       ends in the same status, the same approval request is parked — and a done the rule lets through (level `auto`) moves in both, each through the rule.
 """
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 
 from tests.test_5216_gateway_session_realdb import (  # noqa: F401  (fixtures + helpers of the session test)
@@ -80,18 +81,22 @@ async def test_01_t23b_a_card_answer_leaves_every_gate_as_it_was_before_and_afte
         await _close(s["engine"], w)
 
 
-async def test_02_t23b_the_routes_that_decide_a_gate_are_not_routes_a_gateway_session_may_call():
+async def test_02_t23b_every_route_that_changes_a_gate_is_refused_to_a_gateway_session():
     s = await _room_scene(); w = s["w"]
     try:
         story = await _story(w, s["org"], s["p"])
         gate = await _gate(w, s["org"], story)
         before = await _gates(w)
-        calls = (("POST", f"/api/v2/gates/{gate}/transition", {"status": "approved"}), ("POST", "/api/v2/gates/decisions", {}), ("POST", f"/api/v2/gates/{gate}/delegate", {}),
-                 ("POST", f"/api/v2/gates/{gate}/toss", {}), ("POST", f"/api/v2/gates/{gate}/withdraw", {}), ("POST", f"/api/v2/gates/{gate}/void", {}),
-                 ("POST", f"/api/v2/gates/{gate}/hold", {}), ("POST", f"/api/v2/gates/{gate}/reevaluate", {}), ("POST", "/api/v2/gates", {}))
-        for method, path, body in calls:
-            r = await _call(w, s["tok"], method, path, json=body)
-            assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), (method, path, r.status_code, r.text[:160])
+        # the routes are read from the app itself, so a gate route added later is covered without anyone remembering this test
+        routes = sorted({(m, r.path) for r in w.app.routes if getattr(r, "path", "").startswith("/api/v2/gates") for m in (getattr(r, "methods", None) or ()) if m in {"POST", "PUT", "PATCH", "DELETE"}})
+        assert len(routes) >= 15, routes                                       # the list is not empty by accident (decisions, transition, delegate, toss, withdraw, void, hold, override, undo, discuss …)
+        assert any(p.endswith("/decision") for _, p in routes) and any(p.endswith("/override") for _, p in routes), routes
+        for method, template in routes:
+            path = template
+            for name in set(re.findall(r"\{([^}:]+)(?::[^}]*)?\}", template)):
+                path = re.sub(r"\{" + re.escape(name) + r"(?::[^}]*)?\}", str(gate) if name in ("gate_id", "id") else str(uuid.uuid4()), path)
+            r = await _call(w, s["tok"], method, path, json={})
+            assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), (method, template, r.status_code, r.text[:160])
         assert await _gates(w) == before
     finally:
         await _close(s["engine"], w)
@@ -138,9 +143,17 @@ async def test_03_t23c_in_review_to_done_without_approval_is_the_same_answer_thr
         await _close(s["engine"], w)
 
 
-async def test_04_t23c_a_story_with_nothing_to_gate_moves_to_done_the_same_way_in_both(monkeypatch):
+async def test_04_t23c_a_done_the_rule_lets_through_moves_the_same_way_in_both_and_both_went_through_the_rule(monkeypatch):
+    from app.core.config import settings
+    from app.models.hitl import HitlGateConfig
+
+    monkeypatch.setattr(settings, "gate_config_enforce_enabled", True)
+    monkeypatch.setattr(settings, "gate_config_enforce_org_allowlist", "")
     s = await _story_scene(); w = s["w"]
     try:
+        async with w.Session() as db:                                          # the org's rule for a person's done: auto (no approval needed)
+            db.add(HitlGateConfig(org_id=s["org"], project_id=None, work_type="done", actor_type="human", level="auto"))
+            await db.commit()
         direct_story, gateway_story = await _story(w, s["org"], s["p"]), await _story(w, s["org"], s["p"])
         for sid in (direct_story, gateway_story):
             await w.sql("UPDATE stories SET status = 'in-review' WHERE id = :i", i=sid)
@@ -150,5 +163,8 @@ async def test_04_t23c_a_story_with_nothing_to_gate_moves_to_done_the_same_way_i
         assert (d.status_code, g.status_code) == (200, 200), (d.text[:200], g.text[:200])
         assert await _status(w, gateway_story) == await _status(w, direct_story) == "done"
         assert await _hitl_rows_of(w, gateway_story) == await _hitl_rows_of(w, direct_story) == []
+        for sid in (direct_story, gateway_story):                              # the rule WAS consulted for each (so «200» is not «the rule was off»)
+            rows = (await w.sql("SELECT resolved_level, outcome FROM hitl_gate_audit WHERE work_item_id = :i", i=sid)).all()
+            assert [tuple(r) for r in rows] == [("auto", "auto")], (sid, rows)
     finally:
         await _close(s["engine"], w)
