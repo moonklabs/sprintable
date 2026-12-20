@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import uuid
 
+import httpx
 import pytest
 
 from tests.test_5216_gateway_session_realdb import (  # noqa: F401  (fixtures + helpers of the session test)
     GOOD, _binding, _close, _dispose_global_engine_after_test, _no_rate_limit, _origin, _project, _token, _word, _world, anyio_backend, pytestmark,
 )
+from tests.test_4774_open_connections_recheck_realdb import _Server
 from tests.test_5216_gateway_conversation_lines_realdb import WEB_HOPS, _seat, _story
 
 pytestmark = pytestmark
@@ -242,13 +244,22 @@ async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gatewa
     contract = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-web-hops-v1.json").read_text())
     every = {(h["method"], h["path"]) for hops in contract["lines"].values() for h in hops}
     assert every == set(WEB_HOPS)
+    stream_hop = ("GET", "/api/v2/events/stream")   # the one hop that is a stream: opened (200 + `text/event-stream`, the head only) and closed, never read to its end
     s = await _scene(); w = s["w"]
     from tests.test_5216_gateway_story_relations_realdb import _doc   # (a doc of the bound project: the doc lines' hops are answered with it)
 
     doc = await _doc(w, s["org"], s["p"])
+    opened = 0
     try:
         for line, hops in contract["lines"].items():
             for hop in hops:
+                if (hop["method"], hop["path"]) == stream_hop:
+                    assert hop["query"] == ["member_id", "last_event_id"], hop
+                    opened += 1
+                    async with _Server(w.app) as srv, httpx.AsyncClient(timeout=10) as c:   # (the in-process client reads a whole answer: a stream is opened over a real socket, as recheck test_08 does)
+                        async with c.stream("GET", f"http://127.0.0.1:{srv.port}{hop['path']}?member_id={s['my_seat']}", headers={"Authorization": f"Bearer {s['tok']}", **GOOD}) as resp:
+                            assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/event-stream"), (line, resp.status_code, resp.headers.get("content-type"))
+                    continue
                 path = hop["path"].replace("{id}", str(doc if "/docs" in hop["path"] else s["sp"]))
                 if hop["path"] == "/api/v2/docs/preview":
                     path += f"?q={doc}"
@@ -261,6 +272,7 @@ async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gatewa
                         ("POST", "/api/v2/docs/{id}/comments"): {"content": "a hop"}}.get((hop["method"], hop["path"]))
                 r = await _call(w, s["tok"], hop["method"], path, json=body)
                 assert r.status_code in ((201,) if hop["method"] == "POST" else (200,)), (line, hop, r.status_code, r.text[:200])
+        assert opened == 1, "the stream hop is opened exactly once (one line of the contract carries it)"
     finally:
         await _close(s["engine"], w)
 

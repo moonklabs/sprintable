@@ -444,6 +444,8 @@ ACTIVE_ROWS = {
     ("POST", "/api/stories"), ("PATCH", "/api/stories/{id}"), ("PATCH", "/api/stories/{id}/status"), ("POST", "/api/stories/{id}/comments"),
     # story 5153 ① (piece 3): six doc reads (the comments, backlinks and write lines of docs stay off), from the server tests of 5216 C1
     ("GET", "/api/docs"), ("GET", "/api/docs/{id}"), ("GET", "/api/docs/{id}/summary"), ("GET", "/api/docs/{id}/updated-at"), ("GET", "/api/docs/{id}/revisions"), ("GET", "/api/docs/preview"),
+    # story 5153 ① (B4): the event stream — its query cell and its scope cell are filled from the server tests of 5216 S5 (test_5216_gateway_recheck_realdb.py test_08 · 09 · 10 · 16)
+    ("GET", "/api/event-stream"),
 }
 
 
@@ -488,6 +490,10 @@ def test_the_lexer_refuses_a_trailing_comment_that_holds_an_export():
 QUERY_KEY = re.compile(r"^[a-z_]{1,40}$")
 # a key that names WHO or WHICH ORGANIZATION asks is never a query key of a row — the gateway binds the person and the project itself
 FORBIDDEN_QUERY_KEYS = {"org_id", "organization_id", "member_id", "user_id", "api_key", "token", "access_token", "authorization", "as_member", "x_org_id", "x_project_id"}
+# ONE exception, decided with the PO (story 5153 ① B4, 12-20): the event stream is addressed by SEAT — the server requires `member_id` and the screen sends it — and the door's binding holds the project and the organization,
+# not a seat, so the door cannot bind it. It is carried ONLY on this row, never bound, and only because the server refuses any seat but the person's own (403, no stream; none named: 400) — held by the real-DB test named here,
+# which must exist, and by the row's scope cell naming it. Any other row naming who asks stays a failure.
+SEAT_KEY_EXCEPTIONS = {("GET", "/api/event-stream"): ("member_id", "test_16_a_gateway_stream_is_the_persons_own_seat_only")}
 
 
 def _proxy_target(r: dict) -> str:
@@ -629,7 +635,12 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         assert isinstance(q, list) and all(isinstance(k, str) for k in q), f"{where}: query is a list of keys"
         assert len(set(q)) == len(q), f"{where}: a key is listed twice"
         assert all(QUERY_KEY.match(k) for k in q + list(rejected)), f"{where}: a key outside [a-z_]{{1,40}} can never be carried as written"
-        assert not (set(q) | set(rejected)) & FORBIDDEN_QUERY_KEYS, f"{where}: a key that names who or which organization asks is never a row key"
+        seat_key, seat_test = SEAT_KEY_EXCEPTIONS.get((r["method"], r["path"]), (None, None))
+        assert not ((set(q) | set(rejected)) - {seat_key}) & FORBIDDEN_QUERY_KEYS, f"{where}: a key that names who or which organization asks is never a row key"
+        if seat_key:
+            assert seat_key in q and seat_key not in bound, f"{where}: the seat key is carried and never bound (the door has no seat to bind)"
+            assert seat_test in (ROOT / "backend" / "tests" / "test_5216_gateway_recheck_realdb.py").read_text(encoding="utf-8"), f"{where}: the test that holds the seat rule must exist"
+            assert seat_test.split("_a_gateway")[0] in r["resource_scope_check"].split("Tested:")[-1], f"{where}: the scope cell's «Tested:» sentence names the test that holds the seat rule"
         assert set(bound) <= set(q) and len(set(bound)) == len(bound), f"{where}: every bound key is one of the row's keys"
         assert not (set(q) & set(rejected)), f"{where}: a key is both carried and rejected"
         assert all(isinstance(v, str) and len(v) >= 20 for v in rejected.values()), f"{where}: a rejected key needs its reason"
@@ -642,7 +653,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 6 + 10 + 7 + 6, "the six conversation reads, the ten write rows, the seven story reads and the six doc reads have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 6 + 10 + 7 + 6 + 1, "the six conversation reads, the ten write rows, the seven story reads, the six doc reads and the event stream have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]

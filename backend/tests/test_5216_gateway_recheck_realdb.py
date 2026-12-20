@@ -10,7 +10,8 @@
   STREAM (design §4.4④ · AC5): the open stream of a gateway session asks its line before every send and every ≤5 s while quiet, and ends `access_revoked`:
     07 recheck matrix (the function both use): same line ok · revoked / seat gone → ended · project access gone → scope · a LOWER role is fine for a stream and not for a commit
     08 a real socket stream: the bound project's event is carried, another project's and an event no row vouches for are not; a revoke ends the QUIET stream within the timer; an event pushed after
-       the revoke is not delivered; the person's own stream is unchanged by all this (test_4774)."""
+       the revoke is not delivered; the person's own stream is unchanged by all this (test_4774).
+  (… 09 · 10 · 15: see their own lines below · 16 (story 5153 ① B4): the stream is the person's OWN seat's: another member's seat is 403, no seat is 400 — a binding of a project and a binding of the whole organization alike)"""
 from __future__ import annotations
 
 import asyncio
@@ -486,6 +487,23 @@ async def test_15_the_transient_replay_is_one_bundle_asked_after_its_read_and_be
         text_ = "\n".join(got)
         assert "T-AFTER-REVOKE" not in text_, got
         assert "access_revoked" in text_ and "gateway_session_ended" in text_, got
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_16_a_gateway_stream_is_the_persons_own_seat_only_another_members_seat_is_refused_and_no_seat_is_a_bad_request():
+    """story 5153 ① (B4): the second computer's event line is `GET /api/event-stream?member_id=<seat>`; the door cannot bind `member_id` (the binding holds the project and the organization), so THIS is where it is held:
+    the seat named must be the binding person's own (`_resolve_stream_member`: the seat's user is the session's user). Another member's seat → 403 and no stream; no seat → 400. Tested for a binding of a project and for
+    one of the whole organization. The control (the person's OWN seat opens a stream that carries events) is test_08."""
+    s = await _scene(); w = s["w"]
+    try:
+        wide = _token(s["me"], await _binding(w, org_id=s["org"], user_id=s["me"], project_id=None))
+        for name, tok in (("project", s["tok"]), ("organization", wide)):
+            other = await w.client.get(f"/api/v2/events/stream?member_id={s['mate_seat']}", headers={"Authorization": f"Bearer {tok}", **GOOD})
+            assert other.status_code == 403 and "another member's stream" in other.text, (name, other.status_code, other.text[:200])
+            assert "text/event-stream" not in other.headers.get("content-type", ""), name
+            none_named = await w.client.get("/api/v2/events/stream", headers={"Authorization": f"Bearer {tok}", **GOOD})
+            assert none_named.status_code == 400 and "member_id" in none_named.text, (name, none_named.status_code, none_named.text[:200])
     finally:
         await _close(s["engine"], w)
 
