@@ -145,7 +145,7 @@ async def test_08_patch_refuses_every_field_the_allow_table_does_not_list_and_ch
     try:
         before = tuple(await _row(w, s["sp"]))
         for field, value in (("status", "done"), ("attachments", []), ("epic_id", str(uuid.uuid4())), ("sprint_id", str(uuid.uuid4())), ("assignee_id", str(s["my_seat"])), ("assignee_ids", []),
-                             ("position", 1), ("success_hypothesis", "h"), ("metric_definition", {"metric": "m", "source": "manual", "target": 1, "direction": "up"}), ("measure_after", "2030-01-01T00:00:00Z"), ("force_overwrite", True),
+                             ("success_hypothesis", "h"), ("metric_definition", {"metric": "m", "source": "manual", "target": 1, "direction": "up"}), ("measure_after", "2030-01-01T00:00:00Z"), ("force_overwrite", True),
                              ("description_append", "x"), ("acceptance_criteria_append", "x"), ("restore_description", True), ("is_excluded", True), ("allow_shrink", True),
                              ("human_owner_member_id", str(s["my_seat"])), ("declared_scope_paths", ["a/**"]), ("meeting_id", str(uuid.uuid4())), ("a_key_nobody_knows", 1)):
             r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}", json={"title": "changed", field: value})
@@ -169,6 +169,46 @@ async def test_09_patch_of_another_projects_story_or_a_deleted_one_is_no_story_a
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
         r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}?project_id={s['q']}", json={"title": "x"})
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
+    finally:
+        await _close(s["engine"], w)
+
+
+# ── position (the board's «move inside the same column»: the 5153 request) ───────────────────────────────────────────────────────────────────
+
+async def _position(w, story_id):
+    return (await w.sql("SELECT position FROM stories WHERE id = :i", i=story_id)).scalar_one()
+
+
+async def test_09b_position_moves_one_story_of_the_binding_and_nothing_next_to_it():
+    s = await _scene(); w = s["w"]
+    try:
+        neighbour = await _story(w, s["org"], s["p"])
+        await w.sql("UPDATE stories SET position = 10 WHERE id = :i", i=s["sp"])
+        await w.sql("UPDATE stories SET position = 20 WHERE id = :i", i=neighbour)
+        before_row, before_neighbour = tuple(await _row(w, s["sp"])), tuple(await _row(w, neighbour))
+        r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}", json={"position": 25})
+        assert r.status_code == 200, r.text[:300]
+        assert await _position(w, s["sp"]) == 25
+        assert await _position(w, neighbour) == 20                                              # the neighbour's line is untouched
+        assert tuple(await _row(w, s["sp"])) == before_row and tuple(await _row(w, neighbour)) == before_neighbour
+        r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{s['sp']}", json={"position": 5, "title": "moved"})   # with a listed field in the same body
+        assert r.status_code == 200 and await _position(w, s["sp"]) == 5, r.text[:300]
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_09c_position_of_another_projects_deleted_or_missing_story_is_no_story_and_changes_nothing():
+    s = await _scene(); w = s["w"]
+    try:
+        gone = await _story(w, s["org"], s["p"])
+        await w.sql("UPDATE stories SET deleted_at = now() WHERE id = :i", i=gone)
+        for sid in (s["sq"], s["sr"], s["foreign"], gone):
+            await w.sql("UPDATE stories SET position = 10 WHERE id = :i", i=sid)
+        for sid in (s["sq"], s["sr"], s["foreign"], gone, uuid.uuid4()):
+            r = await _call(w, s["tok"], "PATCH", f"/api/v2/stories/{sid}", json={"position": 99})
+            assert r.status_code == 404, (sid, r.status_code, r.text[:160])
+        for sid in (s["sq"], s["sr"], s["foreign"], gone):
+            assert await _position(w, sid) == 10, sid
     finally:
         await _close(s["engine"], w)
 
