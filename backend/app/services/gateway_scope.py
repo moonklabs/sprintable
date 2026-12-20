@@ -173,6 +173,12 @@ STORY_CREATE_FIELDS = frozenset({"title", "description", "acceptance_criteria", 
 STORY_PATCH_FIELDS = frozenset({"title", "description", "acceptance_criteria", "priority", "story_points", "expected_updated_at"})
 
 
+# the body fields of the doc write lines a gateway session may send — the allow table's `body.allowed` + `body.scope_bound` (contracts/wp-gateway-allow-v1.json); a drift test pins them to the table
+DOC_CREATE_FIELDS = frozenset({"title", "slug", "content", "content_format", "icon", "tags", "parent_id", "project_id", "org_id"})
+DOC_PATCH_FIELDS = frozenset({"title", "content", "icon", "tags", "expected_updated_at", "parent_id", "sort_order", "content_format"})
+DOC_COMMENT_FIELDS = frozenset({"content"})
+
+
 async def refuse_body_fields(auth, request, allowed: frozenset[str]) -> None:
     """a gateway session's write body carries only the fields the allow table lists: any other KEY the caller SENT is refused with 403 `scope_forbidden` — never silently dropped (the schema ignores keys it does not
     know, so the check reads the raw body keys, not the parsed model). A body that is not a JSON object is refused too. (A key sent twice is the daemon's to refuse: it is gone once the body is parsed.)"""
@@ -182,8 +188,14 @@ async def refuse_body_fields(auth, request, allowed: frozenset[str]) -> None:
         raise _forbid()
     import json
 
+    def _no_duplicates(pairs):
+        keys = [k for k, _v in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a key sent twice")   # the parsers keep the LAST of a repeated key — what was checked and what is applied could differ: refused
+        return dict(pairs)
+
     try:
-        raw = json.loads((await request.body()) or b"null")
+        raw = json.loads((await request.body()) or b"null", object_pairs_hook=_no_duplicates)
     except ValueError:
         raise _forbid() from None
     if not isinstance(raw, dict) or (set(raw) - allowed):
@@ -270,6 +282,40 @@ async def links_in_scope(db, auth, org_id: uuid.UUID, content: str | None) -> No
         else:
             raise _forbid()
     stories |= set(await linked_pr_url_story_ids(db, org_id=org_id, content=content))
+    if not await _inside(Story, stories) or not await _inside(Doc, docs):
+        raise _forbid()
+
+
+async def doc_content_in_scope(db, auth, org_id: uuid.UUID, content: str | None) -> None:
+    """a doc's content becomes references in EVERY form the store reads (`doc_content_extracted_refs`: the HTML wiki link / page embed, the HTML `entity:` link, the markdown token): for a gateway
+    session each target must be a live story / doc of the binding's organization and, when a project is bound, of that project — a target of any other kind, or outside, is refused."""
+    gw = gateway_of(auth)
+    if gw is None or not content:
+        return
+    from sqlalchemy import select
+
+    from app.models.doc import Doc
+    from app.models.pm import Story
+    from app.services.mention_parser import doc_content_extracted_refs
+
+    stories: set[uuid.UUID] = set()
+    docs: set[uuid.UUID] = set()
+    for kind, ident, _form, _how in doc_content_extracted_refs(content):
+        if kind == "story":
+            stories.add(ident)
+        elif kind == "doc":
+            docs.add(ident)
+        else:
+            raise _forbid()
+
+    async def _inside(model, ids) -> bool:
+        if not ids:
+            return True
+        cond = [model.id.in_(ids), model.org_id == org_id, model.deleted_at.is_(None)]
+        if gw.project_id is not None:
+            cond.append(model.project_id == gw.project_id)
+        return len((await db.execute(select(model.id).where(*cond))).all()) == len(ids)
+
     if not await _inside(Story, stories) or not await _inside(Doc, docs):
         raise _forbid()
 

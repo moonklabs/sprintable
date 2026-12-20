@@ -187,8 +187,7 @@ async def test_10_the_neighbours_of_these_lines_still_refuse_a_gateway_session()
     s = await _docs_scene(); w = s["w"]
     try:
         d = s["dp"]
-        for method, path, body in (("POST", "/api/v2/docs", {"title": "x"}), ("PATCH", f"/api/v2/docs/{d}", {"title": "x"}), ("DELETE", f"/api/v2/docs/{d}", None),
-                                   ("POST", f"/api/v2/docs/{d}/comments", {"content": "x"}), ("GET", f"/api/v2/docs/{d}/share", None), ("POST", f"/api/v2/docs/{d}/share", None),
+        for method, path, body in (("DELETE", f"/api/v2/docs/{d}", None), ("GET", f"/api/v2/docs/{d}/share", None), ("POST", f"/api/v2/docs/{d}/share", None),
                                    ("POST", f"/api/v2/docs/{d}/transition", {"status": "pending"}), ("POST", "/api/v2/docs/reorder", {}), ("POST", f"/api/v2/docs/{d}/assets", {}),
                                    ("POST", f"/api/v2/docs/{d}/concept-approval", {})):
             r = await _call(w, s["tok"], method, path, json=body)

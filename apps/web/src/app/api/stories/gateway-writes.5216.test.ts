@@ -100,4 +100,15 @@ describe('story writes with a second computer token — web → backend', () => 
     const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v2/stories')!;
     expect(JSON.parse(made.body!)).toMatchObject({ project_id: PROJECT, org_id: ORG, title: 'new' });
   });
+
+  it('the create sends the allow table\'s fields only: a key outside them would be refused by the backend, so the web must not add one (piece C2 closes the gap piece B2 left: the body\'s keys were not held)', async () => {
+    const allow = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as {
+      allow: Array<{ method: string; path: string; body: { allowed: string[]; scope_bound: string[] } | null }>;
+    };
+    const b = allow.allow.find((r) => r.method === 'POST' && r.path === '/api/stories')!.body!;
+    const ok = new Set([...b.allowed, ...b.scope_bound]);
+    await createPOST(send('/api/stories', 'POST', { title: 'new', project_id: PROJECT, description: 'd', priority: 'high', story_points: 3 }));
+    const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v2/stories')!;
+    for (const k of Object.keys(JSON.parse(made.body!))) expect(ok.has(k), `sent key «${k}» is not on the allow table`).toBe(true);
+  });
 });

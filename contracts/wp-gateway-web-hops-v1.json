@@ -281,6 +281,48 @@
         "query": [],
         "why": "the preview of a live doc of the binding (by slug or id)"
       }
+    ],
+    "POST /api/docs": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/docs",
+        "query": [],
+        "why": "create: `project_id` and `org_id` named by the caller (never filled in), the allow table's fields only, in the bound project"
+      }
+    ],
+    "PATCH /api/docs/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "edit a live doc of the binding, the allow table's fields only"
+      }
+    ],
+    "POST /api/docs/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/docs/{id}/comments",
+        "query": [],
+        "why": "comment on a live doc of the binding"
+      }
     ]
   }
 }

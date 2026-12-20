@@ -937,8 +937,12 @@ async def create_story(
     # story 5216 (piece B2): a gateway session creates with the allow table's fields only, in the project it is bound to — `project_id` and `org_id` are required by the schema (the server never fills a default one)
     from app.services.gateway_scope import STORY_CREATE_FIELDS, project_query_in_scope, refuse_body_fields
 
+    from app.services.gateway_scope import links_in_scope
+
     await refuse_body_fields(auth, request, STORY_CREATE_FIELDS)
     project_query_in_scope(auth, body.project_id)
+    for _text in (body.description, body.acceptance_criteria):   # the texts become references (`_reconcile_story_references_and_candidates`): a link to a thing outside the binding is refused, not stored
+        await links_in_scope(session, auth, org_id, _text)
     await enforce_body_context(
         auth_org_id=org_id,
         body_org_id=body.org_id,
@@ -2447,6 +2451,10 @@ async def update_story(
     if _story_for_access is None:
         raise HTTPException(status_code=404, detail="Story not found")
     story_in_scope(auth, _story_for_access.project_id, deleted_at=_story_for_access.deleted_at)   # a gateway session writes the bound project's live stories only
+    from app.services.gateway_scope import links_in_scope
+
+    for _text in (body.description, body.acceptance_criteria):   # the texts become references (`_reconcile_story_references_and_candidates`): a link to a thing outside the binding is refused, not stored
+        await links_in_scope(db, auth, repo.org_id, _text)
     await _assert_story_project_access(db, auth, repo.org_id, _story_for_access.project_id)
     await _assert_story_link_targets_in_project(db, _story_for_access.project_id, body)
     if body.human_owner_member_id is not None:

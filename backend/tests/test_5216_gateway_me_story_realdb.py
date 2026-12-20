@@ -256,7 +256,9 @@ async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gatewa
                     assert hop["query"] == ["story_id"]
                     path += f"?story_id={s['sp']}"
                 body = {("POST", "/api/v2/stories"): {"project_id": str(s["p"]), "org_id": str(s["org"]), "title": "a hop"}, ("PATCH", "/api/v2/stories/{id}"): {"title": "a hop"},
-                        ("PATCH", "/api/v2/stories/{id}/status"): {"status": "in-progress"}, ("POST", "/api/v2/stories/{id}/comments"): {"content": "a hop"}}.get((hop["method"], hop["path"]))
+                        ("PATCH", "/api/v2/stories/{id}/status"): {"status": "in-progress"}, ("POST", "/api/v2/stories/{id}/comments"): {"content": "a hop"},
+                        ("POST", "/api/v2/docs"): {"project_id": str(s["p"]), "org_id": str(s["org"]), "title": "a hop", "slug": f"hop-{uuid.uuid4().hex[:8]}"}, ("PATCH", "/api/v2/docs/{id}"): {"title": "a hop"},
+                        ("POST", "/api/v2/docs/{id}/comments"): {"content": "a hop"}}.get((hop["method"], hop["path"]))
                 r = await _call(w, s["tok"], hop["method"], path, json=body)
                 assert r.status_code in ((201,) if hop["method"] == "POST" else (200,)), (line, hop, r.status_code, r.text[:200])
     finally:

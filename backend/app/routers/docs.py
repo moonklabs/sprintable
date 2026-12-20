@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_current_user_or_gateway, get_project_scoped_org_id, get_project_scoped_org_id_or_gateway, get_verified_org_id
+from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_current_user_or_gateway, get_project_scoped_org_id, get_project_scoped_org_id_or_gateway, get_verified_org_id, gateway_commit_guard, get_verified_org_id_or_gateway
 from app.dependencies.database import get_db, get_read_db
 from app.models.doc import Doc, DocComment, DocRevision
 from app.models.member import Member
@@ -345,14 +345,22 @@ async def _slug_taken_409(session: AsyncSession, org_id: uuid.UUID, project_id: 
     )
 
 
-@router.post("", response_model=DocResponse, status_code=201)
+@router.post("", response_model=DocResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 C2: a gateway session's commit asks its line
 async def create_doc(
     body: DocCreate,
     background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+    request: Request = None,  # type: ignore[assignment]  # FastAPI hands the request in by its type; a direct call (a test) has no gateway session to read a body for
 ) -> DocResponse:
+    from app.services.gateway_scope import DOC_CREATE_FIELDS, project_query_in_scope, refuse_body_fields
+
+    from app.services.gateway_scope import doc_content_in_scope
+
+    await refuse_body_fields(auth, request, DOC_CREATE_FIELDS)   # story 5216 (piece C2): the allow table's fields only — any other KEY is refused, never dropped
+    project_query_in_scope(auth, body.project_id)
+    await doc_content_in_scope(session, auth, org_id, body.content)   # the text becomes references (`reconcile_doc_mentions`): a link to a thing outside the binding is refused, not stored   # a project binding creates in its own project only (`project_id`/`org_id` are required by the schema: the server never fills a default)
     await enforce_body_context(
         auth_org_id=org_id,
         body_org_id=body.org_id,
@@ -725,17 +733,24 @@ async def reorder_doc(
     )
 
 
-@router.patch("/{id}", response_model=DocResponse)
+@router.patch("/{id}", response_model=DocResponse, dependencies=[Depends(gateway_commit_guard)])   # story 5216 C2
 async def update_doc(
     id: uuid.UUID,
     body: DocUpdate,
     background_tasks: BackgroundTasks,
-    repo: DocRepository = Depends(_get_repo),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> DocResponse:
+    from app.services.gateway_scope import DOC_PATCH_FIELDS, refuse_body_fields
+
+    from app.services.gateway_scope import doc_content_in_scope
+
+    await refuse_body_fields(auth, request, DOC_PATCH_FIELDS)   # story 5216 (piece C2): before anything is looked up; slug · doc_type · assignee_id · force_overwrite · allow_shrink are not the second computer's
     # f69fcd91: 대상 doc 의 project 접근 강제(cross-project IDOR — patch 도 id+org 로만 잡아 mutate 하던 갭).
-    await _require_doc_project_access(session, id, uuid.UUID(auth.user_id), repo.org_id)
+    await _require_doc_project_access(session, id, uuid.UUID(auth.user_id), repo.org_id, auth)
+    await doc_content_in_scope(session, auth, repo.org_id, body.content)   # the text becomes references (`reconcile_doc_mentions`): a link to a thing outside the binding is refused, not stored
     data = body.model_dump(exclude_unset=True)
     # 4dd399c6: slug/slug_locked 는 유일성·alias 처리가 필요해 일반 필드와 분리.
     slug_in = data.pop("slug", None)
@@ -1130,16 +1145,20 @@ async def list_doc_comments(
     return [DocCommentResponse.model_validate(r) for r in result.scalars()]
 
 
-@router.post("/{id}/comments", response_model=DocCommentResponse, status_code=201)
+@router.post("/{id}/comments", response_model=DocCommentResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 C2
 async def add_doc_comment(
     id: uuid.UUID,
     content: str = Body(..., embed=True),
     db: AsyncSession = Depends(get_db),
-    repo: DocRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> DocCommentResponse:
+    from app.services.gateway_scope import DOC_COMMENT_FIELDS, refuse_body_fields
+
+    await refuse_body_fields(auth, request, DOC_COMMENT_FIELDS)   # story 5216 (piece C2): `content` only
     # f69fcd91: 대상 doc project access 강제(cross-project IDOR — 코멘트 주입도 id+org 로만 잡던 갭).
-    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id)
+    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id, auth)
     created_by = await _resolve_doc_member_id(auth, repo.org_id, db)
     created_by = await canonicalize_member_id(created_by, db)  # AC3-2d(2): canonical 정규화
     comment = DocComment(
