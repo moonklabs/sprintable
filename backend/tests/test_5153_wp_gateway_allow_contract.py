@@ -440,6 +440,8 @@ ACTIVE_ROWS = {
     # story 5153 ① (piece 1): the seven story reads, each with its query cell and its scope cell filled from the server tests of 5216 A · B1 · B1b
     ("GET", "/api/stories"), ("GET", "/api/stories/backlog"), ("GET", "/api/stories/{id}"), ("GET", "/api/stories/{id}/activities"),
     ("GET", "/api/stories/{id}/comments"), ("GET", "/api/stories/{id}/backlinks"), ("GET", "/api/stories/{id}/references"),
+    # story 5153 ① (piece 2): the four story writes — create · edit (with `position`) · status · comment — each with its idempotency and scope cell filled from the server tests of 5216 B2 (and test_17)
+    ("POST", "/api/stories"), ("PATCH", "/api/stories/{id}"), ("PATCH", "/api/stories/{id}/status"), ("POST", "/api/stories/{id}/comments"),
 }
 
 
@@ -548,19 +550,26 @@ def test_every_active_rows_scope_cell_names_server_tests_that_exist():
     and each file is in backend/tests and holds each named test — a cell cannot cite a test that is not there (or was renamed away)."""
     tests_dir = Path(__file__).resolve().parent
     # the citation runs to the end of its sentence: nothing but the closing full stop (or the end of the cell) may follow the last number, so no part of it is skipped
-    citation = re.compile(r"\s*(test_5\d{3}_[a-z0-9_]+?)(?:\.py)?((?:\s+test_\d\d(?!\d))(?:\s*·\s*test_\d\d(?!\d))*)(?=\.(?:\s|$)|$)")
-    for r in _load()["allow"]:
-        if not r["active"] or r["kind"] != "read":
-            continue
-        cell, where = r["resource_scope_check"], f'{r["method"]} {r["path"]}'
+    citation = re.compile(r"\s*(test_5\d{3}_[a-z0-9_]+?)(?:\.py)?((?:\s+test_\d\d[a-z]?(?![\da-z]))(?:\s*·\s*test_\d\d[a-z]?(?![\da-z]))*)(?=\.(?:\s|$)|$)")
+    def check(cell: str, where: str) -> int:
         parts = cell.split("Tested:")[1:]
-        assert parts, f"{where}: the scope cell names no `Tested:` citation"
         for part in parts:
             m = citation.match(part)
             assert m, f"{where}: a `Tested:` marker is not followed by `<file> test_NN · …`: {part[:60]!r}"
             src = (tests_dir / (m.group(1) + ".py")).read_text(encoding="utf-8")
-            for n in re.findall(r"test_(\d\d)", m.group(2)):
+            for n in re.findall(r"test_(\d\d[a-z]?)", m.group(2)):
                 assert re.search(rf"^(?:async )?def test_{n}_", src, re.M), f"{where}: {m.group(1)}.py holds no test_{n}_…"
+        return len(parts)
+
+    for r in _load()["allow"]:
+        if not r["active"]:
+            continue
+        where = f'{r["method"]} {r["path"]}'
+        if r["kind"] == "read":
+            assert check(r["resource_scope_check"], where) >= 1, f"{where}: the scope cell names no `Tested:` citation"
+        elif r["path"].startswith("/api/stories"):  # story 5153 ① piece 2: a story write cites its server tests in the scope cell, and in the idempotency cell where the guard is tested
+            assert check(r["resource_scope_check"], where) >= 1, f"{where}: the scope cell names no `Tested:` citation"
+            check(r["idempotency"], where + " (idempotency)")
 
 
 HOPS = json.loads((ROOT / "contracts" / "wp-gateway-web-hops-v1.json").read_text(encoding="utf-8"))["lines"]

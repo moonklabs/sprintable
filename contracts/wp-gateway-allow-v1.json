@@ -30,7 +30,7 @@
     "GET /api/docs/preview": "not read yet — the cell stays blank until the project handling of this route is read",
     "GET /api/event-stream": "not read yet — a stream of events: whether the server limits it to the bound project is unread; the cell stays blank",
     "GET /api/stories/{id}": "read and settled (story 5153 ①): the web route compares the story project with the caller project only for AGENT callers; for a gateway session the backend judges it (story 5216 piece A: `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}`, `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, `/me` = the binding's values only; tested in backend/tests/test_5216_gateway_me_story_realdb.py + apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts over contracts/wp-gateway-web-hops-v1.json). The row is ON: its cells are filled with the other story reads.",
-    "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
+    "PATCH /api/stories/{id}": "read and settled (story 5153 ① piece 2): the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the server router (backend/app/routers/stories.py, the update handler) does the judging for a gateway session: a live story of the bound project only, the allow table's fields only (`position` included), after reading the story with `GET /api/v2/stories/{id}` as the first hop.",
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
     "POST /api/conversations/{conversation_id}/messages": "read and settled (story 5216 S4b): `work_item` is only a tag stored in the message (`msg_metadata.work_item`), never fetched by the server; for a gateway session the server now refuses a tag that is not a story or doc of the bound project (`gateway_scope.work_item_in_scope`).",
     "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first",
@@ -928,13 +928,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "none: the server holds no key for a create, so the same request sent twice makes two stories (201 each) — a caller that did not see the answer cannot know whether the story was made (the project's list shows it). Not guarded; no test.",
+      "resource_scope_check": "server (story 5216 B2, `services/gateway_scope`): `project_id` and `org_id` are REQUIRED in the body (the server never fills in the bound or a default project) and a session bound to a project creates in that project only — another project or organization, or an `X-Org-Id` other than the binding's, is refused 403 `scope_forbidden`; a whole-organization binding creates only where the person's own project access runs; only the allow table's fields are taken (any other key is refused 403, never dropped; a key sent twice is refused); `epic_id` must belong to the same project (the server's own link check, `_assert_story_link_targets_in_project`, as for anyone); a link in `description` / `acceptance_criteria` may lead only to things of the bound project (of the organization, for a binding of the whole organization); after the line ends nothing is written. Tested: test_5216_gateway_story_writes_realdb.py test_01 · test_02 · test_03 · test_04 · test_05 · test_12 · test_14 · test_15 · test_15b · test_16 · test_17.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "PATCH",
@@ -987,13 +984,10 @@
           "references"
         ]
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "an edit sets the named fields to the given values, so the same values sent again end in the same fields (`position` too); the story's activity log may record it again (read, not tested). A successful edit moves the story's `updated_at`, so the same request sent again WITH `expected_updated_at` is refused 409 and changes nothing (read, not tested — send the new `updated_at` with the next edit). A stale `expected_updated_at` is refused 409 and changes nothing, as for a person. Tested: test_5216_gateway_story_writes_realdb.py test_07.",
+      "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story (another project's, another organization's, a deleted and a missing one are not told apart); a `project_id` in the query and an `X-Org-Id` other than the binding's are refused 403 `scope_forbidden`; only the allow table's fields are taken (the others — status, sprint, assignees, epic, the append and restore fields, … — are refused 403, never dropped; a key sent twice is refused); `position` moves that one story only, no neighbour is touched; a link in `description` / `acceptance_criteria` may lead only to things of the bound project (of the organization, for a binding of the whole organization); after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_07 · test_08 · test_09 · test_09b · test_09c · test_12 · test_14 · test_15 · test_15b · test_16.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "PATCH",
@@ -1025,13 +1019,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "the line sets the status: the same request again ends in the same status; the story's activity log may record it again (read, not tested). The moves the route refuses for a person are refused the same way.",
+      "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story (another project's, another organization's, a deleted and a missing one are not told apart); the one field `status` is taken (another key is refused 403 `scope_forbidden`, never dropped; a body that is not an object is refused) and nothing next to the story changes; after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_10 · test_12 · test_14 · test_18.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -1064,13 +1055,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "none: the server holds no key for a comment, so the same request sent twice writes two comments (201 each). Not guarded; no test.",
+      "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story; only `content` and `mentioned_ids` are taken (another key is refused 403 `scope_forbidden` before anything is looked up); each person mentioned must hold a seat in the story's project (an organization member without one is refused 403 and nothing is written; an organization owner may be mentioned); the comment is written by the person, not by the app; after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_11 · test_12 · test_14 · test_18.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -1360,5 +1348,5 @@
       "path": "/api/stories/{id}/workflow-line/withdraw"
     }
   ],
-  "active_rows": 16
+  "active_rows": 20
 }
