@@ -524,7 +524,7 @@ def test_every_active_rows_scope_cell_names_server_tests_that_exist():
         if not r["active"] or r["kind"] != "read":
             continue
         cell, where = r["resource_scope_check"], f'{r["method"]} {r["path"]}'
-        cited = re.findall(r"(test_5\d{3}_[a-z0-9_]+\.py)((?:\s+test_\d\d(?:\s*·\s*)?)+)", cell)
+        cited = re.findall(r"(test_5\d{3}_[a-z0-9_]+\.py)((?:\s*(?:·\s*)?test_\d\d)+)", cell)
         assert cited, f"{where}: the scope cell names no `Tested:` file"
         for fname, nums in cited:
             src = (tests_dir / fname).read_text(encoding="utf-8")
