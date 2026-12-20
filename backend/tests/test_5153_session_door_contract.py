@@ -33,7 +33,7 @@ LABEL_PROOF = {"server": b"door-v1-srv", "supervisor": b"door-v1-sup"}
 LABEL_KEY = {"srv2sup": b"door-v1-key-srv2sup", "sup2srv": b"door-v1-key-sup2srv"}
 
 ERROR_WORDS = [
-    "bad_request", "unknown_op", "too_large", "not_ready", "rate_limited", "internal",
+    "bad_request", "unknown_op", "too_large", "not_ready", "rate_limited", "plan_limit", "internal",
     "presence_missing", "presence_stale", "presence_bad_signature",
     "invitation_unknown", "invitation_expired", "invitation_locked", "invitation_revoked",
     "tuple_mismatch", "binding_unknown", "generation_mismatch", "lease_expired", "handle_mismatch",
