@@ -24,10 +24,10 @@
   ],
   "resource_scope_notes": {
     "GET /api/conversations": "read and settled (story 5216 S4b): the server forces the bound `project_id`, refuses `none`, any other project and `include_agent_conversations` for a gateway session (`gateway_scope.list_filter`).",
-    "GET /api/docs": "read (apps/web/src/app/api/docs/route.ts GET): an `ids` batch branch answers org-wide WITHOUT project_id; otherwise `project_id` is required. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
+    "GET /api/docs": "read and settled (story 5153 ① piece 3): the web route reads `ids` · `project_id` · `slug` · `tree` · `tags` · `cursor` · `limit` · `q` (docs/route.ts GET) and every branch asks the server's `GET /api/v2/docs` (the slug branch then `GET /api/v2/docs/{id}`); the row is ON with `project_id` required and equal to the bound value, `ids` not carried (the batch answers org-wide), and the server narrows the list to the bound project.",
     "GET /api/stories": "read and settled (story 5153 ①): the row is ON with the other story reads; its query keys are the web route's own names (`unassigned` · `epic_unassigned`, which the web turns into the server's `no_assignee` · `include_unassigned`) — `project_id` is required and must be the bound value, an `ids` batch is not carried (three screens send `ids`; of those only the chat embed chip's status read can reach this route from the allowed groups, and it falls back to its «unknown» status word — refused by design), the server judges the rest (`gateway_scope.project_query_in_scope` · `refuse_story_ids_batch`).",
     "GET /api/stories/backlog": "read and settled (story 5153 ①): the web route sets `no_sprint` / `exclude_status` and proxies to the list route, which the server narrows to the bound project; the row is ON with the same `project_id` rule as the list.",
-    "GET /api/docs/preview": "not read yet — the cell stays blank until the project handling of this route is read",
+    "GET /api/docs/preview": "read and settled (story 5153 ① piece 3): the web route reads `q` and forwards the query as it is to the server's preview, which the server judges against the binding; the row carries `q` only (no screen sends a project key; the editor's embed node sends `q` alone since this piece).",
     "GET /api/event-stream": "not read yet — a stream of events: whether the server limits it to the bound project is unread; the cell stays blank",
     "GET /api/stories/{id}": "read and settled (story 5153 ①): the web route compares the story project with the caller project only for AGENT callers; for a gateway session the backend judges it (story 5216 piece A: `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}`, `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, `/me` = the binding's values only; tested in backend/tests/test_5216_gateway_me_story_realdb.py + apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts over contracts/wp-gateway-web-hops-v1.json). The row is ON: its cells are filled with the other story reads.",
     "PATCH /api/stories/{id}": "read and settled (story 5153 ① piece 2): the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the server router (backend/app/routers/stories.py, the update handler) does the judging for a gateway session: a live story of the bound project only, the allow table's fields only (`position` included), after reading the story with `GET /api/v2/stories/{id}` as the first hop.",
@@ -561,8 +561,25 @@
     {
       "method": "GET",
       "path": "/api/docs",
+      "backend_path": "/api/v2/docs",
       "kind": "read",
-      "query": null,
+      "query": [
+        "cursor",
+        "limit",
+        "project_id",
+        "q",
+        "slug",
+        "tags",
+        "tree"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "ids": "an `ids` batch asks for docs across the projects of the organization (the web route answers it WITHOUT `project_id`); a session bound to a project may not, so it is not carried (the server refuses it 403 as well). The chat chip's status read is the one screen that sends it, and it falls back to its «unknown» status word.",
+        "doc_type": "the web list route does not read `doc_type` (no screen sends it) although the server declares it — not carried, so that only the bound project's list, search, tree and slug lookup are asked.",
+        "parent_id": "the web list route does not read `parent_id` (no screen sends it) although the server declares it — not carried, so that only the bound project's list, search, tree and slug lookup are asked."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -574,18 +591,20 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the list of a session bound to a project is that project's live docs, whatever is asked — no project named means the bound project, another project (or organization) named is refused 403 `scope_forbidden`; an `ids` batch (it asks across projects) is refused 403; `slug`, `q` and `tree` narrow inside the bound project (the slug of another project's doc finds nothing; `tags` asks the same required `project_id` and is not tested on its own). A binding of the whole organization lists what the person may read in that organization (a project without a grant is refused, another organization's docs never). The web route requires `project_id` (400 without it), so the app checks the bound value at the door too. After the line ends the read is the same 401 `gateway_session_ended`. Tested: test_5216_gateway_doc_reads_realdb.py test_01 · test_02 · test_03 · test_09.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/docs/{id}",
+      "backend_path": "/api/v2/docs/{id}",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -597,12 +616,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the doc named by the path must be a live doc of the bound project, else the 404 of no doc (another project's, another organization's — the route's «find it in any organization the person belongs to» fallback is never taken for a session —, a deleted and a missing one are not told apart); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. A binding of the whole organization reads what the person may in that organization (a project without a grant, another organization's and a deleted doc are 404). After the line ends the read is the same 401. Tested: test_5216_gateway_doc_reads_realdb.py test_04 · test_05 · test_09.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -653,8 +669,15 @@
     {
       "method": "GET",
       "path": "/api/docs/{id}/revisions",
+      "backend_path": "/api/v2/docs/{id}/revisions",
       "kind": "read",
-      "query": null,
+      "query": [
+        "limit"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -666,18 +689,20 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the revisions are those of a live doc of the bound project, else the 404 of no doc (another project's, another organization's, a deleted and a missing doc are not told apart — a person's own «no access» is a 403 there, a binding never learns that another project's doc exists). After the line ends the read is the same 401. Tested: test_5216_gateway_doc_reads_realdb.py test_06 · test_09.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/docs/{id}/summary",
+      "backend_path": "/api/v2/docs/{id}",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -689,18 +714,20 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 C1): the web route answers `{id, title, slug}` from the same server route as one doc (`GET /api/v2/docs/{id}`) and makes no other server call, so the cell of `GET /api/docs/{id}` holds: a live doc of the bound project, else the 404 of no doc; an `X-Org-Id` other than the binding's is refused 403. Tested: test_5216_gateway_doc_reads_realdb.py test_04 · test_05 · test_09.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/docs/{id}/updated-at",
+      "backend_path": "/api/v2/docs/{id}",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -712,18 +739,22 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 C1): the web route reads the doc through the same server route as one doc (`GET /api/v2/docs/{id}`) and answers `updated_at` only, so the cell of `GET /api/docs/{id}` holds: a live doc of the bound project, else the 404 of no doc; an `X-Org-Id` other than the binding's is refused 403. Tested: test_5216_gateway_doc_reads_realdb.py test_04 · test_05 · test_09.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/docs/preview",
+      "backend_path": "/api/v2/docs/preview",
       "kind": "read",
-      "query": null,
+      "query": [
+        "q"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the server declares `project_id` here through its organization dependency (a gateway session may only name the bound project, any other is refused 403); no screen sends one on this route and the binding already fixes the organization — so it is not carried."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -735,12 +766,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the preview is a live doc of the binding, found by slug or by id (`q`), else the 404 (another project's, another organization's, a deleted and a missing doc, by id or by slug). The web route asks `q` and forwards the query as it is, and the editor's embed node sends `q` alone (it used to add `currentDocId`, which the server never read; the web test page-embed-node.5153.test.tsx holds that) — so the row carries `q` only and any other key is refused at the door. After the line ends the read is the same 401. Tested: test_5216_gateway_doc_reads_realdb.py test_08 · test_09.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -1348,5 +1376,5 @@
       "path": "/api/stories/{id}/workflow-line/withdraw"
     }
   ],
-  "active_rows": 20
+  "active_rows": 26
 }

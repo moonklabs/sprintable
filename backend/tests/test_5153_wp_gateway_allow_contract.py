@@ -442,6 +442,8 @@ ACTIVE_ROWS = {
     ("GET", "/api/stories/{id}/comments"), ("GET", "/api/stories/{id}/backlinks"), ("GET", "/api/stories/{id}/references"),
     # story 5153 ① (piece 2): the four story writes — create · edit (with `position`) · status · comment — each with its idempotency and scope cell filled from the server tests of 5216 B2 (and test_17)
     ("POST", "/api/stories"), ("PATCH", "/api/stories/{id}"), ("PATCH", "/api/stories/{id}/status"), ("POST", "/api/stories/{id}/comments"),
+    # story 5153 ① (piece 3): six doc reads (the comments, backlinks and write lines of docs stay off), from the server tests of 5216 C1
+    ("GET", "/api/docs"), ("GET", "/api/docs/{id}"), ("GET", "/api/docs/{id}/summary"), ("GET", "/api/docs/{id}/updated-at"), ("GET", "/api/docs/{id}/revisions"), ("GET", "/api/docs/preview"),
 }
 
 
@@ -504,7 +506,10 @@ def _proxy_target(r: dict) -> str:
 
 # the host judges the query keys the SCREEN sends to the web route, so a row's `query` is the web route's names. A web handler that renames a key on the way to the server is listed here (web name -> server name);
 # a row whose web handler is a plain pass-through (`url.search` forwarded) has no entry.
-WEB_QUERY_RENAMES = {("GET", "/api/stories"): {"unassigned": "no_assignee", "epic_unassigned": "include_unassigned"}}
+# A handler that reads its own `searchParams.get('<key>')` names (the story list, the doc list, the doc preview) is held to the key check below; a handler that only forwards the query (the by-id reads) is not.
+WEB_QUERY_RENAMES = {("GET", "/api/stories"): {"unassigned": "no_assignee", "epic_unassigned": "include_unassigned"}, ("GET", "/api/docs"): {}, ("GET", "/api/docs/preview"): {}}
+# a key the SERVER declares but the web route never reads (no screen can send it) is refused in `query_rejected` all the same; a row lists such keys here, by name, so that every OTHER rejected key must still be one the web handler reads.
+SERVER_ONLY_REJECTED = {("GET", "/api/docs"): {"doc_type", "parent_id"}, ("GET", "/api/docs/preview"): {"project_id"}}
 
 
 def test_a_rows_query_names_are_the_ones_the_web_route_reads():
@@ -516,15 +521,18 @@ def test_a_rows_query_names_are_the_ones_the_web_route_reads():
         raw, _code = _handler_texts(r)
         nc = re.sub(r"/\*.*?\*/|//[^\n]*", "", raw, flags=re.S)  # comments are set aside first (a note that names a key or a mapping is not a read or a mapping)
         read = set(re.findall(r"searchParams\.get\('([a-z_]+)'\)", nc))
-        assert read == set(r["query"]) | set(r["query_rejected"]), f"{method} {path}: the web handler reads {sorted(read)}, the row names {sorted(set(r['query']) | set(r['query_rejected']))}"
+        # the handler's keys are exactly the row's carried + rejected keys, apart from the rejected keys the row lists as server-only (declared by the server, never read by the web route)
+        server_only = SERVER_ONLY_REJECTED.get((method, path), set())
+        assert server_only <= set(r["query_rejected"]) and not server_only & read and not server_only & set(r["query"]), f"{method} {path}: a server-only key is rejected and not read"
+        assert read == (set(r["query"]) | set(r["query_rejected"])) - server_only, f"{method} {path}: the web handler reads {sorted(read)}, the row names {sorted(set(r['query']) | set(r['query_rejected']))} (server-only: {sorted(server_only)})"
         assert set(ren) <= set(r["query"]) and not set(ren.values()) & set(r["query"]), f"{method} {path}: a renamed key is carried under the web name only"
         # every use of `searchParams` in the handler is the ONE destructure of the request's own url or a single-quoted `.get('<key>')`: a `getAll`, a double-quoted key, a helper or another source would be a key the check cannot see
         assert re.findall(r"searchParams(?!\.get\('[a-z_]+'\))", nc) == ["searchParams"], f"{method} {path}: the handler reads searchParams in a way the key check cannot see"
         assert len(re.findall(r"const \{ searchParams \} = new URL\(request\.url\);", nc)) == 1, f"{method} {path}: searchParams must come from `new URL(request.url)`"
         # the pairing, not only the sets: the repository sends the web name's value under the server name (swapping the two would pass a set comparison); read without comments
-        repo = (ROOT / "packages" / "storage-api" / "src" / "ApiStoryRepository.ts").read_text(encoding="utf-8")
-        repo_nc = re.sub(r"/\*.*?\*/|//[^\n]*", "", repo, flags=re.S)
         for web, server in ren.items():
+            repo = (ROOT / "packages" / "storage-api" / "src" / "ApiStoryRepository.ts").read_text(encoding="utf-8")
+            repo_nc = re.sub(r"/\*.*?\*/|//[^\n]*", "", repo, flags=re.S)
             assert len(re.findall(rf"^\s*{server}: filters\.{web},\s*$", repo_nc, re.M)) == 1, f"{method} {path}: ApiStoryRepository no longer sends `{web}` as `{server}` (one live line)"
 
 
@@ -543,6 +551,25 @@ def test_the_story_reads_are_narrowed_to_the_bound_project_by_their_cells():
         r = rows[path]
         assert r["query_bound"] == [] and "project_id" in r["query_rejected"] and "project_id" not in r["query"], path
     assert rows["/api/stories/{id}"]["query"] == [] and rows["/api/stories/{id}/references"]["query"] == ["direction"]
+
+
+DOC_ID_READS = ("/api/docs/{id}", "/api/docs/{id}/summary", "/api/docs/{id}/updated-at", "/api/docs/{id}/revisions")
+
+
+def test_the_doc_reads_are_narrowed_to_the_bound_project_by_their_cells():
+    """story 5153 ① (piece 3): the doc list REQUIRES the bound `project_id` and never carries an `ids` batch (the web route answers it without a project); the four by-id reads carry no project key (the doc named by the path
+    is judged against the binding by the server) and refuse one; the preview is asked by `q` alone — so a screen cannot name another project on any of the six."""
+    rows = {r["path"]: r for r in _load()["allow"] if r["method"] == "GET" and r["path"].startswith("/api/docs")}
+    lst = rows["/api/docs"]
+    assert lst["query_bound"] == ["project_id"] and "project_id" in lst["query"], "the doc list requires the bound project"
+    assert "ids" in lst["query_rejected"] and "ids" not in lst["query"], "the doc list never carries an ids batch"
+    for path in DOC_ID_READS:
+        r = rows[path]
+        assert r["query_bound"] == [] and "project_id" in r["query_rejected"] and "project_id" not in r["query"], path
+    assert rows["/api/docs/{id}"]["query"] == [] and rows["/api/docs/{id}/summary"]["query"] == [] and rows["/api/docs/{id}/updated-at"]["query"] == [] and rows["/api/docs/{id}/revisions"]["query"] == ["limit"]
+    assert rows["/api/docs/preview"]["query"] == ["q"] and "project_id" in rows["/api/docs/preview"]["query_rejected"]
+    for path in ("/api/docs/{id}/comments", "/api/docs/{id}/backlinks"):
+        assert rows[path]["active"] is False, f"{path}: the PO keeps it off (no second-computer screen calls it)"
 
 
 def test_every_active_rows_scope_cell_names_server_tests_that_exist():
@@ -615,7 +642,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 6 + 10 + 7, "the six conversation reads, the ten write rows and the seven story reads have a filled query cell; the docs reads are a later piece"
+    assert filled == 6 + 10 + 7 + 6, "the six conversation reads, the ten write rows, the seven story reads and the six doc reads have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
