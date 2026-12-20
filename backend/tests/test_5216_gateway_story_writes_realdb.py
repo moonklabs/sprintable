@@ -366,3 +366,27 @@ async def test_16_a_key_sent_twice_is_refused_what_was_checked_is_what_is_applie
         assert (await _row(w, s["sp"])).title == "a story"
     finally:
         await _close(s["engine"], w)
+
+
+async def test_17_create_with_an_epic_of_another_project_is_no_epic_and_makes_nothing():
+    """`epic_id` is a field of the create line: the server's own link check (`_assert_story_link_targets_in_project`) holds it to the story's project for a gateway session as for anyone — an epic of another project of the
+    organization, or one that does not exist, is a 404 and nothing is made; the bound project's own epic is linked"""
+    from app.models.pm import Goal
+
+    s = await _scene(); w = s["w"]
+    try:
+        mine, theirs = uuid.uuid4(), uuid.uuid4()
+        async with w.Session() as db:
+            db.add(Goal(id=mine, org_id=s["org"], project_id=s["p"], title="an epic of P"))
+            db.add(Goal(id=theirs, org_id=s["org"], project_id=s["q"], title="an epic of Q"))
+            await db.commit()
+        before = await _count(w, s["p"])
+        for epic in (theirs, uuid.uuid4()):
+            r = await _call(w, s["tok"], "POST", "/api/v2/stories", json=_body(s, epic_id=str(epic)))
+            assert r.status_code == 404, (epic, r.status_code, r.text[:160])
+        assert await _count(w, s["p"]) == before
+        r = await _call(w, s["tok"], "POST", "/api/v2/stories", json=_body(s, epic_id=str(mine)))
+        assert r.status_code == 201, r.text[:200]
+        assert (await _row(w, r.json()["id"])).epic_id == mine
+    finally:
+        await _close(s["engine"], w)
