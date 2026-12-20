@@ -500,6 +500,23 @@ def _proxy_target(r: dict) -> str:
     return re.sub(r"\$\{(\w+)\}", r"{\1}", call_raw[0][1])
 
 
+# the host judges the query keys the SCREEN sends to the web route, so a row's `query` is the web route's names. A web handler that renames a key on the way to the server is listed here (web name -> server name);
+# a row whose web handler is a plain pass-through (`url.search` forwarded) has no entry.
+WEB_QUERY_RENAMES = {("GET", "/api/stories"): {"unassigned": "no_assignee", "epic_unassigned": "include_unassigned"}}
+
+
+def test_a_rows_query_names_are_the_ones_the_web_route_reads():
+    """story 5153 ① (piece 1): the list handler is not a pass-through — it reads its own `searchParams.get('<key>')` names and silently drops any other key. The row's carried + rejected keys must be EXACTLY those names
+    (a server-only name such as `include_unassigned` would be carried yet ignored, and the web name a screen really sends would be refused)."""
+    c = _load()
+    for (method, path), ren in WEB_QUERY_RENAMES.items():
+        r = next(x for x in c["allow"] if (x["method"], x["path"]) == (method, path))
+        raw, _code = _handler_texts(r)
+        read = set(re.findall(r"searchParams\.get\('([a-z_]+)'\)", raw))
+        assert read == set(r["query"]) | set(r["query_rejected"]), f"{method} {path}: the web handler reads {sorted(read)}, the row names {sorted(set(r['query']) | set(r['query_rejected']))}"
+        assert set(ren) <= set(r["query"]) and not set(ren.values()) & set(r["query"]), f"{method} {path}: a renamed key is carried under the web name only"
+
+
 STORY_ID_READS = ("/api/stories/{id}", "/api/stories/{id}/activities", "/api/stories/{id}/comments", "/api/stories/{id}/backlinks", "/api/stories/{id}/references")
 
 
@@ -576,8 +593,10 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         route = _backend_route(backend_app, r["method"], r["backend_path"])
         assert route is not None, f'{where}: {r["backend_path"]} is not a server route'
         declared = {p.alias for p in get_flat_dependant(route.dependant).query_params}  # the route's own and its dependencies' parameters
-        assert set(q) <= declared, f"{where}: {sorted(set(q) - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
-        assert declared == set(q) | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (set(q) | set(rejected)))}"
+        ren = WEB_QUERY_RENAMES.get((r["method"], r["path"]), {})  # the web route's own names for keys it renames on the way to the server
+        sent = {ren.get(k, k) for k in q}
+        assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
+        assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
     assert filled == 6 + 10 + 7, "the six conversation reads, the ten write rows and the seven story reads have a filled query cell; the docs reads are a later piece"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
