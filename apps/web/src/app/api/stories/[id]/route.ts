@@ -6,10 +6,8 @@ import { parseBody, updateStorySchema } from '@sprintable/shared';
 import { StoryService } from '@/services/story';
 import { handleApiError } from '@/lib/api-error';
 import { apiSuccess, ApiErrors } from '@/lib/api-response';
-import { getAuthContext, getOrgProjectAuthContext } from '@/lib/auth-helpers';
+import { getOrgProjectAuthContext } from '@/lib/auth-helpers';
 import { createStoryRepository } from '@/lib/storage/factory';
-import { gatewayBearer } from '@/lib/gateway-token';
-import { NotificationService } from '@/services/notification.service';
 
 // story #2315 AC1: BE(`references{stored, dropped[]}`)의 형제 필드 — `parseDroppedReferences`
 // (reference-drop-notice.tsx, 채팅과 story 양쪽이 공유)가 top-level `references`를 읽는다.
@@ -56,7 +54,7 @@ export async function GET(request: Request, { params }: RouteParams) {
 export async function PATCH(request: Request, { params }: RouteParams) {
   try {
     const { id } = await params;
-    const me = await getAuthContext(request);
+    const me = await getOrgProjectAuthContext(request);
     if (!me) return ApiErrors.unauthorized();
     if (me.rateLimitExceeded) return ApiErrors.tooManyRequests(me.rateLimitRemaining, me.rateLimitResetAt);
     const dbClient = undefined;
@@ -65,45 +63,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const repo = await createStoryRepository();
     const service = new StoryService(repo, dbClient, { isAdminContext: me.type === 'agent' });
 
-    const before = await service.getById(id);
     // BE(#2315 AC1)가 description·acceptance_criteria 저장 시에만 `references`를 story
     // 객체의 형제 키로 싣는다(정상 경로엔 없음 — 채팅과 동일 게이트). 여기서 떼어내 응답
     // 최상위로 옮긴다 — data 안에 남기면 KanbanStory가 아닌 필드가 섞여 든다.
-    const storyRaw = (await service.update(id, body)) as typeof before & { references?: StoryReferencesSideband };
+    // story 5220: the story's edit history (title · description · acceptance criteria · priority · points) is written by the backend in the edit's own transaction — this route no
+    // longer reads the story «before» or calls a separate activity write (that call had no backend route and recorded nothing for anyone).
+    const storyRaw = (await service.update(id, body)) as Awaited<ReturnType<typeof service.update>> & { references?: StoryReferencesSideband };
     const { references, ...story } = storyRaw;
-
-    const actorId = me.id;
-    const orgId = me.org_id;
-    // story 5216 (piece B2): a second computer's edit makes the three calls above and nothing more — the activity record below is a separate backend call that is not one of its lines
-    const secondComputer = gatewayBearer(request.headers.get('authorization')) !== null;
-
-    // 담당자 변경 알림 + activity log
-    if (!secondComputer && 'assignee_id' in body && body.assignee_id !== before.assignee_id) {
-      const newAssigneeId = body.assignee_id as string | null;
-      const oldAssigneeId = before.assignee_id as string | null;
-
-      if (dbClient) {
-        const notifService = new NotificationService(dbClient);
-        if (newAssigneeId && newAssigneeId !== actorId) {
-          notifService.create({ org_id: orgId, user_id: newAssigneeId, type: 'story_assigned', title: '스토리가 배정되었습니다', body: before.title ?? '', reference_type: 'story', reference_id: id }).catch(() => {});
-        }
-        if (oldAssigneeId && oldAssigneeId !== actorId && oldAssigneeId !== newAssigneeId) {
-          notifService.create({ org_id: orgId, user_id: oldAssigneeId, type: 'story_assigned', title: '스토리 담당자가 변경되었습니다', body: before.title ?? '', reference_type: 'story', reference_id: id }).catch(() => {});
-        }
-      }
-
-      service.logActivity({ story_id: id, org_id: orgId, actor_id: actorId, action_type: 'assignee_changed', old_value: oldAssigneeId, new_value: newAssigneeId }).catch(() => {});
-    }
-
-    // 상태 변경 activity log
-    if (!secondComputer && body.status && body.status !== before.status) {
-      service.logActivity({ story_id: id, org_id: orgId, actor_id: actorId, action_type: 'status_changed', old_value: before.status as string, new_value: body.status }).catch(() => {});
-    }
-
-    // 제목 변경 activity log
-    if (!secondComputer && body.title && body.title !== before.title) {
-      service.logActivity({ story_id: id, org_id: orgId, actor_id: actorId, action_type: 'title_changed', old_value: before.title ?? null, new_value: body.title }).catch(() => {});
-    }
 
     if (references) {
       return NextResponse.json({ data: story, error: null, meta: null, references });

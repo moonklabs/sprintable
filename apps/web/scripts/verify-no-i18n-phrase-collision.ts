@@ -413,6 +413,14 @@ export function findMemberSynonymCollisions(
 // 낀 세 쌍(3402 2·3575 1) 전부 그래서 삭제(양성대조: 제외 로직을 끄면 다시 RED가 되어야
 // 한다).
 export const EXEMPT_PAIRS = new Set<string>([
+  // story 5220 (the story's edit history) — the activity row «설명을 고쳤어요 ({before}자 → {after}자)» says WHICH field was edited by its own name, so it contains `board.description` («설명»),
+  // the label of the description field: the word is the point of the sentence. Not the shape this guard is for (#2352/#2365: two COUNTED phrases read as one another): the label
+  // counts nothing, and the sentence is drawn only in the activity tab's rows while the label heads the description section; tests find the label by role/exact text.
+  // Look again if the label ever carries a count («설명 · {n}»).
+  'board.activityDescriptionEdited <-> board.description',
+  // story 5220 — the same shape for the acceptance criteria: the history row «완료 조건을 고쳤어요 ({before}자 → {after}자)» names the field it edited by its screen name, which is `board.acceptanceCriteria`
+  // («완료 조건», the section label). The label counts nothing; the sentence is drawn only in the activity tab's rows. Look again if the label ever carries a count.
+  'board.acceptanceCriteria <-> board.activityAcceptanceEdited',
   // story 4892 (UI-9 상세 열 — the «읽기 | 고치기» pair) — `docs.modeRead` («읽기») is the exact label of one side of the mode switch in the reading screen's header; `docs.readMinutes`
   // («읽기 {minutes}분») is the byline's reading time. Not the shape this guard is for (#2352/#2365: two COUNTED phrases read as one another): the label counts nothing — it names a
   // side of a switch — and the byline's number is its whole point; they sit in different places (header switch / article byline) and tests find the switch by role + name.
