@@ -25,11 +25,11 @@
   "resource_scope_notes": {
     "GET /api/conversations": "read and settled (story 5216 S4b): the server forces the bound `project_id`, refuses `none`, any other project and `include_agent_conversations` for a gateway session (`gateway_scope.list_filter`).",
     "GET /api/docs": "read (apps/web/src/app/api/docs/route.ts GET): an `ids` batch branch answers org-wide WITHOUT project_id; otherwise `project_id` is required. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
-    "GET /api/stories": "read (apps/web/src/app/api/stories/route.ts GET): `project_id` is passed to the server only when present and there is an `ids` batch branch; absent = not narrowed to the bound project. To fill the cell the gateway must refuse `ids` and require `project_id` = the bound value.",
-    "GET /api/stories/backlog": "not read yet — the cell stays blank until the project handling of this route is read",
+    "GET /api/stories": "read and settled (story 5153 ①): the row is ON with the other story reads; its query keys are the web route's own names (`unassigned` · `epic_unassigned`, which the web turns into the server's `no_assignee` · `include_unassigned`) — `project_id` is required and must be the bound value, an `ids` batch is not carried (three screens send `ids`; of those only the chat embed chip's status read can reach this route from the allowed groups, and it falls back to its «unknown» status word — refused by design), the server judges the rest (`gateway_scope.project_query_in_scope` · `refuse_story_ids_batch`).",
+    "GET /api/stories/backlog": "read and settled (story 5153 ①): the web route sets `no_sprint` / `exclude_status` and proxies to the list route, which the server narrows to the bound project; the row is ON with the same `project_id` rule as the list.",
     "GET /api/docs/preview": "not read yet — the cell stays blank until the project handling of this route is read",
     "GET /api/event-stream": "not read yet — a stream of events: whether the server limits it to the bound project is unread; the cell stays blank",
-    "GET /api/stories/{id}": "read: the web route compares the story project with the caller project only for AGENT callers (apps/web/.../stories/[id]/route.ts GET); a person caller is left to the backend — and the backend now judges it for a gateway session (story 5216 piece A: `services/gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}`, `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, `/me` = the binding's values only; tested end to end in backend/tests/test_5216_gateway_me_story_realdb.py + apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts over contracts/wp-gateway-web-hops-v1.json). The row stays OFF here: its cells (query · resource_scope_check) are filled with the other story lines",
+    "GET /api/stories/{id}": "read and settled (story 5153 ①): the web route compares the story project with the caller project only for AGENT callers; for a gateway session the backend judges it (story 5216 piece A: `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}`, `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, `/me` = the binding's values only; tested in backend/tests/test_5216_gateway_me_story_realdb.py + apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts over contracts/wp-gateway-web-hops-v1.json). The row is ON: its cells are filled with the other story reads.",
     "PATCH /api/stories/{id}": "read: the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the backend router checks project access (backend/app/routers/stories.py around the update handler)",
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
     "POST /api/conversations/{conversation_id}/messages": "read and settled (story 5216 S4b): `work_item` is only a tag stored in the message (`msg_metadata.work_item`), never fetched by the server; for a gateway session the server now refuses a tag that is not a story or doc of the bound project (`gateway_scope.work_item_in_scope`).",
@@ -328,8 +328,35 @@
     {
       "method": "GET",
       "path": "/api/stories",
+      "backend_path": "/api/v2/stories",
       "kind": "read",
-      "query": null,
+      "query": [
+        "assignee_id",
+        "boost_candidates_from",
+        "cursor",
+        "done_within_days",
+        "epic_id",
+        "epic_ids",
+        "epic_unassigned",
+        "exclude_status",
+        "limit",
+        "no_sprint",
+        "priority",
+        "project_id",
+        "q",
+        "slim",
+        "sprint_id",
+        "status",
+        "story_number",
+        "unassigned",
+        "unattached"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "ids": "a batch of story ids reaches the stories of every project, while the list of a gateway session is the bound project's: the server refuses it 403 `scope_forbidden` (`gateway_scope.refuse_story_ids_batch`), so the gateway does not carry it."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -341,18 +368,20 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 B1, `GET /api/v2/stories`, `gateway_scope.project_query_in_scope` · `list_project_for` · `refuse_story_ids_batch`): the list of a gateway session is the bound project's stories whatever the rest of the query says (the keys are the WEB route's own names: it turns `unassigned` into the server's `no_assignee` and `epic_unassigned` into `include_unassigned`; the server's names are not read by the web route) — `project_id` is required here and must be the bound value (query_bound), another project and an `ids` batch are refused 403 `scope_forbidden`; a whole-organization binding reads what the person may read (their own project access still runs). Tested: test_5216_gateway_story_reads_realdb.py test_01 · test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/stories/{id}",
+      "backend_path": "/api/v2/stories/{id}",
       "kind": "read",
-      "query": null,
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -364,18 +393,23 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 A, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}` and `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, the hops of contracts/wp-gateway-web-hops-v1.json): a story of the bound project answers; a story of another project or organization and a deleted one are the 404 of no story (not told apart from none); a whole-organization binding reads what the person may read. Tested: test_5216_gateway_me_story_realdb.py test_07 · test_08 · test_09 · test_13.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/stories/{id}/activities",
+      "backend_path": "/api/v2/stories/{id}/activities",
       "kind": "read",
-      "query": null,
+      "query": [
+        "cursor",
+        "limit"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -387,18 +421,23 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 B1, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/activities`): the activities of a live story of the bound project; another project's, another organization's and a deleted story are the 404 of no story. Tested: test_5216_gateway_story_reads_realdb.py test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/stories/{id}/comments",
+      "backend_path": "/api/v2/stories/{id}/comments",
       "kind": "read",
-      "query": null,
+      "query": [
+        "cursor",
+        "limit"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -410,18 +449,24 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 B1, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/comments`): the comments of a live story of the bound project; another project's, another organization's and a deleted story are the 404 of no story. Tested: test_5216_gateway_story_reads_realdb.py test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/stories/{id}/backlinks",
+      "backend_path": "/api/v2/stories/{id}/backlinks",
       "kind": "read",
-      "query": null,
+      "query": [
+        "before",
+        "limit",
+        "source_type"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -433,18 +478,22 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 B1b, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/backlinks`): the story must be a live story of the bound project, and a project binding sees the sources of that project only (a source of another project is not listed); a whole-organization binding sees what the person may read. Tested: test_5216_gateway_story_relations_realdb.py test_01 · test_02 · test_05.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/stories/{id}/references",
+      "backend_path": "/api/v2/stories/{id}/references",
       "kind": "read",
-      "query": null,
+      "query": [
+        "direction"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -458,18 +507,42 @@
         ]
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 B1b, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/references`): the story must be a live story of the bound project, and a project binding sees the targets of that project only; `direction` is `outgoing` (the route's only value: any other is a 400 from the server). Tested: test_5216_gateway_story_relations_realdb.py test_03 · test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
       "path": "/api/stories/backlog",
+      "backend_path": "/api/v2/stories",
       "kind": "read",
-      "query": null,
+      "query": [
+        "assignee_id",
+        "boost_candidates_from",
+        "cursor",
+        "done_within_days",
+        "epic_id",
+        "epic_ids",
+        "exclude_status",
+        "include_unassigned",
+        "limit",
+        "no_assignee",
+        "no_sprint",
+        "priority",
+        "project_id",
+        "q",
+        "slim",
+        "sprint_id",
+        "status",
+        "story_number",
+        "unattached"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "ids": "a batch of story ids reaches the stories of every project, while the list of a gateway session is the bound project's: the server refuses it 403 `scope_forbidden` (`gateway_scope.refuse_story_ids_batch`), so the gateway does not carry it."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -481,12 +554,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 B1, the backlog form of the same list: the web route sets `no_sprint` / `exclude_status` and proxies to `GET /api/v2/stories`): the bound project's unplanned stories only — `project_id` is required and must be the bound value (query_bound), another project and an `ids` batch are refused 403 `scope_forbidden`. Tested: test_5216_gateway_story_reads_realdb.py test_01 · test_03. (test_01 holds the `no_sprint` and `status=backlog` forms of the list.)",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "GET",
@@ -1290,5 +1360,5 @@
       "path": "/api/stories/{id}/workflow-line/withdraw"
     }
   ],
-  "active_rows": 9
+  "active_rows": 16
 }

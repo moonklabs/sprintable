@@ -437,6 +437,9 @@ ACTIVE_ROWS = {
     ("GET", "/api/conversations/{conversation_id}/messages/{message_id}"), ("GET", "/api/conversations/{conversation_id}/messages/search"), ("GET", "/api/conversations/{conversation_id}/working"),
     ("POST", "/api/conversations/{conversation_id}/messages"), ("POST", "/api/conversations/{conversation_id}/read"),
     ("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer"),
+    # story 5153 ① (piece 1): the seven story reads, each with its query cell and its scope cell filled from the server tests of 5216 A · B1 · B1b
+    ("GET", "/api/stories"), ("GET", "/api/stories/backlog"), ("GET", "/api/stories/{id}"), ("GET", "/api/stories/{id}/activities"),
+    ("GET", "/api/stories/{id}/comments"), ("GET", "/api/stories/{id}/backlinks"), ("GET", "/api/stories/{id}/references"),
 }
 
 
@@ -497,6 +500,82 @@ def _proxy_target(r: dict) -> str:
     return re.sub(r"\$\{(\w+)\}", r"{\1}", call_raw[0][1])
 
 
+# the host judges the query keys the SCREEN sends to the web route, so a row's `query` is the web route's names. A web handler that renames a key on the way to the server is listed here (web name -> server name);
+# a row whose web handler is a plain pass-through (`url.search` forwarded) has no entry.
+WEB_QUERY_RENAMES = {("GET", "/api/stories"): {"unassigned": "no_assignee", "epic_unassigned": "include_unassigned"}}
+
+
+def test_a_rows_query_names_are_the_ones_the_web_route_reads():
+    """story 5153 ① (piece 1): the list handler is not a pass-through — it reads its own `searchParams.get('<key>')` names and silently drops any other key. The row's carried + rejected keys must be EXACTLY those names
+    (a server-only name such as `include_unassigned` would be carried yet ignored, and the web name a screen really sends would be refused)."""
+    c = _load()
+    for (method, path), ren in WEB_QUERY_RENAMES.items():
+        r = next(x for x in c["allow"] if (x["method"], x["path"]) == (method, path))
+        raw, _code = _handler_texts(r)
+        nc = re.sub(r"/\*.*?\*/|//[^\n]*", "", raw, flags=re.S)  # comments are set aside first (a note that names a key or a mapping is not a read or a mapping)
+        read = set(re.findall(r"searchParams\.get\('([a-z_]+)'\)", nc))
+        assert read == set(r["query"]) | set(r["query_rejected"]), f"{method} {path}: the web handler reads {sorted(read)}, the row names {sorted(set(r['query']) | set(r['query_rejected']))}"
+        assert set(ren) <= set(r["query"]) and not set(ren.values()) & set(r["query"]), f"{method} {path}: a renamed key is carried under the web name only"
+        # every use of `searchParams` in the handler is the ONE destructure of the request's own url or a single-quoted `.get('<key>')`: a `getAll`, a double-quoted key, a helper or another source would be a key the check cannot see
+        assert re.findall(r"searchParams(?!\.get\('[a-z_]+'\))", nc) == ["searchParams"], f"{method} {path}: the handler reads searchParams in a way the key check cannot see"
+        assert len(re.findall(r"const \{ searchParams \} = new URL\(request\.url\);", nc)) == 1, f"{method} {path}: searchParams must come from `new URL(request.url)`"
+        # the pairing, not only the sets: the repository sends the web name's value under the server name (swapping the two would pass a set comparison); read without comments
+        repo = (ROOT / "packages" / "storage-api" / "src" / "ApiStoryRepository.ts").read_text(encoding="utf-8")
+        repo_nc = re.sub(r"/\*.*?\*/|//[^\n]*", "", repo, flags=re.S)
+        for web, server in ren.items():
+            assert len(re.findall(rf"^\s*{server}: filters\.{web},\s*$", repo_nc, re.M)) == 1, f"{method} {path}: ApiStoryRepository no longer sends `{web}` as `{server}` (one live line)"
+
+
+STORY_ID_READS = ("/api/stories/{id}", "/api/stories/{id}/activities", "/api/stories/{id}/comments", "/api/stories/{id}/backlinks", "/api/stories/{id}/references")
+
+
+def test_the_story_reads_are_narrowed_to_the_bound_project_by_their_cells():
+    """story 5153 ① (piece 1): the list and the backlog REQUIRE the bound `project_id` and never carry an `ids` batch (it reaches every project); the five by-id reads carry no project key (the story named by the path is
+    judged against the binding by the server) and refuse one — so a screen cannot name another project on any of the seven."""
+    rows = {r["path"]: r for r in _load()["allow"] if r["method"] == "GET"}
+    for path in ("/api/stories", "/api/stories/backlog"):
+        r = rows[path]
+        assert r["query_bound"] == ["project_id"] and "project_id" in r["query"], path
+        assert "ids" in r["query_rejected"] and "ids" not in r["query"], path
+    for path in STORY_ID_READS:
+        r = rows[path]
+        assert r["query_bound"] == [] and "project_id" in r["query_rejected"] and "project_id" not in r["query"], path
+    assert rows["/api/stories/{id}"]["query"] == [] and rows["/api/stories/{id}/references"]["query"] == ["direction"]
+
+
+def test_every_active_rows_scope_cell_names_server_tests_that_exist():
+    """the scope cell of an active read row holds one or more `Tested: <file>[.py] test_NN · test_MM …` citations: there is at least one, EACH marker parses completely (a malformed or oddly written one fails instead of being skipped),
+    and each file is in backend/tests and holds each named test — a cell cannot cite a test that is not there (or was renamed away)."""
+    tests_dir = Path(__file__).resolve().parent
+    # the citation runs to the end of its sentence: nothing but the closing full stop (or the end of the cell) may follow the last number, so no part of it is skipped
+    citation = re.compile(r"\s*(test_5\d{3}_[a-z0-9_]+?)(?:\.py)?((?:\s+test_\d\d(?!\d))(?:\s*·\s*test_\d\d(?!\d))*)(?=\.(?:\s|$)|$)")
+    for r in _load()["allow"]:
+        if not r["active"] or r["kind"] != "read":
+            continue
+        cell, where = r["resource_scope_check"], f'{r["method"]} {r["path"]}'
+        parts = cell.split("Tested:")[1:]
+        assert parts, f"{where}: the scope cell names no `Tested:` citation"
+        for part in parts:
+            m = citation.match(part)
+            assert m, f"{where}: a `Tested:` marker is not followed by `<file> test_NN · …`: {part[:60]!r}"
+            src = (tests_dir / (m.group(1) + ".py")).read_text(encoding="utf-8")
+            for n in re.findall(r"test_(\d\d)", m.group(2)):
+                assert re.search(rf"^(?:async )?def test_{n}_", src, re.M), f"{where}: {m.group(1)}.py holds no test_{n}_…"
+
+
+HOPS = json.loads((ROOT / "contracts" / "wp-gateway-web-hops-v1.json").read_text(encoding="utf-8"))["lines"]
+
+
+def _expected_backend_path(r: dict) -> str:
+    """a row the web serves through several server calls (story 5216: the hops contract names them) has as its `backend_path` the FIRST data hop — the first call that is not `/api/v2/me` (which only says who and which project); every other read row is a plain proxy and keeps the rule above."""
+    hops = HOPS.get(f'{r["method"]} {r["path"]}')
+    if hops is None:
+        return _proxy_target(r)
+    data = [h for h in hops if h["path"] != "/api/v2/me"]
+    assert data and data[0]["method"] == r["method"], f'{r["method"]} {r["path"]}: the hops contract names no data call of this method'
+    return data[0]["path"]
+
+
 def test_every_query_cell_is_classified_against_the_real_route_parameters(backend_app):
     from fastapi.dependencies.utils import get_flat_dependant
 
@@ -519,13 +598,15 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         assert not (set(q) & set(rejected)), f"{where}: a key is both carried and rejected"
         assert all(isinstance(v, str) and len(v) >= 20 for v in rejected.values()), f"{where}: a rejected key needs its reason"
         if r["kind"] == "read":  # a write row's backend_path is the one the body test already holds to the real model (its handlers also use zod and proxyToFastapiWithParams)
-            assert r["backend_path"] == _proxy_target(r), f"{where}: backend_path is not what the web handler proxies to"
+            assert r["backend_path"] == _expected_backend_path(r), f"{where}: backend_path is not what the web handler proxies to (or the first data hop of the hops contract)"
         route = _backend_route(backend_app, r["method"], r["backend_path"])
         assert route is not None, f'{where}: {r["backend_path"]} is not a server route'
         declared = {p.alias for p in get_flat_dependant(route.dependant).query_params}  # the route's own and its dependencies' parameters
-        assert set(q) <= declared, f"{where}: {sorted(set(q) - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
-        assert declared == set(q) | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (set(q) | set(rejected)))}"
-    assert filled == 6 + 10, "the six conversation reads (this piece) and the ten write rows have a filled query cell; stories and docs are a later piece"
+        ren = WEB_QUERY_RENAMES.get((r["method"], r["path"]), {})  # the web route's own names for keys it renames on the way to the server
+        sent = {ren.get(k, k) for k in q}
+        assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
+        assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
+    assert filled == 6 + 10 + 7, "the six conversation reads, the ten write rows and the seven story reads have a filled query cell; the docs reads are a later piece"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
