@@ -242,6 +242,7 @@ WEB_HOPS = {
     ("POST", "/api/v2/docs"): "web `POST /api/docs`: create a doc in the bound project (`project_id` + `org_id` required, the allow table's fields only)",
     ("PATCH", "/api/v2/docs/{id}"): "web `PATCH /api/docs/{id}`: edit a live doc of the binding (the allow table's fields only)",
     ("POST", "/api/v2/docs/{id}/comments"): "web `POST /api/docs/{id}/comments`: comment on a live doc of the binding",
+    ("GET", "/api/v2/events/stream"): "web `GET /api/event-stream`: the person's OWN seat's event stream, the bound project's events only (a route that is also a row's path, like `GET /api/v2/stories/{id}`)",
 }
 
 
