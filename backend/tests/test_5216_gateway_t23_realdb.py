@@ -26,9 +26,10 @@ async def _person_token(w, user_id):
     return (await w.tokens(email))["access_token"]
 
 
-async def _gates(w):
-    """every gate row, whole (the approval authority state): who resolved it, when, with what words"""
-    rows = (await w.sql("SELECT id, org_id, work_item_id, work_item_type, gate_type, status, resolver_id, resolved_at, resolution_note FROM gate ORDER BY id")).all()
+async def _gates(w, org_id):
+    """every gate row OF THIS ORGANIZATION, whole (the approval authority state): who resolved it, when, with what words. (The database is shared with the other tests of the run, whose
+    own gates come and go in other organizations — only this scene's organization is read.)"""
+    rows = (await w.sql("SELECT id, org_id, work_item_id, work_item_type, gate_type, status, resolver_id, resolved_at, resolution_note FROM gate WHERE org_id = :o ORDER BY id", o=org_id)).all()
     return [tuple(r) for r in rows]
 
 
@@ -63,20 +64,22 @@ async def test_01_t23b_a_card_answer_leaves_every_gate_as_it_was_before_and_afte
         story = await _story(w, s["org"], s["p"])
         gate = await _gate(w, s["org"], story)
         card = await _approval_card(w, s["r1"], s["mate_seat"], gate, story)
-        before = await _gates(w)
-        assert before and before[0][5] == "pending", before
+        before = await _gates(w, s["org"])
+        assert [(g[0], g[5]) for g in before] == [(gate, "pending")], before          # this scene's one gate, pending
+        _, _, other_org = await w.person(org=True)
+        await _gate(w, other_org, uuid.uuid4())                                 # another organization's gate appears meanwhile: it is not this scene's state
         r = await _call(w, s["tok"], "POST", f"/api/v2/conversations/{s['r1']}/messages/{card}/blocks/0/answer", json={"value": "approved"})
         assert r.status_code == 200, r.text[:300]                              # the answer is taken (it is an ordinary choice)…
-        assert await _gates(w) == before                                       # …and the gate is exactly as it was
+        assert await _gates(w, s["org"]) == before                                       # …and the gate is exactly as it was
         await asyncio.sleep(1.5)                                               # the work that follows the answer (the line to the agent, the live frames) has run
-        assert await _gates(w) == before
+        assert await _gates(w, s["org"]) == before
         # the same card answered by the PERSON's own session: the baseline is the same — no gate moves
         card2 = await _approval_card(w, s["r1"], s["mate_seat"], gate, story)
         human = await _person_token(w, s["me"])
         r = await w.client.post(f"/api/v2/conversations/{s['r1']}/messages/{card2}/blocks/0/answer", headers={"Authorization": f"Bearer {human}"}, json={"value": "approved"})
         assert r.status_code == 200, r.text[:300]
         await asyncio.sleep(1.0)
-        assert await _gates(w) == before
+        assert await _gates(w, s["org"]) == before
     finally:
         await _close(s["engine"], w)
 
@@ -86,7 +89,7 @@ async def test_02_t23b_every_route_that_changes_a_gate_is_refused_to_a_gateway_s
     try:
         story = await _story(w, s["org"], s["p"])
         gate = await _gate(w, s["org"], story)
-        before = await _gates(w)
+        before = await _gates(w, s["org"])
         # the routes are read from the app itself, so a gate route added later is covered without anyone remembering this test
         routes = sorted({(m, r.path) for r in w.app.routes if getattr(r, "path", "").startswith("/api/v2/gates") for m in (getattr(r, "methods", None) or ()) if m in {"POST", "PUT", "PATCH", "DELETE"}})
         assert len(routes) >= 15, routes                                       # the list is not empty by accident (decisions, transition, delegate, toss, withdraw, void, hold, override, undo, discuss …)
@@ -97,7 +100,7 @@ async def test_02_t23b_every_route_that_changes_a_gate_is_refused_to_a_gateway_s
                 path = re.sub(r"\{" + re.escape(name) + r"(?::[^}]*)?\}", str(gate) if name in ("gate_id", "id") else str(uuid.uuid4()), path)
             r = await _call(w, s["tok"], method, path, json={})
             assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), (method, template, r.status_code, r.text[:160])
-        assert await _gates(w) == before
+        assert await _gates(w, s["org"]) == before
     finally:
         await _close(s["engine"], w)
 
