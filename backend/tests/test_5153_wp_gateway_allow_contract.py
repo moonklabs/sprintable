@@ -515,6 +515,13 @@ def test_a_rows_query_names_are_the_ones_the_web_route_reads():
         read = set(re.findall(r"searchParams\.get\('([a-z_]+)'\)", raw))
         assert read == set(r["query"]) | set(r["query_rejected"]), f"{method} {path}: the web handler reads {sorted(read)}, the row names {sorted(set(r['query']) | set(r['query_rejected']))}"
         assert set(ren) <= set(r["query"]) and not set(ren.values()) & set(r["query"]), f"{method} {path}: a renamed key is carried under the web name only"
+        # every use of `searchParams` in the handler is the destructure or a single-quoted `.get('<key>')`: a `getAll`, a double-quoted key or a helper would be a key the regex above cannot see
+        uses = re.findall(r"searchParams(?!\.get\('[a-z_]+'\))(?:\s*\}\s*=\s*new URL)?", raw)
+        assert all(u.strip().startswith("searchParams") and u.strip().endswith(("URL", "searchParams")) for u in uses) and len(uses) == 1, f"{method} {path}: the handler reads searchParams in a way the key check cannot see: {uses}"
+        # the pairing, not only the sets: the repository sends the web name's value under the server name (swapping the two would pass a set comparison)
+        repo = (ROOT / "packages" / "storage-api" / "src" / "ApiStoryRepository.ts").read_text(encoding="utf-8")
+        for web, server in ren.items():
+            assert f"{server}: filters.{web}," in repo, f"{method} {path}: ApiStoryRepository no longer sends `{web}` as `{server}`"
 
 
 STORY_ID_READS = ("/api/stories/{id}", "/api/stories/{id}/activities", "/api/stories/{id}/comments", "/api/stories/{id}/backlinks", "/api/stories/{id}/references")
