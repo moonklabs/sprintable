@@ -21,6 +21,11 @@ const FINITE_READERS: Record<string, string> = {
   'hooks/use-ai-summarize.ts': 'AI 요약 응답은 끝나는 스트림(청크로 나눠 오다 닫힌다) — 이벤트 스트림이 아니다',
 };
 
+/** 스트림을 내려주는 서버 쪽 **중계** — 업스트림 응답 본문을 reader로 읽어 그대로 넘긴다(프레임 경계에서 끊기 위해 줄 끝만 센다). 스트림을 «여는» 곳이 아니다(클라이언트 EventSource는 위 STREAM_OPENER 한 곳뿐). 이유가 사라지면 이 항목도 지운다. */
+const RELAY_READERS: Record<string, string> = {
+  'app/api/event-stream/frame-bound-body.ts': '이벤트 스트림 라우트의 중계 — 업스트림 본문을 그대로 넘기며 프레임 경계에서 깨끗이 닫는다(story 5153 · B4). 새 스트림을 열지 않는다',
+};
+
 export interface StreamFinding { kind: 'new-EventSource' | 'EventSource-value' | 'event-stream-literal' | 'getReader' | 'event-source-import'; line: number; text: string }
 
 /** EventSource류 패키지/모듈 이름(폴리필 · 래퍼) — 스트림을 여는 쪽 구현을 밖에서 들여오는 길. */
@@ -109,7 +114,7 @@ describe('story #4698 — 스트림을 여는 코드는 sse-multiplexer.ts 한 �
     const offenders: string[] = [];
     for (const [r, hits] of scan) {
       for (const hit of hits) {
-        if (hit.kind === 'getReader' && !(r in FINITE_READERS)) offenders.push(`${r}:${hit.line} ${hit.text}`);
+        if (hit.kind === 'getReader' && !(r in FINITE_READERS) && !(r in RELAY_READERS)) offenders.push(`${r}:${hit.line} ${hit.text}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -118,7 +123,7 @@ describe('story #4698 — 스트림을 여는 코드는 sse-multiplexer.ts 한 �
   it('허용 목록에 낡은 항목이 없다 — 열쇠 파일이 실제로 있고 그 안에 해당 코드가 아직 있다', () => {
     expect((scan.get(STREAM_OPENER) ?? []).some((h) => h.kind === 'new-EventSource')).toBe(true);
     expect((scan.get(STREAM_SERVER) ?? []).some((h) => h.kind === 'event-stream-literal')).toBe(true);
-    for (const f of Object.keys(FINITE_READERS)) {
+    for (const f of [...Object.keys(FINITE_READERS), ...Object.keys(RELAY_READERS)]) {
       expect((scan.get(f) ?? []).some((h) => h.kind === 'getReader')).toBe(true);
     }
   });
