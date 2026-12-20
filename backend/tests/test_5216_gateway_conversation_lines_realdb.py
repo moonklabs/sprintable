@@ -201,10 +201,10 @@ def _routes_that_take_the_gateway_dependencies():
     """(method, path) of every route of the app whose dependency tree holds `get_current_user_or_gateway` or `get_gateway_auth`"""
     from fastapi.routing import APIRoute
 
-    from app.dependencies.auth import get_current_user_or_gateway, get_gateway_auth
+    from app.dependencies.auth import get_current_user_or_gateway, get_current_user_streaming_or_gateway, get_gateway_auth
     from app.main import app
 
-    chosen = {get_current_user_or_gateway, get_gateway_auth}
+    chosen = {get_current_user_or_gateway, get_gateway_auth, get_current_user_streaming_or_gateway}  # the last is the one stream route (`/events/stream`, story 5153 ① B4)
 
     def walk(dep):
         yield dep.call
@@ -253,8 +253,8 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
 
     table = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-allow-v1.json").read_text())
     active = {(r["method"], r["backend_path"]) for r in table["allow"] if r["active"]}
-    # 9 conversation lines + the story reads of story 5153 ① piece 1 (6 distinct server routes: the list and the backlog share `GET /api/v2/stories`) + the 4 story writes of piece 2 + the doc reads of piece 3 (4 distinct server routes: one doc, its summary and its updated-at share `GET /api/v2/docs/{id}`)
-    assert len(active) == 9 + 6 + 4 + 4 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS)
+    # 9 conversation lines + the story reads of story 5153 ① piece 1 (6 distinct server routes: the list and the backlog share `GET /api/v2/stories`) + the 4 story writes of piece 2 + the doc reads of piece 3 (4 distinct server routes: one doc, its summary and its updated-at share `GET /api/v2/docs/{id}`) + the event stream of B4 (`GET /api/v2/events/stream`, the one stream route: it takes `get_current_user_streaming_or_gateway`)
+    assert len(active) == 9 + 6 + 4 + 4 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS)
 
 
 async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a_bound_project():

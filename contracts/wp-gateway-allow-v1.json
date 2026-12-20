@@ -28,7 +28,7 @@
     "GET /api/stories": "read and settled (story 5153 ①): the row is ON with the other story reads; its query keys are the web route's own names (`unassigned` · `epic_unassigned`, which the web turns into the server's `no_assignee` · `include_unassigned`) — `project_id` is required and must be the bound value, an `ids` batch is not carried (three screens send `ids`; of those only the chat embed chip's status read can reach this route from the allowed groups, and it falls back to its «unknown» status word — refused by design), the server judges the rest (`gateway_scope.project_query_in_scope` · `refuse_story_ids_batch`).",
     "GET /api/stories/backlog": "read and settled (story 5153 ①): the web route sets `no_sprint` / `exclude_status` and proxies to the list route, which the server narrows to the bound project; the row is ON with the same `project_id` rule as the list.",
     "GET /api/docs/preview": "read and settled (story 5153 ① piece 3): the web route reads `q` and forwards the query as it is to the server's preview, which the server judges against the binding; the row carries `q` only (no screen sends a project key; the editor's embed node sends `q` alone since this piece).",
-    "GET /api/event-stream": "not read yet — a stream of events: whether the server limits it to the bound project is unread; the cell stays blank",
+    "GET /api/event-stream": "read and settled (story 5153 ① B4, from the server tests of story 5216 S5): the web route reads `member_id` and `last_event_id` (and the `Last-Event-ID` header), forwards them to the server's `GET /api/v2/events/stream` and nothing else; the server limits the stream to the bound project and ends it on a revoke; the seat must be the person's own.",
     "GET /api/stories/{id}": "read and settled (story 5153 ①): the web route compares the story project with the caller project only for AGENT callers; for a gateway session the backend judges it (story 5216 piece A: `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}`, `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, `/me` = the binding's values only; tested in backend/tests/test_5216_gateway_me_story_realdb.py + apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts over contracts/wp-gateway-web-hops-v1.json). The row is ON: its cells are filled with the other story reads.",
     "PATCH /api/stories/{id}": "read and settled (story 5153 ① piece 2): the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the server router (backend/app/routers/stories.py, the update handler) does the judging for a gateway session: a live story of the bound project only, the allow table's fields only (`position` included), after reading the story with `GET /api/v2/stories/{id}` as the first hop.",
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
@@ -773,8 +773,16 @@
     {
       "method": "GET",
       "path": "/api/event-stream",
+      "backend_path": "/api/v2/events/stream",
       "kind": "read",
-      "query": null,
+      "query": [
+        "last_event_id",
+        "member_id"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "since_timestamp": "the server declares it (an offset time to replay from) but the web route drops it before it reaches the server (route.ts reads `member_id` and `last_event_id` only), so no screen can send it and the row has no reason to carry it."
+      },
       "body": null,
       "body_cap_bytes": 0,
       "content_kind": "none",
@@ -786,12 +794,9 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": null,
-      "blank_cells": [
-        "query",
-        "resource_scope_check"
-      ],
-      "active": false
+      "resource_scope_check": "server (story 5216 S5, `routers/events.py`): the stream of a gateway session carries only the events of the bound project (backfill, transient replay and live alike); an event with no project, no row or only a transient push is not carried to a project binding; it asks the binding again before every send and at least every 5 s while quiet, and ends with an `access_revoked` frame (`gateway_session_ended` or `scope_forbidden`) and closes; a line it cannot read closes the stream without any frame; a new connection after the end is 401 `gateway_session_ended`. The seat named by `member_id` must be the binding person's own: another member's seat is 403 and no stream, no seat is 400 (both kinds of binding). A binding of the whole organization carries what the person's own seat receives in that organization: read in the code, not tested on its own (test_16 holds its seat rule only). The web route forwards `member_id` and `last_event_id` (query, or the `Last-Event-ID` header when the query has none) and nothing else; it does not retry and ends its upstream at 55 s. Tested: test_5216_gateway_recheck_realdb.py test_08 · test_09 · test_10 · test_16.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -1012,7 +1017,7 @@
           "references"
         ]
       },
-      "idempotency": "an edit sets the named fields to the given values, so the same values sent again end in the same fields (`position` too); the story's activity log may record it again (read, not tested). A successful edit moves the story's `updated_at`, so the same request sent again WITH `expected_updated_at` is refused 409 and changes nothing (read, not tested — send the new `updated_at` with the next edit). A stale `expected_updated_at` is refused 409 and changes nothing, as for a person. Tested: test_5216_gateway_story_writes_realdb.py test_07.",
+      "idempotency": "an edit sets the named fields to the given values, so the same values sent again end in the same fields (`position` too); the story's activity log records only a value that changed: the same values sent again leave no line, and an edit that fails (a stale `expected_updated_at`) leaves none (tested: test_5220_story_patch_records_edits_realdb.py test_02 · test_04). A successful edit moves the story's `updated_at`, so the same request sent again WITH `expected_updated_at` is refused 409 and changes nothing (read, not tested — send the new `updated_at` with the next edit). A stale `expected_updated_at` is refused 409 and changes nothing, as for a person. Tested: test_5216_gateway_story_writes_realdb.py test_07.",
       "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story (another project's, another organization's, a deleted and a missing one are not told apart); a `project_id` in the query and an `X-Org-Id` other than the binding's are refused 403 `scope_forbidden`; only the allow table's fields are taken (the others — status, sprint, assignees, epic, the append and restore fields, … — are refused 403, never dropped; a key sent twice is refused); `position` moves that one story only, no neighbour is touched; a link in `description` / `acceptance_criteria` may lead only to things of the bound project (of the organization, for a binding of the whole organization); after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_07 · test_08 · test_09 · test_09b · test_09c · test_12 · test_14 · test_15 · test_15b · test_16.",
       "blank_cells": [],
       "active": true
@@ -1047,7 +1052,7 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": "the line sets the status: the same request again ends in the same status; the story's activity log may record it again (read, not tested). The moves the route refuses for a person are refused the same way.",
+      "idempotency": "the line sets the status: the same request again ends in the same status; the same status again leaves no activity line (read, not tested: `emit_story_status_changed` returns at once when the status did not change; story 5220's tests cover the edit line, not this one). The moves the route refuses for a person are refused the same way.",
       "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story (another project's, another organization's, a deleted and a missing one are not told apart); the one field `status` is taken (another key is refused 403 `scope_forbidden`, never dropped; a body that is not an object is refused) and nothing next to the story changes; after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_10 · test_12 · test_14 · test_18.",
       "blank_cells": [],
       "active": true
@@ -1376,5 +1381,5 @@
       "path": "/api/stories/{id}/workflow-line/withdraw"
     }
   ],
-  "active_rows": 26
+  "active_rows": 27
 }

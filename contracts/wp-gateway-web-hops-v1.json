@@ -323,6 +323,17 @@
         "query": [],
         "why": "comment on a live doc of the binding"
       }
+    ],
+    "GET /api/event-stream": [
+      {
+        "method": "GET",
+        "path": "/api/v2/events/stream",
+        "query": [
+          "member_id",
+          "last_event_id"
+        ],
+        "why": "the event stream of the binding person's own seat: the server carries the bound project's events only and ends the stream on a revoke (the web route makes no other call, not even `/api/v2/me`)"
+      }
     ]
   }
 }
