@@ -21,6 +21,7 @@ NONCE_LEN = 32
 MAC_LEN = 32
 RECORD_PAYLOAD_MAX = 262_144
 FRAME_MESSAGE_MAX = 1 + 8 + 4 + RECORD_PAYLOAD_MAX + MAC_LEN      # a RECORD is the longest message
+FEED_MAX = 1 << 20                                                 # the most one `feed` takes: the door reads its descriptor in pieces (≤ 64 KiB); a bigger piece is a caller that is not reading in pieces
 SEQ_LIMIT = (1 << 53) - 1                                          # the number must stay BELOW this on both sides (the app's channel refuses the same)
 _LABEL_PROOF = {"server": b"door-v1-srv", "supervisor": b"door-v1-sup"}
 _LABEL_KEY = {"srv2sup": b"door-v1-key-srv2sup", "sup2srv": b"door-v1-key-sup2srv"}
@@ -65,6 +66,9 @@ class FrameReader:
     def feed(self, data: bytes) -> list[bytes]:
         if self._closed:
             raise DoorChannelError("closed")
+        if len(data) > FEED_MAX:
+            self._closed = True                               # (the frames this call would cut out of it are bounded by the piece; the piece is bounded here)
+            raise DoorChannelError("too_long")
         self._buf += data
         out: list[bytes] = []
         while True:
@@ -201,7 +205,7 @@ class ServerChannel:
         if not self.open or self._k_send is None:
             raise DoorChannelError("closed" if self._closed else "not_open")
         if len(payload) > RECORD_PAYLOAD_MAX:
-            raise ValueError("record: payload above record_payload_max")
+            raise self._close("too_long")                    # our own record above the contract's limit is a failure like any other: the channel closes, the key goes
         if self._seq_send >= SEQ_LIMIT:
             raise self._close("seq_limit")
         head = bytes([T_RECORD]) + struct.pack(">QI", self._seq_send, len(payload))

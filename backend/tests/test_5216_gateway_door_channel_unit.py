@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.services.gateway_door_channel import (
+    FEED_MAX,
     FRAME_MESSAGE_MAX, RECORD_PAYLOAD_MAX, SEQ_LIMIT, DoorChannelError, FrameReader, ServerChannel, encode_frame, identity,
 )
 from tests import test_5153_session_door_contract as ref
@@ -53,6 +54,7 @@ def _closes(ch: ServerChannel, message: bytes, reason: str) -> None:
         ch.receive(message)
     assert e.value.reason == reason
     assert ch.closed and not ch.open
+    assert ch._key is None and ch._k_send is None and ch._k_recv is None          # every failure erased the key (§1), not only an explicit close
     with pytest.raises(DoorChannelError):                        # closed for good: nothing after it is tried, not even a good message
         ch.receive(bytes.fromhex(H["proof_supervisor_hex"]))
     with pytest.raises(DoorChannelError):
@@ -140,8 +142,12 @@ def test_07_sizes_and_numbers():
     _closes(ch, head + b"x" * (RECORD_PAYLOAD_MAX + 1) + b"\x00" * 32, "bad_record")
     ch = _open()
     _closes(ch, bytes([3]) + struct.pack(">QI", 0, 10) + b"short", "bad_record")     # a length that does not fit the message
-    with pytest.raises(ValueError):
-        _open().seal(big + b"x")                                                    # we never send an oversized record either
+    ch = _open()
+    with pytest.raises(DoorChannelError) as e:
+        ch.seal(big + b"x")                                                         # we never send an oversized record either: it is a failure like any other
+    assert e.value.reason == "too_long" and ch.closed and ch._k_send is None and ch._key is None
+    ch = _open()
+    _closes(ch, _sup_record(0, b"{}") + b"\x00", "bad_record")                       # a valid record followed by one more byte
 
 
 def test_08_the_number_limit_closes_both_ways():
@@ -158,6 +164,32 @@ def test_09_a_closed_channel_has_erased_its_key():
     ch = _open()
     ch.close("test")
     assert ch._key is None and ch._k_send is None and ch._k_recv is None
+
+
+def test_11_the_vectors_server_side_messages_are_what_our_seal_makes():
+    """the vectors with `to: supervisor` are records OUR side sends; the bytes in the vector file are compared with what `seal` makes (so a change in the file shows here)"""
+    neg = {n["name"]: bytes.fromhex(n["message_hex"]) for n in VECTORS["negative"] if "message_hex" in n}
+    first = neg["a record before both proofs"]
+    payload = first[13:-32]
+    ch = _open()
+    assert ch.seal(payload) == first                                                # the record the vector sends before the proofs is our number 0 …
+    flipped = neg["a record with one bit of its MAC flipped"]
+    assert flipped == first[:-1] + bytes([first[-1] ^ 1])                          # … and its bit-flipped twin
+    ch = _open(); ch._seq_send = 5
+    assert ch.seal(payload) == neg["a record that skips numbers (first one received is 5)"]
+    assert neg["the same record twice (second one)"] == first
+    assert VECTORS["constants"]["nonce_len"] == 32 and VECTORS["constants"]["mac_len"] == 32
+
+
+def test_12_one_feed_is_bounded():
+    r = FrameReader()
+    with pytest.raises(DoorChannelError) as e:
+        r.feed(b"\x00\x00\x00\x01x" * ((FEED_MAX // 5) + 1))
+    assert e.value.reason == "too_long"
+    with pytest.raises(DoorChannelError):
+        r.feed(b"")                                                                 # closed for good
+    ok = FrameReader()
+    assert len(ok.feed(b"\x00\x00\x00\x01x" * (FEED_MAX // 5))) == FEED_MAX // 5     # the largest piece still goes through
 
 
 def test_10_the_frame_reader_splits_and_joins_whatever_the_chunking():
