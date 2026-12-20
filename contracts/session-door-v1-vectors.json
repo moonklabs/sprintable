@@ -634,6 +634,7 @@
     "too_large",
     "not_ready",
     "rate_limited",
+    "plan_limit",
     "internal",
     "presence_missing",
     "presence_stale",
