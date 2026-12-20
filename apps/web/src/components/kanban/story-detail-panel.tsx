@@ -1603,6 +1603,17 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
     return getStatusLabel?.(slug) ?? (key ? t(key) : slug);
   };
 
+  // story 5220: the priority slugs the backend stores, in the board's words (a slug outside the four is shown as it is)
+  const priorityLabel = (slug: string): string => {
+    switch (slug) {
+      case 'critical': return t('activityPriorityCritical');
+      case 'high': return t('activityPriorityHigh');
+      case 'medium': return t('activityPriorityMedium');
+      case 'low': return t('activityPriorityLow');
+      default: return slug;
+    }
+  };
+
   const formatActivityMessage = (activity: Activity, expand: boolean): React.ReactNode => {
     const { activity_type, old_value, new_value } = activity;
     switch (activity_type) {
@@ -1616,6 +1627,15 @@ export function StoryDetailPanel({ story, tasks, tasksTotalCount = null, tasksLo
         return <span className="text-foreground">{t('activityAssigneeLabel')} {renderChange(old_value ? memberName(old_value) : null, memberName(new_value), expand)}</span>;
       case 'title_changed':
         return <span className="text-foreground">{t('activityTitleLabel')} {renderChange(old_value, new_value ?? '—', expand)}</span>;
+      // story 5220: the backend now records these edits in the story's history. The two long texts carry only the lengths (old_value / new_value are character counts), never the text.
+      case 'description_changed':
+        return <span className="text-ds-ink">{t('activityDescriptionEdited', { before: old_value ?? '0', after: new_value ?? '0' })}</span>;
+      case 'acceptance_criteria_changed':
+        return <span className="text-ds-ink">{t('activityAcceptanceEdited', { before: old_value ?? '0', after: new_value ?? '0' })}</span>;
+      case 'priority_changed':
+        return <span className="text-ds-ink">{t('activityPriorityLabel')} {renderChange(old_value ? priorityLabel(old_value) : null, new_value ? priorityLabel(new_value) : '—', expand)}</span>;
+      case 'story_points_changed':
+        return <span className="text-ds-ink">{t('storyPoints')} {renderChange(old_value, new_value ?? '—', expand)}</span>;
       case 'epic_changed':
         return <span className="text-foreground">{t('activityEpicLabel')} {renderChange(old_value ? epicName(old_value) : null, epicName(new_value), expand)}</span>;
       case 'sprint_changed':

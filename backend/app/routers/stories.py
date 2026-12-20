@@ -61,6 +61,18 @@ router = APIRouter(prefix="/api/v2/stories", tags=["stories", "Work"])
 
 logger = logging.getLogger(__name__)
 
+# story 5220: the edit fields whose change `update_story` records in the story's history, with the kind each leaves (the web panel's `formatActivityMessage` renders these kinds)
+_RECORDED_EDIT_FIELDS: tuple[tuple[str, str], ...] = (
+    ("title", "title_changed"),
+    ("description", "description_changed"),
+    ("acceptance_criteria", "acceptance_criteria_changed"),
+    ("priority", "priority_changed"),
+    ("story_points", "story_points_changed"),
+)
+# the two long texts keep only «changed + length before → after» in the record (the story already holds the previous text in `previous_description` / `previous_acceptance_criteria`; a full
+# copy of both on every edit would pile up kilobytes per row)
+_LENGTH_ONLY_EDIT_FIELDS = frozenset({"description", "acceptance_criteria"})
+
 
 _ACTOR_MEMO_KEY = "_resolved_team_member_id"
 
@@ -2451,6 +2463,7 @@ async def update_story(
     if _story_for_access is None:
         raise HTTPException(status_code=404, detail="Story not found")
     story_in_scope(auth, _story_for_access.project_id, deleted_at=_story_for_access.deleted_at)   # a gateway session writes the bound project's live stories only
+    _old_recorded = {_f: getattr(_story_for_access, _f) for _f, _k in _RECORDED_EDIT_FIELDS}   # plain values taken now: the row object is the same one `repo.update_with_cas` rewrites below
     from app.services.gateway_scope import links_in_scope
 
     for _text in (body.description, body.acceptance_criteria):   # the texts become references (`_reconcile_story_references_and_candidates`): a link to a thing outside the binding is refused, not stored
@@ -2697,6 +2710,40 @@ async def update_story(
     # E-CAGE-REFEREE: assignee 변경(신규 세팅) 시 implementation 역할 participation 자동 upsert
     if "assignee_id" in data and story.assignee_id:
         await _upsert_assignee_participation(db, repo.org_id, story.id, story.assignee_id)
+
+    # story 5220: an edit of the title · description · acceptance criteria · priority · story points is recorded in the story's own history (`story_activities`, one line per field that
+    # REALLY changed; for the two long texts the line carries the lengths only) HERE, before the commit below — in the same transaction as the edit, by the backend, for every caller (a person, an API key, a second computer's session).
+    # The web used to try to write the title line with a separate call (`POST /api/v2/stories/{id}/activities`) that no backend route answers, so these edits were never recorded for
+    # anyone; that call and the web's skip line for a second computer go with this.
+    def _same_for_history(_f: str, _a: object, _b: object) -> bool:
+        # the two long texts are recorded as lengths, so None -> "" (0 -> 0 characters) is no change worth a line
+        return (_a or "") == (_b or "") if _f in _LENGTH_ONLY_EDIT_FIELDS else _a == _b
+
+    _recorded = [
+        (_f, _k, _old_recorded[_f], getattr(story, _f))
+        for _f, _k in _RECORDED_EDIT_FIELDS
+        if not _same_for_history(_f, _old_recorded[_f], getattr(story, _f))
+    ]
+    if _recorded:
+        # best effort inside a SAVEPOINT: if the actor lookup or the insert fails, the savepoint rolls back and the edit itself still commits (a failed statement would otherwise
+        # leave the whole transaction aborted) — a missing history line must never cost the person their edit
+        try:
+            async with db.begin_nested():
+                _edit_actor = await _resolve_team_member_id(auth, repo.org_id, db)
+                _created_by = await canonicalize_member_id(_edit_actor, db)
+                for _f, _k, _before, _after in _recorded:
+                    db.add(StoryActivity(
+                        story_id=story.id,
+                        org_id=repo.org_id,
+                        project_id=story.project_id,
+                        activity_type=_k,
+                        old_value=str(len(_before or "")) if _f in _LENGTH_ONLY_EDIT_FIELDS else (None if _before is None else str(_before)),
+                        new_value=str(len(_after or "")) if _f in _LENGTH_ONLY_EDIT_FIELDS else (None if _after is None else str(_after)),
+                        created_by=_created_by,
+                    ))
+                await db.flush()
+        except Exception:
+            logger.warning("story edit history not recorded (story=%s)", story.id, exc_info=True)
 
     # 변경사항 먼저 commit — side effects 에러가 rollback시키지 않도록
     await db.commit()

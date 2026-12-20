@@ -1536,6 +1536,37 @@ describe('StoryDetailPanel — 이름표 조직 범위 보충([SID:4300])', () =
     expect(membersCalls).toBe(1);
   });
 
+  // [SID:5220] 백엔드가 이제 남기는 다섯 필드의 고침 기록 — 설명 · 완료 조건은 글자 수만(전문 없음), 우선순위는 보드의 말로, 원시 이름(`description_changed` · `high`) 노출 0.
+  it('활동 탭 — 설명 · 완료 조건 · 우선순위 · 포인트 · 제목 고침 기록을 흔한 말로 그린다(원시 종류 이름 0)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (typeof url === 'string' && url.includes('/activities?limit=20')) {
+        const row = (id: string, activity_type: string, old_value: string | null, new_value: string | null) => ({ id, activity_type, old_value, new_value, created_by: OWNER, created_at: '2026-09-25T00:00:00Z' });
+        return { ok: true, json: async () => ({ data: [
+          row('a1', 'description_changed', '120', '340'),
+          row('a2', 'acceptance_criteria_changed', '0', '55'),
+          row('a3', 'priority_changed', 'high', 'low'),
+          row('a4', 'story_points_changed', '3', '5'),
+          row('a5', 'title_changed', '옛 제목', '새 제목'),
+        ] }) };
+      }
+      return { ok: false, json: async () => null };
+    }));
+    await mount({ status: 'in-progress', assignee_id: OWNER, assignee_ids: [OWNER] });
+    const tab = [...container.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.includes(koMessages.board.activityTab)) as HTMLElement;
+    await act(async () => { tab.dispatchEvent(new MouseEvent('click', { bubbles: true })); tab.click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const text = container.textContent ?? '';
+    expect(text).toContain('설명을 고쳤어요 (120자 → 340자)');
+    expect(text).toContain('완료 조건을 고쳤어요 (0자 → 55자)');
+    expect(text).toContain(`${koMessages.board.activityPriorityLabel}`);
+    expect(text).toContain(koMessages.board.activityPriorityHigh);
+    expect(text).toContain(koMessages.board.activityPriorityLow);
+    expect(text).toContain(koMessages.board.storyPoints);
+    expect(text).toContain('새 제목');
+    for (const raw of ['description_changed', 'acceptance_criteria_changed', 'priority_changed', 'story_points_changed']) expect(text, raw).not.toContain(raw);
+    expect(text).not.toContain(koMessages.board.activityOtherChangeLabel);                       // none of the five falls to «그 밖의 변경»
+  });
+
   it('다른 id가 전부 프로젝트 표에 있어도 활동의 담당 전/후 id가 없으면 조직 표를 받아 이름(«알 수 없는 구성원» 0)', async () => {
     const ORG_ONLY = 'om-org-only';
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
