@@ -78,6 +78,8 @@ def _clean_url(s: str, strict: bool = False) -> tuple[str, int]:
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+# a mention token inside a sentence («[title](entity:doc:<id>)», the form a doc is named in a free-text key) names a row too; the id in it is held to the same rule as a bare id
+_ENTITY_TOKEN_ID = re.compile(r"entity:[a-z_]+:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 
 
 def clean_text_links(s: str, strict: bool = False) -> tuple[str, int]:
@@ -137,7 +139,9 @@ def scrub_json(
             if blanked is not None:
                 blanked[_key or "<top level>"] = blanked.get(_key or "<top level>", 0) + 1
             return None, 1
-        if names and allowed is not None and valid_ids is not None and _UUID.match(value) and value.lower() not in valid_ids:
+        if names and allowed is not None and valid_ids is not None and (
+            (_UUID.match(value) and value.lower() not in valid_ids) or any(i.lower() not in valid_ids for i in _ENTITY_TOKEN_ID.findall(value))
+        ):
             if blanked is not None:
                 blanked[f"{_key} (an id outside this organization)"] = blanked.get(f"{_key} (an id outside this organization)", 0) + 1
             return None, 1

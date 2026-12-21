@@ -385,6 +385,20 @@ _KEEPS = [
     # the production workbench sheets (services/verify.ts)
     (("evidence", "payload"), {"kind": "verification_sheet", "items": [{"name": "Colour", "verdict": "pass", "note": "checked"}]}),
     (("evidence", "payload"), {"kind": "storyboard", "shot_list": [{"shot_no": 1, "angle": "wide", "duration_sec": 3, "desc": "opening"}], "emotion_beats": [{"beat_no": 1, "shot_no": 1, "emotion": "calm"}]}),
+    # list item 8 (12-21): the strings a column's code tests or follows, which a null would turn into a silently different behaviour
+    (("agent_hitl_requests", "metadata"), {"work_item_id": _DOC, "work_type": "story_status_change", "actor_id": _DOC, "actor_type": "agent"}),
+    (("publication_commands", "failure_detail"), {"code": "YOUTUBE_QUOTA_EXCEEDED", "limit_units": 10000, "reset_at": "2026-12-22T08:00:00+00:00", "reset_timezone": "America/Los_Angeles"}),
+    (("publication_commands", "failure_detail"), {"code": "CHANNEL_TEXT_TOO_LONG", "max_length": 500, "current_length": 612}),
+    (("publication_commands", "failure_detail"), {"code": "YOUTUBE_METADATA_INVALID", "field": "title", "reason": "missing"}),
+    (("publication_commands", "failure_detail"), {"code": "CHANNEL_THREAD_UNSUPPORTED", "channel": "instagram"}),
+    (("gate", "neutral_facts"), {"kind": "comment_reply", "comment_id": _DOC, "reply_id": _DOC, "target_text_sha256": "c" * 64}),
+    (("activity_logs", "context"), {"old_status": "in-progress", "new_status": "done", "fields": ["title", "assignee_id"]}),
+    (("evidence", "payload"), {"kind": "concept_brief", "doc": f"[Concept](entity:doc:{_DOC})"}),
+    (("evidence", "payload"), {"kind": "animatic", "artifact_id": _DOC, "layout_artifact_id": _DOC}),
+    (("evidence", "payload"), {"kind": "material_collection_sheet", "items": [{"tag": "hook", "label": "Opening", "ref": "asset-12"}]}),
+    (("event_definitions", "payload_schema"), {"type": "object", "$id": "https://example.test/schema", "$comment": "c", "description": "d", "additionalProperties": False,
+                                               "properties": {"a": {"type": "string", "description": "free help text", "contentMediaType": "text/plain"}, "b": {"$ref": "#/$defs/x"}},
+                                               "$defs": {"x": {"type": "string", "$anchor": "x"}}}),
     (("workflow_execution_logs", "event_context"), {"event_type": "story.status_changed", "metadata": {"story_id": _DOC}}),
     (("recipe_repeat_schedules", "last_payload_snapshot"), {"channel": "threads", "source_doc_id": _DOC, "previous_output_doc_id": _DOC}),
     (("workflow_line_step_runs", "quorum_policy"), {"type": "count", "count": 2, "reject_policy": "any_reject_blocks"}),
@@ -416,6 +430,13 @@ _BLANKS = [
     (("gate", "neutral_facts"), {"question": "use " + "gho_" + "a" * 36, "assumption": "use " + "ghs_" + "b" * 36, "reason": "fine"}, {"question": None, "assumption": None, "reason": "fine"}),
     (("agent_project_profiles", "agent_config"), {"provider": "x", "default_runtime": "y", "plugin_version": "1.2.3"}, {"provider": None, "default_runtime": None, "plugin_version": "1.2.3"}),
     (("activity_logs", "context"), {"content_preview": "hello", "message_id": _DOC, "initiated_by": "scheduler"}, {"content_preview": None, "message_id": None, "initiated_by": "scheduler"}),
+    # list item 8: next to the keys now carried, a person's own words and a connection that does not come along stay blank
+    (("activity_logs", "context"), {"old_status": "todo", "new_status": "done", "reason": "a person wrote this", "note": "and this"}, {"old_status": "todo", "new_status": "done", "reason": None, "note": None}),
+    (("gate", "neutral_facts"), {"comment_id": _DOC, "connection_id": _DOC, "target_text": "someone else's words"}, {"comment_id": _DOC, "connection_id": None, "target_text": None}),
+    (("agent_hitl_requests", "metadata"), {"work_item_id": _DOC, "snapshot": {"method": "POST", "path": "/api/x", "body_b64": "c2VjcmV0", "sha256": "d" * 64}, "action_key": "story.create"},
+     {"work_item_id": _DOC, "snapshot": {"method": None, "path": None, "body_b64": None, "sha256": None}, "action_key": None}),
+    (("publication_commands", "failure_detail"), {"code": "X", "provider_error_text": "the provider's own words"}, {"code": "X", "provider_error_text": None}),
+    (("publication_commands", "failure_detail"), {"code": "EXTERNAL_PUBLISH_PAUSED", "message": "EXTERNAL_PUBLISH_PAUSED: wait until the customer signs"}, {"code": "EXTERNAL_PUBLISH_PAUSED", "message": None}),
 ]
 
 
@@ -425,8 +446,9 @@ def test_a_string_no_code_reads_stays_blank_next_to_the_keys_that_are_read(colum
 
 
 def test_a_string_the_code_does_not_read_is_blanked_and_an_id_outside_the_organization_is_too():
+    # `description` is carried (a null one makes the definition an invalid schema); a `default` is a value nobody reads and a null one is still a schema: it is blanked
     out = _scrub(("event_definitions", "payload_schema"), {"type": "object", "description": "free text", "properties": {"a": {"type": "string", "default": "x"}}})
-    assert out == {"type": "object", "description": None, "properties": {"a": {"type": "string", "default": None}}}
+    assert out == {"type": "object", "description": "free text", "properties": {"a": {"type": "string", "default": None}}}
     out = _scrub(("recipe_repeat_schedules", "last_payload_snapshot"), {"channel": "threads", "source_doc_id": _OTHER}, ids={_DOC})
     assert out == {"channel": "threads", "source_doc_id": None}
     # «every string below this key» still blanks a secret-shaped one and an id outside the organization
@@ -514,6 +536,8 @@ def test_the_tables_whose_ids_an_allowed_key_names_are_declared():
     assert {
         "site_post_drafts", "site_post_versions", "channel_post_drafts", "channel_post_versions", "docs", "conversations", "agent_deployments", "stories", "tasks", "goals", "sprints",
         "channel_publications", "channel_post_comments", "workflow_line_definition_versions", "site_posts", "conversation_messages",
+        # list item 8: a reply gate's reply_id · an animatic's / layout's artifact
+        "channel_post_comment_replies", "visual_artifacts",
     } <= set(R.ID_NAMING_TABLES)
 
 
@@ -568,3 +592,69 @@ def test_a_proof_item_quoting_a_message_outside_the_organization_loses_its_words
     assert out["snapshot"][5] == {**item("not-an-id"), "content": None, "author_id": None, "created_at": None}
     assert count == {PROOF_FOREIGN_ITEM: 4}
     assert withhold_foreign_proof_items({"conversation_id": _DOC}, frozenset(), count) == {"conversation_id": _DOC} and withhold_foreign_proof_items(None, frozenset(), count) is None
+
+
+# ---- list item 8: a null where JSON Schema wants a string is not a schema ----------------------------------------------------------------------------------------------------------
+
+def _string_keywords_of_the_metaschema() -> set[str]:
+    """every keyword of the JSON Schema 2020-12 metaschema that takes a plain string AND is refused when that string becomes null (the scrub's answer for a string it does not keep) — found by asking
+    the validator, not by a list kept here. `default` · `examples` · `const` accept both, so a null there is still a schema and they are not in this set."""
+    from jsonschema import Draft202012Validator as V
+    from jsonschema_specifications import REGISTRY
+
+    base = "https://json-schema.org/draft/2020-12/"
+    keywords: set[str] = set()
+    for part in V.META_SCHEMA["allOf"]:
+        keywords.update(REGISTRY.get_or_retrieve(base + part["$ref"]).value.contents.get("properties", {}))
+    def refused(value) -> bool:
+        try:
+            V.check_schema({"type": "object", k: value})
+        except Exception:
+            return True
+        return False
+
+    out = set()
+    for k in keywords:
+        if not refused("x") and refused(None):
+            out.add(k)
+    return out
+
+
+def test_every_keyword_a_json_schema_takes_a_string_for_is_carried_so_a_moved_definition_is_still_a_schema():
+    from jsonschema import Draft202012Validator as V
+
+    allowed = R.JSON_ALLOWED_KEYS[("event_definitions", "payload_schema")]
+    strings = _string_keywords_of_the_metaschema()
+    assert {"description", "title", "$ref", "$id", "$comment"} <= strings  # the probe finds the ones we know of, so an empty probe cannot pass this vacuously
+    # the keywords whose string is NOT a word of the schema's own: a value nobody can point at (`default` and `examples` take any JSON, so they are not in `strings`)
+    missing = sorted(strings - allowed)
+    assert not missing, f"a definition that uses {missing} would come out as an invalid schema (null), and an event could not be published with it"
+    # and the proof by use: a schema that uses every one of them is still a schema after the scrub
+    schema = {"type": "object", "additionalProperties": False, "properties": {"a": {"type": "string"}}}
+    for k in sorted(strings):
+        schema = {**schema, k: "#/properties/a" if k.endswith("Ref") or k == "$ref" else "x"}
+    assert _scrub(("event_definitions", "payload_schema"), schema) == schema
+    V.check_schema(_scrub(("event_definitions", "payload_schema"), schema))
+
+
+def test_a_json_schema_whose_description_became_null_is_refused_by_the_validator_which_is_why_it_is_carried():
+    from jsonschema import Draft202012Validator as V
+    from jsonschema.exceptions import SchemaError
+
+    with pytest.raises(SchemaError):
+        V.check_schema({"type": "object", "description": None})
+    with pytest.raises(SchemaError):
+        V.check_schema({"type": "object", "properties": {"a": {"type": "string", "title": None}}})
+
+
+def test_a_mention_token_naming_a_row_outside_the_organization_is_blanked_whole_and_one_naming_its_own_is_kept():
+    col = ("evidence", "payload")
+    own = f"[Concept](entity:doc:{_DOC})"
+    assert _scrub(col, {"kind": "concept_approval", "doc": own}, ids={_DOC}) == {"kind": "concept_approval", "doc": own}
+    foreign = f"[Concept](entity:doc:{_OTHER})"
+    assert _scrub(col, {"kind": "concept_approval", "doc": foreign}, ids={_DOC}) == {"kind": "concept_approval", "doc": None}
+    # a sentence that names one of its own and one foreign: the whole string goes (a half-blanked sentence would still carry the foreign id)
+    assert _scrub(col, {"doc": f"{own} and {foreign}"}, ids={_DOC}) == {"doc": None}
+    # words that only look like it are left alone
+    assert _scrub(col, {"doc": "see entity:doc: for details"}, ids={_DOC}) == {"doc": "see entity:doc: for details"}
+

@@ -240,11 +240,19 @@ JSON_ALLOWED_KEYS.update({
         # *_reference_token keys, pr_links, budget_limit_minor's siblings — add each the day a row holds it (the manifest's `json_blanked_keys` names it).
         "question", "assumption", "options", "ci_result", "seed_prediction", "repo", "doc_summary", "draft_doc_summary", "channel", "triggered_by_event",
         "draft_author_member_id", "target_external_comment_id", "currency",
+        # list item 8 (12-21, the 30-column reading): a string the code tests or follows, null after the scrub. `comment_id` — the guard that stops approving a reply to a comment that is
+        # gone (channel_post_comment_replies.py:313: a missing id returns early, the guard is skipped); `reply_id` — the reply a gate's approval sends (gate_service.py:1139: a missing id
+        # means no publication command is made, only a warning); `target_text_sha256` — the text the reply answers, compared to the comment's now (channel_post_comment_replies.py:76 ·
+        # publication_command.py:1224: a missing hash reads as «the target changed»). NOT carried: `connection_id` (channel_connections is not in a bundle; the channel has to be connected
+        # again on the new server and its id is another one), the two *_reference_token keys (0 rows, still the rule above).
+        "comment_id", "reply_id", "target_text_sha256",
     }),
     # ---- piece 3 (12-16): each column below was read in the code (writer · reader · the string keys) — the code that writes and reads each is named in the pull request that added it ----
-    # list item 7: of the 41 keys real rows hold, the code reads back only version_id (events.py:2330) and initiated_by (gate-evidence.tsx:607); the feed shows the action and the
-    # object, never a `context` string (message previews · titles · notes are words about the event), so the others stay blank.
-    ("activity_logs", "context"): frozenset({"version_id", "initiated_by", "head_sha", "previous_approved_head_sha"}),
+    # list item 7: of the 41 keys real rows hold, the code reads back version_id (events.py:2330), initiated_by (gate-evidence.tsx:607) and — list item 8 — the story history's
+    # old_status / new_status / fields (work-list-detail-panel.tsx historyClaim: a line without both statuses reads «another change»; `fields` is a closed set of column names,
+    # stories.py:2830). Message previews · titles · notes are words about the event and stay blank; so does `reason` (an enum word in one writer, a person's text in
+    # gate_service.py:2018 — the label falls back to «paused automatically»).
+    ("activity_logs", "context"): frozenset({"version_id", "initiated_by", "head_sha", "previous_approved_head_sha", "old_status", "new_status", "fields"}),
     ("agent_hitl_policies", "config"): frozenset({"key", "request_type", "timeout_class", "escalation_mode"}),
     ("agent_watches", "target"): frozenset({"repo", "service", "commit"}),
     ("channel_post_versions", "channel_payload"): frozenset({"privacyStatus", "categoryId", "title", "subject", "tags", "thread"}),
@@ -253,19 +261,38 @@ JSON_ALLOWED_KEYS.update({
     ("entity_references", "proof_payload"): frozenset({"conversation_id", "start_message_id", "message_id", "author_id", "content", "created_at"}),
     # list item 7: the production workbench sheets (services/verify.ts: verification_sheet items {name, verdict, note} · concept_brief {concept, rationale} · storyboard shots
     # {angle, desc} and beats {emotion} · animatic cost_tier · material collection hooks {key}, material-lineage-tree.ts:60); a blank `name` / `verdict` is a sheet row with no words. `beat` · `ac` · `doc` ·
-    # `source` and the rest of the 202 keys are read by nothing. Read but in no row of the measured organization: the animatic's `artifact_id` (it would also need `visual_artifacts`
-    # in ID_NAMING_TABLES) — add both the day a row holds one.
+    # `source` and most of the 202 keys are read by nothing. List item 8: `doc` IS read (recipe_gate_hooks.py:84 — the concept / structure approval card's document link and title; the
+    # reader looks the id up in the organization's own docs; a mention token in it («[title](entity:doc:<id>)») is held to the same id rule as a bare id (scrub.py `_ENTITY_TOKEN_ID`): one
+    # naming a row outside this organization is blanked whole), and so are the animatic's `artifact_id` and a layout's
+    # `layout_artifact_id` (services/verify.ts; both need `visual_artifacts` in ID_NAMING_TABLES) and a material collection item's `tag` / `label` / `ref`
+    # (production-workbench-evidence.tsx:80-93; `label` is text a person typed, carried like the sheet's `name` / `note`).
     ("evidence", "payload"): frozenset({
         "kind", "event", "snapshot_kind", "stage", "recorded_by", "publication_id", "comment_id",
         "name", "verdict", "note", "concept", "rationale", "cost_tier", "angle", "desc", "emotion", "key",
+        "doc", "artifact_id", "layout_artifact_id", "tag", "label", "ref",
     }),
     ("recipe_repeat_schedules", "last_payload_snapshot"): frozenset({"channel", "source_doc_id", "previous_output_doc_id"}),
     # run history: `metadata.story_id` is the board chip and the duplicate-run guard (workflow_trigger.py:55 · workflow_executions.py:99); the rest is words about the event
     # list item 7: of its 33 keys the only one anything reads is `metadata.story_id`; no web screen draws another (the API returns the log with the room preview withheld, event_room_gate.py)
     ("workflow_execution_logs", "event_context"): frozenset({"story_id", "event_type", "trigger_type_slug"}),
     ("workflow_line_step_runs", "quorum_policy"): frozenset({"type", "reject_policy"}),
-    # list item 7: `description` (6 rows) is help text no screen reads (event-block-card.tsx reads `properties.*.title` only), so it stays blank
-    ("event_definitions", "payload_schema"): frozenset({"type", "format", "enum", "required", "const", "pattern", "title", "$schema"}),
+    # list item 8: a blank `description` is NOT harmless — the scrub makes it null, and a JSON Schema whose `description` (or any other keyword that takes a string) is null is no schema:
+    # `check_schema` raises (event_definition_registry.py:400 · :627), so the definition could not be used to publish an event. Every keyword of the 2020-12 metaschema that takes a string
+    # is carried (a test derives the list from the metaschema itself); the free text a property's `description` holds is the definition author's own help text, not a secret.
+    ("event_definitions", "payload_schema"): frozenset({
+        "type", "format", "enum", "required", "const", "pattern", "title", "$schema",
+        "description", "$comment", "$id", "$ref", "$anchor", "$dynamicRef", "$dynamicAnchor", "contentEncoding", "contentMediaType",
+    }),
+    # list item 8: what the banner of a failed or voided post reads (publish_error_body.py: the facts are built by the server from the exception — a code, a field name, a reason word, the
+    # exception's own sentence, a reset time and its time zone; api-error.ts:434 picks the banner by `code`, and the quota banner needs `reset_timezone` too: a code without it would raise
+    # KeyError). Numbers (limits · lengths) stay as numbers. `message` is NOT carried: it is the exception's own sentence (`str(exc)`), and for a paused organization it ends with the reason
+    # its owner wrote («EXTERNAL_PUBLISH_PAUSED: <reason>»). No screen needs it — every code here has its own entry in components/content/api-error.ts (a static label, or the sentence built
+    # from the facts when the failure is read: `preflight_error_body`), and the row is the record of one past attempt that the next try clears.
+    ("publication_commands", "failure_detail"): frozenset({"code", "field", "reason", "channel", "reset_at", "reset_timezone"}),
+    # list item 8: a gate parked for an agent (gate_enforce.py) is found again by `work_item_id` + `work_type` — blank, an approved park no longer resumes (the agent is asked again), a
+    # rejected one stops blocking, the high-risk reason check (hitl.py:187) is skipped, the inbox shows it to owners and admins only; `actor_id` / `actor_type` are who asked (gate_metrics.py:110).
+    # An agent action card (agent_action.py) has none of these four keys: its stored call (`snapshot`, with the request body) stays blank, as the reviewed reason says.
+    ("agent_hitl_requests", "metadata"): frozenset({"work_item_id", "work_type", "actor_id", "actor_type"}),
     ("event_definitions", "routing"): frozenset({"kind", "target", "member_id_field"}),
     # (a button's `auth` hint is dropped: its key name is secret-shaped, and the server enforces `action_auth` below, not the hint)
     ("event_definitions", "block_template"): frozenset({"type", "action", "definition_key", "role", "text", "label", "value"}),
@@ -286,10 +313,9 @@ JSON_ALLOWED_KEYS.update({
 #: SCRUB columns that were READ in the code and need no string: nothing the code reads back from them is a string, or they are history / audit / derived copies, or free text, or
 #: a copy of a provider's answer. «Empty» here is a decision with a reason; an empty allow list WITHOUT a line here means nobody has read the column yet and a test fails.
 JSON_REVIEWED_EMPTY: dict[tuple[str, str], str] = {
-    ("activity_events", "payload"): "a derived copy of notification events (titles · message previews); the page falls back to the object id when the words are missing",
+    ("activity_events", "payload"): "a derived copy of notification events (titles · message previews); the feed shows the object id (first 8 characters) when the words are missing, the name refresh skips the row, a wake reason loses its «→ status» tail (team-activity-view.tsx · live_names.py · l2_trigger_worker.py)",
     ("agent_audit_logs", "payload"): "audit history; no code reads it back (it holds typed commands and error text)",
     ("agent_deployments", "failure_detail"): "the failure of one past attempt (error text), cleared on the next success; never read back as configuration",
-    ("agent_hitl_requests", "metadata"): "the stored API call of an approval request, with its body: unsafe to carry. A request still pending arrives without it and pressing approve answers 409 AGENT_ACTION_SNAPSHOT_INVALID (agent_actions.py:253) — nothing runs; such a request expires in 24 hours anyway and the agent has to ask again",
     ("agent_routing_rules", "metadata"): "template labels and an undo copy no screen reads; the one key the code reads (from_workflow_template) is a boolean and stays",
     ("agent_watches", "fired_fact"): "the record of a watch that has fired (includes a person's login); only listed back to the agent",
     ("channel_post_comments", "raw"): "a raw copy of the provider's comment (other people's words and names); never read back",
@@ -297,9 +323,8 @@ JSON_REVIEWED_EMPTY: dict[tuple[str, str], str] = {
     ("insight_snapshots", "normalized"): "numbers and null only, which always stay",
     ("insight_snapshots", "raw_payload"): "a debug copy of the provider's answer (visitor-controlled campaign strings); never read back",
     ("loop_artifacts", "generation_metadata"): "a free note from the caller; no code reads a key",
-    ("notifications", "event"): "bell and inbox history; the stored title and body columns hold the sentence",
+    ("notifications", "event"): "bell and inbox history; the stored title and body columns hold the sentence. Deleting a message scrubs its notification by `event.message_id` OR, for a row whose message_id is NULL (a JSON null reads as SQL NULL), by body = the message preview inside the same time window (deleted_message_scrub.py) — a moved row is found the second way",
     ("permission_audit_logs", "metadata"): "audit history; the only read is a rate limit on writing more audit rows",
-    ("publication_commands", "failure_detail"): "the status of a past attempt, cleared on retry; it only drives a banner",
     ("workflow_execution_logs", "action"): "a snapshot of a routing rule that the rule table itself keeps",
     ("workflow_line_definition_versions", "lint_errors"): "derived: recomputed on every save and publish request",
     ("workflow_line_step_runs", "risk_snapshot"): "no writer; the code reads two booleans, which stay",
@@ -342,6 +367,8 @@ ID_NAMING_TABLES: tuple[str, ...] = (
     "stories", "tasks", "goals", "sprints", "channel_publications", "channel_post_comments", "workflow_line_definition_versions",
     # `publication_id` is polymorphic: a hosted-site post's id (site_posts) or a channel publication's (insight_snapshots.py:30-37 · insights_board.py:791)
     "site_posts",
+    # list item 8: a reply gate's `reply_id` (gate_service.py:1139) and the animatic / layout artifact an evidence row names (`artifact_id` · `layout_artifact_id`, services/verify.ts)
+    "channel_post_comment_replies", "visual_artifacts",
 )
 
 
