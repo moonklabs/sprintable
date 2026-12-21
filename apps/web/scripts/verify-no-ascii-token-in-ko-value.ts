@@ -117,7 +117,7 @@ export const ALLOWLIST: ReadonlySet<string> = new Set<string>([
 //    전환 — 값이 사라져 이 축엔 안 남음.
 export const TOKEN_ALLOWLIST: ReadonlySet<string> = new Set<string>([
   'API', 'AI', 'URL', 'MCP', 'ID', 'SSE', 'UTM', 'HTML', 'JSON', 'LLM', 'CI', 'SHA', 'DM',
-  'STT', 'CSV', 'SLA', 'PDF', 'HTTP', 'SDK', 'HTTPS', 'POST', 'BYOM', 'PC',
+  'STT', 'CSV', 'SLA', 'PDF', 'HTTP', 'SDK', 'HTTPS', 'POST', 'PC',
   'PNG', 'CTA', 'SNS', 'GB', 'SSO', 'BYO', 'TOTP', 'QR', 'MB', 'PR',
   'QA', 'PO',
   // prod 승격(결제 되돌림)으로 AU/UI 유일 소비처(automation-usage 경고 배너 문구)가
