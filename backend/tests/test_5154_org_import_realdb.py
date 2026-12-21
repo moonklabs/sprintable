@@ -619,7 +619,7 @@ async def _ddl(eng, *statements: str) -> None:
             await c.execute(text(s))
 
 
-async def test_a_bundle_from_develop_is_taken_into_a_database_made_from_main_and_a_second_time_adds_nothing(tmp_path):
+async def test_a_database_at_the_same_head_but_without_the_develop_only_tables_takes_the_bundle_and_a_second_time_adds_nothing(tmp_path):
     from app.services.org_transfer.bundle import BundleReader
     from app.services.org_transfer.exporter import export_org
     from app.services.org_transfer.importer import import_bundle
