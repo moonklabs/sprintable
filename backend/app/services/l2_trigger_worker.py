@@ -235,6 +235,11 @@ class L2TriggerWorker:
         )
         if not signals:
             return []
+        # The position and the activities are two statements (READ COMMITTED: each sees what had been committed by then). An import commits its activities and the worker's new
+        # position together, so if the batch holds activities that came in after the position was read, the position read now is already the new one. A batch read across
+        # that moment is the imported past: it is thrown away and the next round starts from the new position.
+        if await self._read_cursor(db) != cursor:
+            return []
         eval_started = time.monotonic()  # AC③: eval latency.
         firings = await self._evaluate_signals(db, signals)
         logger.debug(
@@ -266,7 +271,7 @@ class L2TriggerWorker:
         # org_id NULL(global 시스템 워커) — IS NOT DISTINCT FROM으로 NULL 매칭. 행 없으면 INSERT.
         res = await db.execute(
             text(
-                "UPDATE l2_trigger_state SET last_activity_seq = :seq, updated_at = now() "
+                "UPDATE l2_trigger_state SET last_activity_seq = GREATEST(last_activity_seq, :seq), updated_at = now() "
                 "WHERE worker_name = :w AND org_id IS NOT DISTINCT FROM :org"
             ),
             {"seq": seq, "w": self.WORKER_NAME, "org": None},

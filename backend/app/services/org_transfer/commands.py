@@ -195,6 +195,12 @@ async def import_command(
         r.notes.append(f"{sum(d.count for d in rep.dangling)} row(s) pointed outside the bundle and were emptied (--dangling empty)")
     if rep.sequences_moved:
         r.notes.append(f"{len(rep.sequences_moved)} sequence(s) moved past the imported numbers")
+    if rep.l2_cursor:
+        act = rep.l2_cursor["action"]
+        if act == "left":
+            r.notes.append("this server's activity worker has never run here and the server has activity of its own: turning it on (L2_TRIGGER_ENABLED) reads ALL of the activity from the start, imported or not — the same as before this import")
+        elif act in ("moved", "created"):
+            r.notes.append(f"the activity worker's position was put past the imported activities ({rep.l2_cursor['from']} → {rep.l2_cursor['to']}) so it does not read them as new")
     if dry_run:
         r.notes.append("a dry run: no row and no file was written; run again without --dry-run to take it in")
     return r
