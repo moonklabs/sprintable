@@ -217,7 +217,7 @@ test('[SID:4923] the English labels («Needs Input» · «Verified» · «Merge 
 
 test('[SID:4923] 1100×420, the classic 5-step axis: every column box ≥ 90px and the first card whole in its box and in the window too (the other column part)', async ({ page }) => {
   await open(page, { viewport: [1100, 420] });
-  await page.getByText('5단계 클래식', { exact: true }).click();
+  await page.getByText('기본 5단계로 보기', { exact: true }).click();
   await page.locator('[data-board-column="backlog"]').waitFor();
   await page.waitForTimeout(300);
   const m = await measure(page);

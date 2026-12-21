@@ -1,0 +1,1385 @@
+{
+  "about": "story 5153 · piece A (contract): the CLOSED allow table of the work-space gateway v1 — what the second computer's screens may carry to the main computer's web port. Default deny: a route that is not a row here is refused; a row with a blank cell is refused (`active` is false until every cell is filled). The route inventory is the file tree of apps/web/src/app/api (every route.ts and its exported methods): a route that appears there and is in neither `allow` nor `excluded_routes` nor an excluded group fails the test — a new route needs a decision.",
+  "version": 1,
+  "source_read": "origin/develop 6c488eccd (apps/web route files · backend/app schemas); nothing was run against a server · answer side (B3c): the 32 route handlers of apps/web at origin/develop a661f3d90 and the status codes the server routes declare; nothing was run against a server",
+  "normative": [
+    "A request is carried only if (method, canonical path) is a row of `allow` whose `active` is true. Anything else is refused before a byte goes upstream.",
+    "A row is `active` only if no cell is blank (`blank_cells` is empty). An empty table carries nothing.",
+    "A write row carries only the body fields in `body.allowed` (and `body.scope_bound`, which must equal the binding scope value). Every other field of the model is in `body.rejected` with a reason; an unknown or duplicate key is refused.",
+    "A field the server model has but this file does not classify makes the test fail (a new field needs a decision).",
+    "Every route of `allowed_groups` that is not a row is named in `excluded_routes`; every other top-level group of the api tree is named in `excluded_groups`.",
+    "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows.",
+    "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
+    "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
+    "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
+    "THE ANSWER SIDE: a row's `response_kind` is `{kind, success_statuses, extra_top_level_keys}`, read from the route HANDLER (not from the server model). `envelope` — the web route builds `{data, error, meta}` itself (a handler may add a top-level key; the keys are listed in `extra_top_level_keys`, empty = none). `proxy_json` — the server's JSON body goes through untouched: it is NOT the envelope (a conversation is a bare object, a message list is `{data, meta}` of the server's own making). `event_stream` — `text/event-stream`, carried by the stream entry of piece B4, never by the one-answer path. `success_statuses` are the statuses the handler answers on success; every other status is an error and its body is not part of the cell (see `response_notes.errors`). The headers of an answer are never carried: the gateway reads status and body only, and the web port's middleware may add `Set-Cookie` to ANY answer, which is never relayed. No handler of a row builds a redirect or sets a cookie itself (the test reads the handler for that); a proxying handler can still RELAY a 3xx status when the server redirects to another origin (`fastapi-proxy.ts` · `client-ip.ts`) — it is no success status of any row, and the supervisor's requester refuses a 3xx.",
+    "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused)."
+  ],
+  "link_fields": [
+    "epic_id",
+    "parent_id",
+    "thread_id",
+    "mentioned_ids",
+    "work_item"
+  ],
+  "resource_scope_notes": {
+    "GET /api/conversations": "read and settled (story 5216 S4b): the server forces the bound `project_id`, refuses `none`, any other project and `include_agent_conversations` for a gateway session (`gateway_scope.list_filter`).",
+    "GET /api/docs": "read and settled (story 5153 ① piece 3): the web route reads `ids` · `project_id` · `slug` · `tree` · `tags` · `cursor` · `limit` · `q` (docs/route.ts GET) and every branch asks the server's `GET /api/v2/docs` (the slug branch then `GET /api/v2/docs/{id}`); the row is ON with `project_id` required and equal to the bound value, `ids` not carried (the batch answers org-wide), and the server narrows the list to the bound project.",
+    "GET /api/stories": "read and settled (story 5153 ①): the row is ON with the other story reads; its query keys are the web route's own names (`unassigned` · `epic_unassigned`, which the web turns into the server's `no_assignee` · `include_unassigned`) — `project_id` is required and must be the bound value, an `ids` batch is not carried (three screens send `ids`; of those only the chat embed chip's status read can reach this route from the allowed groups, and it falls back to its «unknown» status word — refused by design), the server judges the rest (`gateway_scope.project_query_in_scope` · `refuse_story_ids_batch`).",
+    "GET /api/stories/backlog": "read and settled (story 5153 ①): the web route sets `no_sprint` / `exclude_status` and proxies to the list route, which the server narrows to the bound project; the row is ON with the same `project_id` rule as the list.",
+    "GET /api/docs/preview": "read and settled (story 5153 ① piece 3): the web route reads `q` and forwards the query as it is to the server's preview, which the server judges against the binding; the row carries `q` only (no screen sends a project key; the editor's embed node sends `q` alone since this piece).",
+    "GET /api/event-stream": "read and settled (story 5153 ① B4, from the server tests of story 5216 S5): the web route reads `member_id` and `last_event_id` (and the `Last-Event-ID` header), forwards them to the server's `GET /api/v2/events/stream` and nothing else; the server limits the stream to the bound project and ends it on a revoke; the seat must be the person's own.",
+    "GET /api/stories/{id}": "read and settled (story 5153 ①): the web route compares the story project with the caller project only for AGENT callers; for a gateway session the backend judges it (story 5216 piece A: `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}`, `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, `/me` = the binding's values only; tested in backend/tests/test_5216_gateway_me_story_realdb.py + apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts over contracts/wp-gateway-web-hops-v1.json). The row is ON: its cells are filled with the other story reads.",
+    "PATCH /api/stories/{id}": "read and settled (story 5153 ① piece 2): the web route calls StoryService.update without a project comparison (stories/[id]/route.ts PATCH); the server router (backend/app/routers/stories.py, the update handler) does the judging for a gateway session: a live story of the bound project only, the allow table's fields only (`position` included), after reading the story with `GET /api/v2/stories/{id}` as the first hop.",
+    "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
+    "POST /api/conversations/{conversation_id}/messages": "read and settled (story 5216 S4b): `work_item` is only a tag stored in the message (`msg_metadata.work_item`), never fetched by the server; for a gateway session the server now refuses a tag that is not a story or doc of the bound project (`gateway_scope.work_item_in_scope`).",
+    "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first",
+    "message pointers (read side)": "read (story 5216 S4b, codex round 2): a message the room already holds may carry pointers to things of another project (`references`, `card`, `unfurl`, `under_refs`: `{kind, ref}` ids, no title or body) — they are ids only, and every route that would resolve one (stories · docs) is not carried for a gateway session. Baseline, not narrowed here."
+  },
+  "response_notes": {
+    "errors": "Error bodies are not one shape: the web envelope `{data:null, error:{code, message, details?}, meta:null}` (apiError · handleApiError · the server's global handler) · the rate-limit answer `ApiErrors.tooManyRequests` = `{\"error\":\"Rate limit exceeded\"}` with status 429 and `X-RateLimit-*` · `Retry-After` headers (NOT the envelope; only the rows whose handler calls it can answer it) · FastAPI's own 422 `{\"detail\":[…]}` · the stream's `{error:{code,message}}` with no data or meta · a proxy-built envelope for an unreachable or slow server (503 · 499 · 502). What the gateway does with an error body is decided on the daemon side, not here.",
+    "GET /api/docs": "THREE answers in one row: `ids` batch (an array in `data`) · `slug` (ONE doc object in `data` — this is how a document is read by its slug) · list / search (an array in `data` with `meta{hasMore,nextCursor}`; `tree=true` adds `totalCount`). The cell does not say which; the query cell (a later piece) decides which branches the gateway admits.",
+    "GET /api/docs/{id}": "the handler is a timestamp check for polling, NOT the document: `data` is `{updated_at}` only. The document itself is not served by this row (see `GET /api/docs` with `slug`).",
+    "GET /api/docs/{id}/comments": "`data` is whatever the server sent, wrapped again (`apiSuccess(await _r.json())`, no unwrap): a server `{data, meta}` would sit inside `data`. The server handler was not read for this note.",
+    "GET /api/docs/{id}/revisions": "same wrapping as `GET /api/docs/{id}/comments`: `apiSuccess(await _r.json())`; the server handler was not read for this note.",
+    "GET /api/stories": "THREE bodies: the `unattached` / `no_sprint` branch is the envelope assembled from the server's JSON text (`apiSuccessRawJson`, `meta{totalCount}`, a hand-set `content-type`); the `ids` batch is `apiSuccess(stories)` — an array in `data` and `meta:null`; every other branch is `apiSuccess(page, meta)`. A non-success server answer is returned untouched.",
+    "GET /api/stories/{id}/references": "when the server sends `bare_number_targets`, the handler answers `{data, error:null, meta, bare_number_targets}` — a top-level key beside the envelope's three (`extra_top_level_keys`).",
+    "PATCH /api/stories/{id}": "when the server sends `references`, the handler answers `{data, error:null, meta:null, references}` — a top-level key beside the envelope's three (`extra_top_level_keys`).",
+    "POST /api/stories/{id}/comments": "success is ALWAYS 200 here even if the server says 201, and a server 204 becomes `{data:{ok:true}}`; the handler never answers an empty body.",
+    "POST /api/conversations/{conversation_id}/messages": "201 when the message is new, 200 when the SAME message is answered again (nothing new was made) — both are success; the server route declares 201 and lowers it to 200 on a replay.",
+    "GET /api/conversations/{conversation_id}/messages": "the server also sets `X-Result-Count`; the web proxy copies only content-type · x-total-count · x-next-cursor · retry-after, so it never reaches the screen (and would not be carried anyway).",
+    "GET /api/event-stream": "a stream: status 200 with `text/event-stream` and keep-alive headers; the upstream is capped at 55 s, an abort or the 55 s timeout BEFORE the upstream has answered gives 499 with no body (after the 200 stream has started the stream just ends), a non-OK upstream HTTP answer becomes `{error:{code:\"UPSTREAM_ERROR\"}}` with the upstream status; any other failure to reach the upstream is thrown (the framework's own 500), not answered by the handler. Not carried by the one-answer path — its entry is piece B4."
+  },
+  "allowed_groups": [
+    "conversations",
+    "stories",
+    "docs",
+    "event-stream"
+  ],
+  "excluded_groups": [
+    "account",
+    "accounts",
+    "activation",
+    "activity-logs",
+    "activity-stream",
+    "agent-action-policy",
+    "agent-actions",
+    "agent-permission-requests",
+    "agent-retire",
+    "agent-run-profile",
+    "agent-runs",
+    "agents",
+    "analytics",
+    "api-keys",
+    "assets",
+    "attachments",
+    "audit-logs",
+    "auth",
+    "billing",
+    "channel",
+    "chat-presets",
+    "chats",
+    "context-pack",
+    "current-project",
+    "dashboard",
+    "dependencies",
+    "desktop",
+    "dispatch",
+    "entities",
+    "event-notifications",
+    "events",
+    "evidence",
+    "folders",
+    "gate-config",
+    "gates",
+    "glance",
+    "goals",
+    "health",
+    "hypotheses",
+    "integrations",
+    "internal-dogfood",
+    "invites",
+    "item-labels",
+    "labels",
+    "loop-measure-due",
+    "loops",
+    "material-lineage",
+    "mcp",
+    "me",
+    "meetings",
+    "members",
+    "notification-preferences",
+    "notification-settings",
+    "notifications",
+    "oauth-channel",
+    "onboarding",
+    "org-members",
+    "organizations",
+    "platform-settings",
+    "policy-documents",
+    "project-settings",
+    "projects",
+    "public",
+    "pull-requests",
+    "push",
+    "reference-candidates",
+    "references",
+    "release-notes",
+    "remote-devices",
+    "retro-sessions",
+    "rewards",
+    "role-templates",
+    "runtime-capabilities",
+    "sprints",
+    "standup",
+    "storage",
+    "subscription",
+    "support",
+    "switch-org",
+    "switch-project",
+    "tasks",
+    "team-members",
+    "team-presence",
+    "today",
+    "trust-scores",
+    "usage",
+    "user-blocks",
+    "v1",
+    "visual-artifacts",
+    "webhooks",
+    "workflow",
+    "workflow-executions",
+    "workflow-line-config",
+    "workflow-trigger-types"
+  ],
+  "forbidden_path_words": [
+    "gates",
+    "organizations",
+    "share",
+    "transition",
+    "reorder",
+    "bulk",
+    "webhooks",
+    "integrations",
+    "remote-devices",
+    "push",
+    "invites",
+    "agents",
+    "desktop",
+    "auth"
+  ],
+  "allow": [
+    {
+      "method": "GET",
+      "path": "/api/conversations",
+      "backend_path": "/api/v2/conversations",
+      "kind": "read",
+      "query": [
+        "project_id",
+        "limit",
+        "offset"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "include_agent_conversations": "an admin view of the agents' rooms of one project; the paired person is not given it (it widens the list beyond the person's own rooms) — and it only works together with a project id"
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.list_filter`): the list of a gateway session is the bound project's rooms the person is in — an absent `project_id` is filled in with the bound value, any other value (`none` and garbage included) and `include_agent_conversations` are refused 403 `scope_forbidden`; an `X-Org-Id` other than the binding's organization is refused the same way. Tested: test_5216_gateway_conversation_lines_realdb.py test_01 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}",
+      "backend_path": "/api/v2/conversations/{conversation_id}",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages",
+      "kind": "read",
+      "query": [
+        "limit",
+        "before",
+        "after",
+        "around",
+        "thread_id"
+      ],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. The list is always cut to THIS room: `thread_id` of a message of another room answers an empty list and `around` of one the same 404 as an id that exists nowhere; `before` / `after` are (time, id) cursors, not message ids. Tested: test_5216_gateway_conversation_lines_realdb test_14.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/search",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/search",
+      "kind": "read",
+      "query": [
+        "q",
+        "limit",
+        "cursor"
+      ],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/working",
+      "backend_path": "/api/v2/conversations/{conversation_id}/working",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories",
+      "backend_path": "/api/v2/stories",
+      "kind": "read",
+      "query": [
+        "assignee_id",
+        "boost_candidates_from",
+        "cursor",
+        "done_within_days",
+        "epic_id",
+        "epic_ids",
+        "epic_unassigned",
+        "exclude_status",
+        "limit",
+        "no_sprint",
+        "priority",
+        "project_id",
+        "q",
+        "slim",
+        "sprint_id",
+        "status",
+        "story_number",
+        "unassigned",
+        "unattached"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "ids": "a batch of story ids reaches the stories of every project, while the list of a gateway session is the bound project's: the server refuses it 403 `scope_forbidden` (`gateway_scope.refuse_story_ids_batch`), so the gateway does not carry it."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 B1, `GET /api/v2/stories`, `gateway_scope.project_query_in_scope` · `list_project_for` · `refuse_story_ids_batch`): the list of a gateway session is the bound project's stories whatever the rest of the query says (the keys are the WEB route's own names: it turns `unassigned` into the server's `no_assignee` and `epic_unassigned` into `include_unassigned`; the server's names are not read by the web route) — `project_id` is required here and must be the bound value (query_bound), another project and an `ids` batch are refused 403 `scope_forbidden`; a whole-organization binding reads what the person may read (their own project access still runs). Tested: test_5216_gateway_story_reads_realdb.py test_01 · test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}",
+      "backend_path": "/api/v2/stories/{id}",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 A, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}` and `story_id_in_scope` on `GET /api/v2/tasks?story_id=`, the hops of contracts/wp-gateway-web-hops-v1.json): a story of the bound project answers; a story of another project or organization and a deleted one are the 404 of no story (not told apart from none); a whole-organization binding reads what the person may read. Tested: test_5216_gateway_me_story_realdb.py test_07 · test_08 · test_09 · test_13.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/activities",
+      "backend_path": "/api/v2/stories/{id}/activities",
+      "kind": "read",
+      "query": [
+        "cursor",
+        "limit"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 B1, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/activities`): the activities of a live story of the bound project; another project's, another organization's and a deleted story are the 404 of no story. Tested: test_5216_gateway_story_reads_realdb.py test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/comments",
+      "backend_path": "/api/v2/stories/{id}/comments",
+      "kind": "read",
+      "query": [
+        "cursor",
+        "limit"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 B1, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/comments`): the comments of a live story of the bound project; another project's, another organization's and a deleted story are the 404 of no story. Tested: test_5216_gateway_story_reads_realdb.py test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/backlinks",
+      "backend_path": "/api/v2/stories/{id}/backlinks",
+      "kind": "read",
+      "query": [
+        "before",
+        "limit",
+        "source_type"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 B1b, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/backlinks`): the story must be a live story of the bound project, and a project binding sees the sources of that project only (a source of another project is not listed); a whole-organization binding sees what the person may read. Tested: test_5216_gateway_story_relations_realdb.py test_01 · test_02 · test_05.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/references",
+      "backend_path": "/api/v2/stories/{id}/references",
+      "kind": "read",
+      "query": [
+        "direction"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the story named by the path decides its project and the server judges that project against the binding (`gateway_scope.story_in_scope`); a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried (a different one is refused 403 by `gateway_scope.project_query_in_scope`)."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": [
+          "bare_number_targets"
+        ]
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 B1b, `gateway_scope.story_in_scope` on `GET /api/v2/stories/{id}/references`): the story must be a live story of the bound project, and a project binding sees the targets of that project only; `direction` is `outgoing` (the route's only value: any other is a 400 from the server). Tested: test_5216_gateway_story_relations_realdb.py test_03 · test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/backlog",
+      "backend_path": "/api/v2/stories",
+      "kind": "read",
+      "query": [
+        "assignee_id",
+        "boost_candidates_from",
+        "cursor",
+        "done_within_days",
+        "epic_id",
+        "epic_ids",
+        "exclude_status",
+        "include_unassigned",
+        "limit",
+        "no_assignee",
+        "no_sprint",
+        "priority",
+        "project_id",
+        "q",
+        "slim",
+        "sprint_id",
+        "status",
+        "story_number",
+        "unattached"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "ids": "a batch of story ids reaches the stories of every project, while the list of a gateway session is the bound project's: the server refuses it 403 `scope_forbidden` (`gateway_scope.refuse_story_ids_batch`), so the gateway does not carry it."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 B1, the backlog form of the same list: the web route sets `no_sprint` / `exclude_status` and proxies to `GET /api/v2/stories`): the bound project's unplanned stories only — `project_id` is required and must be the bound value (query_bound), another project and an `ids` batch are refused 403 `scope_forbidden`. Tested: test_5216_gateway_story_reads_realdb.py test_01 · test_03. (test_01 holds the `no_sprint` and `status=backlog` forms of the list.)",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs",
+      "backend_path": "/api/v2/docs",
+      "kind": "read",
+      "query": [
+        "cursor",
+        "limit",
+        "project_id",
+        "q",
+        "slug",
+        "tags",
+        "tree"
+      ],
+      "query_bound": [
+        "project_id"
+      ],
+      "query_rejected": {
+        "ids": "an `ids` batch asks for docs across the projects of the organization (the web route answers it WITHOUT `project_id`); a session bound to a project may not, so it is not carried (the server refuses it 403 as well). The chat chip's status read is the one screen that sends it, and it falls back to its «unknown» status word.",
+        "doc_type": "the web list route does not read `doc_type` (no screen sends it) although the server declares it — not carried, so that only the bound project's list, search, tree and slug lookup are asked.",
+        "parent_id": "the web list route does not read `parent_id` (no screen sends it) although the server declares it — not carried, so that only the bound project's list, search, tree and slug lookup are asked."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the list of a session bound to a project is that project's live docs, whatever is asked — no project named means the bound project, another project (or organization) named is refused 403 `scope_forbidden`; an `ids` batch (it asks across projects) is refused 403; `slug`, `q` and `tree` narrow inside the bound project (the slug of another project's doc finds nothing; `tags` asks the same required `project_id` and is not tested on its own). A binding of the whole organization lists what the person may read in that organization (a project without a grant is refused, another organization's docs never). The web route requires `project_id` (400 without it), so the app checks the bound value at the door too. After the line ends the read is the same 401 `gateway_session_ended`. Tested: test_5216_gateway_doc_reads_realdb.py test_01 · test_02 · test_03 · test_09.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}",
+      "backend_path": "/api/v2/docs/{id}",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the doc named by the path must be a live doc of the bound project, else the 404 of no doc (another project's, another organization's — the route's «find it in any organization the person belongs to» fallback is never taken for a session —, a deleted and a missing one are not told apart); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. A binding of the whole organization reads what the person may in that organization (a project without a grant, another organization's and a deleted doc are 404). After the line ends the read is the same 401. Tested: test_5216_gateway_doc_reads_realdb.py test_04 · test_05 · test_09.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/backlinks",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/comments",
+      "kind": "read",
+      "query": null,
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": null,
+      "blank_cells": [
+        "query",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/revisions",
+      "backend_path": "/api/v2/docs/{id}/revisions",
+      "kind": "read",
+      "query": [
+        "limit"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the revisions are those of a live doc of the bound project, else the 404 of no doc (another project's, another organization's, a deleted and a missing doc are not told apart — a person's own «no access» is a 403 there, a binding never learns that another project's doc exists). After the line ends the read is the same 401. Tested: test_5216_gateway_doc_reads_realdb.py test_06 · test_09.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/summary",
+      "backend_path": "/api/v2/docs/{id}",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 C1): the web route answers `{id, title, slug}` from the same server route as one doc (`GET /api/v2/docs/{id}`) and makes no other server call, so the cell of `GET /api/docs/{id}` holds: a live doc of the bound project, else the 404 of no doc; an `X-Org-Id` other than the binding's is refused 403. Tested: test_5216_gateway_doc_reads_realdb.py test_04 · test_05 · test_09.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/updated-at",
+      "backend_path": "/api/v2/docs/{id}",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the doc named by the path decides its project and the server judges that project against the binding; a `project_id` here could only name another project to compare, never widen anything, and no screen sends one — so it is not carried."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 C1): the web route reads the doc through the same server route as one doc (`GET /api/v2/docs/{id}`) and answers `updated_at` only, so the cell of `GET /api/docs/{id}` holds: a live doc of the bound project, else the 404 of no doc; an `X-Org-Id` other than the binding's is refused 403. Tested: test_5216_gateway_doc_reads_realdb.py test_04 · test_05 · test_09.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/preview",
+      "backend_path": "/api/v2/docs/preview",
+      "kind": "read",
+      "query": [
+        "q"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "the server declares `project_id` here through its organization dependency (a gateway session may only name the bound project, any other is refused 403); no screen sends one on this route and the binding already fixes the organization — so it is not carried."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 C1, `services/gateway_scope`): the preview is a live doc of the binding, found by slug or by id (`q`), else the 404 (another project's, another organization's, a deleted and a missing doc, by id or by slug). The web route asks `q` and forwards the query as it is, and the editor's embed node sends `q` alone (it used to add `currentDocId`, which the server never read; the web test page-embed-node.5153.test.tsx holds that) — so the row carries `q` only and any other key is refused at the door. After the line ends the read is the same 401. Tested: test_5216_gateway_doc_reads_realdb.py test_08 · test_09.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/event-stream",
+      "backend_path": "/api/v2/events/stream",
+      "kind": "read",
+      "query": [
+        "last_event_id",
+        "member_id"
+      ],
+      "query_bound": [],
+      "query_rejected": {
+        "since_timestamp": "the server declares it (an offset time to replay from) but the web route drops it before it reaches the server (route.ts reads `member_id` and `last_event_id` only), so no screen can send it and the row has no reason to carry it."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "event_stream",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 S5, `routers/events.py`): the stream of a gateway session carries only the events of the bound project (backfill, transient replay and live alike); an event with no project, no row or only a transient push is not carried to a project binding; it asks the binding again before every send and at least every 5 s while quiet, and ends with an `access_revoked` frame (`gateway_session_ended` or `scope_forbidden`) and closes; a line it cannot read closes the stream without any frame; a new connection after the end is 401 `gateway_session_ended`. The seat named by `member_id` must be the binding person's own: another member's seat is 403 and no stream, no seat is 400 (both kinds of binding). A binding of the whole organization carries what the person's own seat receives in that organization: read in the code, not tested on its own (test_16 holds its seat rule only). This holds for the stream served by the main server: the web route sends the stream to the realtime service instead when `REALTIME_URL` is set, and nothing here covers that service (the repository's records disagree on whether it is on in dev, its code is not in the repository, and the server tests do not reach it) — the line assumes `REALTIME_URL` is unset and the walk measures it. The web route forwards `member_id` and `last_event_id` (query, or the `Last-Event-ID` header when the query has none) and nothing else; it does not retry and ends its upstream at 55 s. Tested: test_5216_gateway_recheck_realdb.py test_08 · test_09 · test_10 · test_16.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/messages",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": "app.routers.conversations:HttpSendMessageRequest",
+        "allowed": [
+          "content",
+          "mentioned_ids",
+          "client_nonce",
+          "thread_id",
+          "delivery_mode",
+          "work_item"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "attachments": "uploads are out of v1",
+          "audience": "agent activation field",
+          "message_kind": "agent activation field",
+          "expects_response": "agent activation field",
+          "event_context": "server only (the server refuses any value)",
+          "card": "server only (the server refuses any value)",
+          "delivery_member_ids": "server only (the server refuses any value)",
+          "blocks": "an agent field; a person sending it is refused by the server",
+          "preset": "agent form",
+          "values": "agent form",
+          "corrects": "agent field"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          201,
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "`client_nonce` is required of a gateway session; the same nonce with the same content answers the same message again (200, nothing new made), the same nonce with other content is 409. Tested: test_5216_gateway_conversation_lines_realdb.py test_04.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. The body: `work_item` must name a story or a doc of the bound project; the `entity:` tokens and GitHub PR addresses in `content` may lead only to stories / docs of the bound project (else no reference is written); `content` is never a server command (`/done` `/priority` `/assign` — refused); `repo#N` / `owner/repo#N` shorthands are not promoted to references; `mentioned_ids` may name only people already in the room (a mention would seat them); `thread_id` must be a live message of this room; `audience` / `message_kind` / `expects_response` (a declared answerer) are refused; the reply root is locked until the send ends; `attachments` are refused; `client_nonce` is required (422 `client_nonce_required`). Every refusal is 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_04 · test_08 · test_09 · test_10 · test_11 · test_12. `delivery_mode` is stored as the delivery hint of the message only (an agent host's way of taking it) and is unrelated to scope.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/read",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/read",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": "app.routers.conversations:MarkReadRequest",
+        "allowed": [
+          "up_to"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "the read mark is a GREATEST ratchet: a repeat changes nothing (200). Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. Tested: test_5216_gateway_conversation_lines_realdb.py test_05. `up_to` is a time (not a message id): it names nothing of another room.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "kind": "write",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": "app.routers.conversations:BlockAnswerBody",
+        "allowed": [
+          "value"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "a button is taken once: a repeat answers 409 `BLOCK_ALREADY_ANSWERED` with the answer that stands, nothing new made. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. The message is looked for inside that room only. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories",
+      "kind": "write",
+      "backend_path": "/api/v2/stories",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/stories.ts",
+        "schema": "createStorySchema"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": "zod:packages/shared/src/schemas/stories.ts#createStorySchema",
+        "allowed": [
+          "title",
+          "description",
+          "acceptance_criteria",
+          "priority",
+          "story_points",
+          "epic_id"
+        ],
+        "scope_bound": [
+          "project_id",
+          "org_id"
+        ],
+        "rejected": {
+          "sprint_id": "v1 out",
+          "assignee_id": "v1 does not assign",
+          "status": "v1 out (created in backlog)",
+          "meeting_id": "v1 out",
+          "success_hypothesis": "v1 out",
+          "metric_definition": "v1 out",
+          "measure_after": "v1 out"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "none: the server holds no key for a create, so the same request sent twice makes two stories (201 each) — a caller that did not see the answer cannot know whether the story was made (the project's list shows it). Not guarded; no test.",
+      "resource_scope_check": "server (story 5216 B2, `services/gateway_scope`): `project_id` and `org_id` are REQUIRED in the body (the server never fills in the bound or a default project) and a session bound to a project creates in that project only — another project or organization, or an `X-Org-Id` other than the binding's, is refused 403 `scope_forbidden`; a whole-organization binding creates only where the person's own project access runs; only the allow table's fields are taken (any other key is refused 403, never dropped; a key sent twice is refused); `epic_id` must belong to the same project (the server's own link check, `_assert_story_link_targets_in_project`, as for anyone); a link in `description` / `acceptance_criteria` may lead only to things of the bound project (of the organization, for a binding of the whole organization); after the line ends nothing is written. Tested: test_5216_gateway_story_writes_realdb.py test_01 · test_02 · test_03 · test_04 · test_05 · test_12 · test_14 · test_15 · test_15b · test_16 · test_17.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/{id}",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/stories.ts",
+        "schema": "updateStorySchema"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
+      "body": {
+        "model": "zod:packages/shared/src/schemas/stories.ts#updateStorySchema",
+        "allowed": [
+          "title",
+          "description",
+          "acceptance_criteria",
+          "priority",
+          "story_points",
+          "expected_updated_at",
+          "position"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "status": "a status change goes only through the status row (the server judges the gate there)",
+          "attachments": "uploads are out of v1",
+          "epic_id": "v1 does not move a story between epics",
+          "sprint_id": "v1 out",
+          "assignee_id": "v1 does not assign",
+          "assignee_ids": "v1 does not assign",
+          "success_hypothesis": "v1 out",
+          "metric_definition": "v1 out",
+          "measure_after": "v1 out",
+          "force_overwrite": "switches a server safety off"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": [
+          "references"
+        ]
+      },
+      "idempotency": "an edit sets the named fields to the given values, so the same values sent again end in the same fields (`position` too); the story's activity log records only a value that changed: the same values sent again leave no line, and an edit that fails (a stale `expected_updated_at`) leaves none (tested: test_5220_story_patch_records_edits_realdb.py test_02 · test_04). A successful edit moves the story's `updated_at`, so the same request sent again WITH `expected_updated_at` is refused 409 and changes nothing (read, not tested — send the new `updated_at` with the next edit). A stale `expected_updated_at` is refused 409 and changes nothing, as for a person. Tested: test_5216_gateway_story_writes_realdb.py test_07.",
+      "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story (another project's, another organization's, a deleted and a missing one are not told apart); a `project_id` in the query and an `X-Org-Id` other than the binding's are refused 403 `scope_forbidden`; only the allow table's fields are taken (the others — status, sprint, assignees, epic, the append and restore fields, … — are refused 403, never dropped; a key sent twice is refused); `position` moves that one story only, no neighbour is touched; a link in `description` / `acceptance_criteria` may lead only to things of the bound project (of the organization, for a binding of the whole organization); after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_07 · test_08 · test_09 · test_09b · test_09c · test_12 · test_14 · test_15 · test_15b · test_16.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/{id}/status",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}/status",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
+      "body": {
+        "model": "app.schemas.story:StoryStatusUpdate",
+        "allowed": [
+          "status"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "the line sets the status: the same request again ends in the same status; the same status again leaves no activity line (read, not tested: `emit_story_status_changed` returns at once when the status did not change; story 5220's tests cover the edit line, not this one). The moves the route refuses for a person are refused the same way.",
+      "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story (another project's, another organization's, a deleted and a missing one are not told apart); the one field `status` is taken (another key is refused 403 `scope_forbidden`, never dropped; a body that is not an object is refused) and nothing next to the story changes; after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_10 · test_12 · test_14 · test_18.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/comments",
+      "kind": "write",
+      "backend_path": "/api/v2/stories/{id}/comments",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
+      "body": {
+        "model": null,
+        "allowed": [
+          "content",
+          "mentioned_ids"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "none: the server holds no key for a comment, so the same request sent twice writes two comments (201 each). Not guarded; no test.",
+      "resource_scope_check": "server (story 5216 B2): the story named by the path must be a live story of the bound project, else the 404 of no story; only `content` and `mentioned_ids` are taken (another key is refused 403 `scope_forbidden` before anything is looked up); each person mentioned must hold a seat in the story's project (an organization member without one is refused 403 and nothing is written; an organization owner may be mentioned); the comment is written by the person, not by the app; after the line ends nothing is written. A binding of the whole organization passes the project comparison for any story of its organization; the route's own project-access rule for a person (`_assert_story_project_access`) then runs (read here; tested for the create line only). Tested: test_5216_gateway_story_writes_realdb.py test_11 · test_12 · test_14 · test_18.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs",
+      "kind": "write",
+      "backend_path": "/api/v2/docs",
+      "web_chain": {
+        "kind": "zod",
+        "file": "packages/shared/src/schemas/docs.ts",
+        "schema": "createDocSchema"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": "zod:packages/shared/src/schemas/docs.ts#createDocSchema",
+        "allowed": [
+          "title",
+          "slug",
+          "content",
+          "content_format",
+          "icon",
+          "tags",
+          "parent_id"
+        ],
+        "scope_bound": [
+          "project_id",
+          "org_id"
+        ],
+        "rejected": {
+          "is_folder": "v1 creates pages only"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/docs/{id}",
+      "kind": "write",
+      "backend_path": "/api/v2/docs/{id}",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
+      "body": {
+        "model": "app.schemas.doc:DocUpdate",
+        "allowed": [
+          "title",
+          "content",
+          "icon",
+          "tags",
+          "expected_updated_at",
+          "parent_id",
+          "sort_order",
+          "content_format"
+        ],
+        "scope_bound": [],
+        "rejected": {
+          "slug": "v1 out",
+          "slug_locked": "v1 out",
+          "doc_type": "v1 out",
+          "assignee_id": "v1 out",
+          "force_overwrite": "switches a server safety off",
+          "allow_shrink": "switches a server safety off"
+        }
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/comments",
+      "kind": "write",
+      "backend_path": "/api/v2/docs/{id}/comments",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "project_id": "a dependency of this route (get_project_scoped_org_id) reads `project_id` to pick the project the person is checked against; a write carries no caller-chosen project — the scope is the project bound at pairing, so the key is refused"
+      },
+      "body": {
+        "model": null,
+        "allowed": [
+          "content"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": null,
+      "resource_scope_check": null,
+      "blank_cells": [
+        "idempotency",
+        "resource_scope_check"
+      ],
+      "active": false
+    }
+  ],
+  "excluded_routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/docs/{id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stories/{id}/rejected-relations/{targetId}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/recent-outside-project",
+      "reason": "its purpose is to show conversations OUTSIDE the bound project (web route header: «the caller's recent conversations outside the current project»); a bound session must not see them"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/unread-count",
+      "reason": "the count sums ALL the caller's rooms of the organization and the route has no project filter (backend get_unread_count_total docstring: «org-wide aggregate»); it cannot be limited to the bound project — reopen only if the server gains a project filter"
+    },
+    {
+      "method": "GET",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/attachment-suggestions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/reference-candidates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/rejected-relations"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/{id}/workflow-line/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stories/workflow-line/status"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/conversations/{conversation_id}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/conversations/{conversation_id}/mute"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stories/bulk"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/circuit-breaker/release"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/participants"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/share"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/share/regenerate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/{id}/transition"
+    },
+    {
+      "method": "POST",
+      "path": "/api/docs/reorder"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/attachments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/declare"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/reference-candidates/{candidateId}/relation-kind"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/references"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/request-verification"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/workflow-line/fallback-notify"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stories/{id}/workflow-line/withdraw"
+    }
+  ],
+  "active_rows": 27
+}

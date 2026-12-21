@@ -63,9 +63,9 @@ describe('CountBadge', () => {
 describe('VerificationStamp', () => {
   it('success 톤은 seal이 success 색이고 soft-fill 배경은 안 쓴다', async () => {
     const { container, root } = mount();
-    await act(async () => { root.render(<VerificationStamp>완료 주장</VerificationStamp>); });
+    await act(async () => { root.render(<VerificationStamp>완료 보고됨</VerificationStamp>); });
     const el = container.querySelector('span');
-    expect(el?.textContent).toBe('완료 주장');
+    expect(el?.textContent).toBe('완료 보고됨');
     expect(el?.className).toContain('shadow-[var(--elev-inset)]');
     expect(el?.querySelector('.border-success')).toBeTruthy();
     expect(el?.className).not.toMatch(/bg-\S+-soft/);

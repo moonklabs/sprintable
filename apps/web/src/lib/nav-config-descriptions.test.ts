@@ -36,7 +36,7 @@ describe('NAV_GROUPS descriptionKey 완전성 — story #fddd0e6b AC2', () => {
   // story #4183(2026-09-23, 유나 확認) — «준비 중» 화면뿐이던 org-memory를 걷어 22→21.
   // story #4885(UI-2 AC4 PR 1) — 새 구조: NAV_GROUPS 23 + 그 밖 2 = 25(서랍이 걷혀 17개가 사이드바 묶음으로 올라오고, 결재 · 목표 · 실행 기록 · API 키 · 실행이 입구를 얻음).
   // story 5064 (K4) — org-card-templates 신설(조직의 카드 템플릿 목록 · 연결 그룹) 26→27.
-  it('항목이 정확히 27개다(NAV_GROUPS 24 + OTHER_NAV_ITEMS 3 — story 5031: «지금 개입할 것» 입구 · story 5064: 카드 템플릿)', () => {
+  it('항목이 정확히 27개다(NAV_GROUPS 24 + OTHER_NAV_ITEMS 3 — story 5031: «지금 확인할 일» 입구 · story 5064: 카드 템플릿)', () => {
     expect(allNavGroupItems()).toHaveLength(27);
   });
 

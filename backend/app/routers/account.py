@@ -271,6 +271,10 @@ async def delete_account(
         text("SELECT id FROM org_members WHERE user_id = CAST(:uid AS uuid) AND deleted_at IS NULL ORDER BY id FOR UPDATE"), {"uid": str(uid)},
     )
     await close_setups_of_deleted_account(session, user_id=uid)
+    # story 5216 (S1): every binding of this account ends in the same transaction (the seats are locked above — seat rows first, then the binding rows)
+    from app.services.gateway_binding import revoke_bindings_of_account
+
+    await revoke_bindings_of_account(session, user_id=uid)
 
     now = datetime.now(timezone.utc)
     await session.execute(

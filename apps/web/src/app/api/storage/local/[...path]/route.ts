@@ -2,7 +2,9 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { STORAGE_PROVIDER, resolveLocalSigningSecret } from '@/lib/storage/config';
 import { verifyLocalObject } from '@/lib/storage/local-sign';
 import { localPublicContentType } from '@/lib/storage/local-public';
+import { localServedContentType } from '@/lib/storage/local-content-type';
 import { LocalDiskStorageService } from '@/lib/storage/providers/local';
+import { embeddedHostRefusal } from '@/lib/embedded-api-origin';
 
 // E-STORAGE-SSOT S1 (D2): local provider 의 capability-URL serve.
 //
@@ -15,6 +17,10 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  // story 5172 — this route is left out of the proxy matcher (the proxy buffers bodies at 10 MB), and the proxy is where an embedded server refuses a foreign `Host`
+  // (story 4825, DNS rebinding). The same refusal runs here, first, so leaving the proxy does not leave that door open. `null` outside an embedded server.
+  const hostRefusal = embeddedHostRefusal(request);
+  if (hostRefusal) return hostRefusal;
   if (STORAGE_PROVIDER !== 'local') {
     return NextResponse.json({ error: { message: 'not found' } }, { status: 404 });
   }
@@ -65,7 +71,9 @@ export async function GET(
   // S3: disposition(inline|attachment) — GCS responseDisposition / S3 ResponseContentDisposition 와 동치.
   const disposition = searchParams.get('disposition') === 'attachment' ? 'attachment' : 'inline';
   const headers: Record<string, string> = {
-    'content-type': 'application/octet-stream',
+    // story 5170: the file's own type when it is on the safe list (local-content-type.ts), else octet-stream as before.
+    'content-type': localServedContentType(objectPath),
+    'x-content-type-options': 'nosniff',
     'cache-control': 'private, no-store',
     'content-disposition': disposition,
   };
@@ -81,6 +89,10 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  // story 5172 — this route is left out of the proxy matcher (the proxy buffers bodies at 10 MB), and the proxy is where an embedded server refuses a foreign `Host`
+  // (story 4825, DNS rebinding). The same refusal runs here, first, so leaving the proxy does not leave that door open. `null` outside an embedded server.
+  const hostRefusal = embeddedHostRefusal(request);
+  if (hostRefusal) return hostRefusal;
   if (STORAGE_PROVIDER !== 'local') {
     return NextResponse.json({ error: { message: 'not found' } }, { status: 404 });
   }

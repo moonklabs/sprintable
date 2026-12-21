@@ -145,7 +145,7 @@ describe('OrganizationGenerationConnectorsPage — 목록·권한(AC1)', () => {
     expect(reason?.textContent).toBe(koMessages.organization.gcOwnerOnlyReason);
   });
 
-  it('빈 상태(0건) — owner/admin에겐 «첫 커넥터 등록» CTA', async () => {
+  it('빈 상태(0건) — owner/admin에겐 «첫 연결 등록» CTA', async () => {
     stubList([]);
     await mount();
 

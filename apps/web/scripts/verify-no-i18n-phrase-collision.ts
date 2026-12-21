@@ -413,6 +413,14 @@ export function findMemberSynonymCollisions(
 // 낀 세 쌍(3402 2·3575 1) 전부 그래서 삭제(양성대조: 제외 로직을 끄면 다시 RED가 되어야
 // 한다).
 export const EXEMPT_PAIRS = new Set<string>([
+  // story 5220 (the story's edit history) — the activity row «설명을 고쳤어요 ({before}자 → {after}자)» says WHICH field was edited by its own name, so it contains `board.description` («설명»),
+  // the label of the description field: the word is the point of the sentence. Not the shape this guard is for (#2352/#2365: two COUNTED phrases read as one another): the label
+  // counts nothing, and the sentence is drawn only in the activity tab's rows while the label heads the description section; tests find the label by role/exact text.
+  // Look again if the label ever carries a count («설명 · {n}»).
+  'board.activityDescriptionEdited <-> board.description',
+  // story 5220 — the same shape for the acceptance criteria: the history row «완료 조건을 고쳤어요 ({before}자 → {after}자)» names the field it edited by its screen name, which is `board.acceptanceCriteria`
+  // («완료 조건», the section label). The label counts nothing; the sentence is drawn only in the activity tab's rows. Look again if the label ever carries a count.
+  'board.acceptanceCriteria <-> board.activityAcceptanceEdited',
   // story 4892 (UI-9 상세 열 — the «읽기 | 고치기» pair) — `docs.modeRead` («읽기») is the exact label of one side of the mode switch in the reading screen's header; `docs.readMinutes`
   // («읽기 {minutes}분») is the byline's reading time. Not the shape this guard is for (#2352/#2365: two COUNTED phrases read as one another): the label counts nothing — it names a
   // side of a switch — and the byline's number is its whole point; they sit in different places (header switch / article byline) and tests find the switch by role + name.
@@ -797,6 +805,10 @@ export const EXEMPT_PAIRS = new Set<string>([
   // 본문 링크)와 부분문자열로 겹친다 — 위와 동형 근거(다른 구획·다른 위계, eyebrow vs
   // 본문 링크). evidenceTitle은 기존 proofCapsule.evidence.label의 "근거" 낱말 재사용.
   'workcell.conversationChatProofCount <-> workcell.evidenceTitle',
+  // story #5165 — viewEvidence="근거"(Conversation 구획의 보기 전환 단추 «실행 · 근거 · 결정», 증거→근거
+  // 용어 정리로 «증거»에서 바뀜)도 위 evidenceTitle과 같은 낱말이라 같은 문구와 겹친다 — 위와 동형 근거
+  // (짧은 전환 단추 vs 본문 링크, 다른 위계). «근거»는 evidenceTitle·proofCapsule이 이미 쓰는 낱말.
+  'workcell.conversationChatProofCount <-> workcell.viewEvidence',
   // story #3880 CHANGES②③(PO 화면 리뷰, 2026-09-14 17:00Z 유나 §⑤ 3880-d 확定·PO 승인
   // 2026-09-14 17:10Z) — confidenceCaption="단계 {done}/{total}"(workcell.tsx:227,
   // 파이프라인 진행바 옆 캡션)과 runStage="단계"(workcell.tsx:430, Run 패널 필드 라벨)가

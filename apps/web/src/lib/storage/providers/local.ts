@@ -3,6 +3,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { IStorageService, SignReadOptions, StorageObjectHead } from '@sprintable/core-storage';
 import { localStorageConfig, resolveLocalSigningSecret } from '../config';
 import { signLocalObject } from '../local-sign';
+import { localKnownContentType } from '../local-content-type';
 
 // E-STORAGE-SSOT S1 (D2): local disk provider. OSS zero-config 기본.
 // signRead 는 sign 라우트(BE authorize 통과 후)가 발급하는 단기 HMAC capability URL 을
@@ -83,7 +84,8 @@ export class LocalDiskStorageService implements IStorageService {
   async headObject(container: string, objectPath: string): Promise<StorageObjectHead | null> {
     try {
       const s = await stat(this.resolveSafe(container, objectPath));
-      return { size: s.size, contentType: null };
+      // story 5170: the type is judged from the file name (see local-content-type.ts) — null when it is not on the safe list, which `sign-disposition.ts` reads as «download».
+      return { size: s.size, contentType: localKnownContentType(objectPath) };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;

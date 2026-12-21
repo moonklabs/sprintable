@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 5161 AC0 · AC4 — the chat list head's «에이전트 N» button (N = switched-on agents) and the address `?hire=1` that reopens the window on «새로 들이기» (the way back from the desktop app).
+// story 5161 AC0 · AC4 — the chat list head's «에이전트 N» button (N = switched-on agents) and the address `?hire=1` that reopens the window on «에이전트 추가» (the way back from the desktop app).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -50,7 +50,7 @@ describe('채팅 목록 머리의 «에이전트 N» 단추', () => {
     expect(q('chat-list-agents')!.textContent).toContain('에이전트 2');
   });
 
-  it('⭐?hire=1로 열린 창을 닫은 뒤 단추를 다시 누르면 «새로 들이기»가 아니라 목록으로 열린다', async () => {
+  it('⭐?hire=1로 열린 창을 닫은 뒤 단추를 다시 누르면 «에이전트 추가»가 아니라 목록으로 열린다', async () => {
     h.search = 'hire=1';
     await mount();
     expect(h.windowProps).toMatchObject({ resume: true });

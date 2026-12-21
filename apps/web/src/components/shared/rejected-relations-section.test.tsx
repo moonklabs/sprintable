@@ -77,7 +77,7 @@ describe('RejectedRelationsSection — 목록 렌더 + 제목 조회', () => {
     });
     await render('s1');
     expect(container.textContent).toContain('옛 후보 스토리');
-    expect(container.textContent).toContain('기각한 관계 1건');
+    expect(container.textContent).toContain('제외한 관계 1건');
   });
 
   it('shows a neutral fallback when the target title lookup fails (target gone, not hidden)', async () => {

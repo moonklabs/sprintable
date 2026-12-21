@@ -257,7 +257,7 @@ export function MobileTabBar({
             prefetch={isCurrentPage ? false : undefined}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-editorial-meta',
+              'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-ds-body',
               active ? 'font-semibold text-primary' : 'text-muted-foreground',
             )}
           >

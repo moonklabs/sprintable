@@ -176,11 +176,11 @@ test.describe('on a touch phone (390 × 844)', () => {
   test('[SID:4891] the limit screen\'s phone rows (plain · asking «빼기?» with the one confirm) and the two remote-control links stand clean', async ({ page }) => {
     await open(page, 'limit');
     const m = await expectClean(page, 'limit rows');
-    expect(m.presses, '[이 폰 빼기] + [빼기][취소] + the button link + the text link').toBe(5);
+    expect(m.presses, '[이 폰 제거] + [제거][취소] + the button link + the text link').toBe(5);
     // the presses still reach their handlers
-    await page.getByRole('button', { name: '이 폰 빼기' }).first().tap();
+    await page.getByRole('button', { name: '이 폰 제거' }).first().tap();
     await page.getByRole('button', { name: '취소' }).tap();
-    await page.getByRole('button', { name: '이 폰 빼기' }).last().tap();
+    await page.getByRole('button', { name: '이 폰 제거' }).last().tap();
     expect(await page.evaluate(() => (window as unknown as { __rows: string[] }).__rows)).toEqual(['ask', 'cancel', 'confirm']);
   });
 });

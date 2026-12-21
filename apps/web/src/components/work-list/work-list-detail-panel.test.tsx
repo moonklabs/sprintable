@@ -266,7 +266,7 @@ describe('WorkListDetailPanel — 탭→데이터 매핑', () => {
     expect(list?.textContent).toContain('할 일');
   });
 
-  it('일 탭 — 0건이면 「아직 일로 안 나뉘었어요」', async () => {
+  it('일 탭 — 0건이면 「아직 태스크로 나뉘지 않았어요」', async () => {
     mockFetchRoutes({ tasks: [] });
     await mountPanel();
     await act(async () => { (container.querySelector('[data-testid="panel-tab-tasks"]') as HTMLElement).click(); });

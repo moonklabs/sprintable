@@ -62,7 +62,7 @@ describe('ImportArtifactDialog — 이미지 탭(story 64010b05 §3)', () => {
 
     const onImport = await mount();
     const fileInput = document.body.querySelector('input[type="file"]') as HTMLInputElement;
-    const confirmButton = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent === '임포트')!;
+    const confirmButton = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent === '가져오기')!;
     expect(confirmButton().hasAttribute('disabled')).toBe(true); // 업로드 전엔 비활성
 
     const file = new File(['fake-bytes'], 'design.png', { type: 'image/png' });
@@ -95,7 +95,7 @@ describe('ImportArtifactDialog — 이미지 탭(story 64010b05 §3)', () => {
     });
 
     expect(document.body.textContent).toContain('가져오지 못했어요');
-    const confirmButton = [...document.body.querySelectorAll('button')].find((b) => b.textContent === '임포트')!;
+    const confirmButton = [...document.body.querySelectorAll('button')].find((b) => b.textContent === '가져오기')!;
     expect(confirmButton.hasAttribute('disabled')).toBe(true); // URL 없으니 여전히 비활성
   });
 });
@@ -107,7 +107,7 @@ describe('ImportArtifactDialog — HTML 탭(story 64010b05 §3)', () => {
     await act(async () => { htmlTab.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
     const textarea = document.body.querySelector('textarea') as HTMLTextAreaElement;
-    const confirmButton = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent === '임포트')!;
+    const confirmButton = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent === '가져오기')!;
     expect(confirmButton().hasAttribute('disabled')).toBe(true);
 
     await act(async () => {

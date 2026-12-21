@@ -37,14 +37,14 @@ interface AgentsWindowProps {
   state: OrgAgentsState;
   /** read the list again (after a switch-off · a delete · a hire) */
   onRefresh: () => Promise<void>;
-  /** the person came back from the app (`?hire=1`): the window opens on «새로 들이기» and the choices they had made come back */
+  /** the person came back from the app (`?hire=1`): the window opens on «에이전트 추가» and the choices they had made come back */
   resume?: boolean;
   /** where a held-back link takes the person once they have chosen to leave (the router's push) */
   onNavigate?: (href: string) => void;
 }
 
 /**
- * story 5161 — the chat list's «에이전트» window: the organisation's agents (switched-on first, the switched-off folded), «새로 들이기» (the recruiting wizard, put inside as it is), and — from a row's
+ * story 5161 — the chat list's «에이전트» window: the organisation's agents (switched-on first, the switched-off folded), «에이전트 추가» (the recruiting wizard, put inside as it is), and — from a row's
  * detail — taking an agent out in two steps (switch off → delete). Wide: a window. Below lg (a phone): a full-screen sheet, «뒤로» = close. The list is for every member; adding · switching off · deleting
  * are the organisation admin's (the same rule the agents screen uses: lib/agent-activation-rules.ts).
  */

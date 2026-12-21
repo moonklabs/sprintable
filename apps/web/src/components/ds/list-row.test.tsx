@@ -52,13 +52,14 @@ describe('ds ListRow', () => {
     expect(data.textContent).toBe('claude-haiku-5-5');
   });
 
-  it('⭐손 필요 줄은 왼쪽 4px 막대 + data-needs-hand', async () => {
+  it('⭐손 필요 줄은 data-needs-hand + 읽어 주는 이름만 — 왼쪽 막대(옆줄)는 없다(5158)', async () => {
     await act(async () => { root.render(<ListRow title="줄" needsHand needsHandLabel="내 손이 필요" />); });
     expect(row().getAttribute('data-needs-hand')).toBe('true');
-    expect(row().className).toContain('before:bg-ds-needs-hand-bar');
+    expect(row().textContent).toContain('내 손이 필요');
+    expect(row().className).not.toMatch(/before:/); // 막대는 ::before로 그려졌다 — 되돌리면 RED
+    expect(row().className).not.toContain('needs-hand-bar');
     await act(async () => { root.render(<ListRow title="줄" />); });
     expect(row().getAttribute('data-needs-hand')).toBeNull();
-    expect(row().className).not.toContain('before:bg-ds-needs-hand-bar');
   });
 
   it('선택은 aria-current + 눌린 면', async () => {

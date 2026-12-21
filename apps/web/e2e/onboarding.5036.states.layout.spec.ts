@@ -217,7 +217,7 @@ for (const width of [1440, 390]) {
     test(`① project · error (the press failed → retry) · ${tag}`, async ({ page }) => {
       await open(page, { width, api: { 'GET /api/projects': { data: [] }, 'POST /api/projects': fail() } });
       await page.getByTestId('onboarding-project-create').click();
-      await expect(page.getByTestId('onboarding-project-step').locator('[role="alert"]')).toHaveText(/프로젝트 생성에 실패했어요/);
+      await expect(page.getByTestId('onboarding-project-step').locator('[role="alert"]')).toHaveText(/프로젝트를 만들지 못했어요/);
       await expect(page.getByTestId('onboarding-project-create')).toBeEnabled(); // the press is open again
       await clean(page, 'project error', phone);
       await shot(page, card(page), `5036-1-project-error-${tag}`);

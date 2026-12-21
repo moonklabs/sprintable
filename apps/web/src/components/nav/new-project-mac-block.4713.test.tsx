@@ -91,12 +91,12 @@ describe('story 4713 AC3 — the Mac block in the browser\'s «새 프로젝트�
     expect(text()).toContain('With the Mac app you can start from a folder');
   });
 
-  it('none connected: «Mac 앱을 받으면 …» + the web first screen\'s line by key (one source) + the download card with [Mac 앱 받기] as outline, no title', async () => {
+  it('none connected: «Mac 앱을 받으면 …» + the web first screen\'s line by key (one source) + the download card with [Mac 앱 다운로드] as outline, no title', async () => {
     rc.value = { connected_setups: 0 };
     await render();
     expect(text()).toContain('Mac 앱을 받으면 폴더로 바로 시작할 수 있어요');
     expect(text()).toContain((koMessages.onboarding as unknown as { first: { macLead: string } }).first.macLead);
-    expect(container.querySelector('[data-testid=download-card]')!.textContent).toBe('Mac 앱 받기|outline|true');
+    expect(container.querySelector('[data-testid=download-card]')!.textContent).toBe('Mac 앱 다운로드|outline|true');
     expect(container.querySelector('[data-testid=new-project-mac-open]')).toBeNull();
   });
 

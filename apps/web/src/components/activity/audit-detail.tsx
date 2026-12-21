@@ -37,7 +37,7 @@ export const AuditDetail = forwardRef<HTMLElement, AuditDetailProps>(function Au
   const target = item.entity_title
     ? (item.entity_type ? `${item.entity_type} · ${item.entity_title}` : item.entity_title)
     : item.entity_type;
-  const when = isValidTime(item.created_at) ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(item.created_at)) : '—';   // a row with no usable time sits in the «날짜 모름» group; its details must not throw
+  const when = isValidTime(item.created_at) ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(item.created_at)) : '—';   // a row with no usable time sits in the «날짜 없음» group; its details must not throw
   return (
     <section ref={ref} id={id} tabIndex={-1} aria-labelledby={headingId} data-testid="audit-detail" className="rounded-ds-panel border border-ds-line bg-ds-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-ds-action">
       <div className="flex items-start gap-2">

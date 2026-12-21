@@ -597,7 +597,7 @@ describe('[4733 S4b] the card after (mode out) and the start (mode in)', () => {
     const o = byId('phone-sessions-out')!;
     expect(o.textContent).toMatch(/세션을 종료했어요 · .+/);
     expect(o.textContent).toContain('종료: 결제 담당 · 문서 담당');
-    expect(o.textContent).toContain('그 뒤로 들어온 일 3개 — 세션을 시작하면 하나씩 넘겨요');
+    expect(o.textContent).toContain('그 뒤로 들어온 작업 3개 — 세션을 시작하면 하나씩 넘겨요');
     expect(byId('phone-sessions-start-all')?.textContent).toBe('모든 세션 시작');
     await press(byId('phone-sessions-start-all'));
     expect(phoneCall).toHaveBeenCalledWith('command.sign', { kind: 'clock', setup_id: SETUP, action: 'in' });
@@ -608,7 +608,7 @@ describe('[4733 S4b] the card after (mode out) and the start (mode in)', () => {
     await screen();
     expect(byId('phone-sessions-out')?.textContent).toContain('종료: a · b · c 외 4');
     expect(byId('phone-sessions-out')?.textContent).toContain('세션을 종료하지 못해 아직 일하고 있어요 · 결제 담당');
-    expect(byId('phone-sessions-out')?.textContent).toContain('더 받을 자리가 없어');
+    expect(byId('phone-sessions-out')?.textContent).toContain('쌓아 둘 자리가 다 차서');
   });
 
   it('the overlap line iff k ≥ 1', async () => {
@@ -813,7 +813,7 @@ describe('[4733 S5·P2] filling in and fixing on the phone', () => {
     expect(byId('phone-sessions-editor')).toBeNull();
     expect(byId('phone-sessions-line')?.textContent).toBe(''); // an `ok` says nothing: the row changes
     expect(byId('phone-sessions-first-line')?.getAttribute('data-edited')).toBe('true');
-    expect(byId('phone-sessions-first-line')?.textContent).toBe('고친 글 · 결제 연동을 끝냈어요 · ✓');
+    expect(byId('phone-sessions-first-line')?.textContent).toBe('수정한 글 · 결제 연동을 끝냈어요 · ✓');
     expect((byId('phone-sessions-submit') as HTMLButtonElement).disabled).toBe(false); // the consent button is on: the edited row shows its line
   });
 
@@ -941,11 +941,11 @@ describe('[4733 S5·P2] filling in and fixing on the phone', () => {
     expect((byId('phone-sessions-edit-open') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('a ready row can be fixed too ([고치기]); a typed line is said so — «고친 글 · …» — and the consent button needs the row\'s line like any other', async () => {
+  it('a ready row can be fixed too ([편집]); a typed line is said so — «수정한 글 · …» — and the consent button needs the row\'s line like any other', async () => {
     world.view = panel([row({ rev: 2, edited: true, first_line: '사람이 쓴 문장' })], { ready: 1, needs_you: 0, drafting: 0 });
     await screen();
-    expect(byId('phone-sessions-edit-open')?.textContent).toBe('고치기');
-    expect(byId('phone-sessions-first-line')?.textContent).toBe('고친 글 · 사람이 쓴 문장 · ✓');
+    expect(byId('phone-sessions-edit-open')?.textContent).toBe('편집');
+    expect(byId('phone-sessions-first-line')?.textContent).toBe('수정한 글 · 사람이 쓴 문장 · ✓');
     expect((byId('phone-sessions-submit') as HTMLButtonElement).disabled).toBe(false);
     // an older computer sends neither `rev` nor `edited`: 0 and not edited
     await act(async () => { root.unmount(); }); container.remove();
@@ -1256,7 +1256,7 @@ describe('[4981 PR 4] the card\'s «사용량»', () => {
     await press(button);
     expect(calls.filter((c) => c.url.endsWith('/desktop-usage')).map((c) => c.url)).toEqual([`/api/agents/${AGENT}/desktop-usage`]);
     expect(document.body.querySelector('[data-testid="agent-usage-percent"]')?.textContent).toBe('63%');
-    expect(document.body.querySelector('[data-testid="agent-usage-seen"]')?.textContent).toBe('마지막으로 본 지 2분 전');
+    expect(document.body.querySelector('[data-testid="agent-usage-seen"]')?.textContent).toBe('2분 전에 확인했어요');
   });
 
   it('the card of a computer whose app is too old to speak `clock` has no buttons at all (the old-app card is unchanged)', async () => {

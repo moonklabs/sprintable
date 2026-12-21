@@ -3,7 +3,7 @@
 // (`ai.sprintable[.dev]:/oauth-return?code=…`, the same return as a Google / Apple sign-in). Pure checks only — no new way to make a session.
 //
 // Kadir v2 lens (qasim/4712/lens-design-v2-1016.md), three conditions that live here and in the route:
-//   1. where the code may go is a CLOSED table — `callback_mode` is `custom_scheme` only and `return_app` is `check` | `dev` | absent;
+//   1. where the code may go is a CLOSED table — `callback_mode` is `custom_scheme` only and `return_app` is `check` | `dev` | `lane` | `measure` | absent;
 //      anything else is refused and the issue call is never made (an open return = the code to any place);
 //   2. the code is issued only by the [열기] POST (the page itself issues nothing);
 //   3. (the app side) a return with no pending verifier is dropped — in the mobile PR.

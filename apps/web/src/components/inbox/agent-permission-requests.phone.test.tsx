@@ -410,7 +410,7 @@ describe('[4580 AC2] the network question on the phone', () => {
       expect(touchHeights(['허용하고 이어 가기', '허용하지 않기'])).toEqual([true, true]); // [SID:4949] and the second stage's too
       expect(document.activeElement?.textContent).toBe('허용하지 않기'); // first focus: the side that keeps it closed
       await press('허용하고 이어 가기');
-      expect(phoneLines()).toEqual(['허용됐어요 · gitlab.com — 에이전트에게 다시 해 보라고 넘겼어요']);
+      expect(phoneLines()).toEqual(['허용됐어요 · gitlab.com — 에이전트가 다시 시도해요']);
     } finally {
       vi.useRealTimers();
     }
@@ -549,7 +549,7 @@ describe('[4610] when each card was asked', () => {
   const past = () => new Date(Date.now() - 60_000).toISOString();
   const remount = async () => { await act(async () => { root.unmount(); }); root = createRoot(container); };
 
-  it('each card shape: waiting → the chip only · expired · withdrawn · no word from the computer → «{n}분 전에 물음» — the phone app and a browser alike', async () => {
+  it('each card shape: waiting → the chip only · expired · withdrawn · no word from the computer → «{n}분 전 요청» — the phone app and a browser alike', async () => {
     for (const phone of [true, false]) {
       await remount();
       if (phone) installShell();
@@ -561,31 +561,31 @@ describe('[4610] when each card was asked', () => {
       ]);
       expect(head(), `phone=${phone}`).toEqual([
         { waited: '3분째 기다림', asked: null }, // mutant: the time on every card → RED (two lines saying one thing)
-        { waited: null, asked: '7분 전에 물음' }, // mutant: no asked line → RED
-        { waited: null, asked: '12분 전에 물음' },
-        { waited: null, asked: '20분 전에 물음' },
+        { waited: null, asked: '7분 전 요청' }, // mutant: no asked line → RED
+        { waited: null, asked: '12분 전 요청' },
+        { waited: null, asked: '20분 전 요청' },
       ]);
       __resetPhoneBridgeForTest();
     }
   });
 
-  it('answered here: the chip gives way to «{n}분 전에 물음» at once · in English «Asked {n} min ago»', async () => {
+  it('answered here: the chip gives way to «{n}분 전 요청» at once · in English «Asked {n} min ago»', async () => {
     installShell();
     await render([req({ created_at: ago(4) })]);
     expect(head()).toEqual([{ waited: '4분째 기다림', asked: null }]);
     await press('거부');
-    expect(head()).toEqual([{ waited: null, asked: '4분 전에 물음' }]);
+    expect(head()).toEqual([{ waited: null, asked: '4분 전 요청' }]);
     await remount();
     await render([req({ state: 'expired', expires_at: past(), created_at: ago(2) })], 'en');
     expect(head()).toEqual([{ waited: null, asked: 'Asked 2 min ago' }]);
   });
 
-  it('(Yuna 4990) under a minute: «방금 물음» · «Asked just now», never «0분 전에 물음»', async () => {
+  it('(Yuna 4990) under a minute: «방금 요청» · «Asked just now», never «0분 전 요청»', async () => {
     const now = new Date(Date.now() - 5_000).toISOString();
-    for (const [locale, says] of [['ko', '방금 물음'], ['en', 'Asked just now']] as const) {
+    for (const [locale, says] of [['ko', '방금 요청'], ['en', 'Asked just now']] as const) {
       await remount();
       await render([req({ state: 'expired', expires_at: past(), created_at: now })], locale);
-      expect(head(), locale).toEqual([{ waited: null, asked: says }]); // mutant: the plain «{n}분 전에 물음» → «0분 전에 물음» → RED
+      expect(head(), locale).toEqual([{ waited: null, asked: says }]); // mutant: the plain «{n}분 전 요청» → «0분 전 요청» → RED
     }
   });
 });
@@ -597,15 +597,15 @@ describe('[4610] time in steps (Yuna time-words.md §3)', () => {
   const S = 1000, M = 60 * S, H = 60 * M, D = 24 * H;
   // [age ms, ko waited, en waited, ko asked, en asked]
   const ROWS: Array<[number, string, string, string, string]> = [
-    [5 * S, '방금 물음', 'Asked just now', '방금 물음', 'Asked just now'],
-    [59 * S, '방금 물음', 'Asked just now', '방금 물음', 'Asked just now'],
-    [1 * M, '1분째 기다림', 'Waiting 1 min', '1분 전에 물음', 'Asked 1 min ago'],
-    [59 * M + 59 * S, '59분째 기다림', 'Waiting 59 min', '59분 전에 물음', 'Asked 59 min ago'],
-    [1 * H, '1시간째 기다림', 'Waiting 1 h', '1시간 전에 물음', 'Asked 1 h ago'],
-    [11 * H + 24 * M, '11시간째 기다림', 'Waiting 11 h', '11시간 전에 물음', 'Asked 11 h ago'], // run 13's «684분째»
-    [23 * H + 59 * M, '23시간째 기다림', 'Waiting 23 h', '23시간 전에 물음', 'Asked 23 h ago'],
-    [24 * H, '1일째 기다림', 'Waiting 1 d', '1일 전에 물음', 'Asked 1 d ago'],
-    [3 * D + 5 * H, '3일째 기다림', 'Waiting 3 d', '3일 전에 물음', 'Asked 3 d ago'],
+    [5 * S, '방금 요청', 'Asked just now', '방금 요청', 'Asked just now'],
+    [59 * S, '방금 요청', 'Asked just now', '방금 요청', 'Asked just now'],
+    [1 * M, '1분째 기다림', 'Waiting 1 min', '1분 전 요청', 'Asked 1 min ago'],
+    [59 * M + 59 * S, '59분째 기다림', 'Waiting 59 min', '59분 전 요청', 'Asked 59 min ago'],
+    [1 * H, '1시간째 기다림', 'Waiting 1 h', '1시간 전 요청', 'Asked 1 h ago'],
+    [11 * H + 24 * M, '11시간째 기다림', 'Waiting 11 h', '11시간 전 요청', 'Asked 11 h ago'], // run 13's «684분째»
+    [23 * H + 59 * M, '23시간째 기다림', 'Waiting 23 h', '23시간 전 요청', 'Asked 23 h ago'],
+    [24 * H, '1일째 기다림', 'Waiting 1 d', '1일 전 요청', 'Asked 1 d ago'],
+    [3 * D + 5 * H, '3일째 기다림', 'Waiting 3 d', '3일 전 요청', 'Asked 3 d ago'],
   ];
 
   it('each row, at its exact age: ageParts → the ko · en copy of both keys (the real message files, parsed)', async () => {
@@ -638,6 +638,8 @@ describe('[4610] time in steps (Yuna time-words.md §3)', () => {
   });
 });
 
+const NOT_OPENABLE_KO = '이 요청은 여기서 열 수 없어요 — 그 컴퓨터에서 답해 주세요. 계속 이러면 폰을 그 컴퓨터와 다시 페어링해 주세요';
+
 describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-terminal-only-card.md §1 · §6)', () => {
   const terminal = (over: Partial<PermissionRequest> = {}) =>
     req({ terminal_only: true, answerable: false, session_key: null, input_hash: null, ...over });
@@ -648,8 +650,13 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
     const rows: Array<[Partial<PermissionRequest>, string]> = [
       [{ state: 'expired', terminal_only: true, device_reachable: false, recipient_reason: 'no_paired_phone' }, 'expired'],
       [{ terminal_only: true, device_reachable: false, recipient_reason: 'no_paired_phone' }, 'unknown'],
-      [{ terminal_only: true, recipient_reason: 'no_paired_phone' }, 'terminalOnly'], // not noPairedPhone: no phone answers it anyway
-      [{ terminal_only: true }, 'terminalOnly'],
+      [{ terminal_only: true, sealed: true, recipient_reason: 'no_paired_phone' }, 'terminalOnly'], // not noPairedPhone: no phone answers it anyway
+      [{ terminal_only: true, sealed: true }, 'terminalOnly'],
+      // [5195] no words (nothing sealed): the computer could not seal a request to any phone it trusts — not «terminal only», and not «no paired phone» either (the server's own list may hold this phone)
+      [{ terminal_only: true, tool: null, tool_name: null, summary: null, recipient_reason: 'no_paired_phone' }, 'notOpenable'],
+      [{ terminal_only: true, recipient_reason: 'no_paired_phone' }, 'terminalOnly'], // [5195] an unsealed row that still carries its words (an older computer's question) is the terminal's own
+      [{ terminal_only: true, tool: null, tool_name: null, summary: null }, 'notOpenable'],
+      [{ terminal_only: true }, 'terminalOnly'], // [5195] words present in plain text: not a placeholder
       [{ recipient_reason: 'no_paired_phone' }, 'noPairedPhone'],
       [{}, 'answerOnPhone'],
       [{ terminal_only: false }, 'answerOnPhone'],
@@ -657,15 +664,23 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
     expect(rows.map(([over]) => permissionLine(req(over)))).toEqual(rows.map(([, want]) => want));
   });
 
-  it('inside the phone app: the card with its chip and wait, no button, the terminal line — never the phone lines', async () => {
+  it('inside the phone app: the card with its chip and wait, no button, the one «cannot open here» line — never the phone lines, never «terminal only» (nothing sealed, no words)', async () => {
     installShell();
-    await render([terminal({ recipient_reason: 'no_paired_phone' })]);
+    await render([terminal({ recipient_reason: 'no_paired_phone', tool: null, tool_name: null, summary: null })]);
     expect(buttons()).toEqual([]);
     expect(container.querySelector('[data-testid="agent-permission-card"]')?.textContent).toContain('권한 요청');
     expect(container.querySelector('[data-testid="agent-permission-waited"]')?.textContent).toBe('1분째 기다림');
-    expect(line()).toBe('이 물음은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(line()).toBe(NOT_OPENABLE_KO);
     expect(container.textContent).not.toContain('페어링된 폰');
-    expect(container.querySelector('[data-testid="agent-permission-tool"]')?.textContent).toBe('Bash'); // read: named as ever
+    expect(container.textContent).not.toContain('터미널에서만');
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터에서 볼 수 있어요');
+  });
+
+  it('[5195] an unsealed terminal-only row that still carries its words (an older computer) is the terminal\'s own question: its tool is named and the old line stays', async () => {
+    installShell();
+    await render([terminal({ recipient_reason: 'no_paired_phone' })]); // the default row names «Bash» and a summary
+    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-tool"]')?.textContent).toBe('Bash');
     expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')).toBeNull();
   });
 
@@ -688,15 +703,53 @@ describe('[4590] a question only that computer\'s terminal answers (Yuna 4590-te
   it('a tool not read: where to see it in its place, no summary box, no made-up name', async () => {
     await render([terminal({ tool: null, tool_name: null, summary: null })]);
     expect(container.querySelector('[data-testid="agent-permission-tool"]')).toBeNull();
-    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 묻는지는 그 컴퓨터의 터미널에서 볼 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터에서 볼 수 있어요'); // [5195] the same card's two lines say the same place (the computer), not «terminal» in one and «computer» in the other
     expect(container.querySelector('.font-mono')).toBeNull();
-    expect(line()).toBe('이 물음은 그 컴퓨터의 터미널에서만 답할 수 있어요');
+    expect(line()).toBe(NOT_OPENABLE_KO);
   });
 
   it('reads in English', async () => {
     await render([terminal({ tool: null, tool_name: null, summary: null })], 'en');
-    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe("What it asks is shown in that computer's terminal");
-    expect(line()).toBe("This question can only be answered in that computer's terminal");
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('What it asks is shown on that computer');
+    expect(line()).toBe("This request can't be opened here — answer it on that computer. If this keeps happening, pair your phone with that computer again");
+  });
+
+  // [5195 AC2] the computer posts a words-less placeholder for an ORDINARY request when it cannot seal it to a phone it trusts; its own window answers that one with [허용] · [거부]. The card must not say a terminal is the only place.
+  it('[5195] a row with no words says it cannot be opened here and to answer on that computer', async () => {
+    await render([terminal({ tool: null, tool_name: null, summary: null })]);
+    expect(line()).toBe(NOT_OPENABLE_KO);
+    expect(line()).toContain('그 컴퓨터에서 답해 주세요');
+    expect(line()).toContain('다시 페어링');
+    expect(line()).not.toContain('터미널');
+    // the SAME card also says where to see what it asks: the same place, no «terminal» anywhere on the card
+    expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터에서 볼 수 있어요');
+    expect(container.querySelector('[data-testid="agent-permission-card"]')?.textContent).not.toContain('터미널');
+  });
+
+  // [5195] the tool line follows the ROW (an unsealed terminal-only row = the computer's placeholder), not the line above it: off / lost cards must not say «terminal» either
+  it('[5195] an unsealed no-words row says «that computer» in its tool line whatever line the card shows (off · lost · expired window excluded)', async () => {
+    for (const over of [{ remote_control_off: true }, { device_reachable: false }] as Array<Partial<PermissionRequest>>) {
+      await render([terminal({ tool: null, tool_name: null, summary: null, ...over })]);
+      expect(container.querySelector('[data-testid="agent-permission-tool-unread"]')?.textContent).toBe('무엇을 요청했는지는 그 컴퓨터에서 볼 수 있어요');
+      expect(container.querySelector('[data-testid="agent-permission-card"]')?.textContent ?? '').not.toContain('터미널에서 볼');
+    }
+  });
+
+  it('[5195] the guest desktop app (a COMPUTER) is not told to pair «a phone» on a row it cannot open', async () => {
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Sprintable/0.2.264 Chrome/140.0.0.0 Electron/44.4.5 Safari/537.36');
+    try {
+      await act(async () => { root.unmount(); }); root = createRoot(container); installShell();
+      await render([terminal({ tool: null, tool_name: null, summary: null })]);
+      expect(line()).toBe(koMessages.agentPermissions.line.notOpenableOnComputer);
+      expect(line()).not.toMatch(/폰|phone/i);
+      __resetPhoneBridgeForTest();
+      for (const m of [koMessages, enMessages]) expect(m.agentPermissions.line.notOpenableOnComputer).not.toMatch(/폰|phone/i);
+    } finally { ua.mockRestore(); }
+  });
+
+  it('[5195] a SEALED terminal-only row keeps its own line — a question that really is the terminal\'s', async () => {
+    await render([terminal({ tool: null, tool_name: null, summary: null, sealed: true })]);
+    expect(line()).toBe('이 요청은 그 컴퓨터의 터미널에서만 답할 수 있어요');
   });
 });
 
@@ -715,7 +768,8 @@ describe('[4589] a request waiting while «원격 제어» is off (Yuna 4589-rem
       [{ remote_control_off: true }, 'remoteControlOff'],
       // rebase onto 4590: off comes before a terminal-only question too (turning it on again leaves the terminal line)
       [{ remote_control_off: true, terminal_only: true }, 'remoteControlOff'],
-      [{ remote_control_off: false, terminal_only: true }, 'terminalOnly'],
+      [{ remote_control_off: false, terminal_only: true, sealed: true }, 'terminalOnly'], // [5195] only a row whose words are sealed is a question the terminal answers
+      [{ remote_control_off: false, terminal_only: true, tool: null, tool_name: null, summary: null }, 'notOpenable'], // [5195] a words-less row says only that it cannot be opened here
       [{ device_reachable: false }, 'unknown'],
       [{ remote_control_off: false }, 'answerOnPhone'],
     ];

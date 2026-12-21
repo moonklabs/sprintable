@@ -38,7 +38,7 @@ const tEn = createTranslator({ locale: 'en', messages: enMessages, namespace: 'c
 // 「더 보기」 띄어쓰기는 코드베이스 전역 관례(다른 12+ 파일)와 어긋나 그대로 안 따름 —
 // 새 띄어쓰기를 실 CTA에 퍼뜨리지 않는다, 템플릿만 실값에 맞춘다).
 const PARAMETERIZED_CASES: { key: string; ko: string[]; en: string[] }[] = [
-  { key: 'commentsConvertToTaskAriaLabel', ko: ['작업으로 전환'], en: ['Convert to task'] },
+  { key: 'commentsConvertToTaskAriaLabel', ko: ['스토리로 전환'], en: ['Convert to task'] },
   // 답변 3갈래(AC9) — 「이어서 답변」/"Continue reply"는 #3953(3596 FE) 착지 前이라
   // 아직 실 CTA 키가 없다(BE open_reply_draft additive만 착지·FE 미배선). 템플릿이
   // 임의 라벨을 올바르게 품는지 구조 검증용 표본 문자열 — #3953 착지 뒤 실 키로 교체.
@@ -88,8 +88,8 @@ describe('comments-action-aria-labels — §22-18 부분 문자열 검산(AC11)'
   // 오탐)을 이 스위트가 실제로 잡는지 자가 증명. label을 포함 안 하는 가짜 템플릿을
   // 넣으면 위와 같은 assert 패턴이 반드시 실패해야 한다.
   it('뮤테이션 대조 — 라벨을 안 품는 접근 이름은 이 검산에서 반드시 잡힌다', () => {
-    const fakeName = '3번째 댓글의 액션'; // "작업으로 전환"을 안 품음
-    expect(fakeName).not.toContain('작업으로 전환');
+    const fakeName = '3번째 댓글의 액션'; // "스토리로 전환"을 안 품음
+    expect(fakeName).not.toContain('스토리로 전환');
   });
 
   // AC10 — 로케일 어순이 의도적으로 다른지(라벨이 통째로 붙어 있는지) 최소 1건 고정.

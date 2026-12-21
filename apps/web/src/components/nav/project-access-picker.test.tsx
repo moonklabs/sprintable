@@ -49,8 +49,8 @@ describe('[SID:4681] ProjectAccessPicker', () => {
     expect(boxes.map((b) => b.getAttribute('data-agent-id'))).toEqual(['a-1', 'a-2']);
     expect(boxes.every((b) => b.getAttribute('aria-checked') !== 'true')).toBe(true);
     // Yuna §G-3 (ux1-copy-1013 · story 4680/4677 — «프로젝트 팀에 넣기» words, replacing §F's «접근» ones in one go) letter for letter
-    expect(host.querySelector('legend')?.textContent).toBe('프로젝트 팀에 넣을 에이전트 (선택)');
-    expect(host.textContent).toContain('고른 에이전트가 이 프로젝트 팀에 들어가 일해요. 지금 안 골라도 돼요.');
+    expect(host.querySelector('legend')?.textContent).toBe('프로젝트에 추가할 에이전트 (선택)');
+    expect(host.textContent).toContain('고른 에이전트가 이 프로젝트에 추가돼 일해요. 지금 안 골라도 돼요.');
     // each box has a label naming the agent (the label is the accessible name)
     expect(host.querySelector('label[for="t-agent-a-1"]')?.textContent).toBe('민 레');
   });
@@ -77,7 +77,7 @@ describe('[SID:4681] ProjectAccessPicker', () => {
     fetchWithAuth.mockResolvedValue({ ok: false, json: async () => ({}) });
     await draw([]);
     const line = host.querySelector('[data-testid="project-access-load-error"]');
-    expect(line?.querySelector('span')?.textContent).toBe('에이전트 목록을 읽지 못했어요 — 팀은 나중에 설정 › 사람과 역할 › 프로젝트 구성원과 접근에서 넣을 수 있어요.'); // §G-3
+    expect(line?.querySelector('span')?.textContent).toBe('에이전트 목록을 읽지 못했어요 — 나중에 설정 › 사람과 역할 › 프로젝트 구성원과 접근에서 추가할 수 있어요.'); // §G-3
     expect(host.querySelectorAll('[data-testid="project-access-checkbox"]').length).toBe(0);
     // Yuna §F (non-blocking): [다시 시도] reads once more — and the list comes
     fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: AGENTS }) });

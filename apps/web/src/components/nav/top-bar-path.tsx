@@ -13,7 +13,7 @@ import { withProjectParam } from '@/lib/with-project-param';
 
 // story 5031 (C1 step 5a · PO 11-27): the crumbs BEFORE the screen's own title in the desktop top bar's left zone. The rule lives in lib/top-bar-path.ts (org · project-or-place · title); the title itself is the bar's own title slot, drawn by top-bar.tsx right after this.
 // Drawn from lg up only (a phone keeps its chip + title). Each crumb with a destination is a link: the organization → 홈, the place → its first screen. The project is a plain name (the switcher is the icon bar's account).
-const CRUMB = 'min-w-0 truncate rounded-ds-tag text-ds-small text-ds-ink-3';
+const CRUMB = 'min-w-0 truncate rounded-ds-tag text-ds-body font-normal text-ds-ink-3'; // story 5158: a path name is nav text — the product's body 14 (was small 13)
 const CRUMB_LINK = `${CRUMB} hover:text-ds-ink focus-visible:text-ds-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ds-action focus-visible:ring-offset-1 focus-visible:ring-offset-ds-background`;
 
 export interface TopBarPathProps {

@@ -59,7 +59,7 @@ describe('4908 열 — 면(층)', () => {
     });
     expect(columnDiv().className).toContain(LAYER.panel);
     await act(async () => {
-      root.render(wrap(<KanbanTrustColumn id="verified" label="검증·잔존" locked stories={[]} epicMap={{}} memberMap={{}} onStoryClick={() => {}} />));
+      root.render(wrap(<KanbanTrustColumn id="verified" label="검증됨" locked stories={[]} epicMap={{}} memberMap={{}} onStoryClick={() => {}} />));
     });
     const strip = container.querySelector('[data-testid="trust-column-strip-verified"]') as HTMLElement;
     expect(strip.className).toContain(LAYER.panel);

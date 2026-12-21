@@ -144,7 +144,7 @@ describe('CommentsSection — 지워진 댓글(story #3517 §22-9)', () => {
     const { container, root } = mount();
     await act(async () => { root.render(wrap(<CommentsSection face={face} displayTimezone={TZ} onRefresh={async () => ({ ok: true })} onConvertToTask={() => {}} onReply={() => {}} onRetryReply={async () => ({ ok: true })} onResubmitReply={() => {}} />)); });
     expect(container.querySelectorAll('[data-testid="comments-item"]').length).toBe(1);
-    expect(container.querySelector('[data-testid="comments-item-deleted-note"]')?.textContent).toBe('원본이 지워졌어요.');
+    expect(container.querySelector('[data-testid="comments-item-deleted-note"]')?.textContent).toBe('원본이 삭제됐어요.');
   });
 
   // story #3517(PO 지정 순서, 2026-09-05) — §22-9 문장 순서: 사유가 위, 본문이 아래.
@@ -214,7 +214,7 @@ describe('CommentsSection — 지워진 댓글(story #3517 §22-9)', () => {
     const face = loadedFace([baseComment({ deletedAt: '2026-09-05T11:00:00Z' })], { deletedCount: 3 });
     const { container, root } = mount();
     await act(async () => { root.render(wrap(<CommentsSection face={face} displayTimezone={TZ} onRefresh={async () => ({ ok: true })} onConvertToTask={() => {}} onReply={() => {}} onRetryReply={async () => ({ ok: true })} onResubmitReply={() => {}} />)); });
-    expect(container.querySelector('[data-testid="comments-deleted-count"]')?.textContent).toBe('지워진 댓글 3건');
+    expect(container.querySelector('[data-testid="comments-deleted-count"]')?.textContent).toBe('삭제된 댓글 3건');
   });
 
   it('deletedCount=0이면 그 안내 줄 자체가 안 뜬다', async () => {
@@ -266,7 +266,7 @@ describe('CommentsSection — 행 액션(story #3517 조각②)', () => {
     expect(container.querySelector('[data-testid="comments-item-reply-external-link"]')).toBeNull();
   });
 
-  it('「작업으로 전환」 클릭 — 그 댓글 객체 그대로 콜백에 전달된다', async () => {
+  it('「스토리로 전환」 클릭 — 그 댓글 객체 그대로 콜백에 전달된다', async () => {
     const comment = baseComment({});
     const onConvertToTask = vi.fn();
     const face = loadedFace([comment]);
@@ -623,7 +623,7 @@ describe('CommentsSection — 답변 실패 얼굴(story #3544, 유나 §22-15)'
     {
       name: '⑤ voided+TARGET_COMMENT_DELETED — 대상 삭제, 액션 없음(되돌아올 수 없다)',
       reply: { ...FAILED_BASE, command_id: 'cmd-1', command_status: 'voided', failure_kind: null, next_attempt_at: null, reason_code: 'TARGET_COMMENT_DELETED' },
-      expectedText: '원 댓글이 지워져 보내지 못했어요',
+      expectedText: '원 댓글이 삭제돼 보내지 못했어요',
       hasAction: false,
     },
     {
@@ -734,11 +734,11 @@ describe('CommentsSection — 답변 실패 얼굴(story #3544, 유나 §22-15)'
 });
 
 // story #3592(유나 §22-18 정본) — comments-section.tsx AC1 실배선. 목록 안 댓글마다
-// 「답변」·「작업으로 전환」의 접근 이름이 같아 보조기술 버튼 목록에서 어느 댓글의
+// 「답변」·「스토리로 전환」의 접근 이름이 같아 보조기술 버튼 목록에서 어느 댓글의
 // 버튼인지 못 가르던 결함(§17-20 ⑧과 같은 클래스). 검산은 AC11 그대로 «보이는
 // 라벨이 접근 이름의 부분 문자열인가» — 「aria-label이 있는가」로 세지 않는다.
 describe('CommentsSection — §22-18 행 액션 접근 이름(story #3592)', () => {
-  it('⭐AC1 — 댓글 2건의 「작업으로 전환」 버튼이 서로 다른 접근 이름을 갖는다(순번 포함)', async () => {
+  it('⭐AC1 — 댓글 2건의 「스토리로 전환」 버튼이 서로 다른 접근 이름을 갖는다(순번 포함)', async () => {
     const face = loadedFace([
       baseComment({ id: 'c1' }),
       baseComment({ id: 'c2' }),
@@ -749,9 +749,9 @@ describe('CommentsSection — §22-18 행 액션 접근 이름(story #3592)', ()
     const name1 = buttons[0]?.getAttribute('aria-label');
     const name2 = buttons[1]?.getAttribute('aria-label');
     expect(name1).not.toBe(name2);
-    expect(name1).toContain('작업으로 전환');
+    expect(name1).toContain('스토리로 전환');
     expect(name1).toContain('1');
-    expect(name2).toContain('작업으로 전환');
+    expect(name2).toContain('스토리로 전환');
     expect(name2).toContain('2');
   });
 

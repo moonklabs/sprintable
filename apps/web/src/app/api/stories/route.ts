@@ -6,6 +6,7 @@ import { handleApiError } from '@/lib/api-error';
 import { apiSuccess, apiSuccessRawJson, apiError, ApiErrors } from '@/lib/api-response';
 import { getOrgProjectAuthContext } from '@/lib/auth-helpers';
 import { checkResourceLimit } from '@/lib/check-feature';
+import { gatewayBearer } from '@/lib/gateway-token';
 import { buildCursorPageMeta, parseCursorPageInput } from '@/lib/pagination';
 import { createStoryRepository } from '@/lib/storage/factory';
 import { proxyToFastapi } from '@/lib/fastapi-proxy';
@@ -22,7 +23,11 @@ export async function POST(request: Request) {
     if (!check.allowed) return apiError('UPGRADE_REQUIRED', check.reason ?? 'Story limit reached. Upgrade to Team.', 403);
 
     const rawBody = await request.json();
-    if (!rawBody.project_id) rawBody.project_id = me.project_id;
+    // story 5216 (piece B2): a second computer (a gateway token) names its project itself — the web never fills in «the caller's default one» for it (a request without `project_id` is refused here and by the backend)
+    if (!rawBody.project_id) {
+      if (gatewayBearer(request.headers.get('authorization'))) return apiError('VALIDATION_ERROR', 'project_id is required', 400);
+      rawBody.project_id = me.project_id;
+    }
     if (!rawBody.org_id) rawBody.org_id = me.org_id;
     const parsed = createStorySchema.safeParse(rawBody);
     if (!parsed.success) return apiError('VALIDATION_ERROR', JSON.stringify(parsed.error.issues), 400);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// story #4328 — 「하루 체크인」 첫 화면 요청이 **한 물결**인지(스탠드업 · 구성원을 기다린 뒤에야 활성 스프린트 · 피드백 · 미작성이 출발하던 것)
+// story #4328 — 「오늘의 스탠드업」 첫 화면 요청이 **한 물결**인지(스탠드업 · 구성원을 기다린 뒤에야 활성 스프린트 · 피드백 · 미작성이 출발하던 것)
 // · 스프린트 화면이 먼저 출발시킨 요청을 한 번만 넘겨받는지(같은 주소를 두 번 보내지 않음).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -39,7 +39,7 @@ async function mount() {
   for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
 }
 
-describe('「하루 체크인」 첫 화면 요청 물결(story #4328)', () => {
+describe('「오늘의 스탠드업」 첫 화면 요청 물결(story #4328)', () => {
   // story #4443 PR3a (Kadir 4871 ⑤) — the test and the screen each compute the team's «today»: a fixed clock, so a run that
   // straddles midnight can't make them differ (only Date is faked — the prefetch store's timers stay real)
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-30T14:59:59.500Z')); });

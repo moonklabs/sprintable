@@ -218,7 +218,7 @@ describe('WorkListShell — 일이 없는 스토리도 행이다(story #3934 재
     fetchWorkListMock.mockResolvedValue(unassignedOnlyPayload());
     await mount();
     const story = container.querySelector('[data-story-id="s1"]')!;
-    expect(story.textContent).toContain('일 1개 · 위임 0개');
+    expect(story.textContent).toContain('태스크 1개 · 위임 0개');
     expect(story.querySelector('[data-testid="story-work-rows"]')?.textContent).toContain('할일1');
   });
 

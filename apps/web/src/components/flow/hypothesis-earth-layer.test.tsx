@@ -4,7 +4,7 @@
 // 그리드에 아예 안 뜬다("더미 미표시"). fold는 story_ids.length만(task fold는 데이터
 // 자체가 없어 스킵). 없는 데이터는 정직한 빈 상태로 말한다(더미로 안 채운다).
 //
-// ⛔카디르 재QA HIGH(2026-08-09, #2930) — verified/falsified/killed("결론난 가설")도
+// ⛔카디르 재QA HIGH(2026-08-09, #2930) — verified/falsified/killed("결론이 난 가설")도
 // 처음엔 이 필터에 걸려 지구층에서 완전히 사라졌었다. measuring이 나중에 falsified로
 // 넘어가면 그 카드가 없어져 정반합 서사를 열 클릭 경로가 없었다(story #2533 헤드라인
 // 실사용 도달 0). 결론난 가설은 기본 접힘 섹션으로 남아, 펼치면 여전히 클릭 가능하다.
@@ -96,7 +96,7 @@ function jsonResponse(data: unknown) {
 }
 
 // story #2534(S4) 머지 후 — HypothesisEarthLayer가 UnattachedBucket(자기 own <details>)도
-// 함께 렌더하므로, «결론난 가설» 섹션의 <details>는 querySelector('details')로 첫 매치를
+// 함께 렌더하므로, «결론이 난 가설» 섹션의 <details>는 querySelector('details')로 첫 매치를
 // 우연에 기대지 말고 summary 텍스트로 정확히 찾는다(그 details만 대상으로 검증).
 function findConcludedDetails() {
   return Array.from(container.querySelectorAll('details')).find(
@@ -139,7 +139,7 @@ describe('HypothesisEarthLayer — story #2531 AC(measuring 선명·proposed 흐
     expect(container.textContent).toContain(koMessages.flow.earthEmpty);
   });
 
-  it('verified/falsified/killed는 «결론난 가설» 접힘 섹션에 최근 결론순으로 뜨고, 소계·클릭이 동작한다(유나 design 규격, 2026-08-09)', async () => {
+  it('verified/falsified/killed는 «결론이 난 가설» 접힘 섹션에 최근 결론순으로 뜨고, 소계·클릭이 동작한다(유나 design 규격, 2026-08-09)', async () => {
     const onSelect = vi.fn();
     await renderLayer(
       vi.fn(() => jsonResponse([
@@ -203,7 +203,7 @@ describe('HypothesisEarthLayer — story #2531 AC(measuring 선명·proposed 흐
     expect(container.textContent).not.toContain(koMessages.flow.earthSupersededHint);
   });
 
-  it('결론난 가설이 없으면 «결론난 가설» 섹션 자체를 안 그린다', async () => {
+  it('결론난 가설이 없으면 «결론이 난 가설» 섹션 자체를 안 그린다', async () => {
     await renderLayer(vi.fn(() => jsonResponse([
       makeHypothesis({ id: 'h1', status: 'measuring', statement: 'Q1' }),
     ])));

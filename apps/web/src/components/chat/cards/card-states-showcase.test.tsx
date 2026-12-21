@@ -49,22 +49,22 @@ describe('every kind of card has its states in the showcase (PO: «카드마다 
   });
   it('the board draws its five columns and the count; the long state is a one-line title with the count beside it', async () => {
     await act(async () => { btn('칸반').click(); });
-    expect(container.querySelectorAll('[data-column]').length).toBe(5); expect(container.textContent).toContain('장 73개');
+    expect(container.querySelectorAll('[data-column]').length).toBe(5); expect(container.textContent).toContain('스토리 73개');
     await act(async () => { btn('긴 글').click(); });
     const title = Array.from(container.querySelectorAll('span')).find((e) => e.className.includes('truncate'))!;
     expect(title.textContent!.length).toBeGreaterThan(100);
   });
-  it('the membership card: «빼기» asks first, then «넣기» comes back — on a local stand-in that writes NOTHING (no fetch)', async () => {
+  it('the membership card: «제거» asks first, then «추가» comes back — on a local stand-in that writes NOTHING (no fetch)', async () => {
     await act(async () => { btn('프로젝트 소속').click(); });
-    expect(container.textContent).toContain('이 프로젝트에 들어 있어요');
-    await act(async () => { btn('이 프로젝트에서 빼기').click(); });
-    expect(container.textContent).toContain('뺄까요');
-    await act(async () => { btn('빼기').click(); });
+    expect(container.textContent).toContain('이 프로젝트에 추가돼 있어요');
+    await act(async () => { btn('이 프로젝트에서 제거').click(); });
+    expect(container.textContent).toContain('제거할까요');
+    await act(async () => { btn('제거').click(); });
     for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain('이 프로젝트에 들어 있지 않아요');
-    await act(async () => { btn('이 프로젝트에 넣기').click(); });
+    expect(container.textContent).toContain('이 프로젝트에 추가돼 있지 않아요');
+    await act(async () => { btn('이 프로젝트에 추가').click(); });
     for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain('이 프로젝트에 들어 있어요');
+    expect(container.textContent).toContain('이 프로젝트에 추가돼 있어요');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
   it('the membership card follows the toggle: «긴 글» gives the long name and «기본» the short one again — while the card stays on screen (PO, dev 11-26: it stayed as first drawn)', async () => {
@@ -84,11 +84,11 @@ describe('every kind of card has its states in the showcase (PO: «카드마다 
   });
   it('what the two buttons changed is kept when the name toggles (a press is not forgotten by «긴 글»)', async () => {
     await act(async () => { btn('프로젝트 소속').click(); });
-    await act(async () => { btn('이 프로젝트에서 빼기').click(); });
-    await act(async () => { btn('빼기').click(); });
+    await act(async () => { btn('이 프로젝트에서 제거').click(); });
+    await act(async () => { btn('제거').click(); });
     for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); });
     await act(async () => { btn('긴 글').click(); });
-    expect(container.textContent).toContain('이 프로젝트에 들어 있지 않아요'); // the press is kept …
+    expect(container.textContent).toContain('이 프로젝트에 추가돼 있지 않아요'); // the press is kept …
     expect(container.textContent).toContain('아주 긴 제목이'); expect(container.textContent).not.toContain('오르테가'); // … and the name followed the toggle (the old code showed the first name here)
   });
   it('the refused card (what a viewer who CAN read the object sees) names the agent and who can see it; «볼 수 없음» is the plain «찾을 수 없어요» line (what everyone else sees)', async () => {

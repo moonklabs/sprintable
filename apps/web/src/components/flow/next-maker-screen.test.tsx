@@ -384,7 +384,7 @@ describe('NextMakerScreen — real fetch orchestration + lane grouping', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    expect(container.textContent).toContain('처리에 실패했어요');
+    expect(container.textContent).toContain('옮기지 못했어요');
     // headline은 그대로 "목표 3개 중 3개에" — 로컬 상태가 조용히 바뀌지 않았다.
     expect(container.textContent).toContain('목표 3개 중 3개에');
   });
@@ -410,7 +410,7 @@ describe('NextMakerScreen — real fetch orchestration + lane grouping', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    expect(container.textContent).toContain('처리에 실패했어요');
+    expect(container.textContent).toContain('옮기지 못했어요');
     expect(container.textContent).toContain('목표 3개 중 3개에');
   });
 

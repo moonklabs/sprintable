@@ -23,7 +23,7 @@ const APP = path.join(WEB, 'src', 'app');
 const src = (p: string) => readFileSync(path.join(WEB, 'src', p), 'utf8');
 
 // the hand-made places: the class strings of the sources (asserted below to be there)
-const INBOX_TAB = 'border-b-2 px-4 py-2.5 touch:min-h-ds-touch text-xs font-medium transition-colors';
+const INBOX_TAB = 'border-b-2 px-4 py-2.5 touch:min-h-ds-touch text-ds-body transition-colors';
 const SHARE_SWITCH = 'relative inline-flex h-[22px] w-[38px] flex-shrink-0 items-center rounded-full transition-colors touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.75 disabled:opacity-50';
 const AUTOSAVE = 'flex shrink-0 items-center touch:relative touch:after:absolute touch:after:-inset-x-2 touch:after:-inset-y-3.25';
 const WF_LINK = 'block min-w-0 hover:underline touch:after:absolute touch:after:inset-0';
@@ -132,7 +132,7 @@ const MOUSE_HIT: Record<string, { sel: string; w?: number; h: number; dw?: numbe
   'ui-tabs-default': [{ sel: '[data-slot="tabs-trigger"]', h: 35, dh: 31 }],
   'ui-tabs-line': [{ sel: '[data-slot="tabs-trigger"]', h: 35, dh: 31 }],
   'ds-checkbox-nameless': [{ sel: 'label[data-slot="ds-checkbox-field"]', w: 24, h: 41, dw: 24, dh: 40 }],
-  'hand-inbox-tab': [{ sel: 'button', h: 39, dh: 38 }],
+  'hand-inbox-tab': [{ sel: 'button', h: 43, dh: 42 }], // story 5158: the tab label is body 14/20 (was 12/16) — the tab is 4 px taller (39 → 43)
   'hand-share-switch': [{ sel: '[role="switch"]', w: 38, h: 23, dw: 38, dh: 22 }],
   'hand-autosave-switch': [{ sel: '[role="switch"]', w: 30, h: 19, dw: 30, dh: 18 }],
 };

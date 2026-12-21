@@ -1,5 +1,5 @@
 /**
- * story 5161 (AC4) — a hire that starts in the desktop app leaves the page (the browser hands over to the app); coming back by the address `?hire=1` reopens the agents window on «새로 들이기».
+ * story 5161 (AC4) — a hire that starts in the desktop app leaves the page (the browser hands over to the app); coming back by the address `?hire=1` reopens the agents window on «에이전트 추가».
  * What the person had chosen comes back with it: one small snapshot kept in the tab's session storage (never the key — the key is shown once and is never written anywhere).
  */
 

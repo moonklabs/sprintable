@@ -128,7 +128,7 @@ describe('WorkflowTemplateGallerySection — 제출 매핑(까디르 4606 P1)', 
 });
 
 describe('WorkflowTemplateGallerySection — error.message 분기 (story #2501 계승)', () => {
-  it('적용 실패 사유가 raw "적용 실패" 폴백 대신 실 서버 메시지로 뜬다(핵심 회귀가드)', async () => {
+  it('적용 실패 사유가 raw "적용하지 못했어요" 폴백 대신 실 서버 메시지로 뜬다(핵심 회귀가드)', async () => {
     stubFetch({
       apply: {
         ok: false,
@@ -152,11 +152,11 @@ describe('WorkflowTemplateGallerySection — error.message 분기 (story #2501 �
     await act(async () => { applyBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush();
 
-    expect(container.textContent).not.toContain('적용 실패');
+    expect(container.textContent).not.toContain('적용하지 못했어요');
     expect(container.textContent).toContain('agent(s) not found in this org: abc');
   });
 
-  it('backend가 error.message를 안 주면(네트워크 계층 등) 안전 폴백 "적용 실패"로 간다(회귀 없음)', async () => {
+  it('backend가 error.message를 안 주면(네트워크 계층 등) 안전 폴백 "적용하지 못했어요"로 간다(회귀 없음)', async () => {
     stubFetch({
       apply: { ok: false, json: async () => ({ data: null, error: {}, meta: null }) },
     });
@@ -172,7 +172,7 @@ describe('WorkflowTemplateGallerySection — error.message 분기 (story #2501 �
     await act(async () => { applyBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush();
 
-    expect(container.textContent).toContain('적용 실패');
+    expect(container.textContent).toContain('적용하지 못했어요');
   });
 });
 

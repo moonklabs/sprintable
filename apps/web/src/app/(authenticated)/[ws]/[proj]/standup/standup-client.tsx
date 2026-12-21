@@ -111,7 +111,7 @@ function buildStorySummary(
 
 interface StandupClientProps {
   projectId: string;
-  /** story #3845(§① 2026-09-14) — 「스프린트」 탭 안 「하루 체크인」 절로 마운트될 때 true.
+  /** story #3845(§① 2026-09-14) — 「스프린트」 탭 안 「오늘의 스탠드업」 절로 마운트될 때 true.
    * 독립 /standup 라우트가 은퇴(legacy-resource-tables.ts RENAMED_RESOURCES로 /sprints
    * 301 흡수)돼 이제 이 값은 사실상 항상 true지만, TopBarSlot은 싱글톤 컨텍스트 슬롯이라
    * (top-bar-slot.tsx) sprints-client.tsx 자신의 TopBarSlot과 이 컴포넌트의 TopBarSlot이

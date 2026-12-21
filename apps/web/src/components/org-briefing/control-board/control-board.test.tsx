@@ -97,18 +97,18 @@ describe('structure: the areas and their order', () => {
     expect(/\d/.test(clone.textContent!.replace('4/10', ''))).toBe(false);
     expect(qa('[data-testid="control-channel-needs-hand"]').length).toBe(1); // a project with nothing waiting draws no badge
   });
-  it('⭐the words a person reads: lane «빠진 에이전트», a took-out line that says it comes back (the particle follows the name), never «열외» / «배치»', async () => {
+  it('⭐the words a person reads: lane «프로젝트에 없는 에이전트», a took-out line that says it comes back (the particle follows the name), never «열외» / «배치»', async () => {
     await mount({ grants: GRANTS, agents: AGENTS, outcome: { kind: 'tookOut', agentName: '댄', projectName: 'Beta' } });
-    expect(q('[data-testid="control-outcome"]')!.textContent).toBe('댄을 Beta에서 뺐어요. 다시 넣으면 돌아와요.');
+    expect(q('[data-testid="control-outcome"]')!.textContent).toBe('Beta에서 댄을 제거했어요. 다시 추가하면 돌아와요.');
     expect(container.textContent).not.toMatch(/열외|배치/);
   });
-  it('⭐an unreadable epics read says «진행률을 읽지 못했어요», not «진행 중인 목표가 없어요»', async () => {
+  it('⭐an unreadable epics read says «진행률을 불러오지 못했어요», not «진행 중인 목표가 없어요»', async () => {
     await mount({ grants: GRANTS, agents: AGENTS, epics: null });
-    expect(qa('[data-testid="control-channel-progress"]').map((e) => e.textContent)).toEqual(['진행률을 읽지 못했어요', '진행률을 읽지 못했어요']);
+    expect(qa('[data-testid="control-channel-progress"]').map((e) => e.textContent)).toEqual(['진행률을 불러오지 못했어요', '진행률을 불러오지 못했어요']);
   });
   it('a failed or done outcome is said under the board', async () => {
     await mount({ grants: GRANTS, agents: AGENTS, outcome: { kind: 'placeFailed', agentName: 'Ann', projectName: 'Beta' } });
-    expect(q('[data-testid="control-outcome"]')!.textContent).toContain('지금 넣을 수 없어요');
+    expect(q('[data-testid="control-outcome"]')!.textContent).toContain('지금 추가할 수 없어요');
     expect(q('[data-testid="control-outcome"] [role="alert"]')).not.toBeNull();
   });
 });
@@ -118,7 +118,7 @@ describe('press counts (held): the menu is TWO presses, nothing needs a third', 
     await mount({ grants: GRANTS, agents: AGENTS });
     const ann = q('[data-testid="control-channel"] [data-testid="control-face"] [data-testid="control-face-menu"]')!;
     await press(ann);
-    expect(menuItems().map((m) => m.textContent)).toEqual(['Beta에 넣기', 'Alpha에서 빼기']);
+    expect(menuItems().map((m) => m.textContent)).toEqual(['Beta에 추가', 'Alpha에서 제거']);
     await press(menuItems()[0]!);
     expect(presses).toBe(2);
     expect(onPlace).toHaveBeenCalledTimes(1);
@@ -129,7 +129,7 @@ describe('press counts (held): the menu is TWO presses, nothing needs a third', 
   it('⭐⋯ button → «열외» entry = 2 presses → takeOut of THAT channel (no confirm step in between)', async () => {
     await mount({ grants: GRANTS, agents: AGENTS });
     await press(q('[data-testid="control-channel"] [data-testid="control-face-menu"]')!);
-    await press(menuItems().find((m) => m.textContent === 'Alpha에서 빼기')!);
+    await press(menuItems().find((m) => m.textContent === 'Alpha에서 제거')!);
     expect(presses).toBe(2);
     expect(onTakeOut).toHaveBeenCalledTimes(1);
     expect(onTakeOut.mock.calls[0]![0].agentId).toBe('id-Ann');
@@ -142,7 +142,7 @@ describe('press counts (held): the menu is TWO presses, nothing needs a third', 
     presses += 1;
     await act(async () => { face.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 5 })); });
     const viaRightClick = menuItems().map((m) => m.textContent);
-    expect(viaRightClick).toEqual(['Beta에 넣기', 'Alpha에서 빼기']);
+    expect(viaRightClick).toEqual(['Beta에 추가', 'Alpha에서 제거']);
     await press(menuItems()[0]!);
     expect(presses).toBe(2);
     expect(onPlace).toHaveBeenCalledTimes(1);
@@ -150,7 +150,7 @@ describe('press counts (held): the menu is TWO presses, nothing needs a third', 
   it('a benched face\'s menu offers a place per project and no «열외» entry', async () => {
     await mount({ grants: GRANTS, agents: AGENTS });
     await press(q('[data-testid="control-bench"] [data-testid="control-face-menu"]')!);
-    expect(menuItems().map((m) => m.textContent)).toEqual(['Alpha에 넣기', 'Beta에 넣기']);
+    expect(menuItems().map((m) => m.textContent)).toEqual(['Alpha에 추가', 'Beta에 추가']);
   });
 });
 
@@ -163,11 +163,11 @@ describe('who gets the hands', () => {
     expect(q('[data-testid="control-bench"] h3')!.textContent).toBe('에이전트');
     expect(q('[data-testid="control-channel"]')!.textContent).toContain('조직 관리자만 볼 수 있어요');
   });
-  it('an org admin gets a handle (drag) and a ⋯ button on every face, and the lane is called «빠진 에이전트»', async () => {
+  it('an org admin gets a handle (drag) and a ⋯ button on every face, and the lane is called «프로젝트에 없는 에이전트»', async () => {
     await mount({ grants: GRANTS, agents: AGENTS });
     expect(qa('[data-testid="control-face-handle"]').length).toBe(2);
     expect(qa('[data-testid="control-face-menu"]').length).toBe(2);
-    expect(q('[data-testid="control-bench"] h3')!.textContent).toBe('빠진 에이전트');
+    expect(q('[data-testid="control-bench"] h3')!.textContent).toBe('프로젝트에 없는 에이전트');
   });
 });
 
@@ -207,16 +207,16 @@ describe('what a screen reader hears while a face is dragged (names, never ids �
   });
   it('⭐a drop place is named by the lane\'s title or the project\'s NAME — an unknown place, or a bare string that is not «channel:<id>», says nothing (never its id)', () => {
     const byId = new Map([['p2', { id: 'p2', name: 'Beta' }]]);
-    expect(dropPlaceName(channelDropId('p2'), byId, '빠진 에이전트')).toBe('Beta');
-    expect(dropPlaceName(BENCH_ID, byId, '빠진 에이전트')).toBe('빠진 에이전트');
-    expect(dropPlaceName(channelDropId('gone'), byId, '빠진 에이전트')).toBe('');
-    expect(dropPlaceName('p2', byId, '빠진 에이전트'), 'an unprefixed id is not a place').toBe('');
+    expect(dropPlaceName(channelDropId('p2'), byId, '프로젝트에 없는 에이전트')).toBe('Beta');
+    expect(dropPlaceName(BENCH_ID, byId, '프로젝트에 없는 에이전트')).toBe('프로젝트에 없는 에이전트');
+    expect(dropPlaceName(channelDropId('gone'), byId, '프로젝트에 없는 에이전트')).toBe('');
+    expect(dropPlaceName('p2', byId, '프로젝트에 없는 에이전트'), 'an unprefixed id is not a place').toBe('');
   });
 
   const say = buildDragAnnouncements({
     t: (key, v) => `${key}|${v.name}|${v.target ?? ''}`,
     agentName: (id) => ({ 'id-Ann': 'Ann' }[id] ?? ''),
-    placeName: (dropId) => dropPlaceName(dropId, new Map([['p1', P1], ['p2', P2]]), '빠진 에이전트'),
+    placeName: (dropId) => dropPlaceName(dropId, new Map([['p1', P1], ['p2', P2]]), '프로젝트에 없는 에이전트'),
     agentFallback: 'AGENT',
   });
   const fromP1 = { id: 'p1::id-Ann' } as never;
@@ -224,7 +224,7 @@ describe('what a screen reader hears while a face is dragged (names, never ids �
     expect(say.onDragStart!({ active: fromP1 })).toBe('dragStartAnnounce|Ann|');
     expect(say.onDragOver!({ active: fromP1, over: { id: channelDropId('p2') } } as never)).toBe('dragOverAnnounce|Ann|Beta');
     expect(say.onDragEnd!({ active: fromP1, over: { id: channelDropId('p2') } } as never)).toBe('dragEndAnnounce|Ann|Beta');
-    expect(say.onDragEnd!({ active: fromP1, over: { id: BENCH_ID } } as never)).toBe('dragEndAnnounce|Ann|빠진 에이전트');
+    expect(say.onDragEnd!({ active: fromP1, over: { id: BENCH_ID } } as never)).toBe('dragEndAnnounce|Ann|프로젝트에 없는 에이전트');
     expect(say.onDragCancel!({ active: fromP1 } as never)).toBe('dragCancelAnnounce|Ann|');
   });
   it('⭐over nothing (or over something that is not a place) is SAID — it clears the earlier «over Alpha» instead of leaving it', () => {
@@ -290,7 +290,7 @@ describe('[SID:5048] the card is one press: the name is a stretched link, the ha
     expect(stops).toEqual(['control-face-handle', 'control-face-link', 'control-face-menu']); // the order the card always had; the `after` is a pseudo-element, not a node
     const link = q('[data-testid="control-face-link"]')!;
     await act(async () => { link.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 5 })); });
-    expect(menuItems().map((m) => m.textContent)).toEqual(['Beta에 넣기', 'Alpha에서 빼기']);
+    expect(menuItems().map((m) => m.textContent)).toEqual(['Beta에 추가', 'Alpha에서 제거']);
   });
   it('a face with NO conversation draws the name as plain text (no link, nothing to press)', async () => {
     await mount({ grants: GRANTS, agents: [stateRow('Cho')] });

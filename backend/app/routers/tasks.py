@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_verified_org_id
+from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_current_user_or_gateway, get_verified_org_id, get_verified_org_id_or_gateway
 from app.dependencies.database import get_db, get_read_db
 from app.models.pm import Story, Task
 from app.repositories.task import TaskRepository
@@ -27,7 +27,7 @@ def _get_repo(
 # (replica lag 0.86s, PO 승인). 다른 라우트가 공유하는 위 _get_repo(get_db)는 그대로.
 def _get_repo_read(
     session: AsyncSession = Depends(get_read_db),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
 ) -> TaskRepository:
     return TaskRepository(session, org_id)
 
@@ -109,8 +109,8 @@ async def list_tasks(
     cursor: str | None = Query(default=None, description="Cursor: ISO 8601 created_at, fetch before this time"),
     response: Response = None,  # type: ignore[assignment]
     repo: TaskRepository = Depends(_get_repo_read),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
-    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> list[TaskResponse]:
     """story #2428 PR③(⓪tasks ⓐ — 라이브 실측 667건, list_tasks/list_my_tasks/get_overdue_tasks
     3-way 공유 엔드포인트): true cursor 페이지네이션 + 전체 카운트(X-Total-Count 헤더) —
@@ -125,6 +125,14 @@ async def list_tasks(
     안 받아 FastAPI가 조용히 버렸다(AC4 — 배선만으로 해소, MCP측 코드 변경 불요). 지정 시
     `require_project_access`(#2697 판정 함수 SSOT, 새 판정 발명 0)로 접근권 검증 後 그
     프로젝트로 좁힌다 — 미지정 시 기존 org-wide 동작 그대로(AC2, 회귀 0)."""
+    # story 5216 (piece A): a gateway session reads the tasks of ONE story of its binding — `story_id` is required (no `ids` batch, no whole-organization list), the story must be of the bound
+    # project (else the 404 of no story), and a `project_id` it names must be the bound one.
+    from app.services.gateway_scope import gateway_of, project_query_in_scope, refuse_unscoped_task_list, story_id_in_scope
+
+    if gateway_of(auth) is not None:
+        refuse_unscoped_task_list(auth, story_id=story_id, ids=ids if isinstance(ids, str) else None)
+        project_query_in_scope(auth, project_id)
+        await story_id_in_scope(repo.session, auth, org_id, story_id)
     # story #2262 PR②(칩 상태 배치조회) — stories.py list_stories의 ids= 패턴 미러링. Task엔
     # project_id 컬럼이 없어(story_id NN) list_in_projects와 동형으로 Story JOIN을 거쳐야
     # 접근권 스코프를 낼 수 있다 — repo.list_by_ids(org-scope만)로 앵커 조회 後, 결과의

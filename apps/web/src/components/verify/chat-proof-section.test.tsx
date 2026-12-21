@@ -178,7 +178,7 @@ describe('ChatProofSection — story #2265(C-7) PR1b 섹션 렌더', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ data: [broken] }) })));
     await act(async () => { root.render(wrap(<ChatProofSection storyId="story-1" />)); });
     await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain('1건은 표시할 수 없음');
+    expect(container.textContent).toContain('1건은 보여 줄 수 없어요');
   });
 
   it('생략된 항목이 있으면 개발환경에서 console.warn으로 남긴다(다음 사람이 왜 안 뜨는지 볼 수 있게)', async () => {

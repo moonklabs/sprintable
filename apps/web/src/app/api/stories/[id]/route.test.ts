@@ -57,14 +57,14 @@ describe('/api/stories/[id] (직접 서비스 StoryService)', () => {
     expect((await PATCH(req('PATCH'), ctx())).status).toBe(400);
     expect(h.update).not.toHaveBeenCalled();
   });
-  it('PATCH: updates story + logs status change', async () => {
-    h.parseBody.mockResolvedValue({ success: true, data: { status: 'done' } });
-    h.getById.mockResolvedValue({ id: ID, status: 'todo', title: 'T', assignee_id: null });
+  it('PATCH: updates the story and makes no «before» read and no separate activity write (story 5220: the backend records the edit itself)', async () => {
+    h.parseBody.mockResolvedValue({ success: true, data: { status: 'done', title: 'new', assignee_id: 'x' } });
     h.update.mockResolvedValue({ id: ID, status: 'done' });
     const res = await PATCH(req('PATCH'), ctx());
     expect(res.status).toBe(200);
-    expect(h.update).toHaveBeenCalledWith(ID, { status: 'done' });
-    expect(h.logActivity).toHaveBeenCalledWith(expect.objectContaining({ action_type: 'status_changed', new_value: 'done' }));
+    expect(h.update).toHaveBeenCalledWith(ID, { status: 'done', title: 'new', assignee_id: 'x' });
+    expect(h.getById).not.toHaveBeenCalled();
+    expect(h.logActivity).not.toHaveBeenCalled();
   });
 
   // story #2315 AC1: BE가 story 객체의 형제 키로 얹는 `references`를 응답 최상위(data와

@@ -15,6 +15,7 @@ import { safeNextPath, SESSION_EXPIRED_REASON } from '@/lib/auth/session-redirec
 import { FIREBASE_AUTH_ENABLED } from '@/lib/auth/firebase-client';
 import { signInAndExchangeFirebaseSession } from '@/lib/auth/firebase-login-flow';
 import { isAppleLoginEligible } from '@/lib/native-shell-bridge';
+import { useAuthProviders } from '@/lib/auth/auth-providers';
 import { LegalFooter } from '@/components/legal/legal-footer';
 import { MacAppOffer } from './mac-app-offer';
 
@@ -62,6 +63,9 @@ export default function LoginPage() {
   // 안드로이드/웹이면 영원히 false로 남는다(재평가 트리거 자체가 없음 — 셸 신호는 페이지
   // 로드 시점에 이미 고정돼 있어 재평가할 이유가 없다).
   const [showAppleLogin, setShowAppleLogin] = useState(false);
+  // story 5182 AC3: a social button is drawn only when that sign-in works on THIS server (the server says so — see lib/auth/auth-providers.ts)
+  const providers = useAuthProviders();
+  const appleOn = showAppleLogin && providers.apple;
   useEffect(() => {
     setShowAppleLogin(isAppleLoginEligible());
   }, []);
@@ -233,7 +237,7 @@ export default function LoginPage() {
           )}
         </div>
 
-        {process.env.NEXT_PUBLIC_OAUTH_ENABLED === 'true' && (
+        {(providers.google || appleOn) && (
           <div className="space-y-3">
             <div className="relative flex items-center">
               <div className="flex-grow border-t border-ds-line" />
@@ -248,7 +252,7 @@ export default function LoginPage() {
                 텍스트 색을 그대로 따라가 별도 다크 변형을 안 둬도 자동으로 맞는다.
                 유나 비차단 권고 2건도 함께 반영: 구글보다 위(애플 우선 순서)·ko 공식
                 카피 "Apple로 계속하기"(messages 참고). */}
-            {showAppleLogin && (
+            {appleOn && (
               <Button asChild variant="primary" size="lg" className="w-full gap-2 border-transparent bg-black text-white hover:bg-black/90 dark:bg-white dark:text-black dark:hover:bg-white/90">
                 <a href={`/auth/login?provider=apple&tos_accepted=true${nextParam ? `&next=${encodeURIComponent(nextParam)}` : ''}`}>
                 <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -259,6 +263,7 @@ export default function LoginPage() {
               </Button>
             )}
 
+            {providers.google && (
             <Button asChild variant="secondary" size="lg" className="w-full gap-3">
             <a href={`/auth/login?provider=google&tos_accepted=true${nextParam ? `&next=${encodeURIComponent(nextParam)}` : ''}`}>
               <svg className="h-5 w-5" viewBox="0 0 24 24">
@@ -270,6 +275,7 @@ export default function LoginPage() {
               {t('google')}
             </a>
             </Button>
+            )}
 
             {/* the notice for the button above: continuing with Google (or Apple) on a first visit makes the account and records the terms (tos_accepted=true) — it stays the next sibling of those buttons */}
             <p className="flex flex-wrap items-center justify-center gap-x-1 text-center text-ds-small text-ds-ink-3" data-testid="login-terms-line">

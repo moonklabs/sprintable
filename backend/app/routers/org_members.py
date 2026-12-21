@@ -62,7 +62,7 @@ async def list_org_members(
             """
             SELECT om.id, om.org_id, om.user_id, om.role,
                    om.created_at, om.deleted_at,
-                   u.email,
+                   u.email, COALESCE(u.device_only, false) AS device_only,
                    COALESCE(NULLIF(m.name, ''), NULLIF(u.display_name, '')) AS name
             FROM org_members om
             LEFT JOIN users u ON u.id = om.user_id
@@ -90,7 +90,8 @@ async def list_org_members(
             deleted_at=row.deleted_at,
             email=row.email,
             name=row.name,
-            password_reset_link_available=bool(offer and caller is not None and owner_password_reset.eligible(caller_is_owner=True, caller_member_id=caller.id, target_id=row.id, target_role=row.role, other_orgs=others.get(row.user_id, 0))),
+            device_only=bool(row.device_only),
+            password_reset_link_available=bool(offer and not row.device_only and caller is not None and owner_password_reset.eligible(caller_is_owner=True, caller_member_id=caller.id, target_id=row.id, target_role=row.role, other_orgs=others.get(row.user_id, 0))),
         )
         for row in rows
     ]
@@ -278,7 +279,10 @@ async def issue_password_reset_link(
     wait = hit_person_limits("owner_password_reset_link", auth.user_id, "10/hour")
     if wait is not None:
         return refuse(429, "RATE_LIMITED", "too many reset links — try again later", {"Retry-After": str(wait)})
-    link = await owner_password_reset.issue(repo.session, org_id=repo.org_id, caller=caller, target=target)
+    try:
+        link = await owner_password_reset.issue(repo.session, org_id=repo.org_id, caller=caller, target=target)
+    except owner_password_reset.ResetLinkRefused as e:   # (an account that cannot have a link — no password, or a device-only one — is an answer, not a 500)
+        return refuse(e.status, e.code, e.message)
     await _write_audit(repo.session, "owner_password_reset_link_issued", user_id=target.user_id, detail=f"by_owner_member={caller.id} org={repo.org_id}", ip_address=audit_client_ip(request))
     await repo.session.commit()
     return JSONResponse(status_code=200, content={"reset_url": link.url, "expires_in_seconds": link.expires_in_seconds}, headers={"Cache-Control": "private, no-store"})
@@ -347,6 +351,10 @@ async def delete_org_member(
     await lift_statement_timeout(session)  # story 5120: removing a member closes their setups and bulk-deletes their records — a statement may run longer than the request limit (after the sessions end: the revoke's lock order is kept)
     await session.execute(select(OrgMember.id).where(OrgMember.id == id, OrgMember.org_id == org_id).with_for_update())
     await close_setups_of_removed_member(session, user_id=existing.user_id, org_id=org_id, removed_by=uuid.UUID(str(auth.user_id)))
+    # story 5216 (S1): the bindings of this person's second computers IN THIS organization end in the same transaction (seat row first, then the binding rows — the one lock order)
+    from app.services.gateway_binding import revoke_bindings_of_member
+
+    await revoke_bindings_of_member(session, user_id=existing.user_id, org_id=org_id)
     # AC3-4 2-2: team_members 뷰 전환 — anchor-only. members가 is_active 유일 소스(레거시 cascade 제거).
     await session.execute(
         text(

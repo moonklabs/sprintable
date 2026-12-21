@@ -157,7 +157,7 @@ describe('목표 화면 — 한 장의 구성(머리 · 목록 행 · 상세 열
     expect(rowOf('g1').textContent).toContain('1/6');
     expect(bar('g1').getAttribute('aria-valuenow')).toBe('1');
     expect(bar('g1').getAttribute('aria-valuemax')).toBe('6');
-    expect(bar('g1').getAttribute('aria-label')).toBe('작업');
+    expect(bar('g1').getAttribute('aria-label')).toBe('태스크');
     expect(rowOf('g2').textContent).toContain('13/41');
     expect(rowOf('g4').textContent).not.toContain('0/0');
     expect(bar('g4').getAttribute('aria-valuenow')).toBeNull();
@@ -466,7 +466,7 @@ describe('목표 화면 — 있던 동작이 그대로', () => {
     expect(btn.querySelector('span.hidden')!.textContent).toBe('목표 추가');
     await click(btn);
     expect(pushMock).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('목표 생성'); // 만들기 창의 단추
+    expect(document.body.textContent).toContain('목표 만들기'); // 만들기 창의 단추
   });
 
   it('en 로케일에서도 머리와 행 · 상세 글이 나온다(ko/en 파리티)', async () => {

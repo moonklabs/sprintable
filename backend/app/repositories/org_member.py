@@ -68,7 +68,10 @@ class OrgMemberRepository:
                 .where(Member.id == id, Member.type == "human")
                 .values(org_role=data["role"])
             )
-        return await self.get(id)
+        after = await self.get(id)
+        # story 5216 (S4, PO 12-18): a role that moved does NOT touch the generation of this person's gateway bindings — the generation is the binding's own life (confirm · revoke · seat removed · account · organisation · project deleted); every
+        # request of a gateway session reads the person's CURRENT roles (min of organisation · project · the binding's max_role), so a demotion is seen by the very next request
+        return after
 
     async def soft_delete(self, id: uuid.UUID) -> bool:
         """deleted_at 설정으로 soft delete."""

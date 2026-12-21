@@ -107,7 +107,7 @@ describe('OrgBriefingShell — story #3831 헤더(옛 조직 브리핑 낱말 0)
     const badge = container.querySelector('[data-testid="needs-me-header-badge"]');
     expect(badge?.getAttribute('data-kind')).toBe('needs-hand');
     expect(badge?.textContent).toContain('3');
-    expect(container.querySelector('[data-testid="home-header-line"]')?.textContent).toBe('손 필요 3 · 진행 0 · 마침 0');
+    expect(container.querySelector('[data-testid="home-header-line"]')?.textContent).toBe('내 손 필요 3 · 진행 0 · 완료 0');
   });
 
   // 페드루 PO CHANGES(2026-09-14 00:32Z, PR #4256) — 헤더 배지와 구역 제목이 같은 낱말로

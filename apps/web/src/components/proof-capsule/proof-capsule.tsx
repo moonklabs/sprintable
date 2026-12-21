@@ -59,7 +59,7 @@ export interface ProofCapsuleProps {
    * 미리 포맷해 넘긴다(예: "3일 전"). 모르면 아예 넘기지 않는다(빈 문자열/"모름" 라벨로 지어내지
    * 않음 — glance.py의 entered_state_at이 null인 신호는 값 자체가 없다). */
   duration?: string;
-  /** row 밀도 전용(story #2923 AQ2, doc attention-audit-redesign-2923) — 「지금 개입할 것」의
+  /** row 밀도 전용(story #2923 AQ2, doc attention-audit-redesign-2923) — 「지금 확인할 일」의
    * 개입 유형(예: GATE/STEER/BLOCK/Q) compact 배지. Yuna AQ2 확定(2026-08-22): 「색은 신뢰상태
    * 축 하나(레일/점)뿐」 — 이 배지는 무채(monochrome)로만 렌더한다(색 이중 인코딩 금지). 값은
    * 호출부가 이미 계산해 넘긴다(feature-agnostic 컴포넌트가 특정 도메인의 버킷 열거형을 몰라도
@@ -76,7 +76,7 @@ export interface ProofCapsuleProps {
    * 시각 스캐폴딩: 실 데이터(self_reported/human_verified)는 BE 계약 확정 후 배선, 지금은
    * 타입·렌더만 준비(호출부 없음 무방 — density="full"와 동일 선례). */
   trustSeal?: TrustSealClaimedProps | TrustSealVerifiedProps;
-  /** full 밀도 — claim 위 눈썹 글. 생략 = 기본 «에이전트 주장 · 완료했다고 말해요»(`claim.label`). `null` = 눈썹 없음.
+  /** full 밀도 — claim 위 눈썹 글. 생략 = 기본 «에이전트 보고 · 끝냈다고 말해요»(`claim.label`). `null` = 눈썹 없음.
    * story #4336(PO 03:55Z) — 사람이 상신한 외부 발행 게이트처럼 «에이전트가 완료했다고 말함»이 아닌 자리에 늘 붙던 눈썹을 호출부가 끈다.
    * 외부 발행 게이트는 «발행 승인 · 이대로 발행할지 결정해요»(`claim.publishApprovalLabel` · 유나 04:47Z)를 넘긴다. */
   claimLabel?: string | null;

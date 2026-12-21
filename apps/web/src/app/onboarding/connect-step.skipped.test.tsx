@@ -67,5 +67,9 @@ describe('[SID:4668] ConnectStep without an agent', () => {
     expect(container.textContent).toContain(ko.onboarding.apiKeyFailedMembers);
     expect(byTestId('connect-step-no-agent')).toBeNull();
     expect(byTestId('connect-step-make-agent')).toBeNull();
+    // the line says «에이전트 API 키 화면» — the button opens that screen (not the project members tab); reverted → this fails
+    const keyLink = [...container.querySelectorAll('a')].find((a) => a.textContent?.includes(ko.onboarding.goToApiKeys));
+    expect(keyLink?.getAttribute('href')).toContain('/organization/workforce/api-keys');
+    expect(keyLink?.getAttribute('href')).not.toContain('tab=members');
   });
 });

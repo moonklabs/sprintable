@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, Text, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +14,9 @@ class DesktopSetup(Base):
     __table_args__ = (
         CheckConstraint("char_length(device_name) BETWEEN 1 AND 80", name="ck_desktop_setups_device_name_len"),
         CheckConstraint("exchanged_at IS NULL OR confirmed_at IS NOT NULL", name="ck_desktop_setups_exchange_after_confirm"),
+        CheckConstraint(
+            "(wp_host_sign_pub IS NULL AND wp_host_key_at IS NULL) OR (wp_host_sign_pub IS NOT NULL AND octet_length(wp_host_sign_pub) = 65 AND get_byte(wp_host_sign_pub, 0) = 4 AND wp_host_key_at IS NOT NULL)", name="ck_desktop_setups_wp_host_sign_pub",
+        ),
         Index("uq_desktop_setups_code_hash", "code_hash", unique=True),
         Index("ix_desktop_setups_org_id", "org_id"),
         Index("ix_desktop_setups_org_machine_key", "org_id", "machine_key"),
@@ -78,6 +81,9 @@ class DesktopSetup(Base):
     revoked_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     # story 4660 — why the server closed it (a closed text, e.g. «새 셋업으로 대체»); null for a person's disconnect
     revoked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # alembic 0518 (story 5153 connect step) — the computer's P-256 signing key (uncompressed point, 65 bytes) for the work-space handshake, and when it was registered: WRITE-ONCE (a trigger refuses a change)
+    wp_host_sign_pub: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    wp_host_key_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # story 4660 — HMAC(server secret, org_id || device_id) of the machine this setup was exchanged on; null when the
     # app sent no device_id or the server has no secret
     machine_key: Mapped[str | None] = mapped_column(Text, nullable=True)

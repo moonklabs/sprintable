@@ -98,7 +98,7 @@ describe('[SID:4923] useHeadFold — 폭으로 접는다', () => {
 });
 
 describe('[SID:4923] HeadFilterFold — 접힌 단추 + 팝오버', () => {
-  const props = { count: 0, label: '거르기', labelActive: '거르기 · 2', popoverLabel: '거르기 조건' };
+  const props = { count: 0, label: '거르기', labelActive: '거르기 · 2', popoverLabel: '필터 조건' };
   const kids = <><button type="button" data-testid="tab-all">전체</button><button type="button" data-testid="chip-sprint">전체 스프린트</button></>;
   const excluded = <span data-testid="excluded">숨긴 2</span>;
 
@@ -132,7 +132,7 @@ describe('[SID:4923] HeadFilterFold — 접힌 단추 + 팝오버', () => {
     await act(async () => { trigger.focus(); trigger.click(); });
     const pop = document.querySelector('[data-slot="board-filter-popover"]') as HTMLElement;
     expect(pop).not.toBeNull();
-    expect(pop.getAttribute('aria-label')).toBe('거르기 조건');
+    expect(pop.getAttribute('aria-label')).toBe('필터 조건');
     expect(pop.querySelector('[data-testid="tab-all"]')).not.toBeNull();
     expect(pop.querySelector('[data-testid="chip-sprint"]')).not.toBeNull();
     expect(trigger.getAttribute('aria-expanded')).toBe('true');

@@ -522,12 +522,12 @@ describe('ArtifactStage — 캔버스 뷰포트(story 1948d19d)', () => {
     it('empty parsed tree("[]") shows an explicit "no content" placeholder, not a silent blank box', async () => {
       await mount({ format: 'tree', content: '[]' });
       expect(container.textContent).toContain('이 산출물에는 아직 콘텐츠가 없어요');
-      expect(container.textContent).not.toContain('트리 렌더는 준비 중');
+      expect(container.textContent).not.toContain('이 산출물을 화면으로 그리지 못했어요');
     });
 
     it('unparseable content still shows the original parse-failure placeholder (별도 문구, 원인이 다름)', async () => {
       await mount({ format: 'tree', content: 'not json' });
-      expect(container.textContent).toContain('트리 렌더는 준비 중');
+      expect(container.textContent).toContain('이 산출물을 화면으로 그리지 못했어요');
       expect(container.textContent).not.toContain('이 산출물에는 아직 콘텐츠가 없어요');
     });
 
@@ -535,7 +535,7 @@ describe('ArtifactStage — 캔버스 뷰포트(story 1948d19d)', () => {
       await mount({ format: 'tree', content: JSON.stringify([{ id: 'n1', type: 'text', props: { text: 'hello' } }]) });
       expect(container.textContent).toContain('hello');
       expect(container.textContent).not.toContain('이 산출물에는 아직 콘텐츠가 없어요');
-      expect(container.textContent).not.toContain('트리 렌더는 준비 중');
+      expect(container.textContent).not.toContain('이 산출물을 화면으로 그리지 못했어요');
     });
   });
 

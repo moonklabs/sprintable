@@ -7,6 +7,8 @@ import { apiSuccess, apiError, ApiErrors } from '@/lib/api-response';
 import { parseCursorPageInput } from '@/lib/pagination';
 import { checkResourceLimit } from '@/lib/check-feature';
 import { createDocRepository } from '@/lib/storage/factory';
+import type { CreateDocInput } from '@sprintable/core-storage';
+import { gatewayBearer } from '@/lib/gateway-token';
 
 export async function GET(request: Request) {
   try {
@@ -78,19 +80,30 @@ export async function POST(request: Request) {
     const dbClient = undefined;
     const check = await checkResourceLimit(dbClient, me.org_id, 'max_docs', 'docs');
     if (!check.allowed) return apiError('UPGRADE_REQUIRED', check.reason ?? 'Document limit reached. Upgrade to Team.', 403);
+    // story 5216 (piece C2): a second computer (a gateway token) names its project itself — the web never fills in «the caller's default one» for it (a request without `project_id` is refused
+    // here, before anything is sent), and what goes to the backend is the allow table's fields only (no `is_folder`, no `created_by`: the backend refuses any other key, and takes the author from the session).
+    const secondComputer = gatewayBearer(request.headers.get('authorization')) !== null;
+    let namedProject: string | undefined;
+    if (secondComputer) {
+      const raw = (await request.clone().json().catch(() => null)) as { project_id?: unknown; is_folder?: unknown } | null;
+      if (typeof raw?.project_id !== 'string' || !raw.project_id) return apiError('VALIDATION_ERROR', 'project_id is required', 400);
+      if (raw.is_folder === true) return apiError('VALIDATION_ERROR', 'a second computer creates pages only', 400);
+      namedProject = raw.project_id;
+    }
     const parsed = await parseBody(request, createDocSchema); if (!parsed.success) return parsed.response; const body = parsed.data;
     const repo = await createDocRepository();
     const service = new DocsService(repo, dbClient);
-    const doc = await service.createDoc({
-      org_id: me.org_id, project_id: me.project_id,
+    const fields = {
+      org_id: me.org_id, project_id: namedProject ?? me.project_id,
       title: body.title,
       // story 6185e437 (UI-9): `slug` is optional in the schema, and an EMPTY slug is a slug — the first doc/folder of a project took '' and every later one broke the unique
       // (project_id, slug) index with a 500. The screen always sends one; without it, take the same «untitled-<digits>» family the screen uses (an automatic slug, not locked — migration 0107; digits only: `isUntitledSlug` is /^untitled-\d+$/ and the editor renames it from the title) — a millisecond clock plus three random digits.
       slug: body.slug?.trim() || `untitled-${Date.now()}${randomInt(100, 1000)}`,
       content: body.content ?? '', content_format: body.content_format ?? 'markdown',
       icon: body.icon ?? null, tags: body.tags ?? [],
-      parent_id: body.parent_id ?? undefined, is_folder: body.is_folder ?? false, created_by: me.id,
-    });
+      parent_id: body.parent_id ?? undefined,
+    };
+    const doc = await service.createDoc(secondComputer ? (fields as CreateDocInput) : { ...fields, is_folder: body.is_folder ?? false, created_by: me.id });
     return apiSuccess(doc, undefined, 201);
   } catch (err: unknown) { return handleApiError(err); }
 }

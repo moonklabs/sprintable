@@ -56,9 +56,9 @@ function ThinkingIndicator() {
   return (
     <div className="flex items-center gap-1.5 rounded-xl bg-ds-surface-high px-3 py-2 text-ds-body text-ds-ink-2">
       <span className="flex gap-0.5" aria-hidden>
-        <span className="size-1.5 animate-bounce rounded-full bg-ds-ink-3 [animation-delay:-0.3s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-ds-ink-3 [animation-delay:-0.15s]" />
-        <span className="size-1.5 animate-bounce rounded-full bg-ds-ink-3" />
+        <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-ds-ink-3 [animation-delay:-0.3s]" />
+        <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-ds-ink-3 [animation-delay:-0.15s]" />
+        <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-ds-ink-3" />
       </span>
       {t('thinkingLabel', { seconds })}
     </div>

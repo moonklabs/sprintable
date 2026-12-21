@@ -34,8 +34,14 @@ _APP_DIR = Path(__file__).parent.parent / "app"
 # services/wp_pipe_registry.py: story 5153 — every task the registry makes is kept and cancelled: the sweeper in `self._sweeper` (stopped in aclose()), a side's reader/writer in `pipe.tasks`
 # (cancelled by the pipe's one close step), the socket-closing helpers in `self._bg` (a strong-reference set that drops each on completion — the same shape as fire_and_forget). fire_and_forget()
 # is not used here because it hands back no Task, and the pipe's close step has to cancel its own reader and writer.
+# services/wp_pipe_guard.py: story 5153 (session exchange 10b-1) — the guard's one loop task is kept in `self._task`, cancelled and awaited in `aclose()` (which the lifespan calls), and its done-callback
+# restarts it at most once; the file makes no other task. test_5153_wp_guard_core.py runs start / die / restart / aclose.
+# routers/wp_host_stream.py: story 5153 (session exchange 10b-3a) — the one task of a host-stream response (the reader's «left» watcher) is held in a local, cancelled and awaited in the `finally` of the same
+# response call before it returns; test_5153_wp_host_streams.py runs the reader leaving, the stall and the superseded end. The file makes no other task.
 _ALLOWED_FILES = {
+    _APP_DIR / "routers" / "wp_host_stream.py",
     _APP_DIR / "services" / "wp_pipe_registry.py",
+    _APP_DIR / "services" / "wp_pipe_guard.py",
     _APP_DIR / "core" / "pool_holders.py",
     _APP_DIR / "services" / "embedded_timers.py",
     _APP_DIR / "main.py",

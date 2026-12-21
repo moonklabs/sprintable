@@ -167,7 +167,7 @@ describe('the object the ask is about (story 5041 follow-up)', () => {
     expect(container.querySelector('[data-testid="agent-action-gone"]')).toBeNull();
   });
 
-  it('⭐after a delete is done there is nothing to open: «지워졌어요», no object card, no read of the object', async () => {
+  it('⭐after a delete is done there is nothing to open: «삭제됐어요», no object card, no read of the object', async () => {
     const seen: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input); seen.push(`${init?.method ?? 'GET'} ${url}`);
@@ -175,7 +175,7 @@ describe('the object the ask is about (story 5041 follow-up)', () => {
       return json(404);
     }));
     await show();
-    expect(container.querySelector('[data-testid="agent-action-gone"]')?.textContent).toBe('지워졌어요');
+    expect(container.querySelector('[data-testid="agent-action-gone"]')?.textContent).toBe('삭제됐어요');
     expect(container.querySelector('[data-testid="chat-card-story"]')).toBeNull();
     expect(seen.some((u) => u.includes('/api/stories/'))).toBe(false);
   });
@@ -186,7 +186,7 @@ describe('the object the ask is about (story 5041 follow-up)', () => {
     expect(container.querySelector('[data-testid="agent-action-gone"]')).toBeNull();
   });
 
-  it('a grant has no object: no object card, no «지워졌어요»', async () => {
+  it('a grant has no object: no object card, no «삭제됐어요»', async () => {
     storyStub(() => json(200, view({ action_key: 'reward.give', target: null })));
     await show();
     expect(container.querySelector('[data-testid="agent-action-gone"]')).toBeNull();

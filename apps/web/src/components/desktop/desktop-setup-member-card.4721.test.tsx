@@ -85,7 +85,7 @@ describe('story 4721 — the member card', () => {
   it('names the organization, says what a member can do, and offers both exits (ko)', async () => {
     await mount(MEMBER_OF_ACME);
     expect(text()).toContain('에이전트를 만들려면 조직 관리자여야 해요'); // the title is unchanged
-    expect(text()).toContain('지금 계정은 Acme의 멤버예요. 이 조직에서는 관리자가 에이전트를 시작해요. 관리자에게 부탁하거나, 내 조직을 따로 만들어 시작할 수 있어요.');
+    expect(text()).toContain('지금 계정은 Acme의 구성원이에요. 이 조직에서는 관리자가 에이전트를 시작해요. 관리자에게 부탁하거나, 내 조직을 따로 만들어 시작할 수 있어요.');
     expect(buttonOf('내 조직 만들어 시작하기')).toBeDefined();
     expect(buttonOf('다시 확인')).toBeDefined(); // stays: the right action for someone just promoted
   });
@@ -99,14 +99,14 @@ describe('story 4721 — the member card', () => {
 
   it('the organization is not in the list: «이 조직의» — a name is never made up', async () => {
     await mount([], { orgId: 'o-unknown' });
-    expect(text()).toContain('지금 계정은 이 조직의 멤버예요.');
+    expect(text()).toContain('지금 계정은 이 조직의 구성원이에요.');
     expect(text()).not.toContain('undefined');
     expect(buttonOf('내 조직 만들어 시작하기')).toBeDefined(); // an unreadable list does not close the way (the dialog says «한도» if the plan does)
   });
 
   it('the plan allows no organization of their own (they own one already): no primary, «관리자에게 부탁해 주세요.», «다시 확인» stays', async () => {
     await mount([...MEMBER_OF_ACME, { orgId: 'o-owned', orgName: 'Mine', orgSlug: 'mine', role: 'owner' }]);
-    expect(text()).toContain('지금 계정은 Acme의 멤버예요. 이 조직에서는 관리자가 에이전트를 시작해요. 관리자에게 부탁해 주세요.');
+    expect(text()).toContain('지금 계정은 Acme의 구성원이에요. 이 조직에서는 관리자가 에이전트를 시작해요. 관리자에게 부탁해 주세요.');
     expect(text()).not.toContain('내 조직을 따로 만들어');
     expect(buttonOf('내 조직 만들어 시작하기')).toBeUndefined();
     expect(buttonOf('다시 확인')).toBeDefined();

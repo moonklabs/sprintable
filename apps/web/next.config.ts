@@ -139,6 +139,17 @@ const SKIP_BUILD_TYPECHECK = process.env['SPRINTABLE_SKIP_BUILD_TYPECHECK'] === 
 // without it (CI · the VM image build · local) Next keeps its own id.
 const BUILD_ID = /^[0-9a-f]{7,64}$/.test(process.env['SPRINTABLE_BUILD_ID'] ?? '') ? (process.env['SPRINTABLE_BUILD_ID'] as string) : null;
 
+// story 5171 (the shared Mac's dev image build) — how many workers `next build` may start (see the Dockerfile's NEXT_BUILD_CPUS). Empty or unset: Next's own count, nothing is added to the config. A value that is not a
+// positive whole number is an ERROR, not «unset»: a typo that was ignored would build with nine workers on the machine that cannot hold them and fail an hour later, far from the cause.
+function buildCpus(raw: string | undefined): number | null {
+  if (raw === undefined || raw === '') return null;
+  if (!/^[1-9][0-9]{0,2}$/.test(raw)) {
+    throw new Error(`NEXT_BUILD_CPUS must be a positive whole number (1..999) or empty, got ${JSON.stringify(raw)}`);
+  }
+  return Number(raw);
+}
+const BUILD_CPUS = buildCpus(process.env['NEXT_BUILD_CPUS']);
+
 const nextConfig: NextConfig = {
   ...(BUILD_ID ? { generateBuildId: async () => BUILD_ID } : {}),
   ...(EMBEDDED_BUILD ? { experimental: { proxyClientMaxBodySize: '100mb' } } : {}),
@@ -250,5 +261,8 @@ const nextConfig: NextConfig = {
     ];
   },
 };
+
+// the worker count is added beside whatever `experimental` already holds (the embedded build's body limit above stays as it is)
+if (BUILD_CPUS !== null) nextConfig.experimental = { ...nextConfig.experimental, cpus: BUILD_CPUS };
 
 export default withNextIntl(nextConfig);
