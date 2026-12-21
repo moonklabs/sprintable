@@ -72,31 +72,33 @@ class WalkSupervisor(Supervisor):
     pushes: list
 
 
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+def _listener() -> socket.socket:
+    """the web port, bound here and handed to the child (`--fd`): no gap between «a free port» and «the server binds it» for another process to take"""
+    ls = socket.socket()
+    ls.bind(("127.0.0.1", 0))
+    ls.listen(128)
+    return ls
 
 
-async def _start_child(a: socket.socket, key_fd: int, port: int, *, wrapper: bool = False) -> subprocess.Popen:
+async def _start_child(a: socket.socket, key_fd: int, listener: socket.socket, *, wrapper: bool = False) -> subprocess.Popen:
     """the server the way the supervisor launches it: ONE worker, no shell between (`wrapper=True` puts a shell between, to measure what that does)"""
     env = dict(os.environ)
     env.update({"WP_DOOR_FD": str(a.fileno()), "WP_KEY_FD": str(key_fd), "GATEWAY_UPSTREAM_ORIGIN": ORIGIN, "EMBEDDED_TIMERS_ENABLED": "false", "PYTHONUNBUFFERED": "1"})
-    cmd = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port), "--workers", "1", "--log-level", "warning"]
+    cmd = [sys.executable, "-m", "uvicorn", "app.main:app", "--fd", str(listener.fileno()), "--workers", "1", "--log-level", "warning"]
     if wrapper:
         cmd = ["/bin/sh", "-c", shlex.join(cmd) + "; exit $?"]          # (a command after it: the shell stays the parent instead of becoming the server)
-    return subprocess.Popen(cmd, cwd=str(BACKEND), env=env, pass_fds=(a.fileno(), key_fd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=wrapper)
+    return subprocess.Popen(cmd, cwd=str(BACKEND), env=env, pass_fds=(a.fileno(), key_fd, listener.fileno()), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=wrapper)
 
 
 async def _wrapper_probe() -> bool:
-    """a shell between the supervisor and the server: the server's own parent is the shell, so the proof it makes does not match the one the supervisor expects — the door would close and start over in a loop"""
+    """a shell between the supervisor and the server: the server's own parent is the shell, so the proof it makes is the one for (its pid, the SHELL's pid) — not the one a supervisor that takes the child for the server expects:
+    the door would close and start over in a loop. True only when the proof is the shell-parent proof exactly AND differs from the expected one."""
     a, b = socket.socketpair()
     rfd, wfd = os.pipe()
     os.write(wfd, KEY)
     os.close(wfd)
-    proc = await _start_child(a, rfd, _free_port(), wrapper=True)
+    listener = _listener()
+    proc = await _start_child(a, rfd, listener, wrapper=True)
     a.close()
     os.close(rfd)
     b.setblocking(False)
@@ -107,15 +109,34 @@ async def _wrapper_probe() -> bool:
         sup.writer.write(ref.frame(ref.hello(n_sup)))
         srv_hello = await sup._frame(60.0)
         srv_proof = await sup._frame()
-        expected = ref.proof(KEY, "server", n_sup, srv_hello[2:], ref.ident(proc.pid), ref.ident(os.getpid()))   # what a supervisor that thinks «the child is the server» expects
-        return srv_proof != expected
+        server_pid = None
+        for _ in range(50):                                              # the shell's one child is the server
+            out = subprocess.run(["pgrep", "-P", str(proc.pid)], capture_output=True, text=True).stdout.split()
+            if out:
+                server_pid = int(out[0])
+                break
+            await asyncio.sleep(0.1)
+        if server_pid is None:
+            return False
+        n_srv = srv_hello[2:]
+        naive = ref.proof(KEY, "server", n_sup, n_srv, ref.ident(proc.pid), ref.ident(os.getpid()))          # what a supervisor that thinks «the child is the server» expects
+        real = ref.proof(KEY, "server", n_sup, n_srv, ref.ident(server_pid), ref.ident(proc.pid))            # what the server really proves: its own pid, the shell as its parent
+        return srv_proof == real and srv_proof != naive
     finally:
         sup.writer.close()
+        listener.close()
         try:
             os.killpg(proc.pid, 15)
         except OSError:
             pass
-        proc.wait(timeout=30)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, 9)
+            except OSError:
+                pass
+            proc.wait(timeout=30)
 
 
 class Walker:
@@ -198,7 +219,7 @@ async def _bind(wk: Walker, host: str, org, R: dict, tag: str, *, kind: str, acc
 async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_process():
     engine, w = await _world()
     R: dict = {}
-    proc = None
+    proc = sup = listener = stream_task = None
     try:
         owner, _email, org = await w.person(org=True)
         P, Rp = await _project(w, org), await _project(w, org)          # P: the invited person's project; Rp: another project of the organization (no grant)
@@ -219,8 +240,9 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
         rfd, wfd = os.pipe()
         os.write(wfd, KEY)
         os.close(wfd)
-        port = _free_port()
-        proc = await _start_child(a, rfd, port)
+        listener = _listener()
+        port = listener.getsockname()[1]
+        proc = await _start_child(a, rfd, listener)
         a.close()
         os.close(rfd)
         b.setblocking(False)
@@ -230,7 +252,8 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
         await sup.open_as(child_pid=proc.pid)
         ready = await sup.read(60.0)
         R["handshake_with_the_real_launch_identities"] = True
-        R["ready_once_with_a_32_hex_gen_id"] = ready.get("push") == "ready" and len(ready.get("server_gen_id", "")) == 32
+        gen = ready.get("server_gen_id", "")
+        R["ready_once_with_a_32_hex_gen_id"] = ready.get("push") == "ready" and len(gen) == 32 and all(c in "0123456789abcdef" for c in gen)
         wk = Walker(sup)
         base = f"http://127.0.0.1:{port}"
         async with httpx.AsyncClient(base_url=base, timeout=30) as web:
@@ -295,7 +318,9 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
             await w.sql("UPDATE org_members SET deleted_at = now() WHERE org_id = :o AND user_id = :u", o=org, u=person)
             try:
                 await asyncio.wait_for(stream_task, 30)
-            except Exception:                                                       # (a stream the server cut may surface as a read error: it ended either way)
+            except (httpx.ReadError, httpx.RemoteProtocolError):                    # a stream the server cut mid-body may surface as a read error: the connection ended; any OTHER failure is the test's failure
+                pass
+            except asyncio.TimeoutError:
                 pass
             ended_in = time.monotonic() - t_cut
             R["b_stream_ended_within_the_recheck_time"] = stream_task.done() and ended_in <= GATEWAY_RECHECK_MAX_SEC + 2.0
@@ -316,12 +341,23 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
         except subprocess.TimeoutExpired:
             R["server_exit_after_the_supervisor_went"] = "still-running"
     finally:
+        if stream_task is not None and not stream_task.done():
+            stream_task.cancel()
+            try:
+                await stream_task
+            except BaseException:                                                # noqa: BLE001 (cleanup: whatever the held stream ends with)
+                pass
+        if sup is not None and sup.writer is not None:
+            sup.writer.close()
         if proc is not None and proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait(timeout=20)
+        if listener is not None:
+            listener.close()
         await _close(engine, w)
 
     # ── 6. two doors release the same binding at once (the same service code, two connections) ────────────────────────────────────────────────────────────────────────────────────
@@ -344,7 +380,9 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
     for i in range(0, len(items), 5):                                      # (a few keys a line: a long line is cut by the log readers)
         print("WALK " + json.dumps(dict(items[i:i + 5]), sort_keys=True, separators=(",", ":")))
     assert R["handshake_with_the_real_launch_identities"] and R["ready_once_with_a_32_hex_gen_id"]
-    assert R["owner_requires_approver"] is True and R["owner_confirm_before_the_phone"][1] is False
+    assert R["owner_requires_approver"] is True and R["owner_confirm_before_the_phone"] == ("approver_required", False)
+    assert R["a_requires_approver"] is True and R["a_confirm_before_the_phone"] == ("approver_required", False)
+    assert R["b_requires_approver"] is True and R["b_confirm_before_the_phone"] == ("approver_required", False)
     assert R["a_session_without_a_project_grant"] == "scope_forbidden" and R["b_session_without_a_project_grant"] == "scope_forbidden"
     assert R["b_stream_open"] and R["b_stream_ended_within_the_recheck_time"]
     assert R["no_rate_limited_answer_in_the_walk"] and R["a_shell_between_changes_the_servers_identity"]
@@ -352,6 +390,7 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
     assert R["a_refresh_same_binding"] and R["a_listed_once_confirmed"] and R["a_revoke_push_within_5s"]
     assert R["a_session_after_release"] in (401, 403) and R["a_issue_after_release"] == "binding_revoked"
     assert R["b_me_before"] == 200 and R["b_session_after_member_removed"] in (401, 403) and R["b_story_after_member_removed"] in (401, 403)
+    assert R["b_refresh_after_member_removed"] == "membership_gone"
     assert R["one_flow_within_a_third_of_the_numbers"]
     assert R["server_exit_after_the_supervisor_went"] != "still-running", "the door closes whole and the server asks to stop (SIGTERM)"
     assert R["concurrent_revoke_outbox_lines"] == 1 and set(R["concurrent_revoke_answers"]) <= {"ok", "binding_revoked"} and "ok" in R["concurrent_revoke_answers"]
