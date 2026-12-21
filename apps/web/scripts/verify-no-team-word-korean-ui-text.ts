@@ -40,6 +40,11 @@ export const TEAM_WORDS: TeamWord[] = [
   { label: '팀에 넣다·빼다', pattern: /팀에서? ?(넣|빼|뺀|뺐|들어)/, instead: '«프로젝트에 추가 · 제거»(5165 ④).' },
   { label: '머지', pattern: /(?<!나)머지(?!않)/, instead: '«병합» — 한 화면에 둘이 섞이지 않게(5165 ⑦). «나머지»는 해당 없다.' },
   { label: '출퇴근', pattern: /출퇴근|출근|퇴근/, instead: '에이전트에게 출퇴근은 없다 — 무슨 일인지 풀어 쓴다(5165 ④).' },
+  // story 5188 D1 (PO 12-11): 같은 뜻에 macOS · GitHub · VS Code 한국어판이 쓰는 말, 없으면 처음 보는 사람이 바로 아는 말.
+  { label: '손 필요', pattern: /손(?:이)? ?필요/, instead: '사람이 보고 정할 때는 «확인 필요» · «확인이 필요한 일», 빈 칸을 채울 때는 «입력 필요» · «입력이 필요한 N개» — 한 문장 안 동사가 하나가 되게. 사람의 손은 은유다(5188 D1).' },
+  { label: '독(Dock)', pattern: /(?<![가-힣])독 (아이콘|배지)/, instead: '«Dock» — macOS 한국어판도 «Dock»(5188 D1).' },
+  { label: '띠(막대)', pattern: /(?<![가-힣])띠(?:으로|이|은|을|를|과|와|의|도|에|만)?(?![가-힣])/, instead: '«막대» — macOS의 메뉴 막대 · 상태 막대와 같은 말(5188 D1).' },
+  { label: '작업 공간', pattern: /작업 ?공간/, instead: '«워크스페이스» — 웹 · Slack · Notion이 쓰는 말(5188 D1).' },
 ];
 
 export interface TeamWordException {

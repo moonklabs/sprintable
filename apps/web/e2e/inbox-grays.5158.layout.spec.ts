@@ -152,7 +152,7 @@ test.describe('inbox parts — light', () => {
     await open(page, false);
     const r = await page.evaluate(() => {
       const rows = Array.from(document.querySelectorAll('[data-slot="ds-list-row"][data-needs-hand="true"]'));
-      return rows.map((row) => { const b = getComputedStyle(row, '::before'); const cs = getComputedStyle(row); return { before: b.content, borderLeft: cs.borderLeftWidth, label: row.textContent?.includes('내 손이 필요') ?? false }; });
+      return rows.map((row) => { const b = getComputedStyle(row, '::before'); const cs = getComputedStyle(row); return { before: b.content, borderLeft: cs.borderLeftWidth, label: row.textContent?.includes('확인 필요') ?? false }; });
     });
     expect(r.length, 'the needs-hand row is mounted').toBeGreaterThanOrEqual(1);
     for (const x of r) { expect(x.before, 'no ::before bar').toBe('none'); expect(x.borderLeft, 'no side border').toBe('0px'); expect(x.label, 'the spoken name stays').toBe(true); }

@@ -1,5 +1,5 @@
 /**
- * story 5158 — the «손 필요» look of the chat cards, measured in Chromium with the REAL components (bundled with esbuild) and the real Tailwind build of globals.css; nothing is signed in, nothing is written.
+ * story 5158 — the «확인 필요» look of the chat cards, measured in Chromium with the REAL components (bundled with esbuild) and the real Tailwind build of globals.css; nothing is signed in, nothing is written.
  * Before: a card that needs a person's hand wore a 4 px amber bar down its left side (impeccable's «side-tab» shape) while its head already said the same in words. Now the head carries ONE chip (colour + word) and
  * the card edge is the same on all four sides. At 390 and 1440, light and dark: no card has a side bar, every needs-hand chip sits inside its card (and, in a card with a head, inside the head row, not on top of the
  * label), nothing runs past the column, and an answered card has no chip. Pictures + the rendered page (for the impeccable pass) go to `~/.sprintable-shared/yuna/5158/pr-a/`.
@@ -49,7 +49,7 @@ async function build() {
           const act = { kind: 'pending', view: 'act', needsHandLabel: '내 결재가 필요해요', actions: h(ApprovalActions, { approveLabel: '승인', rejectLabel: '반려', onApprove() {}, onReject() {} }) };
           createRoot(document.getElementById('root')).render(h(NextIntlClientProvider, { locale: 'ko', messages: ko, timeZone: 'Asia/Seoul' },
             h('div', { id: 'col', style: { width: w + 'px', padding: '12px', boxSizing: 'border-box' }, className: 'bg-ds-background' },
-              cap('① 결재 요청 — 내 손이 필요 (+ 위험 칩)'), h('div', { 'data-case': 'approval-act' }, approval(act, { risk: { level: 'high', label: '위험 높음' } })),
+              cap('① 결재 요청 — 확인 필요 (+ 위험 칩)'), h('div', { 'data-case': 'approval-act' }, approval(act, { risk: { level: 'high', label: '위험 높음' } })),
               cap('② 결재 요청 — 이미 처리됨 (칩 없음)'), h('div', { 'data-case': 'approval-done' }, approval({ kind: 'resolved', resolution: 'approved', statusLabel: '승인됨' })),
               cap('③ 선택지 카드 (열림)'), h('div', { 'data-case': 'choices-open' }, h(ChoicesCardFace, { data: face })),
               cap('④ 선택지 카드 (고른 뒤)'), h('div', { 'data-case': 'choices-chosen' }, h(ChoicesCardFace, { data: { ...face, chosen: { index: 0, by: '윤재' } } })),

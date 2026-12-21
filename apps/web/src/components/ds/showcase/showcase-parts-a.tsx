@@ -86,7 +86,7 @@ export function ShowcasePartsA() {
         <Row label="CountBadge">
           <CountBadge count={3} />
           <CountBadge count={120} />
-          <CountBadge kind="needs-hand" count={2} label="내 손이 필요" />
+          <CountBadge kind="needs-hand" count={2} label="확인 필요" />
         </Row>
         <Row label="StatusLabel">
           {(['online', 'idle', 'offline', 'working', 'needs-hand', 'failed'] as const).map((s) => (
@@ -107,12 +107,12 @@ export function ShowcasePartsA() {
         <div className="mb-2 grid gap-2 sm:grid-cols-3">
           <Card className="p-3 text-ds-body">기본 카드</Card>
           <Card selected className="p-3 text-ds-body">고른 카드</Card>
-          <Card className="flex flex-col items-start gap-2 p-3 text-ds-body"><Chip tone="needs-hand" dot>내 손이 필요</Chip>내 손이 필요한 카드</Card>
+          <Card className="flex flex-col items-start gap-2 p-3 text-ds-body"><Chip tone="needs-hand" dot>확인 필요</Chip>확인이 필요한 카드</Card>
         </div>
         <CardInset className="mb-2">abc123 · 카드 안 데이터 칸</CardInset>
         <SectionHeader title="일하는 중" count={<CountBadge count={4} />} />
         <SectionHeader title="끝남" collapsed onToggle={noop} />
-        <SectionHeader title="내 손이 필요" tone="needs-hand" collapsed={false} onToggle={noop} count={<CountBadge kind="needs-hand" count={2} label="내 손이 필요" />} />
+        <SectionHeader title="확인 필요" tone="needs-hand" collapsed={false} onToggle={noop} count={<CountBadge kind="needs-hand" count={2} label="확인 필요" />} />
         <EmptyState icon="inbox" title="손댈 일이 없어요" description="에이전트들이 알아서 가고 있어요" action={<Button size="md">일감 보기</Button>} />
       </Block>
       <Block title="한 쪽 틀 — PageFrame · PageHead(제목 없음) · FilterBar · RowList(우클릭 = ⋯ 메뉴 · ↑↓ Enter Esc) · EmptyState inline (4913)">
@@ -134,13 +134,13 @@ export function ShowcasePartsA() {
           </RowList>
         </PageFrame>
       </Block>
-      <Block title="ListRow — 기본 · 촘촘 · 대화(60) · 고름 · 내 손이 필요">
+      <Block title="ListRow — 기본 · 촘촘 · 대화(60) · 고름 · 확인 필요">
         <div className="overflow-hidden rounded-ds-control border border-ds-line">
           <ListRow leading={<Avatar name="개발" actorType="agent" size={32} decorative />} title="결제 수단 두 개 추가" subtitle="PR-4821 · 14:02" trailing={<Chip tone="done" dot>끝남</Chip>} />
           <ListRow density="compact" title="촘촘한 줄" trailing={<Kbd>⌘K</Kbd>} />
           <ListRow density="chat" leading={<Avatar name="개발" actorType="agent" size={32} decorative />} title="대화 목록 줄" subtitle="마지막 말 미리보기 · 14:02" />
           <ListRow selected title="고른 줄" subtitle="aria-current" />
-          <ListRow needsHand needsHandLabel="내 손이 필요" title="승인이 필요해요" trailing={<Button variant="primary">보기</Button>} />
+          <ListRow needsHand needsHandLabel="확인 필요" title="승인이 필요해요" trailing={<Button variant="primary">보기</Button>} />
         </div>
       </Block>
       <Block title="Banner — 안내 · 사람이 지금 할 일 · 실패 · 그 밖">

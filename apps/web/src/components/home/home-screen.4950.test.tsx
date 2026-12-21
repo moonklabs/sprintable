@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 4950 (the Mac app's home · PO 11-14): (ⓐ) the button on a «내 손이 필요해요» row only OPENS the request — it says what it does («승인하러 열기» · «결정하러 열기» · «서명하러 열기»), never plain «승인»;
+// story 4950 (the Mac app's home · PO 11-14): (ⓐ) the button on a «확인이 필요해요» row only OPENS the request — it says what it does («승인하러 열기» · «결정하러 열기» · «서명하러 열기»), never plain «승인»;
 // (ⓑ) such a row has the approvals screen's right-click menu with the entries that need nothing new: open the request · copy its question / title.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -95,7 +95,7 @@ describe('① the detail column of an all-clear home', () => {
   });
 });
 
-describe('ⓑ the right-click menu of a «내 손이 필요해요» row', () => {
+describe('ⓑ the right-click menu of a «확인이 필요해요» row', () => {
   it('⭐right-click → «자세히 열기» · «질문 복사»(a decision) / «제목 복사»(any other) — the approvals screen\'s own words', async () => {
     await mount(ITEMS());
     await rightClick('gate:g1');
@@ -118,7 +118,7 @@ describe('ⓑ the right-click menu of a «내 손이 필요해요» row', () => 
     expect(clicked).toHaveBeenCalledTimes(1); // the menu's «open» IS a click on the row's own link (client-side navigation, nothing new)
   });
 
-  it('a row that is not «내 손이 필요해요» (working · just finished) has no menu of its own', async () => {
+  it('a row that is not «확인이 필요해요» (working · just finished) has no menu of its own', async () => {
     const snapshot = { needsMe: [], needsMeCount: 0, agentProgress: [{ runId: 'r1', agentName: '댄', status: 'running', title: '결제 연결', startedAt: '2026-11-11T11:00:00Z' }] } as unknown as TodaySnapshot;
     const model = deriveHome({ snapshot, notifications: [], stories: [], completedToday: [], viewerMemberId: null });
     await mount({ model, sources: { snapshot, notificationHrefById: {}, runConversationById: {} } });

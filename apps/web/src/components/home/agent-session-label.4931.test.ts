@@ -1,5 +1,5 @@
 // story #4931 — «에이전트 상태»가 남의 맥 앞 물음에도 «당신의 답»이라 쓰던 것: 내 기기(또는 서버가 말하지 않음)면 지금 문구, 남의 기기면 «당신»을 빼고 «그 맥»이라 말한다.
-// (후속 · PO 08:xxZ) 문장에는 기기 이름을 넣지 않는다 — 오른쪽 칸이 같은 행의 다음 줄에 이미 기기 이름을 적는다(두 번 적힘 = 겹침). 한 화면의 «손 필요» 줄과 «에이전트 상태»는 같은 낱말(«기다림»)을 쓴다.
+// (후속 · PO 08:xxZ) 문장에는 기기 이름을 넣지 않는다 — 오른쪽 칸이 같은 행의 다음 줄에 이미 기기 이름을 적는다(두 번 적힘 = 겹침). 한 화면의 «확인 필요» 줄과 «에이전트 상태»는 같은 낱말(«기다림»)을 쓴다.
 import { describe, expect, it } from 'vitest';
 import { sessionStateLabel } from '@/components/chat/agent-session-strip';
 import koMessages from '../../../messages/ko.json';
@@ -33,7 +33,7 @@ describe('sessionStateLabel — 터미널 물음 줄', () => {
     expect(sessionStateLabel({ state: 'working', activity: 'working', first_screen: null, device_is_mine: false }, tFor(koMessages))).toBe(koMessages.chats.agentSession.state.working);
   });
 
-  it('⭐한 화면의 두 자리가 같은 낱말을 쓴다 — 손 필요 줄(home.kindTerminalWait)과 «에이전트 상태»(waiting_first_screen) 모두 «기다림» 한 꼴, «대기»는 없다(ko)', () => {
+  it('⭐한 화면의 두 자리가 같은 낱말을 쓴다 — 확인 필요 줄(home.kindTerminalWait)과 «에이전트 상태»(waiting_first_screen) 모두 «기다림» 한 꼴, «대기»는 없다(ko)', () => {
     const line = koMessages.home.kindTerminalWait;
     const status = koMessages.chats.agentSession.state.waiting_first_screen;
     expect(status).toBe(line);

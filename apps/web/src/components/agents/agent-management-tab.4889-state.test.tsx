@@ -30,7 +30,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 function stubFetch() {
   const agents = [
     { id: 'a-work', name: '일하는 에이전트', role: 'member', is_active: true },
-    { id: 'a-hand', name: '손 필요 에이전트', role: 'member', is_active: true },
+    { id: 'a-hand', name: '확인 필요 에이전트', role: 'member', is_active: true },
     { id: 'a-none', name: '세션 없는 에이전트', role: 'member', is_active: true },
   ];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -49,7 +49,7 @@ async function mount() {
 const mark = (id: string) => container.querySelector(`[data-testid="agent-state-mark"][data-agent-id="${id}"]`);
 
 describe('팀 목록 행의 실시간 상태(story 4889 · W1)', () => {
-  it('⭐세션이 있는 에이전트 행은 상태를 ds StatusLabel로 단다(글은 DM 띠의 낱말 표) — 일하는 중 · 내 손이 필요(권한) · 세션 없는 에이전트는 그대로(표시 없음)', async () => {
+  it('⭐세션이 있는 에이전트 행은 상태를 ds StatusLabel로 단다(글은 DM 띠의 낱말 표) — 일하는 중 · 확인 필요(권한) · 세션 없는 에이전트는 그대로(표시 없음)', async () => {
     statesRef.current = [row('a-work', { activity: 'working' }), row('a-hand', { activity: 'waiting_permission' })];
     stubFetch();
     await mount();
@@ -80,7 +80,7 @@ describe('팀 목록 행의 실시간 상태(story 4889 · W1)', () => {
     expect(container.textContent).toContain('일하는 에이전트');
   });
 
-  it('⭐끝난 세션(«끝» = stopped)은 세션이 없는 것과 같다 — 표시를 안 단다. 연결 끊김 · 오류 · 손 필요 · 일하는 중 · 쉼은 그대로 단다(PO 11-11)', async () => {
+  it('⭐끝난 세션(«끝» = stopped)은 세션이 없는 것과 같다 — 표시를 안 단다. 연결 끊김 · 오류 · 확인 필요 · 일하는 중 · 쉼은 그대로 단다(PO 11-11)', async () => {
     statesRef.current = [row('a-work', { state: 'stopped', activity: null }), row('a-hand', { state: 'unknown', activity: null })];
     stubFetch();
     await mount();

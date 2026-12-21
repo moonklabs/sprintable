@@ -62,7 +62,7 @@ describe('WorkListRowView', () => {
     }
   });
 
-  it('사람 손 필요 3어(승인·서명·답 대기)는 색 글자 text-warning-strong — pill/Badge 아님(시안 06d2d61c 재대조, PO 지적)', async () => {
+  it('확인 필요 3어(승인·서명·답 대기)는 색 글자 text-warning-strong — pill/Badge 아님(시안 06d2d61c 재대조, PO 지적)', async () => {
     for (const state of ['awaiting_approval', 'awaiting_signature', 'awaiting_answer'] as const) {
       await act(async () => { root.render(wrap(<WorkListRowView row={baseRow({ state })} />)); });
       expect(container.querySelector('.text-warning-strong')).not.toBeNull();

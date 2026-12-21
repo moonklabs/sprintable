@@ -1,4 +1,4 @@
-// UI-3(a9d56577) — ds StatusLabel 회귀가드: 글이 뜻을 싣는다 · 표시 모양이 상태마다 다르다 · 손 필요 · 실패는 아이콘.
+// UI-3(a9d56577) — ds StatusLabel 회귀가드: 글이 뜻을 싣는다 · 표시 모양이 상태마다 다르다 · 확인 필요 · 실패는 아이콘.
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, type ReactNode } from 'react';
@@ -35,14 +35,14 @@ describe('ds StatusLabel', () => {
     expect(el().querySelector('[data-mark]')!.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('⭐표시 모양이 상태마다 다르다: 연결됨 점 · 끊김 속 빈 점 · 일하는 중 깜빡임 · 손 필요 touch_app · 실패 error', async () => {
+  it('⭐표시 모양이 상태마다 다르다: 연결됨 점 · 끊김 속 빈 점 · 일하는 중 깜빡임 · 확인 필요 touch_app · 실패 error', async () => {
     const mark: Record<StatusKind, string> = { online: 'dot', idle: 'dot', offline: 'ring', working: 'pulse', 'needs-hand': 'icon', failed: 'icon' };
     for (const [status, m] of Object.entries(mark)) {
       await render(<StatusLabel status={status as StatusKind} label="글" />);
       if (m === 'icon') expect(el().querySelector('svg'), status).not.toBeNull();
       else expect(el().querySelector(`[data-mark="${m}"]`), status).not.toBeNull();
     }
-    await render(<StatusLabel status="needs-hand" label="손 필요 2" />);
+    await render(<StatusLabel status="needs-hand" label="확인 필요 2" />);
     expect(el().querySelector('[data-icon="touch_app"]')).not.toBeNull();
     await render(<StatusLabel status="failed" label="실패" />);
     expect(el().querySelector('[data-icon="error"]')).not.toBeNull();
@@ -57,18 +57,18 @@ describe('ds StatusLabel', () => {
     expect((el().querySelector('[data-mark="dot"]') as HTMLElement).className).toContain('bg-ds-done');
   });
 
-  it('일하는 중 점은 motion-safe로만 깜빡이고 action 색이다 · 손 필요 글만 호박색', async () => {
+  it('일하는 중 점은 motion-safe로만 깜빡이고 action 색이다 · 확인 필요 글만 호박색', async () => {
     await render(<StatusLabel status="working" label="일하는 중" />);
     const dot = el().querySelector('[data-mark="pulse"]') as HTMLElement;
     expect(dot.className).toContain('motion-safe:animate-ds-pulse');
     expect(dot.className).toContain('bg-ds-action');
     expect(el().className).not.toContain('needs-hand');
-    await render(<StatusLabel status="needs-hand" label="손 필요" />);
+    await render(<StatusLabel status="needs-hand" label="확인 필요" />);
     expect(el().className).toContain('text-ds-needs-hand');
   });
 
   it('⭐한 줄 고정 — 좁은 줄에서 글이 접혀 표시가 어긋나지 않는다(nowrap)', async () => {
-    await render(<StatusLabel status="needs-hand" label="손 필요 2" />);
+    await render(<StatusLabel status="needs-hand" label="확인 필요 2" />);
     expect(el().className).toContain('whitespace-nowrap');
   });
 });

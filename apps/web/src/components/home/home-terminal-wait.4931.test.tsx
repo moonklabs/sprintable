@@ -2,7 +2,7 @@
 //
 // story #4931 — (derived from the 4888 seam harness) the home counts an agent that waits at a Mac terminal question of MY computer; the 4888 seam text follows:
 // story #4888 (UI-5 AC4, home) — the seam the home must close: the navigation bar's «홈» badge (NavRail `todayCount`) was always 0 while the home body showed rows. Now the bar and the home
-// read ONE model; the number on the bar is the number of rows in «내 손이 필요해요» (and the number in the home's header). These tests mount the REAL bar and the REAL home screen under
+// read ONE model; the number on the bar is the number of rows in «확인이 필요해요» (and the number in the home's header). These tests mount the REAL bar and the REAL home screen under
 // the shared provider and fail when the two are given different numbers.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -89,11 +89,11 @@ async function mountBarAndHome() {
 }
 
 const railBadge = () => container.querySelector('[data-rail-item="depth1-home"] [data-testid="rail-badge"]')?.textContent ?? null;
-const headerLineN = () => /손 필요 (\d+)/.exec(container.querySelector('[data-testid="home-header-line"]')?.textContent ?? '')?.[1] ?? null;
+const headerLineN = () => /확인 필요 (\d+)/.exec(container.querySelector('[data-testid="home-header-line"]')?.textContent ?? '')?.[1] ?? null;
 const needsRows = () => [...container.querySelectorAll('[data-testid="home-section-needs-hand"] [data-row-key]')].map((e) => e.getAttribute('data-row-key'));
 
-describe('홈 «손 필요» — Mac 터미널 물음을 기다리는 에이전트 (story #4931)', () => {
-  it('기다림 0 — 손 필요 0 · 배지 없음 · «모두 확인했어요»(지금 그대로)', async () => {
+describe('홈 «확인 필요» — Mac 터미널 물음을 기다리는 에이전트 (story #4931)', () => {
+  it('기다림 0 — 확인 필요 0 · 배지 없음 · «모두 확인했어요»(지금 그대로)', async () => {
     stubWorld({ sessions: [] });
     await mountBarAndHome();
     expect(railBadge()).toBeNull();

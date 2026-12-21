@@ -37,12 +37,12 @@ describe('ds Timeline', () => {
     expect(items().length).toBe(2);
   });
 
-  it('⭐점 색은 뜻: 기본 action · 끝남 done · 손 필요 needs-hand-bar — 점은 장식(aria-hidden)', async () => {
+  it('⭐점 색은 뜻: 기본 action · 끝남 done · 확인 필요 needs-hand-bar — 점은 장식(aria-hidden)', async () => {
     await render(
       <Timeline aria-label="이력">
         <TimelineItem time="1">a</TimelineItem>
         <TimelineItem time="2" tone="done" toneLabel="끝남">b</TimelineItem>
-        <TimelineItem time="3" tone="needs-hand" toneLabel="내 손이 필요">c</TimelineItem>
+        <TimelineItem time="3" tone="needs-hand" toneLabel="확인 필요">c</TimelineItem>
       </Timeline>,
     );
     expect(has(dot(0), 'bg-ds-action')).toBe(true);
@@ -55,12 +55,12 @@ describe('ds Timeline', () => {
     await render(
       <Timeline aria-label="이력">
         <TimelineItem time="1">평범</TimelineItem>
-        <TimelineItem time="2" tone="needs-hand" toneLabel="내 손이 필요">승인 대기</TimelineItem>
+        <TimelineItem time="2" tone="needs-hand" toneLabel="확인 필요">승인 대기</TimelineItem>
       </Timeline>,
     );
     expect(items()[0]!.querySelector('.sr-only')).toBeNull();
-    expect(items()[1]!.querySelector('.sr-only')!.textContent).toBe('내 손이 필요 ');
-    expect(items()[1]!.textContent).toContain('내 손이 필요 승인 대기');
+    expect(items()[1]!.querySelector('.sr-only')!.textContent).toBe('확인 필요 ');
+    expect(items()[1]!.textContent).toContain('확인 필요 승인 대기');
   });
 
   it('⭐세로선: 모든 줄에 선이 있고 첫 줄은 점에서 시작 · 마지막 줄은 점에서 끝난다', async () => {
