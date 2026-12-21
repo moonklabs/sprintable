@@ -27,7 +27,7 @@ from app.models.user import User
 from app.services import gateway_approval as approval
 from app.services import gateway_door_ops as door_ops
 from app.services import gateway_presence as presence
-from app.services.gateway_invitation import LEASE_SECONDS, GatewayInvitationError, abort as abort_attempt, confirm as confirm_attempt, consume as consume_invitation, create_invitation
+from app.services.gateway_invitation import KINDS, LEASE_SECONDS, ROLES, TTL_MAX_S, TTL_MIN_S, GatewayInvitationError, clean_person_name, ttl_in_range, abort as abort_attempt, confirm as confirm_attempt, consume as consume_invitation, create_invitation
 
 log = logging.getLogger(__name__)
 
@@ -35,16 +35,18 @@ log = logging.getLogger(__name__)
 RATE_PER_PIN_PER_MIN = 12
 RATE_PER_HOST_PER_MIN = 60
 RATE_WINDOW_S = 60.0
-RATE_LIMITED_OPS = ("create_invitation", "consume", "confirm", "refresh_session")      # (the pin is named by consume · confirm · refresh_session; an invitation has none: the host only)
+RATE_LIMITED_OPS = ("presence_challenge", "create_invitation", "consume", "confirm", "refresh_session")      # (the pin is named by consume · confirm · refresh_session; an invitation and a challenge have none: the host only — a challenge WRITES a nonce row each time)
 
 U64_MAX = (1 << 64) - 1
 INT64_MAX = (1 << 63) - 1       # the `generation` column is a bigint: a bigger number matches no line
 DETAIL_MAX = 120
+# what one connection remembers is bounded (provisional · a door that needs more is opened anew — the page's restart rule): the request ids it has seen, the rate keys it keeps
+MAX_IDS_PER_CONNECTION = 100_000
+MAX_RATE_KEYS = 1024
 
 _HEX32, _HEX64 = re.compile(r"\A[0-9a-f]{32}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
 _UUID = re.compile(r"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 _U64 = re.compile(r"\A(0|[1-9][0-9]{0,19})\Z")
-ROLES = ("owner", "admin", "member")
 
 # §6 `confirm` aborting errors (R8): the host calls `abort` and cleans up its pin; every other refusal leaves the attempt pending
 CONFIRM_ABORTING = frozenset({
@@ -155,13 +157,13 @@ def _list(name: str):
 
 
 def _ttl(v: object) -> int:
-    if type(v) is not int or not 60 <= v <= 900:
-        raise _Bad("ttl_s: integer 60..900")
+    if type(v) is not int or not ttl_in_range(v):
+        raise _Bad(f"ttl_s: integer {TTL_MIN_S}..{TTL_MAX_S}")
     return v
 
 
 def _kind(v: object) -> str:
-    if v not in ("self", "invited"):
+    if v not in KINDS:
         raise _Bad("kind: self | invited")
     return v
 
@@ -263,15 +265,17 @@ class DoorHandler:
         rid = msg.get("id") if isinstance(msg, dict) else None
         if type(rid) is not int or not 0 <= rid <= 0xFFFFFFFF or rid in conn.seen_ids:
             return Answer(None, close=True)          # R7: an id that was used before (or none) closes the channel, no answer
+        if len(conn.seen_ids) >= MAX_IDS_PER_CONNECTION:
+            return Answer(None, close=True)          # a connection that has asked this many times is opened anew
         conn.seen_ids.add(rid)
-        if not conn.ready:
-            return _err(rid, "not_ready")
         op, args = msg.get("op"), msg.get("args")
+        aborts = op == "confirm"                     # EVERY refusal of a `confirm` (even before it is read further) says whether the attempt is over
+        if not conn.ready:
+            return _err(rid, "not_ready", abort=False if aborts else None)
         if set(msg) - {"v", "id", "op", "args"} or type(msg.get("v")) is not int or msg["v"] != 1 or not isinstance(op, str):
-            return _err(rid, "bad_request", "request: v · id · op · args")
+            return _err(rid, "bad_request", "request: v · id · op · args", abort=False if aborts else None)
         if op not in _ARGS:
             return _err(rid, "unknown_op")
-        aborts = op == "confirm"                     # a refused `confirm` always says whether the attempt is over
         try:
             args = self._shape(op, args)
             self._pin_host(conn, args)
@@ -332,6 +336,8 @@ class DoorHandler:
         if mode == "device_only":
             if set(account) != {"mode", "display_name"} or not isinstance(account["display_name"], str):
                 raise _Bad("account: device_only needs display_name")
+            if clean_person_name(account["display_name"]) is None:     # the service's own rule (one function): refused here, BEFORE the nonce is spent
+                raise _Bad("display_name: the length the page allows")
         elif mode == "member":
             if set(account) != {"mode", "user_id"} or not isinstance(account["user_id"], str) or not _UUID.match(account["user_id"]):
                 raise _Bad("account: member needs a user_id")
@@ -357,6 +363,11 @@ class DoorHandler:
         keys = [(f"host:{args['host_id']}", RATE_PER_HOST_PER_MIN)]
         if "pin_id" in args:
             keys.append((f"pin:{args['host_id']}:{args['pin_id']}", RATE_PER_PIN_PER_MIN))
+        if len(conn.hits) >= MAX_RATE_KEYS:
+            for k in [k for k, q in conn.hits.items() if not q or now - q[-1] >= RATE_WINDOW_S]:
+                del conn.hits[k]                     # a key whose newest hit is out of the window holds nothing
+            if len(conn.hits) >= MAX_RATE_KEYS and any(key not in conn.hits for key, _ in keys):
+                return False
         windows = []
         for key, limit in keys:
             q = conn.hits.setdefault(key, deque())
@@ -416,7 +427,7 @@ async def _op_create_invitation(h: DoorHandler, db: AsyncSession, a: dict) -> di
             existing = uuid.UUID(account["user_id"])
             account_ref = f"member:{existing}"
         else:
-            new_name = account["display_name"].strip()
+            new_name = clean_person_name(account["display_name"])
             account_ref = f"device_only:{new_name}"
     values = {"host_id": host, "kind": kind, "account_ref": account_ref, "max_role": a["max_role"], "org_id": str(org_id), "project_ids": "" if project_id is None else str(project_id), "ttl_s": str(a["ttl_s"])}
     pres = await _decide(db, "create_invitation", host, values, a["presence"])

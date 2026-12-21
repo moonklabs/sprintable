@@ -356,15 +356,33 @@ async def test_06_confirm_refusals_carry_abort_and_abort_answers_a_boolean():
 
 
 # ── a refusal keeps what a step spent; an error nobody expected keeps nothing and leaks nothing ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def test_07_a_refused_request_is_committed_so_its_spent_nonce_stays_spent():
+async def _rows(w, org) -> tuple:
+    """what a refusal must leave alone: the organization's invitations (with their states) and bindings (with their states and generations)"""
+    inv = (await w.sql("SELECT id, state FROM gateway_invitations WHERE org_id = :o ORDER BY id", o=org)).all()
+    bnd = (await w.sql("SELECT id, state, generation FROM gateway_bindings WHERE org_id = :o ORDER BY id", o=org)).all()
+    return [tuple(r) for r in inv], [tuple(r) for r in bnd]
+
+
+async def test_07_a_refused_request_is_committed_so_its_spent_nonce_stays_spent_and_nothing_else_is_written():
     s = await _scene(); d, w = s["door"], s["w"]
     try:
-        host = s["host"]
+        host, org = s["host"], s["org"]
+        before = await _rows(w, org)
         ev = await d.pw(host)
-        asked = {"host_id": host, "kind": "self", "account": {"mode": "member", "user_id": str(s["owner"])}, "max_role": "owner", "org_id": str(s["org"]), "project_ids": [str(uuid.uuid4())], "ttl_s": 300, "presence": ev}
+        asked = {"host_id": host, "kind": "self", "account": {"mode": "member", "user_id": str(s["owner"])}, "max_role": "owner", "org_id": str(org), "project_ids": [str(uuid.uuid4())], "ttl_s": 300, "presence": ev}
         assert await d.word("create_invitation", asked) == "scope_forbidden"           # the service refuses AFTER the nonce was spent
         assert await d.word("create_invitation", asked) == "presence_stale", "the refusal was committed: the nonce is not given back"
-        assert (await d.ok("create_invitation", {**asked, "project_ids": [], "presence": await d.pw(host)}))["role"] == "owner"
+        assert await _rows(w, org) == before, "a refused create_invitation writes nothing but the nonce"
+        inv = await d.ok("create_invitation", {**asked, "project_ids": [], "presence": await d.pw(host)})
+        assert inv["role"] == "owner"
+        mid = await _rows(w, org)
+        assert len(mid[0]) == len(before[0]) + 1
+        # a refused consume (the signed tuple is not the invitation's): the nonce is spent, the invitation stays open, no binding line is written
+        bad = {**_consume_args(s, inv), "role": "member", "presence": await d.pw(host)}
+        assert await d.word("consume", bad) == "tuple_mismatch"
+        assert await d.word("consume", bad) == "presence_stale"
+        assert await _rows(w, org) == mid, "a refused consume writes nothing but the nonce"
+        assert (await d.ok("consume", {**_consume_args(s, inv), "presence": await d.pw(host)}))["generation"], "…and the invitation is still open"
     finally:
         await _close(s["engine"], w)
 
@@ -421,6 +439,7 @@ async def test_09_rate_limits_count_per_pin_and_per_host_in_a_moving_minute():
                 sent += 1
             i += 1
         assert await refresh(f"p{i}") == "rate_limited", "the host's number holds across pins"
+        assert await d.word("presence_challenge", {"host_id": host}) == "rate_limited", "a challenge writes a nonce row each time: it is held by the host's number too"
         # operations that are not on the list are never counted
         for _ in range(3):
             assert (await d.send("snapshot", {"host_id": host})).response["ok"] is True
@@ -429,9 +448,24 @@ async def test_09_rate_limits_count_per_pin_and_per_host_in_a_moving_minute():
 
 
 async def test_10_the_one_qr_and_a_session_refresh_fit_inside_the_numbers():
-    """the normal flow of a second computer (one invitation, one consume, one confirm, a session and its refreshes in the same minute) is far under the provisional numbers"""
-    assert gdh.RATE_PER_PIN_PER_MIN >= 4 and gdh.RATE_PER_HOST_PER_MIN >= 2 * gdh.RATE_PER_PIN_PER_MIN
-    assert set(gdh.RATE_LIMITED_OPS) == {"create_invitation", "consume", "confirm", "refresh_session"}
+    """the normal flow of a second computer (one QR: invitation, consume, the phone's yes, confirm, a session and its refresh, every presence challenge counted) leaves room under the provisional numbers"""
+    assert set(gdh.RATE_LIMITED_OPS) == {"presence_challenge", "create_invitation", "consume", "confirm", "refresh_session"}
+    s = await _scene(); d, w = s["door"], s["w"]
+    try:
+        inv, got = await _consumed(s)
+        await _approve(s, inv, got)
+        done = await d.ok("confirm", {**_confirm_args(s, inv, got), "presence": await d.pw(s["host"])})
+        key = {"host_id": s["host"], "pin_id": s["pin"]["pin_id"], "app_key_hash": s["pin"]["app_key_hash"]}
+        await d.ok("issue_session", key)
+        await d.ok("refresh_session", {**key, "generation": done["generation"]})
+        host_hits = len(d.conn.hits[f"host:{s['host']}"])
+        pin_hits = len(d.conn.hits[f"pin:{s['host']}:{s['pin']['pin_id']}"])
+        # challenges: invitation · consume · confirm (3) + ops: invitation · consume · confirm · refresh (4); the phone's challenge is made straight from the service here, through the door it is one more
+        assert host_hits == 3 + 4 and pin_hits == 3, (host_hits, pin_hits)
+        assert (host_hits + 1) * 3 <= gdh.RATE_PER_HOST_PER_MIN, "a whole flow (the phone's challenge counted) uses at most a third of the host's number"
+        assert pin_hits * 3 <= gdh.RATE_PER_PIN_PER_MIN, "…and at most a third of the pin's"
+    finally:
+        await _close(s["engine"], w)
 
 
 async def test_11_the_words_the_handler_can_answer_are_exactly_the_pages_closed_list():
@@ -445,4 +479,88 @@ async def test_11_the_words_the_handler_can_answer_are_exactly_the_pages_closed_
     # a word that is not on the page is never sent: it is `internal`, with no detail
     assert gdh._err(1, "not_a_word_of_the_page", "x").response == {"v": 1, "id": 1, "ok": False, "err": "internal"}
     assert gdh._err(1, "bad_request", "y" * 500).response["detail"] == "y" * gdh.DETAIL_MAX
+
+
+# ── what the first codex round found: a shape the page names must be refused BEFORE a nonce is spent; every confirm refusal carries abort; a connection's memory is bounded ───────────────────────
+async def test_12_a_device_only_name_outside_1_to_80_code_points_is_refused_before_the_nonce_is_spent():
+    s = await _scene(); d, w = s["door"], s["w"]
+    try:
+        host = s["host"]
+        ev = await d.pw(host)
+
+        def invited(name):
+            return {"host_id": host, "kind": "invited", "account": {"mode": "device_only", "display_name": name}, "max_role": "member", "org_id": str(s["org"]), "project_ids": [], "ttl_s": 300, "presence": ev}
+
+        for name in ("\U0001F600" * 81, "   ", "", " " * 5 + "x" * 81 + " "):
+            assert await d.word("create_invitation", invited(name)) == "bad_request", repr(name[:3])
+        # the nonce was never read: the same evidence still opens a good request (a code point is one: 80 emoji pass the shape; this host has no self binding yet, so the maker rule answers)
+        assert await d.word("create_invitation", invited("\U0001F600" * 80)) == "role_forbidden"
+        good = {"host_id": host, "kind": "self", "account": {"mode": "member", "user_id": str(s["owner"])}, "max_role": "owner", "org_id": str(s["org"]), "project_ids": [], "ttl_s": 300, "presence": ev}
+        assert (await d.ok("create_invitation", good))["role"] == "owner"
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_13_every_confirm_refusal_carries_abort_even_before_ready_or_a_bad_envelope():
+    s = await _scene(); d, w = s["door"], s["w"]
+    try:
+        inv, got = await _consumed(s)
+        args = {**_confirm_args(s, inv, got), "presence": {}}
+        early = Door(w, ready=False)
+        a = await early.send("confirm", args)
+        assert a.response["err"] == "not_ready" and a.response["abort"] is False
+        a = await d.raw(json.dumps({"v": 2, "id": 700, "op": "confirm", "args": args}).encode())
+        assert a.response["err"] == "bad_request" and a.response["abort"] is False
+        a = await d.raw(json.dumps({"v": 1, "id": 701, "op": "confirm", "args": args, "extra": 1}).encode())
+        assert a.response["err"] == "bad_request" and a.response["abort"] is False
+        a = await d.send("snapshot", {"host_id": s["host"]})
+        assert "abort" not in a.response, "only a confirm answer carries it"
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_14_what_a_connection_remembers_is_bounded(monkeypatch):
+    s = await _scene(); d, w = s["door"], s["w"]
+    try:
+        monkeypatch.setattr(gdh, "MAX_IDS_PER_CONNECTION", 5)
+        for _ in range(5):
+            assert (await d.send("snapshot", {"host_id": s["host"]})).response["ok"] is True
+        sixth = await d.send("snapshot", {"host_id": s["host"]})
+        assert sixth.close is True and sixth.response is None, "a connection that asked this many times is opened anew"
+        monkeypatch.setattr(gdh, "MAX_IDS_PER_CONNECTION", 100_000)
+        monkeypatch.setattr(gdh, "MAX_RATE_KEYS", 3)
+        host = s["host"]
+
+        async def refresh(pin):
+            a = await d.send("refresh_session", {"host_id": host, "pin_id": pin, "app_key_hash": "a" * 64, "generation": "1"})
+            return "ok" if a.response["ok"] else a.response["err"]
+
+        assert await refresh("pin-a") != "rate_limited" and await refresh("pin-b") != "rate_limited"      # keys: host · pin-a · pin-b
+        assert await refresh("pin-c") == "rate_limited", "a fourth key does not fit while the others are inside their window"
+        assert len(d.conn.hits) <= 3
+        d.now += gdh.RATE_WINDOW_S
+        assert await refresh("pin-c") != "rate_limited", "keys whose window is over are dropped and the new one fits"
+        assert len(d.conn.hits) <= 3
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_15_the_handlers_shape_rules_and_the_services_are_one_function_not_two_copies():
+    """a handler with its own copy of a number would refuse AFTER the nonce is spent whenever the copies disagree: the handler calls the service's own functions and constants"""
+    assert gdh.clean_person_name is gi.clean_person_name and gdh.ttl_in_range is gi.ttl_in_range and gdh.KINDS is gi.KINDS and gdh.ROLES is gi.ROLES
+    assert (gdh.TTL_MIN_S, gdh.TTL_MAX_S) == (gi.TTL_MIN_S, gi.TTL_MAX_S) == (60, 900)
+    for ttl in (59, 60, 61, 899, 900, 901):
+        try:
+            shaped = gdh._ttl(ttl) == ttl
+        except gdh._Bad:
+            shaped = False
+        assert shaped == gi.ttl_in_range(ttl), ttl
+    for n in (0, 1, 79, 80, 81):
+        name = "\U0001F600" * n
+        try:
+            gdh.DoorHandler._check_account("invited", {"mode": "device_only", "display_name": name})
+            shaped = True
+        except gdh._Bad:
+            shaped = False
+        assert shaped == (gi.clean_person_name(name) is not None) == (1 <= n <= 80), n
 

@@ -52,6 +52,20 @@ from app.services.gateway_binding import (
 
 INVITATION_TTL_SECONDS = 300   # «QR / code ≤ 5 min» (decision sheet, point 4)
 LEASE_SECONDS = 120            # how long a pending binding waits for its confirmation
+# the shapes the door's handler checks BEFORE a nonce is spent are THESE (one place: a handler with its own copy of a number would refuse after the spend whatever the copies disagree on)
+PERSON_NAME_MAX = 80           # code points, after the strip the person signs (contract §3)
+TTL_MIN_S, TTL_MAX_S = 60, 900  # contract §3 `create_invitation`
+KINDS = ("self", "invited")
+
+
+def clean_person_name(raw: str | None) -> str | None:
+    """the name that is signed and stored (stripped), or None when it is not 1..PERSON_NAME_MAX code points"""
+    name = (raw or "").strip()
+    return name if 1 <= len(name) <= PERSON_NAME_MAX else None
+
+
+def ttl_in_range(ttl_s: object) -> bool:
+    return isinstance(ttl_s, int) and TTL_MIN_S <= ttl_s <= TTL_MAX_S      # (`True` is 1: out of range)
 PLACEHOLDER_DOMAIN = "gateway.invalid"   # only fills the e-mail column (NOT NULL · unique); no code reads an address to tell a device-only account — the column does
 
 _ID_RE = re.compile(r"\A[0-9a-f]{32}\Z")
@@ -126,9 +140,9 @@ async def create_invitation(
         raise GatewayInvitationError("presence_invalid")
     if not await still_spent(session, presence) or not await _spend_nonce(session, presence.nonce, "create_invitation"):
         raise GatewayInvitationError("nonce_invalid")
-    if kind not in ("self", "invited"):
+    if kind not in KINDS:
         raise GatewayInvitationError("bad_kind")
-    if not isinstance(ttl_s, int) or not 60 <= ttl_s <= 900:   # (`True` is 1: out of range)
+    if not ttl_in_range(ttl_s):
         raise GatewayInvitationError("bad_ttl")             # the contract's range (§3 `create_invitation`)
     if kind == "invited":
         if max_role not in (None, "member"):
@@ -171,8 +185,8 @@ async def create_invitation(
             raise GatewayInvitationError("account_not_verified")   # anyone can register any address: an unverified account is not who the owner means
         account_id, needs_seat = existing_account_id, not has_seat
     else:
-        name = (new_person_name or "").strip()
-        if not 1 <= len(name) <= 80:
+        name = clean_person_name(new_person_name)
+        if name is None:
             raise GatewayInvitationError("bad_name")
         account_id, needs_seat = uuid.uuid4(), True
 
