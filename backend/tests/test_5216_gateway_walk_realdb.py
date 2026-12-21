@@ -314,6 +314,7 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
             await asyncio.wait_for(opened.wait(), 30)
             R["b_stream_open"] = status == [200]
             await asyncio.sleep(1.0)
+            R["b_stream_still_open_before_the_removal"] = not stream_task.done()          # so that it is the removal that ends it, not the stream ending by itself
             t_cut = time.monotonic()
             await w.sql("UPDATE org_members SET deleted_at = now() WHERE org_id = :o AND user_id = :u", o=org, u=person)
             try:
@@ -384,12 +385,13 @@ async def test_the_walk_from_the_qr_to_the_release_through_the_real_server_proce
     assert R["a_requires_approver"] is True and R["a_confirm_before_the_phone"] == ("approver_required", False)
     assert R["b_requires_approver"] is True and R["b_confirm_before_the_phone"] == ("approver_required", False)
     assert R["a_session_without_a_project_grant"] == "scope_forbidden" and R["b_session_without_a_project_grant"] == "scope_forbidden"
-    assert R["b_stream_open"] and R["b_stream_ended_within_the_recheck_time"]
+    assert R["b_stream_open"] and R["b_stream_still_open_before_the_removal"] and R["b_stream_ended_within_the_recheck_time"]
     assert R["no_rate_limited_answer_in_the_walk"] and R["a_shell_between_changes_the_servers_identity"]
     assert (R["a_me"], R["a_story_of_the_bound_project"], R["a_story_of_a_project_without_a_grant"], R["a_no_token"]) == (200, 200, 404, 401)
     assert R["a_refresh_same_binding"] and R["a_listed_once_confirmed"] and R["a_revoke_push_within_5s"]
-    assert R["a_session_after_release"] in (401, 403) and R["a_issue_after_release"] == "binding_revoked"
-    assert R["b_me_before"] == 200 and R["b_session_after_member_removed"] in (401, 403) and R["b_story_after_member_removed"] in (401, 403)
+    # a session whose binding ended or whose seat is gone is `gateway_session_ended` = 401, always; 403 (`scope_forbidden`) is another state (the project line), so no band is allowed here
+    assert R["a_session_after_release"] == 401 and R["a_issue_after_release"] == "binding_revoked"
+    assert R["b_me_before"] == 200 and R["b_session_after_member_removed"] == 401 and R["b_story_after_member_removed"] == 401
     assert R["b_refresh_after_member_removed"] == "membership_gone"
     assert R["one_flow_within_a_third_of_the_numbers"]
     assert R["server_exit_after_the_supervisor_went"] != "still-running", "the door closes whole and the server asks to stop (SIGTERM)"
