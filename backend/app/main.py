@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import re
 import sys
 import uuid
@@ -207,6 +208,11 @@ async def lifespan(app: FastAPI):
     from app.core import pool_holders as _pool_holders  # story #4864 — names whoever keeps a pooled connection too long (logs only; changes nothing)
 
     pool_holders_task = _pool_holders.start_watch()  # None under pytest / when switched off (the guard lives in start_watch, so a test can see the lifespan call it)
+    door_task = None
+    if os.environ.get("WP_DOOR_FD"):  # story 5216 (S7c-2): the session door — only a server the supervisor started as the door has this variable; nothing else imports or opens anything
+        from app.services import gateway_door_main as _gateway_door
+
+        door_task = _gateway_door.start_from_env()
     try:
         yield
     finally:
@@ -241,6 +247,12 @@ async def lifespan(app: FastAPI):
             pool_holders_task.cancel()
             try:
                 await pool_holders_task  # cancelled AND awaited: nothing is left running when the lifespan returns
+            except asyncio.CancelledError:
+                pass
+        if door_task is not None:  # story 5216 (S7c-2): the door closes whole (key erased, socket closed) before the process goes
+            door_task.cancel()
+            try:
+                await door_task
             except asyncio.CancelledError:
                 pass
         try:
