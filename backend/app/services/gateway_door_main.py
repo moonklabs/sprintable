@@ -24,6 +24,7 @@ from typing import Any, Callable, Mapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import gateway_door_ops as door_ops
+from app.services.pg_pubsub import fire_and_forget
 from app.services.gateway_door_channel import RECORD_PAYLOAD_MAX, DoorChannelError, FrameReader, ServerChannel, encode_frame, identity
 from app.services.gateway_door_handler import Answer, Connection, DoorHandler
 
@@ -76,6 +77,7 @@ class DoorServer:
         self._writer: asyncio.StreamWriter | None = None
         self._send_lock = asyncio.Lock()
         self._answer_task: asyncio.Task | None = None
+        self._busy = False                 # a request is in flight from the moment it is read until its answer is WRITTEN (cleared at the write, before anything can wait)
         self._pump_task: asyncio.Task | None = None
         self._ready_sent = False
         self._reason: str | None = None
@@ -89,12 +91,15 @@ class DoorServer:
         if self._writer is not None:
             self._writer.close()                                      # a read that waits ends with it
 
-    async def _send(self, payload: bytes | None = None, *, raw: bytes | None = None) -> None:
-        """one record (sealed under the lock so the numbers and the writes are in the same order) or one raw handshake message"""
+    async def _send(self, payload: bytes | None = None, *, raw: bytes | None = None, answered: bool = False) -> None:
+        """one record (sealed under the lock so the numbers and the writes are in the same order) or one raw handshake message. `answered`: this record is the answer of the request in flight —
+        the request is over at the WRITE (the supervisor can only read the answer after it), before anything here can wait, so the next request is never taken for a concurrent one"""
         assert self._writer is not None
         async with self._send_lock:
             message = raw if raw is not None else self._ch.seal(payload or b"")
             self._writer.write(encode_frame(message))
+            if answered:
+                self._busy = False
             await self._writer.drain()
 
     # ── the loop ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -114,9 +119,10 @@ class DoorServer:
                     if self._ch.open and not self._ready_sent:
                         await self._push_ready()
                     for payload in got.payloads:
-                        if self._answer_task is not None and not self._answer_task.done():
+                        if self._busy:
                             raise DoorChannelError("concurrent_request")       # R7: a second request before the answer
-                        self._answer_task = asyncio.create_task(self._answer(payload))
+                        self._busy = True
+                        self._answer_task = fire_and_forget(self._answer(payload))
         except DoorChannelError as e:
             self._end(e.reason)
         except (OSError, asyncio.IncompleteReadError, ConnectionError) as e:
@@ -137,6 +143,14 @@ class DoorServer:
                     pass
         return self._reason or "closed"
 
+    def shutdown(self) -> None:
+        """the synchronous end: the key erased and the socket closed, whether or not `run` ever began (a task cancelled before its first step never reaches `run`'s own cleanup). Safe to call twice."""
+        self._end("closed")
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+
     async def _stop_tasks(self) -> None:
         for t in (self._pump_task, self._answer_task):
             if t is not None and not t.done() and t is not asyncio.current_task():
@@ -151,7 +165,7 @@ class DoorServer:
         await self._send(_json({"v": 1, "push": "ready", "server_gen_id": self.server_gen_id}))
         self._ready_sent = True
         self._conn.ready = True
-        self._pump_task = asyncio.create_task(self._pump())
+        self._pump_task = fire_and_forget(self._pump())
 
     async def _answer(self, payload: bytes) -> None:
         try:
@@ -163,7 +177,7 @@ class DoorServer:
                 body = _json(answer.response)
                 if len(body) > RECORD_PAYLOAD_MAX:                      # an answer the door cannot carry: the page's closed words have none for it but `internal`
                     body = _json({"v": 1, "id": answer.response.get("id"), "ok": False, "err": "internal"})
-                await self._send(body)
+                await self._send(body, answered=True)
         except DoorChannelError as e:
             self._end(e.reason)
         except OSError as e:
@@ -173,6 +187,8 @@ class DoorServer:
         except Exception as e:                                          # noqa: BLE001
             log.error("door answer failed: %s", type(e).__name__)
             self._end("internal")
+        finally:
+            self._busy = False
 
     # ── the revoke pump ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     async def _pump(self) -> None:
@@ -215,7 +231,8 @@ class DoorServer:
         return len(sent)
 
 
-def start_from_env(env: Mapping[str, str] | None = None, *, session_factory: Callable[[], AsyncSession] | None = None, on_end: Callable[[str], None] | None = None) -> asyncio.Task | None:
+def start_from_env(env: Mapping[str, str] | None = None, *, session_factory: Callable[[], AsyncSession] | None = None, on_end: Callable[[str], None] | None = None,
+                   on_built: Callable[[DoorServer], None] | None = None) -> asyncio.Task | None:
     """the lifespan hook: None when `WP_DOOR_FD` is not set (nothing is read, opened or imported beyond this module); else the task of the running door. When the door ends, `on_end(reason)` runs —
     by default the process is asked to stop (SIGTERM), so the supervisor starts a new one with a new key (§7)."""
     fds = fds_from_env(os.environ if env is None else env)
@@ -229,13 +246,18 @@ def start_from_env(env: Mapping[str, str] | None = None, *, session_factory: Cal
         from app.core.database import async_session_factory as session_factory     # noqa: PLC0415 — only a door process opens the database for this
 
     server = DoorServer(sock, key, session_factory=session_factory)
+    if on_built is not None:
+        on_built(server)                                                 # (a test's way to look at what was built)
 
     async def _run() -> None:
         reason = await server.run()
         log.warning("session door closed: %s", reason)
         (on_end or _stop_process)(reason)
 
-    return asyncio.get_running_loop().create_task(_run())
+    task = fire_and_forget(_run())
+    assert task is not None                                              # (a running loop is a precondition of this function)
+    task.add_done_callback(lambda _t: server.shutdown())                 # also when the task is cancelled before it ever ran
+    return task
 
 
 def _stop_process(_reason: str) -> None:

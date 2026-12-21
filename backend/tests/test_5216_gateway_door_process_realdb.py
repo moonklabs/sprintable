@@ -379,3 +379,50 @@ async def test_11_an_answer_the_door_cannot_carry_is_answered_internal_not_sent_
     finally:
         await _close(engine, w)
 
+
+async def test_12_a_supervisor_that_waits_for_the_answer_is_never_taken_for_a_concurrent_one():
+    """the next request can arrive while the answer's write is still draining (the socket buffer already holds the answer): the request is over at the WRITE, so this is not R7"""
+    engine, w = await _world()
+    try:
+        server, task, sup, _ = await _open(w)
+        real_drain = server._writer.drain
+
+        async def slow_drain():
+            await asyncio.sleep(0.15)
+            await real_drain()
+
+        server._writer.drain = slow_drain
+        for i in range(1, 6):
+            await sup.send({"v": 1, "id": i, "op": "snapshot", "args": {"host_id": "h-door-12"}})
+            assert (await sup.read())["id"] == i                       # the answer was read, and the next request goes out at once
+        assert not task.done()
+        sup.writer.close()
+        assert await task == "eof"
+    finally:
+        await _close(engine, w)
+
+
+async def test_13_a_door_task_cancelled_before_it_ever_ran_still_erases_the_key_and_closes_the_socket():
+    engine, w = await _world()
+    try:
+        a, b = socket.socketpair()
+        a_fd = os.dup(a.fileno())
+        a.close()
+        r, wfd = os.pipe()
+        os.write(wfd, KEY)
+        os.close(wfd)
+        ended: list[str] = []
+        built: list = []
+        task = gdm.start_from_env({gdm.ENV_DOOR_FD: str(a_fd), gdm.ENV_KEY_FD: str(r)}, session_factory=w.Session, on_end=ended.append, on_built=built.append)
+        task.cancel()                                             # before its first step
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0.05)
+        (server,) = built
+        assert server._ch.closed and server._ch._key is None, "the key was erased by the task's end"
+        assert server._sock.fileno() == -1, "the door socket was closed by the task's end, not left to the garbage collector"
+        assert ended == [], "nothing ran: the end callback does not either"
+        b.close()
+    finally:
+        await _close(engine, w)
+
