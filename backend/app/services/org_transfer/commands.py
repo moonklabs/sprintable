@@ -18,7 +18,7 @@ from app.core.database import Base
 from app.services.org_transfer.access import NotOrgOwnerError
 from app.services.org_transfer.blob_files import BlobReadError, FileWriteError
 from app.services.org_transfer.bundle import BundleError, BundleReader
-from app.services.org_transfer.exporter import DestinationExistsError, OrgNotFoundError, export_org
+from app.services.org_transfer.exporter import DestinationExistsError, NoMigrationRecordError, OrgNotFoundError, export_org
 from app.services.org_transfer.importer import ImportRefused, import_bundle
 from app.services.org_transfer.storage_roles import StorageRoles
 from app.services.storage.base import StorageProvider
@@ -123,6 +123,8 @@ async def export_command(
         return _refused("export", "only an owner of the organization can export it — nothing was written")
     except OrgNotFoundError:
         return _refused("export", f"no organization {org!r} on this server — nothing was written")
+    except NoMigrationRecordError:
+        return _refused("export", "this server's database records no migration head (alembic_version), so a bundle from it could not be taken in anywhere — nothing was written")
     except DestinationExistsError:
         return _refused("export", f"{out} appeared while the export ran — nothing was written (use --force to replace it)")
     except BlobReadError as e:

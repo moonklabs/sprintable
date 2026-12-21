@@ -76,6 +76,11 @@ class OrgNotFoundError(LookupError):
     pass
 
 
+class NoMigrationRecordError(RuntimeError):
+    """this database records no migration head (`alembic_version` is missing or empty): a bundle exported from it would say nothing about its schema, and the import refuses such a
+    bundle — so the export refuses first, instead of writing a file nobody can take in"""
+
+
 _UUID_TEXT = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
@@ -325,6 +330,10 @@ async def export_org(
             async with engine.connect() as conn:
                 conn = await conn.execution_options(isolation_level="REPEATABLE READ")
                 await conn.execute(text("SET TRANSACTION READ ONLY"))
+                has_record = (await conn.execute(text("SELECT to_regclass('alembic_version')"))).scalar_one() is not None  # asked first: a failed query would end this transaction
+                head = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one_or_none() if has_record else None
+                if not head:
+                    raise NoMigrationRecordError("this database records no migration head (alembic_version)")
                 if requested_by is not None:
                     await ensure_org_owner(conn, org_id, requested_by)  # type: ignore[arg-type]  # only `.execute` is used
                 org_tbl = Base.metadata.tables["organizations"]
@@ -332,7 +341,6 @@ async def export_org(
                 if org_row is None:
                     raise OrgNotFoundError(str(org_id))
                 org_info = {"id": str(org_row.id), "name": org_row.name, "slug": org_row.slug}
-                head = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one_or_none()
                 valid_ids = await organization_ids(conn, org_id)
                 enforced = await enforced_foreign_keys(conn)  # the keys THIS database holds: a reference only a model declares may name nothing here, and moves as it is
                 with zipfile.ZipFile(raw, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:

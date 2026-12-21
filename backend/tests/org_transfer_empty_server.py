@@ -45,6 +45,11 @@ async def empty_server(isolated: bool = False):
             await c.run_sync(lambda sync_conn: Base.metadata.create_all(sync_conn, checkfirst=False))
             built = (await c.execute(text("SELECT count(*) FROM pg_tables WHERE schemaname = :s"), {"s": name})).scalar_one()
             assert built >= 200, f"the empty server was not built in its own schema ({built} tables)"
+            # a migrated target has its own migration record, at the head of the database the bundle came from (the shared schema's); one built from the models gets the same line, so a test
+            # that wants another head changes it here (the import refuses a bundle exported at another head than the database's)
+            await c.execute(text(f'CREATE TABLE "{name}".alembic_version (version_num varchar(32) NOT NULL)'))
+            if (await c.execute(text("SELECT to_regclass('public.alembic_version')"))).scalar_one() is not None:  # a shared schema built from the models alone has none: this one then has none either
+                await c.execute(text(f'INSERT INTO "{name}".alembic_version (version_num) SELECT version_num FROM public.alembic_version'))
         if isolated:
             await eng.dispose()
             eng = create_async_engine(async_url(), connect_args={"server_settings": {"search_path": f'"{name}"'}})

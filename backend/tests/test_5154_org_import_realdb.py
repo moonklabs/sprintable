@@ -607,8 +607,9 @@ async def test_a_row_that_loses_to_another_rows_unique_key_is_refused_by_name_an
 
 # ---- the database at the other end is not the database of the code that runs the import (story 5154 piece 1, 12-16) ---------------------------------------------------------
 #
-# The app's own server runs the pinned `main` (alembic 0514); the team's dev server runs `develop` (0519). Measured 12-16 by comparing the model trees of the two: every table that
-# differs sits in a table the registry does NOT carry. So a bundle made on develop fits a database made on main — and this test pins that, and the refusal for the cases that do not fit.
+# The app's own server runs the pinned `main`, the team's dev server `develop`. A bundle is taken only by a database at the migration head it was exported at (story 5154 goal 6, PO 12-21:
+# «an old head never takes a new head's bundle» — `test_5154_org_import_schema_head_realdb.py` pins that refusal). Below, the SECOND line: for a database that says the same head but whose
+# tables differ (the test makes one by dropping what develop alone has, as main would not have), the column fit is checked by name — and the refusals for the cases that do not fit.
 
 async def _ddl(eng, *statements: str) -> None:
     from sqlalchemy import text

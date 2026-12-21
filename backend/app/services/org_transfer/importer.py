@@ -290,6 +290,21 @@ async def advance_sequences(conn: AsyncConnection, names: list[str]) -> list[str
     return moved
 
 
+async def check_schema_head(conn: AsyncConnection, reader: BundleReader) -> list[str]:
+    """A bundle is taken only by a database at the migration head the exporting database was at (the manifest's `schema_head`): a database a few migrations behind can fit every column of
+    the bundle and still differ in a constraint, a trigger or a default the rows rely on, and a database ahead may hold rules the bundle's rows were never written under. The column fit
+    (`check_live_columns`) is not a stand-in for this; an operator moving an organization brings the receiving server to the exporter's head first. No bypass flag on purpose."""
+    said = reader.manifest.get("schema_head")
+    if not isinstance(said, str) or not said:
+        return ["the bundle does not say which migration head it was exported at (manifest schema_head) — export it again with this tool"]
+    if (await conn.execute(text("SELECT to_regclass('alembic_version')"))).scalar_one() is None:
+        return ["this database has no migration record (alembic_version), so its migration head cannot be told"]
+    heads = sorted(str(v) for v in (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalars())  # any other failure is the database's own and surfaces as it is
+    if heads != [said]:
+        return [f"bundle exported at migration head {said}; this database is at {', '.join(heads) or 'no recorded head'} — bring this server to {said} first (same server version), then import"]
+    return []
+
+
 async def check_live_columns(conn: AsyncConnection, reader: BundleReader) -> list[str]:
     """The same fit as `check_columns`, but against the tables THIS DATABASE really has (the way an unqualified INSERT finds them), not against the models of the code that
     runs the import. A server whose database is older (or newer) than the code — the app's own server at its pinned version, a database whose migrations are not all applied — must
@@ -350,6 +365,11 @@ async def import_bundle(
     org = reader.manifest["organization"]
     report = ImportReport(organization=org, dry_run=dry_run, user_map=dict(user_map), unchecked_soft_columns=unchecked_soft_columns())
 
+    # 0. the migration head first: before the bundle's rows are read for the integrity check, before a file is planned, a bundle from another head is refused
+    async with engine.connect() as head_conn:
+        head_problems = await check_schema_head(head_conn, reader)
+    if head_problems:
+        raise ImportRefused("the bundle was exported at another migration head than this database's", head_problems)
     # 1. what the bundle says about itself — before the database is touched
     reader.verify_integrity()
     problems = check_columns(reader)
