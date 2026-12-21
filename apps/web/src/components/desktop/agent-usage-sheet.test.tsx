@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 4981 (PR 4) — the computer card's «사용량» sheet: a bar per limit window (whole percent · «N시간 뒤 풀려요» · the strip's «마지막으로 본 지 N분 전»), a CLI with no numbers says why in one closed
+// story 4981 (PR 4) — the computer card's «사용량» sheet: a bar per limit window (whole percent · «N시간 뒤 초기화돼요» · the strip's «마지막으로 본 지 N분 전»), a CLI with no numbers says why in one closed
 // line, a silent computer keeps its last numbers with one line that it is disconnected, every refusal has its sentence in ko AND en, and a closed sheet reads nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -47,7 +47,7 @@ const qa = (sel: string) => [...document.body.querySelectorAll(sel)];
 const text = (sel: string) => q(sel)?.textContent ?? null;
 
 describe('AgentUsageSheet (story 4981 PR 4)', () => {
-  it('a bar per window: the name, the whole percent, a meter with its value, «N시간 뒤 풀려요» and the strip\'s «마지막으로 본 지 N분 전»', async () => {
+  it('a bar per window: the name, the whole percent, a meter with its value, «N시간 뒤 초기화돼요» and the strip\'s «마지막으로 본 지 N분 전»', async () => {
     const { d, calls } = deps([json(200, answer([row({ windows: [win(), win({ kind: 'seven_day', minutes: 10_080, used_percent: 41, resets_at: iso(3 * 24 * 3_600_000) })] })]))]);
     await render(d);
     expect(calls).toEqual(['a-1']);
@@ -55,12 +55,12 @@ describe('AgentUsageSheet (story 4981 PR 4)', () => {
     expect(text('[data-testid="agent-usage-lead"]')).toBe('마지막으로 알려 준 값이에요');
     const ws = qa('[data-testid="agent-usage-window"]');
     expect(ws).toHaveLength(2);
-    expect(ws[0]!.textContent).toContain('5시간'); expect(ws[0]!.textContent).toContain('63%'); expect(ws[0]!.textContent).toContain('2시간 뒤 풀려요');
-    expect(ws[1]!.textContent).toContain('일주일'); expect(ws[1]!.textContent).toContain('41%'); expect(ws[1]!.textContent).toContain('3일 뒤 풀려요');
+    expect(ws[0]!.textContent).toContain('5시간'); expect(ws[0]!.textContent).toContain('63%'); expect(ws[0]!.textContent).toContain('2시간 뒤 초기화돼요');
+    expect(ws[1]!.textContent).toContain('일주일'); expect(ws[1]!.textContent).toContain('41%'); expect(ws[1]!.textContent).toContain('3일 뒤 초기화돼요');
     const bar = ws[0]!.querySelector('[role="meter"]')!;
     expect(bar.getAttribute('aria-valuenow')).toBe('63'); expect(bar.getAttribute('aria-valuemax')).toBe('100');
     expect((bar.firstElementChild as HTMLElement).style.width).toBe('63%');
-    expect(text('[data-testid="agent-usage-seen"]')).toBe('마지막으로 본 지 5분 전');
+    expect(text('[data-testid="agent-usage-seen"]')).toBe('5분 전에 확인했어요');
     expect(q('[data-testid="agent-usage-disconnected"]')).toBeNull();
   });
 
@@ -111,9 +111,9 @@ describe('AgentUsageSheet (story 4981 PR 4)', () => {
   it('a silent computer keeps its last numbers with their time and ONE line that it is disconnected', async () => {
     const { d } = deps([json(200, answer([row({ seen_at: iso(-3 * 3_600_000) })], { connected: false }))]);
     await render(d);
-    expect(text('[data-testid="agent-usage-disconnected"]')).toBe('연결이 끊겼어요 · 마지막으로 본 지 3시간 전');   // the 4979 strip\'s own line (the same key and the same calculation, from the computer\'s newest reading)
+    expect(text('[data-testid="agent-usage-disconnected"]')).toBe('연결이 끊겼어요 · 마지막 연결 3시간 전');   // the 4979 strip\'s own line (the same key and the same calculation, from the computer\'s newest reading)
     expect(text('[data-testid="agent-usage-percent"]')).toBe('63%');
-    expect(text('[data-testid="agent-usage-seen"]')).toBe('마지막으로 본 지 3시간 전');
+    expect(text('[data-testid="agent-usage-seen"]')).toBe('3시간 전에 확인했어요');
   });
 
   it('two accounts of one CLI are told apart by a number; a CLI with one account has no number; a window with no reset time says so', async () => {
@@ -125,7 +125,7 @@ describe('AgentUsageSheet (story 4981 PR 4)', () => {
     const heads = qa('[data-testid="agent-usage-row"] h3').map((h) => h.textContent);
     expect(heads).toEqual(['Claude · 계정 1', 'Claude · 계정 2', 'Codex']);
     const rs = qa('[data-testid="agent-usage-resets"]').map((r) => r.textContent);
-    expect(rs).toEqual(['2시간 뒤 풀려요', '풀리는 때는 몰라요', '30분 뒤 풀려요']);
+    expect(rs).toEqual(['2시간 뒤 초기화돼요', '초기화 시각은 알 수 없어요', '30분 뒤 초기화돼요']);
     expect(qa('[data-testid="agent-usage-window"]')[2]!.textContent).toContain('1시간 한도');
   });
 
@@ -163,29 +163,29 @@ describe('AgentUsageSheet (story 4981 PR 4)', () => {
     expect(qa('[data-testid="agent-usage-window"]')).toHaveLength(2);
   });
 
-  it('a window whose reset time has PASSED draws no percent and no bar — one line «풀렸어요 · 새 숫자는 다음 세션 때» (a window still running beside it keeps its bar)', async () => {
+  it('a window whose reset time has PASSED draws no percent and no bar — one line «초기화됐어요 · 새 숫자는 다음 세션 때» (a window still running beside it keeps its bar)', async () => {
     const { d } = deps([json(200, answer([row({ seen_at: iso(-3 * 24 * 3_600_000), windows: [win({ used_percent: 91, resets_at: iso(-2 * 24 * 3_600_000) }), win({ kind: 'seven_day', minutes: 10_080, used_percent: 41 })] })]))]);
     await render(d);
     const ws = qa('[data-testid="agent-usage-window"]');
     expect(ws[0]!.getAttribute('data-stale')).toBe('true');
-    expect(ws[0]!.textContent).toContain('5시간 한도'); expect(ws[0]!.textContent).toContain('풀렸어요 · 새 숫자는 다음 세션 때');
+    expect(ws[0]!.textContent).toContain('5시간 한도'); expect(ws[0]!.textContent).toContain('초기화됐어요 · 새 숫자는 다음 세션 때');
     expect(ws[0]!.textContent).not.toContain('91'); expect(ws[0]!.querySelector('[role="meter"]')).toBeNull();
     expect(ws[1]!.querySelector('[role="meter"]')?.getAttribute('aria-valuenow')).toBe('41');
-    expect(text('[data-testid="agent-usage-seen"]')).toBe('마지막으로 본 지 3일 전');
+    expect(text('[data-testid="agent-usage-seen"]')).toBe('3일 전에 확인했어요');
   });
 
-  it('the same calculation while the sheet is OPEN: a window that is freed on the screen turns into «풀렸어요» at its reset time (no re-read)', async () => {
+  it('the same calculation while the sheet is OPEN: a window that is freed on the screen turns into «초기화됐어요» at its reset time (no re-read)', async () => {
     vi.useFakeTimers();
     try {
       let nowMs = NOW;
       const calls: string[] = [];
       const d: UsageDeps = { fetch: async (id) => { calls.push(id); return json(200, answer([row({ windows: [win({ used_percent: 63, resets_at: iso(10 * 60_000) })] })])); }, now: () => nowMs };
       await render(d);
-      expect(text('[data-testid="agent-usage-percent"]')).toBe('63%'); expect(text('[data-testid="agent-usage-resets"]')).toBe('10분 뒤 풀려요');
+      expect(text('[data-testid="agent-usage-percent"]')).toBe('63%'); expect(text('[data-testid="agent-usage-resets"]')).toBe('10분 뒤 초기화돼요');
       nowMs = NOW + 10 * 60_000 + 1000;
       await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1000); });
       expect(q('[data-testid="agent-usage-percent"]')).toBeNull(); expect(q('[data-testid="agent-usage-bar"]')).toBeNull();
-      expect(text('[data-testid="agent-usage-stale"]')).toBe('풀렸어요 · 새 숫자는 다음 세션 때');
+      expect(text('[data-testid="agent-usage-stale"]')).toBe('초기화됐어요 · 새 숫자는 다음 세션 때');
       expect(calls).toHaveLength(1);
     } finally { vi.useRealTimers(); }
   });

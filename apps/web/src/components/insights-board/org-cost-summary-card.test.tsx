@@ -144,7 +144,7 @@ describe('OrgCostSummaryCard(story #3809, PR3)', () => {
     expect(container.querySelector('[data-testid="org-cost-ads-amounts"]')).toBeNull();
     // null을 어떤 형태로든(0·"null"·raw) 숫자로 새어 보이지 않는다.
     expect(container.textContent).not.toContain('null');
-    expect(container.querySelector('[data-testid="org-cost-ads-cap-reached"]')?.textContent).toBe('상한 도달 1건');
+    expect(container.querySelector('[data-testid="org-cost-ads-cap-reached"]')?.textContent).toBe('상한에 다다른 광고 1건');
   });
 
   it('생성 비용 값은 있는데 통화가 없음(서버 응답 불완전) — 실패 문구로 접는다(KRW 추정 금지, PR#3848 PO 지침②)', async () => {

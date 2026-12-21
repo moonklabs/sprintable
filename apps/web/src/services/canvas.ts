@@ -218,7 +218,7 @@ export function adaptArtifactDetail(detail: BeVisualArtifactDetail): { artifact:
 }
 
 /**
- * story #4343 — 산출물 상세 · 스토리 패널의 «버전 계보» 레일이 버전이 몇 개든 늘 한 줄(현재)만 보였다: 상세 응답
+ * story #4343 — 산출물 상세 · 스토리 패널의 «버전 기록» 레일이 버전이 몇 개든 늘 한 줄(현재)만 보였다: 상세 응답
  * (`adaptArtifactDetail`)은 현재 버전 하나뿐이라서다(dev 60e7e6cf 실측: 목록 API 8건 · 레일 1줄).
  * 현재 버전(실물)에 버전 목록 API 요약을 합쳐 **목록 수만큼** 돌려준다 — 나머지는 `contentLoaded: false`(고를 때 받음).
  * 목록이 없거나(실패) 비면 현재 하나 그대로(«첨부 없음»과 같은 정직한 폴백). 목록이 아직 현재 버전을 못 따라왔으면 현재를 덧붙인다.

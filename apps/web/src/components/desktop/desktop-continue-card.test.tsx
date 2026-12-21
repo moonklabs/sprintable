@@ -19,7 +19,7 @@ let container: HTMLDivElement;
 let root: Root;
 const assign = vi.fn();
 
-function mount(locale: 'ko' | 'en', returnApp: 'dev' | 'check' | null = null) {
+function mount(locale: 'ko' | 'en', returnApp: 'dev' | 'check' | 'lane' | 'measure' | null = null) {
   const messages = locale === 'ko' ? koMessages : enMessages;
   act(() => {
     root.render(
@@ -52,7 +52,7 @@ describe('DesktopContinueCard', () => {
     mount('ko');
     expect(container.querySelector('[data-testid=continue-account]')?.textContent).toBe('jay@example.com 계정으로 로그인해요.');
     expect(container.textContent).toContain('이 컴퓨터의 Sprintable 앱이 이 계정으로 로그인돼요');
-    expect(container.textContent).toContain('앱에서 직접 시작한 게 아니라면 열지 마세요'); // Yuna: what «직접 연» meant was ambiguous
+    expect(container.textContent).toContain('앱에서 직접 시작한 게 아니라면 열지 말아 주세요'); // Yuna: what «직접 연» meant was ambiguous
     expect(button('열기')).toBeTruthy();
     expect(button('로그아웃하고 다른 계정으로')).toBeTruthy();
     act(() => root.unmount()); root = createRoot(container);
@@ -79,6 +79,20 @@ describe('DesktopContinueCard', () => {
     expect(submit.textContent).toBe('열기');
     expect(submit.hasAttribute('disabled')).toBe(false); // a disabled-until-hydrated button would be the same «nothing happens»
     expect(html).not.toContain('onClick');
+  });
+
+  it('[5153] the Lane and Measure apps: the form carries their own return_app (each exactly, nothing else changes)', () => {
+    for (const app of ['lane', 'measure'] as const) {
+      const html = renderToStaticMarkup(
+        <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
+          <DesktopContinueCard account="jay@example.com" start={{ challenge: CH, returnApp: app }} here={HERE} />
+        </NextIntlClientProvider>,
+      );
+      const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+      const form = doc.querySelector('form[data-testid=continue-form]') as HTMLFormElement;
+      const fields = Object.fromEntries([...form.querySelectorAll('input')].map((i) => [i.getAttribute('name'), i.getAttribute('value')]));
+      expect(fields, app).toEqual({ code_challenge: CH, cc_method: 'S256', callback_mode: 'custom_scheme', return_app: app });
+    }
   });
 
   it('no return_app field when the app is the host\'s default; the card makes no request by itself and the press is not a fetch (the browser posts the form)', () => {

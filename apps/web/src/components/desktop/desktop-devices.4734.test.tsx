@@ -125,7 +125,7 @@ describe('[4734] «이 컴퓨터 모두 끊기» — asked big, once; all or non
     const lines = [...body.querySelectorAll('[data-testid="desktop-computers-confirm-line"]')];
     expect(lines[0].textContent).toBe('되돌릴 수 없어요.');
     expect(lines[0].className).toContain('font-semibold');
-    expect(lines[1].textContent).toBe('이 컴퓨터에서 연결한 설정 3곳이 모두 끊기고, 에이전트 3개가 멈춰요 — 더는 Sprintable 일감을 받지 않고, 조직의 에이전트 수에서도 빠져요.');
+    expect(lines[1].textContent).toBe('이 컴퓨터에서 연결한 설정 3곳이 모두 끊기고, 에이전트 3개가 멈춰요 — 더는 Sprintable 작업을 받지 않고, 조직의 에이전트 수에서도 빠져요.');
     expect(lines[2].textContent).toBe('이 컴퓨터와 페어링한 폰도 모두 이 컴퓨터를 더는 다룰 수 없어요.');
     expect(document.body.textContent).toContain('SYJ-MacBook-Pro 연결을 모두 끊을까요?');
     const confirm = q('desktop-computers-confirm-all')[0];
@@ -226,13 +226,13 @@ describe('[4734] a setup row\'s own «연결 끊기»', () => {
     await click(q('desktop-device-disconnect')[0]); // a setup of the 3-setup computer
     expect(q('desktop-devices-only-this')[0].textContent).toBe('이 설정만 끊어요 — 이 컴퓨터의 다른 설정 2곳은 그대로예요.');
     expect(q('desktop-devices-confirm-body')[0].textContent).toBe(
-      '끊으면 이 기기의 에이전트 1개가 멈춰요 — 더는 Sprintable 일감을 받지 않고, 조직의 에이전트 수에서도 빠져요. 이 설정만 끊어요 — 이 컴퓨터의 다른 설정 2곳은 그대로예요. 에이전트의 기록과 한 일은 조직에 그대로 남아요. 이 기기를 다시 쓰려면 그 기기에서 설정을 새로 해 주세요.',
+      '끊으면 이 기기의 에이전트 1개가 멈춰요 — 더는 Sprintable 작업을 받지 않고, 조직의 에이전트 수에서도 빠져요. 이 설정만 끊어요 — 이 컴퓨터의 다른 설정 2곳은 그대로예요. 에이전트의 기록과 한 일은 조직에 그대로 남아요. 이 기기를 다시 쓰려면 그 기기에서 설정을 새로 해 주세요.',
     );
     await click([...document.querySelectorAll('button')].find((b) => b.textContent === '취소')!);
     await click(q('desktop-device-disconnect')[3]); // the other computer's only setup
     expect(q('desktop-devices-only-this')).toHaveLength(0);
     expect(q('desktop-devices-confirm-body')[0].textContent).toBe(
-      '끊으면 이 기기의 에이전트 1개가 멈춰요 — 더는 Sprintable 일감을 받지 않고, 조직의 에이전트 수에서도 빠져요. 에이전트의 기록과 한 일은 조직에 그대로 남아요. 이 기기를 다시 쓰려면 그 기기에서 설정을 새로 해 주세요.',
+      '끊으면 이 기기의 에이전트 1개가 멈춰요 — 더는 Sprintable 작업을 받지 않고, 조직의 에이전트 수에서도 빠져요. 에이전트의 기록과 한 일은 조직에 그대로 남아요. 이 기기를 다시 쓰려면 그 기기에서 설정을 새로 해 주세요.',
     );
   });
 

@@ -6,10 +6,10 @@ import ko from '../../../../../../../messages/ko.json';
 // (backend DocRevision: one snapshot on denied → draft) — not a count of saves, so 0 is right for a fresh doc; the WORDS made it read as «0 edits». The header now says what the
 // number is, and nothing while there is none (the reading header already hid the zero).
 describe('editor header — the revisions number says what it counts (story 4906)', () => {
-  it('⭐words: «이전 판 N개» / «N earlier versions» (not «수정 이력» / «revisions»)', () => {
+  it('⭐words: «이전 버전 N개» / «N earlier versions» (not «수정 이력» / «revisions»)', () => {
     const koMeta = (ko as unknown as { docs: Record<string, string> }).docs.docMetaRevisions;
     const enMeta = (en as unknown as { docs: Record<string, string> }).docs.docMetaRevisions;
-    expect(koMeta).toBe('이전 판 {count}개');
+    expect(koMeta).toBe('이전 버전 {count}개');
     expect(enMeta).toBe('{count, plural, one {# earlier version} other {# earlier versions}}');
     expect(koMeta).not.toContain('수정 이력');
     expect(enMeta).not.toMatch(/revision/i);

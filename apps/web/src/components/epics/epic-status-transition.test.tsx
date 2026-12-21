@@ -98,7 +98,7 @@ describe('EpicStatusTransition — 구조화 에러 표면화(story #2013 리뷰
     await mount(onTransitioned);
     await clickTransitionToDone();
 
-    expect(container.textContent).toContain('상태 변경 실패'); // transitionFailedTitle
+    expect(container.textContent).toContain('상태를 바꾸지 못했어요'); // transitionFailedTitle
     expect(container.textContent).toContain('HUMAN_CONFIRM_REQUIRED'); // 코드 verbatim
     expect(container.textContent).toContain('이 전이는 사람의 확인이 필요합니다'); // 메시지 verbatim
     expect(onTransitioned).not.toHaveBeenCalled();
@@ -114,7 +114,7 @@ describe('EpicStatusTransition — 구조화 에러 표면화(story #2013 리뷰
     await mount(onTransitioned);
     await clickTransitionToDone();
 
-    expect(container.textContent).toContain('상태 변경 실패');
+    expect(container.textContent).toContain('상태를 바꾸지 못했어요');
     expect(container.textContent).toContain('INVALID_EPIC_TRANSITION');
     expect(container.textContent).toContain('이 상태로는 전이할 수 없습니다');
     expect(onTransitioned).not.toHaveBeenCalled();
@@ -184,6 +184,6 @@ describe('EpicStatusTransition — gate 생성·승인 대기(story #2013 PO not
 
     expect(container.textContent).toContain('승인 대기'); // transitionPending
     expect(onTransitioned).not.toHaveBeenCalled(); // 낙관적 반영 X
-    expect(container.textContent).not.toContain('상태 변경 실패'); // 에러 토스트 오탐 0
+    expect(container.textContent).not.toContain('상태를 바꾸지 못했어요'); // 에러 토스트 오탐 0
   });
 });

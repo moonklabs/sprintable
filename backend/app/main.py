@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import re
 import sys
 import uuid
@@ -45,6 +46,19 @@ from app.models.conversation import MessageContentTooLong
 # 것이지 이 커밋의 누락이 아니다.
 configure_logging(json_logs=not settings.is_really_local)
 _logger = logging.getLogger(__name__)
+
+
+def _wp_pipe_line_on() -> bool:
+    """story 5153 — the work-space pipe line (route · registry · guard) is on only when `WP_PIPE_ENABLED` is on AND exactly one worker is certain: the pipe state is one
+    process's memory (design v3 §5). More than one worker (or a worker count nobody can read) leaves it off, with one log line."""
+    import os
+
+    from app.services.wp_pipe_guard import pipe_line_allowed
+
+    on = pipe_line_allowed(settings.wp_pipe_enabled, sys.argv, os.environ)
+    if settings.wp_pipe_enabled and not on:
+        logging.getLogger(__name__).warning("wp_pipe_disabled_multiple_workers: WP_PIPE_ENABLED is on but a single worker is not certain — the pipe line stays off")
+    return on
 
 
 @asynccontextmanager
@@ -169,6 +183,14 @@ async def lifespan(app: FastAPI):
 
         delivery_dispatcher_task = asyncio.create_task(delivery_dispatcher_loop())
 
+    if _wp_pipe_line_on():  # story 5153 10b-3a — the work-space pipe line: the guard (one supervised task) + the host-stream service; with the line off none of it exists
+        from app.services import wp_pipe_wiring as _wp_wiring_start
+
+        try:
+            await _wp_wiring_start.start()
+        except Exception:  # a pipe line that could not start must not take the server down: no service exists, the route answers like a missing path, and no offer is taken (nothing keeps the registry's guard clock)
+            logging.getLogger(__name__).exception("wp_pipe_start_failed: the pipe line stays off")
+
     lift_sweep_task = None
     if not _os.environ.get("PYTEST_CURRENT_TEST"):
         from app.services.desktop_limit_notice import lift_sweep_loop  # story 4781: the «working again» line waits for the hold, the sweep tells it when no report comes
@@ -186,6 +208,11 @@ async def lifespan(app: FastAPI):
     from app.core import pool_holders as _pool_holders  # story #4864 — names whoever keeps a pooled connection too long (logs only; changes nothing)
 
     pool_holders_task = _pool_holders.start_watch()  # None under pytest / when switched off (the guard lives in start_watch, so a test can see the lifespan call it)
+    door_task = None
+    if os.environ.get("WP_DOOR_FD"):  # story 5216 (S7c-2): the session door — only a server the supervisor started as the door has this variable; nothing else imports or opens anything
+        from app.services import gateway_door_main as _gateway_door
+
+        door_task = _gateway_door.start_from_env()
     try:
         yield
     finally:
@@ -212,14 +239,20 @@ async def lifespan(app: FastAPI):
             lift_sweep_task.cancel()
         if embedded_timers_task is not None:
             embedded_timers_task.cancel()
-        if settings.wp_pipe_enabled:  # story 5153 — every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
-            from app.services import wp_pipe_registry as _wp_reg
+        if _wp_pipe_line_on():  # story 5153 — the guard's task is cancelled and awaited, every stream and every pipe this process holds is closed (the restart rule: nothing hangs on a process that is going away)
+            from app.services import wp_pipe_wiring as _wp_wiring
 
-            await _wp_reg.registry().aclose()
+            await _wp_wiring.stop()
         if pool_holders_task is not None:
             pool_holders_task.cancel()
             try:
                 await pool_holders_task  # cancelled AND awaited: nothing is left running when the lifespan returns
+            except asyncio.CancelledError:
+                pass
+        if door_task is not None:  # story 5216 (S7c-2): the door closes whole (key erased, socket closed) before the process goes
+            door_task.cancel()
+            try:
+                await door_task
             except asyncio.CancelledError:
                 pass
         try:
@@ -760,10 +793,22 @@ app.include_router(auth_native_bootstrap.router)
 app.include_router(desktop_setup.router)  # story #4424 — setup-codes/exchange take no login
 app.include_router(desktop_mac_link.router)  # story 4714 AC2 — mails the signed-in person a Mac link (own address only · counted per person)
 app.include_router(desktop_relay.router)  # story #4529 — the device relay (device token only)
-if settings.wp_pipe_enabled:  # story 5153 — the work-space pipe connect route; not registered while the flag is off (default)
+if _wp_pipe_line_on():  # story 5153 — the work-space pipe connect route; not registered while the flag is off (default) or more than one worker could run (the pipe state is one process's memory)
     from app.routers import wp_pipe as _wp_pipe
 
     app.include_router(_wp_pipe.router)
+    from app.routers import wp_host_stream as _wp_host_stream  # story 5153 10b-3a — the computer's stream (`/api/v2/desktop/relay/wp/stream`); with the line off the path does not exist
+
+    app.include_router(_wp_host_stream.router)
+    from app.routers import wp_offer as _wp_offer  # story 5153 10b-3b — a phone's offer door (`POST /api/v2/desktop/computers/{id}/wp/pipes`); with the line off the path does not exist
+
+    app.include_router(_wp_offer.router)
+    from app.routers import wp_exchange as _wp_exchange  # story 5153 10c-1 — the exchange door (`POST /api/v2/desktop/relay/wp/exchange`, the computer's device token): an x_id is spent for a session; with the line off the path does not exist
+
+    app.include_router(_wp_exchange.router)
+    from app.routers import wp_host_key as _wp_host_key  # story 5153 connect step C1 — the computer registers its signing key (`PUT /api/v2/desktop/relay/wp/host-key`, device token, write-once); with the line off the path does not exist
+
+    app.include_router(_wp_host_key.router)
 app.include_router(remote_control.router)  # story #4535 — the org's «원격 제어» switch
 app.include_router(desktop_endpoints.router)  # story #4801 — the addresses a device's agents use now (the app refreshes its stored ones)
 app.include_router(agent_permissions.router)  # story #4533 — an agent's permission request · the phones that answer

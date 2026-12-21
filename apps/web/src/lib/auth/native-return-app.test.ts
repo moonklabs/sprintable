@@ -47,6 +47,28 @@ describe('native-return-app — story #4626', () => {
     expect(appReturnUrl(new URLSearchParams('code=abc123'))).toBe('ai.sprintable:/oauth-return?code=abc123');
   });
 
+  // story 5153 (PO 12-18): «Sprintable Dev Lane» and «Sprintable Dev Measure» are their own apps — each its own scheme, never the check app's
+  it('[5153] `lane` and `measure` are in the table with their own scheme; no two apps share one (and none is the default)', () => {
+    expect(nativeReturnApp('lane')).toBe('lane');
+    expect(nativeReturnApp('measure')).toBe('measure');
+    expect(appScheme('lane')).toBe('ai.sprintable.lane');
+    expect(appScheme('measure')).toBe('ai.sprintable.measure');
+    const four = (['check', 'dev', 'lane', 'measure'] as const).map((a) => appScheme(a));
+    expect(new Set(four).size).toBe(4);
+    expect(four).not.toContain(appScheme(null));
+    expect(four).not.toContain('ai.sprintable');
+    expect(appReturnUrl(new URLSearchParams('code=abc123&app=lane'))).toBe('ai.sprintable.lane:/oauth-return?code=abc123');
+    expect(appReturnUrl(new URLSearchParams('app=measure&code=abc123&state=xyz'))).toBe('ai.sprintable.measure:/oauth-return?code=abc123&state=xyz');
+    expect(appSetupLink('lane', 'reopen')).toBe('ai.sprintable.lane:/desktop/setup?intent=reopen');
+    expect(appSetupLink('measure', 'pair')).toBe('ai.sprintable.measure:/desktop/setup?intent=pair');
+    expect(appWorkdirLink('measure', 'a1111111-0000-4000-8000-000000000001')).toBe('ai.sprintable.measure:/desktop/setup?intent=workdir&member=a1111111-0000-4000-8000-000000000001');
+    // off the table: another case · padded · a scheme · look-alikes (full-width · Cyrillic «а» · zero-width space · a trailing newline) → the default; nothing of the value in the link
+    for (const v of ['Lane', 'LANE', 'MEASURE', 'Measure', ' lane', 'lane ', 'lane\n', 'measure\n', 'ai.sprintable.lane', 'ai.sprintable.measure', 'ｌａｎｅ', 'lаne', 'lane\u200b', 'lane,measure']) {
+      expect(nativeReturnApp(v), JSON.stringify(v)).toBeNull();
+      expect(appReturnUrl(new URLSearchParams({ code: 'abc', app: v })), JSON.stringify(v)).toBe('ai.sprintable:/oauth-return?code=abc');
+    }
+  });
+
   it('the setup links: none → the two from before · check → the same paths on the check app\'s scheme', () => {
     expect(appSetupLink(null)).toBe('ai.sprintable:/desktop/setup');
     expect(appSetupLink(null, 'reopen')).toBe('ai.sprintable:/desktop/setup?intent=reopen');

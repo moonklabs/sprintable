@@ -1110,7 +1110,7 @@ describe('ContentPostEditPage — story #3386(S8 발행됨·URL·행위자)', ()
 describe('ContentPostEditPage — 변형 만들기(story 15e481ce AC1)', () => {
   const ACTIVE_CONNECTION = { id: 'conn-1', channel: 'threads', account_label: '@sprintable_ai', status: 'active' };
 
-  it('⭐활성 연결이 0건이면 「변형 만들기」 자리 자체가 안 그려진다(없는 자리를 그리지 않는다)', async () => {
+  it('⭐활성 연결이 0건이면 「채널용 글 만들기」 자리 자체가 안 그려진다(없는 자리를 그리지 않는다)', async () => {
     stubFetchWithVersions([VERSION_1], undefined, undefined, { activeConnections: [] });
     await act(async () => { root.render(wrap(<ContentPostEditPage />)); });
     await flush();

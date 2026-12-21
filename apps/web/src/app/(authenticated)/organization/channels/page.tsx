@@ -726,7 +726,7 @@ function ConnectionRow({
             : t('channelTestFailed', { error: testResult.error ?? '' })}
         </p>
       ) : null}
-      {/* story #3592(§17-20 ⑧·§22-18 동형) — 행마다 같은 접근 이름(「연결 시험」·
+      {/* story #3592(§17-20 ⑧·§22-18 동형) — 행마다 같은 접근 이름(「연결 테스트」·
           「다시 연결」·「해제」)이라 보조기술 버튼 목록에서 어느 연결 행인지 못
           가른다. */}
       <div className="flex flex-wrap items-center gap-2">
@@ -784,7 +784,7 @@ function ConnectionRow({
       {disconnectError ? (
         <div data-testid="channel-disconnect-error"><Banner tone="failed">{disconnectError}</Banner></div>
       ) : null}
-      {/* story #3492 — 붙여넣기(pasted_secret) 연결만 「자격 바꾸기」를 갖는다(해제→
+      {/* story #3492 — 붙여넣기(pasted_secret) 연결만 「인증 정보 바꾸기」를 갖는다(해제→
           재연결 대신 id 불변 제자리 교체). oauth 연결은 위 재인증 버튼이 그 역할).
           자격 교체는 owner|admin(_require_owner_or_admin) — isOwnerOrAdmin. */}
       {conn.credential_kind === 'pasted_secret' ? (
@@ -830,7 +830,7 @@ function ChannelSection({
   // story #3549(§13-8②, 3547 계약) — 콜백이 2개 이상 페이지를 찾아 돌려보낸
   // 「선택 대기」. candidates=[]는 §13-8③ 0개 실패(원인 둘을 하나로 안 뭉친다).
   pendingSelection?: { pendingId: string; candidates: SelectCandidate[] };
-  // story #3743(페드루 PO 決, 2026-09-09) — 헤더 「앱 자격 등록」 메뉴에서 이 채널을
+  // story #3743(페드루 PO 決, 2026-09-09) — 헤더 「앱 인증 정보 등록」 메뉴에서 이 채널을
   // 고르면 새 흐름을 만들지 않고 이 행으로 스크롤한다(폼은 그 자리에 항상 그대로 —
   // 컴포넌트 정의 1).
   ownerName?: string;
@@ -956,7 +956,7 @@ function ChannelSection({
   const reauthHref = single ? `/api/oauth-channel/authorize?org=${orgId}&channel=${single.channel}&connection_id=${single.id}` : undefined;
   const connectHref = `/api/oauth-channel/authorize?org=${orgId}&channel=${channel}`;
 
-  // story #3743 CHANGES(②, 페드루 PO 決) — 다음 발 1: 앱 자격 없음→「앱 자격 등록」·
+  // story #3743 CHANGES(②, 페드루 PO 決) — 다음 발 1: 앱 자격 없음→「앱 인증 정보 등록」·
   // 만료 임박(다시 연결 필요)→「다시 연결」·연결됨→없음(Test/Disconnect는 ⋯ 안). 연결이
   // 2개 이상이면(어느 계정 얘기인지 한 줄로 못 줄이는 것과 같은 이유로) 다음 발 자체가
   // 모호해 「연결 관리」로 그 행 상세를 연다 — #3504/#3549 등 기존 스토리가 이미
@@ -1005,7 +1005,7 @@ function ChannelSection({
     // story #3813 PR5-b CHANGES(유나 Design REQUESTED 2026-09-12) — singleDerived.
     // status === 'provider_error'는 위 두 분기 어느 쪽에도 안 걸려 의도적으로 여기까지
     // 떨어진다(「다시 연결」 제거가 목적) — 연결이 1개면 아래 connections.length > 1도
-    // 거짓이라 결국 null(주 액션 없음). 「자격 바꾸기」는 사라지지 않는다 — ⋯ 메뉴의
+    // 거짓이라 결국 null(주 액션 없음). 「인증 정보 바꾸기」는 사라지지 않는다 — ⋯ 메뉴의
     // 「연결 관리」(menuItems, connections.length >= 1이면 항상 있다)가 행을 펼쳐
     // ReplaceCredentialCard를 그대로 보여준다.
     if (connections.length > 1) {
@@ -1229,7 +1229,7 @@ export default function OrganizationChannelsPage() {
   useEffect(() => { void load(); }, [load]);
 
   // 4913 C1 후속(PO 판정) — «설정 미완»(앱 자격이 아직 없는 OAuth 채널 · 연결 0)의 사유 문장은 채널마다 «같은 말»이라 행마다 반복하지 않는다: 둘 이상이면 목록 위 한 줄로 한 번만, 하나면 그 행 아래 그대로.
-  // (옛 «머리 앱 자격 등록 ▾» 단추 — 행으로 스크롤 + 펼침 — 는 행마다 있는 «앱 자격 등록» 단추와 같은 일(goToChannel)이라 걷었다: 행 단추가 한 자리다.)
+  // (옛 «머리 앱 자격 등록 ▾» 단추 — 행으로 스크롤 + 펼침 — 는 행마다 있는 «앱 인증 정보 등록» 단추와 같은 일(goToChannel)이라 걷었다: 행 단추가 한 자리다.)
   const configIncompleteChannels = availableChannels.filter(
     (it) => it.credential_kind === 'oauth'
       && (credentialsByChannel[it.channel]?.effective_source ?? 'none') === 'none'
@@ -1292,7 +1292,7 @@ export default function OrganizationChannelsPage() {
 
   return (
     <>
-      {/* 4913 C판 — 제목은 위 막대, 본문은 한 쪽 틀(reading). 머리 = 설명 한 줄(주 행동은 행마다 있는 «앱 자격 등록» 한 자리 — 옛 머리 단추는 같은 일이라 걷음). */}
+      {/* 4913 C판 — 제목은 위 막대, 본문은 한 쪽 틀(reading). 머리 = 설명 한 줄(주 행동은 행마다 있는 «앱 인증 정보 등록» 한 자리 — 옛 머리 단추는 같은 일이라 걷음). */}
       <OrgScreenTitle>{t('pageTitle')}</OrgScreenTitle>
       <PageFrame width="reading">
         <PageHead description={t('pageDescription')} />
@@ -1324,7 +1324,7 @@ export default function OrganizationChannelsPage() {
                 안 나는 자리) 뜻이 선다. 채널은 있는데 아직 연결 안 된 것(가장 흔한 실
                 상태 — Threads·Instagram 등)은 시안 자체가 각 행의 상태 낱말(「앱 자격
                 없음」)로 보여 준다 — 행 목록을 큰 빈 상태 블록으로 통째로 가리지 않는다
-                (가려지면 그 행의 「앱 자격 등록」 다음 발 자체가 사라진다). 걷은 것은
+                (가려지면 그 행의 「앱 인증 정보 등록」 다음 발 자체가 사라진다). 걷은 것은
                 옛 AppCredentialsCard가 채널마다 최상단에 «같은 문장»으로 4번 반복 쌓이던
                 자리(위에서 각 채널 행 안으로 옮김) — 그게 실제 반복 문제였다. */}
             {availableChannels.length === 0 ? (

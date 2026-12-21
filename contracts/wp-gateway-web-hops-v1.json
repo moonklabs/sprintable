@@ -1,0 +1,339 @@
+{
+  "about": "story 5216 (piece A): the calls the WEB makes to the backend INSIDE one web line, carrying the second computer's session token unchanged (`Authorization: Bearer <token>` — the web opens nothing, the backend is the single verifier). The web half (apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts and gateway-lines.5216.test.ts) runs the real route handler and holds its outgoing calls to this list; the backend half (backend/tests/test_5216_gateway_me_story_realdb.py) answers each of them with a real gateway token and holds the routes that take the gateway dependencies to this list. A hop added on either side without the other fails one of them.",
+  "version": 1,
+  "lines": {
+    "GET /api/stories/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}",
+        "query": [],
+        "why": "the story itself (a story of the bound project, else the 404 of no story)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/tasks",
+        "query": [
+          "story_id"
+        ],
+        "why": "the tasks of that one story (`story_id` required; nothing wider)"
+      }
+    ],
+    "GET /api/stories": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories",
+        "query": [],
+        "why": "the list: the bound project's stories whatever the query says (an `ids` batch is refused)"
+      }
+    ],
+    "GET /api/stories/backlog": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories",
+        "query": [],
+        "why": "the list: the bound project's stories whatever the query says (an `ids` batch is refused)"
+      }
+    ],
+    "GET /api/stories/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}/comments",
+        "query": [],
+        "why": "the comments of a story of the binding (another project's story is no story)"
+      }
+    ],
+    "GET /api/stories/{id}/activities": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}/activities",
+        "query": [],
+        "why": "the activities of a story of the binding (another project's story is no story)"
+      }
+    ],
+    "GET /api/stories/{id}/backlinks": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}/backlinks",
+        "query": [],
+        "why": "the sources that point at a story of the binding (a project binding sees the sources of that project only)"
+      }
+    ],
+    "GET /api/stories/{id}/references": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}/references",
+        "query": [],
+        "why": "what a story of the binding points to (a project binding sees the targets of that project only)"
+      }
+    ],
+    "POST /api/stories": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/stories",
+        "query": [],
+        "why": "create: the body names its project (required), the bound one; only the allow table's fields"
+      }
+    ],
+    "PATCH /api/stories/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/stories/{id}",
+        "query": [],
+        "why": "the story before the edit"
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v2/stories/{id}",
+        "query": [],
+        "why": "edit: only the allow table's fields, a live story of the binding"
+      }
+    ],
+    "PATCH /api/stories/{id}/status": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v2/stories/{id}/status",
+        "query": [],
+        "why": "status: a live story of the binding"
+      }
+    ],
+    "POST /api/stories/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/stories/{id}/comments",
+        "query": [],
+        "why": "comment: a live story of the binding, mentions of people of its project only"
+      }
+    ],
+    "GET /api/docs": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs",
+        "query": [],
+        "why": "the list: the bound project's docs whatever the query says (an `ids` batch is refused)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the one doc a slug names (a live doc of the binding)"
+      }
+    ],
+    "GET /api/docs/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the doc itself (a live doc of the binding, else the 404 of no doc — never the other-organization fallback)"
+      }
+    ],
+    "GET /api/docs/{id}/summary": [
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the doc itself; the web keeps `id` · `title` · `slug`"
+      }
+    ],
+    "GET /api/docs/{id}/updated-at": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "the doc itself; the web keeps `updated_at`"
+      }
+    ],
+    "GET /api/docs/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}/comments",
+        "query": [],
+        "why": "the comments of a live doc of the binding"
+      }
+    ],
+    "GET /api/docs/{id}/revisions": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}/revisions",
+        "query": [],
+        "why": "the revisions of a live doc of the binding"
+      }
+    ],
+    "GET /api/docs/{id}/backlinks": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/{id}/backlinks",
+        "query": [],
+        "why": "the sources that point at a doc of the binding (a project binding sees the sources of that project only)"
+      }
+    ],
+    "GET /api/docs/preview": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v2/docs/preview",
+        "query": [],
+        "why": "the preview of a live doc of the binding (by slug or id)"
+      }
+    ],
+    "POST /api/docs": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/docs",
+        "query": [],
+        "why": "create: `project_id` and `org_id` named by the caller (never filled in), the allow table's fields only, in the bound project"
+      }
+    ],
+    "PATCH /api/docs/{id}": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v2/docs/{id}",
+        "query": [],
+        "why": "edit a live doc of the binding, the allow table's fields only"
+      }
+    ],
+    "POST /api/docs/{id}/comments": [
+      {
+        "method": "GET",
+        "path": "/api/v2/me",
+        "query": [],
+        "why": "who and which project: the binding's organization and bound project only (null project = the whole organization)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v2/docs/{id}/comments",
+        "query": [],
+        "why": "comment on a live doc of the binding"
+      }
+    ],
+    "GET /api/event-stream": [
+      {
+        "method": "GET",
+        "path": "/api/v2/events/stream",
+        "query": [
+          "member_id",
+          "last_event_id"
+        ],
+        "why": "the event stream of the binding person's own seat: the server carries the bound project's events only and ends the stream on a revoke (the web route makes no other call, not even `/api/v2/me`)"
+      }
+    ]
+  }
+}

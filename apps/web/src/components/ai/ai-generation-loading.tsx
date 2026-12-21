@@ -28,7 +28,7 @@ export function AiGenerationLoading({
   skeleton,
   transline,
 }: {
-  /** 브랜드마크 옆에 붙는 서술("가 이번 스프린트를 훑는 중…" 등). */
+  /** 브랜드마크 옆에 붙는 서술("가 이번 스프린트를 살펴보는 중…" 등). */
   headline: string;
   steps: AiGenerationLoadingStep[];
   activeIndex: number;

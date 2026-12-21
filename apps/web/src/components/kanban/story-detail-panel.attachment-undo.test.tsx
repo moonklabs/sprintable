@@ -356,7 +356,7 @@ describe('StoryDetailPanel 첨부 삭제 되돌리기([SID:4345])', () => {
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
     await settle();
     expect(patches).toHaveLength(1);
-    expect(container.textContent).toContain('첨부 업로드에 실패했어요. 다시 시도해 주세요.');
+    expect(container.textContent).toContain('첨부를 올리지 못했어요. 다시 시도해 주세요.');
     expect(updates).toHaveLength(0);
   });
 

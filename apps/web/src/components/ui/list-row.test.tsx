@@ -20,7 +20,7 @@ describe('ListRow', () => {
         title="Threads"
         subtitle="@moonklabs · 3일 전 확인"
         status={<span data-testid="status">연결됨</span>}
-        action={<button type="button">앱 자격 등록</button>}
+        action={<button type="button">앱 인증 정보 등록</button>}
         menu={<button type="button" aria-label="더보기">⋯</button>}
       >
         <p data-testid="extra">펼침 콘텐츠</p>
@@ -29,7 +29,7 @@ describe('ListRow', () => {
     expect(container.textContent).toContain('Threads');
     expect(container.textContent).toContain('@moonklabs · 3일 전 확인');
     expect(container.querySelector('[data-testid="status"]')?.textContent).toBe('연결됨');
-    expect(container.textContent).toContain('앱 자격 등록');
+    expect(container.textContent).toContain('앱 인증 정보 등록');
     expect(container.querySelector('[aria-label="더보기"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="extra"]')?.textContent).toBe('펼침 콘텐츠');
     await act(async () => { root.unmount(); });

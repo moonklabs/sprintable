@@ -57,7 +57,7 @@ describe('sprint board card', () => {
     expect(frame()!.dataset.cardState).toBe('ready');
     expect(container.textContent).toContain('11월 스프린트');
     expect([count('backlog'), count('ready-for-dev'), count('in-progress'), count('in-review'), count('done')]).toEqual(['2', '1', '1', '1', '3']);
-    expect(container.textContent).toContain('장 8개'); // 8 of the five columns — the unknown one is not in the total
+    expect(container.textContent).toContain('스토리 8개'); // 8 of the five columns — the unknown one is not in the total
     expect(Array.from(container.querySelectorAll('[data-column]')).map((e) => (e as HTMLElement).dataset.column)).toEqual(['backlog', 'ready-for-dev', 'in-progress', 'in-review', 'done']); // the board reads left to right as the work flows
   });
   it('lists at most three of the stories being worked on (in progress or in review), with their numbers — and none from the other columns', async () => {
@@ -70,7 +70,7 @@ describe('sprint board card', () => {
     expect(now.textContent).toContain('102');
     expect(now.textContent).not.toContain('대기 장'); expect(now.textContent).not.toContain('끝난 장');
   });
-  it('no story in the sprint → the empty card · no work in progress → no «지금 하는 장» block', async () => {
+  it('no story in the sprint → the empty card · no work in progress → no «지금 진행 중인 스토리» block', async () => {
     stub({ stories: json(200, { data: [] }) });
     await show();
     expect(frame()!.dataset.cardState).toBe('empty');
@@ -82,7 +82,7 @@ describe('sprint board card', () => {
   it('a board with more than one page says so — the total AND every column are shown with «+» (a lower bound), never a wrong exact number', async () => {
     stub({ stories: json(200, { data: [story(1, 'backlog')], meta: { limit: KANBAN_PAGE, hasMore: true, nextCursor: 'x' } }) });
     await show();
-    expect(container.textContent).toContain('장 1개+');
+    expect(container.textContent).toContain('스토리 1개+');
     expect([count('backlog'), count('done')]).toEqual(['1+', '0+']);
     stub({ stories: json(200, { data: [story(1, 'backlog')], meta: { limit: KANBAN_PAGE, hasMore: false } }) });
     await show();
@@ -92,7 +92,7 @@ describe('sprint board card', () => {
     stub({ stories: json(200, { data: [story(1, 'backlog'), { ...story(2, 'in-progress', '제외된 장'), is_excluded: true }, { ...story(3, 'done'), is_excluded: true }, story(4, 'in-progress', '보이는 장')] }) });
     await show();
     expect([count('backlog'), count('in-progress'), count('done')]).toEqual(['1', '1', '0']);
-    expect(container.textContent).toContain('장 2개'); expect(container.textContent).toContain('보이는 장'); expect(container.textContent).not.toContain('제외된 장');
+    expect(container.textContent).toContain('스토리 2개'); expect(container.textContent).toContain('보이는 장'); expect(container.textContent).not.toContain('제외된 장');
   });
   it('«not found» of the sprint (404) · «not yours» of its stories (403) look EXACTLY the same, with no «try again»', async () => {
     const seen: string[] = [];

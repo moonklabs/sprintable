@@ -281,6 +281,12 @@ async def _seat_usage(session: AsyncSession, org_id, *, include_pending_invites:
                 "(SELECT COUNT(*) FROM org_members WHERE org_id = :oid AND deleted_at IS NULL)"
                 " + (SELECT COUNT(*) FROM org_invites"
                 "     WHERE organization_id = :oid AND status = 'pending' AND expires_at > now())"
+                # story 5216 (S2): an invitation of a second computer's person who has no seat here yet will take one when it is confirmed — it counts like a pending e-mail invitation
+                " + (SELECT COUNT(DISTINCT gi.account_user_id) FROM gateway_invitations gi"
+                "     WHERE gi.org_id = :oid AND ((gi.state = 'locked' AND EXISTS (SELECT 1 FROM gateway_bindings gb WHERE gb.id = gi.binding_id AND gb.state = 'pending' AND gb.lease_expires_at > clock_timestamp()))"
+                "            OR (gi.state = 'open' AND gi.expires_at > clock_timestamp()))"
+                "       AND (gi.project_id IS NULL OR EXISTS (SELECT 1 FROM projects gp WHERE gp.id = gi.project_id AND gp.deleted_at IS NULL))"
+                "       AND NOT EXISTS (SELECT 1 FROM org_members om WHERE om.org_id = gi.org_id AND om.user_id = gi.account_user_id AND om.deleted_at IS NULL))"
             ),
             {"oid": str(org_id)},
         )

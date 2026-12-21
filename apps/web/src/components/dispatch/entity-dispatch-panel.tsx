@@ -157,7 +157,7 @@ export function EntityDispatchPanel({
         <NativeSelect
           value={assigneeId}
           onChange={(e) => setAssigneeId(e.target.value)}
-          // 4908 — ds NativeSelect(경계 line-control · 바탕 sunk · 초점 링). 폭 16rem 속성 칸에서 고르기 칸이 «담당자 선…»으로 잘리던 것: 틀(className은 바깥 틀에 걸린다)이 11rem(min-w-44) 밑으로는 줄지 않는다 — 모자라면 «이벤트 전달» 단추가 아래 줄로 내려가고 고르기 칸이 줄 전체를 쓴다(넓은 곳에서는 예전처럼 한 줄).
+          // 4908 — ds NativeSelect(경계 line-control · 바탕 sunk · 초점 링). 폭 16rem 속성 칸에서 고르기 칸이 «담당자 선…»으로 잘리던 것: 틀(className은 바깥 틀에 걸린다)이 11rem(min-w-44) 밑으로는 줄지 않는다 — 모자라면 «에이전트에 전달» 단추가 아래 줄로 내려가고 고르기 칸이 줄 전체를 쓴다(넓은 곳에서는 예전처럼 한 줄).
           className="min-w-44 flex-1"
         >
           <option value="">{t('assigneeSelectPlaceholder')}</option>

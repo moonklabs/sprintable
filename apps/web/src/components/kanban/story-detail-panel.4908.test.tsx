@@ -361,7 +361,7 @@ describe('4908 카드 상세 — 접힌 작업 칸 줄의 수 · 설명 없는 �
     expect(summaryText()).toBe('단계 4/6 · 근거 1 · 대화 0');
   });
 
-  it('⭐설명이 없는 장: 작업 칸을 펼쳐도 제목을 목표 자리에 다시 쓰지 않는다 — «설명 미기재»', async () => {
+  it('⭐설명이 없는 장: 작업 칸을 펼쳐도 제목을 목표 자리에 다시 쓰지 않는다 — «설명 없음»', async () => {
     await mountStory({ ...story, description: null, trust_stage: 'running' } as KanbanStory);
     await act(async () => { container.querySelector<HTMLElement>('[data-testid="workcell-fold-toggle"]')!.click(); });
     expect(container.textContent).toContain(koMessages.workcell.briefGoalMissing);

@@ -38,7 +38,7 @@ async function build() {
     },
     bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent', jsx: 'automatic',
     tsconfig: path.join(WEB, 'tsconfig.json'),
-    define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"', 'process.env.NEXT_PUBLIC_OAUTH_ENABLED': '"true"' },
+    define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_APP_URL': '"https://app.sprintable.ai"' },
     plugins: [
       { name: 'login-4891-stubs', setup(b) {
         b.onResolve({ filter }, (a) => ({ path: a.path, namespace: 'stub4891l' }));
@@ -64,6 +64,7 @@ async function open(page: Page, width: number, height: number) {
     if (url.pathname === '/') {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div></body></html>` });
     }
+    if (url.pathname === '/api/auth/providers') return route.fulfill({ contentType: 'application/json', body: '{"data":{"google":true,"apple":true}}' }); // story 5182 AC3: the page draws Google only after the server says it works
     return route.fulfill({ status: 404, body: '{}' });
   });
   // the page's other modules read `process.env.NEXT_PUBLIC_*` (the Firebase flag …): an empty env is the answer «not set»
@@ -73,6 +74,7 @@ async function open(page: Page, width: number, height: number) {
   await page.addScriptTag({ content: js });
   await page.evaluate(() => (window as unknown as { __mount: () => void }).__mount());
   await page.getByTestId('login-bottom').waitFor();
+  await page.locator('a[href^="/auth/login?provider=google"]').waitFor(); // (drawn once the server has answered)
   await page.getByTestId('login-mac-app-offer').waitFor();
 }
 
@@ -157,7 +159,7 @@ test.describe('the whole login on a touch phone (390 × 844) · a Mac user agent
     await page.getByRole('textbox', { name: '이메일' }).fill('a@b.co');
     await page.getByRole('textbox', { name: '비밀번호' }).fill('pw');
     await page.getByRole('button', { name: '로그인', exact: true }).tap();
-    await expect(page.getByRole('alert')).toContainText('로그인에 실패했어요');
+    await expect(page.getByRole('alert')).toContainText('로그인하지 못했어요');
     await expectLoginClean(page, 'login after a failed try');
   });
 });

@@ -285,6 +285,8 @@ async def resolve_bare_number_story_targets(
             Story.org_id == org_id,
             Story.project_id == project_id,
             Story.story_number.in_(numbers),
+            # story 5219: a deleted story is not a target — a bare number must not link to (or draw a card for) a story in the bin
+            Story.deleted_at.is_(None),
         )
     )).all()
     return {row.story_number: row.id for row in rows}
@@ -852,6 +854,21 @@ async def count_phantom_task_mentions(db: AsyncSession) -> int:
     return sum(1 for mid in candidate_ids if mid not in existing_ids)
 
 
+def doc_content_extracted_refs(content: str) -> list[tuple[str, uuid.UUID, str, str]]:
+    """every reference a doc's content makes — the HTML wiki link / page embed, the HTML `entity:` link and the markdown `[label](entity:type:uuid)` token, whatever `content_format` says (see
+    `reconcile_doc_mentions`, which stores exactly these). One place, so a check of «what will this text point at» (the gateway scope check) can never read fewer formats than the store does."""
+    return [
+        ("doc", target_id, form, "explicit")
+        for target_id, form in extract_doc_mention_targets(content)
+    ] + [
+        (target_type, target_id, "mention", "explicit")
+        for target_type, target_id in extract_doc_entity_ref_targets(content)
+    ] + [
+        (target_type, target_id, "mention", "explicit")
+        for target_type, target_id in extract_chat_entity_mentions(content)
+    ]
+
+
 async def reconcile_doc_mentions(
     db: AsyncSession,
     *,
@@ -928,16 +945,7 @@ async def reconcile_doc_mentions(
     # 전체) 이 함수 자체는 한 글자도 안 고쳐도 됐다 — 새로 추가한 건 extracted_refs 리스트
     # 조립에 항 하나 더한 것뿐(파서가 늘 때 이 함수를 안 고쳐도 자동으로 따라온다던 그 예언).
     # story #3858 AC1-b(2026-09-15) — 위 두 항(HTML 전용)에 마크다운 토큰 항을 더한다.
-    extracted_refs = [
-        ("doc", target_id, form, "explicit")
-        for target_id, form in extract_doc_mention_targets(content)
-    ] + [
-        (target_type, target_id, "mention", "explicit")
-        for target_type, target_id in extract_doc_entity_ref_targets(content)
-    ] + [
-        (target_type, target_id, "mention", "explicit")
-        for target_type, target_id in extract_chat_entity_mentions(content)
-    ]
+    extracted_refs = doc_content_extracted_refs(content)
     await reconcile_entity_references(
         db, org_id=org_id, source_type="doc", source_field="body", source_id=doc_id,
         extracted_refs=extracted_refs, created_by=created_by,

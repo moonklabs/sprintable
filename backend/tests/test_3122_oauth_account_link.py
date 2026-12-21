@@ -90,6 +90,7 @@ async def test_oauth_link_authorize_state_binds_current_user(monkeypatch):
 
     monkeypatch.setattr(settings, "jwt_secret", "test-jwt-secret", raising=False)
     monkeypatch.setattr(settings, "google_client_id", "test-google-client-id", raising=False)
+    monkeypatch.setattr(settings, "google_client_secret", "test-google-client-secret", raising=False)  # story 5205: a server that has Google sign-in has the id AND the secret
 
     ctx = MagicMock()
     ctx.user_id = str(uuid.uuid4())

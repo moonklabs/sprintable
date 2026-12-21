@@ -1,0 +1,18 @@
+# story 5171 — the second sshd of door mode (port 2222, user `tunnel`, two remote ports). Installed by bootstrap.sh but NOT enabled: the person who opens door mode enables it
+# (RUNBOOK «door mode»), after the `tunnel` user, its key and the host key exist.
+[Unit]
+Description=Sprintable door link — the second sshd (port 2222, one user, two remote ports)
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathIsMountPoint=/srv/sprintable
+ConditionPathExists=/etc/ssh/door_host_ed25519_key
+
+[Service]
+ExecStartPre=/usr/bin/install -d -m 0755 /run/sshd
+ExecStartPre=/usr/sbin/sshd -t -f /etc/ssh/sshd_door_config
+ExecStart=/usr/sbin/sshd -D -e -f /etc/ssh/sshd_door_config
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

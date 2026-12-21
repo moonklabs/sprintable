@@ -33,7 +33,7 @@ describe('AgentWakeNotice (#4761)', () => {
     const n = await render([{ member_id: 'a', name: 'Walk Agent' }]);
     expect(n?.textContent).toContain('이 에이전트(Walk Agent)는 새 메시지가 와도 스스로 알아채지 못해요');
     expect(n?.textContent).toContain('“새 메시지 확인하고 답해 줘”');
-    expect(n?.textContent).toContain('메시지를 보낸 뒤 에이전트가 돌고 있는 터미널에 아래 문장을 입력해 주세요');
+    expect(n?.textContent).toContain('메시지를 보낸 뒤 에이전트가 실행 중인 터미널에 아래 문장을 입력해 주세요');
     expect(n?.textContent).toContain('Mac 앱을 쓰면 이 문장 없이도 새 메시지를 에이전트에게 넘겨요');
     expect(n?.querySelector('[data-testid="agent-wake-app-link"]')?.getAttribute('href')).toContain('/desktop');
     expect(n?.className).toMatch(/info/);

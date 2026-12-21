@@ -51,14 +51,14 @@ const press = async () => { await act(async () => { toggle().click(); }); for (l
 const toast = () => container.querySelector('[role=status], [role=alert]')?.textContent ?? '';
 
 describe('[SID:4677] ⑥a — the settings section\'s toasts say the team words (ko · en)', () => {
-  it('ko: put on → «알파 팀에 넣었어요» · taken off → «알파 팀에서 뺐어요»', async () => {
+  it('ko: put on → «알파에 추가했어요» · taken off → «알파에서 제거했어요»', async () => {
     await mount('ko');
-    expect(toggle().textContent).toBe('안 들어감');
+    expect(toggle().textContent).toBe('추가 안 됨');
     await press();
-    expect(toast()).toBe('알파 팀에 넣었어요');
-    expect(toggle().textContent).toBe('들어감');
+    expect(toast()).toBe('알파에 추가했어요');
+    expect(toggle().textContent).toBe('추가됨');
     await press();
-    expect(toast()).toBe('알파 팀에서 뺐어요');
+    expect(toast()).toBe('알파에서 제거했어요');
   });
 
   it('en: put on → «On the 알파 team now» · taken off → «Taken off the 알파 team» (no Korean sentence on an English screen)', async () => {
@@ -73,7 +73,7 @@ describe('[SID:4677] ⑥a — the settings section\'s toasts say the team words 
     post = { status: 500 };
     await mount('ko');
     await press();
-    expect(toast()).toBe('알파 팀에 넣지 못했어요 — 다시 눌러 주세요');
+    expect(toast()).toBe('알파에 추가하지 못했어요 — 다시 눌러 주세요');
     act(() => root.unmount()); root = createRoot(container);
     await mount('en');
     await press();
@@ -88,6 +88,6 @@ describe('[SID:4677] ⑥a — the settings section\'s toasts say the team words 
     await mount('ko');
     await press();
     await press();
-    expect(toast()).toBe('알파 팀에서 빼지 못했어요 — 다시 눌러 주세요');
+    expect(toast()).toBe('알파에서 제거하지 못했어요 — 다시 눌러 주세요');
   });
 });

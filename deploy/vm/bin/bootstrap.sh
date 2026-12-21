@@ -68,7 +68,7 @@ fi
 
 echo "== tooling → /opt/sprintable"
 install -d -m 0755 /opt/sprintable/bin /opt/sprintable/releases /opt/sprintable/runtime /etc/sprintable
-for f in deployer.py render_env.py lib.sh backup.sh restore.sh restore-check.sh rowcounts.sh rowcounts.sql dump-source.sh front-door.sh check-signing.sh install-ops-agent-config.sh gateway-db-firewall.sh; do
+for f in deployer.py render_env.py lib.sh backup.sh restore.sh restore-check.sh rowcounts.sh rowcounts.sql dump-source.sh front-door.sh door-mode.sh check-signing.sh install-ops-agent-config.sh gateway-db-firewall.sh; do
   install -m 0755 "$src/bin/$f" "/opt/sprintable/bin/$f"
 done
 # releases already on this VM were checked against the compose copy that is installed NOW (before this run replaces it): remember that per release (deployer.py, COMPOSE_STAMP), so that a compose change
@@ -82,6 +82,9 @@ if [ -f /opt/sprintable/bin/compose.yml ]; then
 fi
 # the compose file the deployer holds bundles to: a bundle whose compose.yml differs from this copy is refused (changing compose = re-run this script)
 install -m 0644 "$src/compose.yml" /opt/sprintable/bin/compose.yml
+# story 5171 — door mode: the Caddyfile bin/door-mode.sh puts in place on request, and the config of the second sshd (its unit is installed below with the others and is NOT enabled here)
+install -m 0644 "$src/Caddyfile.door" /opt/sprintable/bin/Caddyfile.door
+install -m 0644 "$src/door-sshd_config" /etc/ssh/sshd_door_config
 for f in "$src"/systemd/*; do install -m 0644 "$f" "/etc/systemd/system/$(basename "$f")"; done
 python3 - "$env_name" "$project" "$deploy_bucket" "$backups_bucket" "$acme_email" <<'PY'
 import json, sys

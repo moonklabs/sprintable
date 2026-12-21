@@ -127,6 +127,20 @@ describe('GET /auth/login — native OAuth-start branch', () => {
     }
   });
 
+  it('[5153] return_app=lane · measure (native) → the cookie «lane» · «measure» (each exactly) · look-alikes → no cookie', async () => {
+    const appCookie = () => h.cookiesSetMock.mock.calls.find((c) => c[0] === 'oauth_native_return_app_google');
+    for (const app of ['lane', 'measure']) {
+      h.cookiesSetMock.mockReset();
+      await GET(makeRequest({ provider: 'google', native: '1', code_challenge: VALID_CHALLENGE, callback_mode: 'custom_scheme', return_app: app }));
+      expect(appCookie()?.[1], app).toBe(app);
+    }
+    for (const off of ['LANE', ' lane', 'lane ', 'Measure', 'measure\n', 'ai.sprintable.lane', 'ai.sprintable.measure']) {
+      h.cookiesSetMock.mockReset();
+      await GET(makeRequest({ provider: 'google', native: '1', code_challenge: VALID_CHALLENGE, callback_mode: 'custom_scheme', return_app: off }));
+      expect(appCookie(), off).toBeUndefined();
+    }
+  });
+
   it('[4626 · Kadir 08:18Z] a native start without return_app (or off the table) drops a return_app cookie an earlier start left', async () => {
     const starts: Record<string, string>[] = [{}, { return_app: 'evil' }, { return_app: 'Check' }];
     for (const q of starts) {

@@ -8,7 +8,7 @@ kept here is for counting, showing and matching a pairing, never for trust. The 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -120,6 +120,9 @@ class RemoteDevice(Base):
         UUID(as_uuid=True), ForeignKey("refresh_tokens.id", ondelete="SET NULL", name="fk_remote_devices_session_token_id"),
         nullable=True,
     )
+    # alembic 0515 (story 5153 · session exchange 10b-2): this key's «incarnation» — the DATABASE raises it (trigger) when `member_id` or `revoked_at` changes, never the code. The work-space pipe's guard
+    # compares the number a pipe was offered under with this one; A→B→A raises it twice. Nothing writes it here.
+    generation: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
 
 
 class RemoteDevicePairing(Base):
@@ -142,6 +145,8 @@ class RemoteDevicePairing(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     removal_acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # alembic 0515 (story 5153 · session exchange 10b-2): this pair's «incarnation» — raised by the database (trigger) when `removed_at` or `paired_at` changes; the computer's repeated, unchanged snapshot raises nothing
+    generation: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
 
 
 class RemoteDevicePairingOffer(Base):

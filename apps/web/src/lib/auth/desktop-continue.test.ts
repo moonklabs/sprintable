@@ -14,13 +14,13 @@ describe('parseContinueStart', () => {
   });
 
   it.each([
-    ['dev', 'dev'], ['check', 'check'],
+    ['dev', 'dev'], ['check', 'check'], ['lane', 'lane'], ['measure', 'measure'],
   ] as const)('return_app=%s is in the table', (v, expected) => {
     expect(parseContinueStart(q({ ...good, return_app: v }))).toEqual({ challenge: CH, returnApp: expected });
   });
 
   it.each([
-    ['prod'], ['DEV'], ['Check'], [''], ['ai.sprintable'], ['dev '], ['https://evil.example'],
+    ['prod'], ['DEV'], ['Check'], ['Lane'], ['MEASURE'], ['lane '], ['measure\n'], ['ai.sprintable.lane'], [''], ['ai.sprintable'], ['dev '], ['https://evil.example'],
   ])('return_app=%j is off the table → the whole start is refused (never defaulted)', (v) => {
     expect(parseContinueStart(q({ ...good, return_app: v }))).toBeNull();
   });
@@ -54,7 +54,7 @@ describe('parseContinueStart', () => {
 
 describe('continueQuery · continueReturnPath', () => {
   it('the page keeps the start in its own address, and what it parses back is the same start', () => {
-    for (const returnApp of [null, 'dev', 'check'] as const) {
+    for (const returnApp of [null, 'dev', 'check', 'lane', 'measure'] as const) {
       const start = { challenge: CH, returnApp };
       expect(parseContinueStart(new URLSearchParams(continueQuery(start)))).toEqual(start);
     }
@@ -73,5 +73,7 @@ describe('continueQuery · continueReturnPath', () => {
     expect(continueReturnPath('abc_DEF-123', null)).toBe('/native/oauth-return?code=abc_DEF-123');
     expect(continueReturnPath('abc_DEF-123', 'dev')).toBe('/native/oauth-return?code=abc_DEF-123&app=dev');
     expect(continueReturnPath('a b&c', 'check')).toBe('/native/oauth-return?code=a+b%26c&app=check');
+    expect(continueReturnPath('abc_DEF-123', 'lane')).toBe('/native/oauth-return?code=abc_DEF-123&app=lane');
+    expect(continueReturnPath('abc_DEF-123', 'measure')).toBe('/native/oauth-return?code=abc_DEF-123&app=measure');
   });
 });

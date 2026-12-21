@@ -47,12 +47,20 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # of memory`로 죽었다(123초 · old space 1715/2018MB). Node는 힙 상한을 지정하지 않으면 머신 메모리로 정한다 —
 # Cloud Build E2_HIGHCPU_8(8GB)에선 ≈2GB(node:20-alpine 실측 2096MB)라, 코드가 늘며 그 선에 닿았다. 8GB 머신에서
 # 6GB를 준다. 이 builder 스테이지의 ENV라 아래 runner 이미지엔 안 실린다(런타임 힙은 Cloud Run 메모리 기준 그대로).
-ENV NODE_OPTIONS=--max-old-space-size=6144
+# story 5171 — the same limit as a build argument; the DEFAULT is unchanged (6144), and Cloud Build (cloudbuild.yaml, cloudbuild-vm.yaml) passes nothing, so it builds exactly as before. A machine whose
+# Docker VM is smaller than 8 GB builds with `--build-arg NEXT_BUILD_HEAP_MB=4096` (story 5156: on a 7.75 GiB Docker VM 6144 made the VM itself run out of memory, «cannot allocate memory», exit 137).
+# The shared Mac's dev deployer (a team tool, not in this repository) passes it; so does anyone who builds this image on a small machine.
+ARG NEXT_BUILD_HEAP_MB=6144
+ENV NODE_OPTIONS=--max-old-space-size=${NEXT_BUILD_HEAP_MB}
+# story 5171 — `next build` starts one worker per CPU minus one to collect page data and make the static pages: 9 on a 10-CPU Docker VM, each loading the whole server bundle. On a Docker VM of 8 GB (7.75 GiB seen
+# by the build, ~5 GB free beside the stack that runs there) nine workers ran it out of memory («cannot allocate memory», `pnpm build` rc 1): the free memory fell to 88 MB; with three workers the same build's lowest
+# was 422 MB. `next.config.ts` turns this argument into `experimental.cpus`. EMPTY by default = Next's own count, exactly the build Cloud Build has always made (it passes nothing); the machine that needs fewer passes it
+# with `--build-arg NEXT_BUILD_CPUS=<n>` (a positive whole number — anything else fails the build, it is never ignored). It is a builder-stage value like the heap and does not reach the runtime image.
+ARG NEXT_BUILD_CPUS=""
+ENV NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS}
 # rewrites()가 빌드 시점에 routes-manifest.json으로 베이크인되므로 ARG로 주입 필요
 ARG NEXT_PUBLIC_FASTAPI_URL
 ENV NEXT_PUBLIC_FASTAPI_URL=${NEXT_PUBLIC_FASTAPI_URL}
-ARG NEXT_PUBLIC_OAUTH_ENABLED
-ENV NEXT_PUBLIC_OAUTH_ENABLED=${NEXT_PUBLIC_OAUTH_ENABLED}
 ARG NEXT_PUBLIC_GA4_MEASUREMENT_ID
 ENV NEXT_PUBLIC_GA4_MEASUREMENT_ID=${NEXT_PUBLIC_GA4_MEASUREMENT_ID}
 # story #2728 후속(2026-08-17) — apps/web/src/lib/ee.ts의 isEEEnabled()가 읽는 빌드타임
@@ -117,6 +125,11 @@ RUN addgroup --system --gid 1001 nodejs && \
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+
+# story 5171 — the door files (story 5152 adds the ownership-proof door, embedded-owner-proof.cjs). A server host (the Mac dev copy, a person's own computer) starts the same image with `node apps/web/embedded-entry.cjs` (the API relay, then the Host / cross-site /
+# body-budget guard, then server.js) and the embedded switch set. The files are plain CommonJS with no dependencies, next to the standalone server.js. CMD below stays server.js: on a hosted build
+# the switch is not set, nothing here is loaded and nothing changes (apps/web/dockerfile-door-files.5171.test.ts pins both). This file must not name the switch (backend test_4825 scans every deployment file for it).
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/embedded-entry.cjs /app/apps/web/embedded-host-guard.cjs /app/apps/web/embedded-owner-proof.cjs /app/apps/web/embedded-api-relay.cjs ./apps/web/
 
 # story #4513: what this image is — the commit (cloudbuild --build-arg APP_COMMIT_SHA=${COMMIT_SHA}) and the build time, read by
 # /api/health. The layer uses the build-arg, so a new commit always rebuilds it (never a cached layer's time).

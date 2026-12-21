@@ -3,7 +3,7 @@ import { proxyToFastapiWithParams } from '@/lib/fastapi-proxy';
 
 type RouteParams = { params: Promise<{ id: string; commentId: string }> };
 
-// story #3517(Phase2·FE, BE #3867 조각②) — 댓글 「작업으로 전환」. `POST /api/v2/
+// story #3517(Phase2·FE, BE #3867 조각②) — 댓글 「스토리로 전환」. `POST /api/v2/
 // organizations/{org_id}/comments/{comment_id}/follow-ups` 위임. 사람 전용
 // (COMMENT_REPLY_HUMAN_ONLY 403 — BE _require_human이 이미 강제, 이 BFF는 role을
 // 더 좁히지 않는다, publications/[publicationId]/follow-ups/route.ts와 동일 관례).

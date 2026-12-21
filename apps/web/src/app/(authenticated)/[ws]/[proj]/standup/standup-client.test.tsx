@@ -82,7 +82,7 @@ describe('StandupClient — embedded prop(story #3845 §①, TopBarSlot 싱글�
   // TopBarSlot 자체는 이 파일 상단에서 () => null로 스텁돼 있어(다른 스위트와 동형) 그
   // 안으로 넘어가는 title prop은 DOM에 안 남는다 — 이 두 테스트가 실제로 보는 것은 전혀
   // 다른 자리(TopBarSlot 호출 밖, 컴포넌트 자신의 return에 직접 있는 절 헤딩 <h2>)다.
-  it('embedded=true면 TopBarSlot 대신 절 헤딩("하루 체크인")이 DOM에 직접 뜬다', async () => {
+  it('embedded=true면 TopBarSlot 대신 절 헤딩("오늘의 스탠드업")이 DOM에 직접 뜬다', async () => {
     stubFetch();
     await mount({ embedded: true });
     expect(container.textContent).toContain(koMessages.standup.embeddedHeading);
@@ -94,7 +94,7 @@ describe('StandupClient — embedded prop(story #3845 §①, TopBarSlot 싱글�
     expect(container.textContent).not.toContain(koMessages.standup.embeddedHeading);
   });
 
-  it('embedded=true·오늘 entries 0건이면 「오늘 체크인이 아직 없어요」가 뜬다(§⑤ 빈 상태, 사람 카드 그리드는 안 가림)', async () => {
+  it('embedded=true·오늘 entries 0건이면 「오늘 스탠드업이 아직 없어요」가 뜬다(§⑤ 빈 상태, 사람 카드 그리드는 안 가림)', async () => {
     stubFetch({ entries: [] });
     await mount({ embedded: true });
     expect(container.textContent).toContain(koMessages.standup.noCheckinsToday);

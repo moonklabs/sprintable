@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// story #92f00dc4(Chat ②층 FE, doc exec-command-final-spec-92f00dc4) — 서버 집행 커맨드
+// story #92f00dc4(Chat ②층 FE, doc exec-command-final-spec-92f00dc4) — 서버에서 실행 커맨드
 // 결과 카드 실렌더 검증. #5c29454b 회귀가드와 동일 이유(정적 리뷰로는 못 잡는 렌더 결함 —
 // t.rich 태그 충돌류)로 jsdom 실마운트를 쓴다.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 describe('ServerCommandResultCard — story #92f00dc4 상태별 dot·배지', () => {
-  it('⚡ 서버 집행 배지가 항상 뜬다(런타임 커맨드 버블과 구분)', async () => {
+  it('⚡ 서버에서 실행 배지가 항상 뜬다(런타임 커맨드 버블과 구분)', async () => {
     await act(async () => {
       root.render(wrap(
         <ServerCommandResultCard
@@ -43,7 +43,7 @@ describe('ServerCommandResultCard — story #92f00dc4 상태별 dot·배지', ()
         />
       ));
     });
-    expect(container.textContent).toContain('서버 집행');
+    expect(container.textContent).toContain('서버에서 실행');
   });
 
   it('outcome=executed → success dot(bg-success)', async () => {
@@ -56,7 +56,7 @@ describe('ServerCommandResultCard — story #92f00dc4 상태별 dot·배지', ()
       ));
     });
     expect(container.querySelector('[data-testid="server-command-card"]')?.getAttribute('data-outcome')).toBe('executed');
-    expect(container.querySelector('[data-testid="server-command-outcome"]')?.textContent).toBe('집행됨'); // words, not a colour dot alone
+    expect(container.querySelector('[data-testid="server-command-outcome"]')?.textContent).toBe('실행됨'); // words, not a colour dot alone
   });
 
   it('outcome=denied → «거부됨» chip (failed tone)', async () => {

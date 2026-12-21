@@ -16,7 +16,7 @@
 // source as phone-app-store.ts): the dev web → `ai.sprintable.dev`; the production web, localhost, a test build, or an unset address →
 // `ai.sprintable` (nothing changes there). A value outside the table is «no value», so it gets the host's default, never the value itself.
 
-export type NativeReturnApp = 'check' | 'dev';
+export type NativeReturnApp = 'check' | 'dev' | 'lane' | 'measure';
 
 /** the query / cookie value an app sends — only these names mean anything */
 export const RETURN_APP_PARAM = 'app';
@@ -25,11 +25,13 @@ const DEFAULT_SCHEME = 'ai.sprintable';
 const DEV_DEFAULT_SCHEME = 'ai.sprintable.dev';
 /** the dev web's host — the only host whose default differs (the production web, `app.sprintable.ai`, keeps `ai.sprintable`) */
 const DEV_WEB_HOST = 'dev-app.sprintable.ai';
-const SCHEMES: Readonly<Record<NativeReturnApp, string>> = Object.freeze({ check: 'ai.sprintable.check', dev: 'ai.sprintable.dev' });
+// story 5153 (PO 12-18): the two Mac builds baked for the measurements — «Sprintable Dev Lane» (`lane`) and «Sprintable Dev Measure» (`measure`) — are separate apps (their own app ids) and
+// sat on the check app's scheme, so on a Mac that has them side by side a sign-in return went to whichever macOS picked (to any of the other apps). Each now has its own scheme: four apps, four schemes.
+const SCHEMES: Readonly<Record<NativeReturnApp, string>> = Object.freeze({ check: 'ai.sprintable.check', dev: 'ai.sprintable.dev', lane: 'ai.sprintable.lane', measure: 'ai.sprintable.measure' });
 
 /** the table's own entry for `value`, or null (the default) — exact match only */
 export function nativeReturnApp(value: string | null | undefined): NativeReturnApp | null {
-  return value === 'check' ? 'check' : value === 'dev' ? 'dev' : null;
+  return value === 'check' ? 'check' : value === 'dev' ? 'dev' : value === 'lane' ? 'lane' : value === 'measure' ? 'measure' : null;
 }
 
 /** story 4696: the scheme a link with no (or an off-table) `app` starts with — by this build's public address. Exactly the dev web's host

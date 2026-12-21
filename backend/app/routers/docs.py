@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_project_scoped_org_id, get_verified_org_id
+from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_current_user_or_gateway, get_project_scoped_org_id, get_project_scoped_org_id_or_gateway, get_verified_org_id, gateway_commit_guard, get_verified_org_id_or_gateway
 from app.dependencies.database import get_db, get_read_db
 from app.models.doc import Doc, DocComment, DocRevision
 from app.models.member import Member
@@ -106,12 +106,28 @@ def _get_repo(
     return DocRepository(session, org_id)
 
 
+def _get_repo_or_gateway(
+    session: AsyncSession = Depends(get_db),
+    org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
+) -> DocRepository:
+    """story 5216 (piece C1): `_get_repo` for the routes a gateway session may read (`get_project_scoped_org_id_or_gateway`); a person / key gets exactly what `_get_repo` gives."""
+    return DocRepository(session, org_id)
+
+
 # story #2451(§6 Phase3 A2): list_docs 전용 — 목록 조회는 create→self-read 흐름이 약함
 # (replica lag 0.86s, PO 승인). 다른 라우트가 공유하는 위 _get_repo(get_db)는 그대로.
 def _get_repo_read(
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_project_scoped_org_id),
 ) -> DocRepository:
+    return DocRepository(session, org_id)
+
+
+def _get_repo_read_or_gateway(
+    session: AsyncSession = Depends(get_read_db),
+    org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
+) -> DocRepository:
+    """story 5216 (piece C1): `_get_repo_read` for the list a gateway session may read."""
     return DocRepository(session, org_id)
 
 
@@ -154,9 +170,13 @@ async def list_docs(
         ),
     ),
     response: Response = None,  # type: ignore[assignment]
-    repo: DocRepository = Depends(_get_repo_read),
-    auth: AuthContext = Depends(get_current_user),
+    repo: DocRepository = Depends(_get_repo_read_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
+    from app.services.gateway_scope import list_project_for, refuse_story_ids_batch
+
+    refuse_story_ids_batch(auth, ids)            # story 5216 (piece C1): an `ids` batch lists docs across projects — not for a gateway session
+    project_id = list_project_for(auth, project_id)   # a binding with a project lists THAT project (a different one was refused by the dependency); a whole-organization binding keeps what it named
     # story #3176 선행조건②(읽기 100개 초과 AU 계측): 이 함수의 모든 return 지점에서
     # X-Result-Count = 실제 반환 data 건수. list_docs·search_docs MCP 도구 둘 다 이 엔드포인트
     # 하나를 공유해(위 client.get("/api/v2/docs") 호출부) 여기 한 곳만 배선하면 둘 다 커버.
@@ -325,14 +345,22 @@ async def _slug_taken_409(session: AsyncSession, org_id: uuid.UUID, project_id: 
     )
 
 
-@router.post("", response_model=DocResponse, status_code=201)
+@router.post("", response_model=DocResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 C2: a gateway session's commit asks its line
 async def create_doc(
     body: DocCreate,
     background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+    request: Request = None,  # type: ignore[assignment]  # FastAPI hands the request in by its type; a direct call (a test) has no gateway session to read a body for
 ) -> DocResponse:
+    from app.services.gateway_scope import DOC_CREATE_FIELDS, project_query_in_scope, refuse_body_fields
+
+    from app.services.gateway_scope import doc_content_in_scope
+
+    await refuse_body_fields(auth, request, DOC_CREATE_FIELDS)   # story 5216 (piece C2): the allow table's fields only — any other KEY is refused, never dropped
+    project_query_in_scope(auth, body.project_id)
+    await doc_content_in_scope(session, auth, org_id, body.content)   # the text becomes references (`reconcile_doc_mentions`): a link to a thing outside the binding is refused, not stored   # a project binding creates in its own project only (`project_id`/`org_id` are required by the schema: the server never fills a default)
     await enforce_body_context(
         auth_org_id=org_id,
         body_org_id=body.org_id,
@@ -442,12 +470,13 @@ class DocPreviewResponse(BaseModel):
 async def get_doc_preview(
     q: str = Query(..., description="slug or UUID"),
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    repo: DocRepository = Depends(_get_repo),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
 ) -> DocPreviewResponse:
     from app.models.doc import Doc
     from app.models.organization import Organization
     from app.models.project import Project
+    from app.services.gateway_scope import gateway_of, story_in_scope
 
     try:
         doc_uuid = uuid.UUID(q)
@@ -459,6 +488,7 @@ async def get_doc_preview(
     doc = result.scalar_one_or_none()
 
     if doc is not None:
+        story_in_scope(auth, doc.project_id, detail="Document not found")   # story 5216 (piece C1): a gateway session previews a doc of its binding only (another project's = no doc)
         # #2168 PR-①: get_doc 과 동형 갭 — org-scope happy path 가 project 인가 없이 즉시
         # 반환하던 것을 canonical 가드로 통일(같은 이유: 링크가 project 를 실어 나르기 시작하며
         # 이 경로의 실사용 빈도가 올라간다).
@@ -470,6 +500,8 @@ async def get_doc_preview(
             raise HTTPException(status_code=404, detail="Document not found")
 
     if doc is None:
+        if gateway_of(auth) is not None:
+            raise HTTPException(status_code=404, detail="Document not found")   # a gateway session never takes the «any organization the person belongs to» fallback
         # cross-org fallback: slug/uuid 기반 전체 org 조회 후 membership 검증 (기존, 무변경)
         try:
             doc_uuid2 = uuid.UUID(q)
@@ -527,11 +559,14 @@ async def get_doc_preview(
 async def get_doc(
     id: uuid.UUID,
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    repo: DocRepository = Depends(_get_repo),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
 ) -> DocResponse:
+    from app.services.gateway_scope import gateway_of, story_in_scope
+
     doc = await repo.get(id)
     if doc is not None:
+        story_in_scope(auth, doc.project_id, detail="Doc not found", deleted_at=doc.deleted_at)   # story 5216 (piece C1): a gateway session reads a live doc of its binding only
         # #2168 PR-①: 크로스프로젝트 doc 링크가 정상 동선이 되며 이 org-scope happy path의
         # project 인가 누락(patch/delete 는 f69fcd91 로 이미 고쳐졌으나 GET 은 방치돼 있었음 —
         # 同org 비-project caller 가 id만 알면 무제한 열람 가능하던 갭)이 실사용 IDOR 표면으로
@@ -541,6 +576,8 @@ async def get_doc(
         if not await has_project_access(session, uuid.UUID(auth.user_id), doc.project_id, repo.org_id):
             raise HTTPException(status_code=404, detail="Doc not found")
     if doc is None:
+        if gateway_of(auth) is not None:
+            raise HTTPException(status_code=404, detail="Doc not found")   # a gateway session never takes the «any organization the person belongs to» fallback
         # cross-org fallback: project_id query param 없이 단일 id로 접근한 경우 (기존, 무변경)
         from app.models.doc import Doc
         result = await session.execute(
@@ -696,17 +733,24 @@ async def reorder_doc(
     )
 
 
-@router.patch("/{id}", response_model=DocResponse)
+@router.patch("/{id}", response_model=DocResponse, dependencies=[Depends(gateway_commit_guard)])   # story 5216 C2
 async def update_doc(
     id: uuid.UUID,
     body: DocUpdate,
     background_tasks: BackgroundTasks,
-    repo: DocRepository = Depends(_get_repo),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> DocResponse:
+    from app.services.gateway_scope import DOC_PATCH_FIELDS, refuse_body_fields
+
+    from app.services.gateway_scope import doc_content_in_scope
+
+    await refuse_body_fields(auth, request, DOC_PATCH_FIELDS)   # story 5216 (piece C2): before anything is looked up; slug · doc_type · assignee_id · force_overwrite · allow_shrink are not the second computer's
     # f69fcd91: 대상 doc 의 project 접근 강제(cross-project IDOR — patch 도 id+org 로만 잡아 mutate 하던 갭).
-    await _require_doc_project_access(session, id, uuid.UUID(auth.user_id), repo.org_id)
+    await _require_doc_project_access(session, id, uuid.UUID(auth.user_id), repo.org_id, auth)
+    await doc_content_in_scope(session, auth, repo.org_id, body.content)   # the text becomes references (`reconcile_doc_mentions`): a link to a thing outside the binding is refused, not stored
     data = body.model_dump(exclude_unset=True)
     # 4dd399c6: slug/slug_locked 는 유일성·alias 처리가 필요해 일반 필드와 분리.
     slug_in = data.pop("slug", None)
@@ -980,7 +1024,7 @@ async def _resolve_doc_member_id(auth: AuthContext, org_id: uuid.UUID, db: Async
 
 
 async def _require_doc_project_access(
-    session: AsyncSession, doc_id: uuid.UUID, user_id: uuid.UUID, org_id: uuid.UUID
+    session: AsyncSession, doc_id: uuid.UUID, user_id: uuid.UUID, org_id: uuid.UUID, auth=None
 ) -> Doc:
     """f69fcd91: doc mutation 의 canonical project-scope authz. 대상 doc 을 org-scope 로 로드하고 caller 의
     그 doc project 접근(has_project_access SSOT=team_member∪grant∪owner/admin)을 강제 — doc 없으면 404·
@@ -993,6 +1037,10 @@ async def _require_doc_project_access(
     )).scalar_one_or_none()
     if doc is None:
         raise HTTPException(status_code=404, detail="Doc not found")
+    if auth is not None:
+        from app.services.gateway_scope import story_in_scope
+
+        story_in_scope(auth, doc.project_id, detail="Doc not found")   # story 5216 (piece C1): a gateway session's doc is a doc of its binding, else the 404 of no doc (not the 403 a person gets)
     if not await has_project_access(session, user_id, doc.project_id, org_id):
         raise HTTPException(status_code=403, detail="해당 문서의 프로젝트 접근 권한이 없습니다")
     return doc
@@ -1081,14 +1129,14 @@ async def list_doc_comments(
     id: uuid.UUID,
     limit: int = Query(default=20, le=100),
     db: AsyncSession = Depends(get_db),
-    repo: DocRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> list[DocCommentResponse]:
     # ⚠️S28 보안(까심 RC twin·revisions 동형 IDOR): doc 이 caller org 소속인지 org-scoped repo 로 검증.
     # ⭐comments 는 revisions(S28 전 잠복)와 달리 이미 populated 라 active cross-org 노출이었다(pre-
     # existing·revisions 고치며 surface sweep 서 적출·같이 봉인). org_id 가드(방어 심층).
     # #2237: 형제(add_doc_comment)와 동일한 project 접근권 가드 추가(기존엔 org-scope만 봤다).
-    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id)
+    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id, auth)
     q = select(DocComment).where(
         DocComment.doc_id == id,
         DocComment.org_id == repo.org_id,
@@ -1097,16 +1145,20 @@ async def list_doc_comments(
     return [DocCommentResponse.model_validate(r) for r in result.scalars()]
 
 
-@router.post("/{id}/comments", response_model=DocCommentResponse, status_code=201)
+@router.post("/{id}/comments", response_model=DocCommentResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 C2
 async def add_doc_comment(
     id: uuid.UUID,
     content: str = Body(..., embed=True),
     db: AsyncSession = Depends(get_db),
-    repo: DocRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> DocCommentResponse:
+    from app.services.gateway_scope import DOC_COMMENT_FIELDS, refuse_body_fields
+
+    await refuse_body_fields(auth, request, DOC_COMMENT_FIELDS)   # story 5216 (piece C2): `content` only
     # f69fcd91: 대상 doc project access 강제(cross-project IDOR — 코멘트 주입도 id+org 로만 잡던 갭).
-    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id)
+    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id, auth)
     created_by = await _resolve_doc_member_id(auth, repo.org_id, db)
     created_by = await canonicalize_member_id(created_by, db)  # AC3-2d(2): canonical 정규화
     comment = DocComment(
@@ -1129,14 +1181,14 @@ async def list_doc_revisions(
     id: uuid.UUID,
     limit: int = Query(default=50, le=100),
     db: AsyncSession = Depends(get_db),
-    repo: DocRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> list[DocRevisionResponse]:
     # ⚠️S28 보안(까심 RC·cross-org IDOR): doc 이 caller org 소속인지 org-scoped repo 로 먼저 검증.
     # 안 하면 다른 org 가 doc UUID 추측만으로 revision content 를 읽는다(S28 전엔 revision 미배선이라
     # 빈 응답 잠복·재상신 스냅샷 배선으로 활성화). revision 쿼리에도 org_id 가드(방어 심층).
     # #2237: 형제(PATCH/DELETE /{id})와 동일한 project 접근권 가드 추가(기존엔 org-scope만 봤다).
-    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id)
+    doc = await _require_doc_project_access(db, id, uuid.UUID(auth.user_id), repo.org_id, auth)
     q = select(DocRevision).where(
         DocRevision.doc_id == id,
         DocRevision.org_id == repo.org_id,
@@ -1153,8 +1205,8 @@ async def get_doc_backlinks(
     limit: int = Query(default=30, ge=1, le=200),
     before: str | None = Query(default=None),
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    repo: DocRepository = Depends(_get_repo),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    repo: DocRepository = Depends(_get_repo_or_gateway),
 ) -> dict:
     """GET /api/v2/docs/{id}/backlinks — 이 doc을 멘션한 chat_message/doc 목록(cursor 페이지네이션,
     `list_messages`(conversations.py)와 동일 convention: `?limit=&before=`, 응답
@@ -1179,11 +1231,13 @@ async def get_doc_backlinks(
     클라이언트는 이전 응답의 `meta.next_cursor` 값을 그대로 되돌려주기만 하면 된다(파싱 금지 —
     불투명 토큰). 디코드/검증은 `app.services.backlinks.decode_cursor`가 담당(손상 시 400).
     """
-    await _require_doc_project_access(session, id, uuid.UUID(auth.user_id), repo.org_id)
+    await _require_doc_project_access(session, id, uuid.UUID(auth.user_id), repo.org_id, auth)
 
     from app.services.backlinks import list_doc_backlinks
+    from app.services.gateway_scope import bound_project_of
     return await list_doc_backlinks(
         session, org_id=repo.org_id, doc_id=id, auth=auth, limit=limit, cursor=before,
+        project_scope=bound_project_of(auth),   # story 5216 (piece C1): a binding sees the sources of its project only
     )
 
 

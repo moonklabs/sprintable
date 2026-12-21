@@ -52,11 +52,11 @@ describe('그림 위 우클릭 메뉴 (layout="page")', () => {
     await mount({ onProposeCanonical: () => undefined });
     await rightClick(trigger());
     const labels = menuItems().map((i) => i.textContent);
-    expect(labels).toEqual(['정본으로 제안', '내보내기']);
+    expect(labels).toEqual(['원본으로 제안', '내보내기']);
     for (const label of labels) expect(headButtonTexts()).toContain(label); // 우클릭 전용 동작 0
   });
 
-  it('«정본으로 제안»은 머리 단추와 같은 일: 보는 판 번호로 onProposeCanonical을 한 번 부른다', async () => {
+  it('«원본으로 제안»은 머리 단추와 같은 일: 보는 판 번호로 onProposeCanonical을 한 번 부른다', async () => {
     const propose = vi.fn();
     await mount({ onProposeCanonical: propose });
     await rightClick(trigger());
@@ -86,7 +86,7 @@ describe('그림 위 우클릭 메뉴 (layout="page")', () => {
       await mount(props);
       await rightClick(trigger());
       expect(menuItems().map((i) => i.textContent)).toEqual(['내보내기']);
-      expect(headButtonTexts()).not.toContain('정본으로 제안');
+      expect(headButtonTexts()).not.toContain('원본으로 제안');
       await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     }
   });
@@ -99,7 +99,7 @@ describe('그림 위 우클릭 메뉴 (layout="page")', () => {
     await rightClick(toolbarButton);
     expect(menuItems()).toHaveLength(0);
     await rightClick(container.querySelector('[data-artifact-canvas-viewport]')!); // 그림 위는 연다
-    expect(menuItems().map((i) => i.textContent)).toEqual(['정본으로 제안', '내보내기']);
+    expect(menuItems().map((i) => i.textContent)).toEqual(['원본으로 제안', '내보내기']);
   });
 
   it('html 산출물의 «크게 보기 → 상호작용» 안내 글 위 우클릭도 메뉴를 열지 않는다', async () => {

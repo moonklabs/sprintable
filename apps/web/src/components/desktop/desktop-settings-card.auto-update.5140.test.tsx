@@ -8,7 +8,7 @@ import enMessages from '../../../messages/en.json';
 import { __resetDesktopAppForTest, desktopSettingsOf } from '@/lib/desktop-app';
 import { DesktopSettingsCard } from './desktop-settings-card';
 
-// story 5140: «에이전트가 쉴 때 자동으로 업데이트» — a switch in the app's own settings, drawn ONLY when the app gives the value (an older app has no such setting → no switch); it shows what the app KEPT and a press writes ONE key.
+// story 5140: «에이전트가 작업하지 않을 때 자동으로 업데이트» — a switch in the app's own settings, drawn ONLY when the app gives the value (an older app has no such setting → no switch); it shows what the app KEPT and a press writes ONE key.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement; let root: Root;
 const render = (locale: 'ko' | 'en' = 'ko') => act(async () => { root.render(<NextIntlClientProvider locale={locale} messages={locale === 'ko' ? koMessages : enMessages} timeZone="UTC"><DesktopSettingsCard /></NextIntlClientProvider>); });
@@ -31,8 +31,8 @@ describe('[SID:5140] the auto-update switch', () => {
     setBridge(bridge({ ...BASE, autoUpdateWhenIdle: false })); await render();
     const row = q('desktop-setting-autoUpdateWhenIdle')!; expect(row).not.toBeNull(); expect(container.querySelectorAll('[role=switch]').length).toBe(8);
     expect(row.querySelector('[role=switch]')!.getAttribute('aria-checked')).toBe('false');
-    expect(row.textContent).toContain('에이전트가 쉴 때 자동으로 업데이트');
-    expect(q('desktop-setting-autoUpdateWhenIdle-note')!.textContent).toBe('새 버전이 나오면, 모든 에이전트가 10분 넘게 쉬고 있을 때 앱이 알아서 업데이트하고 다시 시작해요. 꺼 두면 지금처럼 알림만 보여요.');
+    expect(row.textContent).toContain('에이전트가 작업하지 않을 때 자동으로 업데이트');
+    expect(q('desktop-setting-autoUpdateWhenIdle-note')!.textContent).toBe('새 버전이 나오면, 모든 에이전트가 10분 넘게 작업하지 않을 때 앱이 알아서 업데이트하고 다시 시작해요. 꺼 두면 지금처럼 알림만 보여요.');
     __resetDesktopAppForTest(); await act(async () => { root.unmount(); }); root = createRoot(container);
     setBridge(bridge({ ...BASE, autoUpdateWhenIdle: true })); await render();
     expect(q('desktop-setting-autoUpdateWhenIdle')!.querySelector('[role=switch]')!.getAttribute('aria-checked')).toBe('true');

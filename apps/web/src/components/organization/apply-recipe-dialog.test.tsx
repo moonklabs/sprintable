@@ -253,7 +253,7 @@ describe('ApplyRecipeDialog', () => {
     await act(async () => { submitBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush();
 
-    expect(addToast).toHaveBeenCalledWith({ type: 'success', title: '배정 5건 저장 완료' });
+    expect(addToast).toHaveBeenCalledWith({ type: 'success', title: '배정 5건을 저장했어요' });
   });
 
   it('bindings_upserted=0이면(재제출 등 무변경) «배정 0건» 대신 무변경 문구로 분기한다', async () => {

@@ -321,7 +321,7 @@ describe('resolveMcpConfigFilename — story #4180(Codex는 .mcp.json을 안 읽
       expect(v).not.toContain('{globalPath}');
       expect(v).not.toMatch(/Trust and continue|Yes, continue/);
     }
-    expect(ko.codexConfigTomlPathNote).toContain('추가하세요');
+    expect(ko.codexConfigTomlPathNote).toContain('추가해 주세요');
     expect(ko.codexConfigTomlPathNote).not.toContain('저장하세요');
     expect(ko.codexConfigTomlPathNote).toContain('신뢰');
     expect(en.codexConfigTomlPathNote).toContain('trust');

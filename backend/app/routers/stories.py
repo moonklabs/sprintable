@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.pagination import assemble_page, decode_cursor
-from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_project_scoped_org_id, get_verified_org_id
+from app.dependencies.auth import AuthContext, enforce_body_context, get_current_user, get_current_user_or_gateway, get_project_scoped_org_id, get_project_scoped_org_id_or_gateway, get_verified_org_id, get_verified_org_id_or_gateway, gateway_commit_guard
 from app.dependencies.database import get_db, get_read_db
 from app.models.deletion_audit import DeletionAuditLog
 from app.models.pm import Goal, Story, StoryActivity, StoryComment
@@ -60,6 +60,18 @@ from app.services.workflow_violation import (
 router = APIRouter(prefix="/api/v2/stories", tags=["stories", "Work"])
 
 logger = logging.getLogger(__name__)
+
+# story 5220: the edit fields whose change `update_story` records in the story's history, with the kind each leaves (the web panel's `formatActivityMessage` renders these kinds)
+_RECORDED_EDIT_FIELDS: tuple[tuple[str, str], ...] = (
+    ("title", "title_changed"),
+    ("description", "description_changed"),
+    ("acceptance_criteria", "acceptance_criteria_changed"),
+    ("priority", "priority_changed"),
+    ("story_points", "story_points_changed"),
+)
+# the two long texts keep only «changed + length before → after» in the record (the story already holds the previous text in `previous_description` / `previous_acceptance_criteria`; a full
+# copy of both on every edit would pile up kilobytes per row)
+_LENGTH_ONLY_EDIT_FIELDS = frozenset({"description", "acceptance_criteria"})
 
 
 _ACTOR_MEMO_KEY = "_resolved_team_member_id"
@@ -119,6 +131,14 @@ def _get_repo(
     return StoryRepository(session, org_id)
 
 
+def _get_repo_or_gateway(
+    session: AsyncSession = Depends(get_db),
+    org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
+) -> StoryRepository:
+    """story 5216 (piece A): `_get_repo` for the routes a gateway session may read (`get_project_scoped_org_id_or_gateway`)."""
+    return StoryRepository(session, org_id)
+
+
 # story #2451(§6 Phase3 A2): list_stories 전용 — kanban board 목록 조회는 create→self-read
 # 흐름이 약하고(replica lag 실측 0.86s, PO 승인) 최대 트래픽 자리라 read replica. 다른
 # 라우트가 공유하는 위 _get_repo(get_db)는 그대로 둔다(최소 diff).
@@ -126,6 +146,14 @@ def _get_repo_read(
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_project_scoped_org_id),
 ) -> StoryRepository:
+    return StoryRepository(session, org_id)
+
+
+def _get_repo_read_or_gateway(
+    session: AsyncSession = Depends(get_read_db),
+    org_id: uuid.UUID = Depends(get_project_scoped_org_id_or_gateway),
+) -> StoryRepository:
+    """story 5216 (piece B1a): `_get_repo_read` for the list a gateway session may read."""
     return StoryRepository(session, org_id)
 
 
@@ -266,10 +294,19 @@ async def list_stories(
         ),
     ),
     response: Response = None,  # type: ignore[assignment]
-    repo: StoryRepository = Depends(_get_repo_read),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_read_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> list[StoryResponse]:
     from datetime import datetime
+
+    # story 5216 (piece B1a): a gateway session lists the BOUND project's stories whatever the query says — an `ids` batch is refused, an absent `project_id` is the bound one (another one was refused by the
+    # dependency), a semantic boost names a story of the binding. A whole-organization binding lists what the person may read (the rule below, unchanged).
+    from app.services.gateway_scope import list_project_for, refuse_story_ids_batch, story_id_in_scope
+
+    refuse_story_ids_batch(auth, ids)
+    project_id = list_project_for(auth, project_id)
+    if isinstance(boost_candidates_from, uuid.UUID):
+        await story_id_in_scope(repo.session, auth, repo.org_id, boost_candidates_from)
 
     # same Query(...) sentinel trap as the lines below: a direct call (an old test) that leaves `slim` out gets the Query object, which is always truthy
     slim = slim if isinstance(slim, bool) else False
@@ -900,14 +937,24 @@ async def _reconcile_story_references_and_candidates(
         story.references = {"stored": _ref_stored, "dropped": _ref_dropped}
 
 
-@router.post("", response_model=StoryResponse, status_code=201)
+@router.post("", response_model=StoryResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 B2: a gateway session's commit asks its line
 async def create_story(
     body: StoryCreate,
     background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+    request: Request = None,  # type: ignore[assignment]  # FastAPI hands the request in by its type; a direct call (a test) has no gateway session to read a body for
 ) -> StoryResponse:
+    # story 5216 (piece B2): a gateway session creates with the allow table's fields only, in the project it is bound to — `project_id` and `org_id` are required by the schema (the server never fills a default one)
+    from app.services.gateway_scope import STORY_CREATE_FIELDS, project_query_in_scope, refuse_body_fields
+
+    from app.services.gateway_scope import links_in_scope
+
+    await refuse_body_fields(auth, request, STORY_CREATE_FIELDS)
+    project_query_in_scope(auth, body.project_id)
+    for _text in (body.description, body.acceptance_criteria):   # the texts become references (`_reconcile_story_references_and_candidates`): a link to a thing outside the binding is refused, not stored
+        await links_in_scope(session, auth, org_id, _text)
     await enforce_body_context(
         auth_org_id=org_id,
         body_org_id=body.org_id,
@@ -1190,14 +1237,17 @@ async def get_workflow_line_metrics(
 @router.get("/{id}", response_model=StoryResponse)
 async def get_story(
     id: uuid.UUID,
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> StoryResponse:
     story = await repo.get(id)
     # story 4615 (Kadir qa:changes · PO): a deleted story reads as one that does not exist — the same 404, nothing of it (repo.get
     # does not filter deleted_at, and the MCP get_story reads through here)
     if story is None or story.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import story_in_scope
+
+    story_in_scope(auth, story.project_id)   # story 5216 (piece A): a gateway session reads the bound project's stories only (another project's = no story)
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
     await _attach_list_fields(repo.session, repo.org_id, [story])
     return StoryResponse.model_validate(story)
@@ -1280,8 +1330,8 @@ async def get_story_backlinks(
     # «전에» FastAPI/Pydantic이 422로 거절한다(list_entity_backlinks의 방어적 두 번째
     # 검증은 UnsupportedBacklinkSourceTypeError 참조 — target_type 형제와 동형 이유).
     source_type: Literal["doc", "chat_message", "meeting", "story"] | None = Query(default=None),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """GET /api/v2/stories/{id}/backlinks — 이 story를 가리키는 chat_message/doc 목록(#2266,
     C-8 "역방향"). docs.py의 get_doc_backlinks와 동일 convention(cursor pagination, 응답
@@ -1294,12 +1344,16 @@ async def get_story_backlinks(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import bound_project_of, story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1b): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
 
     from app.services.backlinks import list_entity_backlinks
     return await list_entity_backlinks(
         repo.session, org_id=repo.org_id, target_type="story", target_id=id,
         auth=auth, limit=limit, cursor=before, source_type=source_type,
+        project_scope=bound_project_of(auth),   # a project binding sees the sources of that project only
     )
 
 
@@ -1671,6 +1725,7 @@ async def _visible_target_ids(
     session: AsyncSession, org_id: uuid.UUID, caller_id: uuid.UUID,
     ids_by_type: dict[str, set[uuid.UUID]], auth: AuthContext,
     conversation_id_by_target_id: dict[uuid.UUID, uuid.UUID] | None = None,
+    project_scope: uuid.UUID | None = None,
 ) -> dict[str, set[uuid.UUID]]:
     """story #2263 AC6 — outgoing references의 TARGET 측 가시성. C-3(#2261)의 존재-비노출
     규율 그대로: 등록되지 않은 target_type이거나 project_id를 못 구하면(row 없음) 안 보이는
@@ -1691,10 +1746,24 @@ async def _visible_target_ids(
     for target_type, target_ids in ids_by_type.items():
         if target_type == "chat_message":
             from app.routers.conversations import _can_read_conversation
+            from app.services.conversation_auth import conversation_project
 
             for target_id in target_ids:
                 conv_id = conversation_id_by_target_id.get(target_id)
-                if conv_id is not None and await _can_read_conversation(conv_id, session, auth, org_id):
+                if conv_id is None:
+                    continue
+                if project_scope is not None:
+                    # story 5216 (piece B1b): a gateway session bound to a project sees a chat line only when its ROOM is of that project (a room with no project is not). The room is the one the
+                    # MESSAGE is really in — the reference's payload is its writer's word (the write path checks the room is readable, not that the message is in it).
+                    from app.models.conversation import ConversationMessage
+
+                    real_room = (await session.execute(select(ConversationMessage.conversation_id).where(ConversationMessage.id == target_id))).scalar_one_or_none()
+                    if real_room != conv_id:
+                        continue
+                    found, room_project = await conversation_project(session, real_room, org_id)
+                    if not found or room_project != project_scope:
+                        continue
+                if await _can_read_conversation(conv_id, session, auth, org_id):
                     visible.setdefault(target_type, set()).add(target_id)
             continue
 
@@ -1703,6 +1772,8 @@ async def _visible_target_ids(
             continue
         for target_id in target_ids:
             project_id = await resolver(session, org_id, target_id)
+            if project_scope is not None and project_id != project_scope:
+                continue   # story 5216 (piece B1b): a project binding sees the targets of that project only
             if project_id is not None and await has_project_access(session, caller_id, project_id, org_id):
                 visible.setdefault(target_type, set()).add(target_id)
     return visible
@@ -1712,8 +1783,8 @@ async def _visible_target_ids(
 async def get_story_outgoing_references(
     id: uuid.UUID,
     direction: str = Query(default="outgoing"),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """GET /api/v2/stories/{id}/references?direction=outgoing — story #2263 AC6(오르테가
     판정 2026-07-29): 이 story가 가리키는 것(reference_core.list_references의 첫 실제
@@ -1738,6 +1809,9 @@ async def get_story_outgoing_references(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import bound_project_of, story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1b): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
 
     from app.models.reference import Reference
@@ -1758,6 +1832,7 @@ async def get_story_outgoing_references(
     caller_id = uuid.UUID(str(auth.user_id))
     visible = await _visible_target_ids(
         repo.session, repo.org_id, caller_id, ids_by_type, auth, conversation_id_by_target_id,
+        project_scope=bound_project_of(auth),   # story 5216 (piece B1b): a project binding sees the targets of that project only
     )
 
     refs = await list_references(
@@ -2371,18 +2446,28 @@ async def bulk_update_stories(
     return results
 
 
-@router.patch("/{id}", response_model=StoryResponse)
+@router.patch("/{id}", response_model=StoryResponse, dependencies=[Depends(gateway_commit_guard)])   # story 5216 B2
 async def update_story(
     id: uuid.UUID,
     body: StoryUpdate,
     background_tasks: BackgroundTasks,
-    repo: StoryRepository = Depends(_get_repo),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> StoryResponse:
+    from app.services.gateway_scope import STORY_PATCH_FIELDS, refuse_body_fields, story_in_scope
+
+    await refuse_body_fields(auth, request, STORY_PATCH_FIELDS)   # story 5216 (piece B2): the allow table's fields only
     _story_for_access = await repo.get(id)
     if _story_for_access is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    story_in_scope(auth, _story_for_access.project_id, deleted_at=_story_for_access.deleted_at)   # a gateway session writes the bound project's live stories only
+    _old_recorded = {_f: getattr(_story_for_access, _f) for _f, _k in _RECORDED_EDIT_FIELDS}   # plain values taken now: the row object is the same one `repo.update_with_cas` rewrites below
+    from app.services.gateway_scope import links_in_scope
+
+    for _text in (body.description, body.acceptance_criteria):   # the texts become references (`_reconcile_story_references_and_candidates`): a link to a thing outside the binding is refused, not stored
+        await links_in_scope(db, auth, repo.org_id, _text)
     await _assert_story_project_access(db, auth, repo.org_id, _story_for_access.project_id)
     await _assert_story_link_targets_in_project(db, _story_for_access.project_id, body)
     if body.human_owner_member_id is not None:
@@ -2626,6 +2711,40 @@ async def update_story(
     if "assignee_id" in data and story.assignee_id:
         await _upsert_assignee_participation(db, repo.org_id, story.id, story.assignee_id)
 
+    # story 5220: an edit of the title · description · acceptance criteria · priority · story points is recorded in the story's own history (`story_activities`, one line per field that
+    # REALLY changed; for the two long texts the line carries the lengths only) HERE, before the commit below — in the same transaction as the edit, by the backend, for every caller (a person, an API key, a second computer's session).
+    # The web used to try to write the title line with a separate call (`POST /api/v2/stories/{id}/activities`) that no backend route answers, so these edits were never recorded for
+    # anyone; that call and the web's skip line for a second computer go with this.
+    def _same_for_history(_f: str, _a: object, _b: object) -> bool:
+        # the two long texts are recorded as lengths, so None -> "" (0 -> 0 characters) is no change worth a line
+        return (_a or "") == (_b or "") if _f in _LENGTH_ONLY_EDIT_FIELDS else _a == _b
+
+    _recorded = [
+        (_f, _k, _old_recorded[_f], getattr(story, _f))
+        for _f, _k in _RECORDED_EDIT_FIELDS
+        if not _same_for_history(_f, _old_recorded[_f], getattr(story, _f))
+    ]
+    if _recorded:
+        # best effort inside a SAVEPOINT: if the actor lookup or the insert fails, the savepoint rolls back and the edit itself still commits (a failed statement would otherwise
+        # leave the whole transaction aborted) — a missing history line must never cost the person their edit
+        try:
+            async with db.begin_nested():
+                _edit_actor = await _resolve_team_member_id(auth, repo.org_id, db)
+                _created_by = await canonicalize_member_id(_edit_actor, db)
+                for _f, _k, _before, _after in _recorded:
+                    db.add(StoryActivity(
+                        story_id=story.id,
+                        org_id=repo.org_id,
+                        project_id=story.project_id,
+                        activity_type=_k,
+                        old_value=str(len(_before or "")) if _f in _LENGTH_ONLY_EDIT_FIELDS else (None if _before is None else str(_before)),
+                        new_value=str(len(_after or "")) if _f in _LENGTH_ONLY_EDIT_FIELDS else (None if _after is None else str(_after)),
+                        created_by=_created_by,
+                    ))
+                await db.flush()
+        except Exception:
+            logger.warning("story edit history not recorded (story=%s)", story.id, exc_info=True)
+
     # 변경사항 먼저 commit — side effects 에러가 rollback시키지 않도록
     await db.commit()
 
@@ -2828,21 +2947,28 @@ async def delete_story(
     return {"ok": True}
 
 
-@router.patch("/{id}/status", response_model=StoryResponse)
+@router.patch("/{id}/status", response_model=StoryResponse, dependencies=[Depends(gateway_commit_guard)])   # story 5216 B2
 async def update_story_status(
     id: uuid.UUID,
     body: StoryStatusUpdate,
     background_tasks: BackgroundTasks,
-    repo: StoryRepository = Depends(_get_repo),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> StoryResponse:
     # #2176 AC1: 요청 수신 시각(다른 어떤 DB/인가 작업보다도 먼저) — emit_story_status_changed에
     # 그대로 넘겨 "요청 수신→emit 착수" 구간을 잰다. 순수 time.time() 캡처라 무부하.
     _request_received_at = time.time()
+    from app.services.gateway_scope import refuse_body_fields, story_in_scope
+
+    await refuse_body_fields(auth, request, frozenset({"status"}))   # story 5216 (piece B2): the allow table's one field
     story_before = await repo.get(id)
     if story_before is not None:
+        story_in_scope(auth, story_before.project_id, deleted_at=story_before.deleted_at)   # a gateway session moves the bound project's live stories only
         await _assert_story_project_access(db, auth, repo.org_id, story_before.project_id)
+    elif getattr(auth, "binding_id", None) is not None:
+        raise HTTPException(status_code=404, detail="Story not found")   # a gateway session never learns more than «no story»
     old_status = story_before.status if story_before else None
 
     # 정공법 A(c1cd484b·선생님 지시): 전이 순서 **하드블록 폐지** — 비순차 점프도 항상 allow,
@@ -3123,8 +3249,8 @@ async def list_comments(
     limit: int = Query(default=20, le=100),
     cursor: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """story #2230: cursor 파라미터가 시그니처에만 있고 쿼리에 안 물려 있었다(선언-미사용
     죽은 파라미터) — FE(story-detail-panel.tsx)는 이미 이 파라미터로 「더보기」를 완결해
@@ -3146,6 +3272,9 @@ async def list_comments(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1a): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
     q = select(StoryComment).where(StoryComment.story_id == id)
     # #2540 CI 교훈(오르테가군): "값이 있는지"만 보면 안 되고 "그 값이 문자열인지"까지 봐야
@@ -3194,18 +3323,24 @@ async def _resolve_team_member_id(auth: AuthContext, org_id: uuid.UUID, db: Asyn
     return resolved
 
 
-@router.post("/{id}/comments", response_model=CommentResponse, status_code=201)
+@router.post("/{id}/comments", response_model=CommentResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5216 B2
 async def add_comment(
     id: uuid.UUID,
     content: str = Body(...),
     mentioned_ids: list[uuid.UUID] = Body(default=[]),
     db: AsyncSession = Depends(get_db),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    request: Request = None,  # type: ignore[assignment]
 ) -> CommentResponse:
+    from app.services.gateway_scope import mentions_in_project, refuse_body_fields, story_in_scope
+
+    await refuse_body_fields(auth, request, frozenset({"content", "mentioned_ids"}))   # story 5216 (piece B2): the allow table's two fields — before anything is looked up
     story = await repo.get(id)
     if not story:
         raise HTTPException(status_code=404, detail="Story not found")
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B2): a gateway session comments on the bound project's live stories only,
+    await mentions_in_project(db, auth, repo.org_id, story.project_id, mentioned_ids)   # and mentions only people of that project
     # story #4351 PR B(가드 첫 스캔 · SEC-S8) — 형제 GET /{id}/comments · GET /{id}와 같은 막이. 없으면 같은 org 다른 프로젝트 스토리에
     # id만 알면 댓글을 쓸 수 있었다(쓰기 IDOR). 접근 불가 = 없는 스토리와 같은 404.
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
@@ -3308,8 +3443,8 @@ async def list_activities(
     limit: int = Query(default=20, le=100),
     cursor: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    repo: StoryRepository = Depends(_get_repo),
-    auth: AuthContext = Depends(get_current_user),
+    repo: StoryRepository = Depends(_get_repo_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> dict:
     """story #2247: FE(story-detail-panel.tsx)의 「더보기」가 이미 완결돼 기다리고 있었는데
     이 엔드포인트에 cursor 자체가 없어 원천적으로 도달 불가였다(#2231 표 CAPPED-NO-NEXT-PAGE).
@@ -3323,6 +3458,9 @@ async def list_activities(
     story = await repo.get(id)
     if story is None:
         raise HTTPException(status_code=404, detail="Story not found")
+    from app.services.gateway_scope import story_in_scope
+
+    story_in_scope(auth, story.project_id, deleted_at=story.deleted_at)   # story 5216 (piece B1a): a gateway session reads the bound project's live stories only
     await _assert_story_project_access(repo.session, auth, repo.org_id, story.project_id)
     q = select(StoryActivity).where(StoryActivity.story_id == id)
     # #2540 CI 교훈(오르테가군): "값이 있는지"만 보면 안 되고 "그 값이 문자열인지"까지 봐야

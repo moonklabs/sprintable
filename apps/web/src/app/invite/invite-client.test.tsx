@@ -70,7 +70,7 @@ describe('InviteClient — joinHeading t.rich() 렌더 (story #2084)', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
     const h1 = container.querySelector('h1');
-    expect(h1?.textContent).toBe('뭉클랩에 합류하세요');
+    expect(h1?.textContent).toBe('뭉클랩에 합류하기');
     expect(h1?.innerHTML).not.toContain('<b>');
     expect(h1?.innerHTML).not.toContain('&lt;b&gt;');
     const emphasized = h1?.querySelector('span.font-semibold');

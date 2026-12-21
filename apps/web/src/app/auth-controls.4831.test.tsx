@@ -133,6 +133,8 @@ describe('가입 제출 — 엔터 · 요청 내용 (인증은 되돌리기 어�
   it('이름 · 이메일 · 비밀번호 칸 어디서든 엔터로 가입이 제출되고, 요청 본문은 입력 그대로다 · 약관을 안 켜면 제출되지 않는다', async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string }) => {
+      // story 5182 AC3: the page also asks the server which social sign-ins work (a GET, not a sign-up request) — not counted here
+      if (url === '/api/auth/providers') return { ok: true, status: 200, json: async () => ({ data: { google: false, apple: false } }) };
       calls.push({ url, body: JSON.parse(init?.body ?? '{}') });
       return { ok: false, status: 400, json: async () => ({ error: { code: 'X', message: 'x' } }) };
     }));

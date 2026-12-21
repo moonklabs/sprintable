@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 4908 — 카드 상세의 «작업 칸» 한 줄 접힘. 첫 화면 맨 위는 제목 · 상태 · 담당자 · 속성이 쓰고, 작업 칸은 있는 기능 그대로 한 번 눌러 펼친다.
+// 4908 — 카드 상세의 «작업 현황» 한 줄 접힘. 첫 화면 맨 위는 제목 · 상태 · 담당자 · 속성이 쓰고, 작업 칸은 있는 기능 그대로 한 번 눌러 펼친다.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -69,7 +69,7 @@ describe('4908 작업 칸 접힘 — 기본은 접힌 한 줄', () => {
 
   it('파이프라인 밖(done · pipelineStage=null)은 단계 수를 지어내지 않고 «파이프라인 범위 밖»', () => {
     const { summary } = mount({ pipelineStage: null, evidenceCount: 1, conversationCount: 3 });
-    expect(summary()).toBe('파이프라인 범위 밖 · 근거 1 · 대화 3');
+    expect(summary()).toBe('단계 표시 대상 아님 · 근거 1 · 대화 3');
   });
 
   it('영어도 같은 꼴', () => {
@@ -119,7 +119,7 @@ describe('4908 작업 칸 접힘 — 펼침', () => {
     expect(container.querySelector('[data-testid="workcell-current-stage"]')?.textContent).toBe(koMessages.workcell.pipelineNeedsInput);
   });
 
-  it('⭐설명이 없으면 제목을 목표 자리에 대신 넣지 않고 «설명 미기재»', () => {
+  it('⭐설명이 없으면 제목을 목표 자리에 대신 넣지 않고 «설명 없음»', () => {
     const { toggle } = mount({ brief: { ...BASE.brief, goal: null } });
     act(() => { toggle.click(); });
     expect(container.textContent).toContain(koMessages.workcell.briefGoalMissing);

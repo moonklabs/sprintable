@@ -1231,7 +1231,12 @@ export const config = {
   // 범위를 한정한다. ⚠️ `.txt`/`.json`은 의도적으로 제외 — 다운로드·export류 인증 라우트가
   // 이 확장자로 응답할 수 있어(PUBLIC_EXACT가 이미 알려진 공개 .txt를 개별 처리 중) 넣으면
   // 그런 라우트의 인증을 통째로 우회시키는 자리다.
+  //
+  // story 5172 — `api/storage/local/` (and only that prefix) does not go through this proxy. That route (the local-storage signed PUT/GET) checks its own HMAC signature, reads no cookie, session or
+  // x-resolved-* header and sets its own nosniff, so it uses nothing the proxy gives — but the proxy buffers the request body, and Next's default for that is 10 MB: a bigger attachment was saved as its
+  // first 10 MB while the upload answered 200 (measured on the Mac copy, 5171 gap 3). Widening the buffer instead (proxyClientMaxBodySize) would open 100 MB buffering on every path of the hosted builds.
+  // `api/storage/local/` ends with a slash on purpose: `/api/storage/localx` and `/api/storage/other` still go through the proxy (src/proxy.storage-local-matcher.5172.test.ts).
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest|woff2?|ttf|otf|eot|mp3|mp4|webm|ogg|wav|map|pdf)$).*)',
+    '/((?!_next/static|_next/image|api/storage/local/|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest|woff2?|ttf|otf|eot|mp3|mp4|webm|ogg|wav|map|pdf)$).*)',
   ],
 };

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 4909 (가) — «지금 개입할 것» 읽기 실패가 «안전 · 지금 개입할 것 없음»으로 보이던 결함.
+// 4909 (가) — «지금 확인할 일» 읽기 실패가 «안전 · 지금 개입할 것 없음»으로 보이던 결함.
 // 실패(네트워크 예외 · 비정상 응답)는 빈 목록이 아니다: 처음 읽기가 실패하면 «못 불러왔어요 + 다시 시도»,
 // 이미 목록이 있는 상태에서 새로 읽기가 실패하면 목록을 비우지 않고 «최신 상태를 못 불러왔어요» 한 줄.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -72,9 +72,9 @@ describe('AttentionQueueView — 4909 (가) 읽기 실패는 «안전»이 아�
   it('⭐네트워크 예외면 «안전 · 지금 개입할 것 없음» 대신 «못 불러왔어요 + 다시 시도»', async () => {
     await mount(async () => { throw new Error('network down'); });
     expect(container.querySelector('[data-testid="attention-load-failed"]')).toBeTruthy();
-    expect(text()).toContain('지금 개입할 것을 불러오지 못했어요');
+    expect(text()).toContain('지금 확인할 일을 불러오지 못했어요');
     expect(text()).not.toContain('안전');
-    expect(text()).not.toContain('지금 개입할 것 없음');
+    expect(text()).not.toContain('지금 확인할 일이 없어요');
     expect(retry()).toBeTruthy();
   });
 
@@ -95,7 +95,7 @@ describe('AttentionQueueView — 4909 (가) 읽기 실패는 «안전»이 아�
     await mount(async () => ({ ok: true, json: async () => emptyBody }));
     expect(container.querySelector('[data-testid="attention-load-failed"]')).toBeNull();
     expect(text()).toContain('안전');
-    expect(text()).toContain('지금 개입할 것 없음');
+    expect(text()).toContain('지금 확인할 일이 없어요');
   });
 
   it('«다시 시도»가 성공하면 실패 얼굴이 사라지고 목록이 선다', async () => {

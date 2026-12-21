@@ -193,13 +193,13 @@ describe('DocViewPage — 빵부스러기 좁은 폭(4356)', () => {
 });
 
 describe('DocViewPage — 상세 열 읽기 화면이 ds 부품을 입는다 (4892)', () => {
-  it('⭐«고치기»는 «읽기 | 고치기» 한 쌍의 한쪽이고 편집기 주소로 간다 — 읽기 쪽이 지금 쪽(aria-current)', async () => {
+  it('⭐«편집»는 «읽기 | 편집» 한 쌍의 한쪽이고 편집기 주소로 간다 — 읽기 쪽이 지금 쪽(aria-current)', async () => {
     await mount();
     const group = container.querySelector('[data-slot="doc-mode-switch"]')!;
     expect(group.getAttribute('aria-label')).toBe(koMessages.docs.modeSwitchLabel);
     const [read, edit] = [...group.querySelectorAll('a')] as HTMLAnchorElement[];
     expect(read!.textContent).toBe('읽기');
-    expect(edit!.textContent).toBe('고치기');
+    expect(edit!.textContent).toBe('편집');
     expect(read!.getAttribute('href')).toBe('/ws1/proj1/docs/payments-v2/view');
     expect(edit!.getAttribute('href')).toBe('/ws1/proj1/docs/payments-v2');
     expect(read!.getAttribute('aria-current')).toBe('page');
@@ -289,13 +289,13 @@ describe('DocViewPage — 상세 열 읽기 화면이 ds 부품을 입는다 (48
   });
 });
 
-describe('DocViewPage — 읽기 전용 문서(스프린트 리포트)는 고치기 · 삭제를 내놓지 않는다 (4892)', () => {
+describe('DocViewPage — 읽기 전용 문서(스프린트 리포트)는 편집 · 삭제를 내놓지 않는다 (4892)', () => {
   const REPORT = { ...DOC, doc_type: 'sprint_report' };
 
-  it('⭐스프린트 리포트: «읽기 | 고치기» 한 쌍이 없고, 공유와 ⋯ 메뉴는 있되 메뉴에 삭제가 없다', async () => {
+  it('⭐스프린트 리포트: «읽기 | 편집» 한 쌍이 없고, 공유와 ⋯ 메뉴는 있되 메뉴에 삭제가 없다', async () => {
     await mount(REPORT as unknown as typeof DOC);
     expect(container.querySelector('[data-slot="doc-mode-switch"]')).toBeNull();
-    expect([...container.querySelectorAll('a')].some((a) => a.textContent === '고치기')).toBe(false);
+    expect([...container.querySelectorAll('a')].some((a) => a.textContent === '편집')).toBe(false);
     expect(container.querySelector('[data-testid="docs-reader-share"]')).toBeTruthy();
     const trigger = container.ownerDocument.querySelector(`button[aria-label="${koMessages.docs.moreActions}"]`) as HTMLElement;
     await act(async () => {

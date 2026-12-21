@@ -60,7 +60,7 @@ describe('EvidenceSection (SSR snapshot — §7 상태 매트릭스 + P0-04 Clai
     const markup = renderToStaticMarkup(
       wrap(<EvidenceSection workItemId="s1" workItemType="story" selfReported={true} humanVerified={null} humanVerifiedBy={null} humanVerifiedAt={null} />),
     );
-    expect(markup).toContain('에이전트 주장');
+    expect(markup).toContain('에이전트 보고');
     expect(markup).toContain('text-warning-strong');
     expect(markup).not.toContain('text-success');
     expect(markup).toContain('근거 보기');
@@ -84,7 +84,7 @@ describe('EvidenceSection (SSR snapshot — §7 상태 매트릭스 + P0-04 Clai
     );
     expect(markup).toContain('김민서');
     expect(markup).toContain('text-success');
-    expect(markup).not.toContain('에이전트 주장');
+    expect(markup).not.toContain('에이전트 보고');
   });
 
   // [SID:4286] id 조각(앞 6자)을 이름 칸에 싣지 않는다 — 표에 없으면 «알 수 없는 구성원»(3755번 AC1 «id 문자열 0»).
@@ -158,7 +158,7 @@ describe('EvidenceSection — 증거 연결 POST(긴급 정정 2026-07-28: 봉�
       return new Response(JSON.stringify({ data: [] }), { status: 200 });
     }));
 
-    const findEvidenceAddBtn = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '증거 연결');
+    const findEvidenceAddBtn = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '근거 연결');
     await act(async () => { findEvidenceAddBtn()!.click(); }); // 폼 펼침(토글 버튼 → 폼으로 치환)
     const refInput = container.querySelector('input[data-slot="ds-input"][placeholder="URL 또는 참조"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
@@ -169,7 +169,7 @@ describe('EvidenceSection — 증거 연결 POST(긴급 정정 2026-07-28: 봉�
     await act(async () => { findEvidenceAddBtn()!.click(); await Promise.resolve(); await Promise.resolve(); });
 
     expect(container.textContent).toContain('https://example.com/proof');
-    expect(container.textContent).not.toContain('증거 연결 실패');
+    expect(container.textContent).not.toContain('근거를 연결하지 못했어요');
   });
 
   it('POST 응답이 봉투({data,error,meta})로 이중포장되면 실패로 처리한다(과거 회귀 재현 — 반드시 통과해야 함)', async () => {
@@ -185,7 +185,7 @@ describe('EvidenceSection — 증거 연결 POST(긴급 정정 2026-07-28: 봉�
       return new Response(JSON.stringify({ data: [] }), { status: 200 });
     }));
 
-    const findEvidenceAddBtn = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '증거 연결');
+    const findEvidenceAddBtn = () => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '근거 연결');
     await act(async () => { findEvidenceAddBtn()!.click(); }); // 폼 펼침
     const refInput = container.querySelector('input[data-slot="ds-input"][placeholder="URL 또는 참조"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
@@ -197,7 +197,7 @@ describe('EvidenceSection — 증거 연결 POST(긴급 정정 2026-07-28: 봉�
 
     // 형상 가드가 봉투({data,error,meta}에는 최상위 'type'/'ref'가 없음)를 거부해야 한다 —
     // 거부하지 못하면 items에 깨진 객체가 들어가 렌더가 이상해진다(과거 실제 회귀).
-    expect(container.textContent).toContain('증거 연결 실패');
+    expect(container.textContent).toContain('근거를 연결하지 못했어요');
   });
 });
 

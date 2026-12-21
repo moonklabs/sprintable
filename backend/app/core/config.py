@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     # JWT
     jwt_secret: str = ""
 
+    # story 5216 (S4a) — the ONE `Origin` a request of a gateway session must carry (the web port's own origin, as the gateway writes it for the upstream); empty = no gateway session is accepted at all
+    gateway_upstream_origin: str = ""
+
     # story #4825 (공개 2-②, 로컬 모드 로그인) — the desktop app's embedded server mints the owner's first session with this per-install secret
     # (`POST /api/v2/auth/local-bootstrap`, loopback only). Hosted deployments must never carry it: `is_embedded` is the single switch, and the
     # route exists only when it is on. The value is never logged or printed.

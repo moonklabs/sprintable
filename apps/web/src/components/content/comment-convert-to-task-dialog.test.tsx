@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story #3517(유나 §22-④) — 「작업으로 전환」 다이얼로그. 제목 prefill(댓글 본문은
+// story #3517(유나 §22-④) — 「스토리로 전환」 다이얼로그. 제목 prefill(댓글 본문은
 // 제목에 안 실림·다이얼로그 안에 댓글을 별도로 보여줌), 성공 시 인라인 링크(#3503
 // FollowUpDialog와 동형 패턴). Dialog는 document.body에 포탈되므로(로컬 container
 // 밖) 전부 document.querySelector로 찾는다 — insights-board/page.test.tsx의 follow-up

@@ -101,7 +101,7 @@ describe('computeNewViolations / computeStaleBaseline — 실 파일 뮤테이�
 
   it('전제: 원본 recruiter.scopeTitle은 이미 한국어(GREEN)', () => {
     const koFlat = flattenKo(originalKo as Record<string, unknown>);
-    expect(koFlat.get('recruiter.scopeTitle')).toBe('스코프 키 권한');
+    expect(koFlat.get('recruiter.scopeTitle')).toBe('키 권한 범위');
   });
 
   it('되돌리면("scoped key 권한") RED — 이 카드가 실제로 고친 자리를 가드가 지킨다', () => {
@@ -112,9 +112,9 @@ describe('computeNewViolations / computeStaleBaseline — 실 파일 뮤테이�
     expect(newViolations).toHaveLength(1);
   });
 
-  it('원복하면(스코프 키 권한) GREEN', () => {
+  it('원복하면(키 권한 범위) GREEN', () => {
     const refs: UppercaseEyebrowRef[] = [
-      { file: 'app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx', line: 1408, key: 'recruiter.scopeTitle', value: '스코프 키 권한' },
+      { file: 'app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx', line: 1408, key: 'recruiter.scopeTitle', value: '키 권한 범위' },
     ];
     expect(computeNewViolations(refs, ALLOWLIST, baseline)).toEqual([]);
   });

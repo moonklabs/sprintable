@@ -640,6 +640,11 @@
 "kind": "unknown"
 },
 {
+"method": "GET",
+"path": "/api/v2/auth/providers",
+"kind": "unknown"
+},
+{
 "method": "POST",
 "path": "/api/v2/auth/reclaim-notice/dismiss",
 "kind": "unknown"

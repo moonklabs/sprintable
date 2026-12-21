@@ -374,7 +374,7 @@ describe('ChatListView — 같은 것을 두 번 묻는 경합 · 현재 프로�
       if (url.includes('project_id=proj-b')) { await new Promise<void>((resolve) => { releaseMoreB = resolve; }); return { ok: true, json: async () => ({ data: [room('conv-b2', '비 둘째 방', { id: B.projectId, name: B.projectName }, '2026-11-07T00:30:00Z')], total: 3 }) }; }
       return { ok: false, status: 404, json: async () => null };
     }));
-    const moreButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(koMessages.common.loadMore) || b.textContent === koMessages.common.loading && b.className.includes('text-xs')) as HTMLButtonElement | undefined;
+    const moreButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(koMessages.common.loadMore) || b.textContent === koMessages.common.loading && b.className.includes('text-ds-body')) as HTMLButtonElement | undefined;
     await mount();
     await act(async () => { moreButton()!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
     expect(releaseMoreA).not.toBeUndefined();

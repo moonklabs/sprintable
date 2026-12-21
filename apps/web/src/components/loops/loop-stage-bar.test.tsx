@@ -72,6 +72,6 @@ describe('[SID:4911] 실행 상태 · 성과 칩 = ds Chip', () => {
     const chips = Array.from(container.querySelectorAll('[data-slot="ds-chip"]'));
     expect(chips.map((c) => c.getAttribute('data-tone'))).toEqual(['done', 'info']);
     expect(chips[0]!.querySelector('[data-icon="check"]')).not.toBeNull();
-    expect(chips.map((c) => c.textContent)).toEqual(['적중', '빗나감']);
+    expect(chips.map((c) => c.textContent)).toEqual(['검증됨', '반증됨']);
   });
 });

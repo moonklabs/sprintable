@@ -36,7 +36,7 @@ describe('guideFileDeliveryNoteMcp/Connector — 조사 2자리(story #4120)', (
       josa: pickEulReulJosa(filename),
       promptJosa: pickEunNeunJosa(promptFile),
     });
-    expect(out).toBe(`${filename}를 작업 폴더에 두고 에이전트에게 '읽고 따르라'고 지시하세요 — 기존 ${promptFile}는 그대로 둬요.`);
+    expect(out).toBe(`${filename}를 작업 폴더에 두고 에이전트에게 '읽고 따르라'고 지시해 주세요 — 기존 ${promptFile}는 그대로 둬요.`);
     expect(out).not.toContain('을(를)');
     expect(out).not.toContain('은(는)');
   });
@@ -44,6 +44,6 @@ describe('guideFileDeliveryNoteMcp/Connector — 조사 2자리(story #4120)', (
   it('guideFileDeliveryNoteConnector 실값 → «를»', () => {
     const filename = KIT_FILENAME;
     expect(t('guideFileDeliveryNoteConnector', { filename, josa: pickEulReulJosa(filename) }))
-      .toBe(`수동 연결 설정을 완료한 후 ${filename}를 에이전트에게 전달하세요.`);
+      .toBe(`수동 연결 설정을 완료한 후 ${filename}를 에이전트에게 전달해 주세요.`);
   });
 });

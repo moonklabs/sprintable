@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // 유나 #4728 필수 1 — 문서 담당자 창(<md · EntityDispatchPanel mobileMode="assignee-only") 안 «더 보기» 메뉴가 #4349 PR 2로 body에 포털되자,
-// 실제 탭 · 클릭으로 «이벤트 전달»을 눌러도 디스패치 요청이 0이었다(Enter는 1).
+// 실제 탭 · 클릭으로 «에이전트에 전달»을 눌러도 디스패치 요청이 0이었다(Enter는 1).
 // 까닭 = 실제 이벤트 순서: 누름의 mousedown이 먼저 document까지 올라와 담당자 창의 바깥 누름 닫기(`ref.contains`만 봄)가 창을 닫고,
 // 그 안의 메뉴도 언마운트돼 뒤따르는 click이 항목에 닿지 않는다. 이제 부모도 공용 `isOutsidePress`(포털 팝오버 안 = 안)로 판정한다.
 // 이 테스트는 그 순서를 그대로 흉내 낸다: 항목에 mousedown(버블 · document까지) → mouseup → click.
@@ -68,7 +68,7 @@ async function realPress(el: HTMLElement) {
 }
 
 describe('DocAssigneeControl × 포털 «더 보기»(유나 #4728 필수 1)', () => {
-  it('포털 메뉴 «이벤트 전달»을 실제 순서로 누르면 — mousedown 뒤에도 담당자 창 · 메뉴가 살아 있고 click이 닿아 디스패치 1', async () => {
+  it('포털 메뉴 «에이전트에 전달»을 실제 순서로 누르면 — mousedown 뒤에도 담당자 창 · 메뉴가 살아 있고 click이 닿아 디스패치 1', async () => {
     await mountOpen();
     expect(assigneePanel()).not.toBeNull();
     await act(async () => { moreBtn().click(); });

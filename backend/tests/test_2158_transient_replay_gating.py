@@ -97,7 +97,7 @@ def test_generate_source_calls_replay_after_db_backfill():
 
 def test_generate_replay_marks_is_backfill_true():
     source = inspect.getsource(events_mod.agent_event_stream)
-    assert "'is_backfill': True" in source.split("sse_transient_replay.replay(member_id_str")[1][:600]
+    assert "'is_backfill': True" in source.split("sse_transient_replay.replay(member_id_str")[1][:900]   # 600 → 900: story 5216 S5 put the gateway bundle check (3 lines) between the replay call and its loop
 
 
 def test_generate_replay_reuses_ref_cutoff():
@@ -176,5 +176,5 @@ def test_live_loop_reuses_sse_transient_id_for_id_field():
 
 def test_replay_yield_reuses_stored_transient_id_not_fresh_uuid():
     source = inspect.getsource(events_mod.agent_event_stream)
-    replay_block = source.split("sse_transient_replay.replay(member_id_str")[1][:600]
+    replay_block = source.split("sse_transient_replay.replay(member_id_str")[1][:900]   # 600 → 900: story 5216 S5 (see above)
     assert '_r_payload.pop("_sse_transient_id", None)' in replay_block

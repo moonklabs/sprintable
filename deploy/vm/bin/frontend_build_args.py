@@ -49,7 +49,7 @@ def build_args(decl: dict, sha: str, given: dict[str, str]) -> list[tuple[str, s
     if missing:
         raise BuildArgsError(f"missing --set for: {', '.join(missing)} (use the values of the Cloud Run build of this environment; `NAME=` for an empty one)")
     api, app = f"https://{decl['hosts']['api']}", f"https://{decl['hosts']['app']}"
-    args = [("NEXT_PUBLIC_FASTAPI_URL", api), ("NEXT_PUBLIC_APP_URL", app), ("NEXT_PUBLIC_OAUTH_ENABLED", "true")]
+    args = [("NEXT_PUBLIC_FASTAPI_URL", api), ("NEXT_PUBLIC_APP_URL", app)]
     args += [(n, given[n]) for n in REQUIRED_SET]
     args += [("SPRINTABLE_DEPLOY_BUILD", "1"), ("APP_COMMIT_SHA", sha)]
     # story 4917: Next's own type check does not finish on Cloud Build's default worker; the same sha's CI has checked the types (next.config.ts). Only this image build skips it.

@@ -45,9 +45,9 @@ describe('ServerCommandResultCard — ROOM_HAS_NO_PROJECT(story 4847)', () => {
     await draw({ command: 'assign', outcome: 'denied', code: 'ROOM_HAS_NO_PROJECT' });
     expect(container.textContent).toContain('이 방에는 프로젝트가 없어 /assign 명령을 쓸 수 없어요');
     expect(container.textContent).toContain('스토리 번호는 프로젝트마다 따로');
-    expect(container.querySelector('[data-testid="server-command-way"]')?.textContent).toContain('프로젝트가 있는 방에서 명령을 쳐 주세요');
+    expect(container.querySelector('[data-testid="server-command-way"]')?.textContent).toContain('프로젝트가 있는 방에서 명령을 입력해 주세요');
     expect(container.textContent).not.toContain(FALLBACK);
-    expect(container.textContent).toContain('서버 집행'); // the badge stays: it is the server who answers
+    expect(container.textContent).toContain('서버에서 실행'); // the badge stays: it is the server who answers
     expect(container.querySelector('[data-testid="server-command-card"]')?.getAttribute('data-outcome')).toBe('denied'); // denied
   });
 

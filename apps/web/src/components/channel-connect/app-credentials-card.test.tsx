@@ -96,7 +96,7 @@ describe('AppCredentialsCard(story #3733)', () => {
       ));
     });
     expect(container.querySelector('button')).toBeNull();
-    expect(container.textContent).toContain('조직 소유자 이윤재님에게 앱 자격 등록을 요청해 주세요.');
+    expect(container.textContent).toContain('조직 소유자 이윤재님에게 앱 인증 정보 등록을 요청해 주세요.');
   });
 
   it('소유자 이름을 못 얻으면(plain member, 403) 이름 없는 문장으로 폴백한다 — 지어내지 않는다', async () => {
@@ -105,7 +105,7 @@ describe('AppCredentialsCard(story #3733)', () => {
         <AppCredentialsCard channel="threads" orgId="org-1" isOwner={false} credentials={NONE_CREDENTIALS} onSaved={vi.fn()} />,
       ));
     });
-    expect(container.textContent).toContain('조직 소유자에게 앱 자격 등록을 요청해 주세요.');
+    expect(container.textContent).toContain('조직 소유자에게 앱 인증 정보 등록을 요청해 주세요.');
     expect(container.textContent).not.toMatch(/조직 소유자\s+\S+에게/);
   });
 
@@ -116,7 +116,7 @@ describe('AppCredentialsCard(story #3733)', () => {
       ));
     });
     const heading = container.querySelector('h2');
-    expect(heading?.textContent).toBe('Facebook 테스트용 앱 자격');
+    expect(heading?.textContent).toBe('Facebook 테스트용 앱 인증 정보');
     expect(heading?.textContent).not.toContain('facebook_sandbox');
   });
 
@@ -130,13 +130,13 @@ describe('AppCredentialsCard(story #3733)', () => {
         <AppCredentialsCard channel="x" orgId="org-1" isOwner credentials={NONE_CREDENTIALS} onSaved={vi.fn()} />,
       ));
     });
-    expect(container.querySelector('h2')?.textContent).toBe('X 앱 자격');
+    expect(container.querySelector('h2')?.textContent).toBe('X 앱 인증 정보');
 
     await act(async () => {
       root.render(wrap(
         <AppCredentialsCard channel="x_sandbox" orgId="org-1" isOwner credentials={NONE_CREDENTIALS} onSaved={vi.fn()} />,
       ));
     });
-    expect(container.querySelector('h2')?.textContent).toBe('X 테스트용 앱 자격');
+    expect(container.querySelector('h2')?.textContent).toBe('X 테스트용 앱 인증 정보');
   });
 });

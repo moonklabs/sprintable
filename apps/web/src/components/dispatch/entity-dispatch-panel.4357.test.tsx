@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story #4357 AC1(유나 공통 모양 · 4348과 같은 결) — 디스패치가 담당자 없어 꺼진 까닭 «에이전트를 먼저 선택하세요»가 title(호버)에만 있어
+// story #4357 AC1(유나 공통 모양 · 4348과 같은 결) — 디스패치가 담당자 없어 꺼진 까닭 «에이전트를 먼저 골라 주세요»가 title(호버)에만 있어
 // 터치 · 키보드 · 화면 읽기에 안 닿았다. 이제 까닭은 **보이는 한 줄** · 버튼은 aria-disabled(탭 순서에 남아 초점이 닿음) +
 // aria-describedby로 그 줄을 가리킴 · 누르거나 Enter여도 무동작. 좁은 화면 «더 보기» 메뉴 항목도 메뉴 안 border-t 한 줄로 같게.
 // 옛 코드(네이티브 disabled + title만)면 aria-describedby · 보이는 줄이 없어 RED.

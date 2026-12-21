@@ -29,6 +29,8 @@ ALLOWED = {
     "backend/tests/test_5023a_first_owner_realdb.py",  # story 5023: a test that switches the embedded install on to try the server's first-owner rule
     "backend/tests/test_5023d_owner_reset_realdb.py",  # story 5023 (d): a test that switches the embedded install on (the same way) to try the owner's password-reset link, which exists only on a server host
     "deploy/vm/bin/render_env.py",
+    # story 5171: the test of the web build's worker count — it sets/clears the embedded build switch to show the count is added beside the embedded setting and that nothing is added when it is empty
+    "apps/web/next.config.build-cpus.test.ts",
     # story 4824's web side: SOURCE code (and its test) that reads the switch the app sets for its own server — not a deployment file; a hosted
     # web deployment never sets it and keeps the build-time rewrite
     "apps/web/src/lib/embedded-api-origin.ts",
@@ -42,6 +44,13 @@ ALLOWED = {
     # story 4844: the relay of `/api/v2/*` at the same door (installed only when the switch is set, inside the guard), and its test
     "apps/web/embedded-api-relay.cjs",
     "apps/web/embedded-api-relay.test.ts",
+    # story 5152 (W2): the ownership-proof responder at the same door (installed only when the switch is set, first of the three) and its test
+    "apps/web/embedded-owner-proof.cjs",
+    "apps/web/embedded-owner-proof.test.ts",
+    # story 5172: the storage route (left out of the proxy, so it runs the same Host refusal itself) — a test that must SET the switch to show a foreign Host refused on an embedded server and let through on a hosted one (the route names nothing: it calls `embeddedHostRefusal`)
+    "apps/web/src/app/api/storage/local/[...path]/route.embedded-host.5172.test.ts",
+    # story 5171: the pin test of the web image's door files (the Dockerfile itself names nothing) — it sets the switch to show the guard and the relay install nothing without it
+    "apps/web/dockerfile-door-files.5171.test.ts",
     "apps/web/next.config.ts",
     "apps/web/next.config.embedded.test.ts",
     "turbo.json",

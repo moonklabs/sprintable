@@ -29,6 +29,17 @@ class AuthContext:
 
 
 @dataclass
+class GatewayAuth(AuthContext):
+    """story 5216 (S4a) — the AuthContext of a request that came in on a GATEWAY session, built in one place (`_resolve_gateway_session`) from what the database says NOW. Nothing a request carries can
+    make one. The `claims` are those a route reads for a person (`app_metadata.org_id` · `role` · `project_id`), filled from the current line — the role is the `min()` of organization · project · the binding."""
+    binding_id: uuid.UUID | None = None
+    generation: int | None = None
+    project_id: uuid.UUID | None = None
+    role: str | None = None
+    token_claims: dict | None = None   # the token's own `sub` + `gw`: what the later reads of the SAME line (the stream's rechecks · the commit-time check) ask the database with
+
+
+@dataclass
 class ServerIssuedAuth(AuthContext):
     """story #4846 — an AuthContext that only SERVER code builds, for a message or notice the server itself issues (the system publisher's automatic
     notices, an operator alert, the repeat scheduler, a server-executed chat command). `get_current_user` and every other dependency return a plain
@@ -555,13 +566,21 @@ def is_au_billable_agent(auth: AuthContext) -> bool:
     return is_api_key and not is_human_claimed
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
-    x_mcp_transport: str | None = Header(default=None, alias="X-MCP-Transport"),
-    request: Request = None,  # type: ignore[assignment]
+GATEWAY_ROUTE_NOT_ALLOWED = "gateway_route_not_allowed"
+
+
+async def _authenticate_request(
+    credentials: HTTPAuthorizationCredentials | None,
+    x_agent_api_key: str | None,
+    x_mcp_transport: str | None,
+    request: Request,
+    *,
+    allow_gateway: bool,
 ) -> AuthContext:
-    """story #2459(§6 봉합①): 요청-수명 ``Depends(get_db)`` 대신 브랜치별 전용 단명 세션 —
+    """story 5216 (S4a, PO 12-18): the one body of `get_current_user` and `get_current_user_or_gateway`. `allow_gateway` is the ROUTE's own choice: a gateway session is let in only where the
+    route took the dependency that says so (default: refused, `gateway_route_not_allowed`), so a new kind of session is never «allowed everywhere» by being an AuthContext.
+
+    story #2459(§6 봉합①): 요청-수명 ``Depends(get_db)`` 대신 브랜치별 전용 단명 세션 —
     get_current_user_streaming(SSE 전용 변형, 아래)과 동일 패턴을 기본 경로에도 적용한다.
 
     ⚠️ 이 전환이 안전한 전제(story #2457로 이미 성립): 이 함수가 건드리는 모든 DB 접근
@@ -573,8 +592,10 @@ async def get_current_user(
     """
     auth = await _resolve_current_user_auth_context(
         credentials=credentials, x_agent_api_key=x_agent_api_key,
-        x_mcp_transport=x_mcp_transport, request=request,
+        x_mcp_transport=x_mcp_transport, request=request, allow_gateway=allow_gateway,
     )
+    if isinstance(auth, GatewayAuth) and not allow_gateway:      # the same refusal once more, on the result (the resolver refuses a gateway token before it reads anything)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GATEWAY_ROUTE_NOT_ALLOWED)
     # story #3173(결제②-B) — 소비처: app/middleware/au_metering.py(app/main.py에 등록)가
     # 응답 완료 후 이 값들을 읽어 AU 계측 대상 여부·귀속 조직을 정한다. FastAPI dependency는
     # 라우터 안에서만 살고 ASGI 미들웨어 레이어로 안 새어나가므로, 여기서 request.state에
@@ -588,6 +609,46 @@ async def get_current_user(
         # 자리·동일 이유 — FastAPI dependency는 라우터 밖 미들웨어/전역 예외 핸들러로
         # 안 새어나가 request.state에 명시 기록해야 그쪽이 볼 수 있다).
         request.state.au_user_id = auth.user_id
+    return auth
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
+    x_mcp_transport: str | None = Header(default=None, alias="X-MCP-Transport"),
+    request: Request = None,  # type: ignore[assignment]
+) -> AuthContext:
+    """Who is calling — a person, a person's key or an agent key. A GATEWAY session is refused here (403 `gateway_route_not_allowed`), and so by every dependency built on this one: the
+    routes a gateway session may call say so themselves (`get_current_user_or_gateway` · `get_gateway_auth`). The body is `_authenticate_request` (story #2459 and the rest)."""
+    return await _authenticate_request(credentials, x_agent_api_key, x_mcp_transport, request, allow_gateway=False)
+
+
+async def get_current_user_or_gateway(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
+    x_mcp_transport: str | None = Header(default=None, alias="X-MCP-Transport"),
+    request: Request = None,  # type: ignore[assignment]
+) -> AuthContext:
+    """story 5216 (S4a): `get_current_user` that ALSO lets a gateway session in — a person and a gateway session both. A route takes it by choice (S4b: the routes of the allow table); no route does yet."""
+    return await _authenticate_request(credentials, x_agent_api_key, x_mcp_transport, request, allow_gateway=True)
+
+
+async def gateway_commit_guard(
+    db: AsyncSession = Depends(get_db),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+) -> None:
+    """story 5216 (S5): the dependency of every WRITE route a gateway session may call — its commits are checked against the line the write began with (`gateway_scope.install_commit_guard`). The session is the
+    request's own (`get_db` is one per request); a person's session or a key passes untouched. A write route of the allow table without this dependency is a RED test (test_5216_gateway_commit_recheck)."""
+    from app.services.gateway_scope import install_commit_guard
+
+    install_commit_guard(db, auth)
+
+
+async def get_gateway_auth(auth: AuthContext = Depends(get_current_user_or_gateway)) -> GatewayAuth:
+    """story 5216 (S4a) — the dependency of a route ONLY a gateway session may call: the request MUST be one (a person's own session is refused here, `gateway_session_required`). The routes of the
+    allow table that are for the gateway alone take it in the next piece (S4b)."""
+    if not isinstance(auth, GatewayAuth):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="gateway_session_required")
     return auth
 
 
@@ -627,11 +688,45 @@ async def _drop_org_claims_without_live_seat(payload: dict, user_id: str, db: As
         meta["org_left"] = str(org_id)
 
 
+async def _resolve_gateway_session(token: str, request: Request | None) -> GatewayAuth:
+    """story 5216 (S4a): the headers the gateway's upstream sends, the token, then the CURRENT line (binding · seat · account · project · role) — every request, nothing cached."""
+    from app.core.config import settings as _settings
+    from app.core.security import JWTError, decode_gateway_session_token
+    from app.services import gateway_session as gs
+
+    try:
+        if request is None:
+            raise gs.GatewaySessionRefused(gs.HEADERS, 403)
+        gs.check_upstream_headers(request.headers, request.method, _settings.gateway_upstream_origin)
+        try:
+            claims = decode_gateway_session_token(token)
+        except JWTError:
+            raise gs.GatewaySessionRefused(gs.ENDED, 401) from None
+        async with async_session_factory() as db:
+            try:
+                await _reject_if_before_cutover(claims["sub"], claims.get("iat"), db)
+            except ValueError:
+                raise gs.GatewaySessionRefused(gs.ENDED, 401) from None
+            line = await gs.read_line(db, claims)
+    except gs.GatewaySessionRefused as r:
+        raise HTTPException(status_code=r.status_code, detail=r.word) from None
+    meta: dict = {"org_id": str(line.org_id), "role": line.role, "gateway": True}
+    if line.project_id is not None:
+        meta["project_id"] = str(line.project_id)
+        meta["project_ids"] = [str(line.project_id)]
+    return GatewayAuth(
+        user_id=str(line.account_user_id), email=None, claims={"sub": str(line.account_user_id), "type": "gateway", "app_metadata": meta}, org_id=str(line.org_id),
+        binding_id=line.binding_id, generation=line.generation, project_id=line.project_id, role=line.role,
+        token_claims={"sub": claims["sub"], "gw": claims["gw"]},
+    )
+
+
 async def _resolve_current_user_auth_context(
     credentials: HTTPAuthorizationCredentials | None,
     x_agent_api_key: str | None,
     x_mcp_transport: str | None,
     request: Request,
+    allow_gateway: bool = False,
 ) -> AuthContext:
     # x-agent-api-key 헤더 우선 처리 (SSE 브릿지 직접 연결용)
     if x_agent_api_key and x_agent_api_key.startswith("sk_live_"):
@@ -671,6 +766,14 @@ async def _resolve_current_user_auth_context(
             await _drop_org_claims_without_live_seat(ctx.claims, ctx.user_id, db, request)
             ctx.org_id = (ctx.claims.get("app_metadata") or {}).get("org_id")
             return ctx
+
+    # story 5216 (S4a): a gateway session token (its own type, its own header) is read by its own branch and by nothing else; an access token never gets there, a gateway token never gets past here
+    from app.core.security import looks_like_gateway_token
+
+    if looks_like_gateway_token(token):
+        if not allow_gateway:      # default: refused before anything is read — only a route that chose `get_current_user_or_gateway` / `get_gateway_auth` lets one in (PO 12-18)
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GATEWAY_ROUTE_NOT_ALLOWED)
+        return await _resolve_gateway_session(token, request)
 
     # JWT 경로 (기존) — story 4725: 서명·타입·sub·cut-off는 verify_access_token 한 곳
     async with async_session_factory() as db:
@@ -870,6 +973,66 @@ async def get_verified_org_id_no_project_gate(
     채용 위저드 1단계 role-catalog 다음, 2단계 "채용하기"에서 재발). project 스코프가 실제로
     필요한 호출은 (이 함수가 아니라) ``get_verified_org_id``를 그대로 쓴다."""
     return await _resolve_verified_org_id(auth, x_org_id, request)
+
+
+async def get_verified_org_id_no_project_gate_or_gateway(
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+    request: Request = None,
+) -> uuid.UUID:
+    """story 5216 (S4b): `get_verified_org_id_no_project_gate` for the routes that took `get_current_user_or_gateway`. A gateway session's organization is the binding's (an `X-Org-Id` that names
+    another one is refused, never followed — `services/gateway_scope.organization_for`); anyone else is resolved exactly as before."""
+    from app.services.gateway_scope import organization_for
+
+    bound = organization_for(auth, x_org_id)
+    if bound is not None:
+        return bound
+    return await _resolve_verified_org_id(auth, x_org_id, request)
+
+
+async def get_verified_org_id_or_gateway(
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+    x_project_id: str | None = Header(default=None, alias="X-Project-Id"),
+    request: Request = None,
+) -> uuid.UUID:
+    """story 5216 (piece A): `get_verified_org_id` for the routes that took `get_current_user_or_gateway`. A gateway session's organization is the binding's (another `X-Org-Id` is refused); it names no
+    project in a header (an `X-Project-Id` other than the bound project is refused). Anyone else is resolved exactly as before."""
+    from app.services.gateway_scope import organization_for, project_query_in_scope
+
+    bound = organization_for(auth, x_org_id)
+    if bound is not None:
+        if x_project_id:
+            try:
+                named = uuid.UUID(str(x_project_id))
+            except ValueError:
+                named = None
+            project_query_in_scope(auth, named if named is not None else uuid.UUID(int=0))
+        return bound
+    return await get_verified_org_id(auth=auth, x_org_id=x_org_id, x_project_id=x_project_id, request=request)
+
+
+async def get_project_scoped_org_id_or_gateway(
+    project_id: uuid.UUID | None = Query(default=None),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+    request: Request = None,
+) -> uuid.UUID:
+    """story 5216 (piece A): `get_project_scoped_org_id` for the routes that took `get_current_user_or_gateway`. A gateway session's organization is the binding's (another `X-Org-Id` is refused), and a
+    `project_id` it names must be the bound project (any other → 403 `scope_forbidden`); anyone else is resolved exactly as before."""
+    from app.services.gateway_scope import organization_for, project_query_in_scope
+
+    bound = organization_for(auth, x_org_id)
+    if bound is not None:
+        project_query_in_scope(auth, project_id)
+        if project_id is not None and getattr(auth, "project_id", None) is None:
+            # a whole-organization binding that names a project: the person's own project access still decides (a project they cannot read is «no project»)
+            from app.services.project_auth import require_project_access
+
+            async with async_session_factory() as db:
+                await require_project_access(db, uuid.UUID(auth.user_id), project_id, bound, not_found_detail="Project not found")
+        return bound
+    return await get_project_scoped_org_id(project_id=project_id, auth=auth, x_org_id=x_org_id, request=request)
 
 
 async def _resolve_verified_org_id_with_project(
@@ -1298,3 +1461,33 @@ async def get_verified_org_id_streaming(
             await _verify_project_in_org(project_id, org_id, db, request)
 
     return org_id
+
+
+async def get_current_user_streaming_or_gateway(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_agent_api_key: str | None = Header(default=None, alias="x-agent-api-key"),
+    request: Request = None,  # type: ignore[assignment]
+) -> AuthContext:
+    """story 5216 (S5): `get_current_user_streaming` that ALSO lets a gateway session in — the one stream route the gateway may open (`/events/stream`). A gateway token is read by its own branch (the headers
+    of the upstream, the token, the CURRENT line — short sessions, none held across the stream); every other token goes the way it always went."""
+    from app.core.security import looks_like_gateway_token
+
+    if credentials is not None and not (x_agent_api_key and x_agent_api_key.startswith("sk_live_")) and looks_like_gateway_token(credentials.credentials):
+        return await _resolve_gateway_session(credentials.credentials, request)
+    return await get_current_user_streaming(credentials, x_agent_api_key, request)
+
+
+async def get_verified_org_id_streaming_or_gateway(
+    auth: AuthContext = Depends(get_current_user_streaming_or_gateway),
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+    x_project_id: str | None = Header(default=None, alias="X-Project-Id"),
+    request: Request = None,
+) -> uuid.UUID:
+    """story 5216 (S5): `get_verified_org_id_streaming` for the stream route that took `get_current_user_streaming_or_gateway`. A gateway session's organization is the binding's (another `X-Org-Id` is refused, never
+    followed); anyone else is resolved exactly as before."""
+    from app.services.gateway_scope import organization_for
+
+    bound = organization_for(auth, x_org_id)
+    if bound is not None:
+        return bound
+    return await get_verified_org_id_streaming(auth, x_org_id, x_project_id, request)

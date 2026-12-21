@@ -120,7 +120,7 @@ describe('the words', () => {
 
   it('bound to a computer but never ran: says so with that computer\'s name', async () => {
     await mount([row({ agent_name: 'new', state: null, activity: null, setup_id: null, device_name: null, state_at: null, bound_device_name: 'd4814 mac' })]);
-    expect(rowOf('new').textContent).toContain('d4814 mac에 연결됨 · 아직 안 돌았어요');
+    expect(rowOf('new').textContent).toContain('d4814 mac에 연결됨 · 아직 실행하지 않았어요');
   });
 });
 
@@ -219,7 +219,7 @@ describe('[SID:4832] the rows on the app\'s own server', () => {
       );
     });
   };
-  it('one computer there: no device name under the state and no «아직 안 돌았어요» line; a hosted server keeps both', async () => {
+  it('one computer there: no device name under the state and no «아직 실행하지 않았어요» line; a hosted server keeps both', async () => {
     const rows = [row({ agent_name: '댄', device_name: 'mac-1', state: 'working' }), row({ agent_name: '까디르', device_name: null, state: null, activity: null, state_at: null, bound_device_name: 'mac-2' })];
     await mountIn(false, rows);
     expect(container.querySelectorAll('[data-testid="agent-state-device"]').length).toBe(1);

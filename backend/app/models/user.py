@@ -23,6 +23,10 @@ class User(Base):
     # story #4752 — alembic 0460: when the person deleted the account (NULL = live; `is_active` is false with it) and when the purge job removed the personal data (NULL = still there).
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # story 5216 (S2) — alembic 0521: the account of a person invited to a second computer who has no account on this server. It is made by the owner's invitation, signs in only through the gateway's
+    # device session (never a password, a reset mail, a sign-up or an OAuth link), and carries a placeholder e-mail nobody can receive. THIS COLUMN is the one mark: no code tells such an account by the
+    # look of its address.
+    device_only: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false())   # (no Python-side default: an insert that does not name it leaves it to the database — a bundle taken into a database made from `main` still inserts)
     login_fail_count: Mapped[int] = mapped_column(nullable=False, default=0)
     login_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

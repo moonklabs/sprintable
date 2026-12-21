@@ -65,7 +65,7 @@ class Rig:
 
     def offer(self):
         caps = {"a": os.urandom(32), "h": os.urandom(32)}
-        pid = self.reg.offer(org_id="org1", principals={"a": "devA", "h": "devH"}, cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()})
+        pid = self.reg.offer(org_id="org1", member_id="member1", principals={"a": ("phone", "devA"), "h": ("computer", "devH")}, cap_hashes={r: hashlib.sha256(c).digest() for r, c in caps.items()})
         return pid, caps
 
     async def pair(self):
@@ -84,16 +84,16 @@ class Rig:
 
 @pytest.fixture
 async def rig(monkeypatch):
-    reg = regmod.PipeRegistry()
+    reg = regmod.PipeRegistry(quotas=regmod.NO_SLOT_QUOTAS)
     regmod.reset_registry_for_tests(reg)
 
-    async def fake_device(header):
+    async def fake_credential(header):
         if not header or not header.lower().startswith("bearer "):
             return None
         org, _, dev = header[7:].partition(":")
-        return (org, dev) if dev else None
+        return (org, "computer" if dev == "devH" else "phone", dev) if dev else None
 
-    monkeypatch.setattr(route, "_device", fake_device)
+    monkeypatch.setattr(route, "_credential", fake_credential)
     app = FastAPI()
     app.include_router(route.router)
 
@@ -217,3 +217,8 @@ async def test_a_pipe_message_over_the_registry_limit_but_under_the_ws_limit_clo
 def test_the_cmd_line_is_one_json_array_with_the_flags_in_it():
     text = DOCKERFILE.read_text()
     assert re.search(r'^CMD \["uvicorn", "app\.main:app", .*"--ws-max-size", "\d+", "--ws-max-queue", "\d+"\]$', text, re.M), "CMD line is not the expected one-line array"
+
+
+def test_the_start_command_names_the_protocol_that_refuses_compression_on_the_pipe_route():
+    assert ws_settings().get("ws") == "app.core.ws_protocol:PipeAwareWebSocketProtocol", "the CMD does not select the pipe-aware WebSocket protocol (the pipe route would negotiate compression)"
+    assert ws_settings().get("ws_per_message_deflate", True) is True  # every other route keeps uvicorn's default

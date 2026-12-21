@@ -97,21 +97,21 @@ describe('ControlBoard (container)', () => {
     expect(q('[data-testid="control-board"]')).not.toBeNull();
     expect(q('[data-testid="control-board-error"]')).toBeNull();
   });
-  it('⭐the menu of a benched face → «Alpha에 넣기» sends the one POST and the face moves into Alpha', async () => {
+  it('⭐the menu of a benched face → «Alpha에 추가» sends the one POST and the face moves into Alpha', async () => {
     await mount();
     await press(q('[data-testid="control-bench"] [data-testid="control-face-menu"]')!);
-    expect(menuItems().map((m) => m.textContent)).toEqual(['Alpha에 넣기', 'Beta에 넣기']);
+    expect(menuItems().map((m) => m.textContent)).toEqual(['Alpha에 추가', 'Beta에 추가']);
     await press(menuItems()[0]!);
     await act(async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([{ url: '/api/projects/p1/access', method: 'POST', body: JSON.stringify({ member_id: 'a2', org_member_id: null, permission: 'granted' }) }]);
     expect(faceNames('[data-drop-id="channel:p1"]').sort()).toEqual(['a1', 'a2']);
     expect(faceNames('[data-testid="control-bench"]')).toEqual([]);
-    expect(q('[data-testid="control-outcome"]')!.textContent).toBe('Bo를 Alpha에 넣었어요.');
+    expect(q('[data-testid="control-outcome"]')!.textContent).toBe('Alpha에 Bo를 추가했어요.');
   });
-  it('⭐the menu of a placed face → «Alpha에서 빼기» sends the one DELETE of its record and the face goes to the lane', async () => {
+  it('⭐the menu of a placed face → «Alpha에서 제거» sends the one DELETE of its record and the face goes to the lane', async () => {
     await mount();
     await press(q('[data-drop-id="channel:p1"] [data-testid="control-face-menu"]')!);
-    await press(menuItems().find((m) => m.textContent === 'Alpha에서 빼기')!);
+    await press(menuItems().find((m) => m.textContent === 'Alpha에서 제거')!);
     await act(async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([{ url: '/api/projects/p1/access/r1', method: 'DELETE', body: undefined }]);
     expect(faceNames('[data-drop-id="channel:p1"]')).toEqual([]);

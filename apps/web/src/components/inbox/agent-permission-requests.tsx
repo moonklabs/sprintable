@@ -9,7 +9,7 @@ import { fetchWithAuth } from '@/lib/db/client';
 import { useSseNotifications } from '@/hooks/use-sse-notifications';
 import { usePairHref } from '@/hooks/use-pair-href';
 import { useDirectRoads } from '@/components/chat/use-direct-road';
-import { agentOnDevice, permissionLine, requestAge, shownSummary, shownToolName, stillShown, type PermissionRequest } from '@/lib/agent-permissions';
+import { agentOnDevice, permissionLine, requestAge, shownSummary, shownToolName, stillShown, toolUnreadOnComputer, type PermissionRequest } from '@/lib/agent-permissions';
 import { usePhoneBridge } from '@/components/providers/phone-bridge-context';
 import { buildLoginRedirect } from '@/lib/auth/session-redirect';
 import { answerOnPhone, openOnPhone, type AnswerOutcome, type OpenOutcome } from '@/lib/phone-answer';
@@ -283,6 +283,7 @@ export function PermissionCard({ request: r, now, phone, auth, answer, onAnswer,
     : line === 'remoteControlOff' ? t('line.remoteControlOff') // story #4589: no link here — the off line above the list has it
       : line === 'unknown' ? t('line.unknown')
         : line === 'terminalOnly' ? t('line.terminalOnly')
+          : line === 'notOpenable' ? t(computerGuest ? 'line.notOpenableOnComputer' : 'line.notOpenable') // story 5195 (AC2): the guest desktop is no phone — no «pair your phone» there
           : line === 'noPairedPhone' ? t(computerGuest ? 'line.noPairedComputer' : 'line.noPairedPhone')
             : t(computerGuest ? 'line.answerOnComputer' : 'line.answerOnPhone');
   const notes = [r.masked ? t('maskedNote') : null, r.truncated ? t('truncatedNote') : null].filter(Boolean);
@@ -315,7 +316,7 @@ export function PermissionCard({ request: r, now, phone, auth, answer, onAnswer,
       {/* story #4590 (Yuna §1): a terminal-only question whose tool was not read — where to see it, never a made-up name */}
       {tool !== null ? <p className="text-xs text-foreground" data-testid="agent-permission-tool">{tool}</p>
         : sealed || r.state !== 'pending' ? null // story 4972: an ENDED card has no tool because the server let its words go with the question — not because the computer did not read them: no «see it in the terminal» line
-          : <p className="break-keep text-pretty text-xs text-muted-foreground" data-testid="agent-permission-tool-unread">{t('toolUnread')}</p>}
+          : <p className="break-keep text-pretty text-xs text-muted-foreground" data-testid="agent-permission-tool-unread">{toolUnreadOnComputer(r) ? t('toolUnreadComputer') : t('toolUnread')}</p>}
       {net === 'confirm' ? (!asking ? null :
         <div className="space-y-1" data-testid="agent-permission-net-confirm">
           <p className="break-keep text-sm font-medium text-foreground [overflow-wrap:anywhere]">{t('net.confirmTitle', { host: r.host ?? '' })}</p>

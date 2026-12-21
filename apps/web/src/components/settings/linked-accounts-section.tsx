@@ -9,6 +9,7 @@ import { ListRow } from '@/components/ds/list-row';
 import { SettingsSection } from './settings-section';
 import { fetchWithAuth } from '@/lib/db/client';
 import { fetchMe } from '@/lib/me-client';
+import { useAuthProviders } from '@/lib/auth/auth-providers';
 
 type ProviderId = 'google' | 'apple';
 
@@ -39,6 +40,8 @@ export function LinkedAccountsSection({ onLoadError }: LinkedAccountsSectionProp
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [unlinking, setUnlinking] = useState<ProviderId | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // story 5205: a provider this server does not use is not offered — the same question the sign-in and sign-up screens ask (`/api/auth/providers`, lib/auth/auth-providers.ts); until it has answered, nothing is offered that we cannot vouch for
+  const working = useAuthProviders();
 
   // story #3772 CHANGES(카디르 QA b5ca5e384·07:36Z) — 이 함수는 초기 로드뿐 아니라
   // OAuth 연결 성공(:64)·연동 해제 성공(:98) 뒤 후속 refresh에도 재사용된다. 후속
@@ -114,6 +117,9 @@ export function LinkedAccountsSection({ onLoadError }: LinkedAccountsSectionProp
   if (linkedProviders === null) return null;
 
   const loginMethodCount = (hasPassword ? 1 : 0) + linkedProviders.length;
+  // a row stays when the person already has that provider connected (the disconnect must stay reachable even where the sign-in is now off); an unconnected one is drawn only where its sign-in works
+  const shown = PROVIDERS.filter(({ id }) => linkedProviders.includes(id) || working[id]);
+  if (shown.length === 0) return null;
 
   return (
     <SettingsSection title={t('linkedAccountsTitle')} description={t('linkedAccountsDescription')}>
@@ -132,7 +138,7 @@ export function LinkedAccountsSection({ onLoadError }: LinkedAccountsSectionProp
 
       {/* story 4891 (settings › profile ①): one ds ListRow per provider — the name + the state on the left, the one action (disconnect / connect) on the right; the same links and the same guard (the only login method cannot be disconnected) */}
       <ul className="max-w-sm divide-y divide-ds-line overflow-hidden rounded-ds-control border border-ds-line">
-        {PROVIDERS.map(({ id, label }) => {
+        {shown.map(({ id, label }) => {
           const connected = linkedProviders.includes(id);
           const canUnlink = connected && loginMethodCount > 1;
           return (

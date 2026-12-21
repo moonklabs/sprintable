@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 4910 스토리지 마무리 — 폰의 «전체 자산 ⌄» 폴더 고르기 단추가 옛 `ui/button`(variant outline = bg-background 옛 미색)이라 페이지 바탕 위에 미색 한 덩이로 앉던 것(cap-final 폰 픽셀 (247,246,243) vs 바탕 (243,245,249))을
+// 4910 스토리지 마무리 — 폰의 «전체 파일 ⌄» 폴더 고르기 단추가 옛 `ui/button`(variant outline = bg-background 옛 미색)이라 페이지 바탕 위에 미색 한 덩이로 앉던 것(cap-final 폰 픽셀 (247,246,243) vs 바탕 (243,245,249))을
 // ds 부품으로 바꿨다. 서랍의 닫기 단추도 같이. 이 시험은 «ds 부품이고 옛 토큰이 없다»를 지킨다(되돌리면 RED). 실제 StorageView + 실제 서랍.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -54,7 +54,7 @@ async function render() {
 }
 
 describe('폰 폴더 고르기 단추 · 서랍 닫기 단추 (4910 스토리지 마무리)', () => {
-  it('⭐«전체 자산 ⌄» 단추는 ds 부품(data-slot ds-button · 보조형)이고 옛 ui 부품의 미색 토큰(bg-background · bg-input)이 없다 · 누름 영역 44는 그대로', async () => {
+  it('⭐«전체 파일 ⌄» 단추는 ds 부품(data-slot ds-button · 보조형)이고 옛 ui 부품의 미색 토큰(bg-background · bg-input)이 없다 · 누름 영역 44는 그대로', async () => {
     await render();
     const trigger = container.querySelector<HTMLElement>('[data-testid="storage-folder-drawer-trigger"]')!;
     expect(trigger).not.toBeNull();
@@ -68,7 +68,7 @@ describe('폰 폴더 고르기 단추 · 서랍 닫기 단추 (4910 스토리지
     expect(cls).not.toContain('min-h-ds-touch');
   });
 
-  it('⭐동작: 서랍은 처음에 닫힘(aria-hidden · inert) → «전체 자산» 단추가 열고 → 닫기 단추(ds IconButton · 이름 «닫기»)가 닫는다 · 두 단추 모두 type=button', async () => {
+  it('⭐동작: 서랍은 처음에 닫힘(aria-hidden · inert) → «전체 파일» 단추가 열고 → 닫기 단추(ds IconButton · 이름 «닫기»)가 닫는다 · 두 단추 모두 type=button', async () => {
     await render();
     const trigger = container.querySelector<HTMLButtonElement>('[data-testid="storage-folder-drawer-trigger"]')!;
     const drawer = () => container.ownerDocument.querySelector<HTMLElement>('[data-testid="storage-folder-drawer"]')!;

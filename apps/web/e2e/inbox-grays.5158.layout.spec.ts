@@ -148,6 +148,16 @@ test.describe('inbox parts — light', () => {
     expect(new Set(r.titles).size, `the four titles (a long English chip among them) start on one line: ${r.titles.join(' · ')}`).toBe(1);
   });
 
+  test('[SID:5158] ⓓ a row that needs a hand draws no left bar (no ::before, no side border) — the group header and the chip say it', async ({ page }) => {
+    await open(page, false);
+    const r = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('[data-slot="ds-list-row"][data-needs-hand="true"]'));
+      return rows.map((row) => { const b = getComputedStyle(row, '::before'); const cs = getComputedStyle(row); return { before: b.content, borderLeft: cs.borderLeftWidth, label: row.textContent?.includes('내 손이 필요') ?? false }; });
+    });
+    expect(r.length, 'the needs-hand row is mounted').toBeGreaterThanOrEqual(1);
+    for (const x of r) { expect(x.before, 'no ::before bar').toBe('none'); expect(x.borderLeft, 'no side border').toBe('0px'); expect(x.label, 'the spoken name stays').toBe(true); }
+  });
+
   test('[SID:5158] ⓐ no grey band on a section header and no grey face on a neutral badge in light (the page is one white)', async ({ page }) => {
     await open(page, false);
     const faces = await greyFaces(page);

@@ -390,7 +390,7 @@ describe('ActivityLogView — 상세의 «행위자» 줄이 사람과 에이전
     expect(actorLine()).toBe(`디버거 · ${koMessages.chats.agent}`);
   });
 
-  it('⭐a row whose time is empty or null lands in «날짜 모름»; opening its details shows a dash for the time and does not throw', async () => {
+  it('⭐a row whose time is empty or null lands in «날짜 없음»; opening its details shows a dash for the time and does not throw', async () => {
     for (const bad of ['', null as unknown as string, 'not-a-date']) {
       await mountOne({ created_at: bad });
       expect(detail()).not.toBeNull();

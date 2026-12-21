@@ -180,7 +180,7 @@ export function WorkflowTemplateGallerySection({
 
     const missing = requiredStages.filter(stage => !roleMapping[stage]);
     if (missing.length > 0) {
-      setApplyResult({ ok: false, message: `역할 매핑 필요: ${missing.join(', ')}` });
+      setApplyResult({ ok: false, message: `역할을 정해야 해요: ${missing.join(', ')}` });
       return;
     }
 
@@ -199,11 +199,11 @@ export function WorkflowTemplateGallerySection({
         ok?: boolean; bindings_upserted?: number; warnings?: string[]; error?: { message?: string };
       };
       if (res.ok && data.ok) {
-        setApplyResult({ ok: true, message: `배정 ${String(data.bindings_upserted ?? 0)}건 저장 완료` });
+        setApplyResult({ ok: true, message: `배정 ${String(data.bindings_upserted ?? 0)}건을 저장했어요` });
         setApplyWarnings(data.warnings ?? []);
         setAppliedKeys(prev => new Set(prev).add(selected.key));
       } else {
-        // story #3776(1층A) — "적용 실패", organization ns의 기존 eventApplyErrorGeneric 키 재사용.
+        // story #3776(1층A) — "적용하지 못했어요", organization ns의 기존 eventApplyErrorGeneric 키 재사용.
         setApplyResult({ ok: false, message: data.error?.message ?? tOrg('eventApplyErrorGeneric') });
       }
     } catch {

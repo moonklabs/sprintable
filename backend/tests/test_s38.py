@@ -149,7 +149,9 @@ async def test_account_delete_updates_org_and_team_members():
         #   + story #5032: the person's seats in every project channel are deleted in the same transaction (ONE statement: members ∪ org seats of the user) = 15
         #   + story 5049: the same seats' read-marking — `unseat_from_all_project_channels` resolves the ids the caller's SQL names (ONE lookup, counted here) and, only when there are some, marks their unread channel lines
         #   read with ONE UPDATE in the same transaction; this mock hands back no ids, so the UPDATE is skipped = 16 (with ids it would be 17); story 5120 adds the one `SET LOCAL statement_timeout = 0` before the organisation closing (a cascading DELETE may run longer than the request limit) = 17
-        assert session.execute.call_count == 17
+        # + story 5216 (S1): the account's gateway bindings end in the same transaction (ONE UPDATE … RETURNING, right after the person's sealed records) = 18
+        # + story 5216 (S2): the invitations of the account (made for it or by it) that are open or taken are locked and ended first (one SELECT … FOR UPDATE, then one UPDATE — this mock answers with something for the ids) = 20
+        assert session.execute.call_count == 20
         # story 4782: the person's session lock comes BEFORE the account row is locked (a token being issued holds that lock while it writes the same row — the other order is a deadlock)
         assert "pg_advisory_xact_lock" in str(session.execute.call_args_list[0].args[0]) and "pg_advisory_xact_lock_shared" not in str(session.execute.call_args_list[0].args[0])
         assert "FROM users" in str(session.execute.call_args_list[1].args[0])
@@ -164,6 +166,9 @@ async def test_account_delete_updates_org_and_team_members():
         assert "org_members" in str(session.execute.call_args_list[8].args[0]) and "FOR UPDATE" in str(session.execute.call_args_list[8].args[0])   # the person's seats, locked before the closer
         assert "desktop_setups" in str(session.execute.call_args_list[9].args[0])   # story #4767: the person's open computers, looked up right after the seats
         assert "session_records" in str(session.execute.call_args_list[10].args[0])   # story 4977 B2: and then the person's sealed records go
+        assert "gateway_invitations" in str(session.execute.call_args_list[11].args[0]) and "FOR UPDATE" in str(session.execute.call_args_list[11].args[0])   # story 5216 (S2): the account's open and taken invitations are locked first …
+        assert "UPDATE gateway_invitations" in str(session.execute.call_args_list[12].args[0])   # … and ended
+        assert "gateway_bindings" in str(session.execute.call_args_list[13].args[0])   # story 5216 (S1): and then the account's gateway bindings end
         assert "UPDATE refresh_tokens" in window and "expires_at" in window
     finally:
         app.dependency_overrides.clear()

@@ -48,7 +48,7 @@ describe('SprintCloseCockpit — 종합 작업 대기 줄(#4336 PR2 ②)', () =>
 
     await act(async () => { finish(false); });
     expect(container.textContent).not.toContain('창을 닫아도 계속 처리돼요');
-    expect(container.textContent).toContain('종합 생성에 실패했어요');
+    expect(container.textContent).toContain('종합을 만들지 못했어요');
   });
 
   it('⭐story 5164 — 이 서버에 AI가 없으면 «이 서버에는 AI가 연결되어 있지 않아요» 한 문장 · 실패 문장(다시 시도해 주세요)은 안 뜸', async () => {
@@ -56,7 +56,7 @@ describe('SprintCloseCockpit — 종합 작업 대기 줄(#4336 PR2 ②)', () =>
     const cta = [...container.querySelectorAll('button')].find((b) => b.textContent === '종합 생성');
     await act(async () => { cta!.click(); });
     expect(container.querySelector('[data-testid="synthesis-ai-not-connected"]')?.textContent).toBe('이 서버에는 AI가 연결되어 있지 않아요');
-    expect(container.textContent).not.toContain('종합 생성에 실패했어요');
+    expect(container.textContent).not.toContain('종합을 만들지 못했어요');
     expect(container.textContent).not.toContain('다시 시도');
   });
 
@@ -64,7 +64,7 @@ describe('SprintCloseCockpit — 종합 작업 대기 줄(#4336 PR2 ②)', () =>
     mount(async () => false);
     const cta = [...container.querySelectorAll('button')].find((b) => b.textContent === '종합 생성');
     await act(async () => { cta!.click(); });
-    expect(container.textContent).toContain('종합 생성에 실패했어요');
+    expect(container.textContent).toContain('종합을 만들지 못했어요');
     expect(container.querySelector('[data-testid="synthesis-ai-not-connected"]')).toBeNull();
   });
 

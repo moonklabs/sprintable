@@ -4,7 +4,7 @@ import koMessages from '../../../messages/ko.json';
 import enMessages from '../../../messages/en.json';
 import { storageSummaryText } from './storage-view';
 
-// story #4302(유나 판정) — 스토리지 상단 뱃지: 자산을 커서로 나눠 받으므로 수 · 용량 둘 다 불러온 것의 합. 더 남았으면 둘 다 `+`.
+// story #4302(유나 판정) — 스토리지 상단 뱃지: 파일을 커서로 나눠 받으므로 수 · 용량 둘 다 불러온 것의 합. 더 남았으면 둘 다 `+`.
 const GB = 1.2 * 1024 ** 3;
 function render(locale: 'ko' | 'en', count: number, bytes: number, hasMore: boolean): string {
   const t = createTranslator({ locale, messages: locale === 'ko' ? koMessages : enMessages, namespace: 'storage' });
@@ -12,9 +12,9 @@ function render(locale: 'ko' | 'en', count: number, bytes: number, hasMore: bool
 }
 
 describe('storageSummaryText', () => {
-  it('⭐더 남았으면 수 · 용량 둘 다 `+` — ko «48+개 자산 · … GB+» · en «48+ assets · … GB+»', () => {
+  it('⭐더 남았으면 수 · 용량 둘 다 `+` — ko «48+개 파일 · … GB+» · en «48+ assets · … GB+»', () => {
     const ko = render('ko', 48, GB, true);
-    expect(ko).toMatch(/^48\+개 자산 · .+\+$/);
+    expect(ko).toMatch(/^48\+개 파일 · .+\+$/);
     const en = render('en', 48, GB, true);
     expect(en).toMatch(/^48\+ assets · .+\+$/);
   });

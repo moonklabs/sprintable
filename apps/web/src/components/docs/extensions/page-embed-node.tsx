@@ -94,8 +94,8 @@ export function PageEmbedView({ node, updateAttributes, extension }: ReactNodeVi
         if (mode === 'submit') inputRef.current?.focus();
       };
       try {
+        // [SID:5153] 미리보기는 `q`만 보낸다 — 서버는 다른 값을 읽지 않는다(예전에 같이 보내던 currentDocId는 죽은 값). 자기 임베드 막기는 아래 isSelfEmbed(조회 결과 id 기준)가 화면 안에서 한다.
         const params = new URLSearchParams({ q: slugOrId });
-        if (currentDocId) params.set('currentDocId', currentDocId);
         const res = await fetchWithAuth(`/api/docs/preview?${params.toString()}`);
         if (!res.ok) {
           fail(res.status === 404 ? tDocs('pageEmbedNotFound') : tDocs('pageEmbedUnavailable'));

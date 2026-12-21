@@ -1011,6 +1011,11 @@
 .tiptap-content .tiptap td,
 .tiptap-content .tiptap th { border: 1px solid var(--tiptap-table-border); padding: 6px 8px; }
 .tiptap-content .tiptap th { background: var(--tiptap-th-bg); font-weight: 600; }
+/* story 5158 — on a phone a table cell breaks between WORDS, never inside one: the editor's table has no cell rule, so a 3-column table squeezed by the 296px column broke Korean one character per line (measured: 35px cells, 10 lines for «1 직무»). keep-all keeps the narrowest a cell can get at its longest word; the .tableWrapper scrolls sideways for the rest. The read view says the same in doc-table.tsx (PHONE_SCROLL_RULES). */
+@media (max-width: 639px) {
+  .tiptap-content .tiptap td,
+  .tiptap-content .tiptap th { word-break: keep-all; }
+}
 .tiptap-content .tiptap hr { border-color: var(--tiptap-hr-border); margin: 16px 0; }
 .tiptap-content .tiptap .is-editor-empty.is-empty::before { content: attr(data-placeholder); color: var(--tiptap-placeholder); pointer-events: none; float: left; height: 0; word-break: keep-all; } /* story #4363 — 안내 문구만(본문 줄바꿈은 그대로) */
 .tiptap-content .tiptap .ProseMirror-selectednode { outline: 2px solid var(--tiptap-selection); border-radius: 4px; }

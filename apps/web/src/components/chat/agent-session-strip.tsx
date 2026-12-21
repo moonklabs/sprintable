@@ -675,12 +675,56 @@ export function lastSeenLine(t: (key: string, values?: Record<string, number>) =
   return t('line.disconnectedSeenDay', { n: Math.floor(min / (24 * 60)) });
 }
 
+/** story 5194: how long a «no card for this session» answer is only «checking» — the state («권한 대기») reaches the server before the card reaches the phone (the phone asks its computers every 3 s), so the first seconds must never say «cannot answer here» */
+export const CARD_GRACE_MS = 15_000;
+/** story 5194: how often the phone is asked again while the agent waits (an in-app call: cheap) */
+export const CARD_ASK_EVERY_MS = 4_000;
+/** story 5194 (PO 12-14): the line of an agent that waits on a person's permission INSIDE the phone app. «결재함에서 답할 수 있어요» only where an answer can really be given there: the server has a request row for this person (the old
+ *  sealed road) OR the phone itself holds a live card of this session (the QR road — its cards never become server rows). The phone says which (`arrival.state`: yes · no · unsure); only «no» — and only after the grace —
+ *  says «cannot answer here». «unsure» (an older app that does not know the call · a list not settled · no session key) keeps today's line: a warning is never made of «I do not know». */
+function usePhoneCardWord(view: View & { state: SessionState }, on: boolean): 'yes' | 'checking' | 'no' {
+  const { phoneCall } = usePhoneBridge();
+  const callRef = useRef(phoneCall);
+  useEffect(() => { callRef.current = phoneCall; });
+  const hasRow = typeof view.pending_permission_request_id === 'string' && view.pending_permission_request_id !== '';
+  const key = typeof view.session_key === 'string' && view.session_key !== '' ? view.session_key : null;
+  const asks = on && !hasRow && key !== null;
+  // the answer belongs to ONE waiting cycle of ONE session: a new session — or the same one waiting again — never reads the old word nor the old grace
+  // (reset while rendering, the React way: no state set inside the effect)
+  const cycle = asks ? key : null;
+  const [cycleSeen, setCycleSeen] = useState<string | null>(cycle);
+  const [got, setGot] = useState<{ key: string; card: 'yes' | 'no' | 'unsure' } | null>(null);
+  const [graceOver, setGraceOver] = useState<string | null>(null);
+  if (cycleSeen !== cycle) { setCycleSeen(cycle); setGot(null); setGraceOver(null); }
+  useEffect(() => {
+    if (!asks || key === null) return undefined;
+    let live = true;
+    let asked = 0; let taken = 0; // answers can come out of order: only one newer than the last taken counts
+    const ask = () => {
+      const mine = ++asked;
+      let call: Promise<{ ok?: unknown; card?: unknown }>;
+      try { call = Promise.resolve(callRef.current('arrival.state', { session_key: key })) as Promise<{ ok?: unknown; card?: unknown }>; } catch { call = Promise.resolve({}); }
+      const take = (card: 'yes' | 'no' | 'unsure') => { if (live && mine > taken) { taken = mine; setGot({ key, card }); } };
+      void call.then((a) => take(a && a.ok === true && (a.card === 'yes' || a.card === 'no') ? a.card : 'unsure'), () => take('unsure'));
+    };
+    ask();
+    const poll = setInterval(ask, CARD_ASK_EVERY_MS);
+    const grace = setTimeout(() => setGraceOver(key), CARD_GRACE_MS);
+    return () => { live = false; clearInterval(poll); clearTimeout(grace); };
+  }, [asks, key]);
+  const card = asks ? (got !== null && got.key === key ? got.card : 'asking') : 'yes';
+  if (card === 'no' && graceOver === key) return 'no';
+  if (card === 'asking' || card === 'no') return 'checking';
+  return 'yes';
+}
+
 function Line({ view, now, phone, href }: { view: View & { state: SessionState }; now: number; phone: boolean; href: string }) {
   const t = useTranslations('chats.agentSession');
   const tPermissions = useTranslations('agentPermissions'); // story #4590: the terminal-only line is the card's own key (Yuna §2)
   const locale = useLocale();
   const remoteOff = useRemoteOff(); // story #4583: who can turn it on (the org's value · the session's own flag decides whether to say it)
   const bridgeKind = usePhoneBridge().deviceKind;
+  const phoneCard = usePhoneCardWord(view, phone && view.state === 'waiting_permission'); // story 5194 (a hook: before any early return)
   const computerGuest = phone && bridgeKind === 'computer'; // story 4994: the guest desktop app — its lines say «이 컴퓨터», not «폰»
   // story 4979 (PO 11-18): a computer that is no longer heard says WHEN it was last seen («연결이 끊겼어요 · 마지막으로 본 지 N분 전»; under a minute = «방금 전») — «상태 모름» alone when the server has no such time
   if (view.state === 'unknown') return <p className="w-full text-muted-foreground" data-testid="agent-session-line">{lastSeenLine(t, view.last_heard_at, now) ?? t('line.unknown')}</p>;
@@ -728,6 +772,8 @@ function Line({ view, now, phone, href }: { view: View & { state: SessionState }
     // «결재함에서 답할 수 있어요» would be untrue for it. [멈춤] stays (the daemon takes it while it waits)
     if (view.ask_terminal_only) return <p className="w-full break-keep text-muted-foreground" data-testid="agent-session-line">{tPermissions('line.terminalOnly')}</p>;
     // the web's inbox card only looks, so not «answer there» — where the request is (Yuna 17:27Z ②); the phone app's card answers
+    // story 5194: the promise only where an answer can be given — «cannot answer here» when the phone says it holds no card of this session, «checking» while it is not sure yet
+    if (phone && phoneCard !== 'yes') return <p className="w-full break-keep text-ds-ink-3" data-testid="agent-session-line">{phoneCard === 'no' ? t('line.notPairedPhone') : t('line.inboxChecking')}</p>;
     return <Link className="w-full text-muted-foreground underline" href={href} data-testid="agent-session-line">{phone ? t('line.inboxPhone') : t('line.inbox')}</Link>;
   }
   // story #4534 (Yuna 06:30Z): [멈춤] only, and why there is no [지금 지시] — a person used to it on another agent would not know

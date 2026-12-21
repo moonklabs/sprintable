@@ -324,7 +324,7 @@ describe('StoryDetailPanel — Workcell pipelineStage = story.trust_stage 직결
 
   it('trust_stage="verified" → Verified(gate fetch 응답과 무관 — BE 판정값 그대로)', async () => {
     await mountWithTrustStage('verified');
-    expect(currentStageLabel()).toBe('검증됨');
+    expect(currentStageLabel()).toBe('확인됨');
   });
 
   it('trust_stage="needs_input" → Needs input', async () => {
@@ -365,7 +365,7 @@ describe('StoryDetailPanel — Workcell pipelineStage = story.trust_stage 직결
     expect(countOf(koMessages.workcell.pipelineQueued)).toBe(0);
   });
 
-  it('⭐story 4906 ⑩ + 4908: status in-review (stage claimed_done) → «리뷰 중» once, «완료 주장» never', async () => {
+  it('⭐story 4906 ⑩ + 4908: status in-review (stage claimed_done) → «리뷰 중» once, «완료 보고됨» never', async () => {
     await mountWithStatusAndStage('in-review', 'claimed_done');
     expect(currentStageLabel()).toBeNull();
     expect(countOf(koMessages.board.inReview)).toBe(1);
@@ -409,15 +409,15 @@ describe('StoryDetailPanel — Workcell 항상 렌더(story #2993)', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   }
 
-  it('에이전트만 배정(human 0)이어도 Workcell이 렌더되고 "책임자 미지정"이 정직하게 뜬다', async () => {
+  it('에이전트만 배정(human 0)이어도 Workcell이 렌더되고 "담당자 없음"이 정직하게 뜬다', async () => {
     await mount({ trust_stage: 'running', assignee_id: AGENT_ID, assignee_ids: [AGENT_ID] });
-    expect(container.textContent).toContain('책임자 미지정');
+    expect(container.textContent).toContain('담당자 없음');
     expect(container.textContent).toContain('에이전트군');
   });
 
   it('status=done(trust_stage=null)이어도 Workcell이 렌더되고 "파이프라인 범위 밖"이 정직하게 뜬다(합성 stage 없음)', async () => {
     await mount({ status: 'done', trust_stage: null, assignee_id: HUMAN_ID, assignee_ids: [HUMAN_ID] });
-    expect(container.textContent).toContain('완료 — 신뢰 파이프라인 범위 밖');
+    expect(container.textContent).toContain('완료 — 단계 표시 대상이 아니에요');
   });
 
   it('human_owner_member_id가 있으면 assigneeIds 스캔보다 우선한다(PO 확定③, 실데이터 우선)', async () => {
@@ -438,7 +438,7 @@ describe('StoryDetailPanel — Workcell 항상 렌더(story #2993)', () => {
     });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(container.textContent).toContain('진짜책임자');
-    expect(container.textContent).not.toContain('책임자 미지정');
+    expect(container.textContent).not.toContain('담당자 없음');
   });
 
   it('human_owner_member_id가 memberMap에 없으면(미해결 참조) 지어내지 않고 다음 우선순위(assigneeIds)로 폴백한다', async () => {
@@ -446,7 +446,7 @@ describe('StoryDetailPanel — Workcell 항상 렌더(story #2993)', () => {
       trust_stage: 'running', assignee_id: HUMAN_ID, assignee_ids: [HUMAN_ID],
       human_owner_member_id: 'unresolvable-ghost-id',
     });
-    expect(container.textContent).toContain('책임 책임자');
+    expect(container.textContent).toContain('담당자 책임자');
   });
 });
 
@@ -661,7 +661,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       root.render(wrap(<StoryDetailPanel story={storyB} tasks={[]} onClose={() => {}} memberMap={memberMap} />));
     });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 주장»)
+    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 보고됨»)
 
     // 이제야 story-a의 응답이 늦게 도착 — story-b 패널에 새면 안 된다.
     await act(async () => {
@@ -669,7 +669,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     });
 
-    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 주장»)
+    expect(currentStageLabel()).toBe('리뷰 중'); // story 4906 ⑩ (PO [A]): story-b is in-review/claimed_done — the caption says its STATUS word, the one on its chip (the stage word was «완료 보고됨»)
   });
 
   // PO 리뷰 확장(PR#3363 codex 교차모델, 2026-08-22) — 위 두 테스트가 덮는 "다른 story로
@@ -740,7 +740,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       resolveSecondCall!({ ok: true, json: async () => ({ data: { ...story, trust_stage: 'verified' } }) });
       await Promise.resolve(); await Promise.resolve();
     });
-    expect(currentStageLabel()).toBe('검증됨');
+    expect(currentStageLabel()).toBe('확인됨');
 
     // ③fetchA(먼저 쏜 옛 fetch)를 성공 응답으로 resolve — 진짜 역순 «성공» 도착 재현(수동
     // reject 없음). 진짜 abort됐다면(firstSignal.aborted===true, 위에서 이미 확認) 이
@@ -750,7 +750,7 @@ describe('StoryDetailPanel — Workcell pipelineStage SSE 라이브 갱신(story
       await Promise.resolve(); await Promise.resolve();
     });
     // ②늦은 «성공» 응답이 부당 반영되지 않았는지 — Verified 유지.
-    expect(currentStageLabel()).toBe('검증됨');
+    expect(currentStageLabel()).toBe('확인됨');
   });
 });
 
@@ -785,7 +785,7 @@ describe('StoryDetailPanel — Workcell Evidence 구획 실배선(story #2922 W2
     await mountEvidence({}, [{ id: 'gate-1', gate_type: 'merge', status: 'pending', risk_grade: 'high', neutral_facts: {} }]);
     const link = Array.from(container.querySelectorAll('a')).find((a) => a.getAttribute('href') === '/gates/gate-1');
     expect(link).toBeTruthy();
-    expect(link?.textContent).toContain('병합 게이트');
+    expect(link?.textContent).toContain('병합 결재');
   });
 
   it('merge 게이트가 이미 resolved면 게이트 버튼을 다시 안 띄운다(no-fiction — 끝난 결정을 대기 중처럼 보이면 안 됨)', async () => {
@@ -811,7 +811,7 @@ describe('StoryDetailPanel — Workcell Evidence 구획 실배선(story #2922 W2
 
   it('신호가 하나도 없으면(게이트 0·self_reported/human_verified 둘 다 false) 정직한 빈 상태 그대로다', async () => {
     await mountEvidence({}, []);
-    expect(container.textContent).toContain('아직 증거 없음');
+    expect(container.textContent).toContain('아직 근거 없음');
   });
 });
 
@@ -955,7 +955,7 @@ describe('StoryDetailPanel — 삭제 404/이중발사 처방(story #3169)', () 
     await act(async () => { confirmButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    expect(container.textContent).toContain('스토리 삭제에 실패했어요.');
+    expect(container.textContent).toContain('스토리를 삭제하지 못했어요.');
     expect(onDeleteSuccess).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -1043,7 +1043,7 @@ describe('StoryDetailPanel — 제목/설명/완료기준 저장 실패 시 문�
     const saveBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '저장');
     await act(async () => { saveBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
 
-    expect(container.textContent).toContain('제목 저장에 실패했어요.');
+    expect(container.textContent).toContain('제목을 저장하지 못했어요.');
   });
 });
 
@@ -1534,6 +1534,37 @@ describe('StoryDetailPanel — 이름표 조직 범위 보충([SID:4300])', () =
     expect(container.textContent).toContain('안나');
     expect(container.textContent).not.toContain('알 수 없는 구성원');
     expect(membersCalls).toBe(1);
+  });
+
+  // [SID:5220] 백엔드가 이제 남기는 다섯 필드의 고침 기록 — 설명 · 완료 조건은 글자 수만(전문 없음), 우선순위는 보드의 말로, 원시 이름(`description_changed` · `high`) 노출 0.
+  it('활동 탭 — 설명 · 완료 조건 · 우선순위 · 포인트 · 제목 고침 기록을 흔한 말로 그린다(원시 종류 이름 0)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (typeof url === 'string' && url.includes('/activities?limit=20')) {
+        const row = (id: string, activity_type: string, old_value: string | null, new_value: string | null) => ({ id, activity_type, old_value, new_value, created_by: OWNER, created_at: '2026-09-25T00:00:00Z' });
+        return { ok: true, json: async () => ({ data: [
+          row('a1', 'description_changed', '120', '340'),
+          row('a2', 'acceptance_criteria_changed', '0', '55'),
+          row('a3', 'priority_changed', 'high', 'low'),
+          row('a4', 'story_points_changed', '3', '5'),
+          row('a5', 'title_changed', '옛 제목', '새 제목'),
+        ] }) };
+      }
+      return { ok: false, json: async () => null };
+    }));
+    await mount({ status: 'in-progress', assignee_id: OWNER, assignee_ids: [OWNER] });
+    const tab = [...container.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.includes(koMessages.board.activityTab)) as HTMLElement;
+    await act(async () => { tab.dispatchEvent(new MouseEvent('click', { bubbles: true })); tab.click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const text = container.textContent ?? '';
+    expect(text).toContain('설명을 고쳤어요 (120자 → 340자)');
+    expect(text).toContain('완료 조건을 고쳤어요 (0자 → 55자)');
+    expect(text).toContain(`${koMessages.board.activityPriorityLabel}`);
+    expect(text).toContain(koMessages.board.activityPriorityHigh);
+    expect(text).toContain(koMessages.board.activityPriorityLow);
+    expect(text).toContain(koMessages.board.storyPoints);
+    expect(text).toContain('새 제목');
+    for (const raw of ['description_changed', 'acceptance_criteria_changed', 'priority_changed', 'story_points_changed']) expect(text, raw).not.toContain(raw);
+    expect(text).not.toContain(koMessages.board.activityOtherChangeLabel);                       // none of the five falls to «그 밖의 변경»
   });
 
   it('다른 id가 전부 프로젝트 표에 있어도 활동의 담당 전/후 id가 없으면 조직 표를 받아 이름(«알 수 없는 구성원» 0)', async () => {

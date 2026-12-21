@@ -81,10 +81,10 @@ describe('카드 템플릿 만들기', () => {
 
   it('⭐쓰는 블록이 있는 변수는 지워지지 않음(누르면 까닭을 말함) · 글에서 칩을 빼면 지울 수 있음', async () => {
     await draw(fromTemplate(EXISTING, 'release_note'), false);
-    const sel = '[data-testid="builder-var-title"] button[aria-label="변수 title 지우기"]';
+    const sel = '[data-testid="builder-var-title"] button[aria-label="변수 title 삭제"]';
     await click(container.querySelector(sel) as HTMLButtonElement);
     expect(container.querySelector(sel)).not.toBeNull();
-    expect(container.querySelector('[data-testid="builder-var-title"]')!.textContent).toContain('쓰는 블록이 있어서 지울 수 없어요');
+    expect(container.querySelector('[data-testid="builder-var-title"]')!.textContent).toContain('쓰는 블록이 있어서 삭제할 수 없어요');
   });
 
   it('⭐고치기 = PUT(짧은 이름) · 고칠 수 없는 블록은 그대로 돌려보냄 · 이름 칸은 못 고침', async () => {
@@ -121,24 +121,24 @@ describe('카드 템플릿 만들기', () => {
 
   it('⭐쓰는 블록이 있는 변수: 문장은 처음엔 없고 «지우기»를 누를 때만 나오며, 변수는 안 지워짐 · 안 쓰는 변수는 바로 지워짐', async () => {
     await draw(fromTemplate({ ...EXISTING, blocks: [{ type: 'header', text: '{{title}}' }], slots: [EXISTING.slots[0], { name: 'spare', kind: 'text', required: false }] } as never, 'release_note'), false);
-    expect(container.textContent).not.toContain('쓰는 블록이 있어서 지울 수 없어요');
-    const delTitle = container.querySelector('button[aria-label="변수 title 지우기"]') as HTMLButtonElement | null;
+    expect(container.textContent).not.toContain('쓰는 블록이 있어서 삭제할 수 없어요');
+    const delTitle = container.querySelector('button[aria-label="변수 title 삭제"]') as HTMLButtonElement | null;
     expect(delTitle).not.toBeNull();
     expect(delTitle!.disabled).toBe(false);
     await click(delTitle!);
-    expect(container.textContent).toContain('쓰는 블록이 있어서 지울 수 없어요');
-    expect(container.querySelector('button[aria-label="변수 title 지우기"]')).not.toBeNull(); // (still there)
-    expect(container.textContent).not.toContain('변수 spare 지우기 — ');
-    await click(container.querySelector('button[aria-label="변수 spare 지우기"]') as HTMLButtonElement);
-    expect(container.querySelector('button[aria-label="변수 spare 지우기"]')).toBeNull();
+    expect(container.textContent).toContain('쓰는 블록이 있어서 삭제할 수 없어요');
+    expect(container.querySelector('button[aria-label="변수 title 삭제"]')).not.toBeNull(); // (still there)
+    expect(container.textContent).not.toContain('변수 spare 삭제 — ');
+    await click(container.querySelector('button[aria-label="변수 spare 삭제"]') as HTMLButtonElement);
+    expect(container.querySelector('button[aria-label="변수 spare 삭제"]')).toBeNull();
   });
 
   it('⭐«쓰는 블록이 있어서…» 문장은 누른 그 줄 것 — 다른 편집을 하면 사라지고 같은 이름의 다른 변수 줄에 안 뜸', async () => {
     await draw(fromTemplate({ ...EXISTING, blocks: [{ type: 'header', text: '{{title}}' }], slots: [EXISTING.slots[0], { name: 'spare', kind: 'text', required: false }] } as never, 'release_note'), false);
-    await click(container.querySelector('button[aria-label="변수 title 지우기"]') as HTMLButtonElement);
-    expect(container.textContent).toContain('쓰는 블록이 있어서 지울 수 없어요');
-    await click(container.querySelector('button[aria-label="변수 spare 지우기"]') as HTMLButtonElement); // another edit (the unused one goes)
-    expect(container.textContent).not.toContain('쓰는 블록이 있어서 지울 수 없어요');
+    await click(container.querySelector('button[aria-label="변수 title 삭제"]') as HTMLButtonElement);
+    expect(container.textContent).toContain('쓰는 블록이 있어서 삭제할 수 없어요');
+    await click(container.querySelector('button[aria-label="변수 spare 삭제"]') as HTMLButtonElement); // another edit (the unused one goes)
+    expect(container.textContent).not.toContain('쓰는 블록이 있어서 삭제할 수 없어요');
   });
 
   it('⭐서버 문장이 쉬운 말 표에 없으면 «자세한 내용:» 아래 서버 글을 그대로 보임(말을 지어내지 않음)', async () => {
@@ -421,7 +421,7 @@ describe('카드 템플릿 만들기', () => {
       await click(btn(`${noun} 추가`, block(i)));
       expect(block(i).textContent, blockName).toContain(`${noun} · 1번째`);
       expect(block(i).querySelector(`button[aria-label="${noun} 1 위로 이동"]`), blockName).not.toBeNull();
-      expect(block(i).querySelector(`button[aria-label="${noun} 1 지우기"]`), blockName).not.toBeNull();
+      expect(block(i).querySelector(`button[aria-label="${noun} 1 삭제"]`), blockName).not.toBeNull();
       expect(block(i).textContent, blockName).not.toContain('1번째 항목'); // (the generic word is gone)
     }
   });
@@ -528,7 +528,7 @@ describe('손길 — ⌘S · Delete · ⌘↑ ⌘↓', () => {
     expect(up).not.toBeNull();
     press(up, 'ArrowDown', { metaKey: true });
     expect(order()).toEqual([before[0], before[2], before[1]]);
-    expect(container.textContent).toContain('Delete로 지우고');
+    expect(container.textContent).toContain('Delete로 삭제하고');
   });
 });
 
