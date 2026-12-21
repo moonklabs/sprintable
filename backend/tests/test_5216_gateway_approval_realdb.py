@@ -317,7 +317,8 @@ async def test_08_the_tables_guard_themselves():
 async def test_09_nothing_but_the_steps_names_the_approval_code_and_no_route_answers_it():
     app_dir = Path(__file__).resolve().parents[1] / "app"
     importers = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if "gateway_approval" in p.read_text() and p.name != "gateway_approval.py")
-    assert importers == ["models/__init__.py", "services/gateway_binding.py", "services/gateway_invitation.py"], importers
+    # (the session door's handler — no web route — is the one caller that is not a step: it takes the phone's list and its approvals off the door)
+    assert importers == ["models/__init__.py", "services/gateway_binding.py", "services/gateway_door_handler.py", "services/gateway_invitation.py"], importers
     from app.main import app
     paths = [getattr(r, "path", "").lower() for r in app.routes]
     assert not [p for p in paths if "gateway" in p or "approver-pin" in p or "approver_pin" in p or "binding-notice" in p or "binding_notice" in p or "door" in p]
