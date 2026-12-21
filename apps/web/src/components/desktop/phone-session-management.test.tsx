@@ -525,7 +525,7 @@ describe('[4733 S4b] the panel (mode panel)', () => {
   it('counts, the rows with the draft\'s first line as PLAIN TEXT (a tag or url is characters), «· ✓» on a ready row; the primary button is OFF while drafts come, with its reason as text', async () => {
     world.view = panel([row({ first_line: '<b>x</b> https://evil.example' }), row({ agent_member_id: AGENT2, name: '문서 담당', state: 'drafting', first_line: null })], { ready: 1, needs_you: 0, drafting: 1 });
     await screen();
-    expect(byId('phone-sessions-count')?.textContent).toBe('초안 준비됨 1 · 손 필요 0 · 초안 오는 중 1');
+    expect(byId('phone-sessions-count')?.textContent).toBe('초안 준비됨 1 · 입력 필요 0 · 초안 오는 중 1');
     const lines = all('phone-sessions-first-line');
     expect(lines).toHaveLength(1);
     expect(lines[0]!.textContent).toBe('<b>x</b> https://evil.example · ✓');
@@ -540,7 +540,7 @@ describe('[4733 S4b] the panel (mode panel)', () => {
     await screen();
     expect((byId('phone-sessions-submit') as HTMLButtonElement).disabled).toBe(true);
     expect(byId('phone-sessions-reason')?.textContent).toContain('채워야 세션을 종료할 수 있어요');
-    expect(byId('phone-sessions-needs-list')?.textContent).toBe('손 필요 · 결제 담당');
+    expect(byId('phone-sessions-needs-list')?.textContent).toBe('입력 필요 · 결제 담당');
     expect(container.querySelector('textarea, input')).toBeNull(); // (S5 · P2: the editor is closed until [채우기] is pressed)
     expect(byId('phone-sessions-edit-open')?.textContent).toBe('채우기');
   });

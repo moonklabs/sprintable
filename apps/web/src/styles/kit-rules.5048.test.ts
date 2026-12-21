@@ -123,7 +123,7 @@ describe('키트 규칙 ① 색 역할 — 글자 셋 · 면 넷 · 선 · 진�
     expect([dark['action'], dark['on-action']]).toEqual(['#ffffff', '#000000']);
   });
 
-  it.each(themes)('⭐%s: 상태색(내 손 필요 · 성공 · 실패 · 정보)은 뜻을 나르므로 색조를 남긴다(C ≥ 0.05)', (_n, t) => {
+  it.each(themes)('⭐%s: 상태색(확인 필요 · 성공 · 실패 · 정보)은 뜻을 나르므로 색조를 남긴다(C ≥ 0.05)', (_n, t) => {
     for (const k of ['needs-hand', 'done', 'failed', 'info']) expect(chroma(t[k]!), k).toBeGreaterThanOrEqual(0.05);
   });
 

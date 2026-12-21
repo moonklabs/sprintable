@@ -454,11 +454,11 @@
     }
   },
   "home": {
-    "headerLine": "Needs a hand {needsHand} · Running {working} · Finished {justDone}",
+    "headerLine": "{needsHandLabel} {needsHand} · Running {working} · Finished {justDone}",
     "sectionNeedsHand": "Needs my hand",
     "sectionWorking": "Working",
     "sectionJustDone": "Just done",
-    "needsHandLabel": "Needs my hand",
+    "needsHandLabel": "Needs a hand",
     "moreRows": "{count} more",
     "lessRows": "Show less",
     "emptyAllTitle": "All caught up",

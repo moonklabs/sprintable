@@ -55,7 +55,7 @@ const base = (over: Partial<HomeInput> = {}): HomeInput => ({
 });
 
 describe('rule 1 — one number', () => {
-  it('badge = rows in «내 손이 필요해요» = the header number, for every mix of sources', () => {
+  it('badge = rows in «확인이 필요해요» = the header number, for every mix of sources', () => {
     const m = deriveHome(
       base({
         snapshot: { needsMe: [needsMe('a', '2026-11-10T01:00:00Z'), needsMe('b', '2026-11-10T02:00:00Z')], agentProgress: [] },

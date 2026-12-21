@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// UI-3(a9d56577) — ds ApprovalCard 회귀가드: 정보(라벨 · 제목 · 요청자 · 재료 · 위험 · 알림 · 오류) · 상태(대기 4시점 · 결과 5종 · 불러오는 중/없음/오류) · 내 손 필요만 호박 막대 + 읽히는 이름.
+// UI-3(a9d56577) — ds ApprovalCard 회귀가드: 정보(라벨 · 제목 · 요청자 · 재료 · 위험 · 알림 · 오류) · 상태(대기 4시점 · 결과 5종 · 불러오는 중/없음/오류) · 확인 필요만 호박 막대 + 읽히는 이름.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -82,12 +82,12 @@ describe('ds ApprovalCard — 정보', () => {
 });
 
 describe('ds ApprovalCard — 대기', () => {
-  it('⭐내 손이 필요한 대기(act)만 머리에 «손 필요» 칩(색 + 글) — 옆줄 막대는 어느 상태에도 없다(5158)', async () => {
-    await render(<C state={{ kind: 'pending', view: 'act', needsHandLabel: '내 손이 필요', actions: <button type="button">허용</button> }} />);
+  it('⭐확인 필요한 대기(act)만 머리에 «확인 필요» 칩(색 + 글) — 옆줄 막대는 어느 상태에도 없다(5158)', async () => {
+    await render(<C state={{ kind: 'pending', view: 'act', needsHandLabel: '확인 필요', actions: <button type="button">허용</button> }} />);
     const chip = card().querySelector('[data-needs-hand="true"]')!;
     expect(chip.getAttribute('data-slot')).toBe('ds-chip');
     expect(chip.getAttribute('data-tone')).toBe('needs-hand');
-    expect(chip.textContent).toBe('내 손이 필요');
+    expect(chip.textContent).toBe('확인 필요');
     expect(card().className).not.toMatch(/border-l-/);
     expect(card().textContent).toContain('허용');
     for (const state of [

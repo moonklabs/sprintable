@@ -96,7 +96,7 @@ describe('OrgBriefingShell — story #3831 헤더(옛 조직 브리핑 낱말 0)
     expect(container.textContent).not.toContain('오늘 조직의 지금');
   });
 
-  it('사람 손이 필요한 일이 있으면 헤더 배지가 뜬다 — 수는 «내 손이 필요해요» 구역의 행 수(= 막대 배지)다', async () => {
+  it('확인이 필요한 일이 있으면 헤더 배지가 뜬다 — 수는 «확인이 필요해요» 구역의 행 수(= 막대 배지)다', async () => {
     const rows = ['g1', 'g2', 'g3'].map((id) => ({
       kind: 'approval', risk: 'low', source: 'gate', source_id: id,
       work_item: { type: 'story', id: `s-${id}`, title: `결재 ${id}` },
@@ -107,13 +107,13 @@ describe('OrgBriefingShell — story #3831 헤더(옛 조직 브리핑 낱말 0)
     const badge = container.querySelector('[data-testid="needs-me-header-badge"]');
     expect(badge?.getAttribute('data-kind')).toBe('needs-hand');
     expect(badge?.textContent).toContain('3');
-    expect(container.querySelector('[data-testid="home-header-line"]')?.textContent).toBe('내 손 필요 3 · 진행 0 · 완료 0');
+    expect(container.querySelector('[data-testid="home-header-line"]')?.textContent).toBe('확인 필요 3 · 진행 0 · 완료 0');
   });
 
   // 페드루 PO CHANGES(2026-09-14 00:32Z, PR #4256) — 헤더 배지와 구역 제목이 같은 낱말로
   // 통일됐다(옛 "오늘 내 결정" 제거) — 구역 제목은 count=0에도 항상 뜨므로 여기선 헤더
   // 배지(data-testid)만 부재를 확인한다(전체 textContent엔 구역 제목이 남아있는 게 정상).
-  it('사람 손이 필요한 일이 0이면 헤더 배지가 안 뜬다', async () => {
+  it('확인이 필요한 일이 0이면 헤더 배지가 안 뜬다', async () => {
     stubToday(EMPTY_TODAY);
     await mount();
     expect(container.querySelector('[data-testid="needs-me-header-badge"]')).toBeNull();
@@ -272,7 +272,7 @@ describe('OrgBriefingShell — story #3831 AC1(3구역, 3823 route 단일 소비
 
   // story #4888 — the old pill / button class checks (amber `bg-warning-tint`, `bg-primary`) belonged to the old Badge / Button. The home now draws the row with the new list row:
   // «needs a hand» is the row's own marker (+ a name for screen readers, never colour alone) and its action is the primary Button of the new set.
-  it('손 필요 행은 «내 손이 필요» 표지(data-needs-hand + 화면에 안 보이는 이름)를 달고, 주 행동은 주 단추다', async () => {
+  it('확인 필요 행은 «확인 필요» 표지(data-needs-hand + 화면에 안 보이는 이름)를 달고, 주 행동은 주 단추다', async () => {
     stubToday({ ...EMPTY_TODAY, needs_me: [{
         kind: 'signature', risk: 'high', source: 'gate', source_id: 'g1',
         work_item: { type: 'story', id: 's1', title: 'Threads에 글 발행' },
@@ -281,12 +281,12 @@ describe('OrgBriefingShell — story #3831 AC1(3구역, 3823 route 단일 소비
     await mount();
     const row = container.querySelector('[data-row-key="gate:g1"] [data-slot="ds-list-row"]');
     expect(row?.getAttribute('data-needs-hand')).toBe('true');
-    expect(row?.querySelector('.sr-only')?.textContent).toBe('내 손이 필요');
+    expect(row?.querySelector('.sr-only')?.textContent).toBe('확인 필요');
     const link = [...container.querySelectorAll('a')].find((a) => a.textContent === '서명하러 열기');
     expect(link?.className).toContain('bg-ds-action');
   });
 
-  it('헤더 배지는 «내 손이 필요» 뜻의 배지다(색 하나에만 뜻을 싣지 않는다 — 안 보이는 이름이 같이 있다)', async () => {
+  it('헤더 배지는 «확인 필요» 뜻의 배지다(색 하나에만 뜻을 싣지 않는다 — 안 보이는 이름이 같이 있다)', async () => {
     stubToday({ ...EMPTY_TODAY, needs_me: [{
         kind: 'signature', risk: 'high', source: 'gate', source_id: 'g1',
         work_item: { type: 'story', id: 's1', title: 'Threads에 글 발행' },
@@ -296,7 +296,7 @@ describe('OrgBriefingShell — story #3831 AC1(3구역, 3823 route 단일 소비
     const badge = container.querySelector('[data-testid="needs-me-header-badge"]');
     expect(badge).toBeTruthy();
     expect(badge!.getAttribute('data-kind')).toBe('needs-hand');
-    expect(badge!.textContent).toContain('내 손이 필요');
+    expect(badge!.textContent).toContain('확인 필요');
   });
 
   it('결재 행이 있으면 구역 머리 «아래 한 줄»에 «돈·외부 발송은 하나씩 서명해요» 안내가 있고(머리 안이 아니다), 행이 없으면 없다', async () => {
@@ -773,7 +773,7 @@ describe('OrgBriefingShell — story #4762 AC3 지원 버튼이 [보내기]를 �
 });
 
 describe('OrgBriefingShell — story 5033 관제판', () => {
-  it('⭐홈은 관제판으로 열린다: 관제판(또는 그 불러오는 자리 · 오류)이 «내 손이 필요해요» 목록보다 위에 선다', async () => {
+  it('⭐홈은 관제판으로 열린다: 관제판(또는 그 불러오는 자리 · 오류)이 «확인이 필요해요» 목록보다 위에 선다', async () => {
     stubToday(EMPTY_TODAY);
     await mount();
     const board = container.querySelector('[data-testid="control-board"], [data-testid="control-board-loading"], [data-testid="control-board-error"]');

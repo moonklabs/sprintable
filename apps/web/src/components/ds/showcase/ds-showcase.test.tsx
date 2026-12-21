@@ -100,7 +100,7 @@ describe('ds 견본 화면 (AC3)', () => {
     for (const g of Array.from(container.querySelectorAll('[role="grid"]'))) expect(g.getAttribute('aria-label')).toBeTruthy();
   });
 
-  it('상태 견본: 단추 비활성 · 불러오는 중 · 입력 오류 · 내 손이 필요 · 모름 값이 둘 다 틀에 있다', () => {
+  it('상태 견본: 단추 비활성 · 불러오는 중 · 입력 오류 · 확인 필요 · 모름 값이 둘 다 틀에 있다', () => {
     for (const t of ['light', 'dark'] as const) {
       const f = frame(t);
       expect(f.querySelector('button[disabled]'), `${t} disabled`).not.toBeNull();

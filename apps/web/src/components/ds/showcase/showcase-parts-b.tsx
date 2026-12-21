@@ -75,7 +75,7 @@ export function ShowcasePartsB({ today }: { today: string }) {
       <Block title="Timeline — 시각 · 행위자 · 문장 · 뜻 점">
         <Timeline aria-label="활동 이력">
           <TimelineItem time="14:02" dateTime="2026-11-11T14:02:00+09:00" actor={<Avatar name="개발" actorType="agent" size={18} decorative />}>PR을 올렸어요</TimelineItem>
-          <TimelineItem time="14:10" tone="needs-hand" toneLabel="내 손이 필요" actor={<Avatar name="개발" actorType="agent" size={18} decorative />}>승인을 기다리고 있어요</TimelineItem>
+          <TimelineItem time="14:10" tone="needs-hand" toneLabel="확인 필요" actor={<Avatar name="개발" actorType="agent" size={18} decorative />}>승인을 기다리고 있어요</TimelineItem>
           <TimelineItem time="14:31" tone="done" toneLabel="끝남" actor={<Avatar name="지우" actorType="human" size={18} decorative />}>승인해서 병합했어요</TimelineItem>
         </Timeline>
       </Block>
@@ -129,7 +129,7 @@ export function ShowcasePartsB({ today }: { today: string }) {
             state={{
               kind: 'pending',
               view: 'act',
-              needsHandLabel: '내 손이 필요',
+              needsHandLabel: '확인 필요',
               actions: (
                 <div className="flex flex-col gap-2">
                   <ApprovalReason label="사유(선택)" value="" onChange={noop} />

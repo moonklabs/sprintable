@@ -48,7 +48,7 @@ async function read(badge: number, partial: boolean) {
   const tabLink = [...container.querySelectorAll('[data-testid="mobile-tab-bar"] a')].find((a) => a.getAttribute('href')?.startsWith('/org-briefing'))!;
   const tab = tabLink.querySelector('[data-slot="ds-count-badge"]');
   return {
-    railText: rail ? (rail.textContent ?? '').replace('내 손이 필요', '').replace(/\s+/g, ' ').trim() : null,
+    railText: rail ? (rail.textContent ?? '').replace('확인 필요', '').replace(/\s+/g, ' ').trim() : null,
     tabText: tab ? (() => { const c = tab.cloneNode(true) as Element; c.querySelectorAll('.sr-only').forEach((n) => n.remove()); return (c.textContent ?? '').trim(); })() : null,
   };
 }
@@ -66,7 +66,7 @@ describe('웹 막대 「홈」 배지 = 폰 「홈」 탭 배지 (story #4885)',
   ] as const)('⭐수 %i · partial %s → 둘 다 «%s»', async (badge, partial, expected) => {
     const { railText, tabText } = await read(badge, partial);
     expect(tabText).toBe(expected);
-    // 웹 막대는 sr-only 이름(«사람 손이 필요한 일» 등) 뒤에 수를 싣는다 — 마지막 낱말(수)만 비교.
+    // 웹 막대는 sr-only 이름(«확인이 필요한 일» 등) 뒤에 수를 싣는다 — 마지막 낱말(수)만 비교.
     const railNumber = railText === null ? null : railText.split(' ').pop()!;
     expect(railNumber).toBe(expected);
     expect(railNumber).toBe(tabText);
