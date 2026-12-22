@@ -48,9 +48,14 @@ function originOf(u: string | URL): string | null {
   }
 }
 
-/** 백엔드 연결을 놀릴 수 있는 시간. `https://`는 앞단(Cloud Run · 프록시)이 연결을 오래 들고 있어 60초 그대로(4299의 이득). */
-export function backendKeepAliveMs(backendUrl: string): number {
-  return originOf(backendUrl)?.startsWith('http://') ? BFF_DIRECT_KEEPALIVE_MS : BFF_KEEPALIVE_MS;
+/**
+ * 백엔드 연결을 놀릴 수 있는 시간. `https://`는 앞단(Caddy · Cloud Run)이 연결을 오래 들고 있어 60초 그대로(4299의 이득). `http://`는 최대값도
+ * 같은 3초다 — undici는 응답의 `Keep-Alive: timeout=N` 힌트로 유지 시간을 최대값까지 늘린다.
+ */
+export function backendIdleOptions(backendUrl: string): { keepAliveTimeout: number; keepAliveMaxTimeout: number } {
+  return originOf(backendUrl)?.startsWith('http://')
+    ? { keepAliveTimeout: BFF_DIRECT_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_DIRECT_KEEPALIVE_MS }
+    : { keepAliveTimeout: BFF_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_KEEPALIVE_MAX_MS };
 }
 
 /**
@@ -62,7 +67,7 @@ export function createBffDispatcher(
   extra: { connect?: Agent.Options['connect']; backendConnections?: number } = {},
 ): Agent {
   const backend = originOf(backendUrl);
-  const backendKeepAlive = backendKeepAliveMs(backendUrl);
+  const backendIdle = backendIdleOptions(backendUrl);
   const { backendConnections, ...agentExtra } = extra;
   const agent = new Agent({
     keepAliveTimeout: BFF_KEEPALIVE_MS,
@@ -70,7 +75,7 @@ export function createBffDispatcher(
     ...agentExtra,
     factory: (origin: string | URL, opts: object) =>
       backend !== null && originOf(origin) === backend
-        ? new Pool(origin, { ...(opts as Pool.Options), keepAliveTimeout: backendKeepAlive, allowH2: true, connections: backendConnections, factory: protocolPipeliningClient })
+        ? new Pool(origin, { ...(opts as Pool.Options), ...backendIdle, allowH2: true, connections: backendConnections, factory: protocolPipeliningClient })
         : new Pool(origin, opts as Pool.Options),
   });
   // story #4723 — 본문이 있는 DELETE는 h1로 보낸다. undici h2는 DELETE(PUT · POST · PATCH만 «본문을 기대»하는 메서드로 본다 ·
@@ -86,7 +91,7 @@ export function createBffDispatcher(
   // 스트림이 백엔드 origin으로 온 직후. (b)는 prod BFF에도 있던 길이다). h2의 이득(콜드 기동 때 새 연결 대기 · SID 4299)은 GET 묶음에서 나온다.
   // h1은 연결마다 요청 하나라 서로 막지 않는다(느린 요청 · 스트림이 연결을 하나씩 차지하고 다른 요청은 새 연결로 나간다).
   let h1Agent: Agent | null = null;
-  const h1 = () => (h1Agent ??= new Agent({ keepAliveTimeout: backendKeepAlive, keepAliveMaxTimeout: BFF_KEEPALIVE_MAX_MS, ...agentExtra }));
+  const h1 = () => (h1Agent ??= new Agent({ ...backendIdle, ...agentExtra }));
   const agentDispatch = agent.dispatch.bind(agent);
   // 이미 닫혔거나 부서졌으면 h1을 새로 만들지 않고 원 Agent로 보낸다 — 거기서 «닫힘» 오류가 제대로 난다.
   const dispatch = (opts: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler) =>

@@ -6,14 +6,14 @@ import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import type { Agent } from 'undici';
 
-import { BFF_DIRECT_KEEPALIVE_MS, BFF_KEEPALIVE_MS, backendKeepAliveMs, createBffDispatcher } from './server-dispatcher';
+import { BFF_DIRECT_KEEPALIVE_MS, BFF_KEEPALIVE_MAX_MS, BFF_KEEPALIVE_MS, backendIdleOptions, createBffDispatcher } from './server-dispatcher';
 
 const UVICORN_IDLE_CLOSE_MS = 5_000;
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const c of cleanups.splice(0)) await c(); });
 
-/** answers like uvicorn: no `Keep-Alive` hint, and an idle close 5 s after each answer. Says who closed each connection first. */
-async function uvicornLike() {
+/** answers like uvicorn (no `Keep-Alive` hint unless `hint` is given) and closes an idle connection 5 s after each answer. Says who closed each connection first. */
+async function uvicornLike(hint = '') {
   const firstToClose: Promise<'web' | 'backend'>[] = [];
   const sockets = new Set<net.Socket>();
   const server = net.createServer((socket) => {
@@ -22,8 +22,9 @@ async function uvicornLike() {
     firstToClose.push(new Promise((resolve) => {
       socket.on('data', () => {
         clearTimeout(idle);
-        socket.write('HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}');
-        idle = setTimeout(() => { resolve('backend'); socket.end(); }, UVICORN_IDLE_CLOSE_MS);
+        socket.write(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n${hint}\r\n{}`);
+        // both ends share this process: after a long pause both timers are due at once, so a close by the web side gets a moment to arrive first
+        idle = setTimeout(() => { idle = setTimeout(() => { resolve('backend'); socket.end(); }, 100); }, UVICORN_IDLE_CLOSE_MS);
       });
       socket.on('end', () => { clearTimeout(idle); resolve('web'); });
     }));
@@ -51,18 +52,26 @@ describe('an http:// backend: the web server closes an idle connection before th
     expect(backend.firstToClose).toHaveLength(1); // the second POST went down the same connection, so it is still reused while warm
     expect(await backend.firstToClose[0]).toBe('web');
   }, 20_000);
+
+  it('also when the answer carries a longer `Keep-Alive` hint', async () => {
+    const backend = await uvicornLike('keep-alive: timeout=60\r\n');
+    const agent = createBffDispatcher(backend.url);
+    cleanups.push(() => agent.destroy());
+    await post(agent, backend.url);
+    expect(await backend.firstToClose[0]).toBe('web');
+  }, 20_000);
 });
 
 describe('which backends get the short idle time', () => {
   it.each(['http://127.0.0.1:8000', 'http://backend:8000', 'http://localhost:8000/'])('%s: uvicorn answers directly', (url) => {
-    expect(backendKeepAliveMs(url)).toBe(BFF_DIRECT_KEEPALIVE_MS);
+    expect(backendIdleOptions(url)).toEqual({ keepAliveTimeout: BFF_DIRECT_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_DIRECT_KEEPALIVE_MS });
   });
 
   it.each(['https://backend.example.run.app', 'https://api.example.com/'])('%s: a front end holds the connection, so it keeps 60 s', (url) => {
-    expect(backendKeepAliveMs(url)).toBe(BFF_KEEPALIVE_MS);
+    expect(backendIdleOptions(url)).toEqual({ keepAliveTimeout: BFF_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_KEEPALIVE_MAX_MS });
   });
 
   it('an address that cannot be read keeps the general value', () => {
-    expect(backendKeepAliveMs('')).toBe(BFF_KEEPALIVE_MS);
+    expect(backendIdleOptions('').keepAliveTimeout).toBe(BFF_KEEPALIVE_MS);
   });
 });

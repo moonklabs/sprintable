@@ -14,7 +14,7 @@ import uvicorn
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DISPATCHER = _ROOT / "apps/web/src/lib/server-dispatcher.ts"
-START_COMMANDS = ("backend/Dockerfile", "docker-compose.yml", "backend/scripts/deploy_realtime_gce.sh")
+START_COMMANDS = ("backend/Dockerfile", "docker-compose.yml", "backend/scripts/deploy_realtime_gce.sh", "package.json", ".github/workflows/ci.yml")
 MARGIN_S = 1.5  # the web server's close timer can fire late when it is busy
 
 
