@@ -415,6 +415,21 @@ async def test_a_refusal_is_never_taken_for_the_reason_of_another_sessions_error
             assert (await fail(third, "SELECT 1"))["org_id"] == str(d["org"])
             await mine.rollback()
             assert await fail(mine, "SELECT 1/0") is None and await fail(mine, "SELECT 1") is None  # a new transaction on the same connection
+            await mine.rollback()
+            # refused inside a savepoint that is taken back, and the SAME transaction is then ended by an error of its own
+            await mine.execute(text("SAVEPOINT s"))
+            assert (await fail(mine, rename, s=a["story"]))["org_id"] == str(a["org"])
+            await mine.execute(text("ROLLBACK TO SAVEPOINT s"))
+            assert await fail(mine, "SELECT 1/0") is None and await fail(mine, "SELECT 1") is None
+            await mine.rollback()
+            # refused, and the next transaction of that connection is ended by an error only the driver saw
+            assert (await fail(mine, rename, s=a["story"]))["org_id"] == str(a["org"])
+            await mine.rollback()
+            await mine.execute(text("SELECT 1"))
+            driver = (await (await mine.connection()).get_raw_connection()).driver_connection
+            with pytest.raises(Exception, match="division by zero"):
+                await driver.execute("SELECT 1/0")
+            assert await fail(mine, "SELECT 1") is None
 
         async def flush(s, story, **change):
             row = await s.get(Story, story)
