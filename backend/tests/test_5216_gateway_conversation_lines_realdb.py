@@ -492,7 +492,7 @@ async def test_14_a_message_id_of_another_room_is_no_signal_in_the_list_cursors(
 
 async def test_15_a_whole_organization_binding_lists_every_room_of_the_person_in_that_organization_and_no_other():
     """story 5215: a pairing with the whole organization has no project to name, so its list comes WITHOUT `project_id` — it is the person's own rooms of the bound organization (a room with no project among them),
-    never a room they are not in and never a room of another organization they also belong to. A project that is named narrows it; `none` is refused as ever."""
+    never a room they are not in and never a room of another organization they also belong to. A project that is named, or `none`, only narrows it."""
     s = await _scene(); w = s["w"]
     try:
         wide = _token(s["me"], await _binding(w, org_id=s["org"], user_id=s["me"], project_id=None))
@@ -508,7 +508,8 @@ async def test_15_a_whole_organization_binding_lists_every_room_of_the_person_in
         assert await listed() == sorted(str(s[k]) for k in ("r1", "r2", "r3"))              # R4 (not in it) and AWAY (another organization) never
         assert str(away) not in await listed("?limit=50&offset=0")
         assert await listed(f"?project_id={s['q']}") == [str(s["r2"])]
-        r = await _call(w, wide, "GET", "/api/v2/conversations?project_id=none")
+        assert await listed("?project_id=none") == [str(s["r3"])]                           # the server only narrows (their own rooms with no project); the gateway's judge refuses `none` before it is sent
+        r = await _call(w, wide, "GET", "/api/v2/conversations?include_agent_conversations=true")
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
     finally:
         await _close(s["engine"], w)
