@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useSseMultiplexerContext } from '@/components/realtime-provider';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, Users } from 'lucide-react';
-import { readRooms } from './read-rooms';
+import { readRooms, withMoreRooms } from './read-rooms';
 import { createListRefreshGate } from './list-refresh-gate';
 import { useLocale, useTranslations } from 'next-intl';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -634,7 +634,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     if (append) myWantRef.current = Math.max(wantBefore, nextOffset + PAGE_LIMIT);
     try {
       const got = await readRooms<ConversationItem>(
-        append ? PAGE_LIMIT : myWantRef.current,
+        () => (append ? PAGE_LIMIT : myWantRef.current),
         (limit, offset) => fetchWithAuth(`/api/conversations?limit=${limit}&offset=${nextOffset + offset}${scopeQuery}`),
         stale,
       );
@@ -651,7 +651,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         return false;
       }
       if (!scopeProjectId && (!projectFilter || projectFilter === 'none')) setRoomsAreOrgWide(true);
-      setConversations((prev) => append ? [...prev, ...got.rooms] : got.rooms);
+      setConversations((prev) => append ? withMoreRooms(prev, got.rooms) : got.rooms);
       setMyOffset(nextOffset + got.next);
       setMyTotal(got.total);
       myHeldRef.current = true;
@@ -683,7 +683,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     if (append) agentWantRef.current = Math.max(wantBefore, nextOffset + PAGE_LIMIT);
     try {
       const got = await readRooms<ConversationItem>(
-        append ? PAGE_LIMIT : agentWantRef.current,
+        () => (append ? PAGE_LIMIT : agentWantRef.current),
         (limit, offset) => fetchWithAuth(`/api/conversations?project_id=${projectId}&include_agent_conversations=true&limit=${limit}&offset=${nextOffset + offset}`),
         () => seq !== allSeqRef.current || projectId !== projectIdRef.current,
       );
@@ -697,7 +697,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         return;
       }
       write(() => {
-        setAllConversations((prev) => append ? [...prev, ...got.rooms] : got.rooms);
+        setAllConversations((prev) => append ? withMoreRooms(prev, got.rooms) : got.rooms);
         setAgentOffset(nextOffset + got.next);
         setAgentTotal(got.total);
         agentHeldRef.current = true;

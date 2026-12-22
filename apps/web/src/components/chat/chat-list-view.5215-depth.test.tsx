@@ -19,11 +19,12 @@ vi.mock('@/components/realtime-provider', () => ({ useSseMultiplexerContext: () 
 /** the server's list: `limit` (1–100, as conversations.py) rooms from `offset`; the LAST room is the project's channel */
 let rooms: Array<Record<string, unknown>>;
 let asked: Array<{ limit: number; offset: number; project: string | null; agents: boolean }>;
-let answer: (ask: { limit: number; offset: number }) => number | 'hold'; // the status (200 = the rooms), or an answer that never comes
+let answer: (ask: { limit: number; offset: number; agents: boolean }) => number | Promise<number>; // the status (200 = the rooms), now or when the test lets it come
 const serve = (count: number, channel = true) => {
   rooms = Array.from({ length: count }, (_, i) => ({ id: `room-${i}`, type: 'group', title: `방 ${i}`, project_id: 'p1', participants: [], unread_count: 0, last_message: null, ...(channel && i === count - 1 ? { is_project_channel: true, project_name: '첫 프로젝트', title: '첫 프로젝트' } : {}) }));
 };
 const OK = () => 200;
+const held = () => { let come: (status: number) => void = () => {}; const status = new Promise<number>((resolve) => { come = resolve; }); return { status, come: async () => { come(200); await settle(); } }; };
 
 let container: HTMLDivElement;
 let root: Root;
@@ -35,8 +36,7 @@ beforeEach(() => {
     if (url.pathname !== '/api/conversations') return { ok: true, status: 200, json: async () => ({ data: [] }) };
     const ask = { limit: Number(url.searchParams.get('limit')), offset: Number(url.searchParams.get('offset')), project: url.searchParams.get('project_id'), agents: url.searchParams.get('include_agent_conversations') === 'true' };
     asked.push(ask);
-    const status = ask.limit > 100 ? 422 : answer(ask);
-    if (status === 'hold') return new Promise(() => undefined);
+    const status = ask.limit > 100 ? 422 : await answer(ask);
     return { ok: status === 200, status, json: async () => ({ data: rooms.slice(ask.offset, ask.offset + ask.limit).map((r) => (ask.agents ? { ...r, id: `agents-${String(r.id)}`, is_project_channel: false } : r)), total: rooms.length, limit: ask.limit, offset: ask.offset }) };
   }));
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -120,10 +120,35 @@ describe('the room list keeps its depth when it is read again (story #5215)', ()
   it('a «더 보기» that is still on its way when the list is read again is not lost', async () => {
     serve(42);
     await open();
-    answer = ({ offset }) => (offset === 30 ? 'hold' : 200);
+    const late = held();
+    answer = ({ offset }) => (offset === 30 ? late.status : 200);
     await more();
     expect(shown()).toBe(30);
     await reconnect();
+    expect(shown()).toBe(42);
+    await late.come(); // overtaken: it adds nothing
+    expect(shown()).toBe(42);
+  });
+
+  it('a second reading that is still on its way when «더 보기» answers does not put the first 30 back', async () => {
+    serve(42);
+    await open();
+    const late = held();
+    answer = ({ offset }) => (offset === 0 ? late.status : 200);
+    await reconnect();
+    await more();
+    expect(shown()).toBe(42);
+    await late.come();
+    expect(shown()).toBe(42);
+  });
+
+  it('a room that moved between two pages is not shown twice', async () => {
+    serve(42);
+    await open();
+    rooms.unshift({ ...rooms[0], id: 'room-new', title: '새 방' }); // room-29 is now the first of the second page too
+    await more();
+    const keys = [...container.querySelectorAll('[data-row-key]')].map((row) => row.getAttribute('data-row-key'));
+    expect(new Set(keys).size).toBe(keys.length);
     expect(shown()).toBe(42);
   });
 
@@ -142,6 +167,24 @@ describe('the room list keeps its depth when it is read again (story #5215)', ()
     asked = [];
     await reconnect();
     expect(asked.filter((a) => a.agents).map((a) => [a.limit, a.offset])).toEqual([[60, 0]]);
+    expect(agents()).toBe(42);
+  });
+
+  it('the agents\' list: a second reading that is still on its way when «더 보기» answers does not put the first 30 back', async () => {
+    serve(42);
+    given.context = { ...given.context, role: 'admin', orgId: 'org-5215', orgMemberships: [{ orgId: 'org-5215', orgName: 'O', orgSlug: 'o', role: 'admin' }] };
+    await open();
+    await act(async () => { (at('chat-list-options') as HTMLElement).click(); });
+    await settle();
+    await act(async () => { ([...document.querySelectorAll('[data-testid="chat-list-tabs"] button')].find((b) => b.textContent?.includes('에이전트')) as HTMLElement).click(); });
+    await settle();
+    const agents = () => container.querySelectorAll('[data-row-key*="agents-"]').length;
+    const late = held();
+    answer = ({ offset, agents: theirs }) => (theirs && offset === 0 ? late.status : 200); // (only theirs: it is asked for once the person's own list has answered)
+    await reconnect();
+    await more();
+    expect(agents()).toBe(42);
+    await late.come();
     expect(agents()).toBe(42);
   });
 
