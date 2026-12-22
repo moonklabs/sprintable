@@ -6249,7 +6249,7 @@
     "chatOnlyNoRooms": "아직 대화가 없어요. 새 대화는 본체 컴퓨터에서 시작할 수 있어요.",
     "chatOnlyCardElsewhere": "이 카드는 본체 컴퓨터에서 볼 수 있어요.",
     "chatOnlyFileElsewhere": "첨부는 본체 컴퓨터에서 볼 수 있어요.",
-    "chatOnlyAttachPicture": "사진 붙이기",
+    "chatOnlyAttachPicture": "사진 첨부",
     "chatOnlyPicturesNote": "사진은 줄여서 보내요. 원본과 파일은 본체 컴퓨터에서 볼 수 있어요.",
     "chatOnlyPicturesGoing": "사진을 보내는 중이에요",
     "chatOnlyPicturePart": "보내는 중 {percent}%",
