@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext } from 'react';
 import { useSseMultiplexer, type SseMultiplexerHandle } from '@/lib/realtime/sse-multiplexer';
 import { SseWasConnectedContext } from '@/lib/realtime/sse-was-connected';
 
@@ -46,13 +46,11 @@ interface RealtimeProviderProps {
 
 export function RealtimeProvider({ currentTeamMemberId, children }: RealtimeProviderProps) {
   const multiplexer = useSseMultiplexer(currentTeamMemberId);
-  const [wasConnected, setWasConnected] = useState(false);
-  if (multiplexer.connected && !wasConnected) setWasConnected(true);
 
   return (
     <SseMultiplexerContext.Provider value={multiplexer}>
       <SseConnectedContext.Provider value={multiplexer.connected}>
-        <SseWasConnectedContext.Provider value={wasConnected}>{children}</SseWasConnectedContext.Provider>
+        <SseWasConnectedContext.Provider value={multiplexer.wasConnected}>{children}</SseWasConnectedContext.Provider>
       </SseConnectedContext.Provider>
     </SseMultiplexerContext.Provider>
   );
