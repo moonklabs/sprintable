@@ -1,5 +1,7 @@
 'use client';
 
+import { MissedLinesStrip } from './missed-lines-strip';
+import { useCatchUp } from './use-catch-up';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslations } from 'next-intl';
 import { IconButton } from '@/components/ds/icon-button';
@@ -72,6 +74,15 @@ interface ThreadPanelProps {
   refreshSignal?: number;
 }
 
+/** story 5227: how many pages of 200 replies a reconnect reads back to meet the last reply that was read */
+const CATCH_UP_PAGES = 3;
+/** the replies a read brought, then the ones that came live after the server made that page */
+function withLiveEnd(data: ChatMessage[], prev: ChatMessage[]): ChatMessage[] {
+  const ids = new Set(data.map((m) => m.id));
+  const last = data[data.length - 1]?.created_at ?? '';
+  return [...data, ...prev.filter((m) => !ids.has(m.id) && m.created_at >= last)];
+}
+
 export function ThreadPanel({
   parentMessage,
   conversationId,
@@ -128,6 +139,9 @@ export function ThreadPanel({
   // story 5227: the thread is read when it opens and again when the stream is back. An older read that answers after a newer one was applied is dropped (it would take the newer replies away)
   const readSeqRef = useRef(0);
   const appliedSeqRef = useRef(0);
+  const readEndRef = useRef<string | null>(null); // the last reply a READ vouches for (a live reply does not move it: the stream may have missed some before it)
+  const openRef = useRef(true); // an answer that comes after the thread was closed is dropped: nobody saw those replies, so they are not marked read
+  useEffect(() => { openRef.current = true; return () => { openRef.current = false; }; }, []);
   const fetchThreadMessages = useCallback(async () => {
     const seq = ++readSeqRef.current;
     try {
@@ -138,9 +152,10 @@ export function ThreadPanel({
       const raw = await res.json() as Record<string, unknown>;
       const rawData = (Array.isArray(raw) ? raw : (raw.data ?? [])) as Record<string, unknown>[];
       const data = rawData.map(normalizeToMessage);
-      if (seq < appliedSeqRef.current) return;
+      if (!openRef.current || seq < appliedSeqRef.current) return;
       appliedSeqRef.current = seq;
-      setMessages(data);
+      readEndRef.current = data[data.length - 1]?.id ?? null;
+      setMessages((prev) => withLiveEnd(data, prev));
       // 패널이 열리면 항상 하단까지 스크롤(아래 effect)이라 "로드=최신까지 열람" — 답글이
       // 없으면 원 메시지까지만 본 것이므로 parentMessage.created_at으로 마크리드.
       const latest = data[data.length - 1];
@@ -155,33 +170,47 @@ export function ThreadPanel({
   }, [fetchThreadMessages]);
 
   // story 5227 — the stream is back: the replies from the first one on the screen on are taken from the server; a reply that came live after the page was made stays at the end.
-  // Nothing new → nothing moves (no scroll, no read mark). A failed read leaves the thread as it is.
+  // Nothing new → nothing moves (no scroll, no read mark). A failed read leaves the thread as it is and is asked for again (use-catch-up.ts).
+  const catchUp = useCallback(async (): Promise<boolean> => {
+    const seq = ++readSeqRef.current;
+    const end = readEndRef.current;
+    let rows: ChatMessage[] = [];
+    let before: string | null = null;
+    let met = false;
+    // back from the newest page until it meets the last reply that was read; past that many pages the newest ones stand alone, as when the thread is opened (never a hole between two parts)
+    for (let i = 0; i < CATCH_UP_PAGES; i += 1) {
+      const res = await fetchWithAuth(`/api/conversations/${conversationId}/messages?thread_id=${parentMessage.id}&limit=200${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+      if (!res.ok) return false;
+      const raw = await res.json() as { data?: unknown; meta?: { has_more?: boolean; next_cursor?: string | null } | null };
+      if (!Array.isArray(raw.data)) return false;
+      rows = [...(raw.data as Record<string, unknown>[]).map(normalizeToMessage), ...rows];
+      met = end !== null && rows.some((m) => m.id === end);
+      before = raw.meta?.has_more === true ? raw.meta.next_cursor ?? null : null;
+      if (end === null || met || !before) break;
+    }
+    if (!openRef.current || seq < appliedSeqRef.current) return true;
+    appliedSeqRef.current = seq;
+    setLoading(false); // the first read may still be out: the replies are here, so the thread shows them now
+    const top = met ? messagesRef.current[0]?.created_at ?? '' : '';
+    const data = rows.filter((m) => m.created_at >= top);
+    const latest = data[data.length - 1];
+    if (!latest) return true;
+    readEndRef.current = latest.id;
+    const known = new Set(messagesRef.current.map((m) => m.id));
+    const ids = new Set(data.map((m) => m.id));
+    setMessages((prev) => [...(met ? prev.filter((m) => !ids.has(m.id) && m.created_at < data[0]!.created_at) : []), ...withLiveEnd(data, prev)]);
+    if (data.every((m) => known.has(m.id))) return true;
+    shouldScrollToBottomRef.current = true;
+    onMarkRead?.(latest.created_at);
+    return true;
+  }, [conversationId, parentMessage.id, onMarkRead]);
+  const { behind: missedLines, run: runCatchUp } = useCatchUp(catchUp);
   const seenSignalRef = useRef(refreshSignal);
   useEffect(() => {
     if (seenSignalRef.current === refreshSignal) return;
     seenSignalRef.current = refreshSignal;
-    const seq = ++readSeqRef.current;
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(`/api/conversations/${conversationId}/messages?thread_id=${parentMessage.id}&limit=200`);
-        if (!res.ok) return;
-        const raw = await res.json() as { data?: unknown };
-        if (!Array.isArray(raw.data) || seq < appliedSeqRef.current) return;
-        const top = messagesRef.current[0]?.created_at ?? '';
-        const data = (raw.data as Record<string, unknown>[]).map(normalizeToMessage).filter((m) => m.created_at >= top);
-        const latest = data[data.length - 1];
-        if (!latest) return;
-        appliedSeqRef.current = seq;
-        const known = new Set(messagesRef.current.map((m) => m.id));
-        const ids = new Set(data.map((m) => m.id));
-        setMessages((prev) => [...data, ...prev.filter((m) => !ids.has(m.id) && m.created_at > latest.created_at)]);
-        setLoading(false); // the first read may still be out: the replies are here, so the thread shows them now
-        if (data.every((m) => known.has(m.id))) return;
-        shouldScrollToBottomRef.current = true;
-        onMarkRead?.(latest.created_at);
-      } catch { /* the next reconnect reads again */ }
-    })();
-  }, [refreshSignal, conversationId, parentMessage.id, onMarkRead]);
+    runCatchUp();
+  }, [refreshSignal, runCatchUp]);
 
   // Scroll to bottom on load
   useEffect(() => {
@@ -323,6 +352,8 @@ export function ThreadPanel({
           />
         </ReadingPanelOrigin>
       </div>
+
+      {missedLines && <MissedLinesStrip onRefresh={runCatchUp} />}
 
       {/* Thread messages — 유나양 design 반려 fix(2026-08-21, 로컬 렌더 실측): 이전
           `py-3`의 top 12px가 pin 블록 rail-bottom과 답글 rail-top 사이를 세로로 끊었다

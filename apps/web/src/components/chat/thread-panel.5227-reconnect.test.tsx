@@ -60,18 +60,24 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.includes('thread_id=')) {
-      const page = [...replies]; // the snapshot is taken when the server is asked
+      // the snapshot is taken when the server is asked; it pages the way the backend does (the newest `limit` · `before` = older than that reply)
+      const p = new URL(url, 'http://x').searchParams;
+      const upTo = p.has('before') ? replies.findIndex((r) => `c-${r.id}` === p.get('before')) : replies.length;
+      const from = Math.max(0, upTo - Number(p.get('limit') ?? 30));
+      const page = replies.slice(from, upTo);
+      const meta = { has_more: from > 0, next_cursor: from > 0 ? `c-${replies[from]!.id}` : null };
       const bad = failing;
       const hold = holds[threadReads] ?? null;
       threadReads += 1;
       if (hold) await hold;
-      return bad ? { ok: false, status: 500, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ data: page }) };
+      return bad ? { ok: false, status: 500, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ data: page, meta }) };
     }
     if (/\/messages\?/.test(url)) return { ok: true, status: 200, json: async () => ({ data: [parent], meta: { has_more: false, next_cursor: null } }) };
     return { ok: true, status: 200, json: async () => ({ data: [] }) };
   }));
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => { root.unmount(); });
   container.remove();
   vi.unstubAllGlobals();
@@ -149,6 +155,114 @@ describe('[SID:5227] an open thread reads the replies it missed when the stream 
     await panel(1);
     await settle();
     expect(shown()).toEqual(['r1', 'r2']);
+    await act(async () => { release(); });
+    await settle();
+    expect(shown()).toEqual(['r1', 'r2']);
+  });
+
+  const many = (n: number) => Array.from({ length: n }, (_, k) => line(`n${k + 1}`, k + 1));
+  const rows = () => Array.from(container.querySelectorAll('[data-testid="thread-replies"] [id^="msg-n"]')).map((el) => Number(el.id.replace('msg-n', '')));
+  const seq = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+  const strip = () => container.querySelector('[data-testid="missed-lines-strip"]');
+
+  it('⭐more replies came than one page holds: the ones on the screen stay and there is no hole between them and the new ones', async () => {
+    replies = many(30);
+    await panel(0);
+    await settle();
+    expect(rows()).toEqual(seq(1, 30));
+    replies = many(280);
+    await panel(1);
+    await settle();
+    expect(rows()).toEqual(seq(1, 280));
+  });
+
+  it('⭐the page meets the last reply but not the first one: the older ones on the screen stay', async () => {
+    replies = many(30);
+    await panel(0);
+    await settle();
+    replies = many(210);
+    await panel(1);
+    await settle();
+    expect(rows()).toEqual(seq(1, 210));
+  });
+
+  it('⭐more than it reads back: the newest replies stand alone, with no hole', async () => {
+    replies = many(30);
+    await panel(0);
+    await settle();
+    replies = many(900);
+    await panel(1);
+    await settle();
+    expect(rows()).toEqual(seq(301, 900));
+  });
+
+  it('⭐a live reply that came before the read does not hide the hole', async () => {
+    replies = many(30);
+    await panel(0);
+    await settle();
+    replies = many(260);
+    await panel(0, line('n260', 260));
+    await panel(1, line('n260', 260));
+    await settle();
+    expect(rows()).toEqual(seq(1, 260));
+  });
+
+  it('⭐a read that fails says that replies may be missing, and is asked for again by itself', async () => {
+    await panel(0);
+    await settle();
+    expect(strip()).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    replies = [line('r1', 1), line('r2', 2)];
+    failing = true;
+    await panel(1);
+    await settle();
+    expect(strip()?.textContent).toContain(koMessages.chats.missedLines);
+    failing = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await settle();
+    expect(shown()).toEqual(['r1', 'r2']);
+    expect(strip()).toBeNull();
+  });
+
+  it('⭐the thread was closed before the answer came: nothing is marked read (the first read and the reconnect\'s)', async () => {
+    let release: () => void = () => {};
+    holds[1] = new Promise<void>((r) => { release = r; });
+    await panel(0);
+    await settle();
+    replies = [line('r1', 1), line('r2', 2)];
+    await panel(1);
+    markRead.mockReset();
+    await act(async () => { root.render(wrap(null)); });
+    await act(async () => { release(); });
+    await settle();
+    expect(markRead).not.toHaveBeenCalled();
+
+    holds[2] = new Promise<void>((r) => { release = r; });
+    await panel(1);
+    await act(async () => { root.render(wrap(null)); });
+    await act(async () => { release(); });
+    await settle();
+    expect(threadReads).toBe(3);
+    expect(markRead).not.toHaveBeenCalled();
+  });
+
+  it('⭐an empty thread: the reconnect\'s answer ends «loading» though the first read is still out', async () => {
+    replies = [];
+    let release: () => void = () => {};
+    holds[0] = new Promise<void>((r) => { release = r; });
+    await panel(0);
+    expect(container.textContent).not.toContain(koMessages.chats.noRepliesYet);
+    await panel(1);
+    await settle();
+    expect(container.textContent).toContain(koMessages.chats.noRepliesYet);
+    await act(async () => { release(); });
+  });
+
+  it('⭐a reply that comes live while the FIRST read is out stays', async () => {
+    let release: () => void = () => {};
+    holds[0] = new Promise<void>((r) => { release = r; });
+    await panel(0);
+    await panel(0, line('r2', 2));
     await act(async () => { release(); });
     await settle();
     expect(shown()).toEqual(['r1', 'r2']);

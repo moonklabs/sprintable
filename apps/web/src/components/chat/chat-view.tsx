@@ -1,5 +1,7 @@
 'use client';
 
+import { MissedLinesStrip } from './missed-lines-strip';
+import { useCatchUp } from './use-catch-up';
 import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
@@ -158,7 +160,7 @@ export function mergeBackfilledMessages(prev: ChatMessage[], data: ChatMessage[]
   const newIds = new Set(data.map((m) => m.id));
   const olderKept = prev.filter((m) => !newIds.has(m.id) && m.created_at < data[0]!.created_at);
   // story 5227: a line that came live AFTER the server made this page is not in it — it stays at the end (it used to vanish until the next read)
-  const liveKept = prev.filter((m) => !newIds.has(m.id) && m.created_at > data[data.length - 1]!.created_at);
+  const liveKept = prev.filter((m) => !newIds.has(m.id) && m.created_at >= data[data.length - 1]!.created_at); // (the same instant too: a line is never dropped over a tie)
   return [...olderKept, ...data, ...liveKept];
 }
 
@@ -538,17 +540,18 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
         if (gap.kind === 'lines') {
           // the older side is the list's own: its cursor stays
           if (gap.newerCursor === null) {
-            setMessages((prev) => { merged = joinFilled(prev, known, gap.lines, data); return merged; });
+            setMessages((prev) => { merged = joinFilled(prev, known, gap, data); return merged; });
             markKnownEnd(data);
             return merged ?? data; // (React may run the updater later: a success is never told as `undefined`, which means «failed»)
           }
           // too many to read in one go: the place on the screen stays and the room says it is away from the end (story 5060) — the newer lines are read on from here, or [최신으로]
-          setMessages((prev) => joinFilled(prev.slice(0, prev.findIndex((m) => m.id === known.id) + 1), known, gap.lines, []));
+          setMessages((prev) => joinFilled(prev.slice(0, prev.findIndex((m) => m.id === known.id) + 1), known, gap, []));
           markKnownEnd(gap.lines);
           windowGenRef.current += 1;
           setNewerCursor(gap.newerCursor);
-          awayNewIdsRef.current = new Set();
-          setNewWhileAway(0);
+          // a line that came live meanwhile leaves the list with the rest of the unread end: it is counted like every line that comes while away
+          awayNewIdsRef.current = new Set(messagesRef.current.slice(messagesRef.current.findIndex((m) => m.id === known.id) + 1).map((m) => m.id));
+          setNewWhileAway(awayNewIdsRef.current.size);
           setShowNewIndicator(false);
           setAway(true);
           return [];
@@ -833,14 +836,18 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // addMessage(SSE 실시간 수신)와 달리 markRead를 안 태웠다 — 활성 뷰어가 하단을 보고
   // 있어도 배지가 안 꺼지는 갭. fetchMessages가 반환하는 실 데이터(merged 결과)로
   // 최신 메시지를 판별해 addMessage와 동일 조건(isNearBottom)으로 mark-read한다.
+  const catchUp = useCallback(async (): Promise<boolean> => {
+    const latest = await fetchMessages();
+    const markReadIso = resolveBackfillMarkReadIso(latest, isNearBottom());
+    if (markReadIso) markRead(markReadIso);
+    return latest !== undefined;
+  }, [fetchMessages, isNearBottom, markRead]);
+  const { behind: missedLines, run: runCatchUp } = useCatchUp(catchUp); // story 5227: a failed read is asked for again, and the strip says so meanwhile
   const handleReconnect = useCallback(() => {
     setReconnects((n) => n + 1);
     startWorkingRead(); // story 5046: an event missed while the stream was down: the working list is read again whole (it is not left as it was) — and again if that read fails
-    void fetchMessages().then((latest) => {
-      const markReadIso = resolveBackfillMarkReadIso(latest, isNearBottom());
-      if (markReadIso) markRead(markReadIso);
-    });
-  }, [fetchMessages, startWorkingRead, isNearBottom, markRead]);
+    runCatchUp();
+  }, [runCatchUp, startWorkingRead]);
 
   // R2(da9d1781): 1.5s working 폴 제거 → conversation.working SSE 이벤트로 목록 갱신(payload 가 working 목록을 실음 — story 5046: 행마다 host_run도). 이벤트의 값이 곧 목록이다(합치지 않고 통째로 바꿈).
   const handleWorking = useCallback((payload: SseWorkingPayload) => {
@@ -1402,6 +1409,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
           {showDisconnectedBanner && (
             <ConnectionLostBanner polling={polling} onRefresh={() => void fetchMessages()} />
           )}
+          {missedLines && !showDisconnectedBanner && !awayFromLatest && messages.length > 0 && <MissedLinesStrip onRefresh={runCatchUp} />}
           {/* story #3194(PO 신규 회원 친절도 실측) — 미연결 에이전트에게 첫 메시지를 보내도
               화면 어디에도 신호가 없어 "제품이 죽었다"로 읽히던 결함. 판별자(verified===false)
               는 #2751이 워크포스 목록에 쓰는 get_verified_map 그대로(발명 0) — 여기서 새

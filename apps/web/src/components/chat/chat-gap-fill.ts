@@ -15,7 +15,8 @@ export function hasGap(known: KnownEnd | null, latest: ChatMessage[], hasMore: b
 
 export type GapFill =
   /** `newerCursor`: set = the lines do not reach the latest page yet, reading goes on from there; null = they do */
-  | { kind: 'lines'; lines: ChatMessage[]; newerCursor: string | null }
+  /** `seen`: the known line and the ones just before it, as the server has them NOW (one may have been deleted or answered while the stream was down) */
+  | { kind: 'lines'; seen: ChatMessage[]; lines: ChatMessage[]; newerCursor: string | null }
   /** the room no longer has the line the list ended at */
   | { kind: 'gone' }
   | { kind: 'failed' };
@@ -45,16 +46,17 @@ export async function readGap(read: (query: string) => Promise<Response>, known:
     lines.push(...more.data);
     next = more.next;
   }
-  return { kind: 'lines', lines, newerCursor: met() ? null : next };
+  return { kind: 'lines', seen: first.data.slice(0, at + 1), lines, newerCursor: met() ? null : next };
 }
 
 /** the list up to its known end · the lines between · the latest page · what came live since (each line once) */
-export function joinFilled(prev: ChatMessage[], known: KnownEnd, lines: ChatMessage[], latest: ChatMessage[]): ChatMessage[] {
+export function joinFilled(prev: ChatMessage[], known: KnownEnd, { seen, lines }: { seen: ChatMessage[]; lines: ChatMessage[] }, latest: ChatMessage[]): ChatMessage[] {
   const cut = prev.findIndex((m) => m.id === known.id) + 1;
+  const fresh = new Map(seen.map((m) => [m.id, m]));
   const meets = lines.findIndex((m) => m.id === latest[0]?.id);
   const between = meets < 0 ? lines : lines.slice(0, meets);
   const later = meets < 0 ? [] : lines.slice(meets);
   const byId = new Map<string, ChatMessage>(); // a Map keeps the place a line is first put in
-  for (const m of [...prev.slice(0, cut), ...between, ...latest, ...later, ...prev.slice(cut)]) if (!byId.has(m.id)) byId.set(m.id, m);
+  for (const m of [...prev.slice(0, cut).map((m) => fresh.get(m.id) ?? m), ...between, ...latest, ...later, ...prev.slice(cut)]) if (!byId.has(m.id)) byId.set(m.id, m);
   return [...byId.values()];
 }

@@ -41,6 +41,8 @@ let missing: Set<string>; // lines the server does not have any more (`around` a
 let fails: { latest: boolean; around: boolean; after: boolean };
 let holdLatest: Promise<void> | null;
 let reads: string[];
+let holdAfter: Promise<void> | null;
+let edited: Record<string, string>; // lines whose words the server has changed since
 
 // the backend's own rules (conversations.py `list_messages`): a cursor names a line; `before` / the plain page say the older side, `after` the newer side only, `around` both
 function answer(p: URLSearchParams): { data: unknown[]; meta: Record<string, unknown> } | null {
@@ -74,6 +76,8 @@ beforeEach(() => {
   fails = { latest: false, around: false, after: false };
   holdLatest = null;
   reads = [];
+  holdAfter = null;
+  edited = {};
   hoisted.sse.mockReturnValue({ connected: true, polling: false });
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal('CSS', { escape: (v: string) => v });
@@ -85,7 +89,9 @@ beforeEach(() => {
       const kind = p.has('after') ? 'after' : p.has('around') ? 'around' : p.has('before') ? 'before' : 'latest';
       reads.push(kind);
       const page = answer(p); // the snapshot is taken when the server is asked, not when it answers
+      if (page) page.data = (page.data as { id: string }[]).map((m) => (edited[m.id] ? { ...m, content: edited[m.id] } : m));
       if (kind === 'latest' && holdLatest) await holdLatest;
+      if (kind === 'after' && holdAfter) await holdAfter;
       if (kind !== 'before' && fails[kind]) return { ok: false, status: 500, json: async () => ({}) };
       if (!page) return { ok: false, status: 404, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => page };
@@ -94,6 +100,7 @@ beforeEach(() => {
   }));
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => { root.unmount(); });
   container.remove();
   vi.unstubAllGlobals();
@@ -118,6 +125,7 @@ const reconnect = async () => { await act(async () => { live().onReconnect(); })
 /** the lines on the screen, top to bottom, as numbers */
 const lines = () => Array.from(container.querySelectorAll('[id^="msg-m"]')).map((el) => Number(el.id.replace('msg-m', '')));
 const upTo = (a: number, b: number) => range(a, b).map((m) => Number(m.id.slice(1)));
+const missedStrip = () => container.querySelector('[data-testid="missed-lines-strip"]');
 const awayStrip = () => container.querySelector('[data-testid="room-away-strip"]');
 
 describe('[SID:5227] ChatView — more lines than one page came while the stream was down', () => {
@@ -175,6 +183,113 @@ describe('[SID:5227] ChatView — more lines than one page came while the stream
     await settle();
     expect(ok).toBe(true);
     expect(lines()).toEqual(upTo(51, 160));
+  });
+
+  it('⭐the read after a reconnect fails: the room says lines may be missing and asks again by itself; a line that came live meanwhile ends up in its place', async () => {
+    await mount();
+    expect(missedStrip()).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    end = 160;
+    fails.around = true;
+    await reconnect();
+    expect(missedStrip()?.textContent).toContain(koMessages.chats.missedLines);
+    end = 161;
+    await act(async () => { live().onConversationMessage(raw(161)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); }); // fails once more
+    await settle();
+    expect(missedStrip()).not.toBeNull();
+    fails.around = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    await settle();
+    expect(lines()).toEqual(upTo(51, 161));
+    expect(missedStrip()).toBeNull();
+    reads = [];
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(reads).toEqual([]); // done: it is not asked for any more
+  });
+
+  it('⭐a read that never succeeds is asked for six times and no more; the strip stays, and its button (or the next reconnect) starts again', async () => {
+    await mount();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const wait = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+    end = 160;
+    fails.latest = true;
+    reads = [];
+    await reconnect();
+    for (let i = 0; i < 6; i += 1) await wait(10_000);
+    expect(reads).toEqual(Array(6).fill('latest'));
+    await wait(600_000);
+    expect(reads).toHaveLength(6);
+    expect(missedStrip()).not.toBeNull();
+
+    reads = [];
+    await act(async () => { (missedStrip()!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(reads).toHaveLength(1);
+    await wait(2000);
+    expect(reads).toHaveLength(2); // counted from the beginning
+    await wait(600_000);
+    expect(reads).toHaveLength(6);
+
+    reads = [];
+    fails.latest = false;
+    await reconnect();
+    expect(lines()).toEqual(upTo(51, 160));
+    expect(missedStrip()).toBeNull();
+  });
+
+  it('⭐the button of the strip reads at once', async () => {
+    await mount();
+    end = 160;
+    fails.latest = true;
+    await reconnect();
+    fails.latest = false;
+    await act(async () => { (missedStrip()!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(lines()).toEqual(upTo(51, 160));
+    expect(missedStrip()).toBeNull();
+  });
+
+  it('⭐too many to fill, and a line comes live meanwhile: it is counted, and reading on reaches it', async () => {
+    await mount();
+    end = 420;
+    let release: () => void = () => {};
+    holdAfter = new Promise<void>((r) => { release = r; });
+    await act(async () => { live().onReconnect(); });
+    await settle();
+    end = 421;
+    await act(async () => { live().onConversationMessage(raw(421)); });
+    await act(async () => { release(); });
+    await settle();
+    expect(awayStrip()?.textContent).toContain('1');
+    holdAfter = null;
+    for (let i = 0; i < 6 && container.querySelector('[data-testid="room-away-load-newer"]'); i += 1) {
+      await act(async () => { (container.querySelector('[data-testid="room-away-load-newer"]') as HTMLButtonElement).click(); });
+      await settle();
+    }
+    expect(lines()).toEqual(upTo(51, 421));
+  });
+
+  it('⭐a line on the screen changed on the server while the stream was down (the last one and one before it): the fill shows it as it is now', async () => {
+    await mount();
+    end = 160;
+    edited = { m100: 'changed last', m95: 'changed before' };
+    await reconnect();
+    expect(lines()).toEqual(upTo(51, 160));
+    expect(container.querySelector('#msg-m100')?.textContent).toContain('changed last');
+    expect(container.querySelector('#msg-m95')?.textContent).toContain('changed before');
+  });
+
+  it('⭐a live line of the same instant as the page\'s last line does not vanish', async () => {
+    await mount();
+    end = 130;
+    let release: () => void = () => {};
+    holdLatest = new Promise<void>((r) => { release = r; });
+    await act(async () => { live().onReconnect(); });
+    await act(async () => { live().onConversationMessage({ ...raw(131), created_at: raw(130).created_at }); });
+    await act(async () => { release(); });
+    await settle();
+    expect(lines()).toEqual(upTo(51, 131));
   });
 
   it('⭐a poll whose fill failed is a failed poll (the interval widens)', async () => {
