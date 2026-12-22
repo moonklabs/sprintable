@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.services import moved_org as M
-from tests.moved_org_database import moved_database, own_database  # noqa: F401 (a fixture)
+from tests.moved_org_database import moved_database, moved_database_without_payment_attempts, own_database  # noqa: F401 (fixtures)
 from tests.test_5154_org_export_realdb import _seed_org
 
 pytestmark = [pytest.mark.skipif(not (os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")), reason="needs a real PG (PARITY/ALEMBIC_DATABASE_URL)"),
@@ -79,14 +79,18 @@ def test_a_row_that_names_only_its_parent_looks_up_that_one_parent():
 
 
 @pytest.mark.anyio
-async def test_it_is_not_turned_on_while_the_organization_is_charged_here(moved_database):
-    """the billing jobs go on for an organization that left: the command says what there is and changes nothing, unless the caller says that the charges go on. Nothing to charge = turned on as ever"""
+@pytest.mark.parametrize("database", ["moved_database", "moved_database_without_payment_attempts"])
+async def test_it_is_not_turned_on_while_the_organization_is_charged_here(database, request):
+    """the billing jobs go on for an organization that left: the command says what there is and changes nothing, unless the caller says that the charges go on. Nothing to charge = turned on as ever.
+    The same on a server without payment attempts (`main`): its subscriptions, checkouts and orders are asked about, and nothing fails for the table and the column it does not have"""
     from datetime import datetime, timedelta, timezone
 
     from app.core.database import Base
     from app.services.org_transfer.commands import moved_on_command
 
     T, now = Base.metadata.tables, datetime.now(timezone.utc)
+    url = request.getfixturevalue(database)
+    attempts = database == "moved_database" and "billing_payment_attempts" in T  # (`main` has not even the model)
     attempt = {"kind": "renewal", "tier": "team", "stage": "received"}
     order = {"amount_minor": 1000, "currency": "krw"}
     charged = [
@@ -106,7 +110,15 @@ async def test_it_is_not_turned_on_while_the_organization_is_charged_here(moved_
         ("billing_payment_attempts", {**attempt, "status": "succeeded"}),
         ("billing_orders", {**order, "status": "confirmed"}),
     ]
-    async with own_database(moved_database) as eng:
+    if attempts:  # an order of a payment attempt is the attempt's: it is not charged again by itself
+        nothing[3][1]["id"] = its = uuid.uuid4()
+        nothing.append(("billing_orders", {**order, "status": "failed", "payment_attempt_id": its}))
+    else:
+        charged, nothing = ([row for row in rows if "billing_payment_attempts" not in row] for rows in (charged, nothing))
+    tables = ["org_subscriptions", "billing_orders", *(["billing_payment_attempts"] if attempts else [])]
+    async with own_database(url) as eng:
+        async with eng.connect() as c:
+            assert (await c.execute(text("SELECT to_regclass('public.billing_payment_attempts') IS NOT NULL"))).scalar_one() is attempts
         async with eng.begin() as c:
             a, b = await _seed_org(c, "moved"), await _seed_org(c, "stays")
 
@@ -114,11 +126,11 @@ async def test_it_is_not_turned_on_while_the_organization_is_charged_here(moved_
             """with these rows of billing: the answer, and whether it is on"""
             async with eng.begin() as c:
                 for table, values, whose in rows:
-                    await c.execute(T[table].insert().values(id=uuid.uuid4(), org_id=whose["org"], **values, **({} if table == "org_subscriptions" else {"order_id": uuid.uuid4().hex})))
+                    await c.execute(T[table].insert().values(org_id=whose["org"], **{"id": uuid.uuid4(), **values}, **({} if table == "org_subscriptions" else {"order_id": uuid.uuid4().hex})))
             said = await moved_on_command(eng, org=str(a["org"]), moved_to=NEW, **more)
             async with eng.begin() as c:
                 on = bool(await M.moved_orgs(c))
-                for table in ("org_subscriptions", "billing_payment_attempts", "billing_orders"):
+                for table in tables:
                     await c.execute(T[table].delete())
             if on:
                 await M.switch_off(eng, a["org"])
