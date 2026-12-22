@@ -498,9 +498,13 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   const appliedReadSeqRef = useRef(0);
   // story 5227: the list's last line that a READ vouches for (a live line does not move it) — a latest page that does not reach back to it leaves a gap, which is read before anything is put after the list
   const knownEndRef = useRef<KnownEnd | null>(null);
+  const liveOnlyIdsRef = useRef<Set<string>>(new Set()); // lines that came live and that no read has brought yet (known at once: `messagesRef` follows only after a render)
   const markKnownEnd = useCallback((data: ChatMessage[]) => {
     const last = data[data.length - 1];
     if (last) knownEndRef.current = { id: last.id, created_at: last.created_at };
+    let counted = false;
+    for (const m of data) { liveOnlyIdsRef.current.delete(m.id); counted = awayNewIdsRef.current.delete(m.id) || counted; }
+    if (counted) setNewWhileAway(awayNewIdsRef.current.size); // a line that is on the screen now is not «new» any more
   }, []);
   const fetchMessages = useCallback(async (before?: string): Promise<ChatMessage[] | undefined> => {
     let merged: ChatMessage[] | undefined;
@@ -550,7 +554,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
           windowGenRef.current += 1;
           setNewerCursor(gap.newerCursor);
           // a line that came live meanwhile leaves the list with the rest of the unread end: it is counted like every line that comes while away
-          awayNewIdsRef.current = new Set(messagesRef.current.slice(messagesRef.current.findIndex((m) => m.id === known.id) + 1).map((m) => m.id));
+          awayNewIdsRef.current = liveOnlyIdsRef.current;
+          liveOnlyIdsRef.current = new Set();
           setNewWhileAway(awayNewIdsRef.current.size);
           setShowNewIndicator(false);
           setAway(true);
@@ -611,6 +616,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       setHasMore(meta.has_more ?? false);
       setNewerCursor(meta.newer_cursor ?? null);
       awayNewIdsRef.current = new Set();
+      liveOnlyIdsRef.current = new Set();
       setNewWhileAway(0);
       setAway(meta.has_newer === true); // a window that already reaches the room's end is not «away»
       setMessagesLoadFailed(false);
@@ -760,6 +766,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       return;
     }
     const nearBottom = isNearBottom();
+    if (!messagesRef.current.some((m) => m.id === msg.id)) liveOnlyIdsRef.current.add(msg.id);
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
       return [...prev, msg];

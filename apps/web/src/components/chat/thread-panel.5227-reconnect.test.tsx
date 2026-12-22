@@ -196,6 +196,16 @@ describe('[SID:5227] an open thread reads the replies it missed when the stream 
     expect(rows()).toEqual(seq(301, 900));
   });
 
+  it('⭐the thread was empty when it was opened, and more replies came than one page holds: all of them, with no hole', async () => {
+    replies = [];
+    await panel(0);
+    await settle();
+    replies = many(450);
+    await panel(1);
+    await settle();
+    expect(rows()).toEqual(seq(1, 450));
+  });
+
   it('⭐a live reply that came before the read does not hide the hole', async () => {
     replies = many(30);
     await panel(0);

@@ -270,6 +270,41 @@ describe('[SID:5227] ChatView — more lines than one page came while the stream
     expect(lines()).toEqual(upTo(51, 421));
   });
 
+  const newCount = () => Number(/새 글 (\d+)/.exec(awayStrip()?.textContent ?? '')?.[1] ?? 0);
+
+  it('⭐too many to fill, and a line comes live at the very moment the fill answers (not drawn yet): it is counted', async () => {
+    await mount();
+    end = 420;
+    let release: () => void = () => {};
+    holdAfter = new Promise<void>((r) => { release = r; });
+    await act(async () => { live().onReconnect(); });
+    await settle();
+    end = 421;
+    await act(async () => { live().onConversationMessage(raw(421)); release(); for (let i = 0; i < 60; i += 1) await Promise.resolve(); });
+    await settle();
+    expect(awayStrip()).not.toBeNull();
+    expect(newCount()).toBe(1);
+  });
+
+  it('⭐a line that is on the screen is not counted as new: one the fill brought, and one that reading on brought', async () => {
+    await mount();
+    end = 120;
+    await act(async () => { live().onConversationMessage(raw(120)); }); // came live; 101 to 119 did not
+    end = 1000;
+    await reconnect();
+    expect(lines()).toContain(120);
+    expect(awayStrip()).not.toBeNull();
+    expect(newCount()).toBe(0);
+
+    const next = lines()[lines().length - 1]! + 10;
+    await act(async () => { live().onConversationMessage(raw(next)); live().onConversationMessage(raw(1000)); });
+    expect(newCount()).toBe(2);
+    await act(async () => { (container.querySelector('[data-testid="room-away-load-newer"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(lines()).toContain(next);
+    expect(newCount()).toBe(1); // the last one is still further on
+  });
+
   it('⭐a line on the screen changed on the server while the stream was down (the last one and one before it): the fill shows it as it is now', async () => {
     await mount();
     end = 160;

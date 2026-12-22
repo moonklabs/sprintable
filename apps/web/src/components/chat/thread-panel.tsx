@@ -186,7 +186,7 @@ export function ThreadPanel({
       rows = [...(raw.data as Record<string, unknown>[]).map(normalizeToMessage), ...rows];
       met = end !== null && rows.some((m) => m.id === end);
       before = raw.meta?.has_more === true ? raw.meta.next_cursor ?? null : null;
-      if (end === null || met || !before) break;
+      if (met || !before) break;
     }
     if (!openRef.current || seq < appliedSeqRef.current) return true;
     appliedSeqRef.current = seq;
