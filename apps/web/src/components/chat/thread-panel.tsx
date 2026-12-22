@@ -18,6 +18,7 @@ import type { CardState as GateCardState } from '@/components/chat/approval-requ
 import type { EventDefinitionSummary } from '@/lib/block-template';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { throwIfTooLong } from '@/lib/message-too-long';
 import { useToast } from '@/components/ui/toast';
 import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
 import { announceChatMessageDeleted, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
@@ -181,6 +182,7 @@ export function ThreadPanel({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+    throwIfTooLong(res, false); // story 5215 (a reply carries no file)
     if (!res.ok) throw new Error('Failed to send thread reply');
     const raw = await res.json() as Record<string, unknown>;
     accepted(attemptKey);

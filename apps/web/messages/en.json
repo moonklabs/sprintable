@@ -6129,6 +6129,7 @@
     "eventActionPublishFailed": "Failed to send. Please try again.",
     "eventActionStatusCode": "Error {status}",
     "sendFailed": "Failed to send message. Please try again.",
+    "messageTooLong": "This message is too long. Split it and send it in parts.",
     "deleteMessageErrorTitle": "Delete failed",
     "deleteMessageErrorBody": "Couldn't delete the message. Please try again.",
     "deleteMessageConfirmTitle": "Delete this message?",

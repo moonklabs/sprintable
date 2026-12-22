@@ -6129,6 +6129,7 @@
     "eventActionPublishFailed": "전송에 실패했어요. 다시 시도해 주세요.",
     "eventActionStatusCode": "오류 번호 {status}",
     "sendFailed": "메시지 전송에 실패했어요. 다시 시도해 주세요.",
+    "messageTooLong": "글이 너무 길어요. 나눠서 보내 주세요.",
     "deleteMessageErrorTitle": "삭제 실패",
     "deleteMessageErrorBody": "메시지를 삭제하지 못했어요. 다시 시도해 주세요.",
     "deleteMessageConfirmTitle": "이 메시지를 삭제할까요?",

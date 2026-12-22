@@ -3,6 +3,7 @@
 import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
+import { throwIfTooLong } from '@/lib/message-too-long';
 import { LAYER } from '@/components/ds/layers';
 import { ComposeMovedNotice } from './compose-moved-notice';
 import { useSendAttempts } from './use-send-attempts';
@@ -1068,6 +1069,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+    throwIfTooLong(res, (attachments?.length ?? 0) > 0); // story 5215
     if (!res.ok) await throwForFailedResponse(res, 'Failed to send message'); // …and so does a send that registers an attachment in such a room
     // Backend: { data: _to_chat_message } or { forked: true, forked_conversation_id, data }
     const raw = await res.json() as Record<string, unknown>;
