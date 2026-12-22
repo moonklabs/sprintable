@@ -61,6 +61,6 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
     }
     return res;
   };
-  const links = pictureLinks((address) => carried(address));
+  const links = pictureLinks((address, signal) => carried(address, { signal }));
   return carried;
 }

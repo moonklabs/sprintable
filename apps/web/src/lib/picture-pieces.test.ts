@@ -34,6 +34,15 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Da
 afterEach(() => { vi.useRealTimers(); });
 
 describe('a picture in pieces', () => {
+  it('⭐a piece nobody answers is cut and the picture is given up — also after pieces that were answered; the person taking it away meanwhile is still that', async () => {
+    const never = (init: RequestInit) => new Promise<Response>((_, no) => { init.signal!.addEventListener('abort', () => no(init.signal!.reason)); });
+    const silent = (from: number) => { const m = main(); return { got: m.got, fetch: (url: string, init: RequestInit) => (m.got.length >= from ? (m.got.push({ n: -1 } as Piece), never(init)) : m.fetch(url, init)) }; };
+    const m = silent(1); const sent = kind(send(file(PIECE_BYTES * 3), m)); await begun(m);
+    await vi.advanceTimersByTimeAsync(STUCK_MS - 1000); expect(await Promise.race([sent, Promise.resolve('waiting')])).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1000); expect(await sent).toBe('failed'); expect(m.got).toHaveLength(2);
+    const gone = new AbortController(); const m2 = silent(0); const cut = kind(send(file(9), m2, { signal: gone.signal })); await begun(m2);
+    gone.abort(); expect(await cut).toBe('AbortError'); expect(vi.getTimerCount()).toBe(0);
+  });
   it('⭐goes in order, one at a time, whole, under one number, and its progress is what the main computer said it has', async () => {
     const m = main(); const seen: number[] = [];
     const size = PIECE_BYTES * 2 + 5;

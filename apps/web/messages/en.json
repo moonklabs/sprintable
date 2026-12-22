@@ -6250,7 +6250,7 @@
     "chatOnlyCardElsewhere": "You can see this card on your main computer.",
     "chatOnlyFileElsewhere": "You can see this attachment on your main computer.",
     "chatOnlyAttachPicture": "Attach a photo",
-    "chatOnlyPicturesNote": "Photos are sent as smaller copies. Originals and files are on your main computer.",
+    "chatOnlyPicturesNote": "Photos are sent as smaller copies. Send other files from your main computer.",
     "chatOnlyPicturesGoing": "Sending your photo",
     "chatOnlyPicturePart": "Sending {percent}%",
     "chatOnlyPictureMainOld": "Update Sprintable on your main computer to send photos.",

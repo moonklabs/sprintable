@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pictureAddress } from '@/lib/picture-address';
 import { carriedFetch } from './carried-fetch';
-import { KEPT, pictureLinks } from './pictures';
+import { KEPT, pictureLinks, READ_MS } from './pictures';
 
 const ROOM = '11111111-1111-4111-8111-111111111111';
 const id = (n: number) => `22222222-2222-4222-8222-${String(n).padStart(12, '0')}`;
@@ -23,7 +23,7 @@ describe('a picture on the second computer', () => {
   it('⭐is read by its message, and the link is the picture itself', async () => {
     const read = vi.fn(async () => picture());
     const res = await pictureLinks(read)(ask(at(1, 2)));
-    expect(read.mock.calls).toEqual([[`/api/conversations/${ROOM}/messages/${id(1)}/attachments/2/content`]]);
+    expect(read.mock.calls).toEqual([[`/api/conversations/${ROOM}/messages/${id(1)}/attachments/2/content`, expect.any(AbortSignal)]]);
     expect([res!.status, await link(res)]).toEqual([200, 'blob:1']);
     expect([made[0]!.type, [...new Uint8Array(await made[0]!.arrayBuffer())]]).toEqual(['image/jpeg', BYTES]);
   });
@@ -33,6 +33,22 @@ describe('a picture on the second computer', () => {
     const links = pictureLinks(read);
     expect([await link(links(ask(at(1)))), await link(links(ask(at(1)))), await link(links(ask(at(1, 1))))]).toEqual(['blob:1', 'blob:1', 'blob:2']);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('⭐a picture that never comes is given up and cut, and the next one is read; if it comes after all, nothing is kept of it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const signals: AbortSignal[] = []; let late!: (r: Response) => void;
+      const links = pictureLinks((_, signal) => { signals.push(signal); return signals.length === 1 ? new Promise<Response>((ok) => { late = ok; }) : Promise.resolve(picture()); });
+      const first = links(ask(at(1)))!; const second = links(ask(at(2)))!;
+      await vi.advanceTimersByTimeAsync(READ_MS - 1); expect(signals).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1); expect([(await first).status, signals[0]!.aborted, await link(second), signals[1]!.aborted]).toEqual([504, true, 'blob:1', false]);
+      late(picture()); await vi.advanceTimersByTimeAsync(0); expect(made).toHaveLength(1); expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it('⭐the page\'s own fetch is cut with it', async () => {
+    let seen: AbortSignal | null | undefined; const f = carriedFetch(((_: string, init?: RequestInit) => { seen = init?.signal; return Promise.resolve(picture()); }) as typeof window.fetch, () => null);
+    await f(ask(at(1))); expect(seen).toBeInstanceOf(AbortSignal);
   });
 
   it('⭐one at a time: the next picture is not asked for until the one before is here, and a failed one does not hold the rest', async () => {

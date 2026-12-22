@@ -66,11 +66,19 @@ export async function sendPicture(conversationId: string, file: File, options: P
     for (;;) {
       if (Date.now() - since > STUCK_MS) throw new PictureSendError('failed');
       const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum });
-      const res = await ask(`/api/conversations/${encodeURIComponent(conversationId)}/picture-pieces?${where.toString()}`, {
-        method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes.slice(n * PIECE_BYTES, (n + 1) * PIECE_BYTES), signal,
-      });
-      const said = (await res.json().catch(() => null)) as Answer | null;
-      signal.throwIfAborted();
+      // (a piece nobody ever answers ends too: what is left of STUCK_MS is its time)
+      const cut = new AbortController();
+      const onAbort = () => cut.abort(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      const late = setTimeout(() => cut.abort(new PictureSendError('failed')), Math.max(0, STUCK_MS - (Date.now() - since)));
+      let res: Response; let said: Answer | null;
+      try {
+        res = await ask(`/api/conversations/${encodeURIComponent(conversationId)}/picture-pieces?${where.toString()}`, {
+          method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes.slice(n * PIECE_BYTES, (n + 1) * PIECE_BYTES), signal: cut.signal,
+        });
+        said = (await res.json().catch(() => null)) as Answer | null;
+        cut.signal.throwIfAborted();
+      } finally { clearTimeout(late); signal.removeEventListener('abort', onAbort); }
       const code = said?.error?.code;
       if (res.ok) {
         if (typeof said?.url === 'string' && typeof said.name === 'string' && typeof said.content_type === 'string' && typeof said.size === 'number') {

@@ -51,7 +51,7 @@ const canSend = () => !(at('chat-send') as HTMLButtonElement).disabled;
 describe('pictures of a second computer', () => {
   it('⭐one after the other, then the message with all of them; the box says what is happening and lets go at the end', async () => {
     await open([pic('a.png'), pic('b.png')], '두 장');
-    expect(at('chat-pictures-note')!.textContent).toBe('사진은 줄여서 보내요. 원본과 파일은 본체 컴퓨터에서 볼 수 있어요.');
+    expect(at('chat-pictures-note')!.textContent).toBe('사진은 줄여서 보내요. 다른 파일은 본체 컴퓨터에서 보낼 수 있어요.');
     await press();
     expect([going.map((g) => g.file.name), canSend(), at('chat-pictures-going')?.textContent]).toEqual([['a.png'], false, '사진을 보내는 중이에요']);
     await step(() => going[0]!.progress(0.4));
