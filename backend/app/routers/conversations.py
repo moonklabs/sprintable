@@ -5296,11 +5296,12 @@ async def send_message_core(
 
 async def _store_paired_picture(auth: AuthContext, conv: Conversation, body: UploadConversationAttachmentRequest) -> MessageAttachment:
     """story 5215: a second computer's picture — drawn again, then stored under the room's `paired/` mark. What cannot be opened is a 422 and nothing is stored. The declared type is not looked at."""
-    from app.core.rate_limit import hit_person_limits
+    from app.core.rate_limit import hit_person_limits_strict
     from app.services import paired_picture
     from app.services.chat_attachment_read import draw
 
-    wait_s = hit_person_limits("paired_picture", str(auth.user_id), *paired_picture.UPLOADS_PER_PERSON)
+    # one count for all the servers (Redis where there is one); when it cannot be counted nothing is stored: 503
+    wait_s = hit_person_limits_strict("paired_picture", str(auth.user_id), *paired_picture.UPLOADS_PER_PERSON)
     if wait_s is not None:
         raise HTTPException(status_code=429, detail="too many pictures", headers={"Retry-After": str(wait_s)})
     if len(body.content_base64) > (paired_picture.PICTURE_MAX_BYTES + 2) // 3 * 4:  # (told from the letters, before they are turned into bytes)

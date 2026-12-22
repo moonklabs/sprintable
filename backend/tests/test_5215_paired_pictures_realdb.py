@@ -23,9 +23,9 @@ pytestmark = pytestmark
 def _files(monkeypatch, tmp_path):
     monkeypatch.setenv("STORAGE_PROVIDER", "local")
     monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path))
-    from app.core.rate_limit import reset_person_limits
+    from app.core.rate_limit import reset_strict_person_limits
 
-    reset_person_limits()
+    reset_strict_person_limits()
     return tmp_path
 
 
@@ -110,6 +110,26 @@ async def test_07_a_person_cannot_fill_the_storage_and_a_large_body_is_refused_b
         assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
         assert len(_stored(_files)) == 2
         assert paired_picture.PICTURES_PER_MESSAGE * 7 <= 30
+        # the count is the one all the servers share, and an upload that cannot be counted is not stored (503)
+        from limits.errors import StorageError
+
+        from app.core import rate_limit
+
+        def _down(*_a, **_k):
+            raise StorageError(RuntimeError("down"))
+
+        with monkeypatch.context() as m:
+            m.setattr(rate_limit._strict_person_limiter, "hit", _down)
+            assert (await _upload(s, s["r1"])).status_code == 503 and len(_stored(_files)) == 2
+        # the day's count is told apart from the minute's by its seconds only: a minute is never more than 61
+        rate_limit.reset_strict_person_limits()
+        monkeypatch.setattr(paired_picture, "UPLOADS_PER_PERSON", ("1/minute", "500/day"))
+        assert (await _upload(s, s["r1"])).status_code == 201
+        assert 0 < int((await _upload(s, s["r1"])).headers["Retry-After"]) <= 61
+        rate_limit.reset_strict_person_limits()
+        monkeypatch.setattr(paired_picture, "UPLOADS_PER_PERSON", ("30/minute", "1/day"))
+        assert (await _upload(s, s["r1"])).status_code == 201
+        assert int((await _upload(s, s["r1"])).headers["Retry-After"]) > 61
         # the person's own upload is not counted
         email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
         me = {"Authorization": f"Bearer {(await w.tokens(email))['access_token']}"}
