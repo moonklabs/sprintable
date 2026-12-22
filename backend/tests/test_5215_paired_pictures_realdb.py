@@ -182,7 +182,7 @@ async def test_06_a_second_computer_sees_a_small_picture_and_only_the_name_of_an
         base = f"/api/v2/conversations/{s['r1']}/messages"
         r = await _call(w, s["tok"], "GET", f"{base}/{big}/attachments/0/content")
         assert r.status_code == 200 and r.json()["kind"] == "image", r.text[:200]
-        assert max(r.json()["width"], r.json()["height"]) <= 1280 and len(base64.b64decode(r.json()["data_base64"])) <= 300 * 1024
+        assert max(r.json()["width"], r.json()["height"]) <= 2048 and len(base64.b64decode(r.json()["data_base64"])) <= 300 * 1024
         assert len(r.content) < 512 * 1024                                   # (well inside the one-megabyte answer the way to a second computer carries)
         r = await _call(w, s["tok"], "GET", f"{base}/{words}/attachments/0/content")
         assert r.status_code == 200 and (r.json()["kind"], r.json()["text"], r.json()["data_base64"]) == ("meta", None, None)

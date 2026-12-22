@@ -97,10 +97,31 @@ def test_07_the_name_is_the_persons_with_the_ending_of_what_is_stored():
     assert len(pp.shown_name("가" * 500 + ".jpg")) == 124
 
 
+def _capture(size=(2880, 1800)) -> bytes:
+    """a screen capture: rows of small sharp marks on white"""
+    im = Image.new("RGB", size, "white")
+    for y in range(20, size[1], 90):
+        for x in range(20, size[0] - 20, 26):
+            im.paste((30, 30, 36), (x, y, x + 3 + (x * y) % 14, y + 22))
+    return _bytes(im, "PNG")
+
+
 def test_08_the_picture_to_look_at_is_small_whatever_the_picture_is():
     noisy = Image.effect_noise((3000, 2000), 120).convert("RGB")
     out = pp.for_view(_bytes(noisy, "JPEG", quality=95))
-    assert out is not None and len(out.data) <= pp.VIEW_MAX_BYTES and max(out.width, out.height) <= 1280
-    plain = pp.for_view(_bytes(Image.new("RGB", (3000, 2000), "navy"), "PNG"))
-    assert plain is not None and (plain.width, plain.height) == (1280, 853)
+    assert out is not None and len(out.data) <= pp.VIEW_MAX_BYTES and max(out.width, out.height) <= 1280      # (the worst there is: it goes down until it fits)
+    small = pp.for_view(_bytes(Image.new("RGB", (300, 200), "navy"), "PNG"))
+    assert small is not None and (small.width, small.height) == (300, 200)                                      # never made larger
     assert pp.for_view(b"words") is None
+
+
+def test_09_a_screen_capture_keeps_2048_px_and_a_photo_loses_size_before_quality():
+    out = pp.for_view(_capture())
+    assert out is not None and (out.width, out.height) == (2048, 1280) and len(out.data) <= pp.VIEW_MAX_BYTES
+    # a photo-like picture that fits at 2048 px only below quality 75: it is sent smaller instead
+    grain = Image.effect_noise((2400, 1800), 14).convert("RGB")
+    raw = _bytes(grain, "JPEG", quality=92)
+    assert pp.prepare_image(raw, steps=((2048, (75,)),), max_bytes=pp.VIEW_MAX_BYTES) is None
+    assert pp.prepare_image(raw, steps=((2048, (50,)),), max_bytes=pp.VIEW_MAX_BYTES) is not None
+    out = pp.for_view(raw)
+    assert out is not None and (out.width, out.height) == (1600, 1200)

@@ -25,7 +25,8 @@ PICTURES_PER_MESSAGE = 4
 PICTURE_MAX_PIXELS = 4096 * 4096    # judged from the header, before the pixels are read: a small file can hold a very large picture (about 50 MB of memory at this size)
 PICTURE_FORMATS = ("JPEG", "PNG", "WEBP")
 PICTURE_CONTENT_TYPE = "image/jpeg"
-VIEW_EDGES = (1280, 960, 640)       # the largest of these whose picture fits is sent
+# (longest edge, JPEG qualities), the first that fits is sent. A screen capture 2880 px wide fits at 2048 px, where its 12 px words are still sharp; a photo goes down in size before it goes down in quality.
+VIEW_STEPS = ((2048, (85, 75)), (1600, (85, 75)), (1280, (85, 75, 65, 50)), (960, (65, 50)), (640, (65, 50)))
 VIEW_MAX_BYTES = 300 * 1024
 
 _MARK = "paired/"
@@ -65,11 +66,7 @@ def redraw(raw: bytes) -> Redrawn | None:
 
 def for_view(raw: bytes) -> PreparedImage | None:
     """the picture as a second computer reads it. Blocking: call it in a thread."""
-    for edge in VIEW_EDGES:
-        shown = prepare_image(raw, max_edge=edge, max_bytes=VIEW_MAX_BYTES)
-        if shown is not None:
-            return shown
-    return None
+    return prepare_image(raw, steps=VIEW_STEPS, max_bytes=VIEW_MAX_BYTES)
 
 
 def new_object_path(org_id: uuid.UUID, project_id: uuid.UUID | None, conversation_id: uuid.UUID) -> str:
