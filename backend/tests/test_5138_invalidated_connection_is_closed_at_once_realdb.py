@@ -180,6 +180,7 @@ def test_the_apps_own_engines_carry_the_listener():
     from app.core import database
 
     assert _listeners(database.engine), "the request engine has no abort-on-invalidate listener"
+    assert _listeners(database.engine_outside_the_pools(database.engine)), "a connection outside the pools (story 5226) has no abort-on-invalidate listener"
     assert _listeners(database.worker_engine), "the worker engine has no abort-on-invalidate listener"
     if database.read_engine is not database.engine:
         assert _listeners(database.read_engine), "the read engine has no abort-on-invalidate listener"
