@@ -61,10 +61,33 @@ describe('[SID:5215] the read mark', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it('an older line scrolled into view after the rest starts no new round', async () => {
+    const send = vi.fn(async () => answer(503)); const m = createReadMark(send); m.mark(B); await pass(ALL + REST_MS * 2); m.mark(A); await pass(ALL);
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it('moments are compared, not letters: the same one written otherwise is not newer in time, a newer one in another zone is, and two in one millisecond are told apart', async () => {
+    const send = vi.fn(async () => answer(200)); const m = createReadMark(send);
+    m.mark('2026-12-22T00:00:00+02:00'); m.mark('2026-12-21T23:30:00Z'); // (the second is an hour and a half later)
+    expect(send).toHaveBeenCalledTimes(2);
+    m.mark('2026-12-22T01:00:00+02:00'); // (23:00Z: earlier, although its letters are later)
+    expect(send).toHaveBeenCalledTimes(2);
+    m.mark('2026-12-22T05:00:00.123456+00:00'); m.mark('2026-12-22T05:00:00.123789+00:00'); m.mark('2026-12-22T05:00:00.123456+00:00');
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['while it waits', 'while the answer is on its way'])('what had not arrived when the screen went away (%s) is sent when it is back, without being asked for again', async (when) => {
+    let late: (() => void) | undefined; let ok = false;
+    const send = vi.fn(() => (when === 'while it waits' || ok ? Promise.resolve(answer(ok ? 200 : 503)) : new Promise<{ ok: boolean; status: number }>((r) => { late = () => r(answer(503)); })));
+    const m = createReadMark(send); m.mark(A); await pass(100); m.stop(); late?.(); await pass(ALL * 2); expect(send).toHaveBeenCalledTimes(1);
+    ok = true; m.start(); await pass(0); expect(send.mock.calls).toEqual([[A], [A]]);
+    m.stop(); m.start(); m.mark(A); await pass(ALL * 2); expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it('nothing is sent after the screen is gone — not the waiting one, not one whose answer comes late; it works again when the screen is back', async () => {
     let late: (() => void) | undefined; const send = vi.fn((upTo: string) => (upTo === B ? new Promise<{ ok: boolean; status: number }>((r) => { late = () => r(answer(503)); }) : Promise.resolve(answer(503))));
     const m = createReadMark(send); m.mark(A); await pass(100); m.stop(); await pass(ALL); expect(send).toHaveBeenCalledTimes(1);
     m.start(); m.mark(B); await pass(0); m.stop(); late!(); await pass(ALL); m.mark('2026-12-22T00:03:00Z'); await pass(0);
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls.map((c) => c[0])).toEqual([A, A, B]); // (the one that was owed, then the newer one — and nothing after the second stop)
   });
 });

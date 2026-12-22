@@ -42,7 +42,7 @@ const LINES = [
   line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
   line(6, '두 문단\n\n[링크뿐인 산출물](entity:artifact:88888888-8888-4888-8888-888888888882)'),
   line(7, '[링크뿐인 스토리](entity:story:88888888-8888-4888-8888-888888888883)'),
-  line(8, '그림 ![바깥 그림](https://example.com/p.png) 그리고 [![링크 속 그림](https://example.com/q.png)](https://example.com/page) 또 ![여기 그림](/local.png)'),
+  line(8, '그림 ![바깥 그림](https://example.com/p.png) 그리고 [![링크 속 그림](https://example.com/q.png)](https://example.com/page) 또 ![여기 그림](/local.png) 또 [![메일 속 그림](https://example.com/m.png)](mailto:a@example.com) 또 [![스토리 속 그림](https://example.com/s.png)](entity:story:88888888-8888-4888-8888-888888888884)'),
 ];
 
 let asked: { method: string; url: string }[];
@@ -130,6 +130,8 @@ describe('nothing on the screen leads nowhere', () => {
     const to = (words: string) => [...document.querySelectorAll('a')].filter((a) => a.textContent === words).map((a) => a.getAttribute('href'));
     expect(to('바깥 그림')).toEqual(['https://example.com/p.png']);
     expect(to('링크 속 그림')).toEqual(['https://example.com/page']);
+    expect(to('메일 속 그림')).toEqual(['mailto:a@example.com']);
+    expect(to('스토리 속 그림')).toEqual([]); expect(text()).toContain('스토리 속 그림');
     expect(document.querySelector('a a')).toBeNull();
     expect(to('여기 그림')).toEqual([]);
     expect(text()).toContain('여기 그림');

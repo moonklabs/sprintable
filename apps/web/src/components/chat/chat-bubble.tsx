@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
@@ -61,6 +61,7 @@ import { ReportMessageSummary } from './report-message-summary';
 import { ServerCommandResultCard } from './server-command-result-card';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { InsideLink, PictureAsLink } from './picture-as-link';
 import { OnMainComputerLine } from './on-main-computer-line';
 import { LAYER } from '@/components/ds/layers';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
@@ -274,18 +275,6 @@ function CopyableCode({ raw, inline, className, onMine = false }: { raw: string;
 
 // story #ec57c80c(v2 3호) — report-message-summary.tsx가 「전문 보기」 펼침 상태에서 이
 // 컴포넌트를 그대로 재사용한다(사본 분화 금지 — 접힘 해제 시 원래 렌더 경로와 완전히 동일).
-const InsideLink = createContext(false);
-/**
- * story 5215 — a picture written in a message, on the second computer's page: its window asks nothing outside, so the picture would be a broken one. Its description is a link (a press opens it in the browser);
- * inside a link already, or with an address that is not one, it is the description alone.
- */
-function PictureAsLink({ src, alt, className }: { src?: string; alt?: string; className: string }) {
-  const inside = useContext(InsideLink);
-  const words = alt?.trim() || src || '';
-  if (inside || classifyChatHref(src) !== 'web') return <span className={className}>{words}</span>;
-  return <a href={src} target="_blank" rel="noopener noreferrer" draggable={false} className={`underline underline-offset-2 ${className}`}>{words}</a>;
-}
-
 export function ChatMarkdown({ content: rawContent, isMine, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, coveredByCard }: {
   content: string; isMine: boolean; references: ChatMessage['references'];
   /** story 5091 — the pointers of the progress card drawn under these words: a link group whose objects are all among them is not drawn twice (see `dropGroupsCoveredByCard`) */
@@ -419,7 +408,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       // id 는 UUID 만 허용 — `dead`·`----` 등 비-UUID는 매칭 실패→평문 링크로 폴백(엔티티 칩/카드 미렌더).
       // story #2888(S2a) — 파싱·결정은 parseEntityRef+resolveEmbedDecision(EmbedRenderer) 공유.
       const ref = parseEntityRef(href);
-      if (ref && chatOnly) return <span className={`font-medium ${text}`}>{children}</span>; // (its name; there is no screen of it here)
+      if (ref && chatOnly) return <span className={`font-medium ${text}`}><InsideLink.Provider value>{children}</InsideLink.Provider></span>; // (its name; there is no screen of it here)
       if (ref) {
         const decision = resolveEmbedDecision(ref.entityType, ref.entityId, references, { allowCard: false });
         // S6: 자산 토큰은 컴팩트 칩 대신 리치 임베드 카드(썸네일+메타+화살표).
@@ -452,7 +441,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       // STARTS on the text next to a link runs on over the link's text. A selection that starts INSIDE the link text is not made by Chromium (measured: nothing is selected) — this does not change that.
       const kind = classifyChatHref(href);
       if (kind === 'none') return <span className={text}>{children}</span>;
-      if (kind === 'mail') return <a href={href} draggable={false} className={`underline underline-offset-2 ${text}`}>{children}</a>;
+      if (kind === 'mail') return <a href={href} draggable={false} className={`underline underline-offset-2 ${text}`}><InsideLink.Provider value>{children}</InsideLink.Provider></a>;
       return <a href={href} target="_blank" rel="noopener noreferrer" draggable={false} className={`underline underline-offset-2 ${text}`}><InsideLink.Provider value>{children}</InsideLink.Provider></a>;
     },
     ...(chatOnly ? { img: ({ src, alt }: { src?: unknown; alt?: string }) => <PictureAsLink src={typeof src === 'string' ? src : undefined} alt={alt} className={text} /> } : {}), // story 5215
