@@ -47,6 +47,8 @@ interface FastapiCallOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | null | undefined>;
   orgId?: string;
+  /** story 5215 — headers of the request being served that this one call must hand on (the caller holds that request) */
+  headers?: Record<string, string>;
 }
 
 async function fastapiCallRaw<T>(
@@ -66,6 +68,7 @@ async function fastapiCallRaw<T>(
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
   if (options?.orgId) headers['X-Org-Id'] = options.orgId;
   if (accessToken && callerHeaders) Object.assign(headers, await callerHeaders(accessToken));
+  if (options?.headers) Object.assign(headers, options.headers);
 
   const res = await fetch(url.toString(), {
     method,

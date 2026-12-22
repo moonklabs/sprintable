@@ -70,8 +70,9 @@ describe('the four headers on the wire to the backend', () => {
     expect(arrived[0]!.four).toEqual(Object.entries(UPSTREAM).map(([k, v]) => `${k}: ${v}`).sort());
   });
 
-  it.each(ROADS)('%s: one that did not come is not made up (the backend refuses such a request, as it should)', async (_name, go) => {
-    await go(GATEWAY, {});
+  it.each(ROADS)('%s: one that did not come is not made up, and the others are then not handed on (the backend refuses such a request, as it should)', async (_name, go) => {
+    const { 'sec-fetch-mode': _left, ...three } = UPSTREAM; // (this one, because node writes it: three handed on would arrive as four)
+    await go(GATEWAY, three);
     expect(arrived).toHaveLength(1);
     expect(arrived[0]!.four.filter((l) => !l.startsWith('sec-fetch-mode:'))).toEqual([]); // (`sec-fetch-mode` is node's own)
   });

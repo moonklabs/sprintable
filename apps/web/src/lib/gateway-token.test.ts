@@ -38,8 +38,10 @@ describe('gatewayUpstreamHeaders (story 5215) — the four headers go on as they
   it('beside a gateway token: exactly the four of the contract, unchanged, and nothing else of the request', () => {
     expect(gatewayUpstreamHeaders(new Headers({ ...UPSTREAM, authorization: `Bearer ${token}`, cookie: 'a=b', 'x-org-id': 'o', 'sec-fetch-user': '?1' }))).toEqual(UPSTREAM);
   });
-  it('a value the backend will refuse is handed on as it is, and one that did not come is not made up — the backend is the judge', () => {
-    expect(gatewayUpstreamHeaders(new Headers({ authorization: `Bearer ${token}`, origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' }))).toEqual({ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' });
+  it('a value the backend will refuse is handed on as it is — the backend is the judge; one that did not come is not made up, and then none of the four goes on', () => {
+    const odd = { ...UPSTREAM, origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' };
+    expect(gatewayUpstreamHeaders(new Headers({ authorization: `Bearer ${token}`, ...odd }))).toEqual(odd);
+    for (const name of Object.keys(UPSTREAM)) expect(gatewayUpstreamHeaders(new Headers({ authorization: `Bearer ${token}`, ...Object.fromEntries(Object.entries(UPSTREAM).filter(([k]) => k !== name)) })), `without ${name}`).toEqual({});
     expect(gatewayUpstreamHeaders(new Headers({ authorization: `Bearer ${token}` }))).toEqual({});
   });
   it('for anybody else nothing is added: a person session · an API key · no token', () => {
