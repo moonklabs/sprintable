@@ -22,7 +22,8 @@ interface MessageContextMenuProps {
   /** story 4855 — the text selected in the message when the menu opened; non-empty adds «Copy selection» above «Copy whole message». */
   selectedText?: string;
   onCopySelection?: () => void;
-  onDelete: () => void;
+  /** Omitted: no «delete» item (a press that does nothing is never offered). */
+  onDelete?: () => void;
   onClose: () => void;
   /** 생략하면(undefined) 인용 항목 자체를 안 그린다 — 기존 호출부 무변경 보장. */
   citeAction?: CiteAction;
@@ -62,7 +63,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
   // Clamp menu inside viewport — first by an estimate (no flash), then by the menu's own measured size (a longer label such as «Copy whole message» is wider than 160px)
   const menuW = 160;
   const hasSelection = Boolean(selectedText && onCopySelection);
-  const menuH = imageOnly ? 80 : (isMine && !isDeleted ? 125 : 80) + (hasSelection ? 36 : 0) + (citeAction ? 36 : 0) + (!isMine && onBlock ? 36 : 0) + (imageActions ? 73 : 0);
+  const menuH = imageOnly ? 80 : (isMine && !isDeleted && onDelete ? 125 : 80) + (hasSelection ? 36 : 0) + (citeAction ? 36 : 0) + (!isMine && onBlock ? 36 : 0) + (imageActions ? 73 : 0);
   const estimated = { left: Math.min(x, window.innerWidth - menuW - 8), top: Math.min(y, window.innerHeight - menuH - 8) };
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -159,7 +160,7 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
           {citeAction.kind === 'start' ? tChats('citeFromHere') : tChats('citeToHere')}
         </button>
       )}
-      {isMine && !isDeleted && (
+      {isMine && !isDeleted && onDelete && (
         <>
           <div className="my-1 border-t border-border" />
           <button

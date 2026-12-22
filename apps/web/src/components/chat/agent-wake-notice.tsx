@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { copyTextSafely } from '@/lib/clipboard';
 import { useFlatHref } from '@/hooks/use-flat-href';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import type { AgentWakeTarget } from '@/lib/chat/agent-wake';
 
 /**
@@ -18,6 +19,7 @@ import type { AgentWakeTarget } from '@/lib/chat/agent-wake';
 export function AgentWakeNotice({ targets }: { targets: AgentWakeTarget[] }) {
   const t = useTranslations('chats');
   const flatHref = useFlatHref();
+  const chatOnly = useChatOnlyScreen(); // story 5215: the download page is not on the second computer's screen
   const [copied, setCopied] = useState(false);
   if (targets.length === 0) return null;
   const first = targets[0]!;
@@ -46,7 +48,7 @@ export function AgentWakeNotice({ targets }: { targets: AgentWakeTarget[] }) {
             {copied ? <><Check className="size-ds-icon-sm" />{t('agentWakeCopied')}</> : <><Copy className="size-ds-icon-sm" />{t('agentWakeCopy')}</>}
           </Button>
         </div>
-        <p className="text-sm text-foreground">
+        {chatOnly ? null : <p className="text-sm text-foreground">
           {t('agentWakeApp')}{' '}
           <Link
             href={flatHref('/desktop')}
@@ -56,7 +58,7 @@ export function AgentWakeNotice({ targets }: { targets: AgentWakeTarget[] }) {
             {t('agentWakeAppLink')}
             <ArrowRight className="size-ds-icon-sm" aria-hidden />
           </Link>
-        </p>
+        </p>}
       </div>
     </div>
   );
