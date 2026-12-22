@@ -16,9 +16,9 @@ def _sync(url) -> str:
     return url.set(drivername="postgresql+psycopg2")
 
 
-@pytest.fixture(scope="module")
-def moved_database():
-    """the address of a new database that holds every table, empty"""
+@contextlib.contextmanager
+def _new_database(*then: str):
+    """the address of a new database that holds every table, empty; `then`: what is done to it afterwards"""
     from sqlalchemy import create_engine, text
     from sqlalchemy.engine import make_url
 
@@ -36,12 +36,27 @@ def moved_database():
             for ext in ("vector", "pgcrypto", "pg_trgm"):
                 c.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext}"))
             Base.metadata.create_all(c)
+            for statement in then:
+                c.execute(text(statement))
         eng.dispose()
         yield url
     finally:
         with admin.connect() as c:
             c.execute(text(f'DROP DATABASE "{url.database}" WITH (FORCE)'))
         admin.dispose()
+
+
+@pytest.fixture(scope="module")
+def moved_database():
+    with _new_database() as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def moved_database_without_payment_attempts():
+    """the database of a server made from `main`: migration 0410 is empty there (story 4391), so it has no `billing_payment_attempts` and no `billing_orders.payment_attempt_id`"""
+    with _new_database("ALTER TABLE billing_orders DROP COLUMN IF EXISTS payment_attempt_id", "DROP TABLE IF EXISTS billing_payment_attempts") as url:
+        yield url
 
 
 @contextlib.asynccontextmanager

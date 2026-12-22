@@ -145,7 +145,10 @@ async def test_a_person_of_a_moved_organization_signs_in_and_an_agent_stays_conn
 @pytest.mark.anyio
 async def test_every_scheduled_job_runs_through_with_a_moved_organization_in_the_way_and_changes_nothing_of_it(moved_database, monkeypatch):
     """Each of the manifest's jobs is called over the real route against a database where one organization is moved. A job that picks its row up fails or changes it; the same rows of the other organization
-    are worked on as always."""
+    are worked on as always. The whole manifest, not the app's own timers (`LOCAL_JOBS`): on `main` those are only some of the jobs, and the cloud scheduler calls the rest."""
+    import json
+    from pathlib import Path
+
     from httpx import ASGITransport, AsyncClient
 
     from app.core import database as dbm
@@ -154,6 +157,8 @@ async def test_every_scheduled_job_runs_through_with_a_moved_organization_in_the
     from app.services import embedded_timers as timers
     from tests.conftest import override_db_and_read
 
+    jobs = json.loads((Path(__file__).resolve().parents[2] / "infra" / "cloud-scheduler" / "jobs.json").read_text(encoding="utf-8"))["jobs"]
+    assert {j.route for j in timers.LOCAL_JOBS} | set(timers.EXCLUDED) == {j["route"] for j in jobs}
     monkeypatch.setenv("CRON_SECRET", "s5225")
     from app.core.config import settings
     if hasattr(settings, "cron_secret"):
@@ -200,11 +205,11 @@ async def test_every_scheduled_job_runs_through_with_a_moved_organization_in_the
         before = {"moved": await picture(a), "stays": await picture(b)}
         failed = []
         async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as http:
-            for job in timers.LOCAL_JOBS:
-                r = await http.request(job.method, timers.CRON_PREFIX + job.route, headers={"Authorization": "Bearer s5225"})
+            for job in jobs:
+                r = await http.request(job["method"], timers.CRON_PREFIX + job["route"], headers={"Authorization": "Bearer s5225"})
                 body = r.text
                 if r.status_code >= 400 or '"error":"unhandled"' in body.replace(" ", ""):
-                    failed.append((job.route, r.status_code, body[:300]))
+                    failed.append((job["route"], r.status_code, body[:300]))
         assert not failed, "\n".join(map(str, failed))
         after = {"moved": await picture(a), "stays": await picture(b)}
         assert after["moved"] == before["moved"], [t for t in before["moved"] if after["moved"][t] != before["moved"][t]]

@@ -237,7 +237,10 @@ async def _nothing_on_its_way_out(conn: AsyncConnection, org_id: uuid.UUID) -> N
 
 async def _nothing_is_charged(conn: AsyncConnection, org_id: uuid.UUID) -> None:
     """The billing jobs do not look at this switch and write only tables that are not carried: they go on charging an organization that left. Nobody may find that out from a card statement — so it is said here,
-    in the terms of what those jobs pick (billing_scheduler: renewals, retries of a failed order, orders without an answer · billing_payment_attempt: attempts, refunds)."""
+    in the terms of what those jobs pick (billing_scheduler: renewals, retries of a failed order, orders without an answer · billing_payment_attempt: attempts, refunds).
+
+    A server may have no payment attempts at all: migration 0410 is empty on `main` (story 4391), so neither the table nor `billing_orders.payment_attempt_id` is there. Its jobs then pick every failed or unanswered
+    order. The database is asked which of the two it has, and only what is there is counted."""
     from app.services.org_subscription_checkout import STALE_CLAIM_WINDOW
 
     at = {"i": org_id, "claimed": datetime.now(timezone.utc) - STALE_CLAIM_WINDOW}
@@ -246,11 +249,16 @@ async def _nothing_is_charged(conn: AsyncConnection, org_id: uuid.UUID) -> None:
     sub = (await conn.execute(text("SELECT tier, status, current_period_end FROM public.org_subscriptions WHERE org_id = :i AND tier <> 'free' AND status NOT IN ('canceled', 'cancelled', 'revoked', 'pending')"), at)).first()
     if sub is not None:
         found.append(f"a subscription ({sub.tier}, {sub.status}" + (f", its period ends {sub.current_period_end:%Y-%m-%d}" if sub.current_period_end else "") + ")")
+    attempts, of_an_attempt = (await conn.execute(text(
+        "SELECT to_regclass('public.billing_payment_attempts') IS NOT NULL, "
+        "EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.billing_orders') AND attname = 'payment_attempt_id' AND NOT attisdropped)"))).one()
     for what, sql in (
         ("checkout(s) under way", "org_subscriptions WHERE org_id = :i AND checkout_claimed_at >= :claimed"),
-        ("payment(s) in progress", "billing_payment_attempts WHERE org_id = :i AND (status = 'processing' OR (status IN ('failed', 'declined') AND next_check_at IS NOT NULL))"),
-        ("refund(s) in progress", "billing_payment_attempts WHERE org_id = :i AND refund_status = 'pending'"),
-        ("order(s) that are still charged again or looked up", "billing_orders WHERE org_id = :i AND payment_attempt_id IS NULL AND status IN ('pending', 'failed')"),
+        *((
+            ("payment(s) in progress", "billing_payment_attempts WHERE org_id = :i AND (status = 'processing' OR (status IN ('failed', 'declined') AND next_check_at IS NOT NULL))"),
+            ("refund(s) in progress", "billing_payment_attempts WHERE org_id = :i AND refund_status = 'pending'"),
+        ) if attempts else ()),
+        ("order(s) that are still charged again or looked up", "billing_orders WHERE org_id = :i AND status IN ('pending', 'failed')" + (" AND payment_attempt_id IS NULL" if of_an_attempt else "")),
     ):
         if n := (await conn.execute(text(f"SELECT count(*) FROM public.{sql}"), at)).scalar_one():
             found.append(f"{n} {what}")
