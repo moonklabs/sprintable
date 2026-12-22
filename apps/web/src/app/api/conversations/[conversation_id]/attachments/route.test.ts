@@ -191,6 +191,14 @@ describe('POST /api/conversations/{id}/attachments — a second computer\'s pict
     expect(backendFetch.mock.calls[0]![0]).toBe('http://backend.test/api/v2/conversations/..%2F..%2Fx%3Fy%3D/attachments');
   });
 
+  it('⭐a count that is full says in the body how long to wait: the screen and the desktop app are given nothing else', async () => {
+    const error = { code: 'too_many_pictures', message: 'too many pictures', retry_after_seconds: 7200 };
+    backendFetch.mockResolvedValue(new Response(JSON.stringify({ data: null, error, meta: null }), { status: 429, headers: { 'Retry-After': '7200' } }));
+    const res = await send(new File([new Uint8Array(9)], 'a.jpg', { type: 'image/jpeg' }));
+    expect([res.status, await res.json()]).toEqual([429, { error }]);
+    expect(putObject).not.toHaveBeenCalled();
+  });
+
   it('⭐a person who is signed in goes the way they always went, whatever the request\'s header looks like', async () => {
     getServerSession.mockResolvedValue({ access_token: 'a-person' });
     room({ project_id: null, org_id: ORG, attachment_path_prefix: `org/${ORG}/chat/${CONV}/` });

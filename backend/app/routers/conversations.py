@@ -5303,7 +5303,10 @@ async def _store_paired_picture(auth: AuthContext, conv: Conversation, body: Upl
     # one count for all the servers (Redis where there is one); when it cannot be counted nothing is stored: 503
     wait_s = hit_person_limits_strict("paired_picture", str(auth.user_id), *paired_picture.UPLOADS_PER_PERSON)
     if wait_s is not None:
-        raise HTTPException(status_code=429, detail="too many pictures", headers={"Retry-After": str(wait_s)})
+        # the seconds are in the BODY: a second computer is handed the body only, and they are all that tells the minute's count (waited out) from the day's (said at once)
+        raise HTTPException(
+            status_code=429, detail={"code": "too_many_pictures", "message": "too many pictures", "retry_after_seconds": wait_s}, headers={"Retry-After": str(wait_s)},
+        )
     if len(body.content_base64) > (paired_picture.PICTURE_MAX_BYTES + 2) // 3 * 4:  # (told from the letters, before they are turned into bytes)
         raise HTTPException(status_code=413, detail=f"attachment too large (max {paired_picture.PICTURE_MAX_BYTES} bytes)")
     raw = mcp_attachment_upload.decode_json_attachment(body.content_base64, max_size=paired_picture.PICTURE_MAX_BYTES)

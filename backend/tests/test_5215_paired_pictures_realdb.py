@@ -107,7 +107,8 @@ async def test_07_a_person_cannot_fill_the_storage_and_a_large_body_is_refused_b
         monkeypatch.setattr(paired_picture, "UPLOADS_PER_PERSON", ("2/minute",))
         assert [(await _upload(s, s["r1"])).status_code for _ in range(3)] == [201, 201, 429]
         r = await _upload(s, s["r1"])
-        assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+        assert r.status_code == 429 and 0 < r.json()["error"]["retry_after_seconds"] <= 61
+        assert r.json()["error"] == {"code": "too_many_pictures", "message": "too many pictures", "retry_after_seconds": int(r.headers["Retry-After"])}
         assert len(_stored(_files)) == 2
         assert paired_picture.PICTURES_PER_MESSAGE * 7 <= 30
         # the count is the one all the servers share, and an upload that cannot be counted is not stored (503)
@@ -125,11 +126,11 @@ async def test_07_a_person_cannot_fill_the_storage_and_a_large_body_is_refused_b
         rate_limit.reset_strict_person_limits()
         monkeypatch.setattr(paired_picture, "UPLOADS_PER_PERSON", ("1/minute", "500/day"))
         assert (await _upload(s, s["r1"])).status_code == 201
-        assert 0 < int((await _upload(s, s["r1"])).headers["Retry-After"]) <= 61
+        assert 0 < (await _upload(s, s["r1"])).json()["error"]["retry_after_seconds"] <= 61
         rate_limit.reset_strict_person_limits()
         monkeypatch.setattr(paired_picture, "UPLOADS_PER_PERSON", ("30/minute", "1/day"))
         assert (await _upload(s, s["r1"])).status_code == 201
-        assert int((await _upload(s, s["r1"])).headers["Retry-After"]) > 61
+        assert (await _upload(s, s["r1"])).json()["error"]["retry_after_seconds"] > 61
         # the person's own upload is not counted
         email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
         me = {"Authorization": f"Bearer {(await w.tokens(email))['access_token']}"}
