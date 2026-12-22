@@ -8,6 +8,7 @@
  *   409 `piece_expected` + `next`                   go on from that number
  *   409 `piece_mismatch` · 422 `sum_mismatch`       what was gathered is thrown away: the whole picture once more, under a new number, ONE time
  *   503 `later` (+ `retry_after_ms`)                not a failure: the same piece again after that time
+ *   429 + `retry_after_seconds`                     the server's count of pictures (30 a minute · 500 a day): up to a minute is waited out like «later»; longer = the day's count, said at once
  *   501 `main_too_old`                              the main computer's app does not know pictures yet
  *   anything else                                   the picture was not taken
  */
@@ -18,7 +19,7 @@ const WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 export const STUCK_MS = 90_000;
 
 export class PictureSendError extends Error {
-  constructor(readonly kind: 'too_large' | 'main_too_old' | 'not_a_picture' | 'failed') {
+  constructor(readonly kind: 'too_large' | 'main_too_old' | 'not_a_picture' | 'day_limit' | 'failed') {
     super(kind);
     this.name = 'PictureSendError';
   }
@@ -34,7 +35,7 @@ export interface PictureSendOptions {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
-interface Answer { data?: { next?: unknown }; url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: { code?: unknown; next?: unknown; retry_after_ms?: unknown } }
+interface Answer { data?: { next?: unknown }; url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: { code?: unknown; next?: unknown; retry_after_ms?: unknown; retry_after_seconds?: unknown } }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -86,6 +87,13 @@ export async function sendPicture(conversationId: string, file: File, options: P
         const named = said?.error?.retry_after_ms;
         await wait(typeof named === 'number' && named >= 0 ? Math.min(named, 60_000) : WAITS_MS[Math.min(laters, WAITS_MS.length - 1)]!, signal);
         laters += 1;
+        continue;
+      }
+      if (res.status === 429) {
+        const seconds = said?.error?.retry_after_seconds;
+        if (typeof seconds !== 'number' || !(seconds >= 0)) throw new PictureSendError('failed');
+        if (seconds > 61) throw new PictureSendError('day_limit');
+        await wait(seconds * 1000, signal);
         continue;
       }
       if (res.status === 409 && code === 'piece_expected') {

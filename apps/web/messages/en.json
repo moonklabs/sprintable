@@ -6257,6 +6257,7 @@
     "chatOnlyPictureCannotOpen": "This photo could not be opened, so it was not sent. Try another one.",
     "chatOnlyPictureTooLarge": "This photo is too large even as a smaller copy, so it was not sent. Try another one.",
     "chatOnlyPictureFailed": "The photo was not sent. Try again.",
+    "chatOnlyPictureDayLimit": "You have sent all the photos you can send today. You can send more tomorrow.",
     "chatOnlySmallPicture": "This is a smaller copy. The original is on your main computer.",
     "chatOnlyScreenElsewhere": "Open this screen on your main computer.",
     "chatOnlySendFileElsewhere": "Files can be sent from your main computer.",

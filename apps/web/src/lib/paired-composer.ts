@@ -16,7 +16,7 @@ export function bodyWithPicturesFits(content: string, mentionedIds: string[], na
   return new TextEncoder().encode(body).length <= MESSAGE_BODY_CAP;
 }
 
-export type PictureTrouble = 'main_too_old' | 'cannot_open' | 'too_large' | 'failed';
+export type PictureTrouble = 'main_too_old' | 'cannot_open' | 'too_large' | 'day_limit' | 'failed';
 
 export function pictureTrouble(e: unknown): PictureTrouble {
   if (e instanceof ShrinkError) return e.kind === 'size' ? 'too_large' : 'cannot_open';

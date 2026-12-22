@@ -81,6 +81,19 @@ describe('a picture in pieces', () => {
     expect(new Set(m.got.map((x) => x.upload)).size).toBe(1);
   });
 
+  it('⭐the count of a minute is waited out and the same piece goes again; the count of a day is said at once', async () => {
+    const at: number[] = [];
+    const m = main((p) => { if (p.n === 1) at.push(Date.now()); return p.n === 1 && at.length === 1 ? say(429, { error: { code: 'too_many_pictures', retry_after_seconds: 42 } }) : null; });
+    const p = send(file(PIECE_BYTES * 2), m);
+    await begun(m);
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(await p).toEqual(STORED);
+    expect([m.got.map((x) => x.n), at[1]! - at[0]!]).toEqual([[0, 1, 1], 42_000]);
+    const day = main((x) => (x.n === 1 ? say(429, { error: { code: 'too_many_pictures', retry_after_seconds: 7200 } }) : null));
+    expect(await kind(send(file(PIECE_BYTES * 2), day))).toBe('day_limit');
+    expect(day.got).toHaveLength(2);
+  });
+
   it('⭐…but not for ever', async () => {
     const m = main(() => say(503, { error: { code: 'later' } }));
     const p = kind(send(file(10), m));
@@ -90,7 +103,7 @@ describe('a picture in pieces', () => {
   });
 
   it.each([
-    [501, { error: { code: 'main_too_old' } }, 'main_too_old'], [422, { error: { code: 'X', message: 'not_a_picture' } }, 'not_a_picture'], [413, {}, 'too_large'], [403, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
+    [501, { error: { code: 'main_too_old' } }, 'main_too_old'], [422, { error: { code: 'X', message: 'not_a_picture' } }, 'not_a_picture'], [413, {}, 'too_large'], [403, {}, 'failed'], [429, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
     [200, {}, 'failed'], [200, { data: { next: 0 } }, 'failed'], [200, { data: { next: 99 } }, 'failed'], [409, { error: { code: 'piece_expected', next: 0 } }, 'failed'], [409, { error: { code: 'piece_expected' } }, 'failed'],
   ])('%i %j ends as «%s», asked once', async (status, body, want) => {
     const m = main(() => say(status, body));

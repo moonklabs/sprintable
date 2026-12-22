@@ -63,7 +63,7 @@ export interface CommandTarget {
 }
 
 const MAX_ATTACHMENTS = 10; // BE _MAX_ATTACHMENTS 정합
-const PICTURE_TROUBLE_WORDS = { main_too_old: 'chatOnlyPictureMainOld', cannot_open: 'chatOnlyPictureCannotOpen', too_large: 'chatOnlyPictureTooLarge', failed: 'chatOnlyPictureFailed' } as const satisfies Record<PictureTrouble, string>;
+const PICTURE_TROUBLE_WORDS = { main_too_old: 'chatOnlyPictureMainOld', cannot_open: 'chatOnlyPictureCannotOpen', too_large: 'chatOnlyPictureTooLarge', day_limit: 'chatOnlyPictureDayLimit', failed: 'chatOnlyPictureFailed' } as const satisfies Record<PictureTrouble, string>;
 
 function getMentionQuery(value: string, cursorPos: number): string | null {
   const before = value.slice(0, cursorPos);

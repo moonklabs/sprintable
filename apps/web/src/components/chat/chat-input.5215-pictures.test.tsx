@@ -113,11 +113,21 @@ describe('pictures of a second computer', () => {
   it.each([
     [new PictureSendError('main_too_old'), '본체 컴퓨터의 Sprintable을 업데이트하면 사진을 보낼 수 있어요.'], [new PictureSendError('not_a_picture'), '이 사진은 열 수 없어서 보내지 못했어요. 다른 사진으로 보내 주세요.'],
     [new ShrinkError('decode'), '이 사진은 열 수 없어서 보내지 못했어요. 다른 사진으로 보내 주세요.'], [new ShrinkError('size'), '이 사진은 줄여도 너무 커서 보내지 못했어요. 다른 사진으로 보내 주세요.'],
+    [new PictureSendError('day_limit'), '오늘 보낼 수 있는 사진을 모두 보냈어요. 내일 다시 보낼 수 있어요.'],
     [new TypeError('fetch failed'), '사진을 보내지 못했어요. 다시 시도해 주세요.'],
   ])('%s is said in its own words, and nothing is lost', async (e, words) => {
     await open([pic('a.png')], '글');
     await press(); await step(() => going[0]!.fail(e));
     expect([at('chat-picture-failed')?.textContent, chips(), box().value, canSend()]).toEqual([words, ['a.png'], '글', true]);
+  });
+
+  it('⭐the day\'s count does not hold the words: with the picture taken off, they go', async () => {
+    await open([pic('a.png')], '글만');
+    await press(); await step(() => going[0]!.fail(new PictureSendError('day_limit')));
+    await step(() => removeButtons()[0]!.click());
+    expect(at('chat-picture-failed')).toBeNull();
+    await press();
+    expect(onSend.mock.calls.map((c) => [c[0], c[2]])).toEqual([['글만', undefined]]);
   });
 
   it('⭐only pictures, and four of them; another file is answered with where it can be sent from', async () => {
