@@ -16,6 +16,7 @@ vi.mock('next/image', () => import('./shims/image'));
 
 import { ToastProvider } from '@/components/ui/toast';
 import { PairedChatApp, Screens, type PairedMe } from './app';
+import { carriedFetch } from './carried-fetch';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,6 +43,7 @@ const LINES = [
 
 let asked: { method: string; url: string }[];
 let roomType: 'group' | 'dm';
+let unauthorized: Set<string>; // the paths that answer 401, once each
 let meAnswers: (() => Response)[];
 let container: HTMLDivElement;
 let root: Root;
@@ -49,7 +51,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor(url: string) { asked.push({ method: 'GET', url: url.replace(/^https?:\/\/[^/]+/, '') }); } addEventListener() {} removeEventListener() {} close() {} }
 
 beforeEach(() => {
-  asked = []; meAnswers = []; roomType = 'group';
+  asked = []; meAnswers = []; roomType = 'group'; unauthorized = new Set();
   vi.stubGlobal('EventSource', Stream);
   const kept = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, clear: () => { kept.clear(); } });
@@ -61,6 +63,7 @@ beforeEach(() => {
     const url = String(input); const method = (init?.method ?? 'GET').toUpperCase();
     asked.push({ method, url });
     const p = url.split('?')[0]!;
+    if (unauthorized.delete(p)) return json({ data: null, error: { code: 'UNAUTHORIZED', message: 'no' }, meta: null }, 401);
     if (p === '/api/me') return meAnswers.shift()?.() ?? json({ data: ME });
     if (p === '/api/conversations') return json({ data: [{ ...room, type: roomType }], meta: { total: 1 } });
     if (p === `/api/conversations/${ROOM}`) return json({ ...room, type: roomType }); // (one room comes bare, a list in `data` — as the server answers)
@@ -170,5 +173,20 @@ describe('the first read', () => {
     await act(async () => { document.querySelector<HTMLElement>('[data-testid="paired-chat-open-failed"] button')!.click(); });
     await settle();
     expect(text()).toContain('걷기 방');
+  });
+
+  it.each(['/api/me', '/api/conversations', `/api/conversations/${ROOM}/messages`])('one 401 (%s) does not end the page: nothing asks to renew a session here, and what is asked next goes out', async (p) => {
+    window.fetch = carriedFetch(window.fetch, () => ME.project_id); // (as main.tsx puts it in place)
+    unauthorized.add(p);
+    await open(p.endsWith('/messages') ? `/chats/${ROOM}` : '/chats');
+    expect(unauthorized.size).toBe(0);
+    expect(asked.map((a) => a.url)).not.toContain('/api/auth/refresh');
+    const before = asked.length;
+    const again = [...document.querySelectorAll<HTMLElement>('button')].find((b) => /다시/.test(b.textContent ?? ''));
+    expect(again).toBeTruthy();
+    await act(async () => { again!.click(); });
+    await settle();
+    expect(asked.length).toBeGreaterThan(before);
+    expect(text()).toContain(p.endsWith('/messages') ? '보통 글' : '걷기 방');
   });
 });
