@@ -14,5 +14,6 @@ export function PictureAsLink({ src, alt, className = '' }: { src?: string; alt?
   const inside = useContext(InsideLink);
   const words = alt?.trim() || src || '';
   if (inside || classifyChatHref(src) !== 'web') return <span className={className}>{words}</span>;
+  // native-press-allow: a link inside the text of a message, as every other link written there (chat-bubble.tsx)
   return <a href={src} target="_blank" rel="noopener noreferrer" draggable={false} className={`underline underline-offset-2 ${className}`}>{words}</a>;
 }
