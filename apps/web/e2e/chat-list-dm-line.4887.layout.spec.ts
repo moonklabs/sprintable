@@ -188,7 +188,7 @@ test('[SID:4887] at the narrower lg list width the short computer name is still 
 // Before, both gave way together: at the 248 px list a long sentence cost a two-letter name a few pixels, and a few pixels is all it takes to read «글…» instead of «글 방».
 const NAME_ROOMS = [
   ...['글 방', '코드 방', '도표와 그림 방', '결제 연동 오늘 할 일', '아주 긴 방 이름이 목록 칸을 한참 넘어가는 경우입니다'].map((title, i) => ({
-    ...room(`n-${i}`, title, [ME, AGENT, LONG_AGENT], '2026-11-10T00:30:00Z'), type: 'group', unread_count: 1,
+    ...room(`n-${i}`, title, [ME, AGENT, LONG_AGENT], '2026-11-10T00:30:00Z'), type: 'group', unread_count: i === 4 ? 120 : 1, // the longest name beside the widest badge (99+)
   })),
   { ...room('n-dm', '배포 도우미', [ME, AGENT], '2026-11-10T00:20:00Z'), unread_count: 1 },
   { ...room('n-dm2', null, [ME, LONG_AGENT], '2026-11-10T00:10:00Z'), unread_count: 1 },
@@ -197,7 +197,7 @@ const NAME_ROOMS = [
 const nameLines = (page: Page) => page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.querySelector('.truncate.text-ds-body')).map((b) => {
   const name = b.querySelector('.truncate.text-ds-body') as HTMLElement; const line = name.parentElement!; const side = line.lastElementChild as HTMLElement;
   const beside = b.querySelector('[data-testid="room-beside-name"]') as HTMLElement; const inner = beside.lastElementChild as HTMLElement; const box = beside.getBoundingClientRect(); const r = inner.getBoundingClientRect();
-  const seen = r.top >= box.bottom - 0.5 ? 0 : Math.round(Math.min(r.right, box.right) - Math.max(r.left, box.left));
+  const seen = r.top >= box.bottom - 0.5 && getComputedStyle(beside).overflowY !== 'visible' /* below the box AND clipped by it: not clipped, it would be drawn over the next line */ ? 0 : Math.round(Math.min(r.right, box.right) - Math.max(r.left, box.left));
   return { title: name.textContent!, cut: name.scrollWidth > name.clientWidth, nameW: name.getBoundingClientRect().width, free: line.getBoundingClientRect().width - side.getBoundingClientRect().width, seen, whole: Math.round(r.width), over: line.scrollWidth > line.clientWidth };
 }));
 
