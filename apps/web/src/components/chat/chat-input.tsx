@@ -681,7 +681,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     const sentRaw = text;
     sendWindowRef.current = { sent: sentRaw, appendOnly: true };
     closePickers(); // (see handleSend)
-    setSteerError(null);
+    setSteerError(null); setSendFailed(false); // (the line of an earlier plain send is not about this one)
     try {
       const res = await fetchWithAuth('/api/events/publish', {
         method: 'POST',

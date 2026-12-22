@@ -1141,7 +1141,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    throwIfTooLong(res, (attachments?.length ?? 0) > 0); // story 5215
+    await throwIfTooLong(res, (attachments?.length ?? 0) > 0); // story 5215
     if (!res.ok) await throwForFailedResponse(res, 'Failed to send message'); // …and so does a send that registers an attachment in such a room
     // Backend: { data: _to_chat_message } or { forked: true, forked_conversation_id, data }
     const raw = await res.json() as Record<string, unknown>;

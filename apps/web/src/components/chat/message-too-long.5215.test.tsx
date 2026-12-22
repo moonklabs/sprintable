@@ -47,7 +47,7 @@ const alerts = () => [...container.querySelectorAll('[role=alert]')].map((e) => 
 const parent: ChatMessage = { id: 'p-1', created_by: 'other-1', sender: { id: 'other-1', name: '유나', type: 'human' }, content: '원글', created_at: '2026-12-22T00:00:00.000Z' } as unknown as ChatMessage;
 
 /** the answers to the sends, one after another (the app's own refusal has no body at all) */
-let answers: number[] = [];
+let answers: Array<number | [number, unknown]> = [];
 let sent: Array<Record<string, unknown>> = [];
 let uploadStatus = 200;
 async function open(where: 'room' | 'thread') {
@@ -55,7 +55,9 @@ async function open(where: 'room' | 'thread') {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === 'POST' && url === '/api/conversations/room-1/messages') {
       sent.push(JSON.parse(init.body!) as Record<string, unknown>);
-      const status = answers.shift() ?? 201;
+      const next = answers.shift() ?? 201;
+      if (typeof next !== 'number') return new Response(JSON.stringify(next[1]), { status: next[0] });
+      const status = next;
       return new Response(status < 400 ? JSON.stringify({ data: { ...parent, id: 'new-1', content: 'ok' } }) : null, { status });
     }
     if (init?.method === 'POST' && url === '/api/conversations/room-1/attachments') return new Response(JSON.stringify(uploadStatus < 400 ? { url: 'u', name: 'a.txt', content_type: 'text/plain', size: 1 } : { error: { message: 'attachment too large' } }), { status: uploadStatus });
@@ -99,6 +101,14 @@ describe.each(['room', 'thread'] as const)('a send refused for its size — %s',
     expect(alerts()).toContain(messageTooLong);
     expect(alerts()).not.toContain(sendFailed);
     expect(box().value).toBe(WORDS);
+  });
+
+  it('⭐the server\'s own limit (422 `message_too_long`) is said in the same words; another 422 is not', async () => {
+    answers = [[422, { data: null, error: { code: 'message_too_long', message: 'The message is too long' }, meta: null }], [422, { error: { code: 'client_nonce_required' } }]];
+    await open(where); await write(WORDS); await pressEnter();
+    expect(alerts()).toContain(messageTooLong); expect(box().value).toBe(WORDS);
+    await pressEnter();
+    expect(alerts()).toContain(sendFailed); expect(alerts()).not.toContain(messageTooLong);
   });
 
   it.each([400, 403, 422, 500, 503])('%i: the line it always said, and the words stay too', async (status) => {

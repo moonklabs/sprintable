@@ -1,6 +1,9 @@
 // story 5215 — one picture in pieces: the nine answers of the contract (§3), the order, and what the person taking it away does.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MESSAGE_BODY_CAP } from './paired-composer';
 import { PICTURE_MAX_BYTES, PIECE_BYTES, PictureSendError, sendPicture, STUCK_MS } from './picture-pieces';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 8)) & 255);
@@ -126,4 +129,13 @@ describe('a picture in pieces', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(m2.got).toHaveLength(1);
   });
+});
+
+it('⭐the numbers of the screen are the numbers of the allow table', () => {
+  interface Row { method: string; path: string; query: string[]; content_kind: string; body_cap_bytes: number; hands_on_to?: { file_cap_bytes: number } }
+  const table = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[]; app_rows: Row[] };
+  const pieces = table.app_rows.find((r) => r.path === '/api/conversations/{conversation_id}/picture-pieces')!;
+  expect([pieces.method, pieces.content_kind, pieces.query, pieces.body_cap_bytes, pieces.hands_on_to!.file_cap_bytes])
+    .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum'], PIECE_BYTES, PICTURE_MAX_BYTES]);
+  expect(table.allow.find((r) => r.method === 'POST' && r.path === '/api/conversations/{conversation_id}/messages')!.body_cap_bytes).toBe(MESSAGE_BODY_CAP);
 });
