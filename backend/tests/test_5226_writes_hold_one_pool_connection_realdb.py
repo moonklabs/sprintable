@@ -299,7 +299,7 @@ async def test_the_connection_outside_the_pools_is_opened_with_the_pools_own_set
 
 
 @pytest.mark.parametrize("how", ["it is refused", "its caller is cancelled"])
-async def test_the_publishers_own_connection_is_closed_when_its_transaction_fails(how):
+async def test_the_publishers_own_connection_is_closed_when_its_transaction_fails(how, monkeypatch):
     import asyncio
     import uuid
 
@@ -307,8 +307,14 @@ async def test_the_publishers_own_connection_is_closed_when_its_transaction_fail
     from sqlalchemy.exc import DBAPIError
     from sqlalchemy.ext.asyncio import create_async_engine
 
+    from app.core import database
     from app.routers import events
     from tests.test_5129_auth_never_holds_two_pool_connections_realdb import _async_url
+
+    # every engine it makes stays referenced to the end: a connection that was merely left behind would otherwise be closed by the garbage collector, and look closed here
+    made = []
+    make = database.engine_outside_the_pools
+    monkeypatch.setattr(database, "engine_outside_the_pools", lambda like: made.append(make(like)) or made[-1])
 
     name = f"t5226-{uuid.uuid4().hex[:8]}"
     like = create_async_engine(_async_url(), pool_size=1, max_overflow=0, connect_args={"server_settings": {"application_name": name}})
@@ -335,5 +341,6 @@ async def test_the_publishers_own_connection_is_closed_when_its_transaction_fail
                 with pytest.raises(asyncio.CancelledError):
                     await call
         await until(0)
+        assert len(made) == 1
         assert like.sync_engine.pool.checkedout() == 0 and like.sync_engine.pool.checkedin() == 0, "it never touched the caller's pool"
     await like.dispose()
