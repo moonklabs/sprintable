@@ -220,6 +220,48 @@ async def test_attention_changed_is_sent_after_the_commit_only_and_changes_that_
     assert attention_events._announce_waiting == set()
 
 
+
+@pytest.mark.parametrize("change", ["a story's status", "a goal's status", "a blocking dependency", "when a goal is measured"])
+async def test_a_real_request_tells_attention_changed_once_its_change_can_be_read(monkeypatch, change):
+    """The request itself, from the agent's key to the notice: it goes out, and at that moment another connection already reads what changed."""
+    from sqlalchemy import text
+
+    from app.routers import events
+    from app.services import pg_pubsub
+
+    async with _world() as w, _app_on_a_pool(3, 1), _client(w, person=False) as c:
+        ids = {"project_id": str(w.project), "org_id": str(w.org)}
+
+        async def ask(method: str, path: str, body: dict) -> dict:
+            answer = await c.request(method, f"/api/v2{path}", json=body, headers={"Authorization": f"Bearer {w.keys[0]}"})
+            assert answer.status_code < 300, answer.text[:300]
+            data = answer.json()
+            return data.get("data", data)
+
+        goal = (await ask("POST", "/goals", {**ids, "title": "G"}))["id"]
+        story, other = [(await ask("POST", "/stories", {**ids, "title": n}))["id"] for n in ("S1", "S2")]
+        method, path, body, read, value = {
+            "a story's status": ("PATCH", f"/stories/{story}/status", {"status": "ready-for-dev"}, f"SELECT status FROM stories WHERE id = '{story}'", "ready-for-dev"),
+            "a goal's status": ("POST", f"/goals/{goal}/transition", {"status": "done"}, f"SELECT status FROM goals WHERE id = '{goal}'", "done"),
+            "a blocking dependency": ("POST", "/dependencies", {"from_id": other, "to_id": story, "dep_type": "blocks", "item_type": "story"},
+                                      f"SELECT dep_type FROM item_dependency WHERE from_id = '{other}'", "blocks"),
+            "when a goal is measured": ("PATCH", f"/goals/{goal}", {"metric_definition": {"metric": "signups", "source": "manual", "target": 100, "direction": "up"}, "measure_after": "2027-01-10T00:00:00Z"},
+                                        f"SELECT to_char(measure_after AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM goals WHERE id = '{goal}'", "2027-01-10"),
+        }[change]
+        await _settled(pg_pubsub)
+        told: list[tuple[str, str | None]] = []
+
+        async def _tell(org_id, event_type, data, *, member_ids=None):
+            if event_type == "attention.changed":
+                async with w.Session() as s:  # another connection: it sees only what is committed
+                    told.append((org_id, (await s.execute(text(read))).scalar_one_or_none()))
+
+        monkeypatch.setattr(events, "push_to_org_members", _tell)
+        await ask(method, path, body)
+        await _settled(pg_pubsub)
+    assert told == [(str(w.org), value)]
+
+
 # ── the one connection outside the pools ───────────────────────────────────────────────────────────
 
 async def test_the_connection_outside_the_pools_is_opened_with_the_pools_own_settings():
