@@ -17,6 +17,7 @@ vi.mock('@/lib/storage/factory', () => ({ createStorageService: async () => ({ p
 vi.mock('@/lib/fastapi-url', () => ({ fastapiBaseUrl: () => 'http://backend.test' }));
 
 import { POST } from './route';
+import { UPSTREAM, upstreamOf } from '@/test-utils/gateway-upstream';
 
 const ORG = 'org-1';
 const CONV = 'conv-1';
@@ -130,3 +131,80 @@ describe('POST /api/conversations/{id}/attachments — the prefix\'s shape must 
   });
 });
 
+
+// story 5215 — a file from a second computer: the web puts nothing into storage itself, the backend opens the picture, draws it again and stores it
+describe('POST /api/conversations/{id}/attachments — a second computer\'s picture', () => {
+  const TOKEN = `${Buffer.from(JSON.stringify({ alg: 'HS256', kid: 'gateway' })).toString('base64url')}.e30.sig`;
+  const send = (file: File | null, headers: Record<string, string> = {}) => {
+    const form = new FormData();
+    if (file) form.append('file', file);
+    const req = new Request(`http://localhost/api/conversations/${CONV}/attachments`, { method: 'POST', body: form, headers: { Authorization: `Bearer ${TOKEN}`, ...UPSTREAM, ...headers } });
+    return POST(req as never, { params: Promise.resolve({ conversation_id: CONV }) });
+  };
+  const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x00, 0x80]);
+  const picture = () => new File([bytes], '사진.heic', { type: 'image/heic' });
+  const stored = { url: `org/${ORG}/chat/${CONV}/paired/x.jpg`, name: '사진.jpg', content_type: 'image/jpeg', size: 9, width: 1, height: 1 };
+  beforeEach(() => { getServerSession.mockResolvedValue({ access_token: TOKEN }); });
+
+  it('⭐goes to the backend with its own token and the four headers, and the backend\'s answer comes back — nothing is put into storage here', async () => {
+    room(stored, 201);
+    const res = await send(picture());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ url: stored.url, name: stored.name, content_type: 'image/jpeg', size: 9 });
+    expect(putObject).not.toHaveBeenCalled();
+    expect(backendFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = backendFetch.mock.calls[0]! as [string, RequestInit];
+    expect([init.method, url]).toEqual(['POST', `http://backend.test/api/v2/conversations/${CONV}/attachments`]);
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(upstreamOf(init)).toEqual(UPSTREAM);
+    const body = JSON.parse(init.body as string) as Record<string, string>;
+    expect(Object.keys(body).sort()).toEqual(['content_base64', 'content_type', 'name']);
+    expect([...Buffer.from(body.content_base64!, 'base64')]).toEqual([...bytes]);
+    expect([body.name, body.content_type]).toEqual(['사진.heic', 'image/heic']);
+  });
+
+  it.each([[422, 'not_a_picture'], [413, 'too large'], [403, 'scope_forbidden'], [404, 'Conversation not found'], [502, 'upload failed']])('⭐the backend\'s %i comes back as it is, and nothing is put into storage', async (status, message) => {
+    room({ data: null, error: { code: 'X', message }, meta: null }, status);
+    const res = await send(picture());
+    expect([res.status, await res.json()]).toEqual([status, { error: { code: 'X', message } }]);
+    expect(putObject).not.toHaveBeenCalled();
+  });
+
+  it('750 KB goes, one byte more is refused here', async () => {
+    room(stored, 201);
+    expect((await send(new File([new Uint8Array(750 * 1024)], 'a.jpg'))).status).toBe(200);
+    backendFetch.mockClear();
+    expect((await send(new File([new Uint8Array(750 * 1024 + 1)], 'a.jpg'))).status).toBe(413);
+    expect((await send(null)).status).toBe(400);
+    expect(backendFetch).not.toHaveBeenCalled();
+  });
+
+  it('an answer of the backend that names no stored picture is a failure', async () => {
+    room({}, 201);
+    expect((await send(picture())).status).toBe(502);
+  });
+
+  it('the room\'s id is one segment of the backend\'s path, whatever it is spelled', async () => {
+    room(stored, 201);
+    const req = new Request('http://localhost/x', { method: 'POST', body: (() => { const f = new FormData(); f.append('file', picture()); return f; })(), headers: { Authorization: `Bearer ${TOKEN}`, ...UPSTREAM } });
+    await POST(req as never, { params: Promise.resolve({ conversation_id: '../../x?y=' }) });
+    expect(backendFetch.mock.calls[0]![0]).toBe('http://backend.test/api/v2/conversations/..%2F..%2Fx%3Fy%3D/attachments');
+  });
+
+  it('⭐a count that is full says in the body how long to wait: the screen and the desktop app are given nothing else', async () => {
+    const error = { code: 'too_many_pictures', message: 'too many pictures', retry_after_seconds: 7200 };
+    backendFetch.mockResolvedValue(new Response(JSON.stringify({ data: null, error, meta: null }), { status: 429, headers: { 'Retry-After': '7200' } }));
+    const res = await send(new File([new Uint8Array(9)], 'a.jpg', { type: 'image/jpeg' }));
+    expect([res.status, await res.json()]).toEqual([429, { error }]);
+    expect(putObject).not.toHaveBeenCalled();
+  });
+
+  it('⭐a person who is signed in goes the way they always went, whatever the request\'s header looks like', async () => {
+    getServerSession.mockResolvedValue({ access_token: 'a-person' });
+    room({ project_id: null, org_id: ORG, attachment_path_prefix: `org/${ORG}/chat/${CONV}/` });
+    const res = await send(new File([new Uint8Array(750 * 1024 + 1)], 'a.pdf', { type: 'application/pdf' }));
+    expect(res.status).toBe(200);
+    expect(putObject).toHaveBeenCalledTimes(1);
+    expect(backendFetch.mock.calls.every((c) => ((c[1] as RequestInit | undefined)?.method ?? 'GET') === 'GET')).toBe(true);
+  });
+});

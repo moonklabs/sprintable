@@ -9,12 +9,19 @@
 """
 from __future__ import annotations
 
+import asyncio
 import io
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+
+from typing import TypeVar
+
+from PIL import Image, ImageOps
 
 from app.services.attachment_limits import HUMAN_ATTACHMENT_MAX_BYTES  # noqa: F401 — 전체 상한(한 곳 정의)
 
-from PIL import Image, ImageOps
+_T = TypeVar("_T")
 
 # 이미지를 **읽는** 상한(서버 메모리 기준). 폰 사진(3~8MB)은 읽고, 이보다 크면 정보만. 상수에 이유가 있다.
 MAX_IMAGE_READ_BYTES = 25 * 1024 * 1024
@@ -43,8 +50,19 @@ def should_download(stored_size: int | None) -> bool:
     return stored_size is not None and 0 < stored_size <= MAX_IMAGE_READ_BYTES
 
 
-def prepare_image(raw: bytes) -> PreparedImage | None:
-    """원본 이미지 바이트 → 모델용 축소본. 못 열면 None."""
+# Pictures are drawn in threads of their own, TWO at a time in one server process: a large one takes a hundred MB and more while it is open, and everything else goes on meanwhile. One that comes third waits.
+_DRAWING = ThreadPoolExecutor(max_workers=2, thread_name_prefix="picture")
+
+
+async def draw(how: Callable[[bytes], _T], raw: bytes) -> _T:
+    return await asyncio.get_running_loop().run_in_executor(_DRAWING, how, raw)
+
+
+ALL_QUALITIES = (85, 75, 65, 50)
+
+
+def prepare_image(raw: bytes, *, steps: tuple[tuple[int, tuple[int, ...]], ...] = ((MAX_EDGE_PX, ALL_QUALITIES),), max_bytes: int = MAX_OUT_BYTES) -> PreparedImage | None:
+    """원본 이미지 바이트 → 축소본. `steps`(긴 변, 화질들)을 차례로 그려 처음 들어맞는 것(기본값 = 모델용 · 둘째 컴퓨터는 paired_picture.VIEW_STEPS). 여는 것은 한 번. 못 열면 None."""
     if len(raw) > MAX_IMAGE_READ_BYTES:  # 읽기 상한을 넘으면 열지 않고 정보만
         return None
     try:
@@ -53,13 +71,14 @@ def prepare_image(raw: bytes) -> PreparedImage | None:
             im.load()
             im = ImageOps.exif_transpose(im)  # 방향을 픽셀에 반영한 뒤 EXIF는 버린다
             im = im.convert("RGB") if im.mode not in ("RGB", "L") else im
-            im.thumbnail((MAX_EDGE_PX, MAX_EDGE_PX))
-            width, height = im.size
-            for quality in (85, 75, 65, 50):
-                buf = io.BytesIO()
-                im.save(buf, format="JPEG", quality=quality, optimize=True)  # save는 info(EXIF 포함)를 넘기지 않음
-                if buf.tell() <= MAX_OUT_BYTES:
-                    return PreparedImage(buf.getvalue(), "image/jpeg", width, height, len(raw))
+            for max_edge, qualities in steps:
+                shown = im.copy() if len(steps) > 1 else im
+                shown.thumbnail((max_edge, max_edge))
+                for quality in qualities:
+                    buf = io.BytesIO()
+                    shown.save(buf, format="JPEG", quality=quality, optimize=True)  # save는 info(EXIF 포함)를 넘기지 않음
+                    if buf.tell() <= max_bytes:
+                        return PreparedImage(buf.getvalue(), "image/jpeg", shown.width, shown.height, len(raw))
             return None  # 줄여도 1.5MB를 못 넘기는 그림은 메타만
     except (Image.DecompressionBombError, OSError, ValueError):
         return None
