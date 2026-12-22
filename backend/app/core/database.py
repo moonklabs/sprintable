@@ -6,8 +6,9 @@ from collections.abc import AsyncGenerator
 from fastapi import BackgroundTasks, Request
 
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 from app.core import pool_holders
 from app.core.config import settings
@@ -162,6 +163,16 @@ worker_session_factory = async_sessionmaker(
     expire_on_commit=False,
     class_=AsyncSession,
 )
+
+
+def engine_outside_the_pools(like: AsyncEngine) -> AsyncEngine:
+    """story 5226 — an engine to the same database as `like` that keeps no connection: each use opens one and closes it (`NullPool`).
+
+    Only for the rare, short transaction that must be committed APART while its caller already holds a connection of a pool: taking a second place of that pool would let as many callers as the
+    pool has places wait for each other. It costs a connect, and one connection of the database's own limit while it runs — never for something done at every request.
+    A connection is opened by the very function the pool of `like` opens its own with, so whatever that pool was given (time limits · TLS · search path · name · PgBouncer) holds here too and
+    cannot drift apart from it."""
+    return create_async_engine(like.url, poolclass=NullPool, creator=like.sync_engine.pool._creator, hide_parameters=like.sync_engine.hide_parameters)
 
 
 class Base(DeclarativeBase):
