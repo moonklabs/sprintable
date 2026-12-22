@@ -1,0 +1,74 @@
+// story 5215 — the bundle is really built here: what the app's window needs of it (it answers `nosniff` and `default-src 'self'`) is read from the files themselves.
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const script = path.join(import.meta.dirname, 'build-paired-chat.mjs');
+interface Manifest { web_commit: string; entry: string; files: { path: string; content_type: string; bytes: number; sha256: string }[] }
+let tmp: string; let out: string; let said: { file: string; bytes: number; sha256: string; files: number }; let manifest: Manifest;
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+const read = (f: string) => fs.readFileSync(path.join(out, f));
+
+beforeAll(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paired-chat-'));
+  out = path.join(tmp, 'one');
+  const run = (to: string) => promisify(execFile)(process.execPath, [script, to, '--allow-dirty'], { env: { ...process.env, NODE_ENV: 'production' } });
+  const [first] = await Promise.all([run(out), run(path.join(tmp, 'two'))]);
+  said = JSON.parse(first.stdout.trim().split('\n').at(-1)!);
+  manifest = JSON.parse(read('manifest.json').toString());
+}, 120_000);
+afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
+
+describe('the chat bundle', () => {
+  it('manifest.json names every file with its type, size and sha256, and the first page', () => {
+    const onDisk = fs.readdirSync(out, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(out, f)).isFile() && f !== 'manifest.json').sort();
+    expect(manifest.files.map((f) => f.path)).toEqual(onDisk);
+    expect(manifest.web_commit).toMatch(/^[0-9a-f]{40}(-dirty)?$/);
+    expect(manifest.entry).toBe('index.html');
+    expect(onDisk).toContain(manifest.entry);
+    for (const f of manifest.files) {
+      const b = read(f.path);
+      expect([f.bytes, f.sha256]).toEqual([b.length, sha(b)]);
+      expect(f.content_type).toBe({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' }[path.extname(f.path)]);
+    }
+  });
+
+  it("the page has nothing inline and asks only its own files (the window's policy is default-src 'self')", () => {
+    const html = read(manifest.entry).toString();
+    expect(html).not.toMatch(/<style|style=|\son\w+=/);
+    for (const m of html.matchAll(/<script([^>]*)>([^<]*)/g)) { expect(m[1]).toContain('src="/a/'); expect(m[2]).toBe(''); }
+    for (const m of html.matchAll(/(?:src|href)="\/([^"]+)"/g)) expect(manifest.files.map((f) => f.path)).toContain(m[1]);
+    const css = manifest.files.filter((f) => f.content_type.startsWith('text/css')).map((f) => read(f.path).toString()).join('');
+    const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map((m) => m[1]!);
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) expect(manifest.files.map((f) => `/${f.path}`)).toContain(u);
+  });
+
+  it('every picture of the web a script of these screens names is inside (a missing one is a broken picture beside a name)', () => {
+    const have = new Set(manifest.files.map((f) => `/${f.path}`));
+    const named = new Set(manifest.files.filter((f) => f.path.endsWith('.js')).flatMap((f) => [...read(f.path).toString().matchAll(/["'`](\/[\w./-]+\.(?:png|jpe?g|svg|webp|gif|ico))["'`]/g)].map((m) => m[1]!)));
+    expect([...named].filter((n) => n.startsWith('/connector-icons/')).length).toBeGreaterThan(0);
+    const NOT_DRAWN = ['/favicon.ico', '/icon.svg']; // the picture of a system notification the bell raises (no bell here) · a word in a source note
+    expect([...named].filter((n) => !have.has(n) && !NOT_DRAWN.includes(n))).toEqual([]);
+  });
+
+  it('no server module is inside', () => {
+    for (const f of manifest.files.filter((x) => x.path.endsWith('.js'))) expect(read(f.path).toString()).not.toMatch(/(?:from|import)\s*\(?["']node:/);
+  });
+
+  it('the archive holds those files, its printed size and sha256 are its own, and a second build makes the same bytes', () => {
+    const tgz = fs.readFileSync(`${out}.tgz`);
+    expect([said.bytes, said.sha256, said.files]).toEqual([tgz.length, sha(tgz), manifest.files.length]);
+    const names = execFileSync('tar', ['tzf', `${out}.tgz`], { encoding: 'utf8' }).trim().split('\n').sort();
+    expect(names).toEqual(['manifest.json', ...manifest.files.map((f) => f.path)].sort());
+    expect(sha(fs.readFileSync(path.join(tmp, 'two.tgz')))).toBe(said.sha256);
+  });
+
+  it('refuses a folder that already holds something', () => {
+    expect(() => execFileSync(process.execPath, [script, out, '--allow-dirty'], { stdio: 'pipe' })).toThrow();
+  });
+});

@@ -60,6 +60,8 @@ import { toEmbedCardOpenPanel } from './embed-card-open-panel-adapter';
 import { ReportMessageSummary } from './report-message-summary';
 import { ServerCommandResultCard } from './server-command-result-card';
 import { useFlatHref } from '@/hooks/use-flat-href';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { OnMainComputerLine } from './on-main-computer-line';
 import { LAYER } from '@/components/ds/layers';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 
@@ -282,6 +284,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
    * 사본 분화 금지 재사용)로 뜰 때 그 컴포넌트가 요구하는 카탈로그를 그대로 물려준다. */
   eventDefinitionsByKey?: Record<string, EventDefinitionSummary> | null;
 }) {
+  const chatOnly = useChatOnlyScreen(); // story 5215
   const flatHref = useFlatHref(); // story #4231 3차 — 엔티티 링크(문서 · flat)는 현재 프로젝트를 싣는다
   // story #2921 S4(유나 확定) — 「내 메시지=blue-soft」로 바뀌며 isMine 버블도 밝은 배경이
   // 됐다(옛 solid bg-primary 위 흰 글자 전제가 깨졌다). 이제 양쪽 다 밝은 무채/blue-soft
@@ -404,6 +407,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       // id 는 UUID 만 허용 — `dead`·`----` 등 비-UUID는 매칭 실패→평문 링크로 폴백(엔티티 칩/카드 미렌더).
       // story #2888(S2a) — 파싱·결정은 parseEntityRef+resolveEmbedDecision(EmbedRenderer) 공유.
       const ref = parseEntityRef(href);
+      if (ref && chatOnly) return <span className={`font-medium ${text}`}>{children}</span>; // (its name; there is no screen of it here)
       if (ref) {
         const decision = resolveEmbedDecision(ref.entityType, ref.entityId, references, { allowCard: false });
         // S6: 자산 토큰은 컴팩트 칩 대신 리치 임베드 카드(썸네일+메타+화살표).
@@ -439,7 +443,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       if (kind === 'mail') return <a href={href} draggable={false} className={`underline underline-offset-2 ${text}`}>{children}</a>;
       return <a href={href} target="_blank" rel="noopener noreferrer" draggable={false} className={`underline underline-offset-2 ${text}`}>{children}</a>;
     },
-  }), [isMine, text, muted, codeBg, border, mentionText, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, flatHref]);
+  }), [isMine, text, muted, codeBg, border, mentionText, references, entityStatusByKey, onOpenReadingPanel, eventDefinitionsByKey, flatHref, chatOnly]);
 
   if (!hasMarkdown && !hasMention) {
     return (
@@ -459,7 +463,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
   // 회귀 0)로 흘러가고, 2개↑ 연속 sole-link 세그먼트만 EmbedGroup(캐러셀/간결 리스트/gate
   // 접힘)으로 대체된다. references(유령·asset 판정)는 그룹 판별에도 같은 SSOT를 쓴다
   // (message-segments.ts가 resolveEmbedDecision을 직접 호출).
-  const segments = dropGroupsCoveredByCard(segmentMessageContent(prepared, references), coveredByCard);
+  const segments = chatOnly ? [{ kind: 'text' as const, text: prepared }] : dropGroupsCoveredByCard(segmentMessageContent(prepared, references), coveredByCard);
 
   return (
     <>
@@ -520,11 +524,14 @@ export function visibleMessageText(root: HTMLElement | null, fallback: string): 
   return shown.trim().length > 0 ? shown : fallback;
 }
 
-export function ChatBubble({
+export function ChatBubble(given: ChatBubbleProps) {
+  // story 5215: on the second computer's screen a bubble keeps what its gateway carries (reading · replying in a thread · copying · answering a card's buttons) and loses the rest
+  const chatOnly = useChatOnlyScreen();
+  const {
   message, isMine, plainRow = false, isGrouped = false, senderLabel, deliveryNameOf, onOpenThread, onMenuReply, onDelete, onGoToMessage, onBlockUser, presenceStatus, isWorking = false,
   highlight = false, projectId, isCiteAnchor = false, isCiteInRange = false, citeAction, entityStatusByKey,
   hitlAnswer = null, onRespondHitl, eventDefinitionsByKey, onOpenReadingPanel, onFillComposer, gateByKey,
-}: ChatBubbleProps) {
+  } = chatOnly ? { ...given, onDelete: undefined, onBlockUser: undefined, citeAction: undefined, onOpenReadingPanel: undefined, onFillComposer: undefined } : given;
   const t = useTranslations('chats');
   const tc = useTranslations('common');
   const isAgent = message.sender_type === 'agent';
@@ -541,9 +548,9 @@ export function ChatBubble({
   // story 5034 (C4): a card the SERVER put on this message («kind + reference») — drawn by the catalogue, for the viewer
   const chatCard = !isDeleted ? message.card ?? null : null; // (an approval_target outranks it in the chain below — one order, in one place)
   // story 5059 (A): the object the server chose to show UNDER an agent's words (the words stay — `card` above is the card INSTEAD of them). Only an ordinary text bubble of an agent carries it (the other shapes are drawn whole by their own branch).
-  const unfurlRef = !isDeleted && isAgent && !chatCard ? parseCardRef(message.unfurl) : null;
+  const unfurlRef = !isDeleted && isAgent && !chatCard && !chatOnly ? parseCardRef(message.unfurl) : null;
   // story 5063 (K3): the progress card the SERVER put under an agent's words — pointers only; each row is read for the viewer
-  const underRefs = !isDeleted && isAgent && !chatCard ? parseUnderRefs(message.under_refs) : null;
+  const underRefs = !isDeleted && isAgent && !chatCard && !chatOnly ? parseUnderRefs(message.under_refs) : null;
   // story 5061 (K1): the blocks an AGENT sent (a person never writes them) are drawn as ONE card INSTEAD of the words (the words are the server's summary of them — what an older web and an agent reading through MCP see). Nothing the web can
   // draw (an unknown type · a line that does not fit) = null = the words are drawn as before.
   const chatBlocks = !isDeleted && isAgent && !chatCard ? parseBlocks(message.blocks) : null;
@@ -921,6 +928,8 @@ export function ChatBubble({
                 {t('blockedSenderMessageReveal')}
               </button>
             </div>
+          ) : chatOnly && (approvalTarget || chatCard) ? (
+            <OnMainComputerLine what="card" words={message.content} />
           ) : approvalTarget ? (
             <ApprovalRequestCard
               target={approvalTarget}
@@ -1079,13 +1088,13 @@ export function ChatBubble({
           {/* story #2283 — 보낸 직후 그 메시지 바로 아래에서 한 번 제안(작성자 본인에게만,
               isMine 게이트는 컴포넌트 내부에서 건다). ⛔남의 메시지엔 안 뜬다. tombstone된
               메시지엔 제안할 실 내용이 없다(story #2319). */}
-          {!isCmd && !isDeleted && !hitlRequest && !approvalTarget && !chatCard && !(eventTarget && eventBlockTemplate) && <ReferenceSuggestionRow messageId={message.id} content={message.content} isMine={isMine} projectId={projectId} />}
+          {!chatOnly && !isCmd && !isDeleted && !hitlRequest && !approvalTarget && !chatCard && !(eventTarget && eventBlockTemplate) && <ReferenceSuggestionRow messageId={message.id} content={message.content} isMine={isMine} projectId={projectId} />}
 
           {/* story #2638(P3=B1) — «승인 주시면»류 의도 문구를 말로만 쓰고 실제 기제(상신·완료
               전환·배정)를 안 거는 재발을 능동 제안으로 잡는다. ReferenceSuggestionRow와 동일
               게이트(isMine·비명령·비삭제) — 두 제안이 동시에 뜨는 것 자체는 막지 않는다(서로
               다른 축의 별개 제안이라 배타적일 이유가 없다). */}
-          {!isCmd && !isDeleted && !hitlRequest && !approvalTarget && !chatCard && !(eventTarget && eventBlockTemplate) && (
+          {!chatOnly && !isCmd && !isDeleted && !hitlRequest && !approvalTarget && !chatCard && !(eventTarget && eventBlockTemplate) && (
             <IntentSuggestionCard
               messageId={message.id}
               content={message.content}
@@ -1106,6 +1115,7 @@ export function ChatBubble({
                 const href = att.url;
                 if (!href) return null;
                 const label = att.name ?? att.filename ?? t('attachmentFileAlt');
+                if (chatOnly) return <OnMainComputerLine key={href} what="file" words={label} />;
                 if (imageIndex !== undefined && att.content_type?.startsWith('video/')) {
                   // story #5002 — 영상: 칸을 누르면 사진처럼 크게 보기(라이트박스)가 열리고 재생은 거기서.
                   return (
@@ -1243,7 +1253,7 @@ export function ChatBubble({
             onCopy={handleCopy}
             selectedText={contextMenu.selectedText}
             onCopySelection={handleCopySelection}
-            onDelete={handleDelete}
+            onDelete={onDelete ? handleDelete : undefined}
             onClose={() => setContextMenu(null)}
             citeAction={citeAction}
             isDeleted={isDeleted}

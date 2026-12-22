@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import type { ReadingPanelTarget } from './reading-panel';
 
 /**
@@ -26,7 +27,8 @@ const ReadingPanelContext = createContext<ReadingPanelContextValue | null>(null)
 export const ReadingPanelProvider = ReadingPanelContext.Provider;
 
 export function useReadingPanel(): ReadingPanelContextValue | null {
-  return useContext(ReadingPanelContext);
+  const panel = useContext(ReadingPanelContext);
+  return useChatOnlyScreen() ? null : panel; // story 5215: the second computer's screen opens no object beside the room
 }
 
 /**

@@ -35,6 +35,7 @@ import { useChatRailOptional } from '@/app/(authenticated)/chats/chat-rail-conte
 import { isNoProjectAtAll, projectsUnknownBecauseFailed } from '@/app/(authenticated)/chats/no-project';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { handleListKeys } from '@/lib/list-keys';
 import { useToast } from '@/components/ui/toast';
 import { RoomRowContextMenu } from './room-row-context-menu';
@@ -443,7 +444,9 @@ const PAGE_LIMIT = 30;
 /** story 4847 — the tab's own «걸러 보기» choice (a tab-scoped convenience: it never reaches the server and never changes the current project) */
 export const CHAT_PROJECT_FILTER_KEY = 'sprintable.chats.projectFilter';
 
-export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChange, canStartRoom = false, headingLevel = 1 }: ChatListViewProps) {
+export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChange, canStartRoom: roomMayStart = false, headingLevel = 1 }: ChatListViewProps) {
+  const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen — no new room · no agents window · no «⋯» · no row menu (none of their requests is carried there)
+  const canStartRoom = roomMayStart && !chatOnly;
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const t = useTranslations('chats');
   // story #3783 — "불러오는 중…", common ns의 기존 loading 키 재사용.
@@ -490,10 +493,11 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   const [contractId, setContractId] = useState<string | null>(null);
   const rowFocusRef = useRef<HTMLElement | null>(null); // the row's button: where the focus goes back when the menu or the settings window closes
   const openRowMenu = useCallback((e: React.MouseEvent, conv: ConversationItem) => {
+    if (chatOnly) return;
     e.preventDefault();
     rowFocusRef.current = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-row-focus]');
     setRowMenu({ id: conv.id, x: e.clientX, y: e.clientY });
-  }, []);
+  }, [chatOnly]);
   const roomById = (id: string | null) => (id ? [...conversations, ...allConversations].find((c) => c.id === id) ?? null : null);
   const menuRoom = roomById(rowMenu?.id ?? null);
   const contractRoom = roomById(contractId);
@@ -1063,7 +1067,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
       <div className="flex h-full flex-col">
         <section aria-labelledby="chat-list-channels-h" data-testid="chat-list-channels">{channelsHeader}</section>
         <div className="flex flex-1 items-center justify-center">
-          <ChatListEmptyState />
+          {chatOnly ? <EmptyState title={t('chatOnlyNoRooms')} className="w-full max-w-xs" /> : <ChatListEmptyState />}
         </div>
       </div>
     )
@@ -1211,9 +1215,9 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         <span className="shrink-0 text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
         <div className="ml-auto flex items-center gap-1">
           {/* story 5161 — the «에이전트 N» button (the person's choice of place) and the window it opens */}
-          <AgentsEntry />
+          {chatOnly ? null : <AgentsEntry />}
           {canStartRoom ? <IconButton icon="add" label={t('newConversation')} data-testid="chat-list-new" onClick={() => setShowModal(true)} /> : null}
-          <Popover>
+          {chatOnly ? null : <Popover>
             <PopoverTrigger render={<IconButton icon="more_horiz" label={t('listOptions')} data-testid="chat-list-options" />} />
             <PopoverContent align="end" aria-label={t('listOptions')} className="flex w-80 flex-col gap-3 p-3">
               {/* story #3177 · #3178 — the «지금» strip and the project card (one of the two open at a time) */}
@@ -1254,7 +1258,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
                 </div>
               ) : null}
             </PopoverContent>
-          </Popover>
+          </Popover>}
         </div>
       </div>
       {activeFilterLabel ? (

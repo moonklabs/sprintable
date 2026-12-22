@@ -34,6 +34,7 @@ import { useDashboardContext } from '../../../dashboard/dashboard-shell';
 import { useSyntheticParentTabHistory } from '@/hooks/use-synthetic-parent-tab-history';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { CHAT_API_PREFIX } from '@/lib/chat-api-prefix';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -129,6 +130,7 @@ export default function ConversationPage() {
   const t = useTranslations('chats');
   const tc = useTranslations('common');
   const { currentTeamMemberId, projectMemberships, orgMemberships, orgId } = useDashboardContext();
+  const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen — what its gateway does not carry (presence · session strip · rename · mute · settings · adding people) is left out
   // story 5032 (C2): only an organization owner / admin may read or change another member's (an agent's) delivery level — the server's rule; the channel settings draw the per-agent switches for them only
   const orgRole = orgMemberships?.find((o) => o.orgId === orgId)?.role;
   const canEditChannelAgents = orgRole === 'admin' || orgRole === 'owner';
@@ -342,11 +344,12 @@ export default function ConversationPage() {
 
   // 마운트 1회 fetch(단일행·기존 fetchMeta 패턴 동형) + 15s 폴링(시간 기반 presence 갱신).
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void fetchPresence(); }, [fetchPresence]);
+  useEffect(() => { if (!chatOnly) void fetchPresence(); }, [fetchPresence, chatOnly]);
   useEffect(() => {
+    if (chatOnly) return undefined;
     const interval = setInterval(() => { void fetchPresence(); }, 15000);
     return () => clearInterval(interval);
-  }, [fetchPresence]);
+  }, [fetchPresence, chatOnly]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void fetchMeta(); }, [fetchMeta]);
@@ -369,7 +372,7 @@ export default function ConversationPage() {
   // (a hook: above the early return below, so every render calls it)
   const recordsPeer = meta?.type === 'dm' ? meta.participants.find((p) => p.member_id !== currentTeamMemberId) : null;
   const recordsAgentId = recordsPeer?.type === 'agent' ? recordsPeer.member_id : null;
-  const recordsEntry = useRecordsShell(recordsAgentId !== null);
+  const recordsEntry = useRecordsShell(recordsAgentId !== null && !chatOnly);
 
   if (!currentTeamMemberId) {
     return (
@@ -398,6 +401,8 @@ export default function ConversationPage() {
   const headerAvatarParticipant = meta?.type === 'dm'
     ? meta.participants.find((p) => p.member_id !== currentTeamMemberId)
     : null;
+  // story 5215: the strip reads and drives the agent's session through routes a second computer does not have — there the room keeps the ordinary head
+  const stripAgent = headerAvatarParticipant?.type === 'agent' && !chatOnly ? headerAvatarParticipant : null;
 
   // S8 #2: pre-send capability 경고 대상 = 에이전트 participant(본인 제외)·runtime_type 필드 존재시만.
   // (S8b 미머지 → runtime_type undefined → commandTargets 빈 배열 → 경고 미표시 graceful.)
@@ -462,7 +467,7 @@ export default function ConversationPage() {
   // story 5031 (C1 step 5b): from lg the room's NAME is the top bar's h1 (below), so the head keeps only the way to change it — a pencil button (a group room only; a DM's name is the other person's). Pressing it swaps the pencil for the same input the phone uses;
   // Enter / Esc put the focus back on the pencil (the input is gone, the focus must not fall to the page). Why a button in the head and not editing the bar's crumb: the bar is the window's drag strip with the path's switcher and the search field in it — an input there would fight
   // them for width and for the drag region, and the crumb is a heading (no control inside a heading).
-  const renameControl = meta?.type === 'group' ? (
+  const renameControl = meta?.type === 'group' && !chatOnly ? (
     editingTitle ? renameInput : (
       // story 5031 (pencil follow-up): the pencil is quiet until the hand is on the head's first line (hover) or the focus is inside it — only where a mouse really can hover (`mouse:`, the repo's rule for hover-revealed controls: lib/hover-reveal.ts · hover-reveal.guard.test.ts: a finger / an emulator webview / an app shell never hides it).
       // `opacity-0`, never `hidden` — a Tab still reaches it (and shows it). The group is the head's first line (`group/head`, room-head.tsx).
@@ -478,7 +483,7 @@ export default function ConversationPage() {
   ) : null;
   const headTitle = editingTitle && meta?.type === 'group' ? (
     renameInput
-  ) : meta?.type === 'group' ? (
+  ) : meta?.type === 'group' && !chatOnly ? (
     <button
       ref={titleButtonRef}
       type="button"
@@ -498,7 +503,7 @@ export default function ConversationPage() {
       {/* story 5060: find a word in this room — a «find in page» button (not a second magnifier: the shell bar's magnifier is the global search) in the header row, the desktop's button beside «⋯» (⌘F does the same from inside the room) */}
       <IconButton icon="find_in_page" label={t('roomSearchOpen')} data-testid="room-head-search" onClick={() => setRoomSearchAsk((a) => ({ room: conversation_id, n: a.room === conversation_id ? a.n + 1 : 1 }))} />
       {/* story 5032 (C2): the channel's settings cog — the channel's delivery settings (who gets every word) are the same dialog the «⋯» menu opens for any room */}
-      {meta.isProjectChannel ? (
+      {meta.isProjectChannel && !chatOnly ? (
         <IconButton ref={channelCogRef} icon="settings" label={t('roomChannelSettings')} data-testid="room-head-channel-settings" onClick={() => setShowChannelSettings(true)} />
       ) : null}
       {/* per-대화 알림 mute (270c87e6): the muted STATE stays visible — a person must see a room is muted without opening anything (story 4887 · P3-a) */}
@@ -509,7 +514,7 @@ export default function ConversationPage() {
           <span className="sr-only sm:not-sr-only">{t('notificationsMuted')}</span>
         </span>
       ) : null}
-      <DropdownMenu open={headMenuOpen} onOpenChange={onHeadMenuOpenChange}>
+      {chatOnly ? null : <DropdownMenu open={headMenuOpen} onOpenChange={onHeadMenuOpenChange}>
         <DropdownMenuTrigger
           ref={headMenuTriggerRef}
           type="button"
@@ -553,7 +558,7 @@ export default function ConversationPage() {
             {t('deliveryContractTitle')}
           </DropdownMenuItem>
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
     </>
   ) : null;
 
@@ -577,13 +582,13 @@ export default function ConversationPage() {
               chips={headChips}
               moreCount={headMoreCount}
               addLabel={t('addParticipants')}
-              onAdd={meta ? () => setShowAddParticipant(true) : undefined}
+              onAdd={meta && !chatOnly ? () => setShowAddParticipant(true) : undefined}
             />
           )}
           actions={meta ? headTrailing : null}
         />
       ) : null}
-      {isBelowLg || (headerAvatarParticipant?.type === 'agent' && !blocked) ? null : (
+      {isBelowLg || (stripAgent && !blocked) ? null : (
         <RoomHead
           rename={renameControl}
           tag={headTag}
@@ -591,7 +596,7 @@ export default function ConversationPage() {
           chips={headChips}
           moreCount={headMoreCount}
           addLabel={t('addParticipants')}
-          onAdd={meta ? () => setShowAddParticipant(true) : undefined}
+          onAdd={meta && !chatOnly ? () => setShowAddParticipant(true) : undefined}
           trailing={meta ? headTrailing : null}
           peopleLabel={t('roomPeopleOpen')}
           peopleCount={meta?.participants.length ?? 0}
@@ -614,15 +619,15 @@ export default function ConversationPage() {
         ) : (
           <>
           {/* story #4534 — a DM with an agent: its session on the computer (the web looks · inside the phone app: [멈춤] [지금 지시]) */}
-          {headerAvatarParticipant?.type === 'agent' ? (
+          {stripAgent ? (
             <AgentSessionStrip
-              agentId={headerAvatarParticipant.member_id}
+              agentId={stripAgent.member_id}
               conversationId={conversation_id}
               projectId={roomProjectId ?? null}
-              agentName={headerAvatarParticipant.name}
+              agentName={stripAgent.name}
               onRecordsOpener={takeStripRecordsOpener}
               // story 5106 (PO 12-02): from lg up the strip IS the head of a DM with an agent — ONE row: tag · state · computer · people · «바뀐 파일» · «⋯» (it was the room head's two rows + the strip's two)
-              head={isBelowLg ? undefined : { tag: headTag, subline: headSubline, chips: headChips, moreCount: headMoreCount, addLabel: t('addParticipants'), onAdd: meta ? () => setShowAddParticipant(true) : undefined, trailing: meta ? headTrailing : null }}
+              head={isBelowLg ? undefined : { tag: headTag, subline: headSubline, chips: headChips, moreCount: headMoreCount, addLabel: t('addParticipants'), onAdd: meta && !chatOnly ? () => setShowAddParticipant(true) : undefined, trailing: meta ? headTrailing : null }}
             />
           ) : null}
           {recordsEntry && recordsAgentId ? <AgentRecordsSheet key={conversation_id} conversationId={conversation_id} setupId={null} agentId={recordsAgentId} open={recordsOpenFor === conversation_id} onOpenChange={(o) => setRecordsOpenFor(o ? conversation_id : null)} /> : null}
@@ -636,7 +641,7 @@ export default function ConversationPage() {
           {askRoomProject ? (
             <RoomProjectAsk value={chosenProjectId ?? ''} projects={projectMemberships} onChange={(projectId) => setChosen(projectId ? { convId: conversation_id, projectId } : null)} />
           ) : null}
-          <AgentsPausedBand key={conversation_id} conversationId={conversation_id} state={meta?.agentsPaused ?? null} onResumed={() => void fetchMeta()} />
+          <AgentsPausedBand key={conversation_id} conversationId={conversation_id} state={meta?.agentsPaused ? { ...meta.agentsPaused, can_release: meta.agentsPaused.can_release && !chatOnly } : null} onResumed={() => void fetchMeta()} />
           <ChatView
             key={`${conversation_id}:${composeNoteId ?? ''}`}
             threadId={conversation_id}
