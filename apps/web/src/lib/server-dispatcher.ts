@@ -8,6 +8,7 @@
  *
  * 무엇:
  * - 모든 origin: keep-alive 60초(최대 10분 — GFE 유휴 끊김 약 10분보다 짧게). 파이프라인 없음(pipelining 1 · h1).
+ *   예외 하나 — 백엔드를 `http://`로 직접 부르는 배치는 3초(story #5223 · 아래 `BFF_DIRECT_KEEPALIVE_MS`).
  * - 백엔드 origin(`fastapiBaseUrl()`)만: `allowH2` + **h2에서만** 한 연결에 동시 요청(연결 수 상한은 없음 — 아래 PO 판단).
  *   undici는 pipelining 옵션을 안 주면 1로 고정해 h2여도 연결을 «바쁨»으로 보고 요청마다 새 연결을 연다(실측 · client.js
  *   getPipelining). 그래서 Client를 만든 뒤 pipelining을 비워 **협상 판 기본값**을 쓰게 한다: h2 = 한 연결에 여러 요청 · h1 = 한 번에
@@ -26,6 +27,13 @@ import { noteDispatch } from './server-timing';
 
 export const BFF_KEEPALIVE_MS = 60_000;
 export const BFF_KEEPALIVE_MAX_MS = 600_000;
+/**
+ * story #5223 — `http://` 백엔드(docker compose · 직접 설치 · 맥 앱의 자기 서버)는 앞단 없이 uvicorn에 바로 닿고, uvicorn은 노는 연결을 5초에
+ * 닫는다(기본값 · `Keep-Alive` 힌트도 안 준다). 웹이 더 오래 들고 있으면 닫히는 순간에 보낸 POST가 백엔드에 닿지 못하고 503이 된다. 그래서
+ * 웹이 먼저 닫는다. POST를 다시 보내는 길은 쓰지 않는다(두 번 만들어질 수 있다). uvicorn 쪽 값과의 순서는
+ * backend/tests/test_5223_web_closes_idle_backend_connection_first.py가 지킨다.
+ */
+export const BFF_DIRECT_KEEPALIVE_MS = 3_000;
 // 연결 수 상한은 두지 않는다(PO 2026-09-26 00:48Z). 상한은 «빈 풀 첫 폭발» 손 악수만 줄이는데(16 → 4), h1 백엔드(평문 CI · 로컬 ·
 // 자체 호스트)에서는 끝나지 않는 SSE 몇 개가 연결을 다 잡아 나머지가 막히는 새 실패 부류를 만든다. keep-alive가 긴 운영에서는 폴링이
 // 풀을 데워 두어 빈 풀이 드물다. 첫 폭발 비용이 재측에서 크면 다른 방법(기동 때 연결 예열 등)으로 가른다.
@@ -41,6 +49,16 @@ function originOf(u: string | URL): string | null {
 }
 
 /**
+ * 백엔드 연결을 놀릴 수 있는 시간. `https://`는 앞단(Caddy · Cloud Run)이 연결을 오래 들고 있어 60초 그대로(4299의 이득). `http://`는 최대값도
+ * 같은 3초다 — undici는 응답의 `Keep-Alive: timeout=N` 힌트로 유지 시간을 최대값까지 늘린다.
+ */
+export function backendIdleOptions(backendUrl: string): { keepAliveTimeout: number; keepAliveMaxTimeout: number } {
+  return originOf(backendUrl)?.startsWith('http://')
+    ? { keepAliveTimeout: BFF_DIRECT_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_DIRECT_KEEPALIVE_MS }
+    : { keepAliveTimeout: BFF_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_KEEPALIVE_MAX_MS };
+}
+
+/**
  * `connect` · `backendConnections`는 테스트용 — 운영 설치(installBffDispatcher)는 넘기지 않는다.
  * `backendConnections`는 백엔드 풀에 연결 상한을 걸어 **요청이 풀 줄에 서는 판**을 일부러 만든다(줄 선 요청의 계측 범위 테스트).
  */
@@ -49,6 +67,7 @@ export function createBffDispatcher(
   extra: { connect?: Agent.Options['connect']; backendConnections?: number } = {},
 ): Agent {
   const backend = originOf(backendUrl);
+  const backendIdle = backendIdleOptions(backendUrl);
   const { backendConnections, ...agentExtra } = extra;
   const agent = new Agent({
     keepAliveTimeout: BFF_KEEPALIVE_MS,
@@ -56,7 +75,7 @@ export function createBffDispatcher(
     ...agentExtra,
     factory: (origin: string | URL, opts: object) =>
       backend !== null && originOf(origin) === backend
-        ? new Pool(origin, { ...(opts as Pool.Options), allowH2: true, connections: backendConnections, factory: protocolPipeliningClient })
+        ? new Pool(origin, { ...(opts as Pool.Options), ...backendIdle, allowH2: true, connections: backendConnections, factory: protocolPipeliningClient })
         : new Pool(origin, opts as Pool.Options),
   });
   // story #4723 — 본문이 있는 DELETE는 h1로 보낸다. undici h2는 DELETE(PUT · POST · PATCH만 «본문을 기대»하는 메서드로 본다 ·
@@ -72,7 +91,7 @@ export function createBffDispatcher(
   // 스트림이 백엔드 origin으로 온 직후. (b)는 prod BFF에도 있던 길이다). h2의 이득(콜드 기동 때 새 연결 대기 · SID 4299)은 GET 묶음에서 나온다.
   // h1은 연결마다 요청 하나라 서로 막지 않는다(느린 요청 · 스트림이 연결을 하나씩 차지하고 다른 요청은 새 연결로 나간다).
   let h1Agent: Agent | null = null;
-  const h1 = () => (h1Agent ??= new Agent({ keepAliveTimeout: BFF_KEEPALIVE_MS, keepAliveMaxTimeout: BFF_KEEPALIVE_MAX_MS, ...agentExtra }));
+  const h1 = () => (h1Agent ??= new Agent({ ...backendIdle, ...agentExtra }));
   const agentDispatch = agent.dispatch.bind(agent);
   // 이미 닫혔거나 부서졌으면 h1을 새로 만들지 않고 원 Agent로 보낸다 — 거기서 «닫힘» 오류가 제대로 난다.
   const dispatch = (opts: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler) =>

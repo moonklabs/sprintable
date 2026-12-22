@@ -10,6 +10,7 @@ import { backendSignal, BFF_BACKEND_TIMEOUT_MS, classifyBackendAbort } from '@/l
 import { fastapiBaseUrl } from '@/lib/fastapi-url';
 import { formatRouteTiming, isServerTimingEnabled, logRouteTiming, routeKindForPath, startRouteTimer, withServerTiming, type RouteTimer } from '@/lib/server-timing';
 import { bffEnvelopeError } from '@/lib/bff-envelope-error';
+import { logUpstreamUnreachable } from '@/lib/upstream-failure-log';
 import { edgeClientIpHeaders, fetchCarryingEdgeSecret } from '@/lib/client-ip';
 
 // story #2499 — 이 파일이 packages/storage-api/src/utils.ts와 완전 동일한 mapApiError/
@@ -164,6 +165,7 @@ async function proxyToFastapiImpl(
     // status=503(502 아님) — PO 決(2026-09-07): CF가 origin 502/504를 자기 HTML로
     // 바꿔치는 자리라(story #3632 그라운딩과 같은 결정) "우리 상태"의 502가 아니라
     // "진짜 상류 실패"의 503 계열로 분류한다.
+    logUpstreamUnreachable(err, { method: request.method, path: fastapiPath, phase: 'request' });
     return bffEnvelopeError('UPSTREAM_UNREACHABLE');
   }
   timer?.mark('be_ttfb');
@@ -176,6 +178,7 @@ async function proxyToFastapiImpl(
     const kind = classifyBackendAbort(err);
     if (kind === 'timeout') return bffEnvelopeError('UPSTREAM_TIMEOUT');
     if (kind === 'client-abort') return bffEnvelopeError('CLIENT_CLOSED_REQUEST');
+    logUpstreamUnreachable(err, { method: request.method, path: fastapiPath, phase: 'body' });
     return bffEnvelopeError('UPSTREAM_UNREACHABLE');
   }
   timer?.mark('be_body');

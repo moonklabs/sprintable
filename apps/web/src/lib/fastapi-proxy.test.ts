@@ -492,6 +492,50 @@ describe('fastapi-proxy — 백엔드 fetch 취소 · 시간 제한(story #4320)
     expect((await res.json()).error.code).toBe('UPSTREAM_UNREACHABLE');
   });
 
+  // story #5223 — 503만으로는 «끊김»과 «꺼짐»을 가를 수 없었다. 로그 한 줄에 코드만 남고, 주소 · 문장 · id · 토큰은 안 남는다.
+  describe('UPSTREAM_UNREACHABLE의 까닭 로그', () => {
+    const failWith = (cause: unknown) => { global.fetch = vi.fn(async () => { throw new TypeError('fetch failed', { cause }); }) as unknown as typeof fetch; };
+    const lines = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('bff_upstream_unreachable'));
+
+    it.each([
+      ['ECONNRESET', Object.assign(new Error('read ECONNRESET 10.0.0.9:8000'), { code: 'ECONNRESET' })],
+      ['UND_ERR_SOCKET', Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' })],
+      ['ECONNREFUSED', Object.assign(new AggregateError([]), { code: 'ECONNREFUSED' })],
+      ['UNKNOWN', Object.assign(new Error('x'), { code: 'secret value http://10.0.0.9' })],
+      ['UNKNOWN', undefined],
+    ])('%s', async (code, cause) => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      failWith(cause);
+      const id = '732cd02d-6b24-43d6-a1e9-520940e413c3';
+      const res = await proxyToFastapi(new Request(`http://localhost/api/agents/${id}?q=private`, { method: 'POST', body: '{"name":"private"}' }), `/api/v2/agents/${id}`);
+      const got = lines(spy);
+      spy.mockRestore();
+      expect(res.status).toBe(503);
+      expect(got.map((l) => JSON.parse(l))).toEqual([{ message: 'bff_upstream_unreachable', code, phase: 'request', method: 'POST', kind: 'v2/agents/+1' }]);
+    });
+
+    it('본문을 읽다 끊기면 phase=body', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const cut = new ReadableStream({ start(c) { c.error(Object.assign(new Error('terminated'), { cause: { code: 'UND_ERR_SOCKET' } })); } });
+      global.fetch = vi.fn(async () => new Response(cut, { status: 200 })) as unknown as typeof fetch;
+      const res = await proxyToFastapi(new Request('http://localhost/api/x'), '/api/v2/me');
+      const got = lines(spy);
+      spy.mockRestore();
+      expect(res.status).toBe(503);
+      expect(got.map((l) => JSON.parse(l))).toEqual([{ message: 'bff_upstream_unreachable', code: 'UND_ERR_SOCKET', phase: 'body', method: 'GET', kind: 'v2/me' }]);
+    });
+
+    it('시간 초과 · 브라우저가 끊음은 이 줄을 남기지 않는다', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      global.fetch = hangingBackend() as unknown as typeof fetch;
+      await proxyToFastapi(new Request('http://localhost/api/x'), '/api/v2/x', { timeoutMs: 20 });
+      await proxyToFastapi(new Request('http://localhost/api/x', { signal: AbortSignal.abort() }), '/api/v2/x');
+      const got = lines(spy);
+      spy.mockRestore();
+      expect(got).toEqual([]);
+    });
+  });
+
   it('WithParams · Wrapped도 같은 길을 탄다(한 fetch 자리)', async () => {
     global.fetch = hangingBackend() as unknown as typeof fetch;
     const a = await proxyToFastapiWithParams(new Request('http://localhost/api/x'), '/api/v2/x/[id]', { id: '1' }, { timeoutMs: 20 });
