@@ -117,9 +117,17 @@ async def test_a_person_of_a_moved_organization_signs_in_and_an_agent_stays_conn
             a, b = await _seed_org(c, "moved"), await _seed_org(c, "stays")
             for o in (a, b):
                 await c.execute(Base.metadata.tables["agent_project_profiles"].insert().values(id=uuid.uuid4(), member_id=o["agent"], project_id=o["project"]))
-            # an invitation of each organization waits for one person; the moved one's is the older
-            await c.execute(text("UPDATE org_invites SET email = :e, created_at = now() - interval '2 days' WHERE id = :i"), {"e": b["email"], "i": a["invite"]})
+            # an invitation of each organization waits for one person who is in neither; the moved one's is the older, and the oldest is the one a sign-in takes
+            guest = uuid.uuid4()
+            await c.execute(Base.metadata.tables["users"].insert().values(id=guest, email="guest-5225@example.com", hashed_password="x", email_verified=True))
+            for o, days in ((a, 2), (b, 1)):
+                await c.execute(text("UPDATE org_invites SET email = 'guest-5225@example.com', status = 'pending', role = 'member', created_at = now() - make_interval(days => :d), expires_at = now() + interval '1 day' WHERE id = :i"), {"d": days, "i": o["invite"]})
         await M.switch_on(eng, a["org"], NEW)
+        async with AsyncSession(eng) as s:
+            md = await _build_app_metadata(await s.get(User, guest), s)
+            await s.commit()
+            assert md["org_id"] == str(b["org"])
+            assert (await s.execute(text("SELECT status FROM org_invites WHERE id = :i"), {"i": a["invite"]})).scalar_one() == "pending"
         async with AsyncSession(eng) as s:
             person = await s.get(User, a["user"])
             md = await _build_app_metadata(person, s, a["org"])
