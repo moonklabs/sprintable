@@ -10,6 +10,8 @@ import { EmbedCard } from '@/components/chat/embed-card';
 import { cn } from '@/lib/utils';
 import { actorRowLabels } from '@/lib/member-display';
 import { fetchWithAuth } from '@/lib/db/client';
+import { movedToOf } from '@/lib/chat-attachment-error';
+import { Banner } from '@/components/ds/banner';
 import { dayKeyIn } from '@/lib/viewer-time-zone';
 import { InvisibleSample, useViewerTimeZone } from '@/components/viewer-time-zone';
 import { WithheldDeliveryLine } from '@/components/chat/withheld-delivery-line';
@@ -77,6 +79,7 @@ export const ChatV3Messages = forwardRef<ChatV3MessagesHandle, ChatV3MessagesPro
 }, ref) {
   const t = useTranslations('chatV3');
   const tc = useTranslations('common');
+  const tMoved = useTranslations('movedOrg');
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   // story #4028 — 주소의 첫 지시로 마운트 1회만 시드(상한 넘으면 안 싣고 안내). lazy
@@ -84,6 +87,7 @@ export const ChatV3Messages = forwardRef<ChatV3MessagesHandle, ChatV3MessagesPro
   const [draft, setDraft] = useState(() => seedFromCompose(initialCompose).draft);
   const [composeTooLong, setComposeTooLong] = useState(() => seedFromCompose(initialCompose).tooLong);
   const [sending, setSending] = useState(false);
+  const [movedTo, setMovedTo] = useState<string | null>(null); // story 5225 — the send was refused: the organization lives on another server ('' = where is not known). This screen has no shell, so no banner says it
   const bottomRef = useRef<HTMLDivElement>(null);
   // story #4028 CHANGES 2(PO 지적) — 이 컴포넌트는 key가 없어 threadId가 바뀌어도 remount
   // 되지 않는다(draft는 대화 전환에도 유지 — 사람이 쓰던 초안을 안 잃게 한 기존 결). 그런데
@@ -213,7 +217,7 @@ export const ChatV3Messages = forwardRef<ChatV3MessagesHandle, ChatV3MessagesPro
   const handleSend = async () => {
     const content = draft.trim();
     if (!content) return;
-    setSending(true);
+    setSending(true); setMovedTo(null);
     const res = await fetchWithAuth(`/api/conversations/${threadId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -226,6 +230,8 @@ export const ChatV3Messages = forwardRef<ChatV3MessagesHandle, ChatV3MessagesPro
       // `delivery` on the sender's own line
       const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (json?.data) addMessage(sentMessageFromAnswer(json));
+    } else {
+      setMovedTo(movedToOf(await res.json().catch(() => null)));
     }
   };
 
@@ -311,6 +317,11 @@ export const ChatV3Messages = forwardRef<ChatV3MessagesHandle, ChatV3MessagesPro
         </div>
       )}
       <div className="shrink-0 border-t border-border">
+        {movedTo !== null ? (
+          <Banner tone="failed">
+            <span data-testid="chat-v3-refused-moved">{movedTo ? tMoved('sendRefused', { address: movedTo }) : tMoved('sendRefusedNoAddress')}</span>
+          </Banner>
+        ) : null}
         {composeTooLong ? (
           // story #4028 AC3 — 첫 지시가 상한을 넘어 미리 채우지 못했을 때 안내(자르지
           // 않음). 대화는 이미 열려 있으니 「직접 적어 주세요」로만 안내하고, 사람이

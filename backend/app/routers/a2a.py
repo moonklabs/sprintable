@@ -241,7 +241,7 @@ async def _best_effort_rpc_id(request: Request) -> str | int | None:
     return rpc_id if isinstance(rpc_id, (str, int)) else None
 
 
-async def build_rpc_error_response(request: Request, status_code: int, message: str) -> JSONResponse:
+async def build_rpc_error_response(request: Request, status_code: int, message: str, more: dict | None = None) -> JSONResponse:
     """main.py의 `http_exception_handler`/`unhandled_exception_handler`가 `is_a2a_rpc_path`로
     매치된 요청에서만 호출 — REST 엔벨로프 대신 JSON-RPC 2.0 error envelope을 렌더한다.
 
@@ -255,7 +255,7 @@ async def build_rpc_error_response(request: Request, status_code: int, message: 
         error=JsonRpcError(
             code=rpc_error_code_for_status(status_code),
             message=message,
-            data={"retryable": rpc_error_is_retryable(status_code)},
+            data={**(more or {}), "retryable": rpc_error_is_retryable(status_code)},
         ),
     )
     return JSONResponse(status_code=200, content=response.model_dump(mode="json"))

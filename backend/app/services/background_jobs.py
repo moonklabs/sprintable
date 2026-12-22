@@ -29,6 +29,7 @@ from sqlalchemy import and_, event, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.background_job import BackgroundJob
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -311,7 +312,7 @@ async def _claim_next(session: AsyncSession, *, remaining_seconds: float, skippe
     """다음 due 작업 하나를 잠가 `in_progress`로(커밋) — 남은 예산이 그 종류의 최악 소요보다 작으면 집지 않는다."""
     now = datetime.now(timezone.utc)
     query = (
-        select(BackgroundJob).where(_due_filter(now))
+        select(BackgroundJob).where(_due_filter(now), stays_here(BackgroundJob.org_id))  # story 5225
         .order_by(BackgroundJob.created_at, BackgroundJob.id)
         .with_for_update(skip_locked=True).limit(1)
     )

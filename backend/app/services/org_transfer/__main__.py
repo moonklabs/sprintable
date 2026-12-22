@@ -1,7 +1,8 @@
-"""story 5154 piece 4b — `python -m app.services.org_transfer export|import` (run it from the backend folder of the server whose database and storage it should use).
+"""story 5154 piece 4b — `python -m app.services.org_transfer export|import|moved` (run it from the backend folder of the server whose database and storage it should use).
 
     export ORG --out FILE [--as-user USER_ID] [--force] [--json]
     import FILE [--dry-run] [--dangling refuse|empty] [--json]
+    moved on ORG --to ADDRESS [--app-is-stopped] [--billing-continues] | moved off ORG | moved status        (story 5225: the organization now lives at ADDRESS — this server keeps it read-only)
 
 ORG is an organization's id or slug. Exit code 0: done · 2: the request or the bundle is not taken (nothing written) · 1: something went wrong. `--json` prints the result as JSON.
 """
@@ -17,7 +18,7 @@ from typing import TextIO
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.services.org_transfer.commands import CommandResult, export_command, import_command
+from app.services.org_transfer.commands import CommandResult, export_command, import_command, moved_off_command, moved_on_command, moved_status_command
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -35,6 +36,21 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--map-user", action="append", default=[], metavar="BUNDLE_ID=THIS_SERVER_ID", help="a person of the bundle who IS an account of this server (repeatable): their row is not written and every id of theirs is rewritten to this server's account. Chosen by you, never guessed from an e-mail. Give the same map again whenever you take the same bundle in again")
     i.add_argument("--dangling", choices=("refuse", "empty"), default="refuse", help="what to do with a row that points outside the bundle: refuse (default) or empty the column when it may be empty")
     i.add_argument("--json", action="store_true", help="print the result as JSON")
+    m = sub.add_parser("moved", help="an organization that lives on another server now: keep it read-only here", description=(
+        "Keep an organization that lives on another server now read-only here. Migrations of this server pass while it is on, with two things to know: "
+        "(1) a table a migration ADDS is not covered until «moved on» is run again — «moved status» names such tables; "
+        "(2) a migration that changes the TYPE of org_id (or of another column that says whose row it is) is refused by Postgres: run «moved off», migrate, then «moved on» again."))
+    ms = m.add_subparsers(dest="moved", required=True)
+    on = ms.add_parser("on", help="refuse every write to the organization's workspace on this server (reading and signing in go on)")
+    on.add_argument("org", help="the organization's id or slug")
+    on.add_argument("--to", required=True, metavar="ADDRESS", help="where it lives now, e.g. https://team.example.com — people and agents are told this address")
+    on.add_argument("--app-is-stopped", action="store_true", help="this server's app is not running: do not wait for what a stopped worker was sending (without this, the command refuses while a post, a webhook or a long job of the organization is under way)")
+    on.add_argument("--billing-continues", action="store_true", help="turn it on although the organization has a live subscription or a payment in progress here: it GOES ON BEING CHARGED by this server (without this, the command refuses and says what there is)")
+    off = ms.add_parser("off", help="take that away again: this server works as before")
+    off.add_argument("org", help="the organization's id or slug")
+    st = ms.add_parser("status", help="which organizations are read-only here, and whether every table holds it")
+    for x in (on, off, st):
+        x.add_argument("--json", action="store_true", help="print the result as JSON")
     return p
 
 
@@ -50,6 +66,13 @@ async def run(argv: list[str], engine: AsyncEngine, out: TextIO = sys.stdout, **
     args = build_parser().parse_args(argv)
     if args.command == "export":
         result: CommandResult = await export_command(engine, org=args.org, out=args.out, as_user=args.as_user, force=args.force, **kw)
+    elif args.command == "moved":
+        if args.moved == "on":
+            result = await moved_on_command(engine, org=args.org, moved_to=args.to, app_is_stopped=args.app_is_stopped, billing_continues=args.billing_continues)
+        elif args.moved == "off":
+            result = await moved_off_command(engine, org=args.org)
+        else:
+            result = await moved_status_command(engine)
     else:
         try:
             user_map = dict(_split_pair(p) for p in args.map_user)

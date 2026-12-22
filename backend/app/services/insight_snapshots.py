@@ -26,6 +26,7 @@ from app.services.facebook_publish import _GRAPH_BASE as _FACEBOOK_GRAPH_BASE
 from app.services.instagram_publish import _GRAPH_BASE as _INSTAGRAM_GRAPH_BASE
 
 from app.services.external_call_tx import end_transaction_before_external_call_in_worker, in_worker_scope
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -1064,6 +1065,7 @@ async def process_due_insight_snapshots(db: AsyncSession, *, now: datetime | Non
                     InsightSnapshot.due_at <= now,
                     InsightSnapshot.channel.in_(declared_zero_channels),
                 ),
+                stays_here(InsightSnapshot.org_id),  # story 5225
             )
         ).order_by(InsightSnapshot.due_at.asc())
         .limit(BATCH_SIZE)

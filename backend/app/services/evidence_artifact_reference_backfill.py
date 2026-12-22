@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.moved_org import stays_here
+
 
 @dataclass
 class SweepResult:
@@ -76,6 +78,7 @@ async def sweep_evidence_references(session: AsyncSession, *, batch_size: int = 
                 Evidence.payload["doc"].astext.isnot(None),
                 Evidence.payload["kind"].astext.isnot(None),
             ),
+            stays_here(Evidence.org_id),  # story 5225
         )
         .order_by(Evidence.created_at.asc())
         .limit(batch_size)
@@ -144,6 +147,7 @@ async def sweep_artifact_references(session: AsyncSession, *, batch_size: int = 
                 VisualArtifact.doc_id.isnot(None),
                 has_described_node,
             ),
+            stays_here(VisualArtifact.org_id),  # story 5225
         )
         .order_by(VisualArtifact.created_at.asc())
         .limit(batch_size)

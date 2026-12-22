@@ -27,6 +27,7 @@ from app.models.pm import Story
 from app.routers.cron import CRON_SECRET, _err, _ok, verify_cron
 from app.services.github_app import get_installation_token
 from app.services.merge_verdict_gate import reconcile_merge_gate_with_real_evidence
+from app.services.moved_org import refusal_behind
 from app.services.pr_story_link import merge_link_evidence, resolve_story_for_pr, upsert_link
 from app.services.pr_verdict_comment_parser import parse_verdict_comment
 from app.services.verdict_capture import (
@@ -90,6 +91,8 @@ async def capture_pr_verdict(
         await session.commit()
         return _ok(result)
     except Exception as exc:
+        if refusal_behind(exc) is not None:
+            raise  # story 5225: the organization was moved — answered in one place (423), not as a fault of this server
         logger.exception("verdict capture failed: %s", exc)
         return _err("INTERNAL_ERROR", "verdict capture failed", 500)
 
@@ -166,6 +169,8 @@ async def capture_review(
         await session.commit()
         return _ok(result)
     except Exception as exc:
+        if refusal_behind(exc) is not None:
+            raise  # story 5225: the organization was moved — answered in one place (423), not as a fault of this server
         logger.exception("review verdict capture failed: %s", exc)
         return _err("INTERNAL_ERROR", "review verdict capture failed", 500)
 
@@ -1083,5 +1088,7 @@ async def github_webhook(
         return _ok(result)
     except Exception as exc:
         await session.rollback()  # delivery insert 포함 전부 rollback → GitHub retry 가 재처리(영구 no-op 금지).
+        if refusal_behind(exc) is not None:
+            raise  # story 5225: the organization was moved — answered in one place (423), not as a fault of this server
         logger.exception("github webhook 처리 실패 delivery=%s event=%s: %s", x_github_delivery, event, exc)
         return _err("WEBHOOK_PROCESSING_FAILED", "처리 중 오류(재시도 가능)", 500)

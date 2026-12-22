@@ -25,6 +25,7 @@ from app.core.pagination import decode_metric_cursor, encode_metric_cursor
 from app.models.channel_post_comment import ChannelPostComment, ChannelPostCommentReply, CommentCollectionSchedule
 
 from app.services.external_call_tx import in_worker_scope
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -641,6 +642,7 @@ async def _sweep_orphaned_active_publications_for_self_recovery(db: AsyncSession
             ChannelPublication.published_at.is_not(None),
             ChannelPublication.published_at >= now - _ACTIVE_PUBLISHED_WITHIN,
             has_open_row_due_soon == 0,
+            stays_here(ChannelPublication.org_id),  # story 5225: collected on its new server
             or_(last_actionable_activity_at.is_(None), last_actionable_activity_at < freshness_cutoff),
         ).order_by(ChannelPublication.published_at.desc(), ChannelPublication.id.desc())
         .limit(_SELF_RECOVERY_SWEEP_SEED_LIMIT)
@@ -673,6 +675,7 @@ async def process_due_comment_collections(db: AsyncSession, *, now: datetime | N
     rows = (await db.execute(
         select(CommentCollectionSchedule).where(
             CommentCollectionSchedule.status == "pending", CommentCollectionSchedule.due_at <= now,
+            stays_here(CommentCollectionSchedule.org_id),  # story 5225
             # story #3528 — transient 백오프 지연 존중(next_attempt_at IS NULL=기존
             # 행·최초 시도라 그대로 즉시 집힘, 회귀 0).
             or_(

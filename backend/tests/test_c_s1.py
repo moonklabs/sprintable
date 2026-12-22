@@ -278,7 +278,7 @@ async def test_login_success_200():
         result = MagicMock()
         result.scalar_one_or_none.return_value = user
         session.execute = AsyncMock(return_value=result)
-        with patch.dict("os.environ", {"JWT_SECRET": "test-secret"}):
+        with patch.dict("os.environ", {"JWT_SECRET": "test-secret"}), patch("app.routers.auth.moved_org", AsyncMock(return_value=None)):  # story 5225: the organization was not moved
             _hash_reread(session, user)
             async with client as c:
                 resp = await c.post("/api/v2/auth/token", json={"email": "test@example.com", "password": "correct-password"})
@@ -354,7 +354,7 @@ async def test_refresh_token_rotation_200():
 
         with patch("app.routers.auth._get_user_by_id", new_callable=AsyncMock) as mock_user:
             mock_user.return_value = user
-            with patch.dict("os.environ", {"JWT_SECRET": "test-secret"}):
+            with patch.dict("os.environ", {"JWT_SECRET": "test-secret"}), patch("app.routers.auth.moved_org", AsyncMock(return_value=None)):  # story 5225: the organization was not moved
                 async with client as c:
                     resp = await c.post("/api/v2/auth/refresh", json={"refresh_token": raw_refresh})
         assert resp.status_code == 200

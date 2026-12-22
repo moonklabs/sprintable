@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.hypothesis import Hypothesis
 from app.models.pm import Goal
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,7 @@ async def detect_unclosed_loops(session: AsyncSession) -> dict[str, Any]:
                 Hypothesis.status.in_(_ACTIVE_HYPOTHESIS_STATUSES),
                 Hypothesis.measure_after <= now,
                 Hypothesis.loop_measure_due_notified_at.is_(None),
+                stays_here(Hypothesis.org_id),  # story 5225
             )
         )
     ).scalars().all()
@@ -101,6 +103,7 @@ async def detect_unclosed_loops(session: AsyncSession) -> dict[str, Any]:
                 Goal.measure_after.isnot(None),
                 Goal.measure_after <= now,
                 Goal.loop_measure_due_notified_at.is_(None),
+                stays_here(Goal.org_id),  # story 5225
             )
         )
     ).scalars().all()
@@ -133,6 +136,7 @@ async def detect_unclosed_loops(session: AsyncSession) -> dict[str, Any]:
                 Goal.status == "done",
                 Goal.outcome_status.in_(("n_a", "unmeasured")),
                 Goal.loop_measure_due_notified_at.is_(None),
+                stays_here(Goal.org_id),  # story 5225
             )
         )
     ).scalars().all()

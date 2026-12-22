@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.external_publish_pause_audit_log import ExternalPublishPauseAuditLog
 from app.models.organization import Organization
 from app.models.publication_command import PublicationCommand
+from app.services.moved_org import stays_here
 from app.services.publication_command import FAILURE_KIND_PAUSED
 
 
@@ -137,6 +138,7 @@ async def requeue_paused_commands_of_unpaused_orgs(db: AsyncSession) -> int:
             PublicationCommand.status == "blocked",
             PublicationCommand.failure_kind == FAILURE_KIND_PAUSED,
             Organization.external_publish_paused_at.is_(None),
+            stays_here(PublicationCommand.org_id),  # story 5225: refused, and the whole tick with it
         )
     )).scalars().all()
     requeued = 0
