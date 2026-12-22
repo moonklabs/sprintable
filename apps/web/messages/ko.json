@@ -6249,6 +6249,7 @@
     "chatOnlyNoRooms": "아직 대화가 없어요. 새 대화는 본체 컴퓨터에서 시작할 수 있어요.",
     "chatOnlyCardElsewhere": "이 카드는 본체 컴퓨터에서 볼 수 있어요.",
     "chatOnlyFileElsewhere": "첨부는 본체 컴퓨터에서 볼 수 있어요.",
+    "chatOnlySmallPicture": "줄인 사진이에요. 원본은 본체 컴퓨터에서 볼 수 있어요.",
     "chatOnlyScreenElsewhere": "이 화면은 본체 컴퓨터에서 열어 주세요.",
     "chatOnlySendFileElsewhere": "사진과 파일은 본체 컴퓨터에서 보낼 수 있어요.",
     "chatOnlyInputPlaceholder": "메시지 쓰기 — @ 로 멘션",

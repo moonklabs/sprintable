@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
+import { ChatOnlyScreenProvider } from '@/lib/chat-only-screen';
 import { ImageLightbox } from './image-lightbox';
 import koMessages from '../../../messages/ko.json';
 
@@ -524,5 +525,29 @@ describe('ImageLightbox — story 5073 이미지 복사 · 다운로드', () => 
     // the held link was signed for att-1.png: it is not offered for att-2.png
     expect(document.querySelector('button[aria-label="이미지 복사"]')).toBeNull();
     expect(document.querySelector('button[aria-label="다운로드"]')).toBeNull();
+  });
+});
+
+// story 5215 — on the second computer the picture is a smaller copy: the view says so, and offers no «original» to open
+describe('ImageLightbox on the second computer', () => {
+  const show = async (chatOnly: boolean) => {
+    mockFetchFor({ 'att-1.png': 'blob:1' });
+    const view = <ImageLightbox items={[IMG1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />;
+    await act(async () => { root.render(wrap(chatOnly ? <ChatOnlyScreenProvider>{view}</ChatOnlyScreenProvider> : view)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.querySelector('img[data-next-image]')?.getAttribute('src')).toBe('blob:1');
+  };
+  const words = '줄인 사진이에요. 원본은 본체 컴퓨터에서 볼 수 있어요.';
+
+  it('⭐says it is a smaller copy, and has no «open original»', async () => {
+    await show(true);
+    expect(document.body.textContent).toContain(words);
+    expect(document.querySelector('a[href="blob:1"]')).toBeNull();
+  });
+
+  it('the web\'s own view is as it was', async () => {
+    await show(false);
+    expect(document.body.textContent).not.toContain(words);
+    expect(document.querySelector('a[href="blob:1"]')).not.toBeNull();
   });
 });

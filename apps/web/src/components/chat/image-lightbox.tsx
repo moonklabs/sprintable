@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Loader2, X } f
 import { useTranslations } from 'next-intl';
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { fetchWithAuth } from '@/lib/db/client';
 import { Button } from '@/components/ui/button';
 import { MessageContextMenu } from './message-context-menu';
@@ -60,6 +61,7 @@ const ZOOM_SCALE = 2;
 
 export function ImageLightbox({ items, startIndex, conversationId, storyId, onClose }: ImageLightboxProps) {
   const t = useTranslations('chats');
+  const chatOnly = useChatOnlyScreen(); // story 5215: on the second computer the picture is a small one — it says so, and there is no original to open
   const [index, setIndex] = useState(startIndex);
   const [signState, setSignState] = useState<SignState>('fetching');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -225,7 +227,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
                   </Button>
                 </>
               )}
-              {signState === 'ok' && signedUrl && (
+              {signState === 'ok' && signedUrl && !chatOnly && (
                 <a
                   href={signedUrl}
                   target="_blank"
@@ -345,6 +347,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               </div>
             )}
           </div>
+          {chatOnly && !isVideo && <p className="m-0 flex-shrink-0 px-4 pb-4 text-center text-sm text-on-scrim">{t('chatOnlySmallPicture')}</p>}
           {pictureMenu && current && ownSignedUrl && (
             <MessageContextMenu
               x={pictureMenu.x}

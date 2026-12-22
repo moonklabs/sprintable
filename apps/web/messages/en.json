@@ -6249,6 +6249,7 @@
     "chatOnlyNoRooms": "No conversations yet. You can start one on your main computer.",
     "chatOnlyCardElsewhere": "You can see this card on your main computer.",
     "chatOnlyFileElsewhere": "You can see this attachment on your main computer.",
+    "chatOnlySmallPicture": "This is a smaller copy. The original is on your main computer.",
     "chatOnlyScreenElsewhere": "Open this screen on your main computer.",
     "chatOnlySendFileElsewhere": "Photos and files can be sent from your main computer.",
     "chatOnlyInputPlaceholder": "Write a message — @ to mention",
