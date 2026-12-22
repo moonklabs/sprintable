@@ -65,6 +65,8 @@ export interface SseMultiplexerHandle {
    * 반응해야 하는 소비처는 이 필드를 폴링하지 말고 `subscribeReconnect`를 쓴다.
    */
   connected: boolean;
+  /** story #5215 — has THIS member's connection been open at least once? Another member (another organisation) starts again at false. A getter, for the same reason as `connected`. */
+  wasConnected: boolean;
   /** story #4263 — 지금 SSE가 **살아 있는가**(OPEN · 최근 수신이 heartbeat 주기 + 여유 안). 4252가 창 포커스 때 재연결을 건너뛰는 판정
    * (`createSseLivenessTracker` · 지금 소스의 활동만 셈)과 **같은 값**이다 — 소비처가 «SSE가 대신하는 자원»의 포커스 재조회를 생략할지 이것으로
    * 가른다(규칙 사본 0). 호출 시점 값(리액티브 아님). 죽었거나 끊겼던 뒤엔 false → 소비처는 재조회를 유지한다(정확성 우선). */
@@ -73,6 +75,7 @@ export interface SseMultiplexerHandle {
 
 export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerHandle {
   const [connected, setConnected] = useState(false);
+  const [wasConnected, setWasConnected] = useState(false);
 
   const namedSubscribersRef = useRef(new Map<string, Set<EventHandler>>());
   const messageSubscribersRef = useRef(new Set<EventHandler>());
@@ -174,6 +177,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
         pendingForcedReconnect = false;
         backoff.onOpen();
         setConnected(true);
+        setWasConnected(true);
         if (isReconnect) for (const handler of reconnectSubscribersRef.current) handler();
       };
 
@@ -245,6 +249,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
     return () => {
       closed = true;
       setConnected(false);
+      setWasConnected(false);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
       // 카디르 QA(PR#3388) MEDIUM — clearTimeout만으론 stale ref가 남아, 재마운트(예: memberId
@@ -271,6 +276,8 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
   // 쓰는 것만 문제고, 이건 그냥 최신값 미러링).
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
+  const wasConnectedRef = useRef(wasConnected);
+  wasConnectedRef.current = wasConnected;
 
   // 핸들 자체의 참조는 subscribe/subscribeMessage/subscribeReconnect가 이미 영구
   // 안정적이므로(useCallback, 의존성 불변) 이 useMemo도 최초 1회 이후 재계산되지 않는다 —
@@ -282,6 +289,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
     subscribeMessage,
     subscribeReconnect,
     get connected() { return connectedRef.current; },
+    get wasConnected() { return wasConnectedRef.current; },
     isAlive,
   }), [subscribe, subscribeMessage, subscribeReconnect, isAlive]);
 }

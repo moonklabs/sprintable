@@ -12,6 +12,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { AttachmentImage } from './attachment-image';
+import { ChatOnlyScreenProvider } from '@/lib/chat-only-screen';
 import koMessages from '../../../messages/ko.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -154,5 +155,17 @@ describe('AttachmentImage — story #2050', () => {
       await act(async () => { btn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
       expect(onOpen).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('AttachmentImage — a picture the second computer cannot show (story 5215)', () => {
+  it('⭐says where it can be seen, by its name, with no «load again»; any other failure, and the web itself, keep that button', async () => {
+    for (const [chatOnly, status, elsewhere] of [[true, 415, true], [true, 503, false], [false, 415, false]] as const) {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status, json: async () => ({}) })));
+      const image = <AttachmentImage key={`${chatOnly}${status}`} storedUrl="x" conversationId="conv-1" alt="cat.heic" />;
+      await act(async () => { root.render(wrap(chatOnly ? <ChatOnlyScreenProvider>{image}</ChatOnlyScreenProvider> : image)); });
+      await act(async () => { ioCallback!([{ isIntersecting: true }]); await new Promise((r) => setTimeout(r, 0)); });
+      expect([container.querySelector('[data-testid="on-main-computer-file"]')?.textContent ?? null, container.querySelector('button') !== null]).toEqual(elsewhere ? ['cat.heic첨부는 본체 컴퓨터에서 볼 수 있어요.', false] : [null, true]);
+    }
   });
 });

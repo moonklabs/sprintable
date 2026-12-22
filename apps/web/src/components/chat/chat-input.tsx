@@ -42,6 +42,7 @@ import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
 import { sayElsewhere, useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { bodyWithPicturesFits, PICTURES_PER_MESSAGE, pictureTrouble, type PictureTrouble } from '@/lib/paired-composer';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -179,7 +180,8 @@ function saveDraft(threadId: string, text: string): void {
 interface ChatInputProps {
   /** story 5046 (C13): the 4th word is the sender's «끝나고 이어서» (`after_turn`) — absent = «지금» (today's meaning) */
   onSend: (content: string, mentionedIds?: string[], attachments?: SendAttachment[], deliveryMode?: DeliveryMode) => Promise<void>;
-  onUploadFile?: (file: File) => Promise<SendAttachment>;
+  /** `options` (story 5215): only the second computer's page gives them — its pictures go one after the other, can be taken away on the way, and say how far they are */
+  onUploadFile?: (file: File, options?: { signal: AbortSignal; onProgress: (part: number) => void }) => Promise<SendAttachment>;
   disabled?: boolean;
   placeholder?: string;
   projectId?: string;
@@ -269,6 +271,19 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   // story #4474: how many files the last add left out over the cap — said out loud instead of dropped in silence
   const [droppedFiles, setDroppedFiles] = useState(0);
+  // story 5215 — the pictures of a second computer: how far each one is · what went wrong with one · the results of those already stored (sent again after a failure, they are not uploaded again) · the one on its way (its X cuts it)
+  const [pictureParts, setPictureParts] = useState<ReadonlyMap<File, number>>(new Map());
+  const [pictureFailed, setPictureFailed] = useState<{ file: File; why: PictureTrouble } | null>(null);
+  const troubleWords: Record<PictureTrouble, string> = {
+    main_too_old: t('chatOnlyPictureMainOld'), cannot_open: t('chatOnlyPictureCannotOpen'), too_large: t('chatOnlyPictureTooLarge'), day_limit: t('chatOnlyPictureDayLimit'), failed: t('chatOnlyPictureFailed'),
+  };
+  const [messageOut, setMessageOut] = useState(false);
+  const storedPicturesRef = useRef(new WeakMap<File, SendAttachment>());
+  const pictureOnItsWayRef = useRef<AbortController | null>(null);
+  const stoppedRef = useRef(false);
+  const messageOutRef = useRef(false);
+  useEffect(() => () => { pictureOnItsWayRef.current?.abort(); }, []);
+  const maxAttachments = chatOnly ? PICTURES_PER_MESSAGE : MAX_ATTACHMENTS;
   const [uploadFailed, setUploadFailed] = useState(false);
   const [attachNeedsProject, setAttachNeedsProject] = useState(false); // story 4847 — the failure is «this room has no project» (a coded refusal), not a plain failure
   const [sendFailed, setSendFailed] = useState<false | 'failed' | 'tooLong'>(false); // ('tooLong', story 5215: the words are more than one request carries)
@@ -566,6 +581,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     if ((!trimmed && pendingFiles.length === 0) || sending || sendingRef.current || steerSendingRef.current || disabled) return; // (not while an instruction is out either: one draft goes to one place)
 
     sendingRef.current = true;
+    stoppedRef.current = false;
     setSending(true);
     keepFocusInBox(); // story 5143: at once, inside the press (a phone gives the keyboard back only to a focus() made while the gesture is still running — not after an await)
     pickedDuringSendRef.current = [];
@@ -575,11 +591,34 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     const sentFiles = pendingFiles;
     const sentMentionIds = mentionedIdsRef.current; // story 5143: the ids as the send STARTED (an @name chosen while a file uploads is the next message's)
     setUploadFailed(false); setAttachNeedsProject(false);
-    setSendFailed(false);
+    setSendFailed(false); setPictureFailed(null);
     try {
       // 1) 첨부 업로드 단계 — 실패는 "첨부 업로드 실패"로 표시(pending 유지·재시도 가능).
       let attachments: SendAttachment[] | undefined;
-      if (pendingFiles.length > 0 && onUploadFile) {
+      if (chatOnly && pendingFiles.length > 0 && onUploadFile) {
+        // story 5215 — the words are measured before a picture goes; then one picture after the other. The person may take one away meanwhile: the send stops there, and what is left stays in the box.
+        if (!bodyWithPicturesFits(trimmed, sentMentionIds, pendingFiles.map((f) => f.name))) { setSendFailed('tooLong'); return; }
+        attachments = [];
+        for (const f of pendingFiles) {
+          let stored = storedPicturesRef.current.get(f);
+          if (!stored) {
+            const onItsWay = new AbortController();
+            pictureOnItsWayRef.current = onItsWay;
+            try {
+              stored = await onUploadFile(f, { signal: onItsWay.signal, onProgress: (part) => setPictureParts((m) => new Map(m).set(f, part)) });
+            } catch (e) {
+              if (!onItsWay.signal.aborted) setPictureFailed({ file: f, why: pictureTrouble(e) });
+              return;
+            } finally {
+              pictureOnItsWayRef.current = null;
+              setPictureParts((m) => { const left = new Map(m); left.delete(f); return left; });
+            }
+            storedPicturesRef.current.set(f, stored);
+          }
+          if (stoppedRef.current) return; // (a picture that was already there, or not yet begun, was taken away: the message as it was pressed is not what is on the screen any more)
+          attachments.push(stored);
+        }
+      } else if (pendingFiles.length > 0 && onUploadFile) {
         try {
           attachments = await Promise.all(pendingFiles.map((f) => onUploadFile(f)));
         } catch (e) {
@@ -589,6 +628,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         }
       }
       // 2) 메시지 전송 단계 — 실패(403·네트워크 등)는 첨부 실패로 오표시하지 않고 전송 실패로 분기.
+      messageOutRef.current = true; // (from here the message itself is on its way: a picture cannot be taken out of it any more)
+      if (chatOnly) setMessageOut(true);
       try {
         await onSend(
           trimmed,
@@ -620,6 +661,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       pickedDuringSendRef.current = null;
       sendWindowRef.current = null;
       sendingRef.current = false;
+      messageOutRef.current = false; setMessageOut(false);
       setSending(false);
     }
   };
@@ -641,7 +683,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     const sentRaw = text;
     sendWindowRef.current = { sent: sentRaw, appendOnly: true };
     closePickers(); // (see handleSend)
-    setSteerError(null);
+    setSteerError(null); setSendFailed(false); // (the line of an earlier plain send is not about this one)
     try {
       const res = await fetchWithAuth('/api/events/publish', {
         method: 'POST',
@@ -752,12 +794,17 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
 
   const addFiles = (files: File[]) => {
     if (files.length === 0) return;
-    if (chatOnly) { sayElsewhere('file'); return; } // (a pasted or dropped file: said, never swallowed)
-    setUploadFailed(false); setAttachNeedsProject(false);
+    if (chatOnly) { // story 5215: a picture goes from here, any other file does not — said, never swallowed
+      const pictures = onUploadFile ? files.filter((f) => f.type.startsWith('image/')) : [];
+      if (pictures.length < files.length) sayElsewhere('file');
+      files = pictures;
+      if (files.length === 0) return;
+    }
+    setUploadFailed(false); setAttachNeedsProject(false); setPictureFailed(null);
     // the files already attached and the first of the new ones are kept; the overflow is always the LAST of the files just
     // picked — counted so the line below can say so (Yuna: the person must know which ones to pick again)
-    setDroppedFiles(Math.max(0, pendingFiles.length + files.length - MAX_ATTACHMENTS));
-    setPendingFiles((prev) => [...prev, ...files].slice(0, MAX_ATTACHMENTS));
+    setDroppedFiles(Math.max(0, pendingFiles.length + files.length - maxAttachments));
+    setPendingFiles((prev) => [...prev, ...files].slice(0, maxAttachments));
   };
 
   // S3: paste an image from the clipboard → queue it as an attachment (same path as
@@ -790,12 +837,18 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   }, [incomingFiles]);
 
   const removePendingFile = (index: number) => {
+    if (sendingRef.current) { // story 5215 (only the second computer's page draws the X while a send is out): the send stops, at once if a picture is on its way
+      if (messageOutRef.current) return;
+      stoppedRef.current = true;
+      pictureOnItsWayRef.current?.abort();
+    }
+    setPictureFailed(null);
     setPendingFiles((prev) => prev.filter((_, i) => i !== index));
     setDroppedFiles(0);
     setUploadFailed(false); setAttachNeedsProject(false);
   };
 
-  const atMaxAttachments = pendingFiles.length >= MAX_ATTACHMENTS;
+  const atMaxAttachments = pendingFiles.length >= maxAttachments;
   const canSend = (text.trim().length > 0 || pendingFiles.length > 0) && !sending && !steerSending && !disabled;
   const canSteerSend = text.trim().length > 0 && !!steerTargetId && !steerSending && !sending && !disabled; // story 4920 — the work item is not required
 
@@ -825,7 +878,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
             return (
               <div
                 key={`${file.name}-${file.size}-${i}`}
-                className={`flex items-center gap-2 rounded-lg border bg-ds-surface-sunk px-3 py-1.5 ${uploadFailed ? 'border-destructive' : 'border-border'}`}
+                className={`flex items-center gap-2 rounded-lg border bg-ds-surface-sunk px-3 py-1.5 ${uploadFailed || pictureFailed?.file === file ? 'border-destructive' : 'border-border'}`}
               >
                 {sending ? (
                   <Loader2 className="size-ds-icon-sm flex-shrink-0 animate-spin text-muted-foreground" />
@@ -833,10 +886,11 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   <Icon className="size-ds-icon-sm flex-shrink-0 text-muted-foreground" />
                 )}
                 <span className="max-w-40 truncate text-xs text-foreground">{file.name}</span>
+                {pictureParts.has(file) && <span className="text-ds-small text-ds-ink-3">{t('chatOnlyPicturePart', { percent: Math.round(pictureParts.get(file)! * 100) })}</span>}
                 <button
                   type="button"
                   onClick={() => removePendingFile(i)}
-                  disabled={sending}
+                  disabled={sending && (!chatOnly || messageOut)}
                   className="text-muted-foreground hover:text-foreground disabled:opacity-40"
                   aria-label={t('removeAttachment')}
                 >
@@ -852,8 +906,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       {uploadFailed && (
         <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{attachNeedsProject ? t('attachmentNeedsProject') : t('attachmentUploadFailed')}</p>
       )}
-      {sendFailed && (
-        <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{sendFailed === 'tooLong' ? t('messageTooLong') : t('sendFailed')}</p>
+      {(pictureFailed || sendFailed) && (
+        <p role="alert" aria-live="assertive" aria-atomic="true" data-testid={pictureFailed ? 'chat-picture-failed' : undefined} className="mb-1 break-keep text-xs text-destructive">
+          {pictureFailed ? troubleWords[pictureFailed.why] : sendFailed === 'tooLong' ? t('messageTooLong') : t('sendFailed')}
+        </p>
       )}
       {/* story #2942 — STEER 패널(bg-info-tint) 안이 아니라 여기 바깥(무-tint 배경)에 렌더한다.
           #2590(교차-요소 tint×계열색) 가드 — info-tint 조상 안의 text-destructive는 그
@@ -870,10 +926,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       {droppedFiles > 0 ? (
         // story #4474 — the files over the cap are named by count and reason (a status, so a screen reader hears it too)
         <p role="status" data-testid="chat-attachments-dropped" className="mb-1 break-keep text-xs text-muted-foreground">
-          {t('attachmentsDropped', { dropped: droppedFiles, max: MAX_ATTACHMENTS })}
+          {t('attachmentsDropped', { dropped: droppedFiles, max: maxAttachments })}
         </p>
       ) : atMaxAttachments && (
-        <p className="mb-1 text-xs text-muted-foreground">{t('maxAttachmentsReached', { max: MAX_ATTACHMENTS })}</p>
+        <p className="mb-1 text-xs text-muted-foreground">{t('maxAttachmentsReached', { max: maxAttachments })}</p>
       )}
 
       {/* S8: command-candidate / 리터럴 escape 입력 affordance (시각 보조 — 전송 차단 아님) */}
@@ -1112,6 +1168,16 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         )}
 
         {/* Attach — story 4887 (UI-4 P5-a · AC3 «클립 분할»): the clip opens the file window AT ONCE (one action — a click, a tap, Enter or Space on the focused button: it is a native button element), and the ▾ beside it holds the other way in, «스토리지에서 선택». It was a menu first — clip → «파일 업로드» → file window: one hand more for the common case. The info tint (목업 .iconbtn.on) follows the storage picker being open. */}
+        {chatOnly && onUploadFile ? (
+          <IconButton
+            icon="attach_file"
+            label={t('chatOnlyAttachPicture')}
+            data-testid="chat-attach-picture"
+            disabled={disabled || sending || atMaxAttachments}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex-shrink-0"
+          />
+        ) : null}
         {chatOnly ? null : <div
           data-testid="chat-attach-split"
           className={`flex flex-shrink-0 items-center rounded-md transition-colors ${toolsOpen ? '' : 'kbd:hidden'} ${
@@ -1194,6 +1260,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           ref={fileInputRef}
           type="file"
           multiple
+          accept={chatOnly ? 'image/*' : undefined} // (story 5215: only pictures go from the second computer, so only they are offered)
           className="hidden"
           onChange={handleFileChange}
         />
@@ -1233,6 +1300,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           className={`min-h-9 touch:min-h-ds-touch max-h-40 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 shadow-none placeholder:truncate focus-visible:border-transparent focus-visible:ring-0 disabled:opacity-40 dark:bg-transparent max-sm:order-first max-sm:flex-[1_1_100%] ${toolsOpen ? '' : 'max-sm:kbd:flex-[1_1_0%]'} @max-2xs:order-first @max-2xs:flex-[1_1_100%]`}
         />
 
+        {chatOnly && sending && !messageOut && pendingFiles.length > 0 && (
+          <span role="status" data-testid="chat-pictures-going" className="self-center break-keep text-ds-small text-ds-ink-3">{t('chatOnlyPicturesGoing')}</span>
+        )}
         {/* Send — a words button at the right end of the box (the Enter key still sends; Shift+Enter breaks the line) */}
         <DsButton
           type="button"
@@ -1251,6 +1321,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           <span className="max-sm:sr-only @max-2xs:sr-only">{t('sendAction')}</span>
         </DsButton>
       </div>
+      {chatOnly && onUploadFile && <p data-testid="chat-pictures-note" className="m-0 mt-1 break-keep text-ds-small text-ds-ink-3">{t('chatOnlyPicturesNote')}</p>}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useSseMultiplexerContext } from '@/components/realtime-provider';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, Users } from 'lucide-react';
+import { readRooms, withMoreRooms } from './read-rooms';
 import { createListRefreshGate } from './list-refresh-gate';
 import { useLocale, useTranslations } from 'next-intl';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -455,6 +456,8 @@ export function applyConversationMessageUpdate(
 }
 
 const PAGE_LIMIT = 30;
+/** the server says the list is not this person's to read (any more): that is told, also over a list that stands there */
+const refusesReading = (status: number) => status === 401 || status === 403;
 /** story 4847 — the tab's own «걸러 보기» choice (a tab-scoped convenience: it never reaches the server and never changes the current project) */
 export const CHAT_PROJECT_FILTER_KEY = 'sprintable.chats.projectFilter';
 
@@ -553,6 +556,11 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   const [myTotal, setMyTotal] = useState(0);
   const [agentOffset, setAgentOffset] = useState(0);
   const [agentTotal, setAgentTotal] = useState(0);
+  // story #5215 — how many rooms the person asked to see (the first page + every «더 보기»): reading a list again asks for as many, so a stream that comes back does not cut it to the first page
+  const myWantRef = useRef(PAGE_LIMIT);
+  const agentWantRef = useRef(PAGE_LIMIT);
+  const myHeldRef = useRef(false); // rooms of THIS question are on the screen: a failed second reading leaves them there
+  const agentHeldRef = useRef(false);
   // story #3788(B-③ 후속) — 사용자가 지금 보고 있는 탭. ChatRailContext로 끌어올려(아래)
   // 우측 outlet이 «보이는 목록»을 세도록 한다(안 보이는 탭의 0/N은 모순을 안 만든다).
   const [activeList, setActiveList] = useState<'my' | 'agent'>('my');
@@ -622,31 +630,32 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     let fallingBack = false; // the project-only list is being asked for next: until it answers the screen is still «loading», not «0 rooms»
     if (!append) setLoadError(false);
     const scopeQuery = scopeProjectId ? `&project_id=${scopeProjectId}` : projectFilter ? `&project_id=${projectFilter}` : '';
+    if (append) myWantRef.current = Math.max(myWantRef.current, nextOffset + PAGE_LIMIT); // (it stays so when this page fails: the next reading brings it)
     try {
-      const res = await fetchWithAuth(
-        `/api/conversations?limit=${PAGE_LIMIT}&offset=${nextOffset}${scopeQuery}`
+      const got = await readRooms<ConversationItem>(
+        () => (append ? PAGE_LIMIT : myWantRef.current),
+        (limit, offset) => fetchWithAuth(`/api/conversations?limit=${limit}&offset=${nextOffset + offset}${scopeQuery}`),
+        stale,
       );
-      if (stale()) return true; // 더 새로운 물음이 있음 — 이 응답은 현 화면 안 덮음. (실패가 아니다: 폴링은 `true`면 간격을 넓히지 않는다 — 밀려난 물음을 실패로 세면 안 된다)
-      if (!res.ok) {
+      if (got.kind === 'overtaken') return true; // 더 새로운 물음이 있음 — 이 응답은 현 화면 안 덮음. (실패가 아니다: 폴링은 `true`면 간격을 넓히지 않는다 — 밀려난 물음을 실패로 세면 안 된다)
+      if (got.kind === 'refused') {
         // story 4847 — a server that does not yet answer the organization-wide read (it requires a project): ask for the current project's rooms instead
-        if (res.status === 422) {
+        if (got.status === 422) {
           setRoomsAreOrgWide(false);
           if (!projectIdRef.current) { setNeedsProject(true); return false; } // nothing to ask for: the «pick a project» line (also when the project was lost while in the project-only list)
           if (!projectOnly) { fallingBack = true; setProjectOnly(true); return false; }
         }
-        if (!append) setLoadError(true);
+        if (!append && (!myHeldRef.current || refusesReading(got.status))) setLoadError(true);
         return false;
       }
-      const json = await res.json() as { data: ConversationItem[]; total: number };
-      if (stale()) return true;
-      const items = json.data ?? [];
       if (!scopeProjectId && (!projectFilter || projectFilter === 'none')) setRoomsAreOrgWide(true);
-      setConversations((prev) => append ? [...prev, ...items] : items);
-      setMyOffset(nextOffset + items.length);
-      setMyTotal(json.total ?? 0);
+      setConversations((prev) => append ? withMoreRooms(prev, got.rooms) : got.rooms);
+      setMyOffset(nextOffset + got.next);
+      setMyTotal(got.total);
+      myHeldRef.current = true;
       return true;
     } catch {
-      if (!append && !stale()) setLoadError(true);
+      if (!append && !stale() && !myHeldRef.current) setLoadError(true);
       return false;
     } finally {
       // 페드루 그라운딩(2026-09-10 12:34Z) — 위 loadError와 같은 축: A의 늦은 finally가
@@ -665,26 +674,29 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     const write = (apply: () => void) => { if (seq === allSeqRef.current && projectId === projectIdRef.current) apply(); };
     write(() => { if (!append) { setAgentLoadError(false); setAgentForbidden(false); } });
     if (!projectId) return; // story 4847 — the agents tab only exists with a current project
+    if (append) agentWantRef.current = Math.max(agentWantRef.current, nextOffset + PAGE_LIMIT);
     try {
-      const res = await fetchWithAuth(
-        `/api/conversations?project_id=${projectId}&include_agent_conversations=true&limit=${PAGE_LIMIT}&offset=${nextOffset}`
+      const got = await readRooms<ConversationItem>(
+        () => (append ? PAGE_LIMIT : agentWantRef.current),
+        (limit, offset) => fetchWithAuth(`/api/conversations?project_id=${projectId}&include_agent_conversations=true&limit=${limit}&offset=${nextOffset + offset}`),
+        () => seq !== allSeqRef.current || projectId !== projectIdRef.current,
       );
-      if (!res.ok) {
+      if (got.kind === 'overtaken') return;
+      if (got.kind === 'refused') {
         write(() => {
-          if (res.status === 403) setAgentForbidden(true); // not a failure to retry: this view is not this person's
-          else if (!append) setAgentLoadError(true);
+          if (got.status === 403) setAgentForbidden(true); // not a failure to retry: this view is not this person's
+          else if (!append && (!agentHeldRef.current || refusesReading(got.status))) setAgentLoadError(true);
         });
         return;
       }
-      const json = await res.json() as { data: ConversationItem[]; total: number };
       write(() => {
-        const items = json.data ?? [];
-        setAllConversations((prev) => append ? [...prev, ...items] : items);
-        setAgentOffset(nextOffset + items.length);
-        setAgentTotal(json.total ?? 0);
+        setAllConversations((prev) => append ? withMoreRooms(prev, got.rooms) : got.rooms);
+        setAgentOffset(nextOffset + got.next);
+        setAgentTotal(got.total);
+        agentHeldRef.current = true;
       });
     } catch {
-      write(() => { if (!append) setAgentLoadError(true); });
+      write(() => { if (!append && !agentHeldRef.current) setAgentLoadError(true); });
     } finally {
       // story #3788(B-③ 후속) — agentLoading을 loading(my 탭)과 동형으로 finally에서 해소(같은 `write`를 거침: 밀려난 물음이 늦게 끝나도 새 물음의 «불러오는 중»을 못 끈다).
       write(() => setAgentLoading(false));
@@ -751,6 +763,8 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   useEffect(() => {
     if (!filterReady || filterOutsideMine) return; // story 4847 — ask once the tab's own filter is read (no first ask for «all» that the stored choice then replaces)
     setConversations([]);
+    myWantRef.current = PAGE_LIMIT;
+    myHeldRef.current = false;
     setLoading(true);
     void fetchConversations(0, false);
   }, [fetchConversations, filterReady, orgId, filterOutsideMine]);
@@ -838,6 +852,8 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     const wasLoaded = agentLoadedRef.current;
     agentLoadedRef.current = false;
     setAllConversations([]);
+    agentWantRef.current = PAGE_LIMIT;
+    agentHeldRef.current = false;
     setAgentOffset(0);
     setAgentTotal(0);
     // story #3788(B-③ 후속) — 재로드 직전에만 agentLoading을 되돌린다(clear 직후의 순간
@@ -1051,12 +1067,14 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     loadError, agentLoadError, retryActiveList,
   ]);
 
+  // story #5215 — no channel among the rooms loaded so far, and more rooms are left: neither «no channel yet» nor «0» is known to be true
+  const channelsUnknown = grouped.channels.length === 0 && conversations.length < myTotal;
   // story 5032 (C2): the «채널» head with «+ 새 채널» — drawn with the groups and, when there is no room at all, above the empty state (a person with nothing yet can still start the first channel)
   const channelsHeader = (
     <SectionHeader
       level={3}
       title={<span id="chat-list-channels-h">{t('channelsSection')}</span>}
-      count={<span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-channels-count">{grouped.channels.length}</span>}
+      count={channelsUnknown ? undefined : <span className="text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-channels-count">{grouped.channels.length}</span>}
       trailing={canStartRoom ? <IconButton icon="add" label={t('newChannel')} data-testid="chat-list-new-channel" onClick={() => setChannelDialogOpen(true)} /> : undefined}
     />
   );
@@ -1090,7 +1108,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
       {/* story 5032 (C2) — TWO groups: the projects' channels (named by the project · «+ 새 채널» = a new project), then the one-to-one / group rooms. The server marks a channel `is_project_channel`; a room it does not mark (an older server too) stays in the second group in the server's order. */}
       <section aria-labelledby="chat-list-channels-h" data-testid="chat-list-channels">
         {channelsHeader}
-        {grouped.channels.length === 0 ? <p className="px-4 py-2 text-ds-small text-ds-ink-3" data-testid="chat-list-channels-empty">{t('channelsEmpty')}</p> : grouped.channels.map((conv) => (
+        {channelsUnknown ? null : grouped.channels.length === 0 ? <p className="px-4 py-2 text-ds-small text-ds-ink-3" data-testid="chat-list-channels-empty">{t('channelsEmpty')}</p> : grouped.channels.map((conv) => (
           <ConversationRow key={conv.id} conv={conv} currentMemberId={currentTeamMemberId} onContextMenu={openRowMenu} domainLabels={domainLabels} eventDefinitionName={eventDefinitionName} onClick={() => router.push(flatHref(`/chats/${conv.id}`) /* 대상-프로젝트: 이 목록은 현재 프로젝트의 대화만 부른다(/api/conversations?project_id=현재) — 현재 p가 곧 대화 자기 프로젝트. */)} />
         ))}
       </section>

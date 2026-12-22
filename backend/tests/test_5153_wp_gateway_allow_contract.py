@@ -34,6 +34,7 @@ APPROVED_ROWS = {
     ('GET', '/api/conversations/{conversation_id}/messages'),
     ('GET', '/api/conversations/{conversation_id}/messages/search'),
     ('GET', '/api/conversations/{conversation_id}/messages/{message_id}'),
+    ('GET', '/api/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content'),
     ('GET', '/api/conversations/{conversation_id}/working'),
     ('GET', '/api/docs'),
     ('GET', '/api/docs/preview'),
@@ -372,7 +373,7 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
     c = _load()
     by = {(r["method"], r["path"]): r["body"] for r in c["allow"] if r["kind"] == "write"}
     msg = by[("POST", "/api/conversations/{conversation_id}/messages")]
-    for f in ("event_context", "card", "delivery_member_ids", "attachments", "blocks", "preset", "values", "corrects"):
+    for f in ("event_context", "card", "delivery_member_ids", "blocks", "preset", "values", "corrects"):
         assert f in msg["rejected"], f"message field {f} must stay rejected"
     for key in (("POST", "/api/stories"), ("POST", "/api/docs")):
         assert set(by[key]["scope_bound"]) == {"project_id", "org_id"}, f"{key}: the scope fields are bound to the binding scope, never free"
@@ -390,7 +391,28 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
     # a card answer carries the press value and nothing else (the server model forbids extras too)
     assert by[("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")]["allowed"] == ["value"]
     # no write row carries more than the design's upload cap
-    assert all(r["body_cap_bytes"] == 16358 for r in c["allow"] if r["kind"] == "write")
+    # (a message is the one that is longer: four data frames of the relay instead of one — story 5215; the server's own limit of a message is 128 KiB)
+    assert {k: v for k, v in ((f'{r["method"]} {r["path"]}', r["body_cap_bytes"]) for r in c["allow"] if r["kind"] == "write") if v != 16358} == {"POST /api/conversations/{conversation_id}/messages": 4 * 16358}
+    from app.models.conversation import MESSAGE_CONTENT_MAX_BYTES
+    assert 4 * 16358 < MESSAGE_CONTENT_MAX_BYTES
+
+
+def test_the_one_row_the_app_answers_itself_is_no_route_of_the_web_and_names_the_upload_it_makes():
+    c = _load()
+    assert [(r["method"], r["path"]) for r in c["app_rows"]] == [("POST", "/api/conversations/{conversation_id}/picture-pieces")], "a new row the app answers itself is a reviewed change"
+    r = c["app_rows"][0]
+    assert not {p for _m, p in _inventory()} & {r["path"]}, "the web port must not have the route: it would be asked for in a browser too"
+    assert r["path"] not in {x["path"] for x in c["allow"] + c["excluded_routes"]}
+    assert (r["active"], r["blank_cells"], r["kind"], r["content_kind"], r["body"], r["body_cap_bytes"]) == (True, [], "write", "application/octet-stream", None, 4 * 16358)
+    assert r["query"] == ["upload", "n", "of", "bytes", "sum"] and r["query_bound"] == [] and r["query_rejected"] == {}
+    assert all(isinstance(r[k], str) and len(r[k]) >= 20 for k in ("idempotency", "resource_scope_check"))
+    onto = r["hands_on_to"]
+    # the upload itself is never a row: a second computer cannot ask for it, only the app makes it
+    assert (onto["method"], onto["path"]) in {(x["method"], x["path"]) for x in c["excluded_routes"]} and match_row(c, onto["method"], "/api/conversations/c1/attachments") is None
+    from app.services.paired_picture import PICTURE_MAX_BYTES
+    assert onto["file_cap_bytes"] == PICTURE_MAX_BYTES
+    assert match_row(c, "POST", "/api/conversations/c1/picture-pieces") is None, "a reader that knows only `allow` refuses it"
+    assert any(n.startswith("APP ROWS") for n in c["normative"])
 
 
 @pytest.mark.parametrize(
@@ -436,6 +458,7 @@ def test_the_reference_matcher_vectors(method, path, expected):
 ACTIVE_ROWS = {
     ("GET", "/api/conversations"), ("GET", "/api/conversations/{conversation_id}"), ("GET", "/api/conversations/{conversation_id}/messages"),
     ("GET", "/api/conversations/{conversation_id}/messages/{message_id}"), ("GET", "/api/conversations/{conversation_id}/messages/search"), ("GET", "/api/conversations/{conversation_id}/working"),
+    ("GET", "/api/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content"),  # story 5215: a picture of a message, made small
     ("POST", "/api/conversations/{conversation_id}/messages"), ("POST", "/api/conversations/{conversation_id}/read"),
     ("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer"),
     # story 5153 ① (piece 1): the seven story reads, each with its query cell and its scope cell filled from the server tests of 5216 A · B1 · B1b
@@ -504,7 +527,7 @@ SEAT_KEY_EXCEPTIONS = {("GET", "/api/event-stream"): ("member_id", "test_16_a_ga
 
 
 def _proxy_target(r: dict) -> str:
-    """the backend path the web handler of this row proxies to, read from the route file: the handler is a plain `proxyToFastapi(request, <literal>)`; `${name}` -> `{name}`."""
+    """the backend path the web handler of this row proxies to, read from the route file: the handler is a plain `proxyToFastapi(request, <literal>)`; `${name}` and `${encodeURIComponent(name)}` -> `{name}`."""
     web_file = API_ROOT / (r["path"][len("/api/"):].replace("{", "[").replace("}", "]")) / "route.ts"
     raw = web_file.read_text(encoding="utf-8")
     code = _code_only(raw)
@@ -514,7 +537,7 @@ def _proxy_target(r: dict) -> str:
     call_code = re.findall(r"proxyToFastapi\(\s*request\s*,\s*(?:''|``)", h_code.group(1))
     call_raw = re.findall(r"proxyToFastapi\(\s*request\s*,\s*([`'\"])(.*?)\1", h_raw.group(1), re.S)
     assert len(call_code) == 1 and len(call_raw) == 1, f"{web_file}: the {r['method']} handler must hold exactly one proxyToFastapi(request, <literal>) (a comment must not hold a second)"
-    return re.sub(r"\$\{(\w+)\}", r"{\1}", call_raw[0][1])
+    return re.sub(r"\$\{(?:(\w+)|encodeURIComponent\((\w+)\))\}", lambda m: "{" + (m.group(1) or m.group(2)) + "}", call_raw[0][1])
 
 
 # the host judges the query keys the SCREEN sends to the web route, so a row's `query` is the web route's names. A web handler that renames a key on the way to the server is listed here (web name -> server name);
@@ -662,7 +685,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 6 + 10 + 7 + 6 + 1 + 1, "the six conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream and `me` have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 7 + 10 + 7 + 6 + 1 + 1, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream and `me` have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
@@ -846,4 +869,4 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
         else:
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
-    assert seen == {"envelope": 22, "proxy_json": 10, "event_stream": 1}, seen  # 10 = six conversation reads + three conversation writes + the doc PATCH
+    assert seen == {"envelope": 22, "proxy_json": 11, "event_stream": 1}, seen  # 11 = seven conversation reads + three conversation writes + the doc PATCH

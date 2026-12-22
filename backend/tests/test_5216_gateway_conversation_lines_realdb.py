@@ -4,7 +4,8 @@ A gateway session (a person on a second computer, bound to one organization and 
 nine answers within the bound project:
   GET  /conversations · /conversations/{id} · …/messages · …/messages/{id} · …/messages/search · …/working        POST …/messages · …/read · …/blocks/{i}/answer
 Rooms of the person: R1 (the bound project) · R2 (another project of the organization) · R3 (no project) · R4 (the bound project, the person is NOT in it).
-The list is the bound project's rooms whatever the query says; the agents' view and `none` and another project are refused; a room of another project is «no room» (404); a message carries
+With a bound project the list is that project's rooms whatever the query says, `none` and another project are refused, and a room of another project is «no room» (404); a binding of the whole organization keeps its own filter.
+The agents' view is refused either way; a message carries
 a `client_nonce`; its work item is a story or doc of the bound project; the rest of the routers refuse a gateway session by default (S4a)."""
 from __future__ import annotations
 
@@ -246,6 +247,11 @@ WEB_HOPS = {
 }
 
 
+# story 5215: a route no row of `allow` names: the main computer's app asks for it itself, once, when it holds the whole picture (`app_rows[].hands_on_to`)
+def _asked_by_the_app(table: dict) -> set[tuple[str, str]]:
+    return {(r["hands_on_to"]["method"], r["hands_on_to"]["path"].replace("/api/", "/api/v2/", 1)) for r in table["app_rows"]}
+
+
 async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_active_lines_of_the_allow_table():
     """PO 12-18: a gateway session is refused by default, so the set of routes that CHOSE it is the whole of what it can reach — and it must be the active rows of the allow table (plus the named
     hops the web makes inside one web line, `WEB_HOPS`), no more (a route that took the dependency without its row), no fewer (a row switched on whose route does not answer a gateway session)"""
@@ -256,7 +262,8 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
     active = {(r["method"], r["backend_path"]) for r in table["allow"] if r["active"]}
     # 9 conversation lines + the story reads of story 5153 ① piece 1 (6 distinct server routes: the list and the backlog share `GET /api/v2/stories`) + the 4 story writes of piece 2 + the doc reads of piece 3 (4 distinct server routes: one doc, its summary and its updated-at share `GET /api/v2/docs/{id}`) + the event stream of B4 (`GET /api/v2/events/stream`, the one stream route: it takes `get_current_user_streaming_or_gateway`)
     # … + `GET /api/v2/me` (story 5215: a row of its own now, and still a hop of the others)
-    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS)
+    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
+    assert _asked_by_the_app(table) == {("POST", "/api/v2/conversations/{conversation_id}/attachments")}
 
 
 async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a_bound_project():
@@ -336,7 +343,7 @@ async def test_10_the_words_of_a_gateway_message_link_only_things_of_the_bound_p
         human = (await w.tokens(email))["access_token"]
         r = await w.client.post(url, headers={"Authorization": f"Bearer {human}"}, json={"content": f"see [Q](entity:story:{theirs})", "mentioned_ids": []})
         assert r.status_code == 201, r.text[:200]
-        # an upload
+        # a file that did not come in through the room's own upload (story 5215: test_5215_paired_pictures_realdb)
         r = await send("pic", attachments=[{"url": "org/x/project/y/chat/z/file.png", "name": "file.png", "content_type": "image/png", "size": 10}])
         assert (r.status_code, _word(r)) == (403, "scope_forbidden")
     finally:

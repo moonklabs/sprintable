@@ -1,0 +1,150 @@
+// story 5215 — one picture in pieces: the nine answers of the contract (§3), the order, and what the person taking it away does.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MESSAGE_BODY_CAP } from './paired-composer';
+import { PICTURE_MAX_BYTES, PIECE_BYTES, PictureSendError, sendPicture, STUCK_MS } from './picture-pieces';
+
+const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 8)) & 255);
+const file = (n: number) => new File([bytes(n)], 'a.jpg', { type: 'image/jpeg' });
+const STORED = { url: 'org/o/chat/c/paired/x.jpg', name: 'a.jpg', content_type: 'image/jpeg', size: 9 };
+const say = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+interface Piece { upload: string; n: number; of: number; bytes: number; sum: string; body: Uint8Array; url: string }
+
+/** the main computer's app as the contract has it; `answer` may speak first */
+function main(answer: (p: Piece, turn: number) => Response | Promise<Response> | null = () => null) {
+  const got: Piece[] = []; let live = 0; let most = 0;
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const u = new URL(url, 'http://x'); const q = u.searchParams;
+    expect([...q.keys()]).toEqual(['upload', 'n', 'of', 'bytes', 'sum']);
+    expect([init.method, new Headers(init.headers).get('content-type')]).toEqual(['POST', 'application/octet-stream']);
+    const p: Piece = { upload: q.get('upload')!, n: Number(q.get('n')), of: Number(q.get('of')), bytes: Number(q.get('bytes')), sum: q.get('sum')!, body: init.body as Uint8Array, url: u.pathname };
+    got.push(p); live += 1; most = Math.max(most, live);
+    try { await Promise.resolve(); return (await answer(p, got.length)) ?? (p.n === p.of - 1 ? say(200, STORED) : say(200, { data: { next: p.n + 1 } })); } finally { live -= 1; }
+  });
+  return { got, fetch, most: () => most };
+}
+const send = (f: File, m: { fetch: (url: string, init: RequestInit) => Promise<Response> }, more: { signal?: AbortSignal; onProgress?: (n: number) => void } = {}) => sendPicture('c1', f, { signal: new AbortController().signal, ...more, fetch: m.fetch });
+const kind = async (p: Promise<unknown>) => p.then(() => 'sent', (e: unknown) => (e instanceof PictureSendError ? e.kind : (e as Error).name));
+/** the sum is worked out off the test's clock: the clock is moved only once the first piece is out */
+const begun = async (m: { got: Piece[] }) => { while (m.got.length === 0) await new Promise((r) => { setImmediate(r); }); };
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('a picture in pieces', () => {
+  it('⭐a piece nobody answers is cut and the picture is given up — also after pieces that were answered; the person taking it away meanwhile is still that', async () => {
+    const never = (init: RequestInit) => new Promise<Response>((_, no) => { init.signal!.addEventListener('abort', () => no(init.signal!.reason)); });
+    const silent = (from: number) => { const m = main(); return { got: m.got, fetch: (url: string, init: RequestInit) => (m.got.length >= from ? (m.got.push({ n: -1 } as Piece), never(init)) : m.fetch(url, init)) }; };
+    const m = silent(1); const sent = kind(send(file(PIECE_BYTES * 3), m)); await begun(m);
+    await vi.advanceTimersByTimeAsync(STUCK_MS - 1000); expect(await Promise.race([sent, Promise.resolve('waiting')])).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1000); expect(await sent).toBe('failed'); expect(m.got).toHaveLength(2);
+    const gone = new AbortController(); const m2 = silent(0); const cut = kind(send(file(9), m2, { signal: gone.signal })); await begun(m2);
+    gone.abort(); expect(await cut).toBe('AbortError'); expect(vi.getTimerCount()).toBe(0);
+  });
+  it('⭐goes in order, one at a time, whole, under one number, and its progress is what the main computer said it has', async () => {
+    const m = main(); const seen: number[] = [];
+    const size = PIECE_BYTES * 2 + 5;
+    expect(await send(file(size), m, { onProgress: (p) => seen.push(p) })).toEqual(STORED);
+    expect(m.got.map((p) => [p.url, p.n, p.of, p.bytes, p.body.length])).toEqual([0, 1, 2].map((n) => ['/api/conversations/c1/picture-pieces', n, 3, size, n < 2 ? PIECE_BYTES : 5]));
+    expect(Buffer.concat(m.got.map((p) => p.body)).equals(Buffer.from(bytes(size)))).toBe(true);
+    expect(new Set(m.got.map((p) => p.upload)).size).toBe(1);
+    expect(m.got[0]!.sum).toBe(createHash('sha256').update(bytes(size)).digest('hex'));
+    expect(m.most()).toBe(1);
+    expect(seen).toEqual([0, 1 / 3, 2 / 3, 1]);
+  });
+
+  it('750 KB is twelve pieces; one byte more, or none, is not begun', async () => {
+    const m = main();
+    await send(file(PICTURE_MAX_BYTES), m);
+    expect(m.got).toHaveLength(12);
+    const none = main();
+    expect(await kind(send(file(PICTURE_MAX_BYTES + 1), none))).toBe('too_large');
+    expect(await kind(send(file(0), none))).toBe('not_a_picture');
+    expect(none.got).toEqual([]);
+  });
+
+  it('⭐a piece that was skipped is sent, from the number the main computer names', async () => {
+    const m = main((p, turn) => (turn === 3 ? say(409, { error: { code: 'piece_expected', next: 1 } }) : null));
+    await send(file(PIECE_BYTES * 3), m);
+    expect(m.got.map((p) => p.n)).toEqual([0, 1, 2, 1, 2]);
+  });
+
+  it.each([[409, 'piece_mismatch'], [422, 'sum_mismatch']])('⭐%i %s: the whole picture once more under a new number, and only once', async (status, code) => {
+    const m = main((_p, turn) => (turn === 2 ? say(status, { error: { code } }) : null));
+    expect(await send(file(PIECE_BYTES * 2), m)).toEqual(STORED);
+    expect(m.got.map((p) => p.n)).toEqual([0, 1, 0, 1]);
+    expect(new Set(m.got.map((p) => p.upload)).size).toBe(2);
+    const never = main((p) => (p.n === 1 ? say(status, { error: { code } }) : null));
+    expect(await kind(send(file(PIECE_BYTES * 2), never))).toBe('failed');
+    expect(never.got).toHaveLength(4);
+  });
+
+  it('⭐«later» is not a failure: the same piece again after the time it names', async () => {
+    const at: number[] = [];
+    const m = main((_p, turn) => { at.push(Date.now()); return turn === 2 ? say(503, { error: { code: 'later', retry_after_ms: 41_000 } }) : turn === 3 ? say(503, { error: { code: 'later' } }) : null; });
+    const p = send(file(PIECE_BYTES * 2), m);
+    await begun(m);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await p).toEqual(STORED);
+    expect(m.got.map((x) => x.n)).toEqual([0, 1, 1, 1]);
+    expect([at[2]! - at[1]!, at[3]! - at[2]!]).toEqual([41_000, 2000]);
+    expect(new Set(m.got.map((x) => x.upload)).size).toBe(1);
+  });
+
+  it('⭐the count of a minute is waited out and the same piece goes again; the count of a day is said at once', async () => {
+    const at: number[] = [];
+    const m = main((p) => { if (p.n === 1) at.push(Date.now()); return p.n === 1 && at.length === 1 ? say(429, { error: { code: 'too_many_pictures', retry_after_seconds: 42 } }) : null; });
+    const p = send(file(PIECE_BYTES * 2), m);
+    await begun(m);
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(await p).toEqual(STORED);
+    expect([m.got.map((x) => x.n), at[1]! - at[0]!]).toEqual([[0, 1, 1], 42_000]);
+    const day = main((x) => (x.n === 1 ? say(429, { error: { code: 'too_many_pictures', retry_after_seconds: 7200 } }) : null));
+    expect(await kind(send(file(PIECE_BYTES * 2), day))).toBe('day_limit');
+    expect(day.got).toHaveLength(2);
+  });
+
+  it('⭐…but not for ever', async () => {
+    const m = main(() => say(503, { error: { code: 'later' } }));
+    const p = kind(send(file(10), m));
+    await begun(m);
+    await vi.advanceTimersByTimeAsync(STUCK_MS + 10_000);
+    expect(await p).toBe('failed');
+  });
+
+  it.each([
+    [501, { error: { code: 'main_too_old' } }, 'main_too_old'], [422, { error: { code: 'X', message: 'not_a_picture' } }, 'not_a_picture'], [413, {}, 'too_large'], [403, {}, 'failed'], [429, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
+    [200, {}, 'failed'], [200, { data: { next: 0 } }, 'failed'], [200, { data: { next: 99 } }, 'failed'], [409, { error: { code: 'piece_expected', next: 0 } }, 'failed'], [409, { error: { code: 'piece_expected' } }, 'failed'],
+  ])('%i %j ends as «%s», asked once', async (status, body, want) => {
+    const m = main(() => say(status, body));
+    expect(await kind(send(file(PIECE_BYTES * 2), m))).toBe(want);
+    expect(m.got).toHaveLength(1);
+  });
+
+  it('⭐taken away: the piece on its way is cut and nothing more goes out — also while it waits', async () => {
+    const away = new AbortController();
+    const m = main((_p, turn) => (turn === 2 ? new Promise<Response>((_, no) => { away.signal.addEventListener('abort', () => no(away.signal.reason as Error)); away.abort(); }) : null));
+    expect(await kind(send(file(PIECE_BYTES * 3), m, { signal: away.signal }))).toBe('AbortError');
+    expect(m.got).toHaveLength(2);
+    const away2 = new AbortController();
+    const m2 = main(() => say(503, { error: { code: 'later', retry_after_ms: 30_000 } }));
+    const p = kind(send(file(10), m2, { signal: away2.signal }));
+    await begun(m2);
+    await vi.advanceTimersByTimeAsync(1000);
+    away2.abort();
+    expect(await p).toBe('AbortError');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(m2.got).toHaveLength(1);
+  });
+});
+
+it('⭐the numbers of the screen are the numbers of the allow table', () => {
+  interface Row { method: string; path: string; query: string[]; content_kind: string; body_cap_bytes: number; hands_on_to?: { file_cap_bytes: number } }
+  const table = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[]; app_rows: Row[] };
+  const pieces = table.app_rows.find((r) => r.path === '/api/conversations/{conversation_id}/picture-pieces')!;
+  expect([pieces.method, pieces.content_kind, pieces.query, pieces.body_cap_bytes, pieces.hands_on_to!.file_cap_bytes])
+    .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum'], PIECE_BYTES, PICTURE_MAX_BYTES]);
+  expect(table.allow.find((r) => r.method === 'POST' && r.path === '/api/conversations/{conversation_id}/messages')!.body_cap_bytes).toBe(MESSAGE_BODY_CAP);
+});

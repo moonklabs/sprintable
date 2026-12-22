@@ -1,7 +1,8 @@
 'use client';
 
-import { WifiOff, RefreshCw } from 'lucide-react';
+import { Wifi, WifiOff, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useSseWasConnected } from '@/lib/realtime/sse-was-connected';
 
 /**
  * story #2987 AC2 후반 — 자동 재연결(§1)이 대부분 소리 없이 복구하지만, 실패하면
@@ -14,6 +15,8 @@ import { useTranslations } from 'next-intl';
  * 두면 문구가 갈라질 위험이 있어 한 컴포넌트로 단일화한다. `polling`이 켜지면(threshold
  * 10s 이상 지속) 문구가 "자동 새로고침 중"으로 바뀐다 — 배너가 뜨는 2s와 폴링이 켜지는
  * 10s 사이 8초 동안도 수동 새로고침 버튼은 항상 함께 그린다(조치 수단 0인 구간 제거).
+ *
+ * story #5215 — 이 탭이 아직 한 번도 연결된 적이 없으면 «끊겼어요»가 아니라 «연결하고 있어요»라고 말한다.
  */
 export interface ConnectionLostBannerProps {
   polling: boolean;
@@ -22,14 +25,16 @@ export interface ConnectionLostBannerProps {
 
 export function ConnectionLostBanner({ polling, onRefresh }: ConnectionLostBannerProps) {
   const t = useTranslations('chats');
+  const wasConnected = useSseWasConnected();
+  const Icon = wasConnected ? WifiOff : Wifi;
   return (
     <div
       data-testid="connection-lost-banner"
       className="flex flex-shrink-0 items-center gap-2 border-b border-warning-border bg-warning-tint px-3 py-2 text-xs text-foreground"
     >
-      <WifiOff className="size-ds-icon-sm flex-shrink-0" />
+      <Icon className="size-ds-icon-sm flex-shrink-0" />
       <span className="flex-1" data-testid="connection-lost-banner-text">
-        {polling ? t('connectionLostPolling') : t('connectionLost')}
+        {wasConnected ? (polling ? t('connectionLostPolling') : t('connectionLost')) : (polling ? t('connectionStartingPolling') : t('connectionStarting'))}
       </span>
       <button
         type="button"

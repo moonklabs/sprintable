@@ -21,10 +21,10 @@ import { carriedFetch } from './carried-fetch';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 interface Row { method: string; path: string; query: string[]; active: boolean }
-const table = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[] };
+const table = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[]; app_rows: Row[] };
 const carried = (method: string, url: string): boolean => {
   const u = new URL(url, 'http://x');
-  return table.allow.some((r) => r.active && r.method === method && new RegExp(`^${r.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(u.pathname) && [...u.searchParams.keys()].every((k) => r.query.includes(k)));
+  return [...table.allow, ...table.app_rows].some((r) => r.active && r.method === method && new RegExp(`^${r.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(u.pathname) && [...u.searchParams.keys()].every((k) => r.query.includes(k)));
 };
 
 const ME: PairedMe = { id: '11111111-1111-4111-8111-111111111111', org_id: '22222222-2222-4222-8222-222222222222', project_id: '33333333-3333-4333-8333-333333333333', project_name: '첫 프로젝트', name: '나', role: 'member' };
@@ -37,6 +37,7 @@ const LINES = [
   line(1, '보통 글'),
   line(2, '가리키는 글 [걷기 스토리](entity:story:77777777-7777-4777-8777-777777777777) https://example.com/x'),
   line(3, '파일', { attachments: [{ url: 'https://files.invalid/a.pdf', type: 'application/pdf', name: '계획서.pdf', size: 10 }] }),
+  line(9, '사진과 영상', { attachments: [{ url: 'org/o/chat/c/notes.txt', content_type: 'text/plain', name: '메모.txt', size: 1 }, { url: 'org/o/chat/c/cap.png', content_type: 'image/png', name: '캡처.png', size: 10 }, { url: 'org/o/chat/c/v.mp4', content_type: 'video/mp4', name: '영상.mp4', size: 10 }] }),
   line(4, '에이전트의 글', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' }, agent_wake: [{ agent_id: AGENT, name: '도우미' }] }),
   // (a link that is all of its paragraph: the web draws a card there, which reads the thing)
   line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
@@ -99,6 +100,15 @@ describe('every request of these screens is a row of the table', () => {
     for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 스토리']) expect(text()).toContain(name); // its name, and no card
     expect(asked.filter((a) => a.url.includes('88888888'))).toEqual([]);
     expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a picture is drawn, called by its message and its place among the attachments; a file and a video keep the line that says where they can be seen', async () => {
+    await open(`/chats/${ROOM}`);
+    const frames = [...document.querySelectorAll('[data-attachment-image]')].map((e) => [e.getAttribute('data-name'), e.getAttribute('data-stored-url')]);
+    expect(frames).toEqual([['캡처.png', `/api/conversations/${ROOM}/messages/66666666-6666-4666-8666-666666666669/attachments/1/content`]]);
+    const lines = [...document.querySelectorAll('[data-testid="on-main-computer-file"]')].map((e) => e.textContent ?? '');
+    for (const name of ['계획서.pdf', '메모.txt', '영상.mp4']) expect(lines.some((l) => l.includes(name))).toBe(true);
+    expect(lines).toHaveLength(3);
   });
 
   it('a room of two, with an agent (the web asks for the session of its computer there)', async () => {

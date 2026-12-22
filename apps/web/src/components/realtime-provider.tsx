@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from 'react';
 import { useSseMultiplexer, type SseMultiplexerHandle } from '@/lib/realtime/sse-multiplexer';
+import { SseWasConnectedContext } from '@/lib/realtime/sse-was-connected';
 
 // story #2078(E-ARCH 0단계) — presence · notification · chat이 각자 EventSource를 열어 탭당 연결이 3~4개였다. 이 Provider가 탭당 1개만 열고 세 훅이
 // 이름별로 구독만 얹는다.
@@ -49,7 +50,7 @@ export function RealtimeProvider({ currentTeamMemberId, children }: RealtimeProv
   return (
     <SseMultiplexerContext.Provider value={multiplexer}>
       <SseConnectedContext.Provider value={multiplexer.connected}>
-        {children}
+        <SseWasConnectedContext.Provider value={multiplexer.wasConnected}>{children}</SseWasConnectedContext.Provider>
       </SseConnectedContext.Provider>
     </SseMultiplexerContext.Provider>
   );

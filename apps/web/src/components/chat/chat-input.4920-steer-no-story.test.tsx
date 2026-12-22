@@ -128,3 +128,18 @@ describe('ChatInput STEER — the work item is optional (story 4920)', () => {
     expect(enMessages.chats.steerNeedTarget.length).toBeGreaterThan(0);
   });
 });
+
+it('⭐the line of a plain send that failed is gone when an instruction goes out (story 5215: it is not about this one)', async () => {
+  const onSend = vi.fn(async () => { throw new Error('down'); });
+  await act(async () => { root.render(withIntl(<ChatInput threadId="c1" onSend={onSend} currentTeamMemberId="me" participants={PARTICIPANTS} projectId="p1" />)); });
+  await act(async () => { setValue(textarea(), '이제 A로 가자'); });
+  await act(async () => { sendBtn().click(); }); await settle();
+  expect(container.textContent).toContain(C.sendFailed);
+  let answer!: (r: Response) => void;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/api/events/publish' ? new Promise<Response>((r) => { answer = r; }) : new Response(JSON.stringify({ data: [] })))));
+  await act(async () => { toggle().click(); });
+  await act(async () => { setValue(targetSelect(), 'u1'); });
+  await act(async () => { sendBtn().click(); }); await settle();
+  expect(container.textContent).not.toContain(C.sendFailed);   // (while it is on its way too)
+  await act(async () => { answer(new Response(JSON.stringify({ data: { id: 'm1' } }), { status: 201 })); }); await settle();
+});

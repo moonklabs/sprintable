@@ -76,6 +76,9 @@ async def test_01_me_of_a_project_binding_is_the_bindings_organization_and_proje
         assert body["project_name"], body
         # nothing of the account's settings: a second computer is not a settings screen
         assert body["email"] is None and body["has_password"] is None and body["totp_enabled"] is None and body["linked_providers"] == [], body
+        # and the whole list of what it says: a field added to `me` later is empty here until someone decides that a second computer may read it (story 5215)
+        assert {k for k, v in body.items() if v not in (None, [])} == {"id", "org_id", "project_id", "project_name", "user_id", "name", "type", "role", "is_active"}, body
+        assert set(body) == {"id", "org_id", "project_id", "project_name", "user_id", "name", "type", "role", "is_active", "email", "has_password", "totp_enabled", "linked_providers"}, body
         # a header may name only the bound organization elsewhere; /me itself reads nothing else
         again = await _call(w, s["tok"], "GET", "/api/v2/me", headers={"X-Org-Id": str(s["other_org"]), "X-Project-Id": str(s["q"])})
         assert again.status_code == 200 and again.json()["org_id"] == str(s["org"]) and again.json()["project_id"] == str(s["p"]), again.text[:300]

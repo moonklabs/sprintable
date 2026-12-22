@@ -6,6 +6,8 @@ import { Lock, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { OnMainComputerLine } from './on-main-computer-line';
 
 /**
  * a54ddc16 — 첨부 이미지 auth-gated 렌더. public 직링크 대신 서명 라우트
@@ -27,7 +29,7 @@ import { fetchWithAuth } from '@/lib/db/client';
  * 동시다발 fetch가 몰리는 것을 막는다(대화 진입 체감 저하의 또 다른 축).
  */
 
-type State = 'idle' | 'fetching' | 'ok' | 'expired' | 'denied';
+type State = 'idle' | 'fetching' | 'ok' | 'expired' | 'denied' | 'elsewhere';
 
 interface AttachmentImageProps {
   storedUrl: string;
@@ -46,6 +48,7 @@ const FRAME_CLASS = 'relative flex h-32 w-60 max-w-full items-center justify-cen
 
 export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpen }: AttachmentImageProps) {
   const t = useTranslations('chats');
+  const chatOnly = useChatOnlyScreen();
   const [state, setState] = useState<State>('idle');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const retriedRef = useRef(false);
@@ -63,7 +66,7 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
         return;
       }
       if (!res.ok) {
-        setState('expired');
+        setState(chatOnly && res.status === 415 ? 'elsewhere' : 'expired'); // (story 5215, `paired-chat/pictures.ts` NOT_SHOWN_HERE: «load again» would only say the same)
         return;
       }
       const json = (await res.json()) as { data?: { url?: string } };
@@ -77,7 +80,7 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
     } catch {
       setState('expired');
     }
-  }, [storedUrl, conversationId, storyId]);
+  }, [storedUrl, conversationId, storyId, chatOnly]);
 
   useEffect(() => {
     retriedRef.current = false;
@@ -119,6 +122,7 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
   if (state === 'idle' || state === 'fetching') {
     return <div ref={rootRef} className={`${FRAME_CLASS} animate-pulse`} aria-busy="true" aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt} />;
   }
+  if (state === 'elsewhere') return <OnMainComputerLine what="file" words={alt} />;
   if (state === 'denied') {
     return (
       <div className={`${FRAME_CLASS} flex-col gap-1.5 text-muted-foreground`} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
