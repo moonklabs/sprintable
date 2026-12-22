@@ -16,6 +16,7 @@
  */
 import { fetchWithAuth } from '@/lib/db/client';
 import { CHAT_API_PREFIX } from '@/lib/chat-api-prefix';
+import { movedToOf } from '@/lib/chat-attachment-error';
 import { newClientNonce, sentMessageFromAnswer } from '@/hooks/use-chat-sse';
 
 interface ParticipantLike { member_id?: unknown; type?: unknown; resolved?: unknown; departed?: unknown }
@@ -73,8 +74,9 @@ export async function findSoleAgentDm(projectId: string, selfMemberId: string): 
  * `sent` — the server made the message · `refused` — the server answered no (nothing was made: a retry is safe) · `unknown` — no answer (a network error or the
  * time limit): the message may or may not exist. The server only echoes `client_nonce` (it does not de-duplicate by it), so a retry after `unknown` could post the
  * line twice — the screen says «check the chat first» instead of offering a blind retry.
+ * `{ movedTo }` — refused because the organization lives on another server now (story 5225 · its address, '' when not known): a retry cannot help.
  */
-export type SendOutcome = 'sent' | 'refused' | 'unknown';
+export type SendOutcome = 'sent' | 'refused' | 'unknown' | { movedTo: string };
 
 /**
  * sends `text` to the conversation as the chat's own composer does (`POST {CHAT_API_PREFIX}/{id}/messages`, through fetchWithAuth).
@@ -89,7 +91,10 @@ export async function sendInstruction(conversationId: string, text: string): Pro
       body: JSON.stringify({ content: text, client_nonce: newClientNonce() }),
       timeoutMs: SEND_TIMEOUT_MS,
     });
-    if (!res.ok) return 'refused';
+    if (!res.ok) {
+      const movedTo = movedToOf(await res.json().catch(() => null));
+      return movedTo === null ? 'refused' : { movedTo };
+    }
     // the server made the message: from here on this is a success whatever the answer's body looks like — a failure shown now would keep the text and a
     // retry would post it a second time. The answer only carries `agent_wake` (story #4761): remembered by message id, so the DM the person lands on draws
     // «this agent has to be woken» under the message (no «sent, and nothing happens»); an unreadable answer just loses that line.

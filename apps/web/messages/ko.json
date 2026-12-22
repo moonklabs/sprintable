@@ -14,6 +14,14 @@
     "description": "찾으시는 페이지가 없거나 옮겨졌어요",
     "cta": "홈으로"
   },
+  "movedOrg": {
+    "title": "이 워크스페이스는 옮겨졌어요.",
+    "body": "여기서는 읽기만 할 수 있어요. 이제 {address}에서 써 주세요.",
+    "bodyNoAddress": "여기서는 읽기만 할 수 있어요. 새 주소는 관리자에게 물어봐 주세요.",
+    "open": "새 주소 열기",
+    "sendRefused": "이 워크스페이스는 옮겨져서 보내지 않았어요. 쓰던 글은 그대로 있어요 — {address}에서 보내 주세요.",
+    "sendRefusedNoAddress": "이 워크스페이스는 옮겨져서 보내지 않았어요. 쓰던 글은 그대로 있어요 — 새 주소는 관리자에게 물어봐 주세요."
+  },
   "common": {
     "backgroundJobSlow": "시간이 걸리고 있어요 — 창을 닫아도 계속 처리돼요",
     "aiNotConnected": "이 서버에는 AI가 연결되어 있지 않아요",
@@ -2248,6 +2256,8 @@
     "deleteConfirmDesc": "이 작업은 되돌릴 수 없어요. 지금 바로 모든 기기에서 로그아웃되고 다시 로그인할 수 없으며, 30일 뒤 개인정보가 익명화돼요.",
     "deleteSessionEnded": "세션이 만료됐어요 — 다시 로그인한 뒤 삭제해 주세요.",
     "deleteFailed": "계정을 삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+    "deleteMovedOrg": "{name} 워크스페이스는 새 주소({address})로 옮겨져 이 서버에서는 읽기만 돼요. 그래서 여기서는 계정을 삭제할 수 없어요.",
+    "deleteMovedOrgNoAddress": "{name} 워크스페이스는 다른 서버로 옮겨져 이 서버에서는 읽기만 돼요. 그래서 여기서는 계정을 삭제할 수 없어요.",
     "deleteOwnedOrgsTitle": "아래 조직을 먼저 처리해야 계정을 삭제할 수 있어요. 해당 조직으로 전환한 뒤 처리해 주세요.",
     "deleteOwnedOrgWithOthers": "{name} · 다른 구성원이 있어요 — 다른 소유자를 정하거나 조직을 삭제해 주세요",
     "deleteOrgSubscription": "{name} · 활성 구독이 있어요 — 먼저 구독을 취소해 주세요",

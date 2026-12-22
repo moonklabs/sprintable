@@ -38,6 +38,7 @@ from app.models.gate import Gate
 from app.models.publication_command import PublicationCommand
 from app.services.provider_call_mark import provider_client
 from app.services.publication_command import create_or_get_publication_command, retry_dead_letter_command
+from app.services.moved_org import stays_here
 
 _ADS_BOOST_GATE_TYPE = "ads_boost"
 _ADS_BOOST_CONTENT_KIND = "ads_boost"
@@ -515,6 +516,7 @@ async def process_due_ads_boost_starts(db: AsyncSession, *, now=None) -> dict[st
             Gate.status == "approved",
             Gate.sealed_ads_starts_at.isnot(None),
             Gate.sealed_ads_starts_at <= now,
+            stays_here(Gate.org_id),  # story 5225
             ~select(AdsBoostRun.id).where(AdsBoostRun.gate_id == Gate.id).exists(),
         )
         .order_by(Gate.sealed_ads_starts_at.asc())

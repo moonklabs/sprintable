@@ -41,6 +41,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.embedding import Embedding
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +153,7 @@ async def _claim_batch(session: AsyncSession, limit: int) -> list[tuple[uuid.UUI
             Embedding.status == "pending",
             and_(Embedding.status == "failed", Embedding.retry_count < _MAX_RETRY_COUNT),
             and_(Embedding.status == "processing", Embedding.updated_at < lease_cutoff),
-        ))
+        ), stays_here(Embedding.org_id))  # story 5225
         .order_by(Embedding.created_at.asc())
         .limit(limit)
         .with_for_update(skip_locked=True)

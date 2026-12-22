@@ -144,7 +144,7 @@ describe('POST /api/conversations/{id}/attachments — a second computer\'s pict
   const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x00, 0x80]);
   const picture = () => new File([bytes], '사진.heic', { type: 'image/heic' });
   const stored = { url: `org/${ORG}/chat/${CONV}/paired/x.jpg`, name: '사진.jpg', content_type: 'image/jpeg', size: 9, width: 1, height: 1 };
-  beforeEach(() => { getServerSession.mockResolvedValue({ access_token: TOKEN }); });
+  beforeEach(() => { getServerSession.mockResolvedValue(null); }); // (no cookie, so no session: what the real one answers to a second computer — held with the real one in lib/gateway-lines-open.5215.test.ts)
 
   it('⭐goes to the backend with its own token and the four headers, and the backend\'s answer comes back — nothing is put into storage here', async () => {
     room(stored, 201);
@@ -199,10 +199,10 @@ describe('POST /api/conversations/{id}/attachments — a second computer\'s pict
     expect(putObject).not.toHaveBeenCalled();
   });
 
-  it('⭐a person who is signed in goes the way they always went, whatever the request\'s header looks like', async () => {
+  it('⭐a person who is signed in goes the way they always went (their request carries no gateway token)', async () => {
     getServerSession.mockResolvedValue({ access_token: 'a-person' });
     room({ project_id: null, org_id: ORG, attachment_path_prefix: `org/${ORG}/chat/${CONV}/` });
-    const res = await send(new File([new Uint8Array(750 * 1024 + 1)], 'a.pdf', { type: 'application/pdf' }));
+    const res = await send(new File([new Uint8Array(750 * 1024 + 1)], 'a.pdf', { type: 'application/pdf' }), { Authorization: 'Bearer sk_live_x' });
     expect(res.status).toBe(200);
     expect(putObject).toHaveBeenCalledTimes(1);
     expect(backendFetch.mock.calls.every((c) => ((c[1] as RequestInit | undefined)?.method ?? 'GET') === 'GET')).toBe(true);

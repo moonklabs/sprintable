@@ -38,6 +38,7 @@ from app.services.l2_heuristics import (
     TriggerDecision,
 )
 from app.services.workflow_readiness_matrix import READINESS_MATRIX
+from app.services.moved_org import moved_orgs
 
 logger = logging.getLogger(__name__)
 
@@ -442,7 +443,10 @@ class L2TriggerWorker:
 
         한 결정의 실패가 배치 전체를 막지 않도록 결정 단위 격리(실패 시 rollback 후 계속).
         """
+        gone = await moved_orgs(db) if firings else {}
         for decision, org_id in firings:
+            if org_id in gone:
+                continue  # story 5225: nobody is woken here for an organization that lives elsewhere now
             try:
                 await self._fire_one(db, decision, org_id)
             except Exception as exc:

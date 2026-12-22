@@ -58,7 +58,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ conversation_id: string }> },
 ): Promise<Response> {
-  const session = await getServerSession();
+  // story 5215 — a second computer carries a gateway session token as `Authorization: Bearer` and no cookie (the same order as api/event-stream): it is handed to the backend as it is; the backend verifies it.
+  const gatewayToken = gatewayBearer(request.headers.get('authorization'));
+  const session = gatewayToken ? { access_token: gatewayToken } : await getServerSession();
   if (!session?.access_token) return ApiErrors.unauthorized();
 
   const { conversation_id } = await params;
@@ -67,8 +69,7 @@ export async function POST(
   if (!(file instanceof File)) {
     return NextResponse.json({ error: { message: 'file is required' } }, { status: 400 });
   }
-  // (the SESSION is the second computer's, not only a header that looks like one: a person who is signed in goes the way they always went)
-  if (gatewayBearer(request.headers.get('authorization')) === session.access_token) return storePairedPicture(request, session.access_token, conversation_id, file);
+  if (gatewayToken) return storePairedPicture(request, gatewayToken, conversation_id, file);
   if (file.size > MAX_ATTACHMENT_SIZE) {
     return NextResponse.json({ error: { message: 'attachment too large (max 100MB)' } }, { status: 413 });
   }

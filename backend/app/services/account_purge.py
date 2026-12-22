@@ -17,6 +17,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.moved_org import STAYS_HERE_SQL
+
 #: the days between «delete» and the purge (the copy says 30; the deletion endpoint and this job read the same number)
 ACCOUNT_PURGE_GRACE_DAYS = 30
 PURGE_BATCH = 200
@@ -37,6 +39,11 @@ async def purge_deleted_accounts(session: AsyncSession, *, now: datetime | None 
         {"cutoff": cutoff, "batch": batch},
     )).all()
     ids = [r[0] for r in rows]
+    # story 5225: a person's row in an organization that was moved is read-only here — the account itself is anonymized all the same, and the row's name goes on the first run after the switch is off
+    await session.execute(text(
+        "UPDATE members SET name = NULL, avatar_url = NULL, handle = NULL WHERE type = 'human' AND (name IS NOT NULL OR avatar_url IS NOT NULL OR handle IS NOT NULL)"
+        f" AND user_id IN (SELECT id FROM users WHERE anonymized_at IS NOT NULL) AND {STAYS_HERE_SQL}"
+    ))
     if not ids:
         return 0
     arg = {"ids": ids}
@@ -50,7 +57,7 @@ async def purge_deleted_accounts(session: AsyncSession, *, now: datetime | None 
         {**arg, "now": now},
     )
     await session.execute(
-        text("UPDATE members SET name = NULL, avatar_url = NULL, handle = NULL WHERE type = 'human' AND user_id = ANY(CAST(:ids AS uuid[]))"),
+        text("UPDATE members SET name = NULL, avatar_url = NULL, handle = NULL WHERE type = 'human' AND user_id = ANY(CAST(:ids AS uuid[])) AND " + STAYS_HERE_SQL),
         arg,
     )
     await session.execute(text("UPDATE auth_migrations SET firebase_uid = NULL WHERE user_id = ANY(CAST(:ids AS uuid[]))"), arg)  # the row stays: its `auth_valid_after` keeps the old access tokens dead

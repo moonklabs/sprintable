@@ -46,6 +46,12 @@ def _make_org_row(
     return _OrgRow(id=org_id, name=name, slug=slug, plan=plan, role=role, timezone=timezone)
 
 
+@pytest.fixture(autouse=True)
+def nothing_moved(monkeypatch):
+    """story 5225: the list also says which organizations were moved to another server (asked of a real database in test_5225_moved_org_http_and_jobs_realdb.py)"""
+    monkeypatch.setattr("app.routers.organizations.moved_orgs", AsyncMock(return_value={}))
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"

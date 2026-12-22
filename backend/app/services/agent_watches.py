@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent_watch import AgentWatch, DeployServing, GithubPullRequest
 from app.models.event import Event
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +206,7 @@ def _live():
 async def _waiting(
     db: AsyncSession, condition: str, *, org_id: uuid.UUID | None = None, repo: str | None = None, pr: int | None = None,
 ) -> list[AgentWatch]:
-    q = select(AgentWatch).where(AgentWatch.condition == condition, _live())
+    q = select(AgentWatch).where(AgentWatch.condition == condition, _live(), stays_here(AgentWatch.org_id))  # story 5225
     if org_id is not None:
         q = q.where(AgentWatch.org_id == org_id)
     if repo is not None:

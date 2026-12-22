@@ -17,6 +17,7 @@ from app.models.team import TeamMember
 from app.models.user import RefreshToken, User
 from app.schemas.subscription import AccountDeleteResponse
 from app.services.account_purge import ACCOUNT_PURGE_GRACE_DAYS
+from app.services.moved_org import moved_orgs
 
 router = APIRouter(prefix="/api/v2/account", tags=["account", "Organization"])
 
@@ -126,7 +127,7 @@ async def _plan_organizations(session: AsyncSession, uid: uuid.UUID, *, lock: bo
     (closing would delete someone's visible data). Agents are `members` rows, not seats: not counted.
     The organizations that CLOSE with the person's account (nobody else active in them) and the ones that BLOCK the deletion — `reason`
     `other_members` (the person is the only active owner and others are in it: hand it over) or `active_subscription` (a closing organization with a paid/in-flight subscription:
-    cancel it first). `lock` locks the organization rows in id order (the deletion); the preview does not."""
+    cancel it first) or `moved` (story 5225: the organization lives on another server and its rows — the person's seat too — take no change here; `moved_to` says where). `lock` locks the organization rows in id order (the deletion); the preview does not."""
     from app.repositories.organization import OrganizationRepository
 
     if lock:
@@ -155,11 +156,14 @@ async def _plan_organizations(session: AsyncSession, uid: uuid.UUID, *, lock: bo
         {"uid": str(uid)},
     )).all()
     repo = OrganizationRepository(session)
+    moved = await moved_orgs(session)
     closing: list[dict] = []
     blocked: list[dict] = []
     for row in rows:
         entry = {"id": str(row.id), "name": row.name}
-        if row.other_members == 0:
+        if row.id in moved:
+            blocked.append({**entry, "reason": "moved", "moved_to": moved[row.id].moved_to})
+        elif row.other_members == 0:
             if await repo._has_active_or_in_flight_subscription(row.id):
                 blocked.append({**entry, "reason": "active_subscription"})
             else:

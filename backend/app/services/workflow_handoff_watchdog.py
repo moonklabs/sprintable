@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.agent_gateway import AgentEventCursor
 from app.models.event import Event
 from app.models.workflow_line import WorkflowLineStepRun
+from app.services.moved_org import stays_here
 
 _OPEN_DELIVERY = ("queued", "delivered")
 DEFAULT_STUCK_MINUTES = 10
@@ -85,6 +86,7 @@ async def reconcile_handoffs(
         select(WorkflowLineStepRun).where(
             WorkflowLineStepRun.delivery_status.in_(_OPEN_DELIVERY),
             WorkflowLineStepRun.created_at < cutoff,
+            stays_here(WorkflowLineStepRun.org_id),  # story 5225
         ).limit(_WATCHDOG_BATCH_SIZE).with_for_update(skip_locked=True)
     )).scalars().all()
 

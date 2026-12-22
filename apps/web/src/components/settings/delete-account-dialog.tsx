@@ -10,7 +10,7 @@ import { fetchWithAuth } from '@/lib/db/client';
 import { useFlatHref } from '@/hooks/use-flat-href';
 
 interface PlannedOrg { id: string; name: string }
-interface BlockingOrg extends PlannedOrg { reason: 'other_members' | 'active_subscription' }
+interface BlockingOrg extends PlannedOrg { reason: 'other_members' | 'active_subscription' | 'moved'; moved_to?: string }
 interface OrgPlan { closing: PlannedOrg[]; blocked: BlockingOrg[] }
 
 /** story #4752 — the confirmation of «계정 삭제».
@@ -22,6 +22,7 @@ interface OrgPlan { closing: PlannedOrg[]; blocked: BlockingOrg[] }
  *  - an organization where nobody else is active CLOSES with the account («함께 닫히는 조직: …»);
  *  - an organization with other people where the person is the only owner, or one that would close but has an active subscription, BLOCKS the deletion: each is named with what to do and a
  *    way to the screen that does it (members: hand over ownership · billing: cancel the subscription), and «삭제 확인» is off until it is dealt with.
+ *  - story 5225: an organization that was moved to another server takes no change here (the person's seat neither), so it blocks too: the window says why and where it went.
  *  The server is the judge either way: the same list comes back as 409 `ORG_BLOCKS_ACCOUNT_DELETE` if the preview was stale or could not be read.
  *
  *  Ends: ok → login page (the server signed the person out of everything); 404 → no such live account any more (already deleted): the same way out; `REAUTHENTICATION_REQUIRED` →
@@ -68,6 +69,8 @@ export function DeleteAccountDialog({ onClose, onDeleted }: { onClose: () => voi
   };
 
   const blocked = plan.blocked.length > 0;
+  const moved = plan.blocked.filter((o) => o.reason === 'moved'); // story 5225: nothing the person can do here — said apart from the ones they can deal with
+  const toDeal = plan.blocked.filter((o) => o.reason !== 'moved');
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !deleting) onClose(); }}>
       <DialogContent className="max-w-sm" showCloseButton={false} initialFocus={cancelRef} aria-labelledby={titleId}>
@@ -80,11 +83,16 @@ export function DeleteAccountDialog({ onClose, onDeleted }: { onClose: () => voi
             {t('deleteClosingOrgs', { names: plan.closing.map((o) => o.name).join(', ') })}
           </p>
         ) : null}
-        {blocked ? (
+        {moved.map((o) => (
+          <Banner key={o.id} tone="failed">
+            <span data-testid="delete-account-moved-org">{o.moved_to ? t('deleteMovedOrg', { name: o.name, address: o.moved_to }) : t('deleteMovedOrgNoAddress', { name: o.name })}</span>
+          </Banner>
+        ))}
+        {toDeal.length > 0 ? (
           <div className="flex flex-col gap-2" data-testid="delete-account-blocking-orgs">
             <Banner tone="failed">{t('deleteOwnedOrgsTitle')}</Banner>
             <ul className="list-disc space-y-1 pl-5 text-ds-body text-ds-ink [overflow-wrap:anywhere]">
-              {plan.blocked.map((o) => (
+              {toDeal.map((o) => (
                 <li key={o.id}>{o.reason === 'active_subscription' ? t('deleteOrgSubscription', { name: o.name }) : t('deleteOwnedOrgWithOthers', { name: o.name })}</li>
               ))}
             </ul>

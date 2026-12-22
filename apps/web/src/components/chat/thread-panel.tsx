@@ -23,6 +23,7 @@ import { fetchWithAuth } from '@/lib/db/client';
 import { parseCursorMeta } from '@/lib/pagination';
 import { throwIfTooLong } from '@/lib/message-too-long';
 import { useToast } from '@/components/ui/toast';
+import { throwForFailedResponse } from '@/lib/chat-attachment-error';
 import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
 import { announceChatMessageDeleted, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { actorRowLabels } from '@/lib/member-display';
@@ -252,7 +253,7 @@ export function ThreadPanel({
       body: JSON.stringify(body),
     });
     await throwIfTooLong(res, false); // story 5215 (a reply carries no file)
-    if (!res.ok) throw new Error('Failed to send thread reply');
+    if (!res.ok) await throwForFailedResponse(res, 'Failed to send thread reply'); // story 5225 — a moved organization's refusal keeps its reason
     const raw = await res.json() as Record<string, unknown>;
     accepted(attemptKey);
     const msg = sentMessageFromAnswer(raw); // story #4430 — the send answer's `delivery` on the sender's own line

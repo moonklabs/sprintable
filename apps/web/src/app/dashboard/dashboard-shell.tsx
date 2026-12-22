@@ -45,6 +45,7 @@ import { isPanelPath } from '@/components/desktop-panel/panel-path';
 import { TeamPresenceToggleProvider } from '@/components/presence/team-presence-toggle';
 import { useShellBandsHeight } from '@/components/nav/shell-bands-height';
 import { ActivationChecklistBanner } from '@/components/dashboard/activation-checklist-banner';
+import { MovedOrgBanner } from '@/components/dashboard/moved-org-banner';
 import { HomeModelProvider } from '@/components/home/home-model-provider';
 import { NavRailWithHomeBadge } from '@/components/home/home-nav-rail';
 import { useShellListScrollMemory } from '@/hooks/use-shell-list-scroll-memory';
@@ -315,6 +316,10 @@ function ScrollShell({
         )}
         {/* 4913 셸 — 띠 셋을 한 칸에 담아 높이를 잰다(useShellBandsHeight → --shell-bands-h → --shell-chrome-h). 칸 자체는 모양이 없다: 띠마다 `empty:hidden`이라 다 비면 높이 0. */}
         <div ref={bandsRef} data-shell-bands>
+        {/* story 5225 — first: nothing written on this server is kept any more */}
+        <div className="px-3 pt-3 empty:hidden">
+          <MovedOrgBanner />
+        </div>
         <div className="px-3 pt-3 empty:hidden">
           <ActivationChecklistBanner />
         </div>
@@ -604,6 +609,7 @@ export function DashboardShell({
     return (
       <ToastProvider>
         <DashboardCtx.Provider value={{ ...ctxValue, inShell: false }}>
+          <div className="px-3 pt-3 empty:hidden"><MovedOrgBanner /></div>
           <RefreshProvider>{children}</RefreshProvider>
         </DashboardCtx.Provider>
       </ToastProvider>

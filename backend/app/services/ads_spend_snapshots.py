@@ -31,6 +31,7 @@ from app.models.ads_boost_run import AdsBoostRun
 from app.models.gate import Gate
 from app.models.insight_snapshot import InsightSnapshot
 from app.services.meta_ads_campaign import SPEND_CURRENCY_ERROR_CODES, MetaAdsCampaignError
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -652,6 +653,7 @@ async def process_due_ads_spend_snapshots(db: AsyncSession, *, now: datetime | N
         select(InsightSnapshot).where(
             InsightSnapshot.status == "pending", InsightSnapshot.due_at <= now,
             InsightSnapshot.channel.in_(_PAID_CHANNELS),
+            stays_here(InsightSnapshot.org_id),  # story 5225
         ).order_by(InsightSnapshot.due_at.asc())
         .limit(BATCH_SIZE)
         .with_for_update(skip_locked=True)

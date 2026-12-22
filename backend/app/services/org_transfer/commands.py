@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.database import Base
+from app.services import moved_org as moved
 from app.services.org_transfer.access import NotOrgOwnerError
 from app.services.org_transfer.blob_files import BlobReadError, FileWriteError
 from app.services.org_transfer.bundle import BundleError, BundleReader
@@ -35,7 +36,7 @@ class Table:
 
 @dataclass
 class CommandResult:
-    command: str  # "export" | "import"
+    command: str  # "export" | "import" | "moved on" | "moved off" | "moved status"
     ok: bool
     summary: str
     dry_run: bool = False
@@ -203,4 +204,48 @@ async def import_command(
             r.notes.append(f"the activity worker's position was put past the imported activities ({rep.l2_cursor['from']} → {rep.l2_cursor['to']}) so it does not read them as new")
     if dry_run:
         r.notes.append("a dry run: no row and no file was written; run again without --dry-run to take it in")
+    return r
+
+
+async def moved_on_command(engine: AsyncEngine, *, org: str, moved_to: str, app_is_stopped: bool = False, billing_continues: bool = False) -> CommandResult:
+    """story 5225: the organization lives at `moved_to` now — refuse every write to it here. On already: made anew with this address (and on the tables that came since)."""
+    org_id = await resolve_organization(engine, org)
+    if org_id is None:
+        return _refused("moved on", f"no organization {org!r} on this server — nothing was changed")
+    try:
+        state, tables = await moved.switch_on(engine, org_id, moved_to, app_is_stopped=app_is_stopped, billing_continues=billing_continues)
+    except moved.MovedOrgError as e:
+        return (_failed if e.problem in ("locked", "sending") else _refused)("moved on", str(e))
+    r = CommandResult("moved on", True, f"{org!r} ({org_id}) is read-only on this server now: it lives at {state.moved_to}")
+    r.notes.append(f"{tables} tables refuse a write to its rows; reading, signing in and every other organization go on as before")
+    if billing_continues:
+        r.notes.append("billing was not looked at (--billing-continues): a subscription or payment it has here goes on being charged")
+    r.notes.append("take it away with: python -m app.services.org_transfer moved off " + org)
+    return r
+
+
+async def moved_off_command(engine: AsyncEngine, *, org: str) -> CommandResult:
+    org_id = await resolve_organization(engine, org)
+    if org_id is None:
+        return _refused("moved off", f"no organization {org!r} on this server — nothing was changed")
+    try:
+        n = await moved.switch_off(engine, org_id)
+    except moved.MovedOrgError as e:
+        return (_failed if e.problem == "locked" else _refused)("moved off", str(e))
+    return CommandResult("moved off", True, f"{org!r} ({org_id}) takes writes on this server again ({n} triggers removed)")
+
+
+async def moved_status_command(engine: AsyncEngine) -> CommandResult:
+    async with engine.connect() as conn:
+        state = await moved.moved_orgs(conn)
+        orgs = Base.metadata.tables["organizations"]
+        slugs = dict((await conn.execute(select(orgs.c.id, orgs.c.slug).where(orgs.c.id.in_(list(state))))).all()) if state else {}
+        open_ = {i: await moved.uncovered_tables(conn, i) for i in state}
+    if not state:
+        return CommandResult("moved status", True, "no organization of this server is marked as moved")
+    r = CommandResult("moved status", True, f"{len(state)} organization(s) of this server are read-only: they live elsewhere now")
+    r.tables.append(Table("moved organizations", ["organization", "id", "lives at", "since", "tables not covered"], [[slugs.get(i, "?"), str(i), m.moved_to or "?", m.since or "?", len(open_[i])] for i, m in state.items()]))
+    for i, names in open_.items():
+        if names:
+            r.notes.append(f"{slugs.get(i, i)}: a write to {', '.join(names)} is NOT refused (the table came after the switch) — run «moved on» again")
     return r
