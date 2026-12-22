@@ -24,7 +24,6 @@ interface Row { method: string; path: string; query: string[]; active: boolean }
 const table = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[] };
 const carried = (method: string, url: string): boolean => {
   const u = new URL(url, 'http://x');
-  if (method === 'GET' && url === '/api/me') return true; // (its row is the next PR of this story)
   return table.allow.some((r) => r.active && r.method === method && new RegExp(`^${r.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(u.pathname) && [...u.searchParams.keys()].every((k) => r.query.includes(k)));
 };
 
@@ -43,6 +42,7 @@ const LINES = [
   line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
   line(6, '두 문단\n\n[링크뿐인 산출물](entity:artifact:88888888-8888-4888-8888-888888888882)'),
   line(7, '[링크뿐인 스토리](entity:story:88888888-8888-4888-8888-888888888883)'),
+  line(8, '그림 ![바깥 그림](https://example.com/p.png) 그리고 [![링크 속 그림](https://example.com/q.png)](https://example.com/page) 또 ![여기 그림](/local.png)'),
 ];
 
 let asked: { method: string; url: string }[];
@@ -122,6 +122,17 @@ describe('nothing on the screen leads nowhere', () => {
     expect(document.querySelector('[data-testid="on-main-computer-file"]')?.textContent).toContain('계획서.pdf');
     expect(text()).toContain('걷기 스토리');
     expect([...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => h!.startsWith('/') && !h!.startsWith('/chats'))).toEqual([]);
+  });
+
+  it('a picture from outside is a link by its description, not a broken picture; inside a link, or with no web address, it is the words alone', async () => {
+    await open(`/chats/${ROOM}`);
+    expect([...document.querySelectorAll('img')].map((i) => i.getAttribute('src')).filter((s) => s?.includes('example.com') || s?.includes('local.png'))).toEqual([]);
+    const to = (words: string) => [...document.querySelectorAll('a')].filter((a) => a.textContent === words).map((a) => a.getAttribute('href'));
+    expect(to('바깥 그림')).toEqual(['https://example.com/p.png']);
+    expect(to('링크 속 그림')).toEqual(['https://example.com/page']);
+    expect(document.querySelector('a a')).toBeNull();
+    expect(to('여기 그림')).toEqual([]);
+    expect(text()).toContain('여기 그림');
   });
 
   it('the menu of my own message offers no «delete» (its request is not carried)', async () => {

@@ -32,6 +32,7 @@ import { useReadingPanelStack } from './use-reading-panel-stack';
 import { ReadingPanelOrigin, ReadingPanelProvider } from './reading-panel-context';
 import { buildChatReturnToken, withChatReturn } from '@/lib/chat-return-href';
 import { readingPanelLayout } from './reading-panel-layout';
+import { createReadMark } from './read-mark';
 import type { ChatMessage, DeliveryMode, SendAttachment } from '@/hooks/use-chat-sse';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { normalizeToMessage, sentMessageFromAnswer, useChatSse, type SseWorkingPayload } from '@/hooks/use-chat-sse';
@@ -460,21 +461,14 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // setGateByKey를 ThreadPanel에도 그대로 물려줘(아래 렌더부) 스레드 답글의 결재카드도 같은
   // 장부·같은 캐시로 잡힌다.
   useGateBatchFetch(chatOnly ? NO_MESSAGES : messages, requestedGateIdsRef, setGateByKey);
-  // story #1977: mark-read 중복 POST 가드 — 이미 이 up_to까지 보냈으면 재전송 안 함(멱등이라
-  // 서버는 안전하지만, 스크롤/신규메시지마다 매번 쏘는 낭비 방지).
-  const markedReadUpToRef = useRef<string | null>(null);
-  const markRead = useCallback((upToIso: string) => {
-    if (markedReadUpToRef.current && markedReadUpToRef.current >= upToIso) return;
-    markedReadUpToRef.current = upToIso;
-    fetch(`${apiPrefix}/${threadId}/read`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ up_to: upToIso }),
-    }).catch(() => {
-      // 실패 시 재시도 허용 — 다음 스크롤/신규메시지 트리거가 다시 시도(§4-3 GREATEST 래칫이라 안전).
-      markedReadUpToRef.current = null;
-    });
-  }, [apiPrefix, threadId]);
+  // story #1977: 같은 지점까지의 읽음은 한 번만 보낸다 · story 5215: 실패한 답(401 · 503 포함)은 간격을 두고 몇 번만 다시 보낸다 — read-mark.ts
+  const readMark = useMemo(() => createReadMark((upTo) => fetch(`${apiPrefix}/${threadId}/read`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ up_to: upTo }),
+  })), [apiPrefix, threadId]);
+  useEffect(() => { readMark.start(); return () => readMark.stop(); }, [readMark]);
+  const markRead = readMark.mark;
 
   const scrollToBottom = useCallback((smooth = false) => {
     bottomRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant' });
