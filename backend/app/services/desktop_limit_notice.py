@@ -849,9 +849,9 @@ async def sweep_due_lifts(db: AsyncSession) -> int:
     to `_lifted` inside its own savepoint; the caller commits."""
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=LIFT_HOLD_SEC)
     due = (await db.execute(
-        select(DesktopSession.id).where(
+        select(DesktopSession.id).join(DesktopSetup, DesktopSetup.id == DesktopSession.setup_id).where(
             DesktopSession.limit_cleared_at.is_not(None), DesktopSession.limit_cleared_at <= cutoff, DesktopSession.limited.is_not(True), DesktopSession.state != "stopped",
-            stays_here(select(DesktopSetup.org_id).where(DesktopSetup.id == DesktopSession.setup_id).scalar_subquery()),  # story 5225 (the notice is a chat line)
+            stays_here(DesktopSetup.org_id),  # story 5225 (the notice is a chat line)
         ).order_by(DesktopSession.limit_cleared_at.asc()).limit(50)
     )).scalars().all()
     told = 0

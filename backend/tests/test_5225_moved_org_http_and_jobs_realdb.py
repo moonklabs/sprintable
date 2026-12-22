@@ -251,7 +251,7 @@ async def test_nothing_is_sent_out_for_a_moved_organization_and_the_others_go_as
     one's is not even begun (its new server does it; here it would go out and leave no trace)"""
     from app.core import database as dbm
     from app.core.database import Base
-    from app.services import ads_boost_execution, background_jobs, delivery_dispatcher, newsletter_send_execution, publication_command
+    from app.services import ads_boost_execution, background_jobs, delivery_dispatcher, desktop_limit_notice, newsletter_send_execution, publication_command
 
     async with own_database(moved_database) as eng:
         T = Base.metadata.tables
@@ -270,6 +270,12 @@ async def test_nothing_is_sent_out_for_a_moved_organization_and_the_others_go_as
                 await c.execute(T["channel_publications"].insert().values(id=uuid.uuid4(), org_id=o["org"], gate_id=post, version_id=uuid.uuid4(), connection_id=uuid.uuid4(), channel="threads", status="container_created", created_at=due - dt.timedelta(minutes=5)))
                 await c.execute(T["delivery_jobs"].insert().values(id=uuid.uuid4(), org_id=o["org"], kind="org_webhook", payload={}, status="pending"))
                 await c.execute(T["background_jobs"].insert().values(id=uuid.uuid4(), org_id=o["org"], kind="channel_video_confirm", status="pending", requested_by_member_id=o["owner_member"]))
+                # «working again» of a computer: a chat line. Two sessions each: the organization is the computer's, one step away from the session's row
+                setup = uuid.uuid4()
+                await c.execute(T["desktop_setups"].insert().values(id=setup, org_id=o["org"], device_name="mac", code_challenge="c", code_hash=setup.hex, expires_at=due))
+                for key in ("s-1", "s-2"):
+                    await c.execute(T["desktop_sessions"].insert().values(id=uuid.uuid4(), setup_id=setup, agent_member_id=o["owner_member"], session_key=key, runtime="claude", state="working", state_at=due,
+                                                                          last_report_seq=1, limited=False, limit_cleared_at=due))
         await M.switch_on(eng, a["org"], NEW)
         begun: dict[str, list] = {}
 
@@ -285,6 +291,7 @@ async def test_nothing_is_sent_out_for_a_moved_organization_and_the_others_go_as
         monkeypatch.setattr(publication_command, "command_worst_case_seconds", one_second)
         monkeypatch.setattr(newsletter_send_execution, "request_newsletter_send_command", note("newsletter"))
         monkeypatch.setattr(ads_boost_execution, "request_ads_boost_start", note("ad"))
+        monkeypatch.setattr(desktop_limit_notice, "_lifted", note("working again"))
         monkeypatch.setattr(dbm, "async_session_factory", lambda: AsyncSession(eng, expire_on_commit=False))
         monkeypatch.setitem(background_jobs.HANDLERS, "channel_video_confirm", object())
         monkeypatch.setattr(background_jobs, "_worst_seconds", lambda _kind: 1)
@@ -292,10 +299,11 @@ async def test_nothing_is_sent_out_for_a_moved_organization_and_the_others_go_as
             await publication_command.process_due_publication_commands(s)
             await newsletter_send_execution.process_due_newsletter_sends(s)
             await ads_boost_execution.process_due_ads_boost_starts(s)
+            assert await desktop_limit_notice.sweep_due_lifts(s) == 2
             while (job := await background_jobs._claim_next(s, remaining_seconds=100, skipped=set())) is not None:
                 begun.setdefault("job", []).append(job.org_id)
         begun["webhook"] = [j["org_id"] for j in await delivery_dispatcher._claim_batch()]
-        assert begun == {"post": [b["org"], b["org"]], **{k: [b["org"]] for k in ("newsletter", "ad", "job", "webhook")}}
+        assert begun == {"post": [b["org"], b["org"]], "working again": [b["org"], b["org"]], **{k: [b["org"]] for k in ("newsletter", "ad", "job", "webhook")}}
         async with eng.connect() as c:
             commands = {o["org"]: sorted((await c.execute(text("SELECT status FROM publication_commands WHERE org_id = :o"), {"o": o["org"]})).scalars()) for o in (a, b)}
         assert commands == {a["org"]: ["blocked", "pending"], b["org"]: ["in_progress", "in_progress", "pending"]}
