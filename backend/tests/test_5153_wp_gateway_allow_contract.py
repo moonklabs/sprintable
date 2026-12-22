@@ -27,7 +27,7 @@ CELLS_READ = ("query", "response_kind")
 CELLS_WRITE = ("response_kind", "idempotency")
 
 # the approved shape of the table: changing the allowed groups or the set of rows is a reviewed change to THIS file as well as to the JSON
-APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream']
+APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
     ('GET', '/api/conversations/{conversation_id}'),
@@ -44,6 +44,7 @@ APPROVED_ROWS = {
     ('GET', '/api/docs/{id}/summary'),
     ('GET', '/api/docs/{id}/updated-at'),
     ('GET', '/api/event-stream'),
+    ('GET', '/api/me'),
     ('GET', '/api/stories'),
     ('GET', '/api/stories/backlog'),
     ('GET', '/api/stories/{id}'),
@@ -446,7 +447,13 @@ ACTIVE_ROWS = {
     ("GET", "/api/docs"), ("GET", "/api/docs/{id}"), ("GET", "/api/docs/{id}/summary"), ("GET", "/api/docs/{id}/updated-at"), ("GET", "/api/docs/{id}/revisions"), ("GET", "/api/docs/preview"),
     # story 5153 ① (B4): the event stream — its query cell and its scope cell are filled from the server tests of 5216 S5 (test_5216_gateway_recheck_realdb.py test_08 · 09 · 10 · 16)
     ("GET", "/api/event-stream"),
+    # story 5215: who the paired person is (the chat screens of a second computer ask it first), from the server tests of 5216 A
+    ("GET", "/api/me"),
 }
+# story 5215: the one row whose bound key may be absent, and only for a binding of the whole organization (which has no project to name)
+OMITTABLE_WHOLE_ORG = {("GET", "/api/conversations"): ["project_id"]}
+# a route that declares a key naming the person's seat: it is never carried, and it is named as rejected so that the classification stays complete
+REJECTED_SEAT_KEYS = {("GET", "/api/me"): {"member_id"}}
 
 
 def test_the_table_carries_nothing_until_a_row_is_complete():
@@ -636,12 +643,14 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         assert len(set(q)) == len(q), f"{where}: a key is listed twice"
         assert all(QUERY_KEY.match(k) for k in q + list(rejected)), f"{where}: a key outside [a-z_]{{1,40}} can never be carried as written"
         seat_key, seat_test = SEAT_KEY_EXCEPTIONS.get((r["method"], r["path"]), (None, None))
-        assert not ((set(q) | set(rejected)) - {seat_key}) & FORBIDDEN_QUERY_KEYS, f"{where}: a key that names who or which organization asks is never a row key"
+        assert not (set(q) - {seat_key}) & FORBIDDEN_QUERY_KEYS and (set(rejected) & FORBIDDEN_QUERY_KEYS) == REJECTED_SEAT_KEYS.get((r["method"], r["path"]), set()), f"{where}: a key that names who or which organization asks is never a row key"
         if seat_key:
             assert seat_key in q and seat_key not in bound, f"{where}: the seat key is carried and never bound (the door has no seat to bind)"
             assert seat_test in (ROOT / "backend" / "tests" / "test_5216_gateway_recheck_realdb.py").read_text(encoding="utf-8"), f"{where}: the test that holds the seat rule must exist"
             assert seat_test.split("_a_gateway")[0] in r["resource_scope_check"].split("Tested:")[-1], f"{where}: the scope cell's «Tested:» sentence names the test that holds the seat rule"
         assert set(bound) <= set(q) and len(set(bound)) == len(bound), f"{where}: every bound key is one of the row's keys"
+        assert r.get("query_bound_omittable_whole_org") == OMITTABLE_WHOLE_ORG.get((r["method"], r["path"])), f"{where}: only the list of conversations may leave its bound project out (a whole-organization binding) — another row is a reviewed change"
+        assert set(r.get("query_bound_omittable_whole_org", [])) <= set(bound), f"{where}: only a bound key can be omittable"
         assert not (set(q) & set(rejected)), f"{where}: a key is both carried and rejected"
         assert all(isinstance(v, str) and len(v) >= 20 for v in rejected.values()), f"{where}: a rejected key needs its reason"
         if r["kind"] == "read":  # a write row's backend_path is the one the body test already holds to the real model (its handlers also use zod and proxyToFastapiWithParams)
@@ -653,7 +662,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 6 + 10 + 7 + 6 + 1, "the six conversation reads, the ten write rows, the seven story reads, the six doc reads and the event stream have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 6 + 10 + 7 + 6 + 1 + 1, "the six conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream and `me` have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
@@ -837,4 +846,4 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
         else:
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
-    assert seen == {"envelope": 21, "proxy_json": 10, "event_stream": 1}, seen  # 10 = six conversation reads + three conversation writes + the doc PATCH
+    assert seen == {"envelope": 22, "proxy_json": 10, "event_stream": 1}, seen  # 10 = six conversation reads + three conversation writes + the doc PATCH
