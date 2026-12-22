@@ -29,6 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.recipe_repeat_schedule import RecipeRepeatSchedule
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -295,7 +296,7 @@ async def process_recipe_repeat_ticks(db: AsyncSession) -> dict[str, int]:
     now = datetime.now(timezone.utc)
     rows = (await db.execute(
         select(RecipeRepeatSchedule)
-        .where(RecipeRepeatSchedule.status == "active", RecipeRepeatSchedule.next_run_at <= now)
+        .where(RecipeRepeatSchedule.status == "active", RecipeRepeatSchedule.next_run_at <= now, stays_here(RecipeRepeatSchedule.org_id))  # story 5225
         .order_by(RecipeRepeatSchedule.next_run_at.asc())
         .limit(_TICK_BATCH_SIZE)
         .with_for_update(skip_locked=True)

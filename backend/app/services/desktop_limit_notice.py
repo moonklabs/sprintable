@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.desktop_relay import DesktopSession
 from app.models.desktop_setup import DesktopSetup
 from app.services import redis_shared
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -850,6 +851,7 @@ async def sweep_due_lifts(db: AsyncSession) -> int:
     due = (await db.execute(
         select(DesktopSession.id).where(
             DesktopSession.limit_cleared_at.is_not(None), DesktopSession.limit_cleared_at <= cutoff, DesktopSession.limited.is_not(True), DesktopSession.state != "stopped",
+            stays_here(select(DesktopSetup.org_id).where(DesktopSetup.id == DesktopSession.setup_id).scalar_subquery()),  # story 5225 (the notice is a chat line)
         ).order_by(DesktopSession.limit_cleared_at.asc()).limit(50)
     )).scalars().all()
     told = 0

@@ -66,6 +66,8 @@ class MyOrganizationResponse(BaseModel):
     role: str
     # story 46da6450 — OrganizationResponse.timezone과 동일 의미.
     timezone: str | None = None
+    # story 5225: this organization lives on another server now and is read-only here — the address of that server ("": moved, the address is not known). null = it lives here.
+    moved_to: str | None = None
 
 
 class UpdateOrganization(BaseModel):

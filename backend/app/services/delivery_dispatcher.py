@@ -34,6 +34,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
 
+from app.services.moved_org import stays_here
+
 logger = logging.getLogger(__name__)
 
 _BATCH_SIZE = 20
@@ -61,7 +63,7 @@ async def _claim_batch(limit: int = _BATCH_SIZE) -> list[dict]:
     async with async_session_factory() as session:
         candidate_ids = (
             select(DeliveryJob.id)
-            .where(DeliveryJob.status == "pending")
+            .where(DeliveryJob.status == "pending", stays_here(DeliveryJob.org_id))  # story 5225
             .order_by(DeliveryJob.created_at.asc())
             .limit(limit)
             .with_for_update(skip_locked=True)

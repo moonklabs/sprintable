@@ -43,6 +43,7 @@ interface OrgMembership {
   // story #3674 — GET /api/v2/organizations 응답에 이미 실려오던 필드(BE #46da6450), FE가
   // 안 읽고 있었을 뿐. 「현재 org」의 timezone을 찾는 데만 쓴다(아래 currentOrgTimezone).
   timezone?: string | null;
+  moved_to?: string | null; // story 5225
 }
 
 /** story #4490 (Kadir 4903) — the body never renders by itself: it hands back the screen and whose session it is, and the
@@ -145,6 +146,7 @@ async function AuthenticatedLayoutBody({
     orgName: o.name,
     orgSlug: o.slug,
     role: o.role,
+    movedTo: o.moved_to ?? null,
   }));
   // story #3674 — 「현재 org」(me.org_id)의 timezone. rawOrgs에서 그 org를 찾아서만 뽑는다
   // (OrgSwitcherItem은 스위처 UI 전용 공유 타입이라 안 건드린다 — 이 값은 그 목록과 무관하게

@@ -312,7 +312,7 @@ async def test_get_trust_scores_endpoint_200():
     app.dependency_overrides[get_current_user] = override_auth
 
     try:
-        with patch("app.routers.trust_scores.is_caller_member", new_callable=AsyncMock, return_value=True):
+        with patch("app.routers.trust_scores.is_caller_member", new_callable=AsyncMock, return_value=True), patch("app.services.trust_score.moved_org", AsyncMock(return_value=None)):  # story 5225: the organization was not moved
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
                 resp = await c.get(f"/api/v2/trust-scores?member_id={MEMBER_ID}")
         assert resp.status_code == 200

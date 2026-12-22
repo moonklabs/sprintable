@@ -23,6 +23,7 @@ if config.config_file_name is not None:
 
 from app.core.database import Base
 from app.core.migration_lock_timeout import apply_lock_timeout, migration_lock_timeout_ms
+from app.services.moved_org import MIGRATION_SETTING
 import app.models  # noqa: F401 — register all models with metadata
 
 target_metadata = Base.metadata
@@ -60,6 +61,7 @@ def run_migrations_offline() -> None:
     )
     with context.begin_transaction():
         context.execute(f"SET lock_timeout = {migration_lock_timeout_ms()}")   # story #4873: the SQL script of `--sql` carries the limit too
+        context.execute(f"SET {MIGRATION_SETTING} = 'on'")   # story 5225: and what lets a migration change the rows of an organization that moved away
         context.run_migrations()
 
 
@@ -108,6 +110,7 @@ def run_migrations_online() -> None:
             connection.commit()
             # NOTE: no return — continue to the incremental path to apply post-baseline migrations.
 
+        connection.exec_driver_sql(f"SET {MIGRATION_SETTING} = 'on'")  # story 5225: a migration may change the rows of an organization that moved away (nobody else may); committed with the next line
         apply_lock_timeout(connection)  # again: the baseline snapshot's pg_dump preamble ends with `SET lock_timeout = 0`
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

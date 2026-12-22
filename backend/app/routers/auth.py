@@ -69,6 +69,7 @@ from app.models.project import OrgMember, Project
 from app.models.team import TeamMember
 from app.models.login_audit_log import LoginAuditLog
 from app.models.user import RefreshToken, User
+from app.services.moved_org import moved_org, stays_here
 
 router = APIRouter(prefix="/api/v2/auth", tags=["auth", "Organization"])
 logger = logging.getLogger(__name__)
@@ -1087,7 +1088,9 @@ async def _build_app_metadata(
             "projects": await _user_projects_claim(user, session),
         }
 
-    if member and member.user_id is None:
+    # story 5225: an organization that was moved is read-only here, and a person of it still signs in (to read, and to be told where it went) — its two writes below are not begun at all (asked first: a
+    # refused statement would end the whole sign-in)
+    if member and member.user_id is None and await moved_org(session, member.org_id) is None:
         # AC3-5 ②: team_members가 뷰(0088) — ORM mutation+flush(UPDATE view 실패) 대신 members 앵커 UPDATE.
         # member.user_id is None은 사실상 미발현(뷰 휴먼 브랜치 user_id 채워짐); 레거시 미링크분만 보정.
         await session.execute(update(Member).where(Member.id == member.id).values(user_id=user.id))
@@ -1106,6 +1109,7 @@ async def _build_app_metadata(
                 invite_email_key_sql(OrgInvite.email) == invite_email_key(user.email),
                 OrgInvite.status == "pending",
                 OrgInvite.expires_at > now,
+                stays_here(OrgInvite.organization_id),
             ).order_by(OrgInvite.created_at.asc(), OrgInvite.id).limit(1)
         )
         org_inv = org_inv_result.scalar_one_or_none()

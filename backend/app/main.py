@@ -13,12 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from limits.errors import StorageError
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy.exc import DBAPIError, PendingRollbackError
 
 from app.core.config import settings
 from app.core.db_error_redaction import safe_exception_text
 from app.core.logging_config import configure_logging
 from app.core.rate_limit import limiter
 from app.models.conversation import MessageContentTooLong
+from app.services import moved_org
 
 # story #2179(2026-07-24, 오르테가군 판정) 근본수정 — 예전엔 `APP_ENV` 문자열 비교로 JSON
 # 로그 여부를 갈랐다("development"가 아니면 JSON). 그런데 JSON 로그가 필요한 진짜 조건은
@@ -354,6 +356,13 @@ _HTTP_CODE_MAP: dict[int, str] = {
 }
 
 
+def _moved_answer(exc: BaseException) -> HTTPException | None:
+    """story 5225 — the database refused a write to an organization that lives on another server now: the ONE place that becomes an answer (423 `ORG_MOVED` + `moved_to`), whatever wrote and however the route
+    dressed the error"""
+    refusal = moved_org.refusal_behind(exc)
+    return HTTPException(status_code=moved_org.MOVED_STATUS, detail=refusal) if refusal is not None else None
+
+
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     # story #2003(Phase B P1-a, E-A2A-PROTO): /rpc는 JSON-RPC 2.0 엔드포인트라 auth 실패
@@ -361,9 +370,12 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
     # 핸들러 try/except 밖(dependency 단계/조기 호출)에서 raise 돼 REST 엔벨로프 대신 JSON-RPC
     # error envelope으로 렌더해야 한다. 경로 정밀 매치(`is_a2a_rpc_path`)라 이 파일의 다른 라우트
     # (agent-card.json 등)는 전혀 영향받지 않는다 — 아래 mapped/REST 분기는 그대로 유지.
+    if exc.status_code >= 400 and exc.status_code != moved_org.MOVED_STATUS:
+        exc = _moved_answer(exc) or exc  # (a route that turned the refusal into an answer of its own: a 409, a 500)
     if a2a.is_a2a_rpc_path(request.url.path):
-        message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-        return await a2a.build_rpc_error_response(request, exc.status_code, message)
+        if exc.status_code == moved_org.MOVED_STATUS:  # (JSON-RPC over HTTP is always a 200: what the status and the `error` object say elsewhere is in `data` here)
+            return await a2a.build_rpc_error_response(request, exc.status_code, exc.detail["message"], {k: v for k, v in exc.detail.items() if k != "message"})
+        return await a2a.build_rpc_error_response(request, exc.status_code, exc.detail if isinstance(exc.detail, str) else str(exc.detail))
 
     mapped = _HTTP_CODE_MAP.get(exc.status_code, f"HTTP_{exc.status_code}")
     detail = exc.detail
@@ -383,6 +395,16 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
         content={"data": None, "error": error, "meta": None},
         headers=exc.headers,
     )
+
+
+@app.exception_handler(DBAPIError)
+@app.exception_handler(PendingRollbackError)
+async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """story 5225 — a refused write to a moved organization; every other database error goes on to `unhandled_exception_handler`, as before"""
+    moved = _moved_answer(exc)
+    if moved is None:
+        raise exc
+    return await http_exception_handler(request, moved)
 
 
 from app.services.agent_action import OpenScreenRequired, request_open_screen  # noqa: E402  (story 5041 B6)
@@ -496,6 +518,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     로그 한 줄·응답 봉투 `error.error_id`·`unhandled_error_events` 행 셋에 같은 값으로
     싣는다 — 셋을 나중에 그 id로 상관시킬 수 있다. DB 기록은 best-effort(실패해도
     이 500 응답 자체는 그대로 나간다, record_unhandled_error_event 참고)."""
+    if (moved := _moved_answer(exc)) is not None:  # story 5225 (a commit that was refused comes here straight from CommitBeforeResponseMiddleware)
+        return await http_exception_handler(request, moved)
     error_id = uuid.uuid4()
     _logger.exception(
         "Unhandled exception on %s %s [error_id=%s]: %s", request.method, request.url.path, error_id, exc

@@ -20,6 +20,7 @@ from app.schemas.human_api_key import (
     HumanApiKeyResponse,
 )
 from app.schemas.me import MeResponse, UpdateMe
+from app.services.moved_org import MOVED_STATUS, moved_org, refusal_answer
 
 # story 4714 AC6: `GET /api/v2/me` 404 «Member not found» says WHY in a machine-readable `reason` (the web proxy reads only that):
 #   no_membership         — this person has no live organization membership ANYWHERE (a brand-new account): the onboarding is where they go;
@@ -88,6 +89,9 @@ async def _resolve_current_human_member(
                 OrgMember.user_id == user_id, OrgMember.org_id == org_id, OrgMember.deleted_at.is_(None),
             )
         )).scalar_one_or_none()
+        moved = await moved_org(session, org_id) if org_member is not None else None
+        if moved is not None:  # story 5225: read-only here — the anchor is not made (and without it the person has no key: an anchor is what a key hangs on)
+            raise HTTPException(status_code=MOVED_STATUS, detail=refusal_answer(moved))
         if org_member is not None and await ensure_human_member(session, org_member.id):
             member = await session.get(Member, org_member.id)
     if member is None:
@@ -102,7 +106,12 @@ async def list_my_api_keys(
 ) -> list[HumanApiKeyResponse]:
     """story #1940 — 셀프서브: 내 개인 API 키 목록. 다른 사람 키는 애초에 조회 대상에 없다
     (member_id=본인으로 고정 — path에 임의 id를 안 받으므로 IDOR 표면 자체가 없음)."""
-    member = await _resolve_current_human_member(auth, session)
+    try:
+        member = await _resolve_current_human_member(auth, session)
+    except HTTPException as e:
+        if e.status_code == MOVED_STATUS:
+            return []  # reading goes on in a moved organization
+        raise
     repo = HumanApiKeyRepository(session)
     keys = await repo.list_by_member(member.id)
     return [HumanApiKeyResponse.model_validate(k) for k in keys]

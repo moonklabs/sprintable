@@ -38,6 +38,7 @@ from app.services.provider_call_mark import (
 )
 
 from app.services.publish_error_body import preflight_error_facts
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -1469,6 +1470,7 @@ async def _sweep_stuck_container_created_publications(db: AsyncSession, *, now: 
         select(ChannelPublication).where(
             ChannelPublication.status == "container_created",
             ChannelPublication.created_at < threshold,
+            stays_here(ChannelPublication.org_id),  # story 5225: its command would be refused, and the whole tick with it
         )
     )).scalars().all()
 
@@ -1550,6 +1552,7 @@ async def _recover_interrupted_commands(db: AsyncSession, *, now: datetime) -> i
         select(PublicationCommand.id).where(
             PublicationCommand.status == "in_progress",
             func.coalesce(PublicationCommand.claimed_at, PublicationCommand.updated_at) < threshold,
+            stays_here(PublicationCommand.org_id),  # story 5225
         ).order_by(PublicationCommand.created_at.asc()).limit(BATCH_SIZE)
     )).scalars().all()
     await db.commit()
@@ -1644,6 +1647,7 @@ async def process_due_publication_commands(
                 (PublicationCommand.scheduled_at.is_(None)) | (PublicationCommand.scheduled_at <= claim_now),
                 (PublicationCommand.next_attempt_at.is_(None)) | (PublicationCommand.next_attempt_at <= claim_now),
                 PublicationCommand.id.not_in(over_budget_ids) if over_budget_ids else true(),
+                stays_here(PublicationCommand.org_id),  # story 5225: an organization that was moved publishes from its new server
             ).order_by(PublicationCommand.created_at.asc())
             .limit(1)
             .with_for_update(skip_locked=True)

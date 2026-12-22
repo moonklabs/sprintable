@@ -40,6 +40,7 @@ from app.models.hypothesis import Hypothesis, HypothesisStoryLink
 from app.models.pm import Story
 from app.services.org_time import get_org_timezone
 from app.services.outcome_scorer import score_epic_outcome, score_ga4_outcome
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,7 @@ async def score_hypotheses(session: AsyncSession) -> dict[str, Any]:
         select(Hypothesis).where(
             Hypothesis.measure_after <= now,
             Hypothesis.status.in_(["active", "measuring"]),
+            stays_here(Hypothesis.org_id),  # story 5225
         )
     )).scalars().all()
 

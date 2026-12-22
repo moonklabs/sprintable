@@ -43,6 +43,7 @@ from app.models.participation import Participation, ParticipationRole
 from app.models.pm import Story
 from app.models.trust_snapshot import OrgMemberTrustSnapshot
 from app.models.verdict import Verdict
+from app.services.moved_org import moved_org
 
 DEFAULT_WINDOW_DAYS = 90
 SNAPSHOT_DEDUP_HOURS = 24
@@ -252,6 +253,8 @@ async def compute_and_snapshot(
     result = await compute_member_trust_scores(
         session, org_id, member_id, role_key, window_days, include_legacy=include_legacy,
     )
+    if await moved_org(session, org_id) is not None:
+        return result  # story 5225: the organization lives elsewhere — this read answers, and keeps nothing
     dedup_cutoff = datetime.now(timezone.utc) - timedelta(hours=SNAPSHOT_DEDUP_HOURS)
     for score in result["scores"]:
         recent = await session.execute(

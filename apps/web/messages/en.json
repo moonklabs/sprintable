@@ -14,6 +14,14 @@
     "description": "The page you're looking for doesn't exist or has moved",
     "cta": "Back to home"
   },
+  "movedOrg": {
+    "title": "This workspace has moved.",
+    "body": "You can only read here. Write at {address} from now on.",
+    "bodyNoAddress": "You can only read here. Ask your admin for the new address.",
+    "open": "Open the new address",
+    "sendRefused": "This workspace has moved, so your message was not sent. Your text is still here — send it at {address}.",
+    "sendRefusedNoAddress": "This workspace has moved, so your message was not sent. Your text is still here — ask your admin for the new address."
+  },
   "common": {
     "backgroundJobSlow": "This is taking a while — it keeps processing even if you close this page.",
     "aiNotConnected": "No AI is connected to this server",
@@ -2248,6 +2256,8 @@
     "deleteConfirmDesc": "This cannot be undone. You are signed out of every device right away and cannot sign in again, and after 30 days your personal data is anonymized.",
     "deleteSessionEnded": "Your session has expired — sign in again, then delete the account.",
     "deleteFailed": "Couldn't delete the account. Please try again in a moment.",
+    "deleteMovedOrg": "The {name} workspace has moved to {address} and is read-only on this server, so the account can't be deleted here.",
+    "deleteMovedOrgNoAddress": "The {name} workspace has moved to another server and is read-only here, so the account can't be deleted here.",
     "deleteOwnedOrgsTitle": "Deal with the organizations below before you delete your account. Switch to each one to do it.",
     "deleteOwnedOrgWithOthers": "{name} · other people are in it — name another owner or delete the organization",
     "deleteOrgSubscription": "{name} · has an active subscription — cancel it first",

@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.conversation import ConversationMessage
 from app.models.hitl import HitlRequest
 from app.services.i18n_catalog import t
+from app.services.moved_org import STAYS_HERE_SQL
 
 logger = logging.getLogger(__name__)
 
@@ -713,7 +714,8 @@ async def sweep(session: AsyncSession) -> dict[str, int]:
     expired = (await session.execute(
         text(
             "UPDATE agent_hitl_requests SET status = 'rejected', response_text = 'expired', responded_at = now() "
-            "WHERE request_type = :rt AND status = 'pending' AND deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at <= now() RETURNING id"
+            "WHERE request_type = :rt AND status = 'pending' AND deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at <= now() "
+            f"AND {STAYS_HERE_SQL} RETURNING id"  # story 5225
         ),
         {"rt": REQUEST_TYPE},
     )).scalars().all()
@@ -722,7 +724,7 @@ async def sweep(session: AsyncSession) -> dict[str, int]:
             "UPDATE agent_hitl_requests SET status = 'pending', responded_by = NULL, responded_at = NULL, "
             "metadata = jsonb_set(metadata, '{execution}', CAST(:ex AS jsonb), true) "
             "WHERE request_type = :rt AND status = 'approved' AND deleted_at IS NULL AND metadata->'execution'->>'state' = 'running' "
-            "AND responded_at < now() - make_interval(secs => :stale) RETURNING id"
+            f"AND responded_at < now() - make_interval(secs => :stale) AND {STAYS_HERE_SQL} RETURNING id"
         ),
         {"rt": REQUEST_TYPE, "stale": RUNNING_STALE_AFTER.total_seconds(), "ex": json.dumps({"state": "failed", "reason": "unfinished", "retry": True})},
     )).scalars().all()

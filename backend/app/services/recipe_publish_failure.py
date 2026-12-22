@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.gate import Gate
 from app.models.publication_command import PublicationCommand
+from app.services.moved_org import stays_here
 
 
 @dataclass(frozen=True)
@@ -213,7 +214,7 @@ async def deliver_pending_stop_notices(db: AsyncSession, *, limit: int = 50) -> 
 
     ids = (await db.execute(
         select(PublicationCommand.id)
-        .where(PublicationCommand.stop_notice_state == STOP_NOTICE_PENDING)
+        .where(PublicationCommand.stop_notice_state == STOP_NOTICE_PENDING, stays_here(PublicationCommand.org_id))  # story 5225
         .order_by(PublicationCommand.updated_at.asc())
         .limit(limit)
     )).scalars().all()

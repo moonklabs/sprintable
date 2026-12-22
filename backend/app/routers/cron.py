@@ -29,6 +29,7 @@ from app.services.agent_onboarding_config import resolve_locale
 from app.services.email import render_email_shell, send_email
 from app.services.email_copy import AU_WARN_COPY, STORAGE_WARN_COPY
 from app.services.storage import get_storage_provider
+from app.services.moved_org import refusal_behind, stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ async def hitl_timeouts(
                 HitlRequest.status == "pending",
                 HitlRequest.expires_at.is_not(None),
                 HitlRequest.expires_at < now,
+                stays_here(HitlRequest.org_id),  # story 5225
                 HitlRequest.request_type != "agent_action",  # story 5041: its own pass below — a declined ask says so to the agent, the same as a press that finds it expired
             )
         )
@@ -480,6 +482,7 @@ async def score_ga4_outcomes(
     scored: list[dict] = []
     failed: list[dict] = []
     deferred: list[dict] = []
+    moved: list[dict] = []
 
     try:
         # ① 읽기 — 값만 들고 트랜잭션을 끝낸다(행 객체를 들고 외부 호출로 가지 않음).
@@ -495,6 +498,7 @@ async def score_ga4_outcomes(
                     model.outcome_status == "pending",
                     model.measure_after.isnot(None),
                     model.measure_after <= now,
+                    stays_here(model.org_id),  # story 5225
                     *extra,
                 )
             )).all()
@@ -592,11 +596,14 @@ async def score_ga4_outcomes(
                 scored.append({"type": kind, "id": str(row_id), "outcome_status": scoring["outcome_status"]})
             except Exception as exc:
                 await session.rollback()
+                if refusal_behind(exc) is not None:  # story 5225: moved while this run was measuring — skipped, not failed (the next run does not pick it at all)
+                    moved.append({"type": kind, "id": str(row_id)})
+                    continue
                 logger.warning("%s scoring failed id=%s: %s", kind, row_id, exc)
                 failed.append({"type": kind, "id": str(row_id), "error": str(exc)})
 
         return _ok({
-            "scored": scored, "failed": failed, "deferred": deferred,
+            "scored": scored, "failed": failed, "deferred": deferred, "moved": moved,
             "total": len(scored) + len(failed),
         })
     except Exception as exc:
@@ -778,7 +785,7 @@ async def assets_grace_hard_delete(
         cutoff = datetime.now(timezone.utc) - timedelta(days=_ASSET_GRACE_DAYS)
         targets = (await session.execute(
             select(Asset.id, Asset.container, Asset.object_path)
-            .where(Asset.deleted_at.is_not(None), Asset.deleted_at < cutoff)
+            .where(Asset.deleted_at.is_not(None), Asset.deleted_at < cutoff, stays_here(Asset.org_id))  # story 5225: the row could not go, so its file stays too
             .limit(500)
         )).all()
         await session.commit()
@@ -970,7 +977,7 @@ async def storage_usage_warn(
     try:
         now = datetime.now(timezone.utc)
         subs = list((await session.execute(
-            select(OrgSubscription).where(OrgSubscription.status == "active")
+            select(OrgSubscription).where(OrgSubscription.status == "active", stays_here(OrgSubscription.org_id))  # story 5225: no mail about a server it left
         )).scalars().all())
         # story #2906(선생님 확定 2026-08-21) — SSOT를 offering_versions로 이관(check_storage_capacity와
         # 동일 소스, 구 twin(plan_tier_limits) 결별). 이관 전엔 「경고 임계(이 cron)≠거부 임계(#2906
@@ -1076,7 +1083,7 @@ async def au_usage_warn(
         now = datetime.now(timezone.utc)
         period_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         subs = list((await session.execute(
-            select(OrgSubscription).where(OrgSubscription.status == "active")
+            select(OrgSubscription).where(OrgSubscription.status == "active", stays_here(OrgSubscription.org_id))  # story 5225: no mail about a server it left
         )).scalars().all())
         # storage_usage_warn과 동일 규율 — tier당 대표 1행(currency 무관·ASC 결정적).
         au_limits = {
