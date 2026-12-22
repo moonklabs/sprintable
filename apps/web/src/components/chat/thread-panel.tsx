@@ -20,6 +20,7 @@ import type { CardState as GateCardState } from '@/components/chat/approval-requ
 import type { EventDefinitionSummary } from '@/lib/block-template';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { parseCursorMeta } from '@/lib/pagination';
 import { throwIfTooLong } from '@/lib/message-too-long';
 import { useToast } from '@/components/ui/toast';
 import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
@@ -181,11 +182,12 @@ export function ThreadPanel({
     for (let i = 0; i < CATCH_UP_PAGES; i += 1) {
       const res = await fetchWithAuth(`/api/conversations/${conversationId}/messages?thread_id=${parentMessage.id}&limit=200${before ? `&before=${encodeURIComponent(before)}` : ''}`);
       if (!res.ok) return false;
-      const raw = await res.json() as { data?: unknown; meta?: { has_more?: boolean; next_cursor?: string | null } | null };
+      const raw = await res.json() as { data?: unknown; meta?: unknown };
       if (!Array.isArray(raw.data)) return false;
       rows = [...(raw.data as Record<string, unknown>[]).map(normalizeToMessage), ...rows];
       met = end !== null && rows.some((m) => m.id === end);
-      before = raw.meta?.has_more === true ? raw.meta.next_cursor ?? null : null;
+      const paging = parseCursorMeta(raw.meta, 'thread-panel catch-up');
+      before = paging.hasMore ? paging.nextCursor : null;
       if (met || !before) break;
     }
     if (!openRef.current || seq < appliedSeqRef.current) return true;
