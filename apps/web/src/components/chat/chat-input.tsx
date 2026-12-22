@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { AttachmentNeedsProjectError } from '@/lib/chat-attachment-error';
+import { MessageTooLongError } from '@/lib/message-too-long';
 import Link from 'next/link';
 import { AlertTriangle, ChevronDown, Compass, FolderOpen, Loader2, Terminal, Type, X, Hash } from 'lucide-react';
 import { getKeyboardOpen, subscribeKeyboardOpen } from '@/lib/keyboard-open-store';
@@ -270,7 +271,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const [droppedFiles, setDroppedFiles] = useState(0);
   const [uploadFailed, setUploadFailed] = useState(false);
   const [attachNeedsProject, setAttachNeedsProject] = useState(false); // story 4847 — the failure is «this room has no project» (a coded refusal), not a plain failure
-  const [sendFailed, setSendFailed] = useState(false);
+  const [sendFailed, setSendFailed] = useState<false | 'failed' | 'tooLong'>(false); // ('tooLong', story 5215: the words are more than one request carries)
   const [sending, setSending] = useState(false);
   // story 5043 (C10): the guard against a second send is a FLAG, not the state above — two presses in one breath (a double click · Enter held) both ran before the state was drawn and made two messages (the live walk)
   const sendingRef = useRef(false);
@@ -507,7 +508,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     try {
       await onSend(cardMessageText(entity));
     } catch {
-      setSendFailed(true);
+      setSendFailed('failed');
       return;
     } finally {
       sendingRef.current = false;
@@ -598,7 +599,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         );
       } catch (e) {
         // story 4847 — the send that registers an attachment in a room with no project is refused by code: say that, not «전송 실패»
-        if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(true);
+        if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(e instanceof MessageTooLongError ? 'tooLong' : 'failed');
         return;
       }
       // story 5143: not setText('') — the keys typed while the send was out are the next message (read from the box itself: this runs a render later than the press)
@@ -852,7 +853,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{attachNeedsProject ? t('attachmentNeedsProject') : t('attachmentUploadFailed')}</p>
       )}
       {sendFailed && (
-        <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{t('sendFailed')}</p>
+        <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{sendFailed === 'tooLong' ? t('messageTooLong') : t('sendFailed')}</p>
       )}
       {/* story #2942 — STEER 패널(bg-info-tint) 안이 아니라 여기 바깥(무-tint 배경)에 렌더한다.
           #2590(교차-요소 tint×계열색) 가드 — info-tint 조상 안의 text-destructive는 그
