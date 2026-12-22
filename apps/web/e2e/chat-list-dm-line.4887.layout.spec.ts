@@ -83,7 +83,7 @@ async function build() {
   return built;
 }
 
-async function open(page: Page, width?: number) {
+async function open(page: Page, width?: number, conversations: object[] = CONVERSATIONS) {
   const { js, css } = await build();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.unrouteAll();
@@ -93,7 +93,7 @@ async function open(page: Page, width?: number) {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div></body></html>` });
     }
     const json = (b: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) });
-    if (url.pathname === '/api/conversations') return json({ data: CONVERSATIONS, total: CONVERSATIONS.length });
+    if (url.pathname === '/api/conversations') return json({ data: conversations, total: conversations.length });
     if (url.pathname.startsWith('/api/conversations/recent-outside-project')) return json({ data: [] });
     return route.fulfill({ status: 404, body: '{}' });
   });
@@ -182,4 +182,40 @@ test('[SID:4887] at the narrower lg list width the short computer name is still 
   expect(g.chipInsideLine && !g.lineOverflow).toBe(true);
   const named = await chipOf(page, '배포 도우미');
   expect(named.lineOverflow, 'the named DM line stays inside its column').toBe(false);
+});
+
+// story 5215 — the room's NAME comes first on the name line: what stands beside it (a group's «나 + N명의 에이전트 · names») takes only what the name leaves, and goes away when that is too little to read.
+// Before, both gave way together: at the 248 px list a long sentence cost a two-letter name a few pixels, and a few pixels is all it takes to read «글…» instead of «글 방».
+const NAME_ROOMS = [
+  ...['글 방', '코드 방', '도표와 그림 방', '결제 연동 오늘 할 일', '아주 긴 방 이름이 목록 칸을 한참 넘어가는 경우입니다'].map((title, i) => ({
+    ...room(`n-${i}`, title, [ME, AGENT, LONG_AGENT], '2026-11-10T00:30:00Z'), type: 'group', unread_count: i === 4 ? 120 : 1, // the longest name beside the widest badge (99+)
+  })),
+  { ...room('n-dm', '배포 도우미', [ME, AGENT], '2026-11-10T00:20:00Z'), unread_count: 1 },
+  { ...room('n-dm2', null, [ME, LONG_AGENT], '2026-11-10T00:10:00Z'), unread_count: 1 },
+];
+/** each row's name line, as laid out: is the name cut · how much of the width it could have had (the line without the time and the badge) it has · how much of what stands beside it is SEEN (0 = given up) */
+const nameLines = (page: Page) => page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.querySelector('.truncate.text-ds-body')).map((b) => {
+  const name = b.querySelector('.truncate.text-ds-body') as HTMLElement; const line = name.parentElement!; const side = line.lastElementChild as HTMLElement;
+  const beside = b.querySelector('[data-testid="room-beside-name"]') as HTMLElement; const inner = beside.lastElementChild as HTMLElement; const box = beside.getBoundingClientRect(); const r = inner.getBoundingClientRect();
+  const seen = r.top >= box.bottom - 0.5 && getComputedStyle(beside).overflowY !== 'visible' /* below the box AND clipped by it: not clipped, it would be drawn over the next line */ ? 0 : Math.round(Math.min(r.right, box.right) - Math.max(r.left, box.left));
+  return { title: name.textContent!, cut: name.scrollWidth > name.clientWidth, nameW: name.getBoundingClientRect().width, free: line.getBoundingClientRect().width - side.getBoundingClientRect().width, seen, whole: Math.round(r.width), over: line.scrollWidth > line.clientWidth };
+}));
+
+test('[SID:5215] the room name has the width first: a short name is read in full at every list width, a long one is cut only when nothing beside it is left', async ({ page }) => {
+  for (const w of [LG_LIST_WIDTH, 270, 390, 400]) { // 248 · 270 · a phone · the wide list
+    await open(page, w, NAME_ROOMS);
+    const rows = await nameLines(page);
+    expect(rows.length, `the fixture rows are there at ${w}px`).toBe(NAME_ROOMS.length);
+    for (const short of ['글 방', '코드 방']) expect(rows.find((r) => r.title === short)!.cut, `«${short}» is cut at ${w}px`).toBe(false);
+    for (const r of rows) {
+      const at = `«${r.title}» at ${w}px: ${JSON.stringify(r)}`;
+      expect(r.over, `the line runs past its column — ${at}`).toBe(false);
+      if (r.cut) { expect(r.seen, `the name is cut while something beside it is shown — ${at}`).toBe(0); expect(r.nameW, `the name does not have the width there is — ${at}`).toBeGreaterThan(r.free - 8); }
+      if (r.seen > 0) expect(r.seen, `what stands beside the name is cut to a stub — ${at}`).toBeGreaterThanOrEqual(Math.min(r.whole, 56));
+    }
+  }
+  // given the room, the sentence is still there (the last width above): nothing was removed to make the names fit
+  const wide = await nameLines(page);
+  expect(wide.find((r) => r.title === '글 방')!.seen, 'at 400px the sentence stands beside a short name').toBeGreaterThan(100);
+  expect(wide.find((r) => r.title === '배포 도우미')!.seen, 'at 400px the «에이전트» mark stands beside the name').toBeGreaterThan(40);
 });
