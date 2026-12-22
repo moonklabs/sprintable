@@ -247,12 +247,9 @@ WEB_HOPS = {
 }
 
 
-# story 5215: the server takes a second computer's pictures before the allow table says so (the server goes out first, then the table and the screen, then the two apps — until then the main computer's app refuses both).
-# The change that adds their rows takes them out of here: a route that is in both places fails the test below.
-BEFORE_THEIR_ROW = {
-    ("POST", "/api/v2/conversations/{conversation_id}/attachments"),
-    ("GET", "/api/v2/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content"),
-}
+# story 5215: a route no row of `allow` names: the main computer's app asks for it itself, once, when it holds the whole picture (`app_rows[].hands_on_to`)
+def _asked_by_the_app(table: dict) -> set[tuple[str, str]]:
+    return {(r["hands_on_to"]["method"], r["hands_on_to"]["path"].replace("/api/", "/api/v2/", 1)) for r in table["app_rows"]}
 
 
 async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_active_lines_of_the_allow_table():
@@ -265,8 +262,8 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
     active = {(r["method"], r["backend_path"]) for r in table["allow"] if r["active"]}
     # 9 conversation lines + the story reads of story 5153 ① piece 1 (6 distinct server routes: the list and the backlog share `GET /api/v2/stories`) + the 4 story writes of piece 2 + the doc reads of piece 3 (4 distinct server routes: one doc, its summary and its updated-at share `GET /api/v2/docs/{id}`) + the event stream of B4 (`GET /api/v2/events/stream`, the one stream route: it takes `get_current_user_streaming_or_gateway`)
     # … + `GET /api/v2/me` (story 5215: a row of its own now, and still a hop of the others)
-    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | BEFORE_THEIR_ROW
-    assert not BEFORE_THEIR_ROW & (active | set(WEB_HOPS))
+    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
+    assert _asked_by_the_app(table) == {("POST", "/api/v2/conversations/{conversation_id}/attachments")}
 
 
 async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a_bound_project():

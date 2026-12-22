@@ -251,7 +251,7 @@ export function ThreadPanel({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    throwIfTooLong(res, false); // story 5215 (a reply carries no file)
+    await throwIfTooLong(res, false); // story 5215 (a reply carries no file)
     if (!res.ok) throw new Error('Failed to send thread reply');
     const raw = await res.json() as Record<string, unknown>;
     accepted(attemptKey);

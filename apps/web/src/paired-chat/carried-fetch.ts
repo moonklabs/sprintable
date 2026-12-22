@@ -1,13 +1,15 @@
 import { REFRESH_UNAVAILABLE } from '@/lib/db/client';
+import { pictureLinks } from './pictures';
 
 /**
- * story 5215 — the page's requests on the second computer go through its app to the main computer. Three things differ from the web, and all are here so the shared chat components need not know:
+ * story 5215 — the page's requests on the second computer go through its app to the main computer. Four things differ from the web, and all are here so the shared chat components need not know:
  *  · the room list is asked for the PAIRED project (the main computer refuses a list of another one). A pairing with the whole organization has no project: the list is asked without one;
  *  · the app answers 503 `{"error":{"code":"later"}}` when a request was not carried (not connected yet · its place is taken · it holds everything for 5 s after the main computer refused one) — and also when
  *    no answer came in time, where the other side MAY have done it. So only what may safely be asked twice is asked again (a read · the writes of SAFE_TWICE), after 1 · 2 · 3 · 5 s (11 s in all, past
  *    that hold). After that the answer is handed on and the screen says so with its own «try again»;
  *  · there is no session here to renew: the main computer's app holds and renews it. A 401 makes `fetchWithAuth` ask the sign-in routes to renew it, which no row carries — taken as «the session is over», that one refusal
- *    ended every later request of the page without a word. Every `/api/auth/` request is answered here, unsent, as «could not be renewed now»: the 401 goes to the screen that asked, and the next request goes out.
+ *    ended every later request of the page without a word. Every `/api/auth/` request is answered here, unsent, as «could not be renewed now»: the 401 goes to the screen that asked, and the next request goes out;
+ *  · a picture's link is made here, from the picture itself (`pictures.ts`).
  */
 export const LATER_WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 
@@ -43,8 +45,10 @@ export function withPairedProject(url: string, method: string, projectId: string
 }
 
 export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): Fetch {
-  return async (input, init) => {
+  const carried: Fetch = async (input, init) => {
     if (typeof input !== 'string' || !input.startsWith('/api/')) return plain(input, init);
+    const link = links(input);
+    if (link) return link;
     if (input.startsWith('/api/auth/')) return new Response(JSON.stringify({ data: null, error: { code: REFRESH_UNAVAILABLE, message: 'renewed by the main computer' }, meta: null }), { status: 503, headers: { 'content-type': 'application/json' } });
     const method = (init?.method ?? 'GET').toUpperCase();
     const url = withPairedProject(input, method, projectIdNow());
@@ -57,4 +61,6 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
     }
     return res;
   };
+  const links = pictureLinks((address, signal) => carried(address, { signal }));
+  return carried;
 }
