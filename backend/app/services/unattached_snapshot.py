@@ -12,6 +12,7 @@ from app.models.pm import Story
 from app.models.project import Project
 from app.models.unattached_snapshot import UnattachedStorySnapshot
 from app.repositories.story import _unattached_clause
+from app.services.moved_org import stays_here
 
 
 async def compute_and_record_unattached_snapshots(
@@ -25,7 +26,7 @@ async def compute_and_record_unattached_snapshots(
     cron.py의 기존 관례(workflow_grandfather_backfill의 `str(oid)`)와 동형으로 방지."""
     project_rows = (
         await session.execute(
-            select(Project.id, Project.org_id).where(Project.deleted_at.is_(None))
+            select(Project.id, Project.org_id).where(Project.deleted_at.is_(None), stays_here(Project.org_id))  # story 5225
         )
     ).all()
 

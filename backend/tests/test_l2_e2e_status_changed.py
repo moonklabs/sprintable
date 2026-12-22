@@ -85,6 +85,7 @@ def _chain_patches(worker, added, *, claim_results):
     stack.enter_context(patch.object(dispatch_mod, "extract_activities_best_effort", AsyncMock()))
     stack.enter_context(patch("app.services.hypothesis.resolve_dispatch_anchor", AsyncMock(return_value=None)))
     stack.enter_context(patch.object(webhook_mod, "deliver_injected_event_webhook", AsyncMock()))
+    stack.enter_context(patch("app.services.l2_trigger_worker.moved_orgs", AsyncMock(return_value={})))  # story 5225: no organization was moved
     return stack, wake
 
 

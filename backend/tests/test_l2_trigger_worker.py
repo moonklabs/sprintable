@@ -316,7 +316,7 @@ async def test_dispatch_decisions_isolates_per_decision_failure():
         if decision is bad:
             raise RuntimeError("boom")
 
-    with patch.object(w, "_fire_one", side_effect=fire):
+    with patch.object(w, "_fire_one", side_effect=fire), patch("app.services.l2_trigger_worker.moved_orgs", AsyncMock(return_value={})):  # story 5225: no organization was moved
         await w._dispatch_decisions(db, [(bad, org), (good, org)])
     assert bad in calls and good in calls  # 한 결정 실패가 배치를 막지 않음.
     db.rollback.assert_awaited()  # 실패 결정은 rollback 후 계속.

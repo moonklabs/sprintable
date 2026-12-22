@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependencies.auth import AuthContext, get_current_user
 from app.dependencies.database import get_db
 from app.repositories.organization import OrganizationRepository
+from app.services.moved_org import moved_orgs
 from app.services.org_project_create import check_org_create_allowed, create_org_with_owner, lock_first_org_path
 from app.services.entity_slug import (
     RESERVED_WORKSPACE_SLUGS,
@@ -37,9 +38,11 @@ async def list_my_organizations(
 ) -> list[MyOrganizationResponse]:
     """인증된 사용자가 속한 Organization 목록 조회."""
     items = await repo.list_for_user(uuid.UUID(auth.user_id))
+    moved = await moved_orgs(repo.session)  # story 5225: the shell's «이 작업 공간은 옮겨졌어요» reads it here
     return [
         MyOrganizationResponse(
             id=o.id, name=o.name, slug=o.slug, plan=o.plan, role=o.role, timezone=o.timezone,
+            moved_to=moved[o.id].moved_to if o.id in moved else None,
         )
         for o in items
     ]

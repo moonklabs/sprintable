@@ -29,6 +29,7 @@ from app.models.user import User
 # status의 idle 문턱(S2-3)과 같은 개념(«끊겼다 돌아옴»)이라 그 SSOT를 그대로 재사용한다
 # (새 30분 매직넘버를 여기 따로 안 만든다).
 from app.schemas.team_member import _IDLE_THRESHOLD
+from app.services.moved_org import moved_org_of_member
 
 logger = logging.getLogger(__name__)
 
@@ -336,6 +337,8 @@ async def sync_agent_profile_presence(session: AsyncSession, member_id: uuid.UUI
     runtime_touched = any(k in fields for k in _RUNTIME_IDENTITY_INPUT_FIELDS)
     if not upd and not runtime_touched:
         return
+    if "active_story_id" not in fields and await moved_org_of_member(session, member_id) is not None:
+        return  # story 5225: an agent of a moved organization may stay connected here (to read, and to be told); «seen just now» is not kept. A story it takes on IS a write, and is refused
     if upd.get("last_seen_at") is not None:
         upd["first_connected_at"] = func.coalesce(
             AgentProjectProfile.__table__.c.first_connected_at, upd["last_seen_at"]

@@ -17,6 +17,7 @@ from app.models.gate import Gate
 from app.models.publication_command import PublicationCommand
 from app.services.provider_call_mark import provider_client
 from app.services.publication_command import create_or_get_publication_command
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ async def process_due_newsletter_sends(db: AsyncSession, *, now: datetime | None
             Gate.status == "approved",
             Gate.sealed_newsletter_scheduled_at.isnot(None),
             Gate.sealed_newsletter_scheduled_at <= now,
+            stays_here(Gate.org_id),  # story 5225
             ~select(PublicationCommand.id).where(
                 PublicationCommand.gate_id == Gate.id, PublicationCommand.operation == OP_SEND,
             ).exists(),

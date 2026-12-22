@@ -51,13 +51,14 @@ function useColumnClearOfButton(stripRef: { current: HTMLElement | null }): bool
 function InstructionInput({ autoFocus, keepCorner }: { autoFocus: boolean; keepCorner: boolean }) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const t = useTranslations('orgBriefing');
+  const tMoved = useTranslations('movedOrg');
   const router = useRouter();
   const { projectId, currentTeamMemberId } = useDashboardContext();
   const [value, setValue] = useState('');
   // story #4762 (AC1) — one press sends when the person has exactly one agent DM; `sending` holds a second press, `failed` keeps the text and says so
   const [sending, setSending] = useState(false);
   // what the line under the box says: a refusal · no answer at all · «it was sent, to the project you have just left»
-  const [failed, setFailed] = useState<null | 'refused' | 'unknown' | 'elsewhere'>(null);
+  const [failed, setFailed] = useState<null | 'refused' | 'unknown' | 'elsewhere' | { movedTo: string }>(null);
   const sendingRef = useRef(false); // a second press in the same tick sees the state of the render before — the ref holds it at once
   const mountedRef = useRef(true);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
@@ -118,7 +119,7 @@ function InstructionInput({ autoFocus, keepCorner }: { autoFocus: boolean; keepC
       />
       <Button type="submit" variant="primary" size="md" disabled={!value.trim()} loading={sending}>{t('instructionSendButton')}</Button>
     </form>
-    {failed ? <p role={failed === 'elsewhere' ? 'status' : 'alert'} data-testid="today-instruction-failed" className={`mt-2 text-xs${keepCorner ? ` ${KEEP_CORNER}` : ''} ${failed === 'elsewhere' ? 'text-muted-foreground' : 'text-destructive'}`}>{failed === 'unknown' ? t('instructionSendUnknown') : failed === 'elsewhere' ? t('instructionSentElsewhere') : t('instructionSendFailed')}</p> : null}
+    {failed ? <p role={failed === 'elsewhere' ? 'status' : 'alert'} data-testid="today-instruction-failed" className={`mt-2 text-xs${keepCorner ? ` ${KEEP_CORNER}` : ''} ${failed === 'elsewhere' ? 'text-muted-foreground' : 'text-destructive'}`}>{typeof failed === 'object' ? (failed.movedTo ? tMoved('sendRefused', { address: failed.movedTo }) : tMoved('sendRefusedNoAddress')) : failed === 'unknown' ? t('instructionSendUnknown') : failed === 'elsewhere' ? t('instructionSentElsewhere') : t('instructionSendFailed')}</p> : null}
     </>
   );
 }

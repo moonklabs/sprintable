@@ -26,6 +26,7 @@ from app.models.project import OrgMember
 from app.models.session_record import SessionRecord
 from app.services.desktop_relay import DesktopRelayError
 from app.services.envelope_shape import check_record_envelope
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,6 @@ async def delete_records(db: AsyncSession, *, org_id: uuid.UUID, user_id: uuid.U
 async def purge_tombstones(db: AsyncSession, *, limit: int = 10_000) -> int:
     """the minute sweep: a tombstone older than TOMBSTONE_KEEP goes (bounded per run). A tombstone holds no sealed content — only the ids and counters that stop a replayed write; a LIVE record is never touched
     here (no TTL on a person's record). → how many went. The caller commits."""
-    old = select(SessionRecord.id).where(SessionRecord.deleted_at.is_not(None), SessionRecord.deleted_at < func.now() - TOMBSTONE_KEEP).limit(limit)
+    old = select(SessionRecord.id).where(SessionRecord.deleted_at.is_not(None), SessionRecord.deleted_at < func.now() - TOMBSTONE_KEEP, stays_here(SessionRecord.org_id)).limit(limit)
     res = await db.execute(delete(SessionRecord).where(SessionRecord.id.in_(old), SessionRecord.deleted_at.is_not(None)))
     return res.rowcount or 0

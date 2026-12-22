@@ -101,6 +101,7 @@ async def test_heartbeat_endpoint_200():
 
         mock_update_result = MagicMock()
         mock_update_result.scalar_one_or_none.return_value = updated
+        mock_update_result.first.return_value = None  # story 5225: the member's organization was not moved to another server
 
         call_count = 0
 
@@ -166,6 +167,7 @@ async def test_heartbeat_response_shape():
                 result.scalars.return_value.first.return_value = member
             else:
                 result.scalar_one_or_none.return_value = updated
+                result.first.return_value = None  # story 5225: not a moved organization
             return result
 
         session.execute = mock_execute

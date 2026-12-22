@@ -20,6 +20,12 @@ def anyio_backend():
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def not_moved(monkeypatch):
+    """story 5225: the organization lives on this server (a moved one keeps no snapshot: test_5225_moved_org_http_and_jobs_realdb.py)"""
+    monkeypatch.setattr(ts, "moved_org", AsyncMock(return_value=None))
+
+
 def _fake_compute_result(scores):
     return {
         "member_id": str(MEMBER_ID), "scores": scores, "window_days": 90,

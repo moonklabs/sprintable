@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { AttachmentNeedsProjectError } from '@/lib/chat-attachment-error';
+import { Banner } from '@/components/ds/banner';
+import { AttachmentNeedsProjectError, movedToOf, OrgMovedError } from '@/lib/chat-attachment-error';
 import { MessageTooLongError } from '@/lib/message-too-long';
 import Link from 'next/link';
 import { AlertTriangle, ChevronDown, Compass, FolderOpen, Loader2, Terminal, Type, X, Hash } from 'lucide-react';
@@ -236,6 +237,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const tc = useTranslations('common');
   const tSettings = useTranslations('settings');
   const tOrg = useTranslations('organization');
+  const tMoved = useTranslations('movedOrg');
   // story #3289(도메인탈고정·축1 Phase1 FE잔여, AC2) — 「네비」 실측 결과 사이드바/브레드크럼엔
   // entity_type 렌더지점이 없고, 실제 렌더처는 이 `#` 엔티티 피커(chat-input-entity-tokens.ts
   // entityTypeLabel())였다. 그 코어 파일은 AC3 판정 대상(diff 0 규율, #2264)이라 손대지
@@ -287,6 +289,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const [uploadFailed, setUploadFailed] = useState(false);
   const [attachNeedsProject, setAttachNeedsProject] = useState(false); // story 4847 — the failure is «this room has no project» (a coded refusal), not a plain failure
   const [sendFailed, setSendFailed] = useState<false | 'failed' | 'tooLong'>(false); // ('tooLong', story 5215: the words are more than one request carries)
+  const [movedTo, setMovedTo] = useState<string | null>(null); // story 5225 — the send was refused because the organization lives on another server ('' = where is not known); null = no such refusal
   const [sending, setSending] = useState(false);
   // story 5043 (C10): the guard against a second send is a FLAG, not the state above — two presses in one breath (a double click · Enter held) both ran before the state was drawn and made two messages (the live walk)
   const sendingRef = useRef(false);
@@ -518,12 +521,12 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     const cursorPos = textarea?.selectionStart ?? text.length;
     sendingRef.current = true;
     setSending(true);
-    setSendFailed(false);
+    setSendFailed(false); setMovedTo(null);
     entityPicker.close();
     try {
       await onSend(cardMessageText(entity));
-    } catch {
-      setSendFailed('failed');
+    } catch (e) {
+      if (e instanceof OrgMovedError) setMovedTo(e.movedTo); else setSendFailed('failed');
       return;
     } finally {
       sendingRef.current = false;
@@ -591,7 +594,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     const sentFiles = pendingFiles;
     const sentMentionIds = mentionedIdsRef.current; // story 5143: the ids as the send STARTED (an @name chosen while a file uploads is the next message's)
     setUploadFailed(false); setAttachNeedsProject(false);
-    setSendFailed(false); setPictureFailed(null);
+    setSendFailed(false); setPictureFailed(null); setMovedTo(null);
     try {
       // 1) 첨부 업로드 단계 — 실패는 "첨부 업로드 실패"로 표시(pending 유지·재시도 가능).
       let attachments: SendAttachment[] | undefined;
@@ -622,6 +625,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         try {
           attachments = await Promise.all(pendingFiles.map((f) => onUploadFile(f)));
         } catch (e) {
+          if (e instanceof OrgMovedError) { setMovedTo(e.movedTo); return; }
           if (e instanceof AttachmentNeedsProjectError) setAttachNeedsProject(true);
           setUploadFailed(true);
           return; // finally에서 setSending(false)
@@ -640,7 +644,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         );
       } catch (e) {
         // story 4847 — the send that registers an attachment in a room with no project is refused by code: say that, not «전송 실패»
-        if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(e instanceof MessageTooLongError ? 'tooLong' : 'failed');
+        if (e instanceof OrgMovedError) setMovedTo(e.movedTo);
+        else if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(e instanceof MessageTooLongError ? 'tooLong' : 'failed');
         return;
       }
       // story 5143: not setText('') — the keys typed while the send was out are the next message (read from the box itself: this runs a render later than the press)
@@ -706,6 +711,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         // 읽는다(body 뒤에 곧장 물음표 두 번으로 detail.code를 잇는 형은 lint_fe_
         // error_envelope_detail_mismatch.py가 잡는 그 모양이라 다시 걸린다).
         const body = await res.json().catch(() => null) as { error?: { code?: string }; detail?: { code?: string } } | null;
+        const moved = movedToOf(body);
+        if (moved !== null) { setSteerError(moved ? tMoved('sendRefused', { address: moved }) : tMoved('sendRefusedNoAddress')); return; } // story 5225
         const detail = body?.detail;
         setSteerError(
           (body?.error?.code ?? detail?.code) === 'conversation_target_mismatch'
@@ -905,6 +912,11 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           시도마다 언마운트→리마운트된다. */}
       {uploadFailed && (
         <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{attachNeedsProject ? t('attachmentNeedsProject') : t('attachmentUploadFailed')}</p>
+      )}
+      {movedTo !== null && (
+        <Banner tone="failed" className="mb-1">
+          <span data-testid="send-refused-moved">{movedTo ? tMoved('sendRefused', { address: movedTo }) : tMoved('sendRefusedNoAddress')}</span>
+        </Banner>
       )}
       {(pictureFailed || sendFailed) && (
         <p role="alert" aria-live="assertive" aria-atomic="true" data-testid={pictureFailed ? 'chat-picture-failed' : undefined} className="mb-1 break-keep text-xs text-destructive">

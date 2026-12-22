@@ -35,6 +35,8 @@ export interface OrgSwitcherItem {
   orgName: string;
   orgSlug: string;
   role?: string;
+  /** story 5225: this organization lives on another server now (its address; '' = the address is not known) and is read-only here */
+  movedTo?: string | null;
 }
 
 export interface ProjectSwitcherItem {

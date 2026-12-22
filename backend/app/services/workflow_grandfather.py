@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.pm import Story
 from app.models.workflow_line import WorkflowLineStepRun
+from app.services.moved_org import moved_orgs, stays_here
 
 # enable 시점 in-flight(새 gate 에 갇힐 수 있는) 상태(AC①).
 _GRANDFATHER_STATUSES = ("in-progress", "in-review")
@@ -100,10 +101,11 @@ async def resolve_backfill_orgs(session: AsyncSession) -> list[uuid.UUID]:
         except ValueError:
             continue
     if allow:
-        return allow
+        gone = await moved_orgs(session)  # story 5225
+        return [o for o in allow if o not in gone]
     # global-enable(allowlist 빈): in-flight story 보유 org 전체(freeze 대상만·과대 스캔 회피).
     rows = (await session.execute(
-        select(Story.org_id).where(Story.status.in_(_GRANDFATHER_STATUSES)).distinct()
+        select(Story.org_id).where(Story.status.in_(_GRANDFATHER_STATUSES), stays_here(Story.org_id)).distinct()
     )).scalars().all()
     return list(rows)
 

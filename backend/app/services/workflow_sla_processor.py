@@ -22,6 +22,7 @@ from app.models.workflow_line import (
     WorkflowLineStepRun,
     WorkflowLineStepRunEvent,
 )
+from app.services.moved_org import stays_here
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,7 @@ async def process_sla(session: AsyncSession, now: datetime | None = None) -> dic
     ids = list((await session.execute(
         select(WorkflowLineStepRun.id).where(
             WorkflowLineStepRun.status.in_(_SLA_GATE_STATUSES),
+            stays_here(WorkflowLineStepRun.org_id),  # story 5225
         ).order_by(WorkflowLineStepRun.started_at.asc())
         .limit(_SLA_BATCH_SIZE)
     )).scalars().all())
