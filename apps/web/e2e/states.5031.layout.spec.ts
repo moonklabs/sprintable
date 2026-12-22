@@ -230,7 +230,7 @@ function answers(place: PlaceId, state: StateId): Record<string, Answer> {
     if (state === 'default') a['GET /api/conversations'] = { data: ROOMS, total: ROOMS.length };
     if (state === 'loading') a['GET /api/conversations'] = ok({ data: ROOMS, total: ROOMS.length }, { __delay: HOLD });
     if (state === 'error') a['GET /api/conversations'] = fail();
-    if (state === 'long') a['GET /api/conversations'] = { data: [room('r1', LONG_TITLE), room('r2', LONG_EN, { unread_count: 12 }), room('r3', LONG_KO), ...ROOMS.slice(0, 2)], total: 5 };
+    if (state === 'long') a['GET /api/conversations'] = { data: [room('r1', LONG_TITLE), room('r2', LONG_EN, { unread_count: 12 }), room('r3', LONG_KO), ...ROOMS.slice(0, 2).map((r, i) => ({ ...r, id: `r${i + 4}` }))], total: 5 };
   }
   if (place === 'agents') {
     if (state === 'default') a['GET /api/team-members'] = { data: AGENTS };
