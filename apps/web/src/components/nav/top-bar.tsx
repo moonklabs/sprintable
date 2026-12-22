@@ -17,6 +17,7 @@ import { TopBarPath, useTopBarCrumbs } from './top-bar-path';
 import { TopBarSwitcherHost } from './top-bar-switcher';
 import { TopBarSearch } from './top-bar-search';
 import { desktopApp } from '@/lib/desktop-app';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import type { OrgSwitcherItem } from './unified-switcher';
 
 interface TopBarProps {
@@ -37,11 +38,15 @@ interface TopBarProps {
 const noopSubscribe = () => () => {};
 
 export function TopBar({ className, orgId, orgMemberships = [], projectId, projectMemberships = [], userName }: TopBarProps) {
-  const { title, titleText, titleStale, actions, hidden, showContextChip } = useTopBar();
+  const { title, titleText, titleStale, actions, hidden, showContextChip: chipAsked } = useTopBar();
+  // story 5215: the second computer's chat screen — the bar is the title and the room's own buttons (no organization path · no search · no bell: their requests are not carried there, and its screens are not in it)
+  const chatOnly = useChatOnlyScreen();
+  const showContextChip = chipAsked && !chatOnly;
   const t = useTranslations('nav');
   const isTablet = useIsTablet();
   // story 5031 (C1 step 4, PO 11-26): with the phone tab bar at four places there is no «전체» tab — the way to every other screen is the palette (⌘K on a desktop; here the same door, drawn below lg only). No provider (a test of the bar alone) = no button.
-  const openPalette = useCommandPaletteOpener();
+  const paletteOpener = useCommandPaletteOpener();
+  const openPalette = chatOnly ? null : paletteOpener;
   // story 5031 (C1 step 5a): inside the desktop app the whole strip is the window's drag area (globals.css `[data-desktop-app]` rules: the strip drags, every pressable inside does not). Read after hydration — the server does not know the app.
   const inDesktopApp = useSyncExternalStore(noopSubscribe, () => desktopApp() !== undefined, () => false);
   const crumbs = useTopBarCrumbs({ orgId, orgMemberships, projectId, projectMemberships, title, titleText });
@@ -75,7 +80,7 @@ export function TopBar({ className, orgId, orgMemberships = [], projectId, proje
           GNB 존치)만 새 문을 여기 둔다. 폰(<768)은 문이 없다 — /more 허브(S2)가 이미 전
           목적지를 2탭으로 커버해 Sheet GNB 자체가 불필요(doc 판별자). useIsTablet()은 JS
           판정이라 `md:` Tailwind 브레이크포인트 신규 사용 금지 규율을 건드리지 않는다. */}
-      {isTablet && (
+      {isTablet && !chatOnly && (
         <SidebarTrigger aria-label={t('openGlobalNav')} />
       )}
       {showContextChip && (
@@ -102,9 +107,9 @@ export function TopBar({ className, orgId, orgMemberships = [], projectId, proje
       {/* story 5031 (5a): the LEFT zone — below lg `contents` (the title is a direct child of the bar exactly as before); from lg the path (org › project-or-place) then the title as the path's last crumb. The title keeps its own element (an h1 where the screen made it one). */}
       <div data-testid="top-bar-left" className="contents lg:flex lg:min-w-0 lg:flex-1 lg:basis-0 lg:items-center lg:gap-ds-2">
         {/* story 5031 (5a-2): the «조직» / «프로젝트» crumbs open the project switcher's menu — the host holds its one state (and the new-project dialog) */}
-        <TopBarSwitcherHost orgs={orgMemberships} currentOrgId={orgId} projects={projectMemberships} currentProjectId={projectId}>
+        {chatOnly ? <TopBarPath crumbs={[]} title={title} stale={titleStale} /> : <TopBarSwitcherHost orgs={orgMemberships} currentOrgId={orgId} projects={projectMemberships} currentProjectId={projectId}>
           <TopBarPath crumbs={crumbs} title={title} stale={titleStale} />
-        </TopBarSwitcherHost>
+        </TopBarSwitcherHost>}
       </div>
       {/* story 5031 (5a): the MIDDLE zone — the field that opens ⌘K (grows twice as fast as the sides until its 480 cap, so the field is as wide as the room allows and the two sides stay equal → it is centred) (lg up; below lg the icon in the right zone is the door). No palette provider (a test of the bar alone) = no field. */}
       {openPalette ? (
@@ -123,9 +128,13 @@ export function TopBar({ className, orgId, orgMemberships = [], projectId, proje
           ) : null}
           {/* 2505d27d: presence 패널 토글(선생님 결정·FAB 대체) — Bell 옆·working-count 배지.
               story 4890 (UI-7 · 폰 머리줄): 탭 바가 있는 폭(<lg)의 머리줄은 «칩 · 제목 · 알림» 하나로 — 팀 현황 · 새 소식은 «전체» 맨 위 두 줄로 옮겼다(손가락 폭 아이콘 셋이 한 줄에 몰리던 것). 탭 바 없는 폭(lg+)은 그대로. */}
-          <span className="hidden lg:contents"><PresenceToggleButton /></span>
-          <span className="hidden lg:contents"><WhatsNewButton /></span>
-          <NotificationBell />
+          {chatOnly ? null : (
+            <>
+              <span className="hidden lg:contents"><PresenceToggleButton /></span>
+              <span className="hidden lg:contents"><WhatsNewButton /></span>
+              <NotificationBell />
+            </>
+          )}
         </div>
       </div>
     </div>

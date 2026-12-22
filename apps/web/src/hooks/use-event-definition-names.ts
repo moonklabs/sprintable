@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 
 /**
  * story 4921 — the human NAME of an event definition by its key (the room list's and the inbox's fallback line for an event that has no sentence of its own).
@@ -57,16 +58,18 @@ export function resetEventDefinitionNames(): void {
 
 /** a lookup `key → name | undefined` for ONE organization (the names are read again when the organization changes) */
 export function useEventDefinitionNames(orgId?: string | null): (eventKey: string) => string | undefined {
+  const chatOnly = useChatOnlyScreen(); // story 5215: not a row of the second computer's table — no name is read
   const scope = scopeOf(orgId);
   const [slot, setSlot] = useState<{ scope: string; names: Map<string, string> } | null>(() => {
     const hit = fresh(scope);
     return hit ? { scope, names: hit } : null;
   });
   useEffect(() => {
+    if (chatOnly) return undefined;
     let cancelled = false;
     void request(scope).then((names) => { if (!cancelled) setSlot({ scope, names }); });
     return () => { cancelled = true; };
-  }, [scope]);
+  }, [scope, chatOnly]);
   // an answer that belongs to the previous organization is not used for this one (until this one's own read arrives)
   return (eventKey: string) => (slot?.scope === scope ? slot.names.get(eventKey) : undefined);
 }

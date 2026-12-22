@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// story #4888(UI-5 홈) — 고른 행이 목록에서 사라지면 «그 구역 안의» 다음 행이 선택된다(승인이면 다음 승인 · 끝난 일이면 다음 끝난 일). 구역 밖(손 필요 첫 행)으로 튀지 않는다.
+// story #4888(UI-5 홈) — 고른 행이 목록에서 사라지면 «그 구역 안의» 다음 행이 선택된다(승인이면 다음 승인 · 끝난 일이면 다음 끝난 일). 구역 밖(확인 필요 첫 행)으로 튀지 않는다.
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -28,18 +28,18 @@ async function show(m: HomeModel) {
 }
 
 describe('useHomeSelection', () => {
-  it('⭐처음에는 첫 «손 필요» 행', async () => {
+  it('⭐처음에는 첫 «확인 필요» 행', async () => {
     await show(model(['a', 'b'], ['w1'], ['d1']));
     expect(key()).toBe('a');
   });
-  it('⭐«일하는 중» 행을 골랐다가 그 행이 사라지면 같은 구역의 다음 행이 선택된다(손 필요 첫 행으로 튀지 않는다)', async () => {
+  it('⭐«일하는 중» 행을 골랐다가 그 행이 사라지면 같은 구역의 다음 행이 선택된다(확인 필요 첫 행으로 튀지 않는다)', async () => {
     await show(model(['a', 'b'], ['w1', 'w2', 'w3'], []));
     await act(async () => { api.select('w2'); });
     expect(key()).toBe('w2');
     await show(model(['a', 'b'], ['w1', 'w3'], []));      // w2 사라짐 → 그 자리의 w3
     expect(key()).toBe('w3');
   });
-  it('⭐«방금 끝남» 행이 마지막인데 사라지면 같은 구역의 앞 행 · 구역이 비면 첫 «손 필요» 행', async () => {
+  it('⭐«방금 끝남» 행이 마지막인데 사라지면 같은 구역의 앞 행 · 구역이 비면 첫 «확인 필요» 행', async () => {
     await show(model(['a'], [], ['d1', 'd2']));
     await act(async () => { api.select('d2'); });
     await show(model(['a'], [], ['d1']));
@@ -47,7 +47,7 @@ describe('useHomeSelection', () => {
     await show(model(['a'], [], []));
     expect(key()).toBe('a');
   });
-  it('⭐«손 필요» 행이 사라지면 그 자리의 다음 행(전과 같다)', async () => {
+  it('⭐«확인 필요» 행이 사라지면 그 자리의 다음 행(전과 같다)', async () => {
     await show(model(['a', 'b', 'c'], [], []));
     await act(async () => { api.select('b'); });
     await show(model(['a', 'c'], [], []));

@@ -26,7 +26,7 @@ describe('ds Card', () => {
     expect(card().className).not.toContain('shadow');
   });
 
-  it('⭐카드 옆줄(왼쪽 막대)이 없다 — 손 필요는 머리의 칩이 말한다(5158)', async () => {
+  it('⭐카드 옆줄(왼쪽 막대)이 없다 — 확인 필요는 머리의 칩이 말한다(5158)', async () => {
     await act(async () => { root.render(<Card>내용</Card>); });
     expect(card().className).not.toContain('border-l-4');
     expect(card().className).not.toMatch(/border-l-ds-/);

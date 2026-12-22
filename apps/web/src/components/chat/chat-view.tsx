@@ -3,6 +3,7 @@
 import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
+import { throwIfTooLong } from '@/lib/message-too-long';
 import { LAYER } from '@/components/ds/layers';
 import { ComposeMovedNotice } from './compose-moved-notice';
 import { useSendAttempts } from './use-send-attempts';
@@ -32,6 +33,7 @@ import { useReadingPanelStack } from './use-reading-panel-stack';
 import { ReadingPanelOrigin, ReadingPanelProvider } from './reading-panel-context';
 import { buildChatReturnToken, withChatReturn } from '@/lib/chat-return-href';
 import { readingPanelLayout } from './reading-panel-layout';
+import { createReadMark } from './read-mark';
 import type { ChatMessage, DeliveryMode, SendAttachment } from '@/hooks/use-chat-sse';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { normalizeToMessage, sentMessageFromAnswer, useChatSse, type SseWorkingPayload } from '@/hooks/use-chat-sse';
@@ -52,6 +54,7 @@ import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { onChatMessageUpdated, withMessageRefreshed } from '@/lib/chat-message-updated';
 import { actorRowLabels } from '@/lib/member-display';
 import { useChatRail } from '@/app/(authenticated)/chats/chat-rail-context';
@@ -118,6 +121,7 @@ interface MessageGroup {
 /** one row of the room's working list as the server tells it — by GET /working and by the SSE `conversation.working` event alike; `host_run` (a desktop host runs this agent) rides on the row itself */
 type WorkingRow = { member_id: string; host_run?: boolean };
 const NO_WORKING_ROWS: WorkingRow[] = [];
+const NO_MESSAGES: ChatMessage[] = []; // (one array: an effect that lists it does not run again)
 const NO_TYPING_AGENTS: { id: string; name: string; hostRun: boolean }[] = []; // (one array for «none», so a room with no list does not make a new one every render)
 /** the working list as the screen needs it: names from the CURRENT target list (put on when drawn — the parent rebuilds that list on every render, so nothing may be read or remembered by it), `hostRun` true ONLY for a row that says so */
 function namedWorkingAgents(rows: readonly WorkingRow[], targets: ReadonlyArray<{ agentId: string; agentName?: string }> | undefined): { id: string; name: string; hostRun: boolean }[] {
@@ -215,6 +219,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // agent-management-tab.tsx의 동일 CTA와 문구 일치).
   const ta = useTranslations('agents');
   const isMobile = useIsMobile();
+  const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen — no definitions · status · gate reads (none is a row of its table)
   const { addToast } = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const messagesRef = useRef<ChatMessage[]>([]); // story #4761 — the SSE handler reads the list as it is now (the nudge line of a message)
@@ -322,6 +327,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // 응답이라, 메시지별로 다시 부를 이유가 없다 — 메시지가 100개여도 fetch는 1회).
   const [eventDefinitionsByKey, setEventDefinitionsByKey] = useState<Record<string, EventDefinitionSummary> | null>(null);
   useEffect(() => {
+    if (chatOnly) return undefined;
     let cancelled = false;
     void fetchWithAuth('/api/events/definitions')
       .then((r) => (r.ok ? r.json() : null))
@@ -334,7 +340,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       })
       .catch(() => { /* non-critical — 렌더러가 못 찾으면 제네릭 폴백으로 graceful */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [chatOnly]);
   // 1aeecdde P2: 답장 생성 중 에이전트 typing — #1353 GET /working 폴링(BE 45s TTL) 결과.
   // The working list is what the server last SAID — a read of GET /working or an SSE event, each row carrying `host_run` — tagged with the room it is for. Nothing is merged or remembered per agent: a newer list replaces the older one whole.
   const [workingRows, setWorkingRows] = useState<{ thread: string; rows: WorkingRow[] }>({ thread: threadId, rows: [] });
@@ -451,26 +457,19 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // setEntityStatusByKey를 ThreadPanel에도 그대로 물려줘(아래 렌더부) 스레드 답글 전용 참조도
   // 같은 장부·같은 캐시로 잡힌다(PO 지적 2026-08-08 — 이전엔 스레드 전용 참조가 영원히
   // "아직 모름"에 고착됐었다).
-  useEntityStatusBatchFetch(messages, requestedEntityStatusKeysRef, setEntityStatusByKey);
+  useEntityStatusBatchFetch(chatOnly ? NO_MESSAGES : messages, requestedEntityStatusKeysRef, setEntityStatusByKey);
   // story #5ace2e84 — 결재카드 gate 배치조회(위 entityStatusByKey와 동일 패턴). requestedGateIdsRef·
   // setGateByKey를 ThreadPanel에도 그대로 물려줘(아래 렌더부) 스레드 답글의 결재카드도 같은
   // 장부·같은 캐시로 잡힌다.
-  useGateBatchFetch(messages, requestedGateIdsRef, setGateByKey);
-  // story #1977: mark-read 중복 POST 가드 — 이미 이 up_to까지 보냈으면 재전송 안 함(멱등이라
-  // 서버는 안전하지만, 스크롤/신규메시지마다 매번 쏘는 낭비 방지).
-  const markedReadUpToRef = useRef<string | null>(null);
-  const markRead = useCallback((upToIso: string) => {
-    if (markedReadUpToRef.current && markedReadUpToRef.current >= upToIso) return;
-    markedReadUpToRef.current = upToIso;
-    fetch(`${apiPrefix}/${threadId}/read`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ up_to: upToIso }),
-    }).catch(() => {
-      // 실패 시 재시도 허용 — 다음 스크롤/신규메시지 트리거가 다시 시도(§4-3 GREATEST 래칫이라 안전).
-      markedReadUpToRef.current = null;
-    });
-  }, [apiPrefix, threadId]);
+  useGateBatchFetch(chatOnly ? NO_MESSAGES : messages, requestedGateIdsRef, setGateByKey);
+  // story #1977: 같은 지점까지의 읽음은 한 번만 보낸다 · story 5215: 실패한 답(401 · 503 포함)은 간격을 두고 몇 번만 다시 보낸다 — read-mark.ts
+  const readMark = useMemo(() => createReadMark((upTo) => fetch(`${apiPrefix}/${threadId}/read`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ up_to: upTo }),
+  })), [apiPrefix, threadId]);
+  useEffect(() => { readMark.start(); return () => readMark.stop(); }, [readMark]);
+  const markRead = readMark.mark;
 
   const scrollToBottom = useCallback((smooth = false) => {
     bottomRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant' });
@@ -1070,6 +1069,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+    throwIfTooLong(res, (attachments?.length ?? 0) > 0); // story 5215
     if (!res.ok) await throwForFailedResponse(res, 'Failed to send message'); // …and so does a send that registers an attachment in such a room
     // Backend: { data: _to_chat_message } or { forked: true, forked_conversation_id, data }
     const raw = await res.json() as Record<string, unknown>;
@@ -1596,7 +1596,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               onUploadFile={handleUploadFile}
               projectId={projectId}
               commandTargets={commandTargets}
-              placeholder={isMobile ? t('inputPlaceholderMobile') : t('inputPlaceholderFull')}
+              placeholder={chatOnly ? t('chatOnlyInputPlaceholder') : isMobile ? t('inputPlaceholderMobile') : t('inputPlaceholderFull')}
               onEscape={() => router.replace(backHref)}
               currentTeamMemberId={currentTeamMemberId}
               participants={participants}

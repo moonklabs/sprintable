@@ -52,10 +52,10 @@ describe('ds ListRow', () => {
     expect(data.textContent).toBe('claude-haiku-5-5');
   });
 
-  it('⭐손 필요 줄은 data-needs-hand + 읽어 주는 이름만 — 왼쪽 막대(옆줄)는 없다(5158)', async () => {
-    await act(async () => { root.render(<ListRow title="줄" needsHand needsHandLabel="내 손이 필요" />); });
+  it('⭐확인 필요 줄은 data-needs-hand + 읽어 주는 이름만 — 왼쪽 막대(옆줄)는 없다(5158)', async () => {
+    await act(async () => { root.render(<ListRow title="줄" needsHand needsHandLabel="확인 필요" />); });
     expect(row().getAttribute('data-needs-hand')).toBe('true');
-    expect(row().textContent).toContain('내 손이 필요');
+    expect(row().textContent).toContain('확인 필요');
     expect(row().className).not.toMatch(/before:/); // 막대는 ::before로 그려졌다 — 되돌리면 RED
     expect(row().className).not.toContain('needs-hand-bar');
     await act(async () => { root.render(<ListRow title="줄" />); });
@@ -69,19 +69,19 @@ describe('ds ListRow', () => {
   });
 
   it('⭐asChild면 링크 요소가 줄이 된다(href 유지 · 같은 모양)', async () => {
-    await act(async () => { root.render(<ListRow asChild needsHand needsHandLabel="내 손이 필요"><a href="https://example.com/story/1">줄 전체가 링크</a></ListRow>); });
+    await act(async () => { root.render(<ListRow asChild needsHand needsHandLabel="확인 필요"><a href="https://example.com/story/1">줄 전체가 링크</a></ListRow>); });
     const a = container.querySelector('a')!;
     expect(a.getAttribute('href')).toBe('https://example.com/story/1');
     expect(a.className).toContain('min-h-ds-row');
     expect(a.getAttribute('data-needs-hand')).toBe('true');
   });
 
-  it('⭐손 필요 줄은 읽히는 이름도 가진다(일반 줄 · asChild 둘 다) · 일반 줄은 없다', async () => {
-    await act(async () => { root.render(<ListRow title="줄" needsHand needsHandLabel="내 손이 필요" />); });
-    expect(row().querySelector('.sr-only')?.textContent).toBe('내 손이 필요');
-    await act(async () => { root.render(<ListRow asChild needsHand needsHandLabel="내 손이 필요"><a href="https://example.com/s/1">제목</a></ListRow>); });
+  it('⭐확인 필요 줄은 읽히는 이름도 가진다(일반 줄 · asChild 둘 다) · 일반 줄은 없다', async () => {
+    await act(async () => { root.render(<ListRow title="줄" needsHand needsHandLabel="확인 필요" />); });
+    expect(row().querySelector('.sr-only')?.textContent).toBe('확인 필요');
+    await act(async () => { root.render(<ListRow asChild needsHand needsHandLabel="확인 필요"><a href="https://example.com/s/1">제목</a></ListRow>); });
     const a = container.querySelector('a')!;
-    expect(a.querySelector('.sr-only')?.textContent).toBe('내 손이 필요');
+    expect(a.querySelector('.sr-only')?.textContent).toBe('확인 필요');
     expect(a.textContent).toContain('제목');
     await act(async () => { root.render(<ListRow title="줄" />); });
     expect(row().querySelector('.sr-only')).toBeNull();
@@ -99,7 +99,7 @@ describe('ds ListRow', () => {
 
   it('⭐asChild에 Fragment · 글을 주면 그리지 않는다(모양 · 의미를 새게 하지 않는다)', async () => {
     const frag = (<><a href="https://example.com/s/1">제목</a></>) as never;
-    await act(async () => { root.render(<ListRow asChild needsHand needsHandLabel="내 손이 필요">{frag}</ListRow>); });
+    await act(async () => { root.render(<ListRow asChild needsHand needsHandLabel="확인 필요">{frag}</ListRow>); });
     expect(container.querySelector('a')).toBeNull();
     const text = '글' as never;
     await act(async () => { root.render(<ListRow asChild>{text}</ListRow>); });
@@ -128,7 +128,7 @@ describe('ds ListRow', () => {
     expect(row().getAttribute('data-density')).toBe('compact');
   });
 
-  it('compact도 asChild · 손 필요 · 선택과 함께 쓰인다', async () => {
+  it('compact도 asChild · 확인 필요 · 선택과 함께 쓰인다', async () => {
     await act(async () => { root.render(<ListRow asChild density="compact" selected><a href="https://example.com/x">줄</a></ListRow>); });
     const a = container.querySelector('a')!;
     expect(a.className).toContain('min-h-ds-control');

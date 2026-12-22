@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { useAsyncResource } from './use-async-resource';
 
 /**
@@ -176,7 +177,8 @@ function requestOrgDomainLabels(orgId: string): Promise<DomainLabelEntry[]> {
  * `orgId=''`를 그대로 넘기면 `/api/organizations//domain-labels`로 실제 fetch가 나가
  * "기존동작 무변" 계약이 깨진다(원본·신규 나란히 실행비교로 실증) — `orgId || undefined`로
  * 정규화해 falsy 전부가 스킵되게 원본 semantics를 보존한다. */
-export function useOrgDomainLabels(orgId: string | undefined, locale: string): OrgDomainLabels {
+export function useOrgDomainLabels(askedOrgId: string | undefined, locale: string): OrgDomainLabels {
+  const orgId = useChatOnlyScreen() ? undefined : askedOrgId; // story 5215: not a row of the second computer's table — the default labels
   const { data: entries, loading, refresh } = useAsyncResource<string, DomainLabelEntry[]>(
     orgId || undefined, cachedEntries(orgId) ?? [],
     (id) => requestOrgDomainLabels(id),

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story #4888 (UI-5 AC4, home) — the seam the home must close: the navigation bar's «홈» badge (NavRail `todayCount`) was always 0 while the home body showed rows. Now the bar and the home
-// read ONE model; the number on the bar is the number of rows in «내 손이 필요해요» (and the number in the home's header). These tests mount the REAL bar and the REAL home screen under
+// read ONE model; the number on the bar is the number of rows in «확인이 필요해요» (and the number in the home's header). These tests mount the REAL bar and the REAL home screen under
 // the shared provider and fail when the two are given different numbers.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -88,7 +88,7 @@ async function mountBarAndHome() {
 
 const railBadge = () => container.querySelector('[data-rail-item="depth1-home"] [data-testid="rail-badge"]')?.textContent ?? null;
 const headerBadge = () => container.querySelector('[data-testid="needs-me-header-badge"]')?.textContent ?? null;
-const headerLineN = () => /손 필요 (\d+)/.exec(container.querySelector('[data-testid="home-header-line"]')?.textContent ?? '')?.[1] ?? null;
+const headerLineN = () => /확인 필요 (\d+)/.exec(container.querySelector('[data-testid="home-header-line"]')?.textContent ?? '')?.[1] ?? null;
 const bodyRows = () => container.querySelectorAll('[data-testid="home-section-needs-hand"] [data-row-key]').length;
 
 describe('홈 이음새 — 막대 «홈» 배지 = 홈 본문의 수 (story #4888)', () => {
@@ -108,7 +108,7 @@ describe('홈 이음새 — 막대 «홈» 배지 = 홈 본문의 수 (story #48
     expect(bodyRows()).toBe(3);
   });
 
-  it('손 필요한 일이 0이면 막대에 배지가 없고 본문은 «모두 확인했어요»다', async () => {
+  it('확인 필요한 일이 0이면 막대에 배지가 없고 본문은 «모두 확인했어요»다', async () => {
     stubWorld({ needsMe: [] });
     await mountBarAndHome();
     expect(railBadge()).toBeNull();
@@ -135,7 +135,7 @@ describe('홈 이음새 — 막대 «홈» 배지 = 홈 본문의 수 (story #48
     expect(slot!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('«내 손이 필요해요» 5건 넘으면 5건 + «N개 더 보기» — 접힌 행도 수에는 들어 있다(머리 · 막대는 전체 수)', async () => {
+  it('«확인이 필요해요» 5건 넘으면 5건 + «N개 더 보기» — 접힌 행도 수에는 들어 있다(머리 · 막대는 전체 수)', async () => {
     const needsMe = Array.from({ length: 7 }, (_, i) => need(`g${i + 1}`, `2026-09-13T05:0${i}:00Z`));
     stubWorld({ needsMe });
     await mountBarAndHome();

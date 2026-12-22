@@ -96,14 +96,16 @@ describe('[SID:4887] ChatListView — the DM line (P2-c)', () => {
   it('⭐ the «에이전트» chip keeps its size (shrink-0) and still comes before the computer chip; everything the line said is still there', async () => {
     await mount([conv('c1', [ME, AGENT])]);
     const line = lines()[0]!;
-    const agentChip = [...container.querySelectorAll('span')].find((s) => s.textContent === koMessages.chats.agent) as HTMLElement;
+    const beside = container.querySelector('[data-testid="room-beside-name"]') as HTMLElement; // story 5215: what stands beside the name gives way to it as a whole (shown at its size or not at all — measured in e2e/chat-list-dm-line.4887.layout.spec.ts)
+    const agentChip = beside.lastElementChild as HTMLElement;
+    expect(agentChip.textContent).toBe(koMessages.chats.agent);
     expect(agentChip.className).toContain('shrink-0');
     // story 4930 follow-up: the chip IS the shared AgentIdentity part (hairline + blue signal dot + muted word) — the same one the bubble · inbox · participant window draw — not a hand-copied tinted chip
     expect(agentChip.className).toContain('border-proof-line');
     expect(agentChip.querySelector('.bg-proof-blue')).not.toBeNull();
     expect(agentChip.className).not.toMatch(/bg-ds-action|bg-info/);
     const chip = line.querySelector('[data-testid="device-chip"]')!;
-    expect(agentChip.parentElement!.querySelector('.text-ds-body'), 'the mark sits on the NAME line, beside the room name').not.toBeNull();
+    expect(beside.parentElement!.querySelector(':scope > .text-ds-body'), 'the mark sits on the NAME line, beside the room name').not.toBeNull();
     expect(agentChip.closest('[data-testid="room-dm-line"]'), 'not inside the preview line').toBeNull();
     expect(agentChip.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

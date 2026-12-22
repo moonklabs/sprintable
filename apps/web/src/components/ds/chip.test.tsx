@@ -20,7 +20,7 @@ afterEach(async () => {
 const chip = () => container.querySelector('[data-slot="ds-chip"]') as HTMLElement;
 
 describe('ds Chip', () => {
-  it('뜻마다 다른 색: 손 필요 · 끝남 · 실패 · AI 표시 · 선택', async () => {
+  it('뜻마다 다른 색: 확인 필요 · 끝남 · 실패 · AI 표시 · 선택', async () => {
     const want: Record<string, string> = {
       'needs-hand': 'text-ds-needs-hand', done: 'text-ds-done', failed: 'text-ds-failed', info: 'text-ds-info', action: 'text-ds-action-text', neutral: 'text-ds-ink-2',
     };
@@ -63,7 +63,7 @@ describe('ds Chip', () => {
     expect(chip().textContent).toBe('끝남');
   });
 
-  it('아이콘 칩(손 필요 touch_app)', async () => {
+  it('아이콘 칩(확인 필요 touch_app)', async () => {
     await act(async () => { root.render(<Chip tone="needs-hand" icon="touch_app">결재 대기</Chip>); });
     expect(chip().querySelector('[data-icon="touch_app"]')).not.toBeNull();
   });
@@ -96,7 +96,7 @@ describe('ds Chip', () => {
   });
 
   it('⭐앞 표시는 점 또는 아이콘 하나 — dot이 있으면 아이콘은 그리지 않는다', async () => {
-    await act(async () => { root.render(<Chip tone="needs-hand" icon="touch_app">손 필요</Chip>); });
+    await act(async () => { root.render(<Chip tone="needs-hand" icon="touch_app">확인 필요</Chip>); });
     expect(chip().querySelector('[data-icon="touch_app"]')).not.toBeNull();
     expect(chip().querySelector('[data-chip-dot]')).toBeNull();
     await act(async () => { root.render(<Chip tone="done" dot>끝남</Chip>); });

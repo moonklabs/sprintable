@@ -90,6 +90,10 @@ class ImportReport:
     unchecked_soft_columns: list[str] = field(default_factory=list)
     kept_refs_to_tables_not_carried: dict[str, int] = field(default_factory=dict)  # "table.column" → rows whose value points at a table the bundle does not carry (kept as it is, by design)
     sequences_moved: list[str] = field(default_factory=list)  # "table.column" whose sequence was moved past the imported numbers
+    # the activity worker's position on this server (l2_trigger_state) after the import: "moved" (raised past the imported activities) · "created" (a server that never ran the worker and had no
+    # activity of its own: the position is set so that turning the worker on later does not read the imported past) · "left" (a server that never ran the worker and has activity of its own: its
+    # position is still «the start», as before the import) · None (the bundle carries no activity, or this server has no worker table)
+    l2_cursor: dict[str, Any] | None = None
     # the platform role templates the bundle's personas name: how each was met on this server (same id here · same slug under another id · put in as it came), how many differ in version,
     # and how many personas were pointed at this server's own row
     role_templates: dict[str, int] = field(default_factory=dict)
@@ -305,6 +309,59 @@ async def check_schema_head(conn: AsyncConnection, reader: BundleReader) -> list
     return []
 
 
+L2_STATE = "l2_trigger_state"
+
+
+async def l2_position(conn: AsyncConnection) -> tuple[bool, int, int] | None:
+    """where the activity worker stands on this server: (has a position row, the position, how many activities lie beyond it); None when this database has no worker table.
+
+    The worker reads every activity beyond its position, with no age limit, and wakes the person an activity's story or doc is assigned to for each status change it finds — so
+    activities that arrive from a bundle BEYOND the position would be read as new."""
+    from app.services.l2_trigger_worker import L2TriggerWorker
+
+    if (await conn.execute(text("SELECT to_regclass(:t)"), {"t": L2_STATE})).scalar_one() is None:
+        return None
+    row = (await conn.execute(text(f"SELECT last_activity_seq FROM {L2_STATE} WHERE worker_name = :w AND org_id IS NULL"), {"w": L2TriggerWorker.WORKER_NAME})).first()
+    position = int(row[0]) if row is not None else 0
+    beyond = (await conn.execute(text("SELECT count(*) FROM activity_events WHERE activity_seq > :p"), {"p": position})).scalar_one()
+    return row is not None, position, int(beyond)
+
+
+def bundle_activity_ids(reader: BundleReader) -> list[str]:
+    """the ids of the activities the bundle brings. The bundle's rows are told from the server's own by id, not by activity_seq: the number is not unique (an identity column only), so a
+    native activity of the server could carry the same number as an imported one."""
+    return [str(r["activity_id"]) for r in reader.rows("activity_events") if r.get("activity_id")]
+
+
+async def settle_l2_position(conn: AsyncConnection, before: tuple[bool, int, int], brought: list[str]) -> dict[str, Any]:
+    """after the bundle's activities are in: put the worker's position past them so that it does not read them as new. `before` is what `l2_position` said BEFORE they came; `brought` is
+    the ids of the activities the bundle brought.
+
+    The position is one number, so it can only be put past the imported activities when no activity of the server's own is left behind it. One may have been written after `before` was
+    read (the import runs for minutes). `advance_sequences`, which runs just before this, holds `activity_events` in EXCLUSIVE mode (the table has an identity column) until the commit — so no
+    new activity can arrive from here on — and the position and the activities beyond it are read again under that lock: when an activity that is not the bundle's lies beyond the position
+    the import is refused as a whole (the transaction is rolled back, the files this run put are taken away again) — moving the position past it would skip it for good."""
+    from app.services.l2_trigger_worker import L2TriggerWorker
+
+    row = (await conn.execute(text(f"SELECT last_activity_seq FROM {L2_STATE} WHERE worker_name = :w AND org_id IS NULL"), {"w": L2TriggerWorker.WORKER_NAME})).first()
+    has_row, position = row is not None, (int(row[0]) if row is not None else 0)
+    own = (await conn.execute(text("SELECT count(*) FROM activity_events WHERE activity_seq > :p AND NOT (activity_id = ANY(CAST(:b AS uuid[])))"), {"p": position, "b": brought})).scalar_one()
+    if has_row and own:
+        raise ImportRefused("this server's activity worker has not looked at its newest activity yet", [
+            f"{own} activit(ies) of the server's own lie beyond the worker's position ({position}) — they arrived while the bundle was being taken in · let the worker catch up and import again"])
+    top = (await conn.execute(text("SELECT COALESCE(max(activity_seq), 0) FROM activity_events"))).scalar_one()
+    args = {"w": L2TriggerWorker.WORKER_NAME, "top": int(top)}
+    if has_row:
+        # never backwards: the worker's own write is GREATEST too (l2_trigger_worker._write_cursor)
+        await conn.execute(text(f"UPDATE {L2_STATE} SET last_activity_seq = GREATEST(last_activity_seq, :top), updated_at = now() WHERE worker_name = :w AND org_id IS NULL"), args)
+        return {"action": "moved" if top > position else "unchanged", "from": position, "to": max(position, int(top))}
+    if own == 0:
+        await conn.execute(text(f"INSERT INTO {L2_STATE} (worker_name, org_id, last_activity_seq, updated_at) VALUES (:w, NULL, :top, now())"), args)
+        return {"action": "created", "from": None, "to": int(top)}
+    # a worker that never ran here, on a server that has activity of its own: its position is still «the start» — as it was before this import. Turning the worker on reads all of it.
+    return {"action": "left", "from": None, "to": None}
+
+
 async def check_live_columns(conn: AsyncConnection, reader: BundleReader) -> list[str]:
     """The same fit as `check_columns`, but against the tables THIS DATABASE really has (the way an unqualified INSERT finds them), not against the models of the code that
     runs the import. A server whose database is older (or newer) than the code — the app's own server at its pinned version, a database whose migrations are not all applied — must
@@ -408,6 +465,15 @@ async def import_bundle(
             planned, report.files, file_problems = await plan_files(reader.zip, reader.manifest, storage, target_roles)
             if file_problems:
                 raise ImportRefused("the files of the bundle do not fit this server's storage", file_problems)
+            # the activity worker: an organization's activity comes in with its own numbers, and the worker reads everything beyond its position as new. A server whose worker has activity of its
+            # own still to look at is refused now, before anything is written — the imported past would be handed to the worker together with it and wake people for status changes long done
+            l2_before = await l2_position(conn) if reader.manifest["tables"].get("activity_events", {}).get("rows") else None
+            if l2_before is not None and l2_before[0] and l2_before[2]:
+                raise ImportRefused(
+                    "this server's activity worker has not looked at its newest activity yet",
+                    [f"{l2_before[2]} activit(ies) lie beyond the worker's position ({l2_before[1]}) · let it catch up (or move its position, {L2_STATE}.last_activity_seq) and import again — "
+                     "taken in now, the bundle's old activities would be read as new together with them"],
+                )
             if not dry_run:
                 await put_files(reader.zip, planned, storage, report.files, created)
             live_problems = await check_live_columns(conn, reader)
@@ -436,6 +502,8 @@ async def import_bundle(
             else:
                 # setval is not undone by a rollback, so a dry run never calls it
                 report.sequences_moved = await advance_sequences(conn, list(reader.tables))
+                if l2_before is not None:
+                    report.l2_cursor = await settle_l2_position(conn, l2_before, bundle_activity_ids(reader))
                 commit_asked = True
                 await trans.commit()
         except BaseException as exc:

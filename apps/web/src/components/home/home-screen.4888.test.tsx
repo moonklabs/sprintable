@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story #4888(UI-5 홈, AC3 §1) — 홈 = 목록 + 상세 열(B 뼈대). 넓은 화면(≥1024)은 목록 옆에 상세 열, 좁은 화면은 행을 누르면 아래에서 오르는 시트.
-// 첫 «손 필요» 행이 처음 선택돼 있고, 선택한 행이 목록에서 사라지면 다음 행이 선택된다(결재 3동작 → 1). j/k · ↑↓로 목록 안을 걷는다(새 명령 키 없음).
+// 첫 «확인 필요» 행이 처음 선택돼 있고, 선택한 행이 목록에서 사라지면 다음 행이 선택된다(결재 3동작 → 1). j/k · ↑↓로 목록 안을 걷는다(새 명령 키 없음).
 // 새 기능 0 · 상세의 모든 글은 행이 이미 가진 사실이다.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -68,7 +68,7 @@ const titleButton = (key: string) => row(key).querySelector('button') as HTMLBut
 const press = async (el: Element, key: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); }); };
 
 describe('홈 — 넓은 화면: 목록 + 상세 열(story #4888)', () => {
-  it('⭐목록 옆에 상세 열이 있고, 첫 «손 필요» 행(가장 오래 기다린 것)이 처음 선택돼 있다', async () => {
+  it('⭐목록 옆에 상세 열이 있고, 첫 «확인 필요» 행(가장 오래 기다린 것)이 처음 선택돼 있다', async () => {
     stubWidth(true);
     const { model, sources } = THREE();
     await mount(model, sources);
@@ -232,7 +232,7 @@ describe('홈 — 넓은 화면: 목록 + 상세 열(story #4888)', () => {
     expect(detail()!.getAttribute('data-row-key')).toBe('gate:g1');
   });
 
-  it('⭐일부만 읽었으면(partial) 손 필요 행이 없어도 상세 열은 «모두 확인했어요»라고 하지 않는다 — 목록과 같은 말을 한다', async () => {
+  it('⭐일부만 읽었으면(partial) 확인 필요 행이 없어도 상세 열은 «모두 확인했어요»라고 하지 않는다 — 목록과 같은 말을 한다', async () => {
     stubWidth(true);
     const { model, sources } = build([]);
     const { HomeScreen } = await import('./home-screen');
@@ -254,7 +254,7 @@ describe('홈 — 넓은 화면: 목록 + 상세 열(story #4888)', () => {
     expect(empty.querySelector('[data-testid="home-detail-hidden"]')!.textContent).toContain('2');
   });
 
-  it('손 필요 행이 하나도 없으면 «모두 확인했어요 · 지금 사람 손이 필요한 일이 없어요»는 목록 카드 한 곳에서만 말하고 상세 열은 같은 두 줄을 되풀이하지 않는다 [SID:4950]', async () => {
+  it('확인 필요 행이 하나도 없으면 «모두 확인했어요 · 지금 확인이 필요한 일이 없어요»는 목록 카드 한 곳에서만 말하고 상세 열은 같은 두 줄을 되풀이하지 않는다 [SID:4950]', async () => {
     stubWidth(true);
     const { model, sources } = build([]);
     await mount(model, sources);
@@ -264,7 +264,7 @@ describe('홈 — 넓은 화면: 목록 + 상세 열(story #4888)', () => {
     expect(container.textContent!.split(H.emptyAllDescription).length - 1).toBe(1);
   });
 
-  it('⭐알림에서 온 «손 필요» 행(멘션)은 종류 · 열기 링크가 있는 상세를 가진다(승인용 블록은 없다)', async () => {
+  it('⭐알림에서 온 «확인 필요» 행(멘션)은 종류 · 열기 링크가 있는 상세를 가진다(승인용 블록은 없다)', async () => {
     stubWidth(true);
     const { model, sources } = build([], { notifications: [{ id: 'n1', type: 'conversation.mention', title: '민이 나를 불렀어요', is_read: false, reference_type: null, reference_id: null, created_at: '2026-11-11T11:30:00Z' }] });
     await mount(model, sources);

@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { AttachmentNeedsProjectError } from '@/lib/chat-attachment-error';
+import { MessageTooLongError } from '@/lib/message-too-long';
 import Link from 'next/link';
 import { AlertTriangle, ChevronDown, Compass, FolderOpen, Loader2, Terminal, Type, X, Hash } from 'lucide-react';
 import { getKeyboardOpen, subscribeKeyboardOpen } from '@/lib/keyboard-open-store';
@@ -40,6 +41,7 @@ import { useEntityPicker } from '@/hooks/use-entity-picker';
 import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-show-as-card';
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
+import { sayElsewhere, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -225,6 +227,9 @@ export function takeOffSent(current: string, sent: string, appendOnly = true): s
 
 export function ChatInput({ onSend, onUploadFile, disabled, placeholder, projectId, onMentionIdsChange, commandTargets, threadId, onEscape, currentTeamMemberId, participants, prefillCommand, incomingFiles, onDraftChange, workingAgents }: ChatInputProps) {
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
+  const chatOnly = useChatOnlyScreen();
+  const participantsRef = useRef(participants); // (read when a name is being typed: the list is a new array on every draw of the room)
+  useEffect(() => { participantsRef.current = participants; });
   const t = useTranslations('chats');
   const tc = useTranslations('common');
   const tSettings = useTranslations('settings');
@@ -266,7 +271,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const [droppedFiles, setDroppedFiles] = useState(0);
   const [uploadFailed, setUploadFailed] = useState(false);
   const [attachNeedsProject, setAttachNeedsProject] = useState(false); // story 4847 — the failure is «this room has no project» (a coded refusal), not a plain failure
-  const [sendFailed, setSendFailed] = useState(false);
+  const [sendFailed, setSendFailed] = useState<false | 'failed' | 'tooLong'>(false); // ('tooLong', story 5215: the words are more than one request carries)
   const [sending, setSending] = useState(false);
   // story 5043 (C10): the guard against a second send is a FLAG, not the state above — two presses in one breath (a double click · Enter held) both ran before the state was drawn and made two messages (the live walk)
   const sendingRef = useRef(false);
@@ -289,7 +294,8 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
 
   // story #2264(C-6): 채팅 전용이던 entityQuery/entityResults/entityIndex + 검색 effect가
   // 참조 코어 hook으로 옮겨갔다 — 이 컴포넌트는 소비자일 뿐이다.
-  const entityPicker = useEntityPicker(projectId);
+  // story 5215: on the second computer's screen the box writes words and names the people of the room — no file · picker · instruction · command, and `#` finds nothing there
+  const entityPicker = useEntityPicker(chatOnly ? undefined : projectId);
 
   const [commandQuery, setCommandQuery] = useState<string | null>(null);
   const [commandIndex, setCommandIndex] = useState(0);
@@ -312,14 +318,14 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   const [steerError, setSteerError] = useState<string | null>(null);
   // doc §4: "현재 스레드 참가자로 한정 권장"(422 예방) — 본인 제외 목록. 0명이면 STEER
   // 토글이 아예 숨는다(아래 JSX, canSteer).
-  const steerTargets = (participants ?? []).filter((p) => p.member_id !== currentTeamMemberId);
+  const steerTargets = chatOnly ? [] : (participants ?? []).filter((p) => p.member_id !== currentTeamMemberId);
 
   // S6: 첨부 메뉴(파일 업로드/스토리지에서 선택) + 자산 피커.
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const attachMoreRef = useRef<HTMLButtonElement | null>(null); // the ▾ of the split attach button — where focus goes back when the storage picker is dismissed with Escape
   // command 후보 = 레지스트리에서 prefix 필터(로컬·fetch 0). query '' → 전체.
-  const commandCandidates = commandQuery === null
+  const commandCandidates = commandQuery === null || chatOnly
     ? []
     : COMMAND_SUGGESTIONS.filter((c) => c.name.toLowerCase().startsWith(commandQuery.toLowerCase()));
 
@@ -342,6 +348,13 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
 
   useEffect(() => {
     if (mentionQuery === null) { setMentionMembers([]); setMentionLoadFailed(false); return; }
+    if (chatOnly) {
+      // (the member list is not carried there, and only people already in the room can be named from there: the room's own list is the whole choice)
+      const q = mentionQuery.toLowerCase();
+      setMentionMembers((participantsRef.current ?? []).filter((p) => p.member_id !== currentTeamMemberId && participantDisplayLabel(p, tc).toLowerCase().includes(q)).map((p) => ({ id: p.member_id, name: participantDisplayLabel(p, tc), role: null })));
+      setMentionIndex(0);
+      return;
+    }
     let cancelled = false;
     // story #3687(3680 클래스) — project_id 없는 대화(org-level DM 등)는 project_id를 안
     // 보냈었다(BE 필수→422). /api/members는 canonical SSOT(grant 휴먼·owner/admin 누락
@@ -374,7 +387,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         setMentionLoadFailed(true);
       });
     return () => { cancelled = true; };
-  }, [mentionQuery, projectId, tc]);
+  }, [mentionQuery, projectId, tc, chatOnly, currentTeamMemberId]);
 
   // story 5143: the three lists the text can open (@ · # · /) — closed when a send starts and when the words that opened them are gone
   const closePickers = () => { setMentionQuery(null); setMentionMembers([]); entityPicker.close(); setCommandQuery(null); };
@@ -495,7 +508,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     try {
       await onSend(cardMessageText(entity));
     } catch {
-      setSendFailed(true);
+      setSendFailed('failed');
       return;
     } finally {
       sendingRef.current = false;
@@ -586,7 +599,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         );
       } catch (e) {
         // story 4847 — the send that registers an attachment in a room with no project is refused by code: say that, not «전송 실패»
-        if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(true);
+        if (e instanceof AttachmentNeedsProjectError) { setAttachNeedsProject(true); setUploadFailed(true); } else setSendFailed(e instanceof MessageTooLongError ? 'tooLong' : 'failed');
         return;
       }
       // story 5143: not setText('') — the keys typed while the send was out are the next message (read from the box itself: this runs a render later than the press)
@@ -739,6 +752,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
 
   const addFiles = (files: File[]) => {
     if (files.length === 0) return;
+    if (chatOnly) { sayElsewhere('file'); return; } // (a pasted or dropped file: said, never swallowed)
     setUploadFailed(false); setAttachNeedsProject(false);
     // the files already attached and the first of the new ones are kept; the overflow is always the LAST of the files just
     // picked — counted so the line below can say so (Yuna: the person must know which ones to pick again)
@@ -839,7 +853,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{attachNeedsProject ? t('attachmentNeedsProject') : t('attachmentUploadFailed')}</p>
       )}
       {sendFailed && (
-        <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{t('sendFailed')}</p>
+        <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{sendFailed === 'tooLong' ? t('messageTooLong') : t('sendFailed')}</p>
       )}
       {/* story #2942 — STEER 패널(bg-info-tint) 안이 아니라 여기 바깥(무-tint 배경)에 렌더한다.
           #2590(교차-요소 tint×계열색) 가드 — info-tint 조상 안의 text-destructive는 그
@@ -1098,7 +1112,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         )}
 
         {/* Attach — story 4887 (UI-4 P5-a · AC3 «클립 분할»): the clip opens the file window AT ONCE (one action — a click, a tap, Enter or Space on the focused button: it is a native button element), and the ▾ beside it holds the other way in, «스토리지에서 선택». It was a menu first — clip → «파일 업로드» → file window: one hand more for the common case. The info tint (목업 .iconbtn.on) follows the storage picker being open. */}
-        <div
+        {chatOnly ? null : <div
           data-testid="chat-attach-split"
           className={`flex flex-shrink-0 items-center rounded-md transition-colors ${toolsOpen ? '' : 'kbd:hidden'} ${
             attachMenuOpen || pickerOpen ? 'bg-info-tint text-foreground' : 'text-muted-foreground'
@@ -1137,7 +1151,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
+        </div>}
 
         {/* STEER 토글 — story #2942(2921-S5). doc §4: 대상이 0명(본인만 있는 대화 등)이면
             발행 자체가 원천 불가라 토글을 안 보인다(죽은 버튼 금지). */}
@@ -1161,7 +1175,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         )}
         {/* story 5148 — while the soft keyboard is up: the tools (clip · ▾ · compass) are ONE button beside the field. Pressed, they come back in their own row (the field takes its full row again); the keyboard going folds them again.
             The press must not take the focus from the field (it would close the keyboard): the same guard as the send button's. Drawn only while folded-capable (`hidden kbd:inline-flex`). */}
-        <IconButton
+        {chatOnly ? null : <IconButton
           icon="add"
           label={t('inputToolsToggle')}
           data-testid="chat-tools-fold"
@@ -1170,7 +1184,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setToolsOpen((v) => !v)}
           className={`hidden kbd:inline-flex ${toolsOpen ? 'bg-info-tint text-foreground' : ''}`}
-        />
+        />}
         {/* story #2805 — accept로 확장자를 좁혀도 실제 게이트가 아니다(드래그앤드롭·붙여넣기는
             원래 accept를 안 타 이미 임의 파일 첨부가 가능했고, 서버도 타입 allowlist가 없다).
             좁은 accept는 그저 "피커 버튼으로 고를 수 있는 파일"만 실제와 불일치시켰다 — docx/pptx

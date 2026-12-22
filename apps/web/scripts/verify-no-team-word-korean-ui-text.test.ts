@@ -32,6 +32,11 @@ describe('findTeamWordsInMessages — 순수 판정 함수', () => {
     expect(findTeamWordsInMessages({ a: '머지않아 끝나요' }, 'f.json')).toEqual([]); // «머지않아» = 곧
   });
 
+  it('5188 D1: 손 필요 계열 · 독 · 띠 · 작업 공간을 잡고, 고친 말은 잡지 않는다', () => {
+    for (const bad of ['내 손이 필요해요', '손 필요 · 2', '사람 손이 필요한 일', '독 아이콘에 보기', '독 배지', '앱 띠 [폰 페어링]', '혼자 쓰는 작업 공간', '데스크톱 앱 아래쪽 띠의 [폰 페어링]']) expect(findTeamWordsInMessages({ a: bad }, 'f.json'), bad).toHaveLength(1);
+    for (const fine of ['확인이 필요해요', '확인 필요 · 2', 'Dock 아이콘에 보기', '앱 아래 막대의 [폰 페어링]', '혼자 쓰는 워크스페이스', '단독 실행', '독립 작업', '손쉽게 바꿔요', '내 손으로 직접 해요', '내 손가락 모양', '사람 손바닥 모양', '띠동갑 이야기']) expect(findTeamWordsInMessages({ a: fine }, 'f.json'), fine).toEqual([]);
+  });
+
   it('키 이름은 보지 않는다 — 값만 판정한다', () => {
     expect(findTeamWordsInMessages({ assetListTitle: '파일 목록' }, 'f.json')).toEqual([]);
   });
