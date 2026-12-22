@@ -8,6 +8,9 @@
 5. 크기 게이트(내려받기 前): head_object → should_download. 모르거나 상한 초과면 내려받지 않고 메타만.
 6. 내려받기 → 이미지는 prepare_image(허용 형식 · EXIF · 축소), 텍스트는 text_body(확장자 · UTF-8 · 200KB).
    열지 못하면 메타만.
+
+story 5215: 둘째 컴퓨터(gateway 세션)도 이 길로 사진을 본다. 사진만 주고(글 파일은 정보만), 더 작게 줄인다(paired_picture.for_view).
+   1번 인가가 묶인 프로젝트의 방인지까지 본다(_authorize_message_read → room_in_scope).
 """
 from __future__ import annotations
 
@@ -24,7 +27,9 @@ from app.dependencies.auth import AuthContext
 from app.models.conversation import ConversationMessage
 from app.routers.conversations import _authorize_message_read
 from app.services.asset_registry import canonical_object_path, path_in_source_scope
-from app.services.chat_attachment_read import (IMAGE_EXTS, TEXT_EXTS, MAX_TEXT_BYTES, prepare_image, should_download, text_body)
+from app.services.chat_attachment_read import (IMAGE_EXTS, TEXT_EXTS, MAX_TEXT_BYTES, draw, prepare_image, should_download, text_body)
+from app.services.gateway_scope import gateway_of
+from app.services.paired_picture import for_view
 from app.services.storage import get_storage_provider
 
 _BUCKET = os.environ.get("GCS_MEMO_ATTACHMENTS_BUCKET", "sprintable-memo-attachments")
@@ -71,7 +76,10 @@ async def read_message_attachment(
     storage = get_storage_provider()
     size = await storage.head_object(_BUCKET, obj)  # 5 · 내려받기 前
     is_image = ctype.startswith("image/") or ext in IMAGE_EXTS
-    is_text = (not is_image) and ext in TEXT_EXTS
+    second_computer = gateway_of(auth) is not None
+    if second_computer:  # an old message may carry a name of any length: this answer must stay small whatever it is (story 5215)
+        name, ctype = name[:200], ctype[:100]
+    is_text = (not is_image) and ext in TEXT_EXTS and not second_computer
     if not (is_image or is_text):
         return AttachmentRead("meta", name, ctype, size, "unsupported")
     if size is None:
@@ -87,7 +95,7 @@ async def read_message_attachment(
         if body is None:
             return AttachmentRead("meta", name, ctype, size, "unreadable")
         return AttachmentRead("text", name, ctype, size, None, text=body)
-    prepared = prepare_image(raw)
+    prepared = await draw(for_view if second_computer else prepare_image, raw)  # (그리기는 스레드에서 — 다른 요청을 막지 않는다)
     if prepared is None:
         return AttachmentRead("meta", name, ctype, size, "unreadable")
     return AttachmentRead(

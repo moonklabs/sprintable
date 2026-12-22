@@ -3643,26 +3643,33 @@ async def _create_system_publisher_apart(engine, org_id: uuid.UUID, anchor_proje
     from sqlalchemy.dialects.postgresql import insert as pg_insert
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from app.core.database import engine_outside_the_pools
     from app.models.member import Member
     from app.models.project_access import ProjectAccess
 
-    async with AsyncSession(engine, expire_on_commit=False) as own:
-        # never wait long for a lock the CALLER may be holding: the caller waits for this call in Python, which PostgreSQL's deadlock detection cannot see (the caller then falls back to its own insert)
-        await own.execute(text(f"SET LOCAL lock_timeout = '{_SYSTEM_PUBLISHER_LOCK_TIMEOUT_MS}ms'"))
-        member_id = (await own.execute(
-            pg_insert(Member).values(
-                id=uuid.uuid4(), org_id=org_id, type="agent", name="시스템 발행", runtime_type="system-publisher", is_active=True,
-            ).on_conflict_do_nothing(
-                index_elements=["org_id"],
-                index_where=(and_(Member.runtime_type == "system-publisher", Member.type == "agent")),
-            ).returning(Member.id)
-        )).scalar_one_or_none()
-        if member_id is not None:
-            own.add(ProjectAccess(
-                id=uuid.uuid4(), project_id=anchor_project_id, org_member_id=None,
-                member_id=member_id, permission="granted", role="member",
-            ))
-        await own.commit()
+    # story 5226: on a connection of its OWN, not a second place of the caller's pool. The caller holds its place while it waits for this call: as many first notices at the same moment as the pool has
+    # places would all wait for one that none of them gives back, until the pool's time limit.
+    apart = engine_outside_the_pools(engine)
+    try:
+        async with AsyncSession(apart, expire_on_commit=False) as own:
+            # never wait long for a lock the CALLER may be holding: the caller waits for this call in Python, which PostgreSQL's deadlock detection cannot see (the caller then falls back to its own insert)
+            await own.execute(text(f"SET LOCAL lock_timeout = '{_SYSTEM_PUBLISHER_LOCK_TIMEOUT_MS}ms'"))
+            member_id = (await own.execute(
+                pg_insert(Member).values(
+                    id=uuid.uuid4(), org_id=org_id, type="agent", name="시스템 발행", runtime_type="system-publisher", is_active=True,
+                ).on_conflict_do_nothing(
+                    index_elements=["org_id"],
+                    index_where=(and_(Member.runtime_type == "system-publisher", Member.type == "agent")),
+                ).returning(Member.id)
+            )).scalar_one_or_none()
+            if member_id is not None:
+                own.add(ProjectAccess(
+                    id=uuid.uuid4(), project_id=anchor_project_id, org_member_id=None,
+                    member_id=member_id, permission="granted", role="member",
+                ))
+            await own.commit()
+    finally:
+        await apart.dispose()
 
 
 async def _get_or_create_system_publisher(db: AsyncSession, org_id: uuid.UUID) -> "Member":

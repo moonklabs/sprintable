@@ -112,21 +112,21 @@ async def test_trust_pipeline_raise_does_not_propagate():
 
 
 # ── story #3180(S3 후속) — attention.changed 트리거도 다른 side-effect와 동일하게 격리돼야
-#    한다. notify_attention_changed 자신이 이미 내부 try/except로 감싸져 있어(테스트는
-#    tests/test_attention_events.py) 여기선 그 call-site 통합이 새 요구사항을 얹지
-#    않는다는 것만 재확認한다. ────────────────────────────────────────────────────────
+#    한다. story 5226 — 이 자리는 커밋 뒤로 «예약»만 한다: 예약이 실패해도 전이가 깨지지 않는다
+#    (보내기 자체의 실패는 tests/test_attention_events.py · 커밋 뒤에만 나가는지는 tests/test_5226_writes_*.py). ────────────────────────────────────────────────────────
 @pytest.mark.anyio
 async def test_attention_changed_raise_does_not_propagate():
     with ExitStack() as stack:
         _base_patches(stack)
-        stack.enter_context(patch(
-            "app.routers.events.push_to_org_members",
-            AsyncMock(side_effect=RuntimeError("attention push down")),
+        scheduled = stack.enter_context(patch(
+            "app.services.after_commit.schedule_after_commit",
+            side_effect=RuntimeError("the notice cannot be scheduled"),
         ))
         await emit_story_status_changed(
             AsyncMock(), uuid.uuid4(), _story(), "in-review",
             actor_id=uuid.uuid4(), actor_type="human",
         )  # 예외 없이 반환.
+        scheduled.assert_called_once()
 
 
 # ── story #f2b66f32(3025, BE·상태 자가회수) — merge gate 자가회수도 다른 5종과 동일하게

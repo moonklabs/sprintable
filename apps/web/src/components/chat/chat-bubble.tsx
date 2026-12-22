@@ -62,6 +62,7 @@ import { ServerCommandResultCard } from './server-command-result-card';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { InsideLink, PictureAsLink } from './picture-as-link';
+import { pictureAddress } from '@/lib/picture-address';
 import { OnMainComputerLine } from './on-main-computer-line';
 import { LAYER } from '@/components/ds/layers';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
@@ -614,12 +615,13 @@ export function ChatBubble(given: ChatBubbleProps) {
   const imageAttachmentEntries = useMemo(() => {
     const atts = message.attachments ?? [];
     // story #5002 — 크게 볼 수 있는 첨부 = 이미지 + 영상(오디오 · 그 외 파일은 아님). 좌우 넘기기가 둘을 첨부 순서대로 함께 넘긴다.
-    const isViewableAtt = (a: (typeof atts)[number]) => Boolean(a.url) && Boolean(a.content_type?.startsWith('image/') || a.content_type?.startsWith('video/'));
-    return atts.map((att, pos) => ({
-      att,
-      imageIndex: isViewableAtt(att) ? atts.slice(0, pos).filter(isViewableAtt).length : undefined,
+    const isViewableAtt = (a: (typeof atts)[number]) => Boolean(a.url) && Boolean(a.content_type?.startsWith('image/') || (!chatOnly && a.content_type?.startsWith('video/')));
+    return atts.map((given, pos) => ({
+      // story 5215: on the second computer a picture is asked for by its message, not by its place in storage
+      att: chatOnly && given.url && given.content_type?.startsWith('image/') ? { ...given, url: pictureAddress(attachmentConversationId, message.id, pos) } : given,
+      imageIndex: isViewableAtt(given) ? atts.slice(0, pos).filter(isViewableAtt).length : undefined,
     }));
-  }, [message.attachments]);
+  }, [message.attachments, attachmentConversationId, message.id, chatOnly]);
   const lightboxItems: LightboxItem[] = useMemo(
     () => imageAttachmentEntries
       .filter((e) => e.imageIndex !== undefined)
@@ -1117,7 +1119,7 @@ export function ChatBubble(given: ChatBubbleProps) {
                 const href = att.url;
                 if (!href) return null;
                 const label = att.name ?? att.filename ?? t('attachmentFileAlt');
-                if (chatOnly) return <OnMainComputerLine key={href} what="file" words={label} />;
+                if (chatOnly && !att.content_type?.startsWith('image/')) return <OnMainComputerLine key={href} what="file" words={label} />;
                 if (imageIndex !== undefined && att.content_type?.startsWith('video/')) {
                   // story #5002 — 영상: 칸을 누르면 사진처럼 크게 보기(라이트박스)가 열리고 재생은 거기서.
                   return (

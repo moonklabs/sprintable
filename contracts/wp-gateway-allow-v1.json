@@ -13,7 +13,8 @@
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
     "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
     "THE ANSWER SIDE: a row's `response_kind` is `{kind, success_statuses, extra_top_level_keys}`, read from the route HANDLER (not from the server model). `envelope` — the web route builds `{data, error, meta}` itself (a handler may add a top-level key; the keys are listed in `extra_top_level_keys`, empty = none). `proxy_json` — the server's JSON body goes through untouched: it is NOT the envelope (a conversation is a bare object, a message list is `{data, meta}` of the server's own making). `event_stream` — `text/event-stream`, carried by the stream entry of piece B4, never by the one-answer path. `success_statuses` are the statuses the handler answers on success; every other status is an error and its body is not part of the cell (see `response_notes.errors`). The headers of an answer are never carried: the gateway reads status and body only, and the web port's middleware may add `Set-Cookie` to ANY answer, which is never relayed. No handler of a row builds a redirect or sets a cookie itself (the test reads the handler for that); a proxying handler can still RELAY a 3xx status when the server redirects to another origin (`fastapi-proxy.ts` · `client-ip.ts`) — it is no success status of any row, and the supervisor's requester refuses a 3xx.",
-    "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused). ONE exception, named by its own cell: a key in `query_bound_omittable_whole_org` may be ABSENT when — and only when — the binding is of the whole organization (its project is null), because there is no value to name. A binding of one project still requires it, and a key that IS written is judged as ever (`none`, a duplicate or another spelling is refused). Only the list of conversations has this cell: the server narrows that list to the person's own rooms of the bound organization."
+    "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused). ONE exception, named by its own cell: a key in `query_bound_omittable_whole_org` may be ABSENT when — and only when — the binding is of the whole organization (its project is null), because there is no value to name. A binding of one project still requires it, and a key that IS written is judged as ever (`none`, a duplicate or another spelling is refused). Only the list of conversations has this cell: the server narrows that list to the person's own rooms of the bound organization.",
+    "APP ROWS (story 5215): a row of `app_rows` is asked by the second computer like any other row, and is ANSWERED BY THE MAIN COMPUTER'S APP ITSELF: the web port has no such route and the request is never handed on. It is matched together with `allow` and `excluded_routes`, by the same rules (closed query, exact content type, body cap, every cell filled). `hands_on_to` names the one request the app makes itself when it holds the whole of what the rows brought; that route stays in `excluded_routes`: a second computer cannot ask for it. The body of an `application/octet-stream` row is 1 to `body_cap_bytes` raw bytes. A reader that does not know `app_rows` refuses them, as it refuses every route that is not a row."
   ],
   "link_fields": [
     "epic_id",
@@ -276,6 +277,29 @@
       },
       "idempotency": "n/a",
       "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content",
+      "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5215): the room named by the path must be a room of the binding's organization AND of the bound project (`services/gateway_scope.room_in_scope`), else the 404 of no room; then the room's own rule as for any person (a participant), the message must be a live one of this room and the file one of this room's. A picture is answered made small (longest edge 2,048 px, 300 KB: about 400 KB of JSON); of any other file only its name, kind and size are answered. Tested: test_5215_paired_pictures_realdb.py test_06.",
       "blank_cells": [],
       "active": true
     },
@@ -821,11 +845,11 @@
           "client_nonce",
           "thread_id",
           "delivery_mode",
-          "work_item"
+          "work_item",
+          "attachments"
         ],
         "scope_bound": [],
         "rejected": {
-          "attachments": "uploads are out of v1",
           "audience": "agent activation field",
           "message_kind": "agent activation field",
           "expects_response": "agent activation field",
@@ -838,7 +862,7 @@
           "corrects": "agent field"
         }
       },
-      "body_cap_bytes": 16358,
+      "body_cap_bytes": 65432,
       "content_kind": "application/json",
       "response_kind": {
         "kind": "proxy_json",
@@ -849,7 +873,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "`client_nonce` is required of a gateway session; the same nonce with the same content answers the same message again (200, nothing new made), the same nonce with other content is 409. Tested: test_5216_gateway_conversation_lines_realdb.py test_04.",
-      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. The body: `work_item` must name a story or a doc of the bound project; the `entity:` tokens and GitHub PR addresses in `content` may lead only to stories / docs of the bound project (else no reference is written); `content` is never a server command (`/done` `/priority` `/assign` — refused); `repo#N` / `owner/repo#N` shorthands are not promoted to references; `mentioned_ids` may name only people already in the room (a mention would seat them); `thread_id` must be a live message of this room; `audience` / `message_kind` / `expects_response` (a declared answerer) are refused; the reply root is locked until the send ends; `attachments` are refused; `client_nonce` is required (422 `client_nonce_required`). Every refusal is 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_04 · test_08 · test_09 · test_10 · test_11 · test_12. `delivery_mode` is stored as the delivery hint of the message only (an agent host's way of taking it) and is unrelated to scope.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. The body: `work_item` must name a story or a doc of the bound project; the `entity:` tokens and GitHub PR addresses in `content` may lead only to stories / docs of the bound project (else no reference is written); `content` is never a server command (`/done` `/priority` `/assign` — refused); `repo#N` / `owner/repo#N` shorthands are not promoted to references; `mentioned_ids` may name only people already in the room (a mention would seat them); `thread_id` must be a live message of this room; `audience` / `message_kind` / `expects_response` (a declared answerer) are refused; the reply root is locked until the send ends; `attachments` (story 5215) are at most four pictures this server drew and stored for a second computer in THIS room (`paired/<uuid>.jpg` under the room's own prefix), no other file, address or room, and their kind, size and name are written by the server; `client_nonce` is required (422 `client_nonce_required`). Every refusal is 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_04 · test_08 · test_09 · test_10 · test_11 · test_12. The pictures: Tested: test_5215_paired_pictures_realdb.py test_01 · test_04. `delivery_mode` is stored as the delivery hint of the message only (an agent host's way of taking it) and is unrelated to scope.",
       "blank_cells": [],
       "active": true
     },
@@ -1262,6 +1286,41 @@
       "active": true
     }
   ],
+  "app_rows": [
+    {
+      "method": "POST",
+      "path": "/api/conversations/{conversation_id}/picture-pieces",
+      "kind": "write",
+      "query": [
+        "upload",
+        "n",
+        "of",
+        "bytes",
+        "sum"
+      ],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 65432,
+      "content_kind": "application/octet-stream",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "hands_on_to": {
+        "method": "POST",
+        "path": "/api/conversations/{conversation_id}/attachments",
+        "file_cap_bytes": 768000
+      },
+      "idempotency": "the app: a piece it already has, the same byte for byte, is answered again and counted once; the last piece asked again waits for, or repeats, the one upload that was made.",
+      "resource_scope_check": "The pieces are kept for one pairing key and one room and never leave the app; the ONE upload made of them goes to the web port with this binding's own token, and the server judges the room as it does for a message (`services/gateway_scope.room_in_scope`), opens the picture and draws it again. Tested: test_5215_paired_pictures_realdb.py test_01 · test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    }
+  ],
   "excluded_routes": [
     {
       "method": "DELETE",
@@ -1415,5 +1474,5 @@
       "reason": "the account's own settings (name, picture): a second computer is not a settings screen, and the server refuses a gateway session here"
     }
   ],
-  "active_rows": 28
+  "active_rows": 29
 }
