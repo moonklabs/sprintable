@@ -24,7 +24,7 @@ const serve = (count: number, channel = true) => {
   rooms = Array.from({ length: count }, (_, i) => ({ id: `room-${i}`, type: 'group', title: `방 ${i}`, project_id: 'p1', participants: [], unread_count: 0, last_message: null, ...(channel && i === count - 1 ? { is_project_channel: true, project_name: '첫 프로젝트', title: '첫 프로젝트' } : {}) }));
 };
 const OK = () => 200;
-const held = () => { let come: (status: number) => void = () => {}; const status = new Promise<number>((resolve) => { come = resolve; }); return { status, come: async () => { come(200); await settle(); } }; };
+const held = () => { let come: (status: number) => void = () => {}; const status = new Promise<number>((resolve) => { come = resolve; }); return { status, come: async (answered = 200) => { come(answered); await settle(); } }; };
 
 let container: HTMLDivElement;
 let root: Root;
@@ -51,6 +51,18 @@ const open = async () => {
 const button = (words: string) => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(words));
 const more = async () => { await act(async () => { button(koMessages.common.loadMore)!.click(); }); await settle(); };
 const reconnect = async () => { await act(async () => { given.sse.onReconnect!(); }); await settle(); };
+/** an administrator, on the agents' list → how many of its rooms are on the screen */
+const openAgents = async () => {
+  given.context = { ...given.context, role: 'admin', orgId: 'org-5215', orgMemberships: [{ orgId: 'org-5215', orgName: 'O', orgSlug: 'o', role: 'admin' }] };
+  await open();
+  await act(async () => { (at('chat-list-options') as HTMLElement).click(); });
+  await settle();
+  await act(async () => { ([...document.querySelectorAll('[data-testid="chat-list-tabs"] button')].find((b) => b.textContent?.includes('에이전트')) as HTMLElement).click(); });
+  await settle();
+  return () => container.querySelectorAll('[data-row-key*="agents-"]').length;
+};
+/** the same after more than 10 s (sooner, the list waits: list-refresh-gate.ts), and it did ask */
+const reconnectLater = async () => { const now = Date.now(); const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 11_000); asked = []; await reconnect(); clock.mockRestore(); expect(asked.length).toBeGreaterThan(0); };
 const shown = () => container.querySelectorAll('[data-row-key]').length;
 const at = (id: string) => container.querySelector(`[data-testid="${id}"]`);
 
@@ -142,6 +154,22 @@ describe('the room list keeps its depth when it is read again (story #5215)', ()
     expect(shown()).toBe(42);
   });
 
+  it('a «더 보기» that fails after a second reading brought its rooms does not shorten the next reading', async () => {
+    serve(42);
+    await open();
+    const [again, page] = [held(), held()];
+    answer = ({ offset }) => (offset === 0 ? again.status : page.status);
+    await reconnect();
+    await more();
+    answer = OK; // (the rest of the second reading)
+    await again.come();
+    expect(shown()).toBe(42);
+    await page.come(503);
+    expect(shown()).toBe(42);
+    await reconnectLater();
+    expect(shown()).toBe(42);
+  });
+
   it('a room that moved between two pages is not shown twice', async () => {
     serve(42);
     await open();
@@ -154,13 +182,7 @@ describe('the room list keeps its depth when it is read again (story #5215)', ()
 
   it('the agents\' list keeps its depth too', async () => {
     serve(42);
-    given.context = { ...given.context, role: 'admin', orgId: 'org-5215', orgMemberships: [{ orgId: 'org-5215', orgName: 'O', orgSlug: 'o', role: 'admin' }] };
-    await open();
-    await act(async () => { (at('chat-list-options') as HTMLElement).click(); });
-    await settle();
-    await act(async () => { ([...document.querySelectorAll('[data-testid="chat-list-tabs"] button')].find((b) => b.textContent?.includes('에이전트')) as HTMLElement).click(); });
-    await settle();
-    const agents = () => container.querySelectorAll('[data-row-key^="agents-"], [data-row-key*="agents-"]').length;
+    const agents = await openAgents();
     expect(agents()).toBe(30);
     await more();
     expect(agents()).toBe(42);
@@ -172,19 +194,28 @@ describe('the room list keeps its depth when it is read again (story #5215)', ()
 
   it('the agents\' list: a second reading that is still on its way when «더 보기» answers does not put the first 30 back', async () => {
     serve(42);
-    given.context = { ...given.context, role: 'admin', orgId: 'org-5215', orgMemberships: [{ orgId: 'org-5215', orgName: 'O', orgSlug: 'o', role: 'admin' }] };
-    await open();
-    await act(async () => { (at('chat-list-options') as HTMLElement).click(); });
-    await settle();
-    await act(async () => { ([...document.querySelectorAll('[data-testid="chat-list-tabs"] button')].find((b) => b.textContent?.includes('에이전트')) as HTMLElement).click(); });
-    await settle();
-    const agents = () => container.querySelectorAll('[data-row-key*="agents-"]').length;
+    const agents = await openAgents();
     const late = held();
     answer = ({ offset, agents: theirs }) => (theirs && offset === 0 ? late.status : 200); // (only theirs: it is asked for once the person's own list has answered)
     await reconnect();
     await more();
     expect(agents()).toBe(42);
     await late.come();
+    expect(agents()).toBe(42);
+  });
+
+  it('the agents\' list: a «더 보기» that fails after a second reading brought its rooms does not shorten the next reading', async () => {
+    serve(42);
+    const agents = await openAgents();
+    const [again, page] = [held(), held()];
+    answer = ({ offset, agents: theirs }) => (!theirs ? 200 : offset === 0 ? again.status : page.status);
+    await reconnect();
+    await more();
+    answer = OK;
+    await again.come();
+    expect(agents()).toBe(42);
+    await page.come(503);
+    await reconnectLater();
     expect(agents()).toBe(42);
   });
 

@@ -630,8 +630,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     let fallingBack = false; // the project-only list is being asked for next: until it answers the screen is still «loading», not «0 rooms»
     if (!append) setLoadError(false);
     const scopeQuery = scopeProjectId ? `&project_id=${scopeProjectId}` : projectFilter ? `&project_id=${projectFilter}` : '';
-    const wantBefore = myWantRef.current;
-    if (append) myWantRef.current = Math.max(wantBefore, nextOffset + PAGE_LIMIT);
+    if (append) myWantRef.current = Math.max(myWantRef.current, nextOffset + PAGE_LIMIT); // (it stays so when this page fails: the next reading brings it)
     try {
       const got = await readRooms<ConversationItem>(
         () => (append ? PAGE_LIMIT : myWantRef.current),
@@ -646,8 +645,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
           if (!projectIdRef.current) { setNeedsProject(true); return false; } // nothing to ask for: the «pick a project» line (also when the project was lost while in the project-only list)
           if (!projectOnly) { fallingBack = true; setProjectOnly(true); return false; }
         }
-        if (append) myWantRef.current = wantBefore;
-        else if (!myHeldRef.current || refusesReading(got.status)) setLoadError(true);
+        if (!append && (!myHeldRef.current || refusesReading(got.status))) setLoadError(true);
         return false;
       }
       if (!scopeProjectId && (!projectFilter || projectFilter === 'none')) setRoomsAreOrgWide(true);
@@ -657,10 +655,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
       myHeldRef.current = true;
       return true;
     } catch {
-      if (!stale()) {
-        if (append) myWantRef.current = wantBefore;
-        else if (!myHeldRef.current) setLoadError(true);
-      }
+      if (!append && !stale() && !myHeldRef.current) setLoadError(true);
       return false;
     } finally {
       // 페드루 그라운딩(2026-09-10 12:34Z) — 위 loadError와 같은 축: A의 늦은 finally가
@@ -679,8 +674,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
     const write = (apply: () => void) => { if (seq === allSeqRef.current && projectId === projectIdRef.current) apply(); };
     write(() => { if (!append) { setAgentLoadError(false); setAgentForbidden(false); } });
     if (!projectId) return; // story 4847 — the agents tab only exists with a current project
-    const wantBefore = agentWantRef.current;
-    if (append) agentWantRef.current = Math.max(wantBefore, nextOffset + PAGE_LIMIT);
+    if (append) agentWantRef.current = Math.max(agentWantRef.current, nextOffset + PAGE_LIMIT);
     try {
       const got = await readRooms<ConversationItem>(
         () => (append ? PAGE_LIMIT : agentWantRef.current),
@@ -691,8 +685,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
       if (got.kind === 'refused') {
         write(() => {
           if (got.status === 403) setAgentForbidden(true); // not a failure to retry: this view is not this person's
-          else if (append) agentWantRef.current = wantBefore;
-          else if (!agentHeldRef.current || refusesReading(got.status)) setAgentLoadError(true);
+          else if (!append && (!agentHeldRef.current || refusesReading(got.status))) setAgentLoadError(true);
         });
         return;
       }
@@ -703,10 +696,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         agentHeldRef.current = true;
       });
     } catch {
-      write(() => {
-        if (append) agentWantRef.current = wantBefore;
-        else if (!agentHeldRef.current) setAgentLoadError(true);
-      });
+      write(() => { if (!append && !agentHeldRef.current) setAgentLoadError(true); });
     } finally {
       // story #3788(B-③ 후속) — agentLoading을 loading(my 탭)과 동형으로 finally에서 해소(같은 `write`를 거침: 밀려난 물음이 늦게 끝나도 새 물음의 «불러오는 중»을 못 끈다).
       write(() => setAgentLoading(false));
