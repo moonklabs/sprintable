@@ -17,7 +17,7 @@ import { ToastContainer, ToastProvider, useToast } from '@/components/ui/toast';
 import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
 import { ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
-import { fetchWithAuth } from '@/lib/db/client';
+import { fetchMe } from '@/lib/me-client';
 import { isChatPath } from './shims/navigation';
 
 /** who the paired person is — the main computer's `GET /api/me` for a paired session (`project_id` null = paired with the whole organization) */
@@ -90,7 +90,7 @@ function Opened({ onMe }: { onMe: (me: PairedMe) => void }) {
   const [read, setRead] = useState<{ state: 'loading' | 'failed' } | { state: 'ready'; me: PairedMe }>({ state: 'loading' });
   const ask = useCallback(async () => {
     try {
-      const res = await fetchWithAuth('/api/me');
+      const res = await fetchMe();
       if (!res.ok) throw new Error(`me ${res.status}`);
       const me = ((await res.json()) as { data?: PairedMe }).data;
       if (!me?.id || !me.org_id) throw new Error('me shape');

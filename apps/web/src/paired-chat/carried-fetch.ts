@@ -1,7 +1,7 @@
 import { REFRESH_UNAVAILABLE } from '@/lib/db/client';
 
 /**
- * story 5215 — the page's requests on the second computer go through its app to the main computer. Three things differ from the web, and both are here so the shared chat components need not know:
+ * story 5215 — the page's requests on the second computer go through its app to the main computer. Three things differ from the web, and all are here so the shared chat components need not know:
  *  · the room list is asked for the PAIRED project (the main computer refuses a list of another one). A pairing with the whole organization has no project: the list is asked without one;
  *  · the app answers 503 `{"error":{"code":"later"}}` when a request was not carried (not connected yet · its place is taken · it holds everything for 5 s after the main computer refused one) — and also when
  *    no answer came in time, where the other side MAY have done it. So only what may safely be asked twice is asked again (a read · the writes of SAFE_TWICE), after 1 · 2 · 3 · 5 s (11 s in all, past
