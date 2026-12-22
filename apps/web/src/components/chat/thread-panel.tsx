@@ -68,6 +68,8 @@ interface ThreadPanelProps {
   /** deleting the ORIGINAL message (shown at the top of the thread) is the room's business — it lives in the room's list: the room hands its own delete handler */
   onDeleteParent?: (messageId: string) => void;
   onMarkRead?: (upToIso: string) => void;
+  /** story 5227 — grows when the live stream is back: the replies that came while it was down are read again */
+  refreshSignal?: number;
 }
 
 export function ThreadPanel({
@@ -87,6 +89,7 @@ export function ThreadPanel({
   setGateByKey,
   onMarkRead,
   onDeleteParent,
+  refreshSignal = 0,
 }: ThreadPanelProps) {
   // story #3783 — "불러오는 중…", common ns의 기존 loading 키 재사용.
   const tc = useTranslations('common');
@@ -122,7 +125,11 @@ export function ThreadPanel({
     setGateByKey ?? noopSetGateByKey,
   );
 
+  // story 5227: the thread is read when it opens and again when the stream is back. An older read that answers after a newer one was applied is dropped (it would take the newer replies away)
+  const readSeqRef = useRef(0);
+  const appliedSeqRef = useRef(0);
   const fetchThreadMessages = useCallback(async () => {
+    const seq = ++readSeqRef.current;
     try {
       const res = await fetchWithAuth(
         `/api/conversations/${conversationId}/messages?thread_id=${parentMessage.id}`,
@@ -131,6 +138,8 @@ export function ThreadPanel({
       const raw = await res.json() as Record<string, unknown>;
       const rawData = (Array.isArray(raw) ? raw : (raw.data ?? [])) as Record<string, unknown>[];
       const data = rawData.map(normalizeToMessage);
+      if (seq < appliedSeqRef.current) return;
+      appliedSeqRef.current = seq;
       setMessages(data);
       // 패널이 열리면 항상 하단까지 스크롤(아래 effect)이라 "로드=최신까지 열람" — 답글이
       // 없으면 원 메시지까지만 본 것이므로 parentMessage.created_at으로 마크리드.
@@ -144,6 +153,35 @@ export function ThreadPanel({
   useEffect(() => {
     void fetchThreadMessages();
   }, [fetchThreadMessages]);
+
+  // story 5227 — the stream is back: the replies from the first one on the screen on are taken from the server; a reply that came live after the page was made stays at the end.
+  // Nothing new → nothing moves (no scroll, no read mark). A failed read leaves the thread as it is.
+  const seenSignalRef = useRef(refreshSignal);
+  useEffect(() => {
+    if (seenSignalRef.current === refreshSignal) return;
+    seenSignalRef.current = refreshSignal;
+    const seq = ++readSeqRef.current;
+    void (async () => {
+      try {
+        const res = await fetchWithAuth(`/api/conversations/${conversationId}/messages?thread_id=${parentMessage.id}&limit=200`);
+        if (!res.ok) return;
+        const raw = await res.json() as { data?: unknown };
+        if (!Array.isArray(raw.data) || seq < appliedSeqRef.current) return;
+        const top = messagesRef.current[0]?.created_at ?? '';
+        const data = (raw.data as Record<string, unknown>[]).map(normalizeToMessage).filter((m) => m.created_at >= top);
+        const latest = data[data.length - 1];
+        if (!latest) return;
+        appliedSeqRef.current = seq;
+        const known = new Set(messagesRef.current.map((m) => m.id));
+        const ids = new Set(data.map((m) => m.id));
+        setMessages((prev) => [...data, ...prev.filter((m) => !ids.has(m.id) && m.created_at > latest.created_at)]);
+        setLoading(false); // the first read may still be out: the replies are here, so the thread shows them now
+        if (data.every((m) => known.has(m.id))) return;
+        shouldScrollToBottomRef.current = true;
+        onMarkRead?.(latest.created_at);
+      } catch { /* the next reconnect reads again */ }
+    })();
+  }, [refreshSignal, conversationId, parentMessage.id, onMarkRead]);
 
   // Scroll to bottom on load
   useEffect(() => {
