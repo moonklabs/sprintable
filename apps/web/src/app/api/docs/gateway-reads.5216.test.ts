@@ -10,6 +10,8 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UPSTREAM, upstreamOf } from '@/test-utils/gateway-upstream';
+
 const h = vi.hoisted(() => ({ incoming: { current: new Headers() }, getServerSession: vi.fn() }));
 vi.mock('next/headers', () => ({
   headers: async () => h.incoming.current,
@@ -40,13 +42,13 @@ const PROJECT = '22222222-2222-2222-2222-222222222222';
 const ORG = '33333333-3333-3333-3333-333333333333';
 const DOC = { id: DID, org_id: ORG, project_id: PROJECT, title: 'T', slug: 's', content: '', content_format: 'markdown', tags: [], icon: null, updated_at: '2026-12-20T00:00:00Z' };
 
-type Call = { method: string; path: string; authorization: string | null };
+type Call = { method: string; path: string; authorization: string | null; upstream: Record<string, string> };
 let calls: Call[] = [];
 
 function backend() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
-    calls.push({ method: init?.method ?? 'GET', path: url.pathname, authorization: new Headers(init?.headers).get('authorization') });
+    calls.push({ method: init?.method ?? 'GET', path: url.pathname, upstream: upstreamOf(init), authorization: new Headers(init?.headers).get('authorization') });
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.pathname === '/api/v2/me') return json({ id: 'seat', org_id: ORG, project_id: PROJECT, project_name: 'P', type: 'human', role: 'member' });
     if (url.pathname === '/api/v2/docs') return json({ data: [DOC], meta: { has_more: false, next_cursor: null } });
@@ -68,7 +70,7 @@ describe('doc read lines with a second computer token — web → backend', () =
     calls = [];
     h.getServerSession.mockReset();
     h.getServerSession.mockResolvedValue(null);          // no cookie, no session: only the Bearer can open these
-    h.incoming.current = new Headers({ authorization: `Bearer ${TOKEN}` });
+    h.incoming.current = new Headers({ ...UPSTREAM, authorization: `Bearer ${TOKEN}` });
     process.env['NEXT_PUBLIC_FASTAPI_URL'] = 'http://backend.test';
     delete process.env['SPRINTABLE_API_ORIGIN'];
     vi.stubGlobal('fetch', backend());
@@ -91,6 +93,7 @@ describe('doc read lines with a second computer token — web → backend', () =
       expect(res.status).toBe(200);
       expect(calls.length).toBeGreaterThan(0);
       for (const c of calls) expect(c.authorization, `${c.method} ${c.path}`).toBe(`Bearer ${TOKEN}`);
+      for (const c of calls) expect(c.upstream, `${c.method} ${c.path}`).toEqual(UPSTREAM);
       expect(seen()).toEqual(listed(line));
       expect(h.getServerSession).not.toHaveBeenCalled();     // the Bearer alone carried this: the cookie session was never needed
     });
@@ -102,6 +105,7 @@ describe('doc read lines with a second computer token — web → backend', () =
       expect(res.status, p).toBe(200);
     }
     for (const c of calls) expect(c.authorization, `${c.method} ${c.path}`).toBe(`Bearer ${TOKEN}`);
+    for (const c of calls) expect(c.upstream, `${c.method} ${c.path}`).toEqual(UPSTREAM);
     expect(seen()).toEqual(listed('GET /api/docs'));
     expect(h.getServerSession).not.toHaveBeenCalled();
   });

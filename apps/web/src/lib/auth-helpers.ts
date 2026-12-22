@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { cookies } from 'next/headers';
+import { gatewayUpstreamHeaders } from './gateway-token';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type User = any;
 
@@ -201,13 +202,15 @@ function getRawApiKey(request: Request): string | null {
   return authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : (xApiKey ?? null);
 }
 
-async function resolveApiKeyAuthContext(rawApiKey: string): Promise<AuthContext | null> {
+async function resolveApiKeyAuthContext(rawApiKey: string, request: Request): Promise<AuthContext | null> {
   try {
     const { fastapiCall } = await import('@sprintable/storage-api');
+    // story 5215 — a second computer's request: this is often the FIRST call of a route, before anything of lib/storage is loaded, so its four headers are handed over here, from the request itself (none for an API key)
+    const upstream = gatewayUpstreamHeaders(request.headers);
     const apiKeyMember = await fastapiCall<{
       id: string; org_id: string; project_id: string | null; project_name: string | null;
       type: 'human' | 'agent'; scope?: string[];
-    }>('GET', '/api/v2/me', rawApiKey);
+    }>('GET', '/api/v2/me', rawApiKey, ...(Object.keys(upstream).length > 0 ? [{ headers: upstream }] : []));
 
     if (!apiKeyMember) return null;
 
@@ -266,7 +269,7 @@ export const getAuthContext = cache(async (request: Request): Promise<AuthContex
   // 1. API Key 인증 — FastAPI /api/v2/me에 rawApiKey를 Bearer 토큰으로 전달
   const rawApiKey = getRawApiKey(request);
   if (rawApiKey) {
-    const apiKeyContext = await resolveApiKeyAuthContext(rawApiKey);
+    const apiKeyContext = await resolveApiKeyAuthContext(rawApiKey, request);
     if (apiKeyContext) return apiKeyContext;
     // API key 인증 실패 — OAuth 경로로 계속
   }
@@ -298,7 +301,7 @@ export const getAuthContext = cache(async (request: Request): Promise<AuthContex
 export const getOrgProjectAuthContext = cache(async (request: Request): Promise<OrgProjectAuthContext | null> => {
   const rawApiKey = getRawApiKey(request);
   if (rawApiKey) {
-    const apiKeyContext = await resolveApiKeyAuthContext(rawApiKey);
+    const apiKeyContext = await resolveApiKeyAuthContext(rawApiKey, request);
     if (apiKeyContext) return apiKeyContext;
     // API key 인증 실패 — OAuth 경로로 계속
   }

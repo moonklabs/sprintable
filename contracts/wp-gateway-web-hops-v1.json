@@ -1,6 +1,13 @@
 {
   "about": "story 5216 (piece A): the calls the WEB makes to the backend INSIDE one web line, carrying the second computer's session token unchanged (`Authorization: Bearer <token>` — the web opens nothing, the backend is the single verifier). The web half (apps/web/src/app/api/stories/[id]/gateway-read.5216.test.ts and gateway-lines.5216.test.ts) runs the real route handler and holds its outgoing calls to this list; the backend half (backend/tests/test_5216_gateway_me_story_realdb.py) answers each of them with a real gateway token and holds the routes that take the gateway dependencies to this list. A hop added on either side without the other fails one of them.",
   "version": 1,
+  "headers": {
+    "about": "story 5215: what EVERY hop below carries beside the token, each exactly once — the backend refuses the request (403 bad_upstream_headers) when one is missing, repeated or another value. The desktop app writes them on its request to the web; the web hands them on as they came. `origin` is the web's own origin, the value the backend was started with (GATEWAY_UPSTREAM_ORIGIN).",
+    "origin": "<GATEWAY_UPSTREAM_ORIGIN>",
+    "sec-fetch-site": "same-origin",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-dest": "empty"
+  },
   "lines": {
     "GET /api/stories/{id}": [
       {
