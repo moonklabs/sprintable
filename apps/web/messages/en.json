@@ -6261,6 +6261,8 @@
     "noMessages": "No messages",
     "connectionLost": "Connection lost",
     "connectionLostPolling": "Connection lost · auto-refreshing",
+    "connectionStarting": "Connecting",
+    "connectionStartingPolling": "Connecting · auto-refreshing",
     "refreshNow": "Refresh",
     "missedLines": "Some messages may be missing.",
     "agentNotConnectedBanner": "{name} isn't connected yet — your message may not go through.",

@@ -6261,6 +6261,8 @@
     "noMessages": "메시지 없음",
     "connectionLost": "연결이 끊겼어요",
     "connectionLostPolling": "연결이 끊겼어요 · 자동 새로고침 중",
+    "connectionStarting": "연결하고 있어요",
+    "connectionStartingPolling": "연결하고 있어요 · 자동 새로고침 중",
     "refreshNow": "새로고침",
     "missedLines": "빠진 글이 있을 수 있어요.",
     "agentNotConnectedBanner": "{name}{josa} 아직 연결되지 않았어요 — 메시지가 전달되지 않을 수 있어요.",
