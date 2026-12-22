@@ -295,10 +295,10 @@ function ConversationRow({
   const nameLineExtra = conv.participants && conv.participants.length > 0 ? (
     conv.type === 'dm' ? (
       // story 4930 follow-up (PO): the «agent» mark is ONE shared part (ui/agent-identity.tsx — hairline + blue signal dot + muted word, the same one the bubble · inbox · participant window use), not a hand copy of a tinted chip here.
-      isAgentInConv ? <BesideName><AgentIdentity className="ml-1.5 shrink-0 py-0" /></BesideName> : null
+      isAgentInConv ? <AgentIdentity className="ml-1.5 shrink-0 py-0" /> : null
     ) : (
       // story 4887 (UI-4 P2-b) — the group's participants are one line of text: how many (the agents' count when there are agents, else the people's) AND who: the first two names + «외 N명». A group with nobody but the viewer (the server allows it) has no names: the count stands alone — no dangling « · ».
-      <BesideName><span className="ml-1.5 min-w-14 flex-1 truncate text-editorial-meta text-muted-foreground" title={groupLine} data-testid="room-group-line">{groupLine}</span></BesideName>
+      <span className="ml-1.5 min-w-14 flex-1 truncate text-editorial-meta text-muted-foreground" title={groupLine} data-testid="room-group-line">{groupLine}</span>
     )
   ) : null;
 
@@ -344,7 +344,7 @@ function ConversationRow({
               재분류(구조·크기 불변). preview는 이미 text-xs+muted+기본무게(400)라 Body-small
               규칙에 이미 부합 — 무편집. */}
           <span className="min-w-0 shrink truncate text-ds-body text-foreground">{displayName}</span>
-          {nameLineExtra}
+          {nameLineExtra ? <BesideName>{nameLineExtra}</BesideName> : null}
           {/* story 4887 (UI-4 P2-b) — the time and the unread count share the title line (B3 row); the preview below keeps the whole width */}
           <span className="ml-auto flex flex-shrink-0 items-center gap-1.5">
             <span className="text-micro text-muted-foreground">{formatTime(time, locale, displayTimezone)}</span>
