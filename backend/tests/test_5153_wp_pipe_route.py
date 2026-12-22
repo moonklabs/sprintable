@@ -413,17 +413,61 @@ async def test_the_budgets_hold_pipes_256_half_64_and_a_full_budget_fails_withou
     assert rig.reg.counters.as_dict() == ZERO and rig.reg.open_pipes == 0 and len(ids) == L["pipes"]
 
 
-async def test_the_17th_unauthenticated_socket_from_one_address_is_refused_and_the_slots_come_back(rig):
-    pid, caps = rig.offer()
-    held = [await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"}) for _ in range(L["preauthPerIp"])]
-    assert rig.reg.snapshot()["preauth"] == L["preauthPerIp"]
+async def test_the_17th_unauthenticated_socket_from_one_address_is_refused_and_the_slots_come_back(rig, monkeypatch):
+    """The 16 are spread over pipes, as many to a (pipe, role) as may wait there: more on one of them are refused at once and leave after the refusal delay, so a slow machine counted fewer than 16.
+    And none of them runs out of its wait while the others are opened."""
+    monkeypatch.setattr(route, "PREAUTH_WAIT_S", 60.0)
+    cap, each = L["preauthPerIp"], regmod.PENDING_PER_PIPE_ROLE
+    pids = [rig.offer()[0] for _ in range(-(-cap // each))]
+    held = [await rig.connect(pids[i // each]) for i in range(cap)]
+    assert rig.reg.snapshot()["preauth"] == cap and rig.reg.refused == {}  # every one of them is waiting
+    fresh, _ = rig.offer()  # nobody waits on this one: only the address is full
     with pytest.raises(websockets.exceptions.InvalidStatus) as e:
-        await websockets.connect(rig.url(pid), additional_headers={"Authorization": "Bearer org1:devA"})
-    assert e.value.response.status_code == 404
+        await rig.connect(fresh)
+    assert e.value.response.status_code == 404 and rig.reg.refused == {"preauth_cap": 1}
     for c in held:
         await c.close()
-    await rig.settle(10)
+    for _ in range(1000):
+        if rig.reg.snapshot()["preauth"] == 0:
+            break
+        await asyncio.sleep(0.01)
     assert rig.reg.snapshot()["preauth"] == 0
+    again = await rig.connect(fresh)
+    assert rig.reg.snapshot()["preauth"] == 1
+    await again.close()
+
+
+async def test_a_refused_socket_still_counts_for_its_address_until_it_is_closed(rig, monkeypatch):
+    """or one address could keep opening sockets that will be refused, without end. The refusal delay is a door the test opens itself, so no speed of the machine matters."""
+    monkeypatch.setattr(route, "PREAUTH_WAIT_S", 60.0)
+    let_go = asyncio.Event()
+
+    async def delay(_started: float) -> None:
+        await let_go.wait()
+
+    monkeypatch.setattr(route, "_floor", delay)
+    waiting = regmod.PENDING_PER_PIPE_ROLE
+    pid, _ = rig.offer()
+    held = [await rig.connect(pid) for _ in range(waiting)]
+    extra = await rig.connect(pid)  # accepted, but no place to wait in
+    for _ in range(1000):
+        if rig.reg.refused:
+            break
+        await asyncio.sleep(0.01)
+    assert rig.reg.refused == {"pending_full": 1} and len(rig.reg._pending) == waiting
+    await rig.settle()
+    assert rig.reg.snapshot()["preauth"] == waiting + 1  # refused, not closed yet: counted
+    let_go.set()
+    with pytest.raises(websockets.exceptions.ConnectionClosed) as e:
+        await asyncio.wait_for(extra.recv(), 10)
+    assert e.value.rcvd is not None and e.value.rcvd.code == 1000
+    for _ in range(1000):
+        if rig.reg.snapshot()["preauth"] == waiting:
+            break
+        await asyncio.sleep(0.01)
+    assert rig.reg.snapshot()["preauth"] == waiting and len(rig.reg._pending) == waiting  # closed: its count went back, the others wait on
+    for c in held:
+        await c.close()
 
 
 async def test_two_hundred_connect_and_leave_cycles_leave_nothing_behind(rig):
