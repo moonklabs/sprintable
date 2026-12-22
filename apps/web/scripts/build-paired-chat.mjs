@@ -27,7 +27,7 @@ if (!target) { console.error('usage: node scripts/build-paired-chat.mjs <out fol
 const out = path.resolve(target);
 if (fs.existsSync(out) && fs.readdirSync(out).length > 0) { console.error('the out folder is not empty'); process.exit(2); }
 const git = (...a) => execFileSync('git', ['-C', web, ...a], { encoding: 'utf8' }).trim();
-const dirty = git('status', '--porcelain', '--untracked-files=no') !== '';
+const dirty = git('status', '--porcelain') !== '';
 if (dirty && !allowDirty) { console.error('the working tree has changes: commit them first (web_commit must name what is inside)'); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 

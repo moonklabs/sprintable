@@ -328,7 +328,7 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       const link = soleLinkChild(node);
       const href = link?.properties?.href;
       const ref = typeof href === 'string' ? parseEntityRef(href) : null;
-      const decision = ref ? resolveEmbedDecision(ref.entityType, ref.entityId, references, { allowCard: true }) : null;
+      const decision = ref && !chatOnly ? resolveEmbedDecision(ref.entityType, ref.entityId, references, { allowCard: true }) : null; // (story 5215: a card reads the thing; there the link below says its name)
       if (ref && decision?.kind === 'card') {
         // story #2905(S2c②) — gate 단건 sole-link 참조 = §3 Block Kit 리치 블록. approval-
         // request-card.tsx를 그대로 재사용(PO 판정 — 사본 분화 금지). ApprovalRequestCard가

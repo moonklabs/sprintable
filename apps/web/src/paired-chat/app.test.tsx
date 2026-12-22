@@ -39,6 +39,10 @@ const LINES = [
   line(2, '가리키는 글 [걷기 스토리](entity:story:77777777-7777-4777-8777-777777777777) https://example.com/x'),
   line(3, '파일', { attachments: [{ url: 'https://files.invalid/a.pdf', type: 'application/pdf', name: '계획서.pdf', size: 10 }] }),
   line(4, '에이전트의 글', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' }, agent_wake: [{ agent_id: AGENT, name: '도우미' }] }),
+  // (a link that is all of its paragraph: the web draws a card there, which reads the thing)
+  line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
+  line(6, '두 문단\n\n[링크뿐인 산출물](entity:artifact:88888888-8888-4888-8888-888888888882)'),
+  line(7, '[링크뿐인 스토리](entity:story:88888888-8888-4888-8888-888888888883)'),
 ];
 
 let asked: { method: string; url: string }[];
@@ -92,6 +96,8 @@ describe('every request of these screens is a row of the table', () => {
   it('a room with a reference, a link, a file and an agent in it', async () => {
     await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
+    for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 스토리']) expect(text()).toContain(name); // its name, and no card
+    expect(asked.filter((a) => a.url.includes('88888888'))).toEqual([]);
     expect(notCarried()).toEqual([]);
   });
 
