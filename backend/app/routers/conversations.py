@@ -1,7 +1,6 @@
 """E-EVENTBUS P7-A S37: conversations 테이블 + Chat API."""
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import hashlib
@@ -5295,12 +5294,19 @@ async def send_message_core(
     return response
 
 
-async def _store_paired_picture(conv: Conversation, body: UploadConversationAttachmentRequest) -> MessageAttachment:
+async def _store_paired_picture(auth: AuthContext, conv: Conversation, body: UploadConversationAttachmentRequest) -> MessageAttachment:
     """story 5215: a second computer's picture — drawn again, then stored under the room's `paired/` mark. What cannot be opened is a 422 and nothing is stored. The declared type is not looked at."""
+    from app.core.rate_limit import hit_person_limits
     from app.services import paired_picture
+    from app.services.chat_attachment_read import draw
 
+    wait_s = hit_person_limits("paired_picture", str(auth.user_id), *paired_picture.UPLOADS_PER_PERSON)
+    if wait_s is not None:
+        raise HTTPException(status_code=429, detail="too many pictures", headers={"Retry-After": str(wait_s)})
+    if len(body.content_base64) > (paired_picture.PICTURE_MAX_BYTES + 2) // 3 * 4:  # (told from the letters, before they are turned into bytes)
+        raise HTTPException(status_code=413, detail=f"attachment too large (max {paired_picture.PICTURE_MAX_BYTES} bytes)")
     raw = mcp_attachment_upload.decode_json_attachment(body.content_base64, max_size=paired_picture.PICTURE_MAX_BYTES)
-    drawn = await asyncio.to_thread(paired_picture.redraw, raw)
+    drawn = await draw(paired_picture.redraw, raw)
     if drawn is None:
         raise HTTPException(status_code=422, detail="not_a_picture")
     path = paired_picture.new_object_path(conv.org_id, conv.project_id, conv.id)
@@ -5355,7 +5361,7 @@ async def upload_conversation_attachment(
     await _refuse_stale_channel_seat(db, conv, sender.id)
 
     if _gateway_scope.gateway_of(auth) is not None:
-        return await _store_paired_picture(conv, body)
+        return await _store_paired_picture(auth, conv, body)
 
     data = mcp_attachment_upload.decode_json_attachment(body.content_base64)
 

@@ -125,3 +125,49 @@ def test_09_a_screen_capture_keeps_2048_px_and_a_photo_loses_size_before_quality
     assert pp.prepare_image(raw, steps=((2048, (50,)),), max_bytes=pp.VIEW_MAX_BYTES) is not None
     out = pp.for_view(raw)
     assert out is not None and (out.width, out.height) == (1600, 1200)
+
+
+def test_10_what_is_stored_never_weighs_more_than_what_may_arrive():
+    tile = Image.effect_noise((16, 16), 110).convert("RGB")      # (the same grain over and over: a PNG of 500 KB, a JPEG of 8 MB)
+    grain = Image.new("RGB", (4096, 4096))
+    for x in range(0, 4096, 16):
+        for y in range(0, 4096, 16):
+            grain.paste(tile, (x, y))
+    raw = _bytes(grain, "PNG")
+    assert len(raw) <= pp.PICTURE_MAX_BYTES
+    out = pp.redraw(raw)
+    assert out is not None and len(out.data) <= pp.PICTURE_MAX_BYTES
+    # at its own size it is heavier than that at the last quality: it was made smaller
+    whole = io.BytesIO()
+    _open(raw).convert("RGB").save(whole, format="JPEG", quality=60, optimize=True)
+    assert whole.tell() > pp.PICTURE_MAX_BYTES and out.width in (2048, 1024) and out.width == out.height
+
+
+def test_11_two_pictures_are_drawn_at_a_time_and_the_rest_goes_on():
+    import asyncio
+    import threading
+
+    from app.services.chat_attachment_read import draw
+
+    lock, go = threading.Lock(), threading.Event()
+    live = most = 0
+
+    def slow(raw: bytes) -> bytes:
+        nonlocal live, most
+        with lock:
+            live += 1
+            most = max(most, live)
+        go.wait(5)
+        with lock:
+            live -= 1
+        return raw
+
+    async def scene():
+        all_ = [asyncio.create_task(draw(slow, bytes([n]))) for n in range(6)]
+        for _ in range(20):
+            await asyncio.sleep(0.01)          # (this loop goes on while they are drawn)
+        go.set()
+        return await asyncio.gather(*all_)
+
+    assert asyncio.run(scene()) == [bytes([n]) for n in range(6)]
+    assert most == 2

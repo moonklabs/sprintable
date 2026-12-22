@@ -22,7 +22,8 @@ from app.services.mcp_attachment_upload import chat_attachment_path_prefix
 
 PICTURE_MAX_BYTES = 750 * 1024      # what one picture may weigh when it arrives (the second computer makes it smaller first): 12 pieces of 65,432 bytes
 PICTURES_PER_MESSAGE = 4
-PICTURE_MAX_PIXELS = 4096 * 4096    # judged from the header, before the pixels are read: a small file can hold a very large picture (about 50 MB of memory at this size)
+UPLOADS_PER_PERSON = ("30/minute", "500/day")   # what is uploaded and then not sent stays in the storage: a person cannot fill it (four pictures to a message: seven messages a minute)
+PICTURE_MAX_PIXELS = 4096 * 4096    # judged from the header, before the pixels are read: a small file can hold a very large picture (this size takes 100–200 MB while it is drawn)
 PICTURE_FORMATS = ("JPEG", "PNG", "WEBP")
 PICTURE_CONTENT_TYPE = "image/jpeg"
 # (longest edge, JPEG qualities), the first that fits is sent. A screen capture 2880 px wide fits at 2048 px, where its 12 px words are still sharp; a photo goes down in size before it goes down in quality.
@@ -32,6 +33,7 @@ VIEW_MAX_BYTES = 300 * 1024
 _MARK = "paired/"
 _NAME = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg")
 _QUALITIES = (88, 80, 70, 60)
+_EDGES = (4096, 2048, 1024)         # a picture still too heavy at the last quality is made smaller: what is stored never weighs more than what may arrive
 
 
 @dataclass(frozen=True)
@@ -52,14 +54,14 @@ def redraw(raw: bytes) -> Redrawn | None:
         # a NEW picture: `save` writes a comment (and, in some versions, more) that it finds on the picture it was opened from
         clean = Image.new("RGB", upright.size, (255, 255, 255))     # (what is see-through becomes white: a JPEG has no see-through)
         clean.paste(upright, mask=upright.getchannel("A"))
-        out = b""
-        for quality in _QUALITIES:
-            buf = io.BytesIO()
-            clean.save(buf, format="JPEG", quality=quality, optimize=True)
-            out = buf.getvalue()
-            if len(out) <= PICTURE_MAX_BYTES:
-                break
-        return Redrawn(out, clean.width, clean.height)
+        for edge in _EDGES:
+            clean.thumbnail((edge, edge))
+            for quality in _QUALITIES:
+                buf = io.BytesIO()
+                clean.save(buf, format="JPEG", quality=quality, optimize=True)
+                if buf.tell() <= PICTURE_MAX_BYTES:
+                    return Redrawn(buf.getvalue(), clean.width, clean.height)
+        return None
     except Exception:  # noqa: BLE001 — bytes of somebody else's making: whatever way they fail to be a picture, they are not one
         return None
 

@@ -67,7 +67,8 @@ export async function POST(
   if (!(file instanceof File)) {
     return NextResponse.json({ error: { message: 'file is required' } }, { status: 400 });
   }
-  if (gatewayBearer(request.headers.get('authorization')) !== null) return storePairedPicture(request, session.access_token, conversation_id, file);
+  // (the SESSION is the second computer's, not only a header that looks like one: a person who is signed in goes the way they always went)
+  if (gatewayBearer(request.headers.get('authorization')) === session.access_token) return storePairedPicture(request, session.access_token, conversation_id, file);
   if (file.size > MAX_ATTACHMENT_SIZE) {
     return NextResponse.json({ error: { message: 'attachment too large (max 100MB)' } }, { status: 413 });
   }

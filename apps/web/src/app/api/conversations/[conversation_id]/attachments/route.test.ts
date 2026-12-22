@@ -190,4 +190,13 @@ describe('POST /api/conversations/{id}/attachments — a second computer\'s pict
     await POST(req as never, { params: Promise.resolve({ conversation_id: '../../x?y=' }) });
     expect(backendFetch.mock.calls[0]![0]).toBe('http://backend.test/api/v2/conversations/..%2F..%2Fx%3Fy%3D/attachments');
   });
+
+  it('⭐a person who is signed in goes the way they always went, whatever the request\'s header looks like', async () => {
+    getServerSession.mockResolvedValue({ access_token: 'a-person' });
+    room({ project_id: null, org_id: ORG, attachment_path_prefix: `org/${ORG}/chat/${CONV}/` });
+    const res = await send(new File([new Uint8Array(750 * 1024 + 1)], 'a.pdf', { type: 'application/pdf' }));
+    expect(res.status).toBe(200);
+    expect(putObject).toHaveBeenCalledTimes(1);
+    expect(backendFetch.mock.calls.every((c) => ((c[1] as RequestInit | undefined)?.method ?? 'GET') === 'GET')).toBe(true);
+  });
 });

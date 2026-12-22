@@ -23,6 +23,9 @@ pytestmark = pytestmark
 def _files(monkeypatch, tmp_path):
     monkeypatch.setenv("STORAGE_PROVIDER", "local")
     monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path))
+    from app.core.rate_limit import reset_person_limits
+
+    reset_person_limits()
     return tmp_path
 
 
@@ -87,6 +90,30 @@ async def test_02_what_is_not_a_picture_or_too_large_is_stored_nowhere(_files):
         r = await _upload(s, s["r1"], edge + b"\x00" * (750 * 1024 + 1 - len(edge)))
         assert r.status_code == 413, r.text[:200]
         assert len(_stored(_files)) == 1
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_07_a_person_cannot_fill_the_storage_and_a_large_body_is_refused_before_it_is_opened(_files, monkeypatch):
+    s = await _scene(); w = s["w"]
+    try:
+        from app.services import mcp_attachment_upload, paired_picture
+
+        opened = []
+        real = mcp_attachment_upload.decode_json_attachment
+        monkeypatch.setattr(mcp_attachment_upload, "decode_json_attachment", lambda *a, **k: opened.append(1) or real(*a, **k))
+        r = await _call(w, s["tok"], "POST", f"/api/v2/conversations/{s['r1']}/attachments", json={"content_base64": "A" * (4 * 1024 * 1024), "name": "a.jpg", "content_type": "image/jpeg"})
+        assert r.status_code == 413 and opened == [], r.text[:200]
+        monkeypatch.setattr(paired_picture, "UPLOADS_PER_PERSON", ("2/minute",))
+        assert [(await _upload(s, s["r1"])).status_code for _ in range(3)] == [201, 201, 429]
+        r = await _upload(s, s["r1"])
+        assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+        assert len(_stored(_files)) == 2
+        assert paired_picture.PICTURES_PER_MESSAGE * 7 <= 30
+        # the person's own upload is not counted
+        email = (await w.sql("SELECT email FROM users WHERE id = :u", u=s["me"])).scalar_one()
+        me = {"Authorization": f"Bearer {(await w.tokens(email))['access_token']}"}
+        assert (await w.client.post(f"/api/v2/conversations/{s['r1']}/attachments", headers=me, json=_body(b"x", name="a.txt", content_type="text/plain"))).status_code == 201
     finally:
         await _close(s["engine"], w)
 
@@ -186,6 +213,10 @@ async def test_06_a_second_computer_sees_a_small_picture_and_only_the_name_of_an
         assert len(r.content) < 512 * 1024                                   # (well inside the one-megabyte answer the way to a second computer carries)
         r = await _call(w, s["tok"], "GET", f"{base}/{words}/attachments/0/content")
         assert r.status_code == 200 and (r.json()["kind"], r.json()["text"], r.json()["data_base64"]) == ("meta", None, None)
+        # a name of any length on an old message: the answer stays small
+        await w.sql("UPDATE conversation_messages SET attachments = jsonb_set(jsonb_set(attachments, '{0,name}', to_jsonb(repeat('가', 700000))), '{0,content_type}', to_jsonb('image/' || repeat('x', 700000))) WHERE id = :m", m=words)
+        r = await _call(w, s["tok"], "GET", f"{base}/{words}/attachments/0/content")
+        assert r.status_code == 200 and len(r.content) < 2000 and r.json()["name"] == "가" * 200
         for path in (f"{base}/{big}/attachments/1/content", f"{base}/{uuid.uuid4()}/attachments/0/content"):
             assert (await _call(w, s["tok"], "GET", path)).status_code == 404
         # a picture of a room outside the binding, or one the person is not in

@@ -14,7 +14,6 @@ story 5215: 둘째 컴퓨터(gateway 세션)도 이 길로 사진을 본다. 사
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import os
 import uuid
@@ -28,7 +27,7 @@ from app.dependencies.auth import AuthContext
 from app.models.conversation import ConversationMessage
 from app.routers.conversations import _authorize_message_read
 from app.services.asset_registry import canonical_object_path, path_in_source_scope
-from app.services.chat_attachment_read import (IMAGE_EXTS, TEXT_EXTS, MAX_TEXT_BYTES, prepare_image, should_download, text_body)
+from app.services.chat_attachment_read import (IMAGE_EXTS, TEXT_EXTS, MAX_TEXT_BYTES, draw, prepare_image, should_download, text_body)
 from app.services.gateway_scope import gateway_of
 from app.services.paired_picture import for_view
 from app.services.storage import get_storage_provider
@@ -78,6 +77,8 @@ async def read_message_attachment(
     size = await storage.head_object(_BUCKET, obj)  # 5 · 내려받기 前
     is_image = ctype.startswith("image/") or ext in IMAGE_EXTS
     second_computer = gateway_of(auth) is not None
+    if second_computer:  # an old message may carry a name of any length: this answer must stay small whatever it is (story 5215)
+        name, ctype = name[:200], ctype[:100]
     is_text = (not is_image) and ext in TEXT_EXTS and not second_computer
     if not (is_image or is_text):
         return AttachmentRead("meta", name, ctype, size, "unsupported")
@@ -94,7 +95,7 @@ async def read_message_attachment(
         if body is None:
             return AttachmentRead("meta", name, ctype, size, "unreadable")
         return AttachmentRead("text", name, ctype, size, None, text=body)
-    prepared = await asyncio.to_thread(for_view if second_computer else prepare_image, raw)  # (그리기는 스레드에서 — 다른 요청을 막지 않는다)
+    prepared = await draw(for_view if second_computer else prepare_image, raw)  # (그리기는 스레드에서 — 다른 요청을 막지 않는다)
     if prepared is None:
         return AttachmentRead("meta", name, ctype, size, "unreadable")
     return AttachmentRead(
