@@ -6,12 +6,13 @@ the gateway (or a gateway with a bug) still meets the bound scope here. Nothing 
 come from the session, a header or a query value can only AGREE with them.
 
   · `organization_for`   — the organization of the request is the session's; an `X-Org-Id` that names another one is refused (403 `scope_forbidden`), never followed.
-  · `list_filter`        — the room list: the project filter is the bound project (an absent one is filled in, another one refused, `none` refused), the agents' view is refused.
+  · `list_filter`        — the room list: the agents' view is refused. With a bound project the filter IS that project (an absent one is filled in, another one or `none` refused); a binding of the whole organization keeps
+                           the filter it asked for (`none` included).
   · `room_in_scope`      — a room the path names: it must be a room of the bound organization AND of the bound project; anything else answers the one 404 of a room that is not there
                            (a room of another project is not told apart from no room).
   · `work_item_in_scope` — the story / doc a message is tagged with must be one of the bound project.
-  · `refuse_server_command` — a gateway session's message is never a SERVER COMMAND (`/done` · `/priority` · `/assign`): those change a story as the sender, by an id the text names, and the story
-                           writes of the allow table are not rows (a command naming another project's story would walk round the project bound here).
+  · `refuse_server_command` — a gateway session's message is never a SERVER COMMAND (`/done` · `/priority` · `/assign`): those change a story as the sender, by an id the text names, so a command
+                           naming another project's story would walk round the project bound here (the story writes of the allow table ask `gateway_scope` for each story; a command would not).
   · `links_in_scope`     — what the TEXT of a message points at is written as references (a backlink on the thing): an `entity:` token must name a story or doc of the bound project, and a GitHub PR
                            address must lead only to stories of it (a link would put this message on another project's thing).
   · `mentions_in_room`   — `mentioned_ids` of a gateway session's message are people / agents ALREADY in the room (a mention would seat an organization member of another project into this room).

@@ -4,7 +4,8 @@ A gateway session (a person on a second computer, bound to one organization and 
 nine answers within the bound project:
   GET  /conversations · /conversations/{id} · …/messages · …/messages/{id} · …/messages/search · …/working        POST …/messages · …/read · …/blocks/{i}/answer
 Rooms of the person: R1 (the bound project) · R2 (another project of the organization) · R3 (no project) · R4 (the bound project, the person is NOT in it).
-The list is the bound project's rooms whatever the query says; the agents' view and `none` and another project are refused; a room of another project is «no room» (404); a message carries
+With a bound project the list is that project's rooms whatever the query says, `none` and another project are refused, and a room of another project is «no room» (404); a binding of the whole organization keeps its own filter.
+The agents' view is refused either way; a message carries
 a `client_nonce`; its work item is a story or doc of the bound project; the rest of the routers refuse a gateway session by default (S4a)."""
 from __future__ import annotations
 
