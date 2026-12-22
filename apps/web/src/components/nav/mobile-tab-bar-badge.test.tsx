@@ -54,13 +54,13 @@ const countText = (el: Element | null) => { if (!el) return null; const c = el.c
 const BADGE = '[data-slot="ds-count-badge"]';
 
 // story 5031 (C1 4단계) — 폰 탭은 홈 · 채팅 · 에이전트 · 설정(웹 아이콘 막대와 같은 넷). 채팅 탭 이름은 nav.depth1Chat(ko 「채팅」 · en 「Chat」)이다(옛 nav.chats 「대화」 · 「Chats」 아님). 배지는 홈 · 채팅 둘뿐이다.
-describe('MobileTabBar — 홈(내 손이 필요한 일)/채팅 카운트 배지(story #3431 · #4885 홈 모델 · 4890 UI-7: ds CountBadge 한 정의)', () => {
+describe('MobileTabBar — 홈(확인이 필요한 일)/채팅 카운트 배지(story #3431 · #4885 홈 모델 · 4890 UI-7: ds CountBadge 한 정의)', () => {
   it('두 배지 모두 0건이면 배지 자체가 안 뜬다', async () => {
     await mount(0, 0);
     expect(container.querySelector(BADGE)).toBeNull();
   });
 
-  it('홈 5건 — ds CountBadge «내 손이 필요»(호박) · 아이콘 옆 자리 · 화면 읽기에선 숨김(수는 링크 이름이 전함)', async () => {
+  it('홈 5건 — ds CountBadge «확인 필요»(호박) · 아이콘 옆 자리 · 화면 읽기에선 숨김(수는 링크 이름이 전함)', async () => {
     await mount(5, 0);
     const badge = container.querySelector(BADGE);
     expect(countText(badge)).toBe('5');
@@ -148,11 +148,11 @@ describe('MobileTabBar — 탭 접근성 이름에 카운트 포함(story #3518)
     expect(chatLink.getAttribute('aria-label')).toBeNull(); // 접근성 이름을 통째로 안 갈아치운다(WCAG 2.5.3).
   });
 
-  // story #4885(폰 탭 넷) — «결재» 탭이 없어졌고 «홈» 탭 배지 = 홈 모델의 «내 손이 필요한 일» 수. 접근성 이름 = 보이는 라벨 «홈» + 수 문장.
+  // story #4885(폰 탭 넷) — «결재» 탭이 없어졌고 «홈» 탭 배지 = 홈 모델의 «확인이 필요한 일» 수. 접근성 이름 = 보이는 라벨 «홈» + 수 문장.
   it('홈 5건 — «홈» 탭의 접근성 이름이 «보이는 라벨+수»(라벨을 안 지운다)', async () => {
     await mount(5, 0);
     const approvalsLink = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/org-briefing')!;
-    expect(approxAccessibleName(approvalsLink)).toBe('홈 내 손이 필요한 일 5건');
+    expect(approxAccessibleName(approvalsLink)).toBe('홈 확인이 필요한 일 5건');
   });
 
   it('채팅 unread 3건 — 접근성 이름이 «보이는 라벨+수»', async () => {
@@ -164,13 +164,13 @@ describe('MobileTabBar — 탭 접근성 이름에 카운트 포함(story #3518)
   it('홈 150건(시각 99+ 표기) — 접근성 이름엔 «99건 이상»(캡을 말로 반영)', async () => {
     await mount(150, 0);
     const home = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/org-briefing')!;
-    expect(approxAccessibleName(home)).toBe('홈 내 손이 필요한 일 99건 이상');
+    expect(approxAccessibleName(home)).toBe('홈 확인이 필요한 일 99건 이상');
   });
 
   it('홈 partial 5건(시각 5+) — 접근성 이름엔 «5건 이상»', async () => {
     await mount(5, 0, 'ko', undefined, true);
     const home = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/org-briefing')!;
-    expect(approxAccessibleName(home)).toBe('홈 내 손이 필요한 일 5건 이상');
+    expect(approxAccessibleName(home)).toBe('홈 확인이 필요한 일 5건 이상');
   });
 
   it('채팅 unread 150건(시각 99+ 표기) — 접근성 이름엔 "99건 이상"', async () => {
@@ -208,7 +208,7 @@ describe('MobileTabBar — 탭 접근성 이름에 카운트 포함(story #3518)
     await mount(5, 0, 'ko', { todayV3Enabled: true, chatV3Enabled: false, connectRulesV3Enabled: false });
     const home = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/today')!;
     expect(home).toBeDefined();
-    expect(approxAccessibleName(home)).toBe('홈 내 손이 필요한 일 5건');
+    expect(approxAccessibleName(home)).toBe('홈 확인이 필요한 일 5건');
     expect([...container.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/org-briefing')).toBe(false);
   });
 });

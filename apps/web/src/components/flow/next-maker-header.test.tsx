@@ -1,5 +1,5 @@
 // story #2365(2026-07-31) 회귀 가드 — 「승인 대기 30」(next-maker-header.tsx의 게이트 카드)과
-// 「손 필요한 것 없음」(exception-stream.tsx의 glance 서랍 빈상태)이 같은 /flow 화면에서
+// 「확인 필요한 것 없음」(exception-stream.tsx의 glance 서랍 빈상태)이 같은 /flow 화면에서
 // 만나 주어 없이 서로를 반박하던 결함(#2352 「막힘 28 ↔ 막힘 0」의 재발, 세 번째 낱말에서
 // 또 만남). 이번엔 낱말만 바꾸지 않고 «무엇을 세는지»를 각 문구에 직접 박았다 — 이 값들이
 // 다시 주어 없는 수로 돌아가면(둘 다 「승인 대기」/「없음」류로만 되돌아가면) 여기서 잡는다.
@@ -13,9 +13,9 @@ describe('story #2365 — 게이트 승인 대기 배지 vs glance 서랍 빈상
     expect(ko.flow.nextMakerPendingApproval).not.toBe('승인 대기');
   });
 
-  it('ko: exceptionsEmpty는 «승인 흐름»을 명시한다(주어 없는 「손 필요한 것 없음」으로 되돌아가면 안 된다)', () => {
+  it('ko: exceptionsEmpty는 «승인 흐름»을 명시한다(주어 없는 「확인 필요한 것 없음」으로 되돌아가면 안 된다)', () => {
     expect(ko.glance.exceptionsEmpty).toContain('승인 흐름');
-    expect(ko.glance.exceptionsEmpty).not.toBe('손 필요한 것 없음');
+    expect(ko.glance.exceptionsEmpty).not.toBe('확인 필요한 것 없음');
   });
 
   it('en: 두 키 다 ko와 같은 주어(gate / step-approval flow)를 명시한다', () => {

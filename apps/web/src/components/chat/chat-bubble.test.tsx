@@ -346,7 +346,7 @@ describe('ChatBubble — story #2319 tombstone(메시지 삭제) 렌더', () => 
 
   it('음성대조 — 본인 메시지가 안 지워진 상태면 컨텍스트 메뉴에 「삭제」가 뜬다', async () => {
     await act(async () => {
-      root.render(wrap(<ChatBubble message={{ ...baseMessage, deleted_at: null }} isMine={true} />));
+      root.render(wrap(<ChatBubble message={{ ...baseMessage, deleted_at: null }} isMine={true} onDelete={() => {}} />));
     });
     const bubbleRoot = container.querySelector('[id^="msg-"]');
     await act(async () => {
@@ -354,6 +354,18 @@ describe('ChatBubble — story #2319 tombstone(메시지 삭제) 렌더', () => 
     });
     const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent);
     expect(menuItems).toContain('삭제');
+  });
+
+  it('지우는 길이 없으면(onDelete 없음) 「삭제」를 내지 않는다 — 눌러도 아무 일 없는 줄이 된다(story 5215)', async () => {
+    await act(async () => {
+      root.render(wrap(<ChatBubble message={{ ...baseMessage, deleted_at: null }} isMine={true} />));
+    });
+    const bubbleRoot = container.querySelector('[id^="msg-"]');
+    await act(async () => {
+      bubbleRoot!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    });
+    const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent);
+    expect(menuItems).not.toContain('삭제');
   });
 });
 

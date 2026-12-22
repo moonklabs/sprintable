@@ -206,7 +206,7 @@ describe('줄의 href · 표식 · 지금 여기', () => {
 });
 
 describe('결재 배지 · v3 플래그', () => {
-  it('결재 줄에 «내 손 필요» 이름이 달린 배지가 서고(진행 중 요청 수), 다른 줄엔 없다', async () => {
+  it('결재 줄에 «확인 필요» 이름이 달린 배지가 서고(진행 중 요청 수), 다른 줄엔 없다', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: { count: 3 } }), { status: 200, headers: { 'content-type': 'application/json' } })));
     pathnameRef.current = '/org-briefing';
     await mount(OFF);

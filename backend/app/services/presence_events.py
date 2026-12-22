@@ -14,9 +14,46 @@ best-effort: 발행 실패가 caller(메시지 dispatch·reply·SSE 연결 lifec
 """
 from __future__ import annotations
 
+import functools
 import logging
+from typing import Any
+
+from app.core.bounded_gate import LoopGate
 
 logger = logging.getLogger(__name__)
+
+# story 5226: the announcements made after a message's commit, ONE at a time (each takes a place of the request pool for a moment; in order, so the last one out carries the latest state)
+_announce_gate = LoopGate(lambda: 1, name="presence_announce")
+# the rooms whose announcement is still waiting for its turn: one that has not read the state yet will carry everything that happened before it reads — a second one would say the same
+_announce_waiting: set[tuple[str, str]] = set()
+
+
+def announce_working_after_commit(db: Any, org_id: Any, conversation_id: Any) -> None:
+    """story 5226 — «who is typing» of this room and the org's presence, told once the transaction `db` is in has been COMMITTED (rolled back → nothing is told).
+
+    Never call `emit_conversation_working` / `emit_presence` inside a request's transaction: each opens its own session, a second connection of the same pool, while the request holds
+    its first one. Four messages at the same moment on a pool of four waited for each other for 30 seconds and the whole server with them.
+    Best effort like the announcement itself: failing to schedule it is a log line, never a failed message."""
+    from app.services.after_commit import schedule_after_commit
+
+    try:
+        schedule_after_commit(db, [functools.partial(_announce_working, str(org_id), str(conversation_id))])
+    except Exception:
+        logger.warning("announcement after the commit could not be scheduled conv=%s", conversation_id, exc_info=True)
+
+
+async def _announce_working(org_id: str, conversation_id: str) -> None:
+    key = (org_id, conversation_id)
+    if key in _announce_waiting:
+        return
+    _announce_waiting.add(key)
+    try:
+        async with _announce_gate.slot():
+            _announce_waiting.discard(key)  # from here on the state is being read: a later change needs an announcement of its own
+            await emit_conversation_working(org_id, conversation_id)
+            await emit_presence(org_id)
+    finally:
+        _announce_waiting.discard(key)
 
 
 async def emit_conversation_working(org_id, conversation_id) -> None:

@@ -60,7 +60,7 @@ describe('ds Banner', () => {
     expect(el().getAttribute('role')).toBe('status');
   });
 
-  it('그 밖의 경고(note)는 호박 색을 만들지 않는다 — 손 필요 색이 하나도 없다', async () => {
+  it('그 밖의 경고(note)는 호박 색을 만들지 않는다 — 확인 필요 색이 하나도 없다', async () => {
     await render(<Banner tone="note">글</Banner>);
     expect(el().className).not.toContain('needs-hand');
   });

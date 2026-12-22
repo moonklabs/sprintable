@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 4909 (UI-R1 AC3, 2d-2) — the approvals list gets a section «에이전트 권한 요청» (between «내 손이 필요해요» and «보류 중»), read by the SAME hook the standalone group used; its detail is the same
+// story 4909 (UI-R1 AC3, 2d-2) — the approvals list gets a section «에이전트 권한 요청» (between «확인이 필요해요» and «보류 중»), read by the SAME hook the standalone group used; its detail is the same
 // PermissionCard; the old block on the inbox tab is gone. What this pins: the rows and their order, that nothing picks a permission row for the person while approvals exist, that a row opens its card,
 // that the list still draws when the approvals could not be read (and the «nothing» block does not sit over a list with rows), and — the point of the step — that ONE screen has ONE reader: one read
 // of the server list, one 15 s clock, one subscription to the named permission frame (counted per URL / per subscription, so a second reader shows as 2).
@@ -119,7 +119,7 @@ const pickRow = async (key: string) => {
 };
 
 describe('ApprovalsQueue — 4909 2d-2 the «에이전트 권한 요청» section', () => {
-  it('⭐a section between «내 손이 필요해요» and «보류 중»: one row per request (kind chip · «에이전트 · 컴퓨터» · the tool · when it was asked), and the FIRST approval stays the picked row', async () => {
+  it('⭐a section between «확인이 필요해요» and «보류 중»: one row per request (kind chip · «에이전트 · 컴퓨터» · the tool · when it was asked), and the FIRST approval stays the picked row', async () => {
     pending = [lowGate('g1', '첫째 결재 항목')]; held = [lowGate('g3', '보류된 항목', { status: 'held', held_until: null } as Partial<GateItem>)];
     permissionList = [perm('r1'), perm('r2', { agent_name: 'Writer', tool: 'Edit' })];
     await mountQueue();

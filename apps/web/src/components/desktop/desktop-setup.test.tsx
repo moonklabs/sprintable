@@ -1708,7 +1708,7 @@ describe('[SID:4427] after «시작» — progress from the setup status (PO 12:
     await tick(0);
     const member = container.querySelector('[data-testid=setup-phone-card]');
     expect(member?.querySelector('[data-testid=setup-phone-pair]')).toBeNull();
-    expect(member?.querySelector('[data-testid=setup-phone-member]')?.textContent).toBe('페어링은 이 컴퓨터의 Sprintable 앱 띠 [폰 페어링]에서 해요.');
+    expect(member?.querySelector('[data-testid=setup-phone-member]')?.textContent).toBe('페어링은 이 컴퓨터의 Sprintable 앱 아래 막대의 [폰 페어링]에서 해요.');
     expect(member?.querySelector('[data-testid=phone-app-get]')).not.toBeNull();
   });
 

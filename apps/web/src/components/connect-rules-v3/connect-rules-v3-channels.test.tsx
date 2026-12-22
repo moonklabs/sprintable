@@ -164,7 +164,7 @@ describe('ConnectRulesV3Channels', () => {
     expect(container.textContent).toContain('아직 들어온 기록이 없어요');
   });
 
-  it('⭐성과 수집 — GA4 미연결은 주의 색+「GA4 계정 연결」 링크(사람 손 필요만 색)', async () => {
+  it('⭐성과 수집 — GA4 미연결은 주의 색+「GA4 계정 연결」 링크(확인 필요만 색)', async () => {
     routeFetch({
       '/api/organizations/org1/channel-connections/available-channels': { data: [] },
       '/api/organizations/org1/channel-connections': { data: [] },

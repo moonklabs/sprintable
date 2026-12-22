@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSseMultiplexerContext } from '@/components/realtime-provider';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, Users } from 'lucide-react';
@@ -35,6 +35,7 @@ import { useChatRailOptional } from '@/app/(authenticated)/chats/chat-rail-conte
 import { isNoProjectAtAll, projectsUnknownBecauseFailed } from '@/app/(authenticated)/chats/no-project';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { handleListKeys } from '@/lib/list-keys';
 import { useToast } from '@/components/ui/toast';
 import { RoomRowContextMenu } from './room-row-context-menu';
@@ -181,6 +182,19 @@ function ProjectsLoadFailed({ t }: { t: (key: string) => string }) {
   );
 }
 
+/**
+ * story 5215 — what stands beside a room's name: it gets the width the name and the time leave (it asks for none itself), and when that is less than its content needs at the least, it is not shown rather than cut to a letter or two.
+ * How: one line high, wrapping, clipped — after a strut of no width, content that does not fit goes to the second line, which is outside. It stays in the page, so a screen reader still reads it. No measuring in script.
+ */
+function BesideName({ children }: { children: ReactNode }) {
+  return (
+    <span className="-ml-1.5 flex h-5 min-w-0 flex-1 flex-wrap items-center overflow-hidden" data-testid="room-beside-name">
+      <span aria-hidden="true" className="h-5 w-0" />
+      {children}
+    </span>
+  );
+}
+
 function ConversationRow({
   conv,
   currentMemberId,
@@ -272,7 +286,8 @@ function ConversationRow({
   const showDmOtherName = conv.type === 'dm' && !dmNameRepeatsTitle;
 
   // story 5048 (chat row, PO 11-27: the row was 84 px — the chips took their own lines): a row is TWO lines, about 60 — the name line (name · the «에이전트» mark / a group's «N명 · names» sentence · time · unread) and the preview line.
-  // Who gives way first: the group sentence clips before the name (`shrink-[3]` on the sentence vs the name's 1 — never a factor under 1: a flex row whose factors sum below 1 absorbs only that fraction of the overflow and runs past its column), the DM's other-name before the computer chip, the chip to an ellipsis before the preview; the «에이전트» mark keeps its size. Nothing is dropped (the group sentence and the computer name are also the `title`).
+  // Who gives way first (story 5215): the NAME takes the width it needs, and what stands beside it — a group's sentence · a DM's «에이전트» mark — gets only what the name and the time leave; too little to read = not shown (the sentence stays in its `title`, both stay in the page for a screen reader).
+  // Before, name and sentence shrank together: the name lost its few pixels to a long sentence and read «글…» for «글 방» even in a 400 px list, and at the 248 px list the mark left a DM's name 0 px. On the preview line: the DM's other-name before the computer chip, the chip to an ellipsis before the preview.
   // The COMPUTER chip (story 4675 F2) leads the PREVIEW line, not the name line: measured at the real 248 / 270 list the name line has no width left for it (0 of 44 px of «SYJ-Mac» was read — the 4887 layout spec «a short computer name is READ in full» still stands).
   const groupLine = `${isAgentInConv && agentCount > 0 ? t('agentCount', { count: agentCount }) : t('personCount', { count: others.length + 1 })}${groupNames ? ` · ${groupNames}` : ''}`;
   // a person's DM whose title already says who it is with has no layer at all
@@ -280,10 +295,10 @@ function ConversationRow({
   const nameLineExtra = conv.participants && conv.participants.length > 0 ? (
     conv.type === 'dm' ? (
       // story 4930 follow-up (PO): the «agent» mark is ONE shared part (ui/agent-identity.tsx — hairline + blue signal dot + muted word, the same one the bubble · inbox · participant window use), not a hand copy of a tinted chip here.
-      isAgentInConv ? <AgentIdentity className="shrink-0 py-0" /> : null
+      isAgentInConv ? <AgentIdentity className="ml-1.5 shrink-0 py-0" /> : null
     ) : (
       // story 4887 (UI-4 P2-b) — the group's participants are one line of text: how many (the agents' count when there are agents, else the people's) AND who: the first two names + «외 N명». A group with nobody but the viewer (the server allows it) has no names: the count stands alone — no dangling « · ».
-      <span className="min-w-0 shrink-[3] truncate text-editorial-meta text-muted-foreground" title={groupLine} data-testid="room-group-line">{groupLine}</span>
+      <span className="ml-1.5 min-w-14 flex-1 truncate text-editorial-meta text-muted-foreground" title={groupLine} data-testid="room-group-line">{groupLine}</span>
     )
   ) : null;
 
@@ -329,7 +344,7 @@ function ConversationRow({
               재분류(구조·크기 불변). preview는 이미 text-xs+muted+기본무게(400)라 Body-small
               규칙에 이미 부합 — 무편집. */}
           <span className="min-w-0 shrink truncate text-ds-body text-foreground">{displayName}</span>
-          {nameLineExtra}
+          {nameLineExtra ? <BesideName>{nameLineExtra}</BesideName> : null}
           {/* story 4887 (UI-4 P2-b) — the time and the unread count share the title line (B3 row); the preview below keeps the whole width */}
           <span className="ml-auto flex flex-shrink-0 items-center gap-1.5">
             <span className="text-micro text-muted-foreground">{formatTime(time, locale, displayTimezone)}</span>
@@ -443,7 +458,9 @@ const PAGE_LIMIT = 30;
 /** story 4847 — the tab's own «걸러 보기» choice (a tab-scoped convenience: it never reaches the server and never changes the current project) */
 export const CHAT_PROJECT_FILTER_KEY = 'sprintable.chats.projectFilter';
 
-export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChange, canStartRoom = false, headingLevel = 1 }: ChatListViewProps) {
+export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChange, canStartRoom: roomMayStart = false, headingLevel = 1 }: ChatListViewProps) {
+  const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen — no new room · no agents window · no «⋯» · no row menu (none of their requests is carried there)
+  const canStartRoom = roomMayStart && !chatOnly;
   const flatHref = useFlatHref(); // story #4231 — flat 링크 `?p=`
   const t = useTranslations('chats');
   // story #3783 — "불러오는 중…", common ns의 기존 loading 키 재사용.
@@ -490,10 +507,11 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
   const [contractId, setContractId] = useState<string | null>(null);
   const rowFocusRef = useRef<HTMLElement | null>(null); // the row's button: where the focus goes back when the menu or the settings window closes
   const openRowMenu = useCallback((e: React.MouseEvent, conv: ConversationItem) => {
+    if (chatOnly) return;
     e.preventDefault();
     rowFocusRef.current = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-row-focus]');
     setRowMenu({ id: conv.id, x: e.clientX, y: e.clientY });
-  }, []);
+  }, [chatOnly]);
   const roomById = (id: string | null) => (id ? [...conversations, ...allConversations].find((c) => c.id === id) ?? null : null);
   const menuRoom = roomById(rowMenu?.id ?? null);
   const contractRoom = roomById(contractId);
@@ -1063,7 +1081,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
       <div className="flex h-full flex-col">
         <section aria-labelledby="chat-list-channels-h" data-testid="chat-list-channels">{channelsHeader}</section>
         <div className="flex flex-1 items-center justify-center">
-          <ChatListEmptyState />
+          {chatOnly ? <EmptyState title={t('chatOnlyNoRooms')} className="w-full max-w-xs" /> : <ChatListEmptyState />}
         </div>
       </div>
     )
@@ -1211,9 +1229,9 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
         <span className="shrink-0 text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="chat-list-count">{headCount}</span>
         <div className="ml-auto flex items-center gap-1">
           {/* story 5161 — the «에이전트 N» button (the person's choice of place) and the window it opens */}
-          <AgentsEntry />
+          {chatOnly ? null : <AgentsEntry />}
           {canStartRoom ? <IconButton icon="add" label={t('newConversation')} data-testid="chat-list-new" onClick={() => setShowModal(true)} /> : null}
-          <Popover>
+          {chatOnly ? null : <Popover>
             <PopoverTrigger render={<IconButton icon="more_horiz" label={t('listOptions')} data-testid="chat-list-options" />} />
             <PopoverContent align="end" aria-label={t('listOptions')} className="flex w-80 flex-col gap-3 p-3">
               {/* story #3177 · #3178 — the «지금» strip and the project card (one of the two open at a time) */}
@@ -1254,7 +1272,7 @@ export function ChatListView({ projectId, currentTeamMemberId, open, onOpenChang
                 </div>
               ) : null}
             </PopoverContent>
-          </Popover>
+          </Popover>}
         </div>
       </div>
       {activeFilterLabel ? (

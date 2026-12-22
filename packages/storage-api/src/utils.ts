@@ -35,10 +35,20 @@ export function getBaseUrl(): string {
   );
 }
 
+/**
+ * story 5215 — headers a call needs because of WHO is calling, asked of the app that uses this package (it cannot import from the app). Given the call's token; the app answers with the headers to add (none for
+ * most callers). One provider for the process; not set = nothing is added, exactly as before.
+ */
+export type CallerHeaders = (accessToken: string) => Promise<Record<string, string>>;
+let callerHeaders: CallerHeaders | null = null;
+export function setCallerHeaders(provider: CallerHeaders | null): void { callerHeaders = provider; }
+
 interface FastapiCallOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | null | undefined>;
   orgId?: string;
+  /** story 5215 — headers of the request being served that this one call must hand on (the caller holds that request) */
+  headers?: Record<string, string>;
 }
 
 async function fastapiCallRaw<T>(
@@ -57,6 +67,8 @@ async function fastapiCallRaw<T>(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
   if (options?.orgId) headers['X-Org-Id'] = options.orgId;
+  if (accessToken && callerHeaders) Object.assign(headers, await callerHeaders(accessToken));
+  if (options?.headers) Object.assign(headers, options.headers);
 
   const res = await fetch(url.toString(), {
     method,

@@ -86,10 +86,10 @@ describe('sidebar-nav-parts (4885) — 길잡이 줄·묶음 머리는 한 자�
     expect(host.querySelector('kbd')).toBeNull();
   });
 
-  it('NavRow: 줄은 ds ListRow(compact) · 내 손 필요 배지는 이름이 실린다', () => {
+  it('NavRow: 줄은 ds ListRow(compact) · 확인 필요 배지는 이름이 실린다', () => {
     act(() => root.render(
       <Frame>
-        <NavRow href="/inbox" label="결재" Icon={Home} isActive={false} badgeCount={3} badgeLabel="사람 손이 필요한 일" />
+        <NavRow href="/inbox" label="결재" Icon={Home} isActive={false} badgeCount={3} badgeLabel="확인이 필요한 일" />
       </Frame>,
     ));
     const row = host.querySelector('[data-slot="ds-list-row"]');
@@ -97,7 +97,7 @@ describe('sidebar-nav-parts (4885) — 길잡이 줄·묶음 머리는 한 자�
     expect(row?.tagName).toBe('A');
     const badge = host.querySelector('[data-slot="ds-count-badge"]');
     expect(badge?.getAttribute('data-kind')).toBe('needs-hand');
-    expect(badge?.textContent).toContain('사람 손이 필요한 일');
+    expect(badge?.textContent).toContain('확인이 필요한 일');
   });
 
   it('NavRow: 지금 화면 줄은 aria-current=page, navId는 data-nav-id로 달린다', () => {

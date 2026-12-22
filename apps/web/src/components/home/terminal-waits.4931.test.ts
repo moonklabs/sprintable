@@ -39,13 +39,13 @@ describe('toTerminalWaits — 내 컴퓨터에서 터미널 물음에 서 있는
   });
 });
 
-describe('deriveHome — 터미널 기다림이 «손 필요» 행 · 수 · 배지에 든다', () => {
+describe('deriveHome — 터미널 기다림이 «확인 필요» 행 · 수 · 배지에 든다', () => {
   const base = (waits: HomeInput['terminalWaits']): HomeInput => ({
     snapshot: { needsMe: [], agentProgress: [] }, notifications: [], stories: [], completedToday: [], viewerMemberId: null, terminalWaits: waits,
   });
   const wait = (id: string, since = '2026-11-14T05:00:00Z') => ({ agentId: id, agentName: `에이전트 ${id}`, deviceName: '맥', since, conversationId: null, conversationProjectId: null });
 
-  it('기다림 0 → 손 필요 0(지금 그대로) · 1 → 1 · 여럿 → 여럿, 배지 = 머리 한 줄 = 행 수', () => {
+  it('기다림 0 → 확인 필요 0(지금 그대로) · 1 → 1 · 여럿 → 여럿, 배지 = 머리 한 줄 = 행 수', () => {
     expect(deriveHome(base([])).badge).toBe(0);
     expect(deriveHome(base(undefined)).badge).toBe(0);
     const one = deriveHome(base([wait('a')]));

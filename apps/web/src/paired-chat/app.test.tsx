@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+//
+// story 5215 — the chat pages of a second computer ask ONLY what the main computer's gateway carries. The table itself (contracts/wp-gateway-allow-v1.json) is the judge here, not a copy of it: a new read
+// put into the shared chat components turns this red until it is left out on this screen (useChatOnlyScreen) or its row is on. The same screens WITHOUT that value are the control: they do ask for more.
+import fs from 'node:fs';
+import path from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ko from '../../messages/ko.json';
+
+vi.mock('next/navigation', () => import('./shims/navigation'));
+vi.mock('next/link', () => import('./shims/link'));
+vi.mock('next/image', () => import('./shims/image'));
+
+import { ToastProvider } from '@/components/ui/toast';
+import { PairedChatApp, Screens, type PairedMe } from './app';
+import { carriedFetch } from './carried-fetch';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Row { method: string; path: string; query: string[]; active: boolean }
+const table = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[] };
+const carried = (method: string, url: string): boolean => {
+  const u = new URL(url, 'http://x');
+  return table.allow.some((r) => r.active && r.method === method && new RegExp(`^${r.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(u.pathname) && [...u.searchParams.keys()].every((k) => r.query.includes(k)));
+};
+
+const ME: PairedMe = { id: '11111111-1111-4111-8111-111111111111', org_id: '22222222-2222-4222-8222-222222222222', project_id: '33333333-3333-4333-8333-333333333333', project_name: '첫 프로젝트', name: '나', role: 'member' };
+const AGENT = '44444444-4444-4444-8444-444444444444';
+const ROOM = '55555555-5555-4555-8555-555555555555';
+const people = [{ member_id: ME.id, name: '나', type: 'human', role: 'member' }, { member_id: AGENT, name: '도우미', type: 'agent', role: 'member' }];
+const room = { id: ROOM, title: '걷기 방', type: 'group', status: 'active', org_id: ME.org_id, project_id: ME.project_id, created_by: ME.id, created_at: '2026-12-22T00:00:00Z', updated_at: '2026-12-22T00:00:00Z', participants: people, unread_count: 0, last_message: null };
+const line = (n: number, content: string, more: object = {}) => ({ id: `66666666-6666-4666-8666-66666666666${n}`, conversation_id: ROOM, content, created_by: ME.id, sender: { id: ME.id, name: '나', type: 'human' }, created_at: `2026-12-22T00:0${n}:00Z`, reply_count: 0, mentioned_ids: [], attachments: [], ...more });
+const LINES = [
+  line(1, '보통 글'),
+  line(2, '가리키는 글 [걷기 스토리](entity:story:77777777-7777-4777-8777-777777777777) https://example.com/x'),
+  line(3, '파일', { attachments: [{ url: 'https://files.invalid/a.pdf', type: 'application/pdf', name: '계획서.pdf', size: 10 }] }),
+  line(4, '에이전트의 글', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' }, agent_wake: [{ agent_id: AGENT, name: '도우미' }] }),
+  // (a link that is all of its paragraph: the web draws a card there, which reads the thing)
+  line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
+  line(6, '두 문단\n\n[링크뿐인 산출물](entity:artifact:88888888-8888-4888-8888-888888888882)'),
+  line(7, '[링크뿐인 스토리](entity:story:88888888-8888-4888-8888-888888888883)'),
+  line(8, '그림 ![바깥 그림](https://example.com/p.png) 그리고 [![링크 속 그림](https://example.com/q.png)](https://example.com/page) 또 ![여기 그림](/local.png) 또 [![메일 속 그림](https://example.com/m.png)](mailto:a@example.com) 또 [![스토리 속 그림](https://example.com/s.png)](entity:story:88888888-8888-4888-8888-888888888884)'),
+];
+
+let asked: { method: string; url: string }[];
+let roomType: 'group' | 'dm';
+let unauthorized: Set<string>; // the paths that answer 401, once each
+let meAnswers: (() => Response)[];
+let container: HTMLDivElement;
+let root: Root;
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor(url: string) { asked.push({ method: 'GET', url: url.replace(/^https?:\/\/[^/]+/, '') }); } addEventListener() {} removeEventListener() {} close() {} }
+
+beforeEach(() => {
+  asked = []; meAnswers = []; roomType = 'group'; unauthorized = new Set();
+  vi.stubGlobal('EventSource', Stream);
+  const kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, clear: () => { kept.clear(); } });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = (() => {}) as never;
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input); const method = (init?.method ?? 'GET').toUpperCase();
+    asked.push({ method, url });
+    const p = url.split('?')[0]!;
+    if (unauthorized.delete(p)) return json({ data: null, error: { code: 'UNAUTHORIZED', message: 'no' }, meta: null }, 401);
+    if (p === '/api/me') return meAnswers.shift()?.() ?? json({ data: ME });
+    if (p === '/api/conversations') return json({ data: [{ ...room, type: roomType }], meta: { total: 1 } });
+    if (p === `/api/conversations/${ROOM}`) return json({ ...room, type: roomType }); // (one room comes bare, a list in `data` — as the server answers)
+    if (p === `/api/conversations/${ROOM}/messages`) return json({ data: LINES, meta: { has_more: false } });
+    if (p === `/api/conversations/${ROOM}/working`) return json({ data: [] });
+    if (p === `/api/conversations/${ROOM}/read`) return json({ data: {} });
+    return json({ error: { code: 'refused' } }, 502);
+  }));
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+
+const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const open = async (at: string) => { window.history.replaceState(null, '', at); await act(async () => { root.render(<PairedChatApp locale="ko" messages={ko} onMe={() => {}} />); }); await settle(); };
+const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.url)).map((a) => `${a.method} ${a.url}`))];
+const text = () => document.body.textContent ?? '';
+
+describe('every request of these screens is a row of the table', () => {
+  it('the list', async () => {
+    await open('/chats');
+    expect(text()).toContain('걷기 방');
+    expect(asked.some((a) => a.url.startsWith('/api/conversations'))).toBe(true);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a room with a reference, a link, a file and an agent in it', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(text()).toContain('보통 글');
+    for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 스토리']) expect(text()).toContain(name); // its name, and no card
+    expect(asked.filter((a) => a.url.includes('88888888'))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a room of two, with an agent (the web asks for the session of its computer there)', async () => {
+    roomType = 'dm';
+    await open(`/chats/${ROOM}`);
+    expect(text()).toContain('보통 글');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('control: the same screens as the web draws them ask for more than the table carries', async () => {
+    window.history.replaceState(null, '', `/chats/${ROOM}`);
+    await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ToastProvider><Screens me={ME} /></ToastProvider></NextIntlClientProvider>); });
+    await settle();
+    expect(notCarried().length).toBeGreaterThan(0);
+  });
+});
+
+describe('nothing on the screen leads nowhere', () => {
+  it('a file says where it can be seen, by its name; a reference keeps its name and is no link', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelector('[data-testid="on-main-computer-file"]')?.textContent).toContain('계획서.pdf');
+    expect(text()).toContain('걷기 스토리');
+    expect([...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => h!.startsWith('/') && !h!.startsWith('/chats'))).toEqual([]);
+  });
+
+  it('a picture from outside is a link by its description, not a broken picture; inside a link, or with no web address, it is the words alone', async () => {
+    await open(`/chats/${ROOM}`);
+    expect([...document.querySelectorAll('img')].map((i) => i.getAttribute('src')).filter((s) => s?.includes('example.com') || s?.includes('local.png'))).toEqual([]);
+    const to = (words: string) => [...document.querySelectorAll('a')].filter((a) => a.textContent === words).map((a) => a.getAttribute('href'));
+    expect(to('바깥 그림')).toEqual(['https://example.com/p.png']);
+    expect(to('링크 속 그림')).toEqual(['https://example.com/page']);
+    expect(to('메일 속 그림')).toEqual(['mailto:a@example.com']);
+    expect(to('스토리 속 그림')).toEqual([]); expect(text()).toContain('스토리 속 그림');
+    expect(document.querySelector('a a')).toBeNull();
+    expect(to('여기 그림')).toEqual([]);
+    expect(text()).toContain('여기 그림');
+  });
+
+  it('the menu of my own message offers no «delete» (its request is not carried)', async () => {
+    await open(`/chats/${ROOM}`);
+    const b = document.querySelector<HTMLElement>('[data-testid="chat-bubble-menu-button"]')!;
+    await act(async () => { b.click(); });
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent?.trim());
+    expect(items).toContain('답글 달기');
+    expect(items).not.toContain('삭제');
+  });
+
+  it('the message box names only what works here: «@», not «/» or «#»', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelector('textarea')!.placeholder).toBe(ko.chats.chatOnlyInputPlaceholder);
+  });
+
+  it('«@» offers the people of the room without asking anybody; «/» and «#» offer nothing; what is sent carries its nonce', async () => {
+    await open(`/chats/${ROOM}`);
+    const box = document.querySelector('textarea')!;
+    const type = async (v: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, v); box.setSelectionRange(v.length, v.length); box.dispatchEvent(new Event('input', { bubbles: true })); }); await settle(); };
+    const offered = () => [...document.querySelectorAll('[role="listbox"]')].map((l) => l.textContent).join('|');
+    await type('/');
+    expect(offered()).toBe('');
+    await type('#걷');
+    expect(offered()).toBe('');
+    await type('@');
+    expect(offered()).toContain('도우미');
+    expect(notCarried()).toEqual([]);
+    await type('보내는 글');
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="chat-send"]')!.click(); });
+    await settle();
+    const sent = vi.mocked(fetch).mock.calls.find(([u, i]) => String(u).endsWith('/messages') && i?.method === 'POST');
+    expect(JSON.parse(String(sent![1]!.body))).toMatchObject({ content: '보내는 글', client_nonce: expect.any(String) });
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('an address outside the chat pages is answered in words and the page stays', async () => {
+    await open('/chats');
+    const { useRouter } = await import('./shims/navigation');
+    await act(async () => { useRouter().push('/stories/1'); });
+    expect(window.location.pathname).toBe('/chats');
+    expect(text()).toContain(ko.chats.chatOnlyScreenElsewhere);
+    const a = document.createElement('a'); a.href = '/settings'; document.body.appendChild(a);
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
+    a.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+  });
+});
+
+describe('the first read', () => {
+  it('a failed «who am I» is said, with a way to ask again — never an empty window', async () => {
+    meAnswers = [() => json({ error: { code: 'failed' } }, 502)];
+    await open('/chats');
+    expect(text()).toContain(ko.chats.chatOnlyOpenFailed);
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="paired-chat-open-failed"] button')!.click(); });
+    await settle();
+    expect(text()).toContain('걷기 방');
+  });
+
+  it.each(['/api/me', '/api/conversations', `/api/conversations/${ROOM}/messages`])('one 401 (%s) does not end the page: nothing asks to renew a session here, and what is asked next goes out', async (p) => {
+    window.fetch = carriedFetch(window.fetch, () => ME.project_id); // (as main.tsx puts it in place)
+    unauthorized.add(p);
+    await open(p.endsWith('/messages') ? `/chats/${ROOM}` : '/chats');
+    expect(unauthorized.size).toBe(0);
+    expect(asked.map((a) => a.url)).not.toContain('/api/auth/refresh');
+    const before = asked.length;
+    const again = [...document.querySelectorAll<HTMLElement>('button')].find((b) => /다시/.test(b.textContent ?? ''));
+    expect(again).toBeTruthy();
+    await act(async () => { again!.click(); });
+    await settle();
+    expect(asked.length).toBeGreaterThan(before);
+    expect(text()).toContain(p.endsWith('/messages') ? '보통 글' : '걷기 방');
+  });
+});

@@ -9,6 +9,7 @@ import { useSendAttempts } from './use-send-attempts';
 import { ChatBubble } from './chat-bubble';
 import { ReadingPanelOrigin } from './reading-panel-context';
 import { ChatInput } from './chat-input';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { SupportLauncherClearance } from '@/components/support-widget/support-launcher-clearance';
 import type { EntityStatusFetchState } from '@/components/chat/entity-status-labels';
 import { useEntityStatusBatchFetch } from '@/hooks/use-entity-status-batch';
@@ -17,6 +18,7 @@ import type { CardState as GateCardState } from '@/components/chat/approval-requ
 import type { EventDefinitionSummary } from '@/lib/block-template';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { throwIfTooLong } from '@/lib/message-too-long';
 import { useToast } from '@/components/ui/toast';
 import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/lib/chat-block-answers';
 import { announceChatMessageDeleted, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
@@ -89,6 +91,7 @@ export function ThreadPanel({
   // story #3783 — "불러오는 중…", common ns의 기존 loading 키 재사용.
   const tc = useTranslations('common');
   const t = useTranslations('chats');
+  const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen — no status / gate batch reads
   const { addToast } = useToast();
   const panelRef = useRef<HTMLDivElement>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -105,7 +108,7 @@ export function ThreadPanel({
   const localRequestedKeysRef = useRef<Set<string>>(new Set());
   const noopSetEntityStatusByKey = useCallback(() => {}, []);
   useEntityStatusBatchFetch(
-    setEntityStatusByKey ? messages : EMPTY_THREAD_MESSAGES,
+    setEntityStatusByKey && !chatOnly ? messages : EMPTY_THREAD_MESSAGES,
     requestedEntityStatusKeysRef ?? localRequestedKeysRef,
     setEntityStatusByKey ?? noopSetEntityStatusByKey,
   );
@@ -114,7 +117,7 @@ export function ThreadPanel({
   const localRequestedGateIdsRef = useRef<Set<string>>(new Set());
   const noopSetGateByKey = useCallback(() => {}, []);
   useGateBatchFetch(
-    setGateByKey ? messages : EMPTY_THREAD_MESSAGES,
+    setGateByKey && !chatOnly ? messages : EMPTY_THREAD_MESSAGES,
     requestedGateIdsRef ?? localRequestedGateIdsRef,
     setGateByKey ?? noopSetGateByKey,
   );
@@ -179,6 +182,7 @@ export function ThreadPanel({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+    throwIfTooLong(res, false); // story 5215 (a reply carries no file)
     if (!res.ok) throw new Error('Failed to send thread reply');
     const raw = await res.json() as Record<string, unknown>;
     accepted(attemptKey);

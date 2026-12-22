@@ -10,6 +10,8 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UPSTREAM, upstreamOf } from '@/test-utils/gateway-upstream';
+
 const h = vi.hoisted(() => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/db/server', () => ({ getServerSession: h.getServerSession }));
 
@@ -30,7 +32,7 @@ const ORIGINAL_ENV = { ...process.env };
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const call = (qs: string, headers: Record<string, string> = {}) =>
-  GET(new Request(`http://localhost/api/event-stream${qs}`, { headers: { authorization: `Bearer ${TOKEN}`, ...headers } }) as unknown as Parameters<typeof GET>[0]);
+  GET(new Request(`http://localhost/api/event-stream${qs}`, { headers: { ...UPSTREAM, authorization: `Bearer ${TOKEN}`, ...headers } }) as unknown as Parameters<typeof GET>[0]);
 const sent = () => fetchMock.mock.calls.map((c) => ({ url: new URL(String(c[0])), init: c[1] as RequestInit }));
 
 describe('the event line with a second computer token — web → backend', () => {
@@ -55,6 +57,7 @@ describe('the event line with a second computer token — web → backend', () =
     const calls = sent();
     expect(calls.map((c) => `GET ${c.url.pathname}`)).toEqual(LINE.map((x) => `${x.method} ${x.path}`));
     expect((calls[0]!.init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+    expect(upstreamOf(calls[0]!.init)).toEqual(UPSTREAM);
     expect(h.getServerSession).not.toHaveBeenCalled();
   });
 

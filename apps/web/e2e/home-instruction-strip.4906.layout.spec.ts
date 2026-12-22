@@ -42,7 +42,7 @@ async function build() {
             React.createElement('div', { id: 'pane', className: 'flex flex-1 min-h-0 flex-col overflow-y-auto pb-[var(--shell-launcher-clear,0px)]' },
               React.createElement('div', { className: 'mx-auto w-full max-w-4xl space-y-6 p-4 lg:p-6' },
                 React.createElement('h1', { className: 'text-lg font-semibold text-ds-ink' }, '홈'),
-                React.createElement(Card, { id: 'card-1', title: '내 손이 필요해요', h: 460 }),
+                React.createElement(Card, { id: 'card-1', title: '확인이 필요해요', h: 460 }),
                 React.createElement(Card, { id: 'card-2', title: '에이전트 상태', h: 360 }),
                 React.createElement(Card, { id: 'card-3', title: '오늘 결과', h: 240 }),
                 React.createElement(InstructionStrip, { autoFocus: false })))))));

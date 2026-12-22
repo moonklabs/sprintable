@@ -18,7 +18,7 @@ afterEach(async () => {
 const el = () => container.querySelector('[data-slot="ds-count-badge"]') as HTMLElement;
 
 describe('ds CountBadge', () => {
-  it('⭐읽지 않음 = action · 결재 대기 = needs-hand-bar(+ 어두운 글) — 새 글은 «내 손 필요»가 아니다', async () => {
+  it('⭐읽지 않음 = action · 결재 대기 = needs-hand-bar(+ 어두운 글) — 새 글은 «확인 필요»가 아니다', async () => {
     await act(async () => { root.render(<CountBadge count={3} />); });
     expect(el().className).toContain('bg-ds-action');
     expect(el().className).not.toContain('needs-hand');
@@ -36,7 +36,7 @@ describe('ds CountBadge', () => {
     expect(el().textContent).toBe('9+');
   });
 
-  it('⭐내 손 필요 배지는 화면에 안 보이는 이름을 함께 읽힌다(색만으로 뜻을 싣지 않는다)', async () => {
+  it('⭐확인 필요 배지는 화면에 안 보이는 이름을 함께 읽힌다(색만으로 뜻을 싣지 않는다)', async () => {
     await act(async () => { root.render(<CountBadge count={3} kind="needs-hand" label="결재 대기" />); });
     const cue = el().querySelector('.sr-only');
     expect(cue?.textContent).toContain('결재 대기');

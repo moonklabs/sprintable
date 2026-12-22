@@ -9,6 +9,7 @@ test_cross_project_member_does_not_receive_push_hard_gate)를 우연히 깨뜨�
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -62,6 +63,15 @@ async def _seed(session):
     return {"org_id": org.id, "project_id": project.id, "story_id": story.id}
 
 
+async def _announcements_made() -> None:
+    """story 5226 — presence is told after the commit, by a task of its own: a count read before that task ended would be zero for everyone (and the «zero» test below would prove nothing)."""
+    from app.services import pg_pubsub
+
+    async with asyncio.timeout(15):
+        while pg_pubsub._background_tasks:
+            await asyncio.gather(*list(pg_pubsub._background_tasks), return_exceptions=True)
+
+
 @pytest.mark.anyio
 async def test_system_publisher_send_message_emits_zero_presence():
     """publish_preset_event(system publisher 경유)가 emit_presence/emit_conversation_working/
@@ -89,6 +99,7 @@ async def test_system_publisher_send_message_emits_zero_presence():
                     },
                 )
                 await s.commit()
+                await _announcements_made()
 
         assert result is not None, "preset.work.status_changed definition이 전역 시드에 없음(0245 확인 필요)"
         presence_mock.assert_not_awaited()
@@ -139,6 +150,7 @@ async def test_human_sender_send_message_still_emits_presence_no_regression():
                     db=s, auth=auth, org_id=seeded["org_id"],
                 )
                 await s.commit()
+                await _announcements_made()
 
         presence_mock.assert_awaited_once()
     finally:

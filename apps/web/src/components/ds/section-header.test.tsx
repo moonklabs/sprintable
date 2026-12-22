@@ -36,8 +36,8 @@ describe('ds SectionHeader', () => {
     expect(container.querySelector('[data-icon="chevron_right"]')).not.toBeNull();
   });
 
-  it('⭐손 필요 구역: touch_app 아이콘 + 제목 needs-hand(색만으로 말하지 않는다)', async () => {
-    await act(async () => { root.render(<SectionHeader title="내 손이 필요해요" tone="needs-hand" />); });
+  it('⭐확인 필요 구역: touch_app 아이콘 + 제목 needs-hand(색만으로 말하지 않는다)', async () => {
+    await act(async () => { root.render(<SectionHeader title="확인이 필요해요" tone="needs-hand" />); });
     expect(container.querySelector('[data-icon="touch_app"]')).not.toBeNull();
     expect(container.querySelector('.text-ds-needs-hand')).not.toBeNull();
   });
