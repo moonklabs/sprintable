@@ -1253,9 +1253,9 @@ async def _dispatch_conversation_event(
     await db.flush()
     # R2(da9d1781): working 변경 → conversation.working + presence SSE 발행(폴링 대체·best-effort).
     if _set_working_any:
-        from app.services.presence_events import emit_conversation_working, emit_presence
-        await emit_conversation_working(org_id, conversation.id)
-        await emit_presence(org_id)
+        # story 5226: told after the commit — told here, it took a second connection of the request pool while this transaction holds one
+        from app.services.presence_events import announce_working_after_commit
+        announce_working_after_commit(db, org_id, conversation.id)
     # per-recipient dense seq 발급 (agent recipient만)
     for pid_str, event in events_to_push:
         if member_type_map.get(event.recipient_id, "human") == "agent":
@@ -4230,9 +4230,9 @@ async def send_message_core(
     if getattr(sender, "runtime_type", None) != "system-publisher":
         await chat_presence.clear_working(str(conversation_id), str(sender.id))
         # R2(da9d1781): working clear → conversation.working + presence SSE 발행(폴링 대체·best-effort).
-        from app.services.presence_events import emit_conversation_working, emit_presence
-        await emit_conversation_working(org_id, conversation_id)
-        await emit_presence(org_id)
+        # story 5226: told after the commit — told here, it took a second connection of the request pool while this transaction holds one (4 posts at once stopped a pool of 4 for 30 s)
+        from app.services.presence_events import announce_working_after_commit
+        announce_working_after_commit(db, org_id, conversation_id)
 
     # cross-org 차단: mentioned_ids를 현재 org 소속 member로 일괄 필터링 (QA B1).
     # E-MEMBER-SSOT Phase 0: 저장·DM포크·group 멘션 발송 모든 경로에 org 필터를 한 번 적용.
@@ -5017,6 +5017,10 @@ async def send_message_core(
             if _attempt == 2:
                 # the message is stored and cannot be read back: the answer says «made»; the deliveries (live pushes · webhooks · …) need the values the refresh was to read and are NOT made — said in the log, with the id
                 logger.error("send_message: refresh after the commit failed twice — answering «made» WITHOUT deliveries message_id=%s", _made["id"])
+                try:  # story 5226: the message is committed — give this session's connection back before the answer's own short read takes one (never two at once)
+                    await db.rollback()
+                except Exception:  # noqa: BLE001
+                    logger.warning("send_message: rollback after the failed refresh failed message_id=%s", _made["id"], exc_info=True)
                 return await _made_answer_without_refresh(_made)
 
     # Phase 6-1: human 발신 메시지 → process_event 훅
