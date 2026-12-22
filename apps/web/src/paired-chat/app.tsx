@@ -9,11 +9,12 @@ import ChatsPage from '@/app/(authenticated)/chats/page';
 import ConversationPage from '@/app/(authenticated)/chats/[conversation_id]/page';
 import { DashboardCtx } from '@/app/dashboard/dashboard-shell';
 import { ErrorState } from '@/components/ds/error-state';
+import { BottomDock } from '@/components/nav/bottom-dock';
 import { TopBar } from '@/components/nav/top-bar';
 import { TopBarProvider } from '@/components/nav/top-bar-context';
 import { RealtimeProvider } from '@/components/realtime-provider';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import { ToastContainer, ToastProvider, useToast } from '@/components/ui/toast';
+import { ToastProvider, useToast } from '@/components/ui/toast';
 import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
 import { ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
@@ -23,13 +24,14 @@ import { isChatPath } from './shims/navigation';
 /** who the paired person is — the main computer's `GET /api/me` for a paired session (`project_id` null = paired with the whole organization) */
 export interface PairedMe { id: string; org_id: string; project_id: string | null; project_name: string | null; name: string | null; role: string; type?: 'human' | 'agent' }
 
-// the shell the web draws round these pages has a tab bar on a phone and a gap round the page on a desktop; here there is neither, so the page's height counts only the top bar (and a phone's own bottom edge)
-const FRAME = { '--mobile-tab-bar-h': 'env(safe-area-inset-bottom, 0px)', '--shell-inset': '0px' } as CSSProperties;
+// the shell the web draws round these pages has a tab bar on a phone and a gap round the page on a desktop; here there is neither, so the page's height counts only the top bar (and a phone's own bottom edge).
+// The dock's lines stand above the message box, so a line never covers it
+const FRAME = { '--mobile-tab-bar-h': 'env(safe-area-inset-bottom, 0px)', '--shell-inset': '0px', '--bottom-dock-inset': '7rem' } as CSSProperties;
 
 /** a press that leads out of the chat pages is always answered */
 function ElsewhereToast() {
   const t = useTranslations('chats');
-  const { toasts, addToast, dismissToast } = useToast();
+  const { addToast } = useToast();
   useEffect(() => onElsewhere((what) => {
     addToast({ type: 'info', title: what === 'file' ? t('chatOnlySendFileElsewhere') : t('chatOnlyScreenElsewhere') });
   }), [addToast, t]);
@@ -47,12 +49,7 @@ function ElsewhereToast() {
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
   }, []);
-  // (the web draws its toasts in the shell's dock, which is not here; above the message box, so a line never covers it)
-  return (
-    <div className="pointer-events-none fixed inset-x-4 bottom-32 z-50 flex max-h-[50svh] min-h-0 flex-col items-end justify-end">
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-    </div>
-  );
+  return null; // (the line itself is drawn by the dock, as on the web)
 }
 
 export function Screens({ me }: { me: PairedMe }) {
@@ -76,6 +73,7 @@ export function Screens({ me }: { me: PairedMe }) {
                 <div className={room ? 'contents' : 'hidden lg:contents'}><TopBar /></div>
                 <ChatsLayout>{room ? <ConversationPage /> : <ChatsPage />}</ChatsLayout>
               </div>
+              <BottomDock />
             </SidebarProvider>
           </TopBarProvider>
         </RealtimeProvider>

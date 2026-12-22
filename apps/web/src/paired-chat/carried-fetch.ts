@@ -6,8 +6,8 @@ import { REFRESH_UNAVAILABLE } from '@/lib/db/client';
  *  · the app answers 503 `{"error":{"code":"later"}}` when a request was not carried (not connected yet · its place is taken · it holds everything for 5 s after the main computer refused one) — and also when
  *    no answer came in time, where the other side MAY have done it. So only what may safely be asked twice is asked again (a read · the writes of SAFE_TWICE), after 1 · 2 · 3 · 5 s (11 s in all, past
  *    that hold). After that the answer is handed on and the screen says so with its own «try again»;
- *  · there is no session here to renew: the main computer's app holds and renews it. A 401 makes `fetchWithAuth` ask `/api/auth/refresh`, which no row carries — taken as «the session is over», that one refusal
- *    ended every later request of the page without a word. It is answered here, unsent, as «could not be renewed now»: the 401 goes to the screen that asked, and the next request goes out.
+ *  · there is no session here to renew: the main computer's app holds and renews it. A 401 makes `fetchWithAuth` ask the sign-in routes to renew it, which no row carries — taken as «the session is over», that one refusal
+ *    ended every later request of the page without a word. Every `/api/auth/` request is answered here, unsent, as «could not be renewed now»: the 401 goes to the screen that asked, and the next request goes out.
  */
 export const LATER_WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 
@@ -45,7 +45,7 @@ export function withPairedProject(url: string, method: string, projectId: string
 export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): Fetch {
   return async (input, init) => {
     if (typeof input !== 'string' || !input.startsWith('/api/')) return plain(input, init);
-    if (input === '/api/auth/refresh') return new Response(JSON.stringify({ data: null, error: { code: REFRESH_UNAVAILABLE, message: 'renewed by the main computer' }, meta: null }), { status: 503, headers: { 'content-type': 'application/json' } });
+    if (input.startsWith('/api/auth/')) return new Response(JSON.stringify({ data: null, error: { code: REFRESH_UNAVAILABLE, message: 'renewed by the main computer' }, meta: null }), { status: 503, headers: { 'content-type': 'application/json' } });
     const method = (init?.method ?? 'GET').toUpperCase();
     const url = withPairedProject(input, method, projectIdNow());
     let res = await plain(url, init);
