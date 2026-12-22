@@ -6,6 +6,7 @@ import { useRegisterRoomSend } from '@/components/command-palette/command-palett
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
 import { throwIfTooLong } from '@/lib/message-too-long';
+import { sendPairedPicture } from '@/lib/paired-composer';
 import { LAYER } from '@/components/ds/layers';
 import { ComposeMovedNotice } from './compose-moved-notice';
 import { useSendAttempts } from './use-send-attempts';
@@ -1189,7 +1190,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
 
   // chat-attach: 파일을 GCS에 업로드(서버사이드)하고 첨부 메타를 반환 — 유령경로(/api/chats/.../upload) 폐기.
   // 반환된 메타는 chat-input이 모아 handleSend의 attachments로 한 메시지에 함께 전송한다.
-  const handleUploadFile = useCallback(async (file: File): Promise<SendAttachment> => {
+  const handleUploadFile = useCallback(async (file: File, options?: { signal: AbortSignal; onProgress: (part: number) => void }): Promise<SendAttachment> => {
+    if (chatOnly) return sendPairedPicture(threadId, file, options ?? { signal: new AbortController().signal, onProgress: () => {} }); // story 5215: made small and sent in pieces
     const formData = new FormData();
     formData.append('file', file);
     if (projectId) formData.append('project_id', projectId);
@@ -1199,7 +1201,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     });
     if (!res.ok) await throwForFailedResponse(res, 'Failed to upload attachment'); // story 4847 — a room with no project says so (by code), not a bare «failed»
     return await res.json() as SendAttachment;
-  }, [apiPrefix, threadId, projectId]);
+  }, [apiPrefix, threadId, projectId, chatOnly]);
 
   const handleLoadMore = useCallback(async () => {
     if (!hasMore || !cursor || loadingMore) return;
