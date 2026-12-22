@@ -244,6 +244,8 @@ async def test_13_every_hop_the_web_makes_for_a_story_line_answers_a_real_gatewa
     contract = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-web-hops-v1.json").read_text())
     every = {(h["method"], h["path"]) for hops in contract["lines"].values() for h in hops}
     assert every == set(WEB_HOPS)
+    # story 5215: the headers every hop below is answered with are the contract's own — the web half holds each of its calls to the same four
+    assert {k: v for k, v in contract["headers"].items() if k not in ("about", "origin")} == {k: v for k, v in GOOD.items() if k != "origin"} and set(contract["headers"]) == {"about", *GOOD}
     stream_hop = ("GET", "/api/v2/events/stream")   # the one hop that is a stream: opened (200 + `text/event-stream`, the head only) and closed, never read to its end
     s = await _scene(); w = s["w"]
     from tests.test_5216_gateway_story_relations_realdb import _doc   # (a doc of the bound project: the doc lines' hops are answered with it)

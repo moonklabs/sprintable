@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { gatewayBearer } from './gateway-token';
+import { UPSTREAM } from '@/test-utils/gateway-upstream';
+import { gatewayBearer, gatewayUpstreamHeaders } from './gateway-token';
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (header: unknown) => `${b64(header)}.${b64({ sub: 'x' })}.sig`;
@@ -29,5 +30,20 @@ describe('gatewayBearer (story 5216 piece A) — recognizes the kind by the labe
     expect(gatewayBearer('Bearer !!!.@@@.###')).toBeNull();
     expect(gatewayBearer(`Bearer ${Buffer.from('not json').toString('base64url')}.a.b`)).toBeNull();
     expect(gatewayBearer(`bearer ${jwt({ kid: 'gateway' })}`)).toBeNull();   // the scheme is spelled `Bearer` (as getSpAt reads it)
+  });
+});
+
+describe('gatewayUpstreamHeaders (story 5215) — the four headers go on as they came, for a second computer only', () => {
+  const token = jwt({ alg: 'HS256', typ: 'JWT', kid: 'gateway' });
+  it('beside a gateway token: exactly the four of the contract, unchanged, and nothing else of the request', () => {
+    expect(gatewayUpstreamHeaders(new Headers({ ...UPSTREAM, authorization: `Bearer ${token}`, cookie: 'a=b', 'x-org-id': 'o', 'sec-fetch-user': '?1' }))).toEqual(UPSTREAM);
+  });
+  it('a value the backend will refuse is handed on as it is, and one that did not come is not made up — the backend is the judge', () => {
+    expect(gatewayUpstreamHeaders(new Headers({ authorization: `Bearer ${token}`, origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' }))).toEqual({ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' });
+    expect(gatewayUpstreamHeaders(new Headers({ authorization: `Bearer ${token}` }))).toEqual({});
+  });
+  it('for anybody else nothing is added: a person session · an API key · no token', () => {
+    for (const authorization of [`Bearer ${jwt({ alg: 'HS256' })}`, 'Bearer sk_live_abcdef', '']) expect(gatewayUpstreamHeaders(new Headers({ ...UPSTREAM, authorization }))).toEqual({});
+    expect(gatewayUpstreamHeaders(new Headers(UPSTREAM))).toEqual({});
   });
 });

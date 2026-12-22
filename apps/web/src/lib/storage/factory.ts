@@ -15,7 +15,21 @@ import type {
   IStorageService,
 } from '@sprintable/core-storage';
 import { STORAGE_PROVIDER } from './config';
-import { gatewayBearer } from '../gateway-token';
+import { setCallerHeaders } from '@sprintable/storage-api';
+import { gatewayBearer, gatewayUpstreamHeaders } from '../gateway-token';
+
+// story 5215 — a repository is given a token and nothing else, so the four headers a second computer's request must carry are read from the request being served, and only when the call carries THAT request's own
+// gateway token (a call made with any other token gets nothing)
+setCallerHeaders(async (accessToken) => {
+  if (gatewayBearer(`Bearer ${accessToken}`) === null) return {};
+  try {
+    const { headers } = await import('next/headers');
+    const h = await headers();
+    return gatewayBearer(h.get('authorization')) === accessToken ? gatewayUpstreamHeaders(h) : {};
+  } catch {
+    return {};
+  }
+});
 
 async function getSpAt(): Promise<string> {
   try {

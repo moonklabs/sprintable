@@ -12,6 +12,7 @@ import { formatRouteTiming, isServerTimingEnabled, logRouteTiming, routeKindForP
 import { bffEnvelopeError } from '@/lib/bff-envelope-error';
 import { logUpstreamUnreachable } from '@/lib/upstream-failure-log';
 import { edgeClientIpHeaders, fetchCarryingEdgeSecret } from '@/lib/client-ip';
+import { gatewayUpstreamHeaders } from '@/lib/gateway-token';
 
 // story #2499 — 이 파일이 packages/storage-api/src/utils.ts와 완전 동일한 mapApiError/
 // fastapiCall 사본을 따로 갖고 있어(#2488에서 같은 버그를 두 곳에 각각 고쳐야 했다),
@@ -106,6 +107,8 @@ async function proxyToFastapiImpl(
     'Content-Type': request.headers.get('Content-Type') ?? 'application/json',
   };
   if (authHeader) headers['Authorization'] = authHeader;
+  // story 5215 — a second computer's request: the four headers the backend asks for go on as they came (nobody else's request gets them)
+  Object.assign(headers, gatewayUpstreamHeaders(request.headers));
 
   // 일부 헤더 forward — x-project-id(R2): 브라우저 fetch 인터셉터가 주입한 탭 effective project를
   // FastAPI get_verified_org_id override까지 도달시킨다. 빠지면 이 중간 hop이 헤더를 드롭해 무력화.

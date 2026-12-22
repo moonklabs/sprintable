@@ -20,3 +20,20 @@ export function gatewayBearer(authorization: string | null | undefined): string 
   }
   return null;
 }
+
+/**
+ * story 5215 — the four headers the backend asks of a second computer's request, each exactly once (`services/gateway_session.check_upstream_headers`: the one `Origin` it was configured with, same-origin, a short
+ * list of modes and destinations; anything else is a 403). They are written by the desktop app, which sends the request here; the web only hands them on AS THEY CAME, and only beside a gateway token:
+ * it never makes one up (a request that came without them is refused by the backend, as it should be) and never adds them to anybody else's request.
+ */
+export const GATEWAY_UPSTREAM_HEADERS = ['origin', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest'] as const;
+
+export function gatewayUpstreamHeaders(headers: Pick<Headers, 'get'>): Record<string, string> {
+  if (gatewayBearer(headers.get('authorization')) === null) return {};
+  const out: Record<string, string> = {};
+  for (const name of GATEWAY_UPSTREAM_HEADERS) {
+    const value = headers.get(name);
+    if (value !== null) out[name] = value;
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/db/server';
 import { fastapiBaseUrl } from '@/lib/fastapi-url';
-import { gatewayBearer } from '@/lib/gateway-token';
+import { gatewayBearer, gatewayUpstreamHeaders } from '@/lib/gateway-token';
 import { EVENT_STREAM_END_GRACE_MS, frameBoundBody } from './frame-bound-body';
 
 const FASTAPI_URL = () => fastapiBaseUrl();
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   if (memberId) upstreamUrl.searchParams.set('member_id', memberId);
   if (lastEventId) upstreamUrl.searchParams.set('last_event_id', lastEventId);
 
-  const upstreamHeaders: Record<string, string> = { Authorization: `Bearer ${session.access_token}` };
+  const upstreamHeaders: Record<string, string> = { Authorization: `Bearer ${session.access_token}`, ...gatewayUpstreamHeaders(request.headers) };
   if (lastEventId) upstreamHeaders['Last-Event-ID'] = lastEventId;
 
   // story #2183 — signal이 없으면 이 요청(클라 연결 종료 포함)이 끝나도 upstream(realtime-
