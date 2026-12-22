@@ -41,6 +41,7 @@ const LINES = [
 ];
 
 let asked: { method: string; url: string }[];
+let roomType: 'group' | 'dm';
 let meAnswers: (() => Response)[];
 let container: HTMLDivElement;
 let root: Root;
@@ -48,7 +49,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor(url: string) { asked.push({ method: 'GET', url: url.replace(/^https?:\/\/[^/]+/, '') }); } addEventListener() {} removeEventListener() {} close() {} }
 
 beforeEach(() => {
-  asked = []; meAnswers = [];
+  asked = []; meAnswers = []; roomType = 'group';
   vi.stubGlobal('EventSource', Stream);
   const kept = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, clear: () => { kept.clear(); } });
@@ -61,8 +62,8 @@ beforeEach(() => {
     asked.push({ method, url });
     const p = url.split('?')[0]!;
     if (p === '/api/me') return meAnswers.shift()?.() ?? json({ data: ME });
-    if (p === '/api/conversations') return json({ data: [room], meta: { total: 1 } });
-    if (p === `/api/conversations/${ROOM}`) return json(room); // (one room comes bare, a list in `data` — as the server answers)
+    if (p === '/api/conversations') return json({ data: [{ ...room, type: roomType }], meta: { total: 1 } });
+    if (p === `/api/conversations/${ROOM}`) return json({ ...room, type: roomType }); // (one room comes bare, a list in `data` — as the server answers)
     if (p === `/api/conversations/${ROOM}/messages`) return json({ data: LINES, meta: { has_more: false } });
     if (p === `/api/conversations/${ROOM}/working`) return json({ data: [] });
     if (p === `/api/conversations/${ROOM}/read`) return json({ data: {} });
@@ -86,6 +87,13 @@ describe('every request of these screens is a row of the table', () => {
   });
 
   it('a room with a reference, a link, a file and an agent in it', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(text()).toContain('보통 글');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a room of two, with an agent (the web asks for the session of its computer there)', async () => {
+    roomType = 'dm';
     await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
     expect(notCarried()).toEqual([]);
