@@ -1,5 +1,7 @@
 'use client';
 
+import { MissedLinesStrip } from './missed-lines-strip';
+import { useCatchUp } from './use-catch-up';
 import { useRegisterRoomSend } from '@/components/command-palette/command-palette-context';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { throwForFailedResponse } from '@/lib/chat-attachment-error';
@@ -28,6 +30,7 @@ import { ChatInput, type CommandTarget } from './chat-input';
 import { SupportLauncherClearance } from '@/components/support-widget/support-launcher-clearance';
 import { useRoomFileDrop } from './use-room-file-drop';
 import { ThreadPanel } from './thread-panel';
+import { hasGap, joinFilled, readGap, type KnownEnd } from './chat-gap-fill';
 import { ReadingPanel, type ReadingPanelTarget } from './reading-panel';
 import { useReadingPanelStack } from './use-reading-panel-stack';
 import { ReadingPanelOrigin, ReadingPanelProvider } from './reading-panel-context';
@@ -156,7 +159,9 @@ export function mergeBackfilledMessages(prev: ChatMessage[], data: ChatMessage[]
   if (!data.length) return prev;
   const newIds = new Set(data.map((m) => m.id));
   const olderKept = prev.filter((m) => !newIds.has(m.id) && m.created_at < data[0]!.created_at);
-  return [...olderKept, ...data];
+  // story 5227: a line that came live AFTER the server made this page is not in it — it stays at the end (it used to vanish until the next read)
+  const liveKept = prev.filter((m) => !newIds.has(m.id) && m.created_at >= data[data.length - 1]!.created_at); // (the same instant too: a line is never dropped over a tie)
+  return [...olderKept, ...data, ...liveKept];
 }
 
 // story #3081(정본 ③) — backfill(fetchMessages 재조회)이 채운 신규 메시지도 addMessage(SSE
@@ -358,6 +363,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // CB-S9: 스레드 패널 상태
   const [activeThread, setActiveThread] = useState<ChatMessage | null>(null);
   const [threadIncoming, setThreadIncoming] = useState<ChatMessage | null>(null);
+  const [reconnects, setReconnects] = useState(0); // story 5227: grows when the stream is back — the open thread reads its replies again (the ones sent while it was down never come live)
   // story #4761 — the nudge line ends ONE WAY: once an agent has answered in the thread of my message (those replies never enter
   // `messages`) it is struck from that message's line for good — nothing later (a cap, a reused view, a flood of other threads) brings it
   // back. Only an agent that is on an open line is written down, so this holds a few ids, not every reply.
@@ -490,6 +496,16 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // answering after the retry) carries an older snapshot: applying it would put the older newest-50 over the newer ones (`mergeBackfilledMessages` trusts `data` where they overlap) and its cursor over the newer cursor.
   // It is dropped — but only then: an older answer that arrives while the newer read is still OUT is applied (a slow server must not starve the screen of every answer).
   const appliedReadSeqRef = useRef(0);
+  // story 5227: the list's last line that a READ vouches for (a live line does not move it) — a latest page that does not reach back to it leaves a gap, which is read before anything is put after the list
+  const knownEndRef = useRef<KnownEnd | null>(null);
+  const liveOnlyIdsRef = useRef<Set<string>>(new Set()); // lines that came live and that no read has brought yet (known at once: `messagesRef` follows only after a render)
+  const markKnownEnd = useCallback((data: ChatMessage[]) => {
+    const last = data[data.length - 1];
+    if (last) knownEndRef.current = { id: last.id, created_at: last.created_at };
+    let counted = false;
+    for (const m of data) { liveOnlyIdsRef.current.delete(m.id); counted = awayNewIdsRef.current.delete(m.id) || counted; }
+    if (counted) setNewWhileAway(awayNewIdsRef.current.size); // a line that is on the screen now is not «new» any more
+  }, []);
   const fetchMessages = useCallback(async (before?: string): Promise<ChatMessage[] | undefined> => {
     let merged: ChatMessage[] | undefined;
     // story 5060: away from the newest line, a read of the LATEST page (poll · reconnect · pull-down) has nothing to merge into — the window's end is not the room's end. A success with nothing in it; going back is `returnToLatest`.
@@ -510,16 +526,61 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       // story 5060: a read of the latest page that was already in flight when the person jumped to an old line answers into a window of the past — it has nothing to merge into (a hole)
       if (!before && awayRef.current) return [];
       if (seq !== null && seq < appliedReadSeqRef.current) return [];
-      if (seq !== null) appliedReadSeqRef.current = seq;
       if (before) {
         setMessages((prev) => { merged = [...data, ...prev]; return merged; });
+        setCursor(meta?.next_cursor ?? null);
+        setHasMore(meta?.has_more ?? false);
+        setMessagesLoadFailed(false);
+        return merged;
+      }
+      const known = knownEndRef.current;
+      if (hasGap(known, data, meta?.has_more === true)) {
+        const gen = windowGenRef.current;
+        const gap = await readGap((query) => fetch(`${apiPrefix}/${threadId}/messages?${query}`), known, data);
+        if (gap.kind === 'failed') { if (isNewest()) setMessagesLoadFailed(true); return undefined; } // nothing is put after the list: the next read finds the same gap
+        if (awayRef.current || gen !== windowGenRef.current || seq! < appliedReadSeqRef.current) return []; // the list it was read for is gone, or a newer read is on the screen
+        appliedReadSeqRef.current = seq!;
+        setMessagesLoadFailed(false);
+        if (gap.kind === 'lines') {
+          // the older side is the list's own: its cursor stays
+          if (gap.newerCursor === null) {
+            setMessages((prev) => { merged = joinFilled(prev, known, gap, data); return merged; });
+            markKnownEnd(data);
+            return merged ?? data; // (React may run the updater later: a success is never told as `undefined`, which means «failed»)
+          }
+          // too many to read in one go: the place on the screen stays and the room says it is away from the end (story 5060) — the newer lines are read on from here, or [최신으로]
+          setMessages((prev) => joinFilled(prev.slice(0, prev.findIndex((m) => m.id === known.id) + 1), known, gap, []));
+          markKnownEnd(gap.lines);
+          windowGenRef.current += 1;
+          setNewerCursor(gap.newerCursor);
+          // a line that came live meanwhile leaves the list with the rest of the unread end: it is counted like every line that comes while away
+          awayNewIdsRef.current = liveOnlyIdsRef.current;
+          liveOnlyIdsRef.current = new Set();
+          setNewWhileAway(awayNewIdsRef.current.size);
+          setShowNewIndicator(false);
+          setAway(true);
+          return [];
+        }
+        // the line the list ended at is gone: there is nothing to fill from — the latest page takes the list's place
+        windowGenRef.current += 1;
+        merged = data;
+        setMessages(data);
+        markKnownEnd(data);
       } else {
-        setMessages((prev) => { merged = mergeBackfilledMessages(prev, data); return merged; });
+        appliedReadSeqRef.current = seq!;
+        const ids = new Set(data.map((m) => m.id));
+        // lines older than this page stay on the screen → the older side goes on from THEIR top, not from this page's (else climbing brings lines that are already there)
+        const keepsOlder = known !== null && data.length > 0 && messagesRef.current.some((m) => !ids.has(m.id) && m.created_at < data[0]!.created_at);
+        // no read has vouched for the lines on the screen yet (the first read failed, a live line came) and this page is not the whole room: what lies between is not known — the page stands alone
+        const unvouched = known === null && meta?.has_more === true;
+        setMessages((prev) => { merged = mergeBackfilledMessages(unvouched ? prev.filter((m) => m.created_at >= (data[0]?.created_at ?? '')) : prev, data); return merged; });
+        markKnownEnd(data);
+        setMessagesLoadFailed(false);
+        if (keepsOlder) return merged ?? data;
       }
       setCursor(meta?.next_cursor ?? null);
       setHasMore(meta?.has_more ?? false);
-      setMessagesLoadFailed(false);
-      return merged;
+      return merged ?? data;
     } catch {
       // story #3638(유나 재판정 CHANGES 2026-09-07) — fetch 자체가 던지면(오프라인·
       // DNS·res.json() 파싱 실패) !res.ok 분기를 안 거쳐 setMessagesLoadFailed가
@@ -532,7 +593,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       if (isNewest()) setLoading(false);
       setLoadingMore(false);
     }
-  }, [threadId, apiPrefix]);
+  }, [threadId, apiPrefix, setAway, markKnownEnd]);
 
   useEffect(() => {
     fetchMessages();
@@ -550,10 +611,12 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       latestReadSeqRef.current += 1; // a latest-page read that is still out must not answer over the window
       windowGenRef.current += 1;
       setMessages(data);
+      markKnownEnd(data);
       setCursor(meta.next_cursor ?? null);
       setHasMore(meta.has_more ?? false);
       setNewerCursor(meta.newer_cursor ?? null);
       awayNewIdsRef.current = new Set();
+      liveOnlyIdsRef.current = new Set();
       setNewWhileAway(0);
       setAway(meta.has_newer === true); // a window that already reaches the room's end is not «away»
       setMessagesLoadFailed(false);
@@ -561,7 +624,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     } catch {
       return null;
     }
-  }, [apiPrefix, threadId, setAway]);
+  }, [apiPrefix, threadId, setAway, markKnownEnd]);
 
   // go to a line of this room — already on the screen: just scroll to it; else the window around it. A hit that is a reply goes to its parent's window and opens the parent's thread.
   const goToMessage = useCallback(async (id: string, parentId?: string | null): Promise<void> => {
@@ -603,6 +666,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       setNewWhileAway(0);
       setJump(null);
       setMessages(data);
+      markKnownEnd(data);
       setCursor(meta.next_cursor ?? null);
       setHasMore(meta.has_more ?? false);
       shouldScrollToBottomRef.current = true;
@@ -613,7 +677,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     } catch {
       return !awayRef.current;
     }
-  }, [apiPrefix, threadId, setAway, markRead, fetchMessages]);
+  }, [apiPrefix, threadId, setAway, markRead, fetchMessages, markKnownEnd]);
 
   // the window's NEWER side (`?after=`): appended to the end; when the server has no more, the window has met the room's end — the live paths take over again (and one merge read fills what arrived meanwhile)
   const loadNewer = useCallback(async (): Promise<void> => {
@@ -631,6 +695,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
         const seen = new Set(prev.map((m) => m.id));
         return [...prev, ...data.filter((m) => !seen.has(m.id))];
       });
+      markKnownEnd(data);
       if (meta.has_newer === true && meta.newer_cursor) {
         setNewerCursor(meta.newer_cursor);
       } else {
@@ -645,7 +710,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     } finally {
       setLoadingNewer(false);
     }
-  }, [apiPrefix, threadId, newerCursor, loadingNewer, setAway, fetchMessages]);
+  }, [apiPrefix, threadId, newerCursor, loadingNewer, setAway, fetchMessages, markKnownEnd]);
 
   // story 5046 (C13): the server's record of how a «끝나고 이어서» message of mine went in arrives AFTER the send (the agent's host reports when it hands the message in) and nothing pushes it — so while one is still
   // waiting for its record the list is read again every 5 s (the newest 50 are replaced by what the server has, which is how a late field reaches the screen). Not for ever: a message older than 15 minutes is no longer waited for.
@@ -701,6 +766,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       return;
     }
     const nearBottom = isNearBottom();
+    if (!messagesRef.current.some((m) => m.id === msg.id)) liveOnlyIdsRef.current.add(msg.id);
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
       return [...prev, msg];
@@ -777,13 +843,18 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // addMessage(SSE 실시간 수신)와 달리 markRead를 안 태웠다 — 활성 뷰어가 하단을 보고
   // 있어도 배지가 안 꺼지는 갭. fetchMessages가 반환하는 실 데이터(merged 결과)로
   // 최신 메시지를 판별해 addMessage와 동일 조건(isNearBottom)으로 mark-read한다.
+  const catchUp = useCallback(async (): Promise<boolean> => {
+    const latest = await fetchMessages();
+    const markReadIso = resolveBackfillMarkReadIso(latest, isNearBottom());
+    if (markReadIso) markRead(markReadIso);
+    return latest !== undefined;
+  }, [fetchMessages, isNearBottom, markRead]);
+  const { behind: missedLines, run: runCatchUp } = useCatchUp(catchUp); // story 5227: a failed read is asked for again, and the strip says so meanwhile
   const handleReconnect = useCallback(() => {
+    setReconnects((n) => n + 1);
     startWorkingRead(); // story 5046: an event missed while the stream was down: the working list is read again whole (it is not left as it was) — and again if that read fails
-    void fetchMessages().then((latest) => {
-      const markReadIso = resolveBackfillMarkReadIso(latest, isNearBottom());
-      if (markReadIso) markRead(markReadIso);
-    });
-  }, [fetchMessages, startWorkingRead, isNearBottom, markRead]);
+    runCatchUp();
+  }, [runCatchUp, startWorkingRead]);
 
   // R2(da9d1781): 1.5s working 폴 제거 → conversation.working SSE 이벤트로 목록 갱신(payload 가 working 목록을 실음 — story 5046: 행마다 host_run도). 이벤트의 값이 곧 목록이다(합치지 않고 통째로 바꿈).
   const handleWorking = useCallback((payload: SseWorkingPayload) => {
@@ -1345,6 +1416,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
           {showDisconnectedBanner && (
             <ConnectionLostBanner polling={polling} onRefresh={() => void fetchMessages()} />
           )}
+          {missedLines && !showDisconnectedBanner && !awayFromLatest && messages.length > 0 && <MissedLinesStrip onRefresh={runCatchUp} />}
           {/* story #3194(PO 신규 회원 친절도 실측) — 미연결 에이전트에게 첫 메시지를 보내도
               화면 어디에도 신호가 없어 "제품이 죽었다"로 읽히던 결함. 판별자(verified===false)
               는 #2751이 워크포스 목록에 쓰는 get_verified_map 그대로(발명 0) — 여기서 새
@@ -1638,6 +1710,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               projectId={projectId}
               onClose={closeThread}
               incomingMessage={threadIncoming?.parent_id === activeThread.id ? threadIncoming : null}
+              refreshSignal={reconnects}
               onReplyAdded={handleReplyAdded}
               onMarkRead={markRead}
               onDeleteParent={handleDeleteMessage}

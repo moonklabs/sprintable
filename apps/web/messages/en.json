@@ -6262,6 +6262,7 @@
     "connectionLost": "Connection lost",
     "connectionLostPolling": "Connection lost · auto-refreshing",
     "refreshNow": "Refresh",
+    "missedLines": "Some messages may be missing.",
     "agentNotConnectedBanner": "{name} isn't connected yet — your message may not go through.",
     "agentNotConnectedBannerUnnamed": "An unnamed agent isn't connected yet — your message may not go through.",
     "agentNotConnectedBannerMulti": "{count, plural, one {# agent isn't connected yet} other {# agents aren't connected yet}} — your messages may not go through.",
