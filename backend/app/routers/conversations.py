@@ -1,6 +1,7 @@
 """E-EVENTBUS P7-A S37: conversations 테이블 + Chat API."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import hashlib
@@ -3759,7 +3760,7 @@ async def send_message(
     await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)
     _gateway_scope.require_client_nonce(auth, body.client_nonce)
     _gateway_scope.refuse_server_command(auth, body.content)
-    _gateway_scope.refuse_attachments(auth, body.attachments)
+    await _gateway_scope.pictures_in_room(db, auth, conversation_id, org_id, body.attachments)
     await _gateway_scope.links_in_scope(db, auth, org_id, body.content)
     await _gateway_scope.mentions_in_room(db, auth, conversation_id, org_id, body.mentioned_ids)
     _gateway_scope.refuse_activation_fields(auth, audience=body.audience, message_kind=body.message_kind, expects_response=body.expects_response)
@@ -5294,18 +5295,35 @@ async def send_message_core(
     return response
 
 
+async def _store_paired_picture(conv: Conversation, body: UploadConversationAttachmentRequest) -> MessageAttachment:
+    """story 5215: a second computer's picture — drawn again, then stored under the room's `paired/` mark. What cannot be opened is a 422 and nothing is stored. The declared type is not looked at."""
+    from app.services import paired_picture
+
+    raw = mcp_attachment_upload.decode_json_attachment(body.content_base64, max_size=paired_picture.PICTURE_MAX_BYTES)
+    drawn = await asyncio.to_thread(paired_picture.redraw, raw)
+    if drawn is None:
+        raise HTTPException(status_code=422, detail="not_a_picture")
+    path = paired_picture.new_object_path(conv.org_id, conv.project_id, conv.id)
+    if not await get_storage_provider().put_object(DEFAULT_CONTAINER, path, drawn.data, content_type=paired_picture.PICTURE_CONTENT_TYPE):
+        raise HTTPException(status_code=502, detail="upload failed")
+    return MessageAttachment(
+        url=path, name=paired_picture.shown_name(body.name), content_type=paired_picture.PICTURE_CONTENT_TYPE, size=len(drawn.data), width=drawn.width, height=drawn.height,
+    )
+
+
 @router.post(
     "/{conversation_id}/attachments",
     status_code=201,
     response_model=MessageAttachment,
     response_model_exclude_none=True,
+    dependencies=[Depends(gateway_commit_guard)],
 )
 async def upload_conversation_attachment(
     conversation_id: uuid.UUID,
     body: UploadConversationAttachmentRequest,
     db: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5215: a second computer's picture comes in here too (its own branch below)
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
 ) -> MessageAttachment:
     """E-MCP-OPT S2(bbfd24ba): 비-브라우저 클라이언트(MCP)용 JSON/base64 첨부 업로드.
 
@@ -5315,7 +5333,10 @@ async def upload_conversation_attachment(
     `send_message`(에이전트 sender 는 참가자 아니면 무조건 403·우회/auto-join 없음)와 정합해야
     한다 — 그렇지 않으면 비참가자 admin 에이전트가 업로드는 성공하고 뒤이은 send_chat_message 는
     403 나는 모순이 생긴다.
+
+    story 5215: a gateway session (a second computer) may upload a PICTURE for a room of its binding — opened and drawn again before it is stored (`services/paired_picture.py`); nothing else of theirs is stored.
     """
+    await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)
     conv = (await db.execute(
         select(Conversation).where(Conversation.id == conversation_id, Conversation.org_id == org_id)
     )).scalar_one_or_none()
@@ -5332,6 +5353,9 @@ async def upload_conversation_attachment(
     if participant is None:
         raise HTTPException(status_code=403, detail="Not a participant")
     await _refuse_stale_channel_seat(db, conv, sender.id)
+
+    if _gateway_scope.gateway_of(auth) is not None:
+        return await _store_paired_picture(conv, body)
 
     data = mcp_attachment_upload.decode_json_attachment(body.content_base64)
 
