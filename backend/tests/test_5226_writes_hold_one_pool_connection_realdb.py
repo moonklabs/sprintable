@@ -21,13 +21,14 @@ def anyio_backend():
 
 
 @contextlib.asynccontextmanager
-async def _agent_on_one_connection():
+async def _agent_on_one_connection(only_asked: frozenset[str] = frozenset()):
     """→ (world, step): `step(name, method, path, body)` is one write by the agent's own key on a pool of ONE; leaving the block says which writes asked for a second connection — and which were
-    refused (a refused write measured nothing)."""
+    refused (a refused write measured nothing). `only_asked`: the writes that wait for a person's approval (202) — the road up to the card is measured, what the person's press then does is not."""
     from app.services import pg_pubsub
 
     waited: dict[str, list[str]] = {}
     refused: dict[str, str] = {}
+    asked: set[str] = set()
     async with _world() as w, _app_on_a_pool(1, 0) as pool, _client(w, person=False) as c:
         async def step(name: str, method: str, path: str, body: dict | None = None) -> dict:
             pool.timeouts.clear()
@@ -38,11 +39,14 @@ async def _agent_on_one_connection():
             if answer.status_code >= 300:
                 refused[name] = f"{answer.status_code} {answer.text[:300]}"
                 return {}
+            if answer.status_code == 202:
+                asked.add(name)
             data = answer.json() if answer.content else {}
             return data.get("data", data) if isinstance(data, dict) else {}
 
         yield w, step
     told = [f"{k}: asked for a second connection while the request held the only one: {v}" for k, v in waited.items()] + [f"{k}: refused, so it measured nothing: {v}" for k, v in refused.items()]
+    told += [f"{k}: {'only asked for an approval, the write itself was not measured' if k in asked else 'expected to ask for an approval, it did not'}" for k in sorted(asked ^ only_asked)]
     assert told == [], "\n" + "\n".join(told)
 
 
@@ -88,7 +92,8 @@ async def test_every_other_write_of_the_agents_tools_ends_on_a_pool_of_one_conne
     from app.models.notification import Notification
     from app.models.project import OrgMember
 
-    async with _agent_on_one_connection() as (w, step):
+    only_asked = frozenset({"end a sprint", "delete a sprint", "delete a meeting", "delete a pin", "a reward asked for", "delete a task", "delete a doc", "delete a story", "delete a goal"})
+    async with _agent_on_one_connection(only_asked) as (w, step):
         ids = {"project_id": str(w.project), "org_id": str(w.org)}
         me, person = str(w.agents[0].id), str(w.person)
         asked = A2ATask(id=uuid.uuid4(), member_id=w.agents[0].id, state="TASK_STATE_WORKING")

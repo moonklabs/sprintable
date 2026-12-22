@@ -171,8 +171,10 @@ def engine_outside_the_pools(like: AsyncEngine) -> AsyncEngine:
     Only for the rare, short transaction that must be committed APART while its caller already holds a connection of a pool: taking a second place of that pool would let as many callers as the
     pool has places wait for each other. It costs a connect, and one connection of the database's own limit while it runs — never for something done at every request.
     A connection is opened by the very function the pool of `like` opens its own with, so whatever that pool was given (time limits · TLS · search path · name · PgBouncer) holds here too and
-    cannot drift apart from it."""
-    return create_async_engine(like.url, poolclass=NullPool, creator=like.sync_engine.pool._creator, hide_parameters=like.sync_engine.hide_parameters)
+    cannot drift apart from it. What is hung on the pool itself is not part of that function: closing a broken connection at once (story 5138) is put on here."""
+    apart = create_async_engine(like.url, poolclass=NullPool, creator=like.sync_engine.pool._creator, hide_parameters=like.sync_engine.hide_parameters)
+    abort_connection_on_invalidate(apart)
+    return apart
 
 
 class Base(DeclarativeBase):
