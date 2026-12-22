@@ -49,9 +49,7 @@ async function storePairedPicture(request: NextRequest, token: string, conversat
     cache: 'no-store',
   });
   const answer = (await res.json().catch(() => null)) as { url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: unknown } | null;
-  // (429: how long to wait is the header's — a minute's count and a day's count differ by nothing else)
-  const wait = res.headers.get('retry-after');
-  if (!res.ok) return NextResponse.json({ error: answer?.error ?? { message: 'upload failed' } }, { status: res.status, ...(wait ? { headers: { 'Retry-After': wait } } : {}) });
+  if (!res.ok) return NextResponse.json({ error: answer?.error ?? { message: 'upload failed' } }, { status: res.status });
   if (typeof answer?.url !== 'string') return NextResponse.json({ error: { message: 'upload failed' } }, { status: 502 });
   return NextResponse.json({ url: answer.url, name: answer.name, content_type: answer.content_type, size: answer.size });
 }

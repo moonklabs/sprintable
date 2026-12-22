@@ -63,7 +63,6 @@ export interface CommandTarget {
 }
 
 const MAX_ATTACHMENTS = 10; // BE _MAX_ATTACHMENTS 정합
-const PICTURE_TROUBLE_WORDS = { main_too_old: 'chatOnlyPictureMainOld', cannot_open: 'chatOnlyPictureCannotOpen', too_large: 'chatOnlyPictureTooLarge', day_limit: 'chatOnlyPictureDayLimit', failed: 'chatOnlyPictureFailed' } as const satisfies Record<PictureTrouble, string>;
 
 function getMentionQuery(value: string, cursorPos: number): string | null {
   const before = value.slice(0, cursorPos);
@@ -275,6 +274,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // story 5215 — the pictures of a second computer: how far each one is · what went wrong with one · the results of those already stored (sent again after a failure, they are not uploaded again) · the one on its way (its X cuts it)
   const [pictureParts, setPictureParts] = useState<ReadonlyMap<File, number>>(new Map());
   const [pictureFailed, setPictureFailed] = useState<{ file: File; why: PictureTrouble } | null>(null);
+  const troubleWords: Record<PictureTrouble, string> = {
+    main_too_old: t('chatOnlyPictureMainOld'), cannot_open: t('chatOnlyPictureCannotOpen'), too_large: t('chatOnlyPictureTooLarge'), day_limit: t('chatOnlyPictureDayLimit'), failed: t('chatOnlyPictureFailed'),
+  };
   const [messageOut, setMessageOut] = useState(false);
   const storedPicturesRef = useRef(new WeakMap<File, SendAttachment>());
   const pictureOnItsWayRef = useRef<AbortController | null>(null);
@@ -884,7 +886,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
                   <Icon className="size-ds-icon-sm flex-shrink-0 text-muted-foreground" />
                 )}
                 <span className="max-w-40 truncate text-xs text-foreground">{file.name}</span>
-                {pictureParts.has(file) && <span className="text-xs text-muted-foreground">{t('chatOnlyPicturePart', { percent: Math.round(pictureParts.get(file)! * 100) })}</span>}
+                {pictureParts.has(file) && <span className="text-ds-small text-ds-ink-3">{t('chatOnlyPicturePart', { percent: Math.round(pictureParts.get(file)! * 100) })}</span>}
                 <button
                   type="button"
                   onClick={() => removePendingFile(i)}
@@ -904,11 +906,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
       {uploadFailed && (
         <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{attachNeedsProject ? t('attachmentNeedsProject') : t('attachmentUploadFailed')}</p>
       )}
-      {pictureFailed && (
-        <p role="alert" aria-live="assertive" aria-atomic="true" data-testid="chat-picture-failed" className="mb-1 break-keep text-xs text-destructive">{t(PICTURE_TROUBLE_WORDS[pictureFailed.why])}</p>
-      )}
-      {sendFailed && (
-        <p role="alert" aria-live="assertive" aria-atomic="true" className="mb-1 text-xs text-destructive">{sendFailed === 'tooLong' ? t('messageTooLong') : t('sendFailed')}</p>
+      {(pictureFailed || sendFailed) && (
+        <p role="alert" aria-live="assertive" aria-atomic="true" data-testid={pictureFailed ? 'chat-picture-failed' : undefined} className="mb-1 break-keep text-xs text-destructive">
+          {pictureFailed ? troubleWords[pictureFailed.why] : sendFailed === 'tooLong' ? t('messageTooLong') : t('sendFailed')}
+        </p>
       )}
       {/* story #2942 — STEER 패널(bg-info-tint) 안이 아니라 여기 바깥(무-tint 배경)에 렌더한다.
           #2590(교차-요소 tint×계열색) 가드 — info-tint 조상 안의 text-destructive는 그
@@ -1300,7 +1301,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         />
 
         {chatOnly && sending && !messageOut && pendingFiles.length > 0 && (
-          <span role="status" data-testid="chat-pictures-going" className="self-center break-keep text-xs text-muted-foreground">{t('chatOnlyPicturesGoing')}</span>
+          <span role="status" data-testid="chat-pictures-going" className="self-center break-keep text-ds-small text-ds-ink-3">{t('chatOnlyPicturesGoing')}</span>
         )}
         {/* Send — a words button at the right end of the box (the Enter key still sends; Shift+Enter breaks the line) */}
         <DsButton
@@ -1320,7 +1321,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
           <span className="max-sm:sr-only @max-2xs:sr-only">{t('sendAction')}</span>
         </DsButton>
       </div>
-      {chatOnly && onUploadFile && <p data-testid="chat-pictures-note" className="m-0 mt-1 break-keep text-xs text-muted-foreground">{t('chatOnlyPicturesNote')}</p>}
+      {chatOnly && onUploadFile && <p data-testid="chat-pictures-note" className="m-0 mt-1 break-keep text-ds-small text-ds-ink-3">{t('chatOnlyPicturesNote')}</p>}
     </div>
   );
 }
