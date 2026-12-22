@@ -255,7 +255,8 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
     table = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-allow-v1.json").read_text())
     active = {(r["method"], r["backend_path"]) for r in table["allow"] if r["active"]}
     # 9 conversation lines + the story reads of story 5153 ① piece 1 (6 distinct server routes: the list and the backlog share `GET /api/v2/stories`) + the 4 story writes of piece 2 + the doc reads of piece 3 (4 distinct server routes: one doc, its summary and its updated-at share `GET /api/v2/docs/{id}`) + the event stream of B4 (`GET /api/v2/events/stream`, the one stream route: it takes `get_current_user_streaming_or_gateway`)
-    assert len(active) == 9 + 6 + 4 + 4 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS)
+    # … + `GET /api/v2/me` (story 5215: a row of its own now, and still a hop of the others)
+    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS)
 
 
 async def test_08_a_work_item_is_a_live_thing_of_the_organization_even_without_a_bound_project():
@@ -485,5 +486,29 @@ async def test_14_a_message_id_of_another_room_is_no_signal_in_the_list_cursors(
         assert await shape(f"?around={s['m2']}") == await shape(f"?around={nowhere}")                # another room's message as the centre: the same 404
         assert (await shape(f"?around={nowhere}"))[0] == 404
         assert (await shape(f"?around={s['m1']}"))[0] == 200                                           # this room's own message works
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_15_a_whole_organization_binding_lists_every_room_of_the_person_in_that_organization_and_no_other():
+    """story 5215: a pairing with the whole organization has no project to name, so its list comes WITHOUT `project_id` — it is the person's own rooms of the bound organization (a room with no project among them),
+    never a room they are not in and never a room of another organization they also belong to. A project that is named narrows it; `none` is refused as ever."""
+    s = await _scene(); w = s["w"]
+    try:
+        wide = _token(s["me"], await _binding(w, org_id=s["org"], user_id=s["me"], project_id=None))
+        _, _, other_org = await w.person(org=True)
+        await w.sql("INSERT INTO org_members (id, org_id, user_id, role) VALUES (gen_random_uuid(), :o, :u, 'member')", o=other_org, u=s["me"])
+        away = await _room(w, other_org, await _project(w, other_org, member_user=s["me"]), [await _seat(w, other_org, s["me"])], title="AWAY")
+
+        async def listed(q=""):
+            r = await _call(w, wide, "GET", "/api/v2/conversations" + q)
+            assert r.status_code == 200, (q, r.text[:200])
+            body = r.json()
+            return sorted(x["id"] for x in (body["data"] if isinstance(body, dict) and "data" in body else body))
+        assert await listed() == sorted(str(s[k]) for k in ("r1", "r2", "r3"))              # R4 (not in it) and AWAY (another organization) never
+        assert str(away) not in await listed("?limit=50&offset=0")
+        assert await listed(f"?project_id={s['q']}") == [str(s["r2"])]
+        r = await _call(w, wide, "GET", "/api/v2/conversations?project_id=none")
+        assert (r.status_code, _word(r)) == (403, "scope_forbidden")
     finally:
         await _close(s["engine"], w)

@@ -13,7 +13,7 @@
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
     "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
     "THE ANSWER SIDE: a row's `response_kind` is `{kind, success_statuses, extra_top_level_keys}`, read from the route HANDLER (not from the server model). `envelope` — the web route builds `{data, error, meta}` itself (a handler may add a top-level key; the keys are listed in `extra_top_level_keys`, empty = none). `proxy_json` — the server's JSON body goes through untouched: it is NOT the envelope (a conversation is a bare object, a message list is `{data, meta}` of the server's own making). `event_stream` — `text/event-stream`, carried by the stream entry of piece B4, never by the one-answer path. `success_statuses` are the statuses the handler answers on success; every other status is an error and its body is not part of the cell (see `response_notes.errors`). The headers of an answer are never carried: the gateway reads status and body only, and the web port's middleware may add `Set-Cookie` to ANY answer, which is never relayed. No handler of a row builds a redirect or sets a cookie itself (the test reads the handler for that); a proxying handler can still RELAY a 3xx status when the server redirects to another origin (`fastapi-proxy.ts` · `client-ip.ts`) — it is no success status of any row, and the supervisor's requester refuses a 3xx.",
-    "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused)."
+    "QUERY CELLS: a row's `query` is the closed list of query keys the gateway lets through (`[]` = none); every key is `[a-z_]` as written, never decoded, never duplicated. The web port forwards `url.search` whole to the backend (`fastapi-proxy.ts`) and the backend silently ignores a key it does not declare, so the gateway REFUSES a key that is not listed. A read row with a filled cell also carries `backend_path` (the route the web handler proxies to) and `query_rejected`: every parameter the real route declares (own and through its dependencies) is in `query` or in `query_rejected` with a reason — a new parameter needs a decision. `query_bound` lists keys that must be present and byte-equal to the binding value of the same name (the list of conversations: `project_id`; `none`, another project id, or any other spelling is refused). ONE exception, named by its own cell: a key in `query_bound_omittable_whole_org` may be ABSENT when — and only when — the binding is of the whole organization (its project is null), because there is no value to name. A binding of one project still requires it, and a key that IS written is judged as ever (`none`, a duplicate or another spelling is refused). Only the list of conversations has this cell: the server narrows that list to the person's own rooms of the bound organization."
   ],
   "link_fields": [
     "epic_id",
@@ -23,7 +23,7 @@
     "work_item"
   ],
   "resource_scope_notes": {
-    "GET /api/conversations": "read and settled (story 5216 S4b): the server forces the bound `project_id`, refuses `none`, any other project and `include_agent_conversations` for a gateway session (`gateway_scope.list_filter`).",
+    "GET /api/conversations": "read and settled (story 5216 S4b): the server forces the bound `project_id`, refuses `none`, any other project and `include_agent_conversations` for a gateway session (`gateway_scope.list_filter`). A binding of the whole organization has no project to name, so the gateway lets this one line come without `project_id` under it (story 5215): the list is then the person's own rooms of the bound organization.",
     "GET /api/docs": "read and settled (story 5153 ① piece 3): the web route reads `ids` · `project_id` · `slug` · `tree` · `tags` · `cursor` · `limit` · `q` (docs/route.ts GET) and every branch asks the server's `GET /api/v2/docs` (the slug branch then `GET /api/v2/docs/{id}`); the row is ON with `project_id` required and equal to the bound value, `ids` not carried (the batch answers org-wide), and the server narrows the list to the bound project.",
     "GET /api/stories": "read and settled (story 5153 ①): the row is ON with the other story reads; its query keys are the web route's own names (`unassigned` · `epic_unassigned`, which the web turns into the server's `no_assignee` · `include_unassigned`) — `project_id` is required and must be the bound value, an `ids` batch is not carried (three screens send `ids`; of those only the chat embed chip's status read can reach this route from the allowed groups, and it falls back to its «unknown» status word — refused by design), the server judges the rest (`gateway_scope.project_query_in_scope` · `refuse_story_ids_batch`).",
     "GET /api/stories/backlog": "read and settled (story 5153 ①): the web route sets `no_sprint` / `exclude_status` and proxies to the list route, which the server narrows to the bound project; the row is ON with the same `project_id` rule as the list.",
@@ -34,7 +34,8 @@
     "POST /api/stories/{id}/comments": "read (codex pa2 12-16, backend/app/routers/stories.py comment handler): mentioned_ids are checked for ORGANIZATION membership only, not project access — a mention can notify a member who has no access to the story project; same for a direct login, so it is baseline, but the row stays blank until the answer is chosen",
     "POST /api/conversations/{conversation_id}/messages": "read and settled (story 5216 S4b): `work_item` is only a tag stored in the message (`msg_metadata.work_item`), never fetched by the server; for a gateway session the server now refuses a tag that is not a story or doc of the bound project (`gateway_scope.work_item_in_scope`).",
     "POST /api/stories · POST /api/docs": "read: epic_id / parent_id name another resource; the backend router checks the parent / epic project (stories.py create handler, docs.py create handler); the web zod route path goes through the service first",
-    "message pointers (read side)": "read (story 5216 S4b, codex round 2): a message the room already holds may carry pointers to things of another project (`references`, `card`, `unfurl`, `under_refs`: `{kind, ref}` ids, no title or body) — they are ids only, and every route that would resolve one (stories · docs) is not carried for a gateway session. Baseline, not narrowed here."
+    "message pointers (read side)": "read (story 5216 S4b, codex round 2): a message the room already holds may carry pointers to things of another project (`references`, `card`, `unfurl`, `under_refs`: `{kind, ref}` ids, no title or body) — they are ids only, and every route that would resolve one (stories · docs) is not carried for a gateway session. Baseline, not narrowed here.",
+    "GET /api/me": "read and settled (story 5216 A): the answer is the binding itself — its organization, its project (null = the whole organization), the person's seat and the line's role; no header or key moves it, and nothing of the account's settings is given."
   },
   "response_notes": {
     "errors": "Error bodies are not one shape: the web envelope `{data:null, error:{code, message, details?}, meta:null}` (apiError · handleApiError · the server's global handler) · the rate-limit answer `ApiErrors.tooManyRequests` = `{\"error\":\"Rate limit exceeded\"}` with status 429 and `X-RateLimit-*` · `Retry-After` headers (NOT the envelope; only the rows whose handler calls it can answer it) · FastAPI's own 422 `{\"detail\":[…]}` · the stream's `{error:{code,message}}` with no data or meta · a proxy-built envelope for an unreachable or slow server (503 · 499 · 502). What the gateway does with an error body is decided on the daemon side, not here.",
@@ -54,7 +55,8 @@
     "conversations",
     "stories",
     "docs",
-    "event-stream"
+    "event-stream",
+    "me"
   ],
   "excluded_groups": [
     "account",
@@ -105,7 +107,6 @@
     "loops",
     "material-lineage",
     "mcp",
-    "me",
     "meetings",
     "members",
     "notification-preferences",
@@ -182,6 +183,9 @@
       "query_bound": [
         "project_id"
       ],
+      "query_bound_omittable_whole_org": [
+        "project_id"
+      ],
       "query_rejected": {
         "include_agent_conversations": "an admin view of the agents' rooms of one project; the paired person is not given it (it widens the list beyond the person's own rooms) — and it only works together with a project id"
       },
@@ -196,7 +200,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.list_filter`): the list of a gateway session is the bound project's rooms the person is in — an absent `project_id` is filled in with the bound value, any other value (`none` and garbage included) and `include_agent_conversations` are refused 403 `scope_forbidden`; an `X-Org-Id` other than the binding's organization is refused the same way. Tested: test_5216_gateway_conversation_lines_realdb.py test_01 · test_03.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.list_filter`): the list of a gateway session is the bound project's rooms the person is in — an absent `project_id` is filled in with the bound value (a binding of the whole organization has none: the list is then every room of THAT organization the person is in, those with no project among them), any other value (`none` and garbage included) and `include_agent_conversations` are refused 403 `scope_forbidden`; an `X-Org-Id` other than the binding's organization is refused the same way. Tested: test_5216_gateway_conversation_lines_realdb.py test_01 · test_03 · test_15.",
       "blank_cells": [],
       "active": true
     },
@@ -1231,6 +1235,31 @@
         "resource_scope_check"
       ],
       "active": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "backend_path": "/api/v2/me",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {
+        "member_id": "names a seat; the server answers only the person's own (any other is refused 403), so a screen has nothing to choose — it is not carried."
+      },
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5216 A, `routers/me.py _gateway_me`): the answer is only what the binding says — its organization, its project (null = the whole organization, never a default one), the person's seat, name and the line's role. Nothing of the account's settings (e-mail, password, providers, 2-step) is given, and no header moves it to another project or organization. Tested: test_5216_gateway_me_story_realdb.py test_01 · test_02 · test_03 · test_04 · test_05 · test_06.",
+      "blank_cells": [],
+      "active": true
     }
   ],
   "excluded_routes": [
@@ -1379,7 +1408,12 @@
     {
       "method": "POST",
       "path": "/api/stories/{id}/workflow-line/withdraw"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/me",
+      "reason": "the account's own settings (name, picture): a second computer is not a settings screen, and the server refuses a gateway session here"
     }
   ],
-  "active_rows": 27
+  "active_rows": 28
 }
