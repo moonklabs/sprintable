@@ -3,7 +3,7 @@ import io
 import uuid
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from app.services import paired_picture as pp
 
@@ -68,17 +68,12 @@ def test_04_what_is_not_a_jpeg_png_or_webp_that_opens_is_nothing(raw):
 def test_05_a_small_file_with_a_very_large_picture_is_refused_before_its_pixels_are_read(monkeypatch):
     big = _bytes(Image.new("1", (4096, 4097)), "PNG")
     assert len(big) < pp.PICTURE_MAX_BYTES
-    from PIL import PngImagePlugin
-
-    def _no(*_a, **_k):
-        raise AssertionError("the pixels were read")
-
-    monkeypatch.setattr(PngImagePlugin.PngImageFile, "load", _no)
-    reached = []
-    monkeypatch.setattr(pp.ImageOps, "exif_transpose", lambda im: reached.append(1) or im)
-    assert pp.redraw(big) is None and reached == []
-    monkeypatch.undo()
+    read = []
+    real = PngImagePlugin.PngImageFile.load
+    monkeypatch.setattr(PngImagePlugin.PngImageFile, "load", lambda self: read.append(self.size) or real(self))   # (noted, not thrown: `redraw` takes every failure for «not a picture»)
+    assert pp.redraw(big) is None and read == []
     assert pp.redraw(_bytes(Image.new("1", (4096, 4096)), "PNG")) is not None      # exactly the limit
+    assert read != []
 
 
 def test_06_the_paths_are_this_rooms_own_and_exactly_the_ones_made_here():
