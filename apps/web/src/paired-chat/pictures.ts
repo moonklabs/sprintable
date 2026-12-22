@@ -12,6 +12,8 @@ const ADDRESS = /^\/api\/conversations\/[0-9a-f-]{36}\/messages\/[0-9a-f-]{36}\/
 const SIGN = /^\/api\/attachments\/sign\?/;
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+/** the main computer has the file but cannot make a small picture of it (an iPhone's HEIC, an SVG, one too large): asking again gives the same answer, so the screen says where it can be seen */
+export const NOT_SHOWN_HERE = 415;
 const failed = (status: number) => answer(status, { data: null, error: { code: 'PICTURE_NOT_READ' }, meta: null });
 
 /** answers the question for a link, or null when `url` is another request */
@@ -28,8 +30,9 @@ export function pictureLinks(read: (address: string, signal: AbortSignal) => Pro
     }
     const res = await read(address, signal);
     if (!res.ok) return failed(res.status);
-    const got = (await res.json().catch(() => null)) as { kind?: unknown; content_type?: unknown; data_base64?: unknown } | null;
+    const got = (await res.json().catch(() => null)) as { kind?: unknown; reason?: unknown; content_type?: unknown; data_base64?: unknown } | null;
     signal.throwIfAborted(); // (given up meanwhile: nothing is kept of it)
+    if (got !== null && (got.kind === 'meta' || got.kind === 'text') && got.reason !== 'unknown_size') return failed(NOT_SHOWN_HERE); // (`unknown_size`: storage did not say it just now — that one is asked again)
     if (got?.kind !== 'image' || typeof got.data_base64 !== 'string' || (got.content_type !== 'image/jpeg' && got.content_type !== 'image/png')) return failed(404);
     const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(got.data_base64), (c) => c.charCodeAt(0))], { type: got.content_type }));
     kept.set(address, url);

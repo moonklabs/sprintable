@@ -54,7 +54,7 @@ interface ImageLightboxProps {
   onClose: () => void;
 }
 
-type SignState = 'fetching' | 'ok' | 'expired' | 'denied';
+type SignState = 'fetching' | 'ok' | 'expired' | 'denied' | 'elsewhere';
 
 const SWIPE_THRESHOLD_PX = 60;
 const ZOOM_SCALE = 2;
@@ -114,7 +114,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
         return;
       }
       if (!res.ok) {
-        setSignState('expired');
+        setSignState(chatOnly && res.status === 415 ? 'elsewhere' : 'expired'); // (story 5215: see attachment-image.tsx)
         return;
       }
       const json = (await res.json()) as { data?: { url?: string } };
@@ -130,7 +130,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
     } catch {
       if (mine === signSeq.current) setSignState('expired');
     }
-  }, [conversationId, storyId]);
+  }, [conversationId, storyId, chatOnly]);
 
   useEffect(() => {
     setZoomed(false);
@@ -277,6 +277,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
             {signState === 'denied' && (
               <p className="text-sm text-on-scrim/70">{t('attachmentDenied')}</p>
             )}
+            {signState === 'elsewhere' && <p className="text-sm text-on-scrim">{t('chatOnlyFileElsewhere')}</p>}
             {signState === 'expired' && (
               <button
                 type="button"
@@ -347,7 +348,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               </div>
             )}
           </div>
-          {chatOnly && !isVideo && <p className="m-0 flex-shrink-0 px-4 pb-4 text-center text-sm text-on-scrim">{t('chatOnlySmallPicture')}</p>}
+          {chatOnly && !isVideo && signState !== 'elsewhere' && <p className="m-0 flex-shrink-0 px-4 pb-4 text-center text-sm text-on-scrim">{t('chatOnlySmallPicture')}</p>}
           {pictureMenu && current && ownSignedUrl && (
             <MessageContextMenu
               x={pictureMenu.x}

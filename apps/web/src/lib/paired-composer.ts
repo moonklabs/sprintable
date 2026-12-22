@@ -27,8 +27,12 @@ export function pictureTrouble(e: unknown): PictureTrouble {
 /** one picture, made small in the window and sent in pieces. It keeps the person's name for it. */
 export async function sendPairedPicture(conversationId: string, file: File, options: { signal: AbortSignal; onProgress: (part: number) => void }): Promise<StoredPicture> {
   options.onProgress(0);
-  const small = await shrinkPicture(file, PICTURE_MAX_BYTES);
-  options.signal.throwIfAborted();
+  const { signal } = options;
+  signal.throwIfAborted();
+  // (taken away while it is being made small: the box is free at once, whatever the browser is still doing with it)
+  let onAbort = () => {};
+  const taken = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener('abort', onAbort, { once: true }); });
+  const small = await Promise.race([shrinkPicture(file, PICTURE_MAX_BYTES), taken]).finally(() => signal.removeEventListener('abort', onAbort));
   const stored = await sendPicture(conversationId, small, options);
   return { ...stored, name: small.name };
 }

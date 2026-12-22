@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pictureAddress } from '@/lib/picture-address';
 import { carriedFetch } from './carried-fetch';
-import { KEPT, pictureLinks, READ_MS } from './pictures';
+import { KEPT, NOT_SHOWN_HERE, pictureLinks, READ_MS } from './pictures';
 
 const ROOM = '11111111-1111-4111-8111-111111111111';
 const id = (n: number) => `22222222-2222-4222-8222-${String(n).padStart(12, '0')}`;
@@ -79,8 +79,13 @@ describe('a picture on the second computer', () => {
     expect(read).toHaveBeenCalledTimes(KEPT + 1);
   });
 
+  it('⭐one the main computer cannot make small (HEIC, SVG, too large) has an answer of its own: asking again would not help', async () => {
+    for (const more of [{ kind: 'meta', reason: 'unreadable', data_base64: null }, { kind: 'meta', reason: 'too_large', data_base64: null }, { kind: 'text' }]) expect((await pictureLinks(async () => picture(more))(ask(at(1))))!.status).toBe(NOT_SHOWN_HERE);
+    expect(made).toEqual([]);
+  });
+
   it('⭐what is not a picture is not made into one · a refusal is handed on as it is', async () => {
-    for (const more of [{ kind: 'meta', data_base64: null }, { kind: 'text' }, { content_type: 'image/svg+xml' }, { content_type: 'text/html' }, { data_base64: 7 }]) {
+    for (const more of [{ kind: 'meta', reason: 'unknown_size', data_base64: null }, { kind: 7 }, { content_type: 'image/svg+xml' }, { content_type: 'text/html' }, { data_base64: 7 }]) {
       expect((await pictureLinks(async () => picture(more))(ask(at(1))))!.status).toBe(404);
     }
     for (const status of [403, 404, 503]) expect((await pictureLinks(async () => new Response('x', { status }))(ask(at(1))))!.status).toBe(status);

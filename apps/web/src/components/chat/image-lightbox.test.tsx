@@ -537,12 +537,23 @@ describe('ImageLightbox on the second computer', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(document.querySelector('img[data-next-image]')?.getAttribute('src')).toBe('blob:1');
   };
-  const words = '줄인 사진이에요. 원본은 본체 컴퓨터에서 볼 수 있어요.';
+  const words = '줄인 사진이에요. 더 선명한 사진은 본체 컴퓨터에서 볼 수 있어요.';
 
   it('⭐says it is a smaller copy, and has no «open original»', async () => {
     await show(true);
     expect(document.body.textContent).toContain(words);
     expect(document.querySelector('a[href="blob:1"]')).toBeNull();
+  });
+
+  it('⭐a picture that cannot be shown here says where it can be seen, with no «load again» — on the web that button stays', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 415, json: async () => ({}) })));
+    const view = <ImageLightbox items={[IMG1]} startIndex={0} conversationId="conv-1" onClose={() => {}} />;
+    for (const chatOnly of [true, false]) {
+      await act(async () => { root.render(wrap(chatOnly ? <ChatOnlyScreenProvider>{view}</ChatOnlyScreenProvider> : view)); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      const shown = document.body.textContent!;
+      expect([shown.includes('첨부는 본체 컴퓨터에서 볼 수 있어요.'), shown.includes(words), shown.includes(koMessages.chats.attachmentReload)]).toEqual([chatOnly, false, !chatOnly]);
+    }
   });
 
   it('the web\'s own view is as it was', async () => {
