@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PIECE_BYTES, pieceLength, pieceUrl, receiveFile, type Saver } from './attachment-pieces';
+import { FILE_MAX_BYTES, PIECE_BYTES, pieceLength, pieceUrl, receiveFile, type Saver } from './attachment-pieces';
 
 const SUM = 'a'.repeat(64);
 const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64'); // (not `btoa(String.fromCharCode(...u))`: a spread of 700 KiB overflows the stack)
@@ -13,7 +13,7 @@ function mainComputer(bytes: Uint8Array, o: { tweak?: (n: number, a: Record<stri
     await Promise.resolve();
     live--;
     const n = Number(new URL(url, 'http://x').searchParams.get('piece'));
-    const of = Math.ceil(bytes.length / PIECE_BYTES);
+    const of = Math.max(1, Math.ceil(bytes.length / PIECE_BYTES));
     const answer = { kind: 'piece', name: o.name ?? '회의록 12월.pdf', content_type: 'application/pdf', size: bytes.length, reason: null, n, of, sum: n === 0 ? SUM : null, data_base64: b64(bytes.subarray(n * PIECE_BYTES, (n + 1) * PIECE_BYTES)) };
     const out = o.tweak ? o.tweak(n, answer) : answer;
     return out instanceof Response ? out : new Response(JSON.stringify(out), { status: 200 });
@@ -116,6 +116,34 @@ describe('receiveFile (story 5232 C)', () => {
     (s.piece as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('disk full'));
     expect(await run(m, s)).toEqual({ ok: false, why: 'failed' });
     expect((s.abort as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+  });
+
+  it('a file of no bytes is one empty piece and reaches the saver', async () => {
+    const m = mainComputer(new Uint8Array(0)); const { s, log } = saver();
+    expect(await run(m, s)).toEqual({ ok: true, id: 'r1', name: '회의록 12월.pdf', contentType: 'application/pdf', size: 0, openable: true });
+    expect(log).toEqual([`begin r1 회의록 12월.pdf 0 1 ${SUM}`, 'piece 0', 'finish']);
+  });
+
+  it('a main computer that says the file is over 100 MB (or the count is far beyond its size) is refused before the saver begins', async () => {
+    for (const bad of [{ size: FILE_MAX_BYTES + 1, of: Math.ceil((FILE_MAX_BYTES + 1) / PIECE_BYTES) }, { size: 71_680_000_000, of: 100_000 }, { size: -1, of: 1 }, { size: 1.5, of: 1 }]) {
+      const m = mainComputer(fileOf(10), { tweak: (n, a) => (n === 0 ? { ...a, ...bad } : a) }); const { s } = saver();
+      expect(await run(m, s)).toEqual({ ok: false, why: 'failed' });
+      expect((s.begin as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+    }
+  });
+
+  it('a person who leaves while the app finishes: what the app holds is dropped, not left behind', async () => {
+    const ctl = new AbortController(); const m = mainComputer(fileOf(100)); const { s, log } = saver();
+    (s.finish as ReturnType<typeof vi.fn>).mockImplementation(async () => { ctl.abort(); return { ok: true, openable: true }; });
+    expect(await run(m, s, ctl.signal)).toEqual({ ok: false, why: 'failed' });
+    expect(log.at(-1)).toBe('abort');
+  });
+
+  it('a person who leaves after the last piece, before finish, never reaches finish', async () => {
+    const ctl = new AbortController(); const m = mainComputer(fileOf(100)); const { s, log } = saver();
+    (s.piece as ReturnType<typeof vi.fn>).mockImplementation(async () => { ctl.abort(); });
+    expect(await run(m, s, ctl.signal)).toEqual({ ok: false, why: 'failed' });
+    expect(log).not.toContain('finish');
   });
 
   it('the piece length and the address', () => {

@@ -35,11 +35,14 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
   const saver = useFileSaver();
   const [state, setState] = useState<State>({ at: 'idle' });
   const run = useRef<AbortController | null>(null);
+  const pressed = useRef(false); // (one press at a time: a second press while the first is answered does nothing)
   useEffect(() => () => run.current?.abort(), []);
 
   if (saver === null || state.at === 'elsewhere') return <OnMainComputerLine what="file" words={name} />;
 
   const receive = async () => {
+    if (pressed.current) return;
+    pressed.current = true;
     const ctl = new AbortController();
     run.current = ctl;
     setState({ at: 'receiving', done: 0, of: 1 });
@@ -47,6 +50,7 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
       fetchIt: (url, init) => fetchWithAuth(url, init), conversationId, messageId, index, saver, id: crypto.randomUUID(), signal: ctl.signal,
       onProgress: (done, of) => { if (!ctl.signal.aborted) setState({ at: 'receiving', done, of }); },
     });
+    pressed.current = false;
     if (ctl.signal.aborted) return;
     if (r.ok) setState({ at: 'ready', id: r.id, openable: r.openable, opened: null });
     else setState(r.why === 'not_available' ? { at: 'elsewhere' } : { at: 'failed', why: r.why });
@@ -65,10 +69,10 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
         )}
         {state.at === 'receiving' && <span role="status" className="text-ds-small">{t('chatFileReceiving', { percent: Math.min(100, Math.floor((state.done / Math.max(1, state.of)) * 100)) })}</span>}
         {state.at === 'ready' && state.openable && (
-          <button type="button" className={BTN} aria-label={`${t('chatFileOpen')} · ${name}`} onClick={() => { void saver.open(state.id).then((ok) => setState({ ...state, opened: ok }), () => setState({ ...state, opened: false })); }}>{t('chatFileOpen')}</button>
+          <button type="button" className={BTN} aria-label={`${t('chatFileOpen')} · ${name}`} onClick={() => { if (pressed.current) return; pressed.current = true; void saver.open(state.id).then((ok) => setState({ ...state, opened: ok }), () => setState({ ...state, opened: false })).finally(() => { pressed.current = false; }); }}>{t('chatFileOpen')}</button>
         )}
         {state.at === 'ready' && (
-          <button type="button" className={BTN} aria-label={`${t('chatFileReveal')} · ${name}`} onClick={() => { void saver.reveal(state.id).catch(() => undefined); }}>{t('chatFileReveal')}</button>
+          <button type="button" className={BTN} aria-label={`${t('chatFileReveal')} · ${name}`} onClick={() => { if (pressed.current) return; pressed.current = true; void saver.reveal(state.id).catch(() => undefined).finally(() => { pressed.current = false; }); }}>{t('chatFileReveal')}</button>
         )}
       </div>
       {state.at === 'failed' && <p role="alert" className="m-0 mt-2 text-ds-small">{state.why === 'bad_sum' ? t('chatFileBadSum') : state.why === 'too_large' ? t('chatFileTooLarge') : t('chatFileFailed')}</p>}

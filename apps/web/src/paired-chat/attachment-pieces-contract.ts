@@ -3,6 +3,9 @@
 /** a piece of the original bytes — the same number as the server's `PIECE_BYTES` (backend/app/services/chat_attachment_service.py): a file of 100 MB is 147 pieces, each answer under the 1 MiB of an answer */
 export const PIECE_BYTES = 700 * 1024;
 
+/** the most a file may be: the main computer's own 100 MB (backend `HUMAN_ATTACHMENT_MAX_BYTES`) — a page never takes a file that says it is more, whatever the answer claims */
+export const FILE_MAX_BYTES = 100 * 1024 * 1024;
+
 /** what piece 0 tells about the whole file */
 export interface PieceAnswer { name: string; contentType: string; size: number; of: number; sum: string }
 
@@ -15,6 +18,7 @@ export interface Saver {
   piece(id: string, n: number, bytes: Uint8Array): Promise<void>;
   /** `openable`: the app's own judgement that the file may be opened by the system (a safe kind by its name AND by its bytes) — otherwise the person is only offered «show in folder» */
   finish(id: string): Promise<{ ok: true; openable: boolean } | { ok: false; why: 'bad_sum' | 'failed' }>;
+  /** drop whatever the app holds for this id — a file half received or one that is finished and not yet opened */
   abort(id: string): Promise<void>;
   /** the person pressed «open» — refused (false) for a file that is not openable */
   open(id: string): Promise<boolean>;

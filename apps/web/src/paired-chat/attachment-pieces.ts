@@ -9,9 +9,9 @@
  *  · `failed`        — a piece did not come, or came in another shape than the first one promised (name · kind · size · count · place · length of the bytes);
  *  · `bad_sum`       — the app says the joined file is not the one the server made the sum of (it has already deleted the file).
  */
-import { PIECE_BYTES, type PieceAnswer, type ReceivedFile, type Result, type Saver } from './attachment-pieces-contract';
+import { FILE_MAX_BYTES, PIECE_BYTES, type PieceAnswer, type ReceivedFile, type Result, type Saver } from './attachment-pieces-contract';
 
-export { PIECE_BYTES };
+export { FILE_MAX_BYTES, PIECE_BYTES };
 export type { PieceAnswer, ReceivedFile, Result, Saver };
 
 type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
@@ -58,9 +58,9 @@ export async function receiveFile(o: { fetchIt: Fetch; conversationId: string; m
         if (a.kind !== 'piece') return await stop('not_available'); // (an old main computer or server: the old answer comes back with no `piece`)
       } else if (a.kind !== 'piece') return await stop('failed');
       const { name, content_type: contentType, size, of, sum } = a as { name?: unknown; content_type?: unknown; size?: unknown; of?: unknown; sum?: unknown };
-      if (typeof name !== 'string' || typeof contentType !== 'string' || !Number.isSafeInteger(size) || (size as number) < 1 || !Number.isSafeInteger(of) || (of as number) < 1 || (of as number) > 100_000 || a.n !== n) return await stop('failed');
+      if (typeof name !== 'string' || typeof contentType !== 'string' || !Number.isSafeInteger(size) || (size as number) < 0 || (size as number) > FILE_MAX_BYTES || !Number.isSafeInteger(of) || (of as number) < 1 || a.n !== n) return await stop('failed');
       if (n === 0) {
-        if (typeof sum !== 'string' || !HEX64.test(sum) || of !== Math.ceil((size as number) / PIECE_BYTES)) return await stop('failed');
+        if (typeof sum !== 'string' || !HEX64.test(sum) || of !== Math.max(1, Math.ceil((size as number) / PIECE_BYTES))) return await stop('failed');
         first = { name, contentType, size: size as number, of: of as number, sum };
         await saver.begin(id, { ...first });
         begun = true;
@@ -70,8 +70,9 @@ export async function receiveFile(o: { fetchIt: Fetch; conversationId: string; m
       await saver.piece(id, n, bytes);
       onProgress?.(n + 1, first.of);
     }
-    if (first === null) return await stop('failed');
+    if (first === null || signal?.aborted) return await stop('failed');
     const done = await saver.finish(id);
+    if (done.ok && signal?.aborted) return await stop('failed'); // (the person left while the app was finishing: what it holds is dropped, not left behind)
     return done.ok ? { ok: true, id, name: first.name, contentType: first.contentType, size: first.size, openable: done.openable } : { ok: false, why: done.why };
   } catch {
     return await stop('failed');

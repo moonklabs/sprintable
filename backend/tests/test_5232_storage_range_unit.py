@@ -45,3 +45,12 @@ async def test_a_negative_range_is_refused():
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+def test_every_shipped_provider_asks_the_store_for_the_range_itself():
+    """the default reads the whole object (up to 100 MB) for every range: a shipped provider must not rest on it"""
+    from app.services.storage.gcs import GcsStorageProvider
+    from app.services.storage.s3 import S3StorageProvider
+
+    for cls in (GcsStorageProvider, S3StorageProvider, LocalStorageProvider):
+        assert "download_range" in cls.__dict__, cls.__name__

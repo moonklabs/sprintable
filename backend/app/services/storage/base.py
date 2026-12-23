@@ -24,7 +24,7 @@ class StorageProvider(abc.ABC):
 
     async def download_range(self, container: str, object_path: str, start: int, length: int) -> bytes:
         """story 5232 C — a part of the object: `length` bytes from `start` (fewer at the end of the object, empty past it).
-        The default reads the whole object and cuts (correct for every provider and test double, never fast): a provider that can ask the store for a range overrides it."""
+        The default reads the whole object and cuts (correct for any test double, never fast and never to be shipped: EVERY provider of this folder overrides it — test_5232_storage_range_unit.py holds that)."""
         if start < 0 or length < 0:
             raise ValueError("range must not be negative")
         return (await self.download_object(container, object_path))[start:start + length]

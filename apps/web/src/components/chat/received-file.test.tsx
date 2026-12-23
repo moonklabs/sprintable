@@ -52,6 +52,17 @@ describe('ReceivedFile (story 5232 C)', () => {
     expect([s.open.mock.calls.length, s.reveal.mock.calls.length]).toEqual([1, 1]);
   });
 
+  it('a second press while the first is answered does nothing (one receive · one open at a time)', async () => {
+    let release: (r: Response) => void = () => undefined;
+    fetchWithAuth.mockImplementation(() => new Promise<Response>((r) => { release = r; }));
+    const s = saver(); await show(s);
+    const b = button(/^받기/)!;
+    await act(async () => { b.click(); b.click(); });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    await act(async () => { release(answer(0, 1500)); await new Promise((r) => setTimeout(r, 0)); });
+    expect(s.begin).toHaveBeenCalledTimes(1);
+  });
+
   it('a file the app does not call openable offers «폴더에서 보기» only', async () => {
     fetchWithAuth.mockImplementation(async () => answer(0, 1500));
     await show(saver({ ok: true, openable: false }));
