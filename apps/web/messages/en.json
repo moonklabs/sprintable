@@ -6258,7 +6258,7 @@
     "selectConversationPrompt": "Select a conversation to see it here.",
     "chatOnlyNoRooms": "No conversations yet. You can start one on your main computer.",
     "chatOnlyCardElsewhere": "You can see this card on your main computer.",
-    "chatOnlyDocElsewhere": "This document belongs to another project, so it cannot be opened here. You can see it on your main computer.",
+    "chatOnlyDocElsewhere": "This document cannot be opened on this screen. You can see it on your main computer.",
     "chatOnlyFileElsewhere": "You can see this attachment on your main computer.",
     "chatOnlyAttachPicture": "Attach a photo",
     "chatOnlyPicturesNote": "Photos are sent as smaller copies. Send other files from your main computer.",
