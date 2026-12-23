@@ -6275,6 +6275,8 @@
     "chatOnlyDocsMore": "Show more",
     "chatOnlyDocsPick": "Choose a document to read.",
     "chatOnlyDocsUntitled": "Untitled",
+    "chatOnlyDocsBack": "Back to the list",
+    "chatOnlyDocNotFound": "This document could not be found.",
     "chatOnlyFileElsewhere": "You can see this attachment on your main computer.",
     "chatOnlyAttachPicture": "Attach a photo",
     "chatOnlyPicturesNote": "Photos are sent as smaller copies. Send other files from your main computer.",

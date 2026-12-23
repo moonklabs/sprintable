@@ -402,15 +402,17 @@ const tabDocs = () => [...document.querySelectorAll('[role="tab"]')].find((b) =>
 const tabChats = () => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent === '대화') as HTMLElement;
 const pressDocs = async () => { await act(async () => { tabDocs().click(); }); await settle(); };
 const docRows = () => [...document.querySelectorAll('[data-testid="paired-docs-row"]')] as HTMLButtonElement[];
-const answerDocs = () => {
+const answerDocs = (content = '문서 본문 한 줄') => {
   extra['/api/docs'] = (url) => {
     const q = new URL(url, 'http://x').searchParams;
-    if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: 'slug-1', content: '문서 본문 한 줄', project_id: q.get('project_id') } });
+    if (q.get('slug')) return json({ data: { id: DOC, title: q.get('slug') === 'other-slug' ? '다른 문서' : '계획 문서', slug: q.get('slug'), content: q.get('slug') === 'other-slug' ? '다른 문서의 본문' : content, project_id: q.get('project_id') } });
     const all = q.get('project_id') === P2 ? [docRow(DOC2, '둘째 프로젝트 문서')] : [docRow(DOC, '계획 문서'), { ...docRow(AGENT, '폴더'), is_folder: true }];
     const found = q.get('q') ? all.filter((d) => d.title.includes(q.get('q')!)) : all;
     return json({ data: found, meta: { hasMore: false, nextCursor: null } });
   };
-  extra['/api/docs/preview'] = (url) => json(docPreview(url.includes(DOC2) ? DOC2 : DOC, url.includes(DOC2) ? P2 : ME.project_id!, url.includes(DOC2) ? '둘째 프로젝트 문서' : '계획 문서'));
+  extra['/api/docs/preview'] = (url) => (url.includes('gone-slug') ? json({ data: null, error: { code: 'NOT_FOUND', message: 'no' }, meta: null }, 404)
+    : url.includes('other-slug') ? json({ data: { id: DOC2, title: '다른 문서', slug: 'other-slug', projectId: ME.project_id, orgSlug: 'org', projectSlug: 'proj' } })
+    : json(docPreview(url.includes(DOC2) ? DOC2 : DOC, url.includes(DOC2) ? P2 : ME.project_id!, url.includes(DOC2) ? '둘째 프로젝트 문서' : '계획 문서')));
 };
 
 describe('[SID:5228] the documents screen (read only)', () => {
@@ -492,5 +494,83 @@ describe('[SID:5228] the documents screen (read only)', () => {
     await settle();
     expect(asked.filter((a) => a.url === `/api/conversations/${ROOM}/messages`).length).toBe(before);
     expect(lineNode.isConnected && text().includes('보통 글'), 'the very same line, not a new drawing').toBe(true);
+  });
+});
+
+describe('[SID:5228] links and chips inside a document body (the documents screen)', () => {
+  const linkIn = (href: string) => document.querySelector(`[data-testid="paired-docs-reading"] a[href="${href}"]`) as HTMLAnchorElement | null;
+  const readFirst = async (content: string) => {
+    answerDocs(content);
+    await open('/chats');
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); });
+    await settle();
+  };
+
+  it('⭐a link to another DOCUMENT opens it in the reading pane (its preview and its document are asked; no «open it on the main computer» line); the pane then shows that document', async () => {
+    await readFirst('본문 [다른 문서](/org/proj/docs/other-slug/view) 끝');
+    expect(linkIn('/org/proj/docs/other-slug/view'), 'the link is drawn').toBeTruthy();
+    await act(async () => { linkIn('/org/proj/docs/other-slug/view')!.click(); });
+    await settle();
+    expect(asked.some((a) => a.url === '/api/docs/preview?q=other-slug')).toBe(true);
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=other-slug`)).toBe(true);
+    expect(text()).toContain('다른 문서의 본문');
+    expect(text()).not.toContain('본체 컴퓨터에서 열어 주세요');
+    expect(window.location.pathname).toBe('/chats');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a flat `/docs/{slug}` link opens the same way', async () => {
+    await readFirst('본문 [다른 문서](/docs/other-slug) 끝');
+    await act(async () => { linkIn('/docs/other-slug')!.click(); });
+    await settle();
+    expect(text()).toContain('다른 문서의 본문');
+  });
+
+  it('⭐a link to a screen this window does not have (a board) is the ONE case that says «open it on the main computer»', async () => {
+    await readFirst('본문 [보드](/org/proj/board) 끝');
+    await act(async () => { linkIn('/org/proj/board')!.click(); });
+    await settle();
+    expect(text()).toContain('이 화면은 본체 컴퓨터에서 열어 주세요');
+    expect(window.location.pathname).toBe('/chats');
+    expect(asked.filter((a) => a.url.startsWith('/api/docs/preview') && a.url.includes('board'))).toEqual([]);
+  });
+
+  it('⭐a chip of a document in a body opens in the pane too — no window over the screen', async () => {
+    await readFirst(`본문 [다른 문서](entity:doc:${DOC2}) 끝`);
+    const chip = [...document.querySelectorAll('[data-testid="paired-docs-reading"] button')].find((b) => b.textContent?.includes('다른 문서')) as HTMLButtonElement | undefined;
+    expect(chip, 'the chip is drawn').toBeTruthy();
+    await act(async () => { chip!.click(); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs/preview?q=${DOC2}`)).toBe(true);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a document that is not there says so as «이 문서를 찾지 못했어요» (not the main computer\'s doing)', async () => {
+    await readFirst('본문 [없는 문서](/org/proj/docs/gone-slug/view) 끝');
+    await act(async () => { linkIn('/org/proj/docs/gone-slug/view')!.click(); });
+    await settle();
+    expect(text()).toContain('이 문서를 찾지 못했어요');
+    expect(text()).not.toContain('본체 컴퓨터');
+  });
+
+  it('on a phone the way back is «목록으로» alone: the pane\'s ✕ is for the wide screen only; «목록으로» empties the pane', async () => {
+    await readFirst('본문');
+    const close = [...document.querySelectorAll('[data-testid="paired-docs-reading"] button')].find((b) => b.getAttribute('aria-label') === '닫기') as HTMLElement;
+    expect(close.className).toContain('max-lg:hidden');
+    const back = document.querySelector('[data-testid="paired-docs-back"]') as HTMLButtonElement;
+    expect(back).toBeTruthy();
+    await act(async () => { back.click(); });
+    await settle();
+    expect(document.querySelector('[data-testid="paired-docs-back"]')).toBeNull();
+  });
+
+  it('a long title carries its whole text as a hover title; the chat list head (the tab already says «대화») is for reading aloud only', async () => {
+    answerDocs();
+    await open('/chats');
+    expect(document.querySelector('[data-testid="chat-list-head"]')?.className).toContain('sr-only');
+    await pressDocs();
+    expect(docRows()[0]!.querySelector('span')?.getAttribute('title')).toBe('계획 문서');
   });
 });

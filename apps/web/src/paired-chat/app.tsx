@@ -21,6 +21,7 @@ import { RefreshProvider } from '@/contexts/refresh-context';
 import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
 import { fetchMe } from '@/lib/me-client';
 import { PairedDocs } from './docs-screen';
+import { linkClaimed } from './link-claims';
 import { isChatPath } from './shims/navigation';
 
 /** who the paired person is — the main computer's `GET /api/me` for a paired session (`project_id` null = paired with the whole organization) */
@@ -46,6 +47,7 @@ function ElsewhereToast() {
       if (u.origin !== window.location.origin || isChatPath(u.pathname)) return;
       e.preventDefault();
       e.stopPropagation();
+      if (linkClaimed(u)) return; // (a screen that opens this address itself: the documents screen, for a link to a document)
       sayElsewhere('screen');
     };
     document.addEventListener('click', onClick, true);

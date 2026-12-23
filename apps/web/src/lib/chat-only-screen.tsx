@@ -48,6 +48,17 @@ export function docReadableHere(docProjectId: string, pairedProjectId: string | 
   return typeof pairedProjectId === 'string' && pairedProjectId === docProjectId;
 }
 
+/**
+ * story 5228 — the documents screen of this window reads a document in its own pane; a chip of a DOCUMENT inside a document's body opens that pane too (not a window over it). Only that screen provides it: anywhere else the
+ * value is `null` and a chip does what it did.
+ */
+type DocOpener = (docIdOrSlug: string, title: string | null) => void;
+const ChatOnlyDocOpenContext = createContext<DocOpener | null>(null);
+export const ChatOnlyDocOpenProvider = ChatOnlyDocOpenContext.Provider;
+export function useChatOnlyDocOpen(): DocOpener | null {
+  return useContext(ChatOnlyDocOpenContext);
+}
+
 /** is this the chat-only screen of a second computer? */
 export function useChatOnlyScreen(): boolean {
   return useContext(ChatOnlyScreenContext);

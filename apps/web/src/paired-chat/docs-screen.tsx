@@ -13,12 +13,18 @@ import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
 import { fetchWithAuth } from '@/lib/db/client';
+import { ChatOnlyDocOpenProvider } from '@/lib/chat-only-screen';
+import { claimLinks } from './link-claims';
 
 interface ProjectEntry { id: string; name: string }
 interface DocEntry { id: string; title: string; slug: string; is_folder?: boolean; updated_at?: string }
+/** what the reading pane shows: a document by its id — or by its slug, when a link in a body named it (the preview takes either) */
+interface Shown { id: string; title: string | null }
 type Load<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; value: T };
 
 const PAGE = 30;
+// a link in a body to another document: `/{workspace}/{project}/docs/{slug}[/view]` or the flat `/docs/{slug}[/view]`; any other address leads to a screen this window does not have
+const DOC_LINK = /^\/(?:[^/]+\/[^/]+\/)?docs\/([^/]+?)(?:\/view|\/edit)?\/?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function PairedDocs({ projectId, projectName }: { projectId: string | null; projectName: string | null }) {
@@ -30,7 +36,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   const [docs, setDocs] = useState<Load<DocEntry[]>>({ state: 'loading' });
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
-  const [open, setOpen] = useState<DocEntry | null>(null);
+  const [open, setOpen] = useState<Shown | null>(null);
   const seq = useRef(0);
 
   // a pairing of the whole organization has no project: the person's own are asked for (one read, no query)
@@ -68,6 +74,15 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   }, []);
   useEffect(() => { if (chosen) { setOpen(null); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
 
+  // a link to a document in a body, and a chip of a document in a body, open in this pane
+  const openDoc = useCallback((idOrSlug: string, title: string | null) => setOpen({ id: idOrSlug, title }), []);
+  useEffect(() => claimLinks((u) => {
+    const slug = DOC_LINK.exec(u.pathname)?.[1];
+    if (!slug) return false;
+    openDoc(decodeURIComponent(slug), null);
+    return true;
+  }), [openDoc]);
+
   const onSearch = (e: FormEvent) => { e.preventDefault(); setAsked(typed.trim()); };
 
   if (projects.state === 'failed') {
@@ -80,7 +95,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1" data-testid="paired-docs">
-      {/* on a phone the reading view takes the screen and its ✕ is the way back; from lg up the list stays beside it */}
+      {/* on a phone the reading view takes the screen and «목록으로» is the way back (the pane's ✕ is for the wide screen); from lg up the list stays beside it */}
       <section aria-label={t('chatOnlyDocsList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
         {projects.value.length > 1 ? (
           <NativeSelect aria-label={t('chatOnlyDocsProject')} value={chosen} onChange={(e) => { setChosen(e.target.value); setAsked(''); setTyped(''); }} data-testid="paired-docs-project">
@@ -102,8 +117,8 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
                 {docs.value.map((d) => (
                   <li key={d.id}>
                     <ListRow asChild selected={open?.id === d.id}>
-                      <button type="button" onClick={() => setOpen(d)} data-testid="paired-docs-row" className="w-full">
-                        <span className="min-w-0 flex-1 truncate text-ds-body font-semibold text-ds-ink">{d.title || t('chatOnlyDocsUntitled')}</span>
+                      <button type="button" onClick={() => openDoc(d.id, d.title)} data-testid="paired-docs-row" className="w-full">
+                        <span title={d.title} className="min-w-0 flex-1 truncate text-ds-body font-semibold text-ds-ink">{d.title || t('chatOnlyDocsUntitled')}</span>
                       </button>
                     </ListRow>
                   </li>
@@ -116,9 +131,10 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       </section>
       <section aria-label={t('chatOnlyDocsReading')} className={`${open ? 'flex' : 'hidden lg:flex'} min-h-0 min-w-0 flex-1 flex-col`} data-testid="paired-docs-reading">
         {open ? (
-          <>
-            <EntityPreviewModal key={open.id} entityType="doc" entityId={open.id} title={open.title} status={null} href={null} onClose={() => setOpen(null)} embedded />
-          </>
+          <ChatOnlyDocOpenProvider value={openDoc}>
+            <div className="p-2 lg:hidden"><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-docs-back">{t('chatOnlyDocsBack')}</Button></div>
+            <EntityPreviewModal key={open.id} entityType="doc" entityId={open.id} title={open.title} status={null} href={null} onClose={() => setOpen(null)} embedded closeOnWideOnly />
+          </ChatOnlyDocOpenProvider>
         ) : <EmptyState title={t('chatOnlyDocsPick')} className="hidden lg:flex" />}
       </section>
     </div>
