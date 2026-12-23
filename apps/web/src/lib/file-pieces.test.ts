@@ -10,16 +10,15 @@ const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (
 const file = (n: number) => new File([bytes(n)], 'a.jpg', { type: 'image/jpeg' });
 const STORED = { url: 'org/o/chat/c/paired/x.jpg', name: 'a.jpg', content_type: 'image/jpeg', size: 9 };
 const say = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-interface Piece { upload: string; n: number; of: number; bytes: number; sum: string; body: Uint8Array; url: string }
+interface Piece { upload: string; n: number; of: number; bytes: number; sum: string; body: Uint8Array; url: string; keys: string[]; name: string | null }
 
 /** the main computer's app as the contract has it; `answer` may speak first */
 function main(answer: (p: Piece, turn: number) => Response | Promise<Response> | null = () => null) {
   const got: Piece[] = []; let live = 0; let most = 0;
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url, 'http://x'); const q = u.searchParams;
-    expect([...q.keys()]).toEqual(['upload', 'n', 'of', 'bytes', 'sum']); // (exactly the five keys of the story 5215 app: nothing else travels with a piece)
     expect([init.method, new Headers(init.headers).get('content-type')]).toEqual(['POST', 'application/octet-stream']);
-    const p: Piece = { upload: q.get('upload')!, n: Number(q.get('n')), of: Number(q.get('of')), bytes: Number(q.get('bytes')), sum: q.get('sum')!, body: init.body as Uint8Array, url: u.pathname };
+    const p: Piece = { upload: q.get('upload')!, n: Number(q.get('n')), of: Number(q.get('of')), bytes: Number(q.get('bytes')), sum: q.get('sum')!, body: init.body as Uint8Array, url: u.pathname, keys: [...q.keys()], name: q.get('name') };
     got.push(p); live += 1; most = Math.max(most, live);
     try { await Promise.resolve(); return (await answer(p, got.length)) ?? (p.n === p.of - 1 ? say(200, STORED) : say(200, { data: { next: p.n + 1 } })); } finally { live -= 1; }
   });
@@ -67,28 +66,33 @@ describe('a file in pieces', () => {
     expect(none.got).toEqual([]);
   });
 
-  it('⭐the pieces are asked exactly as the story 5215 app takes them: five keys, whatever the file is called or what kind it is', async () => {
+  it('⭐every piece carries the five keys and the person\'s file name (cut at 255, nothing else); the old way carries the five keys only', async () => {
     const m = main();
     await send(new File([bytes(PIECE_BYTES + 1)], '화면 녹화 2026.mov', { type: 'video/quicktime' }), m);
-    await send(new File([bytes(3)], 'x'.repeat(300), { type: 'not a type' }), m);
-    await send(new File([bytes(3)], 'run.sh'), m);
-    expect(m.got).toHaveLength(4);
+    expect(m.got.map((p) => [p.keys, p.name])).toEqual([[['upload', 'n', 'of', 'bytes', 'sum', 'name'], '화면 녹화 2026.mov'], [['upload', 'n', 'of', 'bytes', 'sum', 'name'], '화면 녹화 2026.mov']]);
+    const long = main(); await send(new File([bytes(3)], 'x'.repeat(300)), long);
+    expect(long.got[0]!.name).toBe('x'.repeat(255));
+    const none = main(); await send(new File([bytes(3)], ''), none);
+    expect(none.got[0]!.name).toBe('file');
+    const plain = main(); await sendFile('c1', new File([bytes(3)], 'a.pdf'), { signal: new AbortController().signal, fetch: plain.fetch, plain: true });
+    expect(plain.got.map((p) => [p.keys, p.name])).toEqual([[['upload', 'n', 'of', 'bytes', 'sum'], null]]);
   });
 
-  it('⭐a main computer that still has the old app: a small file goes as it always did; a bigger one is told apart from a failure (this computer\'s app says 501 main_too_old), asked once', async () => {
-    // (the old main refuses a piece it does not know — a whole over 750 KB — and this computer\'s own app tells the page so: gateway link `answer(501, {error:{code:"main_too_old"}})`)
+  it('⭐a main computer that still has the old app: it refuses a piece with a name or over 750 KB (this computer\'s app says 501 main_too_old) — told apart from a failure; the old way (five keys) is taken by it', async () => {
     const tooOld = () => say(501, { error: { code: 'main_too_old' } });
-    const old = (p: Piece) => (p.bytes > OLD_MAIN_FILE_MAX_BYTES ? tooOld() : null);
-    const small = main(old);
-    expect(await send(file(OLD_MAIN_FILE_MAX_BYTES), small)).toEqual(STORED);
+    // (the old main, as its code reads: exactly the five keys and a whole of at most 750 KB, else refused without a word)
+    const old = (p: Piece) => (p.keys.length !== 5 || p.bytes > OLD_MAIN_FILE_MAX_BYTES ? tooOld() : null);
+    const named = main(old);
+    expect(await kind(send(file(3), named))).toBe('old_main'); // (a name alone is enough)
+    expect(named.got).toHaveLength(1);
+    const asked = main(old);
+    expect(await sendFile('c1', file(OLD_MAIN_FILE_MAX_BYTES), { signal: new AbortController().signal, fetch: asked.fetch, plain: true })).toEqual(STORED);
+    // …the old way over 750 KB, or by a main older still (no pieces at all), is only «update the main computer»
     const big = main(old);
-    expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), big))).toBe('old_main');
-    expect(big.got).toHaveLength(1);
-    // a main older still (no pieces at all) says the same for a small file: that one is only «update the main computer»
-    expect(await kind(send(file(PIECE_BYTES * 2), main(() => tooOld())))).toBe('main_too_old');
-    // …and nothing else is taken for «old»: a refusal by any other word, a busy or broken road, a refusal of a later piece
-    for (const status of [400, 403, 404, 413, 429, 500, 502, 503]) expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), main(() => say(status, {})))), String(status)).toBe(status === 413 ? 'too_large' : 'failed');
-    expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), main((p) => (p.n === 1 ? say(403, {}) : null))))).toBe('failed');
+    expect(await kind(sendFile('c1', file(OLD_MAIN_FILE_MAX_BYTES + 1), { signal: new AbortController().signal, fetch: big.fetch, plain: true }))).toBe('main_too_old');
+    // …and nothing else is taken for «old»: another refusal, a busy or broken road, a refusal of a later piece
+    for (const status of [400, 403, 404, 413, 429, 500, 502, 503]) expect(await kind(send(file(3), main(() => say(status, {})))), String(status)).toBe(status === 413 ? 'too_large' : 'failed');
+    expect(await kind(send(file(PIECE_BYTES * 2), main((p) => (p.n === 1 ? say(403, {}) : null))))).toBe('failed');
   });
 
   it('⭐a piece that was skipped is sent, from the number the main computer names', async () => {
@@ -141,7 +145,7 @@ describe('a file in pieces', () => {
   });
 
   it.each([
-    [501, { error: { code: 'main_too_old' } }, 'main_too_old'], [422, { error: { code: 'X', message: 'invalid' } }, 'failed'], [413, {}, 'too_large'], [403, {}, 'failed'], [429, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
+    [501, { error: { code: 'main_too_old' } }, 'old_main'], [422, { error: { code: 'X', message: 'invalid' } }, 'failed'], [413, {}, 'too_large'], [403, {}, 'failed'], [429, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
     [200, {}, 'failed'], [200, { data: { next: 0 } }, 'failed'], [200, { data: { next: 99 } }, 'failed'], [409, { error: { code: 'piece_expected', next: 0 } }, 'failed'], [409, { error: { code: 'piece_expected' } }, 'failed'],
   ])('%i %j ends as «%s», asked once', async (status, body, want) => {
     const m = main(() => say(status, body));
@@ -171,6 +175,6 @@ it('⭐the numbers of the screen are the numbers of the allow table', () => {
   const table = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[]; app_rows: Row[] };
   const pieces = table.app_rows.find((r) => r.path === '/api/conversations/{conversation_id}/picture-pieces')!;
   expect([pieces.method, pieces.content_kind, pieces.query, pieces.body_cap_bytes, pieces.hands_on_to!.file_cap_bytes])
-    .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum'], PIECE_BYTES, FILE_MAX_BYTES]);
+    .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum', 'name'], PIECE_BYTES, FILE_MAX_BYTES]);
   expect(table.allow.find((r) => r.method === 'POST' && r.path === '/api/conversations/{conversation_id}/messages')!.body_cap_bytes).toBe(MESSAGE_BODY_CAP);
 });

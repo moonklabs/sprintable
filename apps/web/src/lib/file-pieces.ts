@@ -16,11 +16,13 @@
 export const PIECE_BYTES = 65_432;
 export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_file.py FILE_MAX_BYTES = the main computer's own (HUMAN_ATTACHMENT_MAX_BYTES)
 /**
- * What a main computer that still has the story 5215 app takes: pictures of at most 750 KB, by exactly the five query keys below (a piece it does not understand is refused without a word). The query is NOT widened for files
- * (the name and the kind of a file go with the message, not with its pieces), so an app of the old kind and one of the new kind are asked the same way; only the size differs. A file over this size that the old app refuses is told apart from
- * a failure (`old_main`: this computer's app says 501 `main_too_old` for it) so the page can send a smaller copy of a picture, or say the app wants an update.
+ * What a main computer that still has the story 5215 app takes: pictures of at most 750 KB, by exactly the five query keys `upload,n,of,bytes,sum`; a piece with another key (our `name`) or a bigger whole is refused without a word, and this computer's
+ * own app then tells the page 501 `main_too_old`. The page tells that apart from a failure (`old_main`) so it can ask again the old way (`plain`: the five keys, a picture made small when it is over this size) or say the app wants an update.
+ * A newer main computer takes the person's file name as a sixth, optional key: the stored name — and with it what the main computer's browser makes of the file when it opens it — is the one the person chose, as for a file the main computer itself uploads.
  */
 export const OLD_MAIN_FILE_MAX_BYTES = 750 * 1024;
+/** a name is cut at the server's own name length (backend/app/services/paired_file.py shown_name) */
+export const NAME_MAX_CHARS = 255;
 /** the waits when «later» names no time · how long one piece may go without an answer that counts before the file is given up (the count of a minute is waited out) */
 const WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 export const STUCK_MS = 90_000;
@@ -40,6 +42,8 @@ export interface FileSendOptions {
   /** the part of the file the main computer said it has, 0…1 */
   onProgress?: (part: number) => void;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** ask the way the story 5215 app takes: the five keys, no name (after a main computer of that kind said `main_too_old` to the name) */
+  plain?: boolean;
 }
 
 interface Answer { data?: { next?: unknown }; url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: { code?: unknown; next?: unknown; retry_after_ms?: unknown; retry_after_seconds?: unknown } }
@@ -72,7 +76,7 @@ export async function sendFile(conversationId: string, file: File, options: File
     onProgress?.(0);
     for (;;) {
       if (Date.now() - since > STUCK_MS) throw new FileSendError('failed');
-      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum });
+      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, ...(options.plain ? {} : { name: (file.name || 'file').slice(0, NAME_MAX_CHARS) }) });
       // (a piece nobody ever answers ends too: what is left of STUCK_MS is its time)
       const cut = new AbortController();
       const onAbort = () => cut.abort(signal.reason);
@@ -120,8 +124,8 @@ export async function sendFile(conversationId: string, file: File, options: File
         continue;
       }
       if ((res.status === 409 && code === 'piece_mismatch') || (res.status === 422 && code === 'sum_mismatch')) return null;
-      // (a main computer's app that refuses a piece is told to the page by this computer's own app as 501 `main_too_old` — a file over what the story 5215 app takes is told apart so the page can try a smaller picture)
-      if (res.status === 501 && code === 'main_too_old') throw new FileSendError(bytes.length > OLD_MAIN_FILE_MAX_BYTES ? 'old_main' : 'main_too_old');
+      // (a main computer's app that refuses a piece is told to the page by this computer's own app as 501 `main_too_old`; asked with the name, that may be only the name — the page then asks the old way once)
+      if (res.status === 501 && code === 'main_too_old') throw new FileSendError(options.plain ? 'main_too_old' : 'old_main');
       if (res.status === 413) throw new FileSendError('too_large');
       throw new FileSendError('failed');
     }

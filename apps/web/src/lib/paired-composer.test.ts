@@ -32,21 +32,28 @@ describe('sendPairedFile', () => {
   });
 
   describe('a main computer whose app is the old one (the pictures of story 5215 only) — the devices are updated one after the other, so this stays open', () => {
-    it('⭐a picture it refuses is made small as before and goes in that one try, under the person\'s own name', async () => {
-      const photo = new File([new Uint8Array(2000)], 'IMG_9.heic', { type: 'image/heic' }); const small = new File(['s'], 'IMG_9.jpg', { type: 'image/jpeg' });
+    it('⭐a small picture it refuses (it does not know the name) is asked again the old way, as it is, under the person\'s own name — not made smaller', async () => {
+      const photo = new File([new Uint8Array(2000)], 'IMG_9.heic', { type: 'image/heic' });
+      const out = vi.spyOn(pieces, 'sendFile').mockRejectedValueOnce(refused()).mockResolvedValueOnce(stored);
+      const shrink = vi.spyOn(shrinkMod, 'shrinkPicture');
+      expect(await sendPairedFile('c1', photo, { signal: new AbortController().signal, onProgress: () => {} })).toEqual({ url: 'u', name: 'IMG_9.heic', content_type: 'image/heic', size: 1 });
+      expect([out.mock.calls.map((c) => [c[1], (c[2] as { plain?: boolean }).plain === true]), shrink.mock.calls.length]).toEqual([[[photo, false], [photo, true]], 0]);
+    });
+    it('⭐a picture over 750 KB it refuses is made small as before and goes the old way in that one try', async () => {
+      const photo = new File([new Uint8Array(pieces.OLD_MAIN_FILE_MAX_BYTES + 1)], 'IMG_9.png', { type: 'image/png' }); const small = new File(['s'], 'IMG_9.jpg', { type: 'image/jpeg' });
       const out = vi.spyOn(pieces, 'sendFile').mockRejectedValueOnce(refused()).mockResolvedValueOnce(stored);
       const shrink = vi.spyOn(shrinkMod, 'shrinkPicture').mockResolvedValue(small);
       expect(await sendPairedFile('c1', photo, { signal: new AbortController().signal, onProgress: () => {} })).toEqual({ url: 'u', name: 'IMG_9.jpg', content_type: 'image/jpeg', size: 1 });
-      expect([out.mock.calls.map((c) => c[1]), shrink.mock.calls[0]![1]]).toEqual([[photo, small], pieces.OLD_MAIN_FILE_MAX_BYTES]);
+      expect([out.mock.calls.map((c) => [c[1], (c[2] as { plain?: boolean }).plain === true]), shrink.mock.calls[0]![1]]).toEqual([[[photo, false], [small, true]], pieces.OLD_MAIN_FILE_MAX_BYTES]);
     });
     it('⭐anything that is not a picture waits for the app\'s update, in those words, and is not made small', async () => {
       const out = vi.spyOn(pieces, 'sendFile').mockRejectedValue(refused()); const shrink = vi.spyOn(shrinkMod, 'shrinkPicture');
       const got = await sendPairedFile('c1', new File(['x'], 'plan.pdf', { type: 'application/pdf' }), { signal: new AbortController().signal, onProgress: () => {} }).catch((e: unknown) => e);
       expect(fileTrouble(got)).toBe('main_too_old'); expect(out).toHaveBeenCalledTimes(1); expect(shrink).not.toHaveBeenCalled();
     });
-    it('a picture this window cannot make small (a HEIC in a browser that cannot read it) waits for the update too', async () => {
+    it('a big picture this window cannot make small (a HEIC in a browser that cannot read it) waits for the update too', async () => {
       vi.spyOn(pieces, 'sendFile').mockRejectedValue(refused()); vi.spyOn(shrinkMod, 'shrinkPicture').mockRejectedValue(new shrinkMod.ShrinkError('decode'));
-      const got = await sendPairedFile('c1', new File(['x'], 'a.heic', { type: 'image/heic' }), { signal: new AbortController().signal, onProgress: () => {} }).catch((e: unknown) => e);
+      const got = await sendPairedFile('c1', new File([new Uint8Array(pieces.OLD_MAIN_FILE_MAX_BYTES + 1)], 'a.heic', { type: 'image/heic' }), { signal: new AbortController().signal, onProgress: () => {} }).catch((e: unknown) => e);
       expect(fileTrouble(got)).toBe('main_too_old');
     });
     it('⭐taken away just after the first try was refused: over at once, no listener left waiting, nothing made small', async () => {
@@ -58,7 +65,7 @@ describe('sendPairedFile', () => {
     });
     it('⭐taken away while the browser is still making it small, even one that never ends: over at once, and nothing more is sent', async () => {
       const out = vi.spyOn(pieces, 'sendFile').mockRejectedValue(refused()); vi.spyOn(shrinkMod, 'shrinkPicture').mockReturnValue(new Promise(() => {}));
-      const person = new AbortController(); const going = sendPairedFile('c1', new File(['x'], 'a.png', { type: 'image/png' }), { signal: person.signal, onProgress: () => {} }).then(() => 'sent', (e: Error) => e.name);
+      const person = new AbortController(); const going = sendPairedFile('c1', new File([new Uint8Array(pieces.OLD_MAIN_FILE_MAX_BYTES + 1)], 'a.png', { type: 'image/png' }), { signal: person.signal, onProgress: () => {} }).then(() => 'sent', (e: Error) => e.name);
       await new Promise((r) => { setTimeout(r, 0); }); person.abort();
       expect(await going).toBe('AbortError'); expect(out).toHaveBeenCalledTimes(1);
     });
