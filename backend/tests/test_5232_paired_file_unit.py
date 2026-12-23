@@ -23,6 +23,13 @@ def test_01_the_numbers_are_the_main_computers_own_and_defined_once():
     assert pf.FILES_PER_MESSAGE == conversations._MAX_ATTACHMENTS == 10
 
 
+@pytest.mark.parametrize("n", [0, 1, 2, 3, 4, 5, 1023, 1024, 1025, 100 * 1024 * 1024 - 1, 100 * 1024 * 1024, 100 * 1024 * 1024 + 1, 100 * 1024 * 1024 + 2])
+def test_02a_the_size_told_from_the_letters_is_the_exact_size_of_what_they_hold(n):
+    import base64
+
+    assert pf.decoded_size(base64.b64encode(b"\x00" * n).decode()) == n
+
+
 @pytest.mark.parametrize("name,kept", [
     ("report.pdf", "report.pdf"), ("IMG_0042.HEIC", "IMG_0042.HEIC"), ("화면 녹화 2026.mov", "_2026.mov"), ("a b/c\\d.txt", "a_b_c_d.txt"),
     ("", "file"), ("한글만", "_"), ("x" * 300 + ".zip", "x" * 124 + ".zip"),

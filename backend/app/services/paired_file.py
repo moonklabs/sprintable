@@ -32,6 +32,12 @@ _CONTENT_TYPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9!#$&^_.+\-]{0,126}/[A-Za-z0-9]
 GENERIC_TYPE = "application/octet-stream"
 
 
+def decoded_size(b64: str) -> int:
+    """the size in bytes the letters decode to, worked out from their length and padding alone (the file is not opened): `ceil(n / 3) * 4` letters hold n, n + 1 or n + 2 bytes alike, so a guard by length would let a file one byte over the ceiling in"""
+    pad = 2 if b64.endswith("==") else 1 if b64.endswith("=") else 0
+    return len(b64) // 4 * 3 - pad if len(b64) % 4 == 0 else len(b64) * 3 // 4
+
+
 def stored_name(name: str) -> str:
     """the part of the object's name that comes from the person's: what the browser route makes of it (`(file.name || 'file').replace(/[^\\w.\\-]+/g, '_').slice(-128) || 'file'`)"""
     return re.sub(r"[^A-Za-z0-9_.\-]+", "_", name or "file")[-128:] or "file"

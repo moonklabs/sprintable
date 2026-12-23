@@ -27,6 +27,16 @@ describe('the message box of a second computer', () => {
     expect(bodyWithFilesFit('hello', [], names)).toBe(true);
     expect(bodyWithFilesFit('가'.repeat(MESSAGE_BODY_CAP), [], ['a.pdf'])).toBe(false);
   });
+  it('⭐what the check lets through is a body that really fits: ten files at the worst the server can write (a long place, the longest kind, the longest name) at the edge of the words', () => {
+    const names = Array.from({ length: FILES_PER_MESSAGE }, () => '가'.repeat(255));
+    const id = '1'.repeat(36);
+    let n = 0;
+    while (bodyWithFilesFit('x'.repeat(n + 50), [id], names)) n += 50;
+    const worst = names.map((name) => ({ url: `org/${id}/project/${id}/chat/${id}/${id}-${'a'.repeat(128)}`, name, content_type: `application/${'x'.repeat(243)}`, size: 104_857_600, width: 12_000, height: 12_000 }));
+    const real = JSON.stringify({ content: 'x'.repeat(n), client_nonce: '1'.repeat(36), delivery_mode: 'after_turn', mentioned_ids: [id], attachments: worst });
+    expect(new TextEncoder().encode(real).length).toBeLessThanOrEqual(MESSAGE_BODY_CAP);
+    expect(n).toBeGreaterThan(40_000);
+  });
   it('a trouble is the kind of the failure; anything else is «failed»', () => {
     for (const kind of ['too_large', 'main_too_old', 'empty', 'day_limit', 'failed'] as const) expect(fileTrouble(new pieces.FileSendError(kind))).toBe(kind);
     expect(fileTrouble(new Error('x'))).toBe('failed');

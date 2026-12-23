@@ -5308,11 +5308,11 @@ async def _store_paired_file(auth: AuthContext, conv: Conversation, body: Upload
         raise HTTPException(
             status_code=429, detail={"code": "too_many_pictures", "message": "too many files", "retry_after_seconds": wait_s}, headers={"Retry-After": str(wait_s)},
         )
-    if len(body.content_base64) > (paired_file.FILE_MAX_BYTES + 2) // 3 * 4:  # (told from the letters, before they are turned into bytes)
+    if paired_file.decoded_size(body.content_base64) > paired_file.FILE_MAX_BYTES:  # (told from the letters, before they are turned into bytes — to the byte)
         raise HTTPException(status_code=413, detail=f"attachment too large (max {paired_file.FILE_MAX_BYTES} bytes)")
     raw = mcp_attachment_upload.decode_json_attachment(body.content_base64, max_size=paired_file.FILE_MAX_BYTES)
-    # story 4856 — the bytes decide what a picture is (the caller may have declared a generic or wrong type); any other kind is as declared
-    content_type = paired_file.shown_type(mcp_attachment_upload.resolve_attachment_content_type(body.content_type, raw))
+    # the kind is the one the person's own device said (as the main computer's browser route keeps `file.type`): nothing is judged by what the bytes look like
+    content_type = paired_file.shown_type(body.content_type)
     path = paired_file.new_object_path(conv.org_id, conv.project_id, conv.id, body.name)
     if not await get_storage_provider().put_object(DEFAULT_CONTAINER, path, raw, content_type=content_type):
         raise HTTPException(status_code=502, detail="upload failed")

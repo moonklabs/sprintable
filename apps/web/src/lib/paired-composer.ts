@@ -4,8 +4,8 @@ import { FileSendError, sendFile, type StoredFile } from './file-pieces';
 export const FILES_PER_MESSAGE = 10; // the main computer's own: backend/app/routers/conversations.py `_MAX_ATTACHMENTS` (and services/paired_file.py FILES_PER_MESSAGE)
 /** the most one message's request body may weigh on the way to the main computer (contracts/wp-gateway-allow-v1.json, the message row's `body_cap_bytes`) */
 export const MESSAGE_BODY_CAP = 65_432;
-/** what a file adds beside its name: its place in storage and the words round it, counted high (a place is ~200 characters) */
-const FILE_WORDS = 'x'.repeat(420);
+/** what a file adds beside its name, counted for the worst the server can write: a place in storage (≤ 300 characters), a kind (≤ 255), the size, the picture's width and height and the field names */
+const FILE_WORDS = 'x'.repeat(700);
 /** the nonce, the field names, a chosen delivery */
 const ENVELOPE = 'x'.repeat(240);
 /** a name is shown at most this long (the server cuts it so — backend/app/services/paired_file.py shown_name) */

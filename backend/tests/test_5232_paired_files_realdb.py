@@ -43,15 +43,20 @@ async def test_02_a_picture_goes_in_as_it_is_not_drawn_again_and_a_file_that_is_
     s = await _scene(); w = s["w"]
     try:
         original = _picture(comment=b"SECRET-PLACE") + b"SECRET-TAIL"
-        r = await _upload(s, s["r1"], original, name="IMG_1.JPG", content_type="image/heic")
+        r = await _upload(s, s["r1"], original, name="IMG_1.JPG", content_type="image/jpeg")
         assert r.status_code == 201, r.text[:300]
         up = r.json()
-        assert (up["name"], up["content_type"], up["size"], up["width"], up["height"]) == ("IMG_1.JPG", "image/jpeg", len(original), 60, 40)      # (the bytes say it is a JPEG: the declared type is not kept)
+        assert (up["name"], up["content_type"], up["size"], up["width"], up["height"]) == ("IMG_1.JPG", "image/jpeg", len(original), 60, 40)
         assert (_files / _stored(_files)[0]).read_bytes() == original                                                              # ⓐ the place a photo carries is NOT taken out: the main computer's rule (one rule for both is a later story)
         for raw, name in ((b"#!/bin/sh\necho hi", "run.sh"), (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "a.svg"), (b"\xff\xd8\xff" + b"\x00" * 100, "not-a-picture.jpg"), (b"x", "a")):
             r = await _upload(s, s["r1"], raw, name=name, content_type="application/octet-stream")
             assert r.status_code == 201 and r.json()["size"] == len(raw), (name, r.text[:200])                                      # ⓑ nothing is refused for what it is — what keeps it harmless is the READING side
-        assert len(_stored(_files)) == 5
+        # the kind is the one the person's device said, as the main computer keeps `file.type`: JPEG bytes under a generic kind stay a generic file, a HEIC photo stays «image/heic»
+        r = await _upload(s, s["r1"], original, name="blob.bin", content_type="application/octet-stream")
+        assert r.status_code == 201 and r.json()["content_type"] == "application/octet-stream" and r.json().get("width") is None, r.text[:200]
+        r = await _upload(s, s["r1"], b"ftypheic" + bytes(64), name="IMG_2.HEIC", content_type="image/heic")
+        assert r.status_code == 201 and r.json()["content_type"] == "image/heic", r.text[:200]
+        assert len(_stored(_files)) == 7
     finally:
         await _close(s["engine"], w)
 
@@ -68,8 +73,9 @@ async def test_03_the_size_is_the_main_computers_and_a_large_body_is_refused_bef
         r = await _call(w, s["tok"], "POST", f"/api/v2/conversations/{s['r1']}/attachments", json={"content_base64": "A" * 4096, "name": "a.bin", "content_type": "application/octet-stream"})
         assert r.status_code == 413 and opened == [], r.text[:200]
         assert (await _upload(s, s["r1"], b"x" * 1024, name="edge.bin", content_type="application/octet-stream")).status_code == 201
+        opened.clear()
         assert (await _upload(s, s["r1"], b"x" * 1025, name="over.bin", content_type="application/octet-stream")).status_code == 413
-        assert len(_stored(_files)) == 1
+        assert opened == [] and len(_stored(_files)) == 1                                           # (one byte over: refused from the letters, to the byte, before it is opened)
         # (the real number, not the test's: the main computer's 100 MB — also pinned in test_5232_paired_file_unit)
         monkeypatch.undo()
         from app.services.attachment_limits import HUMAN_ATTACHMENT_MAX_BYTES
