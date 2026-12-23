@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import koMessages from '../../../messages/ko.json';
 import { RealtimeProvider } from '@/components/realtime-provider';
 import { ConnectionLostBanner } from './connection-lost-banner';
+import { fetchWithAuth } from '@/lib/db/client';
+import { resetSessionExpired, signalSessionExpired } from '@/lib/auth/session-expired-signal';
+
+vi.mock('@/lib/db/client', () => ({ fetchWithAuth: vi.fn() })); // (the question «is the session still there»)
 
 class GivenEventSource {
   static readonly CONNECTING = 0;
@@ -19,7 +23,8 @@ class GivenEventSource {
   onerror: (() => void) | null = null;
   constructor(readonly url: string) { GivenEventSource.all.push(this); }
   addEventListener() { /* no named event is sent here */ }
-  close() { /* nothing to end */ }
+  closed = false;
+  close() { this.closed = true; }
 }
 const newest = () => GivenEventSource.all[GivenEventSource.all.length - 1];
 
@@ -27,14 +32,16 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   GivenEventSource.all = [];
+  refreshed.mockReset(); vi.mocked(fetchWithAuth).mockReset();
   vi.useFakeTimers(); // a retry after a failure never comes by itself
   vi.stubGlobal('EventSource', GivenEventSource);
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); resetSessionExpired(); });
 
+const refreshed = vi.fn();
 const draw = async (member: string | null, polling = false) => {
-  const banner = <ConnectionLostBanner polling={polling} onRefresh={() => undefined} />;
+  const banner = <ConnectionLostBanner polling={polling} onRefresh={refreshed} />;
   await act(async () => {
     root.render(<NextIntlClientProvider locale="ko" messages={koMessages}>{member ? <RealtimeProvider currentTeamMemberId={member}>{banner}</RealtimeProvider> : banner}</NextIntlClientProvider>);
   });
@@ -73,5 +80,69 @@ describe('the strip above the chats (story #5215)', () => {
   it('outside a provider the words are the ones it always had', async () => {
     await draw(null);
     expect(words()).toBe('연결이 끊겼어요');
+  });
+});
+
+describe('«새로고침» on the strip also connects again at once (story #5215)', () => {
+  const tries = () => GivenEventSource.all.length;
+  const press = () => act(async () => { container.querySelector('button')!.click(); });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  /** the browser gives the stream up (a 503): the session is asked about, then the next try is waited for */
+  const refused = () => act(async () => { newest().readyState = 2; newest().onerror?.(); });
+  const session = (ok = true) => { let answer: () => void = () => undefined; vi.mocked(fetchWithAuth).mockReturnValueOnce(new Promise((r) => { answer = () => r({ ok } as Response); })); return () => act(async () => { answer(); }); };
+  /** four tries that failed: the next one is at least 24 s away */
+  const longOutage = async () => {
+    await draw('me-1'); await opens();
+    for (let i = 0; i < 4; i += 1) { await fails(); if (i < 3) await wait(10_000); }
+    expect(tries()).toBe(4); await wait(20_000); expect(tries()).toBe(4);
+  };
+
+  it('⭐the wait is dropped: one try at once, the refresh of the messages with it, and no second try when the old wait would have ended', async () => {
+    await longOutage();
+    await press();
+    expect(tries()).toBe(5); expect(refreshed).toHaveBeenCalledTimes(1);
+    await opens(); await wait(60_000);
+    expect(tries()).toBe(5); expect(newest().closed).toBe(false);
+  });
+  it('⭐pressed again while that try is under way, or once the stream is open: no further try, the messages are still refreshed', async () => {
+    await longOutage();
+    await press(); await press(); await press();
+    expect(tries()).toBe(5); expect(refreshed).toHaveBeenCalledTimes(3);
+    await opens(); await press();
+    expect(tries()).toBe(5); expect(newest().closed).toBe(false);
+  });
+  it('⭐the window came back to the front and is connecting already: a press does not end that try', async () => {
+    await longOutage();
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(tries()).toBe(5); const going = newest();
+    await press();
+    expect(tries()).toBe(5); expect(going.closed).toBe(false); expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+  it('⭐a try asked for that fails too does not shorten the waits: the next one is again at least 24 s away', async () => {
+    await longOutage();
+    await press(); await fails();
+    await wait(23_000); expect(tries()).toBe(5);
+    await wait(14_000); expect(tries()).toBe(6);
+  });
+  it('⭐pressed while the session is being asked about: no try before the answer, one right after it, and only one', async () => {
+    await longOutage(); await press();
+    const answered = session(); await refused();
+    await press(); await press();
+    expect(tries()).toBe(5);
+    await answered();
+    expect(tries()).toBe(6);
+    // the press was used up: the next failure waits as before
+    const again = session(); await refused(); await again();
+    expect(tries()).toBe(6); await wait(23_000); expect(tries()).toBe(6);
+  });
+  it('the session is gone: no try, however often it is pressed', async () => {
+    await longOutage(); await press();
+    const answered = session(false); await refused(); await press();
+    signalSessionExpired(); await answered(); await press(); await wait(60_000);
+    expect(tries()).toBe(5);
+  });
+  it('outside a provider the button only refreshes', async () => {
+    await draw(null); await press();
+    expect(refreshed).toHaveBeenCalledTimes(1); expect(tries()).toBe(0);
   });
 });

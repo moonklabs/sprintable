@@ -71,6 +71,9 @@ export interface SseMultiplexerHandle {
    * (`createSseLivenessTracker` · 지금 소스의 활동만 셈)과 **같은 값**이다 — 소비처가 «SSE가 대신하는 자원»의 포커스 재조회를 생략할지 이것으로
    * 가른다(규칙 사본 0). 호출 시점 값(리액티브 아님). 죽었거나 끊겼던 뒤엔 false → 소비처는 재조회를 유지한다(정확성 우선). */
   isAlive: () => boolean;
+  /** story #5215 — a person asked for the connection now: the wait for the next try is dropped and one try is made at once. While a try is under way or the stream is open, nothing happens; while the session is being
+   * asked about, the try is made as soon as that answer is in. The waits themselves (1 · 3 · 8 · 30 s) stay as they are. */
+  connectNow: () => void;
 }
 
 export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerHandle {
@@ -85,6 +88,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
   const esRef = useRef<EventSource | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastEventIdRef = useRef<string | null>(null);
+  const connectNowRef = useRef<() => void>(() => undefined);
   // story #4252 — 이 커넥션이 최근에 무엇이든 받았는지(open · heartbeat · 이벤트). focus 때 살아 있는 커넥션을 끊지 않는 판정용.
   const livenessRef = useRef(createSseLivenessTracker());
   // story #2940 카디르 QA(PR#3388) HIGH — memberId가 진짜로 바뀐 재실행(마운트가
@@ -153,6 +157,8 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
     // 확실히 태운다. onError를 거치지 않은 강제 재연결이라 backoff 내부 상태는 그대로 두고
     // (실패 카운트·healthy-cycle 판정 오염 방지) 이 자리에서만 별도로 신호한다.
     let pendingForcedReconnect = false;
+    let askingSession = false;
+    let askedNow = false; // (story #5215: pressed while the session was being asked about)
 
     const connect = () => {
       if (closed) return;
@@ -204,14 +210,25 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
             retryTimerRef.current = null;
             connect();
           }, delay);
+          if (askedNow) connectNowRef.current();
         };
         if (wasFatal) {
           // 세션이 죽었으면 재시도하지 않는다(fetchWithAuth가 SessionExpiredDialog를 이미 띄웠다).
-          void isSessionAlive().then((alive) => { if (alive) scheduleRetry(); });
+          askingSession = true;
+          void isSessionAlive().then((alive) => { askingSession = false; if (alive) scheduleRetry(); askedNow = false; });
           return;
         }
         scheduleRetry();
       };
+    };
+
+    connectNowRef.current = () => {
+      if (esRef.current) return; // open, or a try is under way
+      if (askingSession) { askedNow = true; return; }
+      if (!retryTimerRef.current) return;
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+      connect();
     };
 
     connect();
@@ -248,6 +265,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
 
     return () => {
       closed = true;
+      connectNowRef.current = () => undefined;
       setConnected(false);
       setWasConnected(false);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -284,6 +302,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
   // `connected`가 몇 번을 토글해도 핸들 참조는 그대로라, 이 핸들을 effect deps에 둔
   // 소비처가 재연결마다 구독을 해지·재구독하는 일이 없다.
   const isAlive = useCallback(() => livenessRef.current.isAlive(esRef.current?.readyState), []);
+  const connectNow = useCallback(() => connectNowRef.current(), []);
   return useMemo(() => ({
     subscribe,
     subscribeMessage,
@@ -291,5 +310,6 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
     get connected() { return connectedRef.current; },
     get wasConnected() { return wasConnectedRef.current; },
     isAlive,
-  }), [subscribe, subscribeMessage, subscribeReconnect, isAlive]);
+    connectNow,
+  }), [subscribe, subscribeMessage, subscribeReconnect, isAlive, connectNow]);
 }
