@@ -129,24 +129,30 @@ async def test_06_an_organization_admin_sees_the_whole_organization_the_persons_
         await _close(sc["engine"], w)
 
 
-async def test_07_the_other_routes_of_the_group_still_refuse_a_gateway_session():
+async def test_07_every_other_route_of_the_group_still_refuses_a_gateway_session():
+    """walked from the server's own route table, not from a list written here: a route added to /api/v2/projects later is judged too"""
+    import re
+
+    from app.main import app
+
     sc = await _scene(); w = sc["w"]
     try:
-        p = sc["p"]
-        for method, path, body in (
-            ("POST", "/api/v2/projects", {"name": "x"}),
-            ("GET", f"/api/v2/projects/{p}", None),
-            ("PATCH", f"/api/v2/projects/{p}", {"name": "x"}),
-            ("DELETE", f"/api/v2/projects/{p}", None),
-            ("GET", f"/api/v2/projects/{p}/access", None),
-            ("POST", f"/api/v2/projects/{p}/access", {}),
-            ("GET", f"/api/v2/projects/{p}/access-candidates", None),
-            ("GET", f"/api/v2/projects/{p}/gate-config", None),
-            ("GET", f"/api/v2/projects/{p}/repeat-schedules", None),
-        ):
-            r = await _call(w, sc["tok"], method, path, json=body)
-            assert r.status_code == 403 and _word(r) == "gateway_route_not_allowed", (method, path, r.status_code, r.text[:200])
+        walked = []
+        for route in app.routes:
+            path = getattr(route, "path", "")
+            if not (path == "/api/v2/projects" or path.startswith("/api/v2/projects/")):
+                continue
+            for method in sorted((getattr(route, "methods", None) or set()) - {"HEAD", "OPTIONS"}):
+                if (method, path) == ("GET", "/api/v2/projects"):
+                    continue                       # the one row (test_01 … test_06)
+                url = re.sub(r"\{[^}]+\}", lambda _m: str(uuid.uuid4()), path)
+                r = await _call(w, sc["tok"], method, url, json=None if method in ("GET", "DELETE") else {})
+                assert r.status_code == 403 and _word(r) == "gateway_route_not_allowed", (method, path, r.status_code, r.text[:200])
+                walked.append((method, path))
+        # the walk is not empty: create, one project (read · change · delete) and the access lines are among what was walked
+        assert ("POST", "/api/v2/projects") in walked and {m for m, _p in walked} >= {"GET", "POST", "PATCH", "DELETE"}, walked
+        assert any(p.endswith("/access") for _m, p in walked), walked
         # control: the project of the person is still there afterwards
-        assert str(p) in (await _call(w, sc["tok"], "GET", "/api/v2/projects")).text
+        assert str(sc["p"]) in (await _call(w, sc["tok"], "GET", "/api/v2/projects")).text
     finally:
         await _close(sc["engine"], w)
