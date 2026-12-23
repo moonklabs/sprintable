@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { Banner } from '@/components/ds/banner';
+import { Button } from '@/components/ds/button';
 import { Icon } from '@/components/ds/icon';
 import { fetchWithAuth } from '@/lib/db/client';
 import { useFileSaver } from '@/lib/chat-only-screen';
@@ -27,8 +29,6 @@ function sizeText(bytes: number | undefined, locale: string): string | null {
   while (n >= 1024 && u < units.length - 1) { n /= 1024; u++; }
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: u === 0 ? 0 : 1 }).format(n)} ${units[u]}`;
 }
-
-const BTN = 'inline-flex items-center rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground hover:bg-ds-surface-soft disabled:opacity-60 touch:min-h-ds-touch touch:min-w-ds-touch';
 
 export function ReceivedFile({ conversationId, messageId, index, name, size, locale }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string }) {
   const t = useTranslations('chats');
@@ -61,24 +61,24 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
   const meta = sizeText(size, locale);
   return (
     <div data-testid="received-file" className="min-w-0 max-w-full rounded-ds-bubble border border-ds-line px-3.5 py-2.5 text-sm text-ds-ink-2 [overflow-wrap:anywhere]">
-      <p className="m-0 flex items-center gap-1.5 text-foreground">
+      <p className="m-0 flex items-center gap-1.5 text-ds-ink">
         <Icon name="attach_file" size="sm" className="shrink-0" />
         <span className="min-w-0">{name}{meta ? <span className="ml-1.5 text-ds-small text-ds-ink-2">{meta}</span> : null}</span>
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {(state.at === 'idle' || state.at === 'failed') && (
-          <button type="button" className={BTN} aria-label={`${t('chatFileReceive')} · ${name}`} onClick={() => void receive()}>{t('chatFileReceive')}</button>
+          <Button type="button" size="md" aria-label={`${t('chatFileReceive')} · ${name}`} onClick={() => void receive()}>{t('chatFileReceive')}</Button>
         )}
         {state.at === 'receiving' && <span role="status" className="text-ds-small">{t('chatFileReceiving', { percent: Math.min(100, Math.floor((state.done / Math.max(1, state.of)) * 100)) })}</span>}
         {state.at === 'ready' && state.openable && (
-          <button type="button" className={BTN} aria-label={`${t('chatFileOpen')} · ${name}`} onClick={() => void once(async () => { let ok = false; try { ok = await saver.open(state.id); } catch { ok = false; } setState({ ...state, opened: ok }); })}>{t('chatFileOpen')}</button>
+          <Button type="button" size="md" aria-label={`${t('chatFileOpen')} · ${name}`} onClick={() => void once(async () => { let ok = false; try { ok = await saver.open(state.id); } catch { ok = false; } setState({ ...state, opened: ok }); })}>{t('chatFileOpen')}</Button>
         )}
         {state.at === 'ready' && (
-          <button type="button" className={BTN} aria-label={`${t('chatFileReveal')} · ${name}`} onClick={() => void once(async () => { try { await saver.reveal(state.id); } catch { /* the app says nothing more: the person may press again */ } })}>{t('chatFileReveal')}</button>
+          <Button type="button" size="md" aria-label={`${t('chatFileReveal')} · ${name}`} onClick={() => void once(async () => { try { await saver.reveal(state.id); } catch { /* the app says nothing more: the person may press again */ } })}>{t('chatFileReveal')}</Button>
         )}
       </div>
-      {state.at === 'failed' && <p role="alert" className="m-0 mt-2 text-ds-small">{state.why === 'bad_sum' ? t('chatFileBadSum') : state.why === 'too_large' ? t('chatFileTooLarge') : t('chatFileFailed')}</p>}
-      {state.at === 'ready' && state.opened === false && <p role="alert" className="m-0 mt-2 text-ds-small">{t('chatFileNotOpened')}</p>}
+      {state.at === 'failed' && <div className="mt-2"><Banner tone="failed">{state.why === 'bad_sum' ? t('chatFileBadSum') : state.why === 'too_large' ? t('chatFileTooLarge') : t('chatFileFailed')}</Banner></div>}
+      {state.at === 'ready' && state.opened === false && <div className="mt-2"><Banner tone="failed">{t('chatFileNotOpened')}</Banner></div>}
     </div>
   );
 }

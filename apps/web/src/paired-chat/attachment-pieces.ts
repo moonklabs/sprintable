@@ -17,6 +17,7 @@ export type { PieceAnswer, ReceivedFile, Result, Saver };
 type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
 const HEX64 = /^[0-9a-f]{64}$/;
+const MAX_LETTERS = Math.ceil(PIECE_BYTES / 3) * 4;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 function bytesOf(letters: string): Uint8Array | null {
@@ -54,7 +55,7 @@ export async function receiveFile(o: { fetchIt: Fetch; conversationId: string; m
       const a = got.answer as Record<string, unknown> | null;
       if (a === null || typeof a !== 'object') return await stop('failed');
       if (n === 0) {
-        if (a.kind === 'meta' && a.reason === 'too_large') return await stop('too_large');
+        if (a.kind === 'meta' && a.reason === 'too_large' && Number.isSafeInteger(a.size) && (a.size as number) > FILE_MAX_BYTES) return await stop('too_large'); // (only the main computer's own 100 MB cap counts: an older server says `too_large` for its picture cap at a size far below it → its old line)
         if (a.kind !== 'piece') return await stop('not_available'); // (an old main computer or server: the old answer comes back with no `piece`)
       } else if (a.kind !== 'piece') return await stop('failed');
       const { name, content_type: contentType, size, of, sum } = a as { name?: unknown; content_type?: unknown; size?: unknown; of?: unknown; sum?: unknown };
@@ -62,10 +63,10 @@ export async function receiveFile(o: { fetchIt: Fetch; conversationId: string; m
       if (n === 0) {
         if (typeof sum !== 'string' || !HEX64.test(sum) || of !== Math.max(1, Math.ceil((size as number) / PIECE_BYTES))) return await stop('failed');
         first = { name, contentType, size: size as number, of: of as number, sum };
+        begun = true; // (before the call: a `begin` that stages a file and then throws must still be told to drop it)
         await saver.begin(id, { ...first });
-        begun = true;
       } else if (first === null || name !== first.name || contentType !== first.contentType || size !== first.size || of !== first.of || (sum !== null && sum !== undefined)) return await stop('failed');
-      const bytes = typeof a.data_base64 === 'string' ? bytesOf(a.data_base64) : null;
+      const bytes = typeof a.data_base64 === 'string' && a.data_base64.length <= MAX_LETTERS ? bytesOf(a.data_base64) : null; // (the letters are measured before they are decoded: a hostile answer cannot make the page decode a huge one)
       if (bytes === null || first === null || bytes.length !== pieceLength(first.size, n)) return await stop('failed');
       await saver.piece(id, n, bytes);
       onProgress?.(n + 1, first.of);

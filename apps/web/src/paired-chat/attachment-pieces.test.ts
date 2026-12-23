@@ -124,6 +124,26 @@ describe('receiveFile (story 5232 C)', () => {
     expect(log).toEqual([`begin r1 회의록 12월.pdf 0 1 ${SUM}`, 'piece 0', 'finish']);
   });
 
+  it('an older server that says «too large» for its picture cap (far below 100 MB) keeps the old line, not a «too large» row', async () => {
+    const m = mainComputer(fileOf(10), { tweak: () => ({ kind: 'meta', name: 'a.jpg', content_type: 'video/mp4', size: 31 * 1024 * 1024, reason: 'too_large' }) });
+    expect(await run(m, saver().s)).toEqual({ ok: false, why: 'not_available' });
+  });
+
+  it('a piece whose letters are longer than a piece can be is refused before they are decoded', async () => {
+    const m = mainComputer(fileOf(100), { tweak: (_n, a) => ({ ...a, data_base64: 'A'.repeat(PIECE_BYTES * 2) }) });
+    const { s } = saver(); const atob0 = vi.spyOn(globalThis, 'atob');
+    expect(await run(m, s)).toEqual({ ok: false, why: 'failed' });
+    expect(atob0).not.toHaveBeenCalled();
+    atob0.mockRestore();
+  });
+
+  it('a `begin` that throws after it staged a file is told to drop it', async () => {
+    const m = mainComputer(fileOf(100)); const { s, log } = saver();
+    (s.begin as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => { throw new Error('disk full'); });
+    expect(await run(m, s)).toEqual({ ok: false, why: 'failed' });
+    expect(log).toEqual(['abort']);
+  });
+
   it('a main computer that says the file is over 100 MB (or the count is far beyond its size) is refused before the saver begins', async () => {
     for (const bad of [{ size: FILE_MAX_BYTES + 1, of: Math.ceil((FILE_MAX_BYTES + 1) / PIECE_BYTES) }, { size: 71_680_000_000, of: 100_000 }, { size: -1, of: 1 }, { size: 1.5, of: 1 }]) {
       const m = mainComputer(fileOf(10), { tweak: (n, a) => (n === 0 ? { ...a, ...bad } : a) }); const { s } = saver();
