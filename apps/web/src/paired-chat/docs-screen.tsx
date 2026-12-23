@@ -119,7 +119,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
               <ul className="m-0 list-none p-0">
                 {docs.value.map((d) => (
                   <li key={d.id}>
-                    <Button type="button" variant={open?.id === d.id ? 'secondary' : 'quiet'} aria-current={open?.id === d.id ? 'true' : undefined} onClick={() => openDoc(d.id, d.title)} data-testid="paired-docs-row" className="w-full justify-start">
+                    <Button type="button" variant={open?.id === d.id ? 'secondary' : 'quiet'} aria-current={open?.id === d.id ? 'true' : undefined} onClick={() => openDoc(d.id, d.title)} data-testid="paired-docs-row" className="w-full justify-start focus-visible:ring-inset">
                       <span title={d.title} className="min-w-0 truncate">{d.title || t('chatOnlyDocsUntitled')}</span>
                     </Button>
                   </li>
