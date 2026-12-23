@@ -90,6 +90,13 @@ describe('«새로고침» on the strip also connects again at once (story #5215
   /** the browser gives the stream up (a 503): the session is asked about, then the next try is waited for */
   const refused = () => act(async () => { newest().readyState = 2; newest().onerror?.(); });
   const session = (ok = true) => { let answer: () => void = () => undefined; vi.mocked(fetchWithAuth).mockReturnValueOnce(new Promise((r) => { answer = () => r({ ok } as Response); })); return () => act(async () => { answer(); }); };
+  const comeBack = async (how: string) => {
+    if (how === 'focus') { await act(async () => { window.dispatchEvent(new Event('focus')); }); return; }
+    const seen = vi.spyOn(document, 'visibilityState', 'get');
+    seen.mockReturnValue('hidden'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await wait(3_500); seen.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    seen.mockRestore();
+  };
   /** four tries that failed: the next one is at least 24 s away */
   const longOutage = async () => {
     await draw('me-1'); await opens();
@@ -113,10 +120,34 @@ describe('«새로고침» on the strip also connects again at once (story #5215
   });
   it('⭐the window came back to the front and is connecting already: a press does not end that try', async () => {
     await longOutage();
-    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await comeBack('focus');
     expect(tries()).toBe(5); const going = newest();
     await press();
     expect(tries()).toBe(5); expect(going.closed).toBe(false); expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+  it.each(['focus', 'visibility'])('⭐the window came back (%s) while a try was waited for: the stream it opens is the only one, and it is still open when the old wait would have ended', async (how) => {
+    await longOutage();
+    await comeBack(how);
+    expect(tries()).toBe(5); const going = newest();
+    await opens(); await wait(40_000);
+    expect(tries()).toBe(5); expect(going.closed).toBe(false);
+  });
+  it('⭐the window came back while the session was being asked about: the late «still there» starts no wait that would end the new stream', async () => {
+    await longOutage(); await press();
+    const answered = session(); await refused();
+    await wait(4_000); await comeBack('focus');
+    expect(tries()).toBe(6); const going = newest(); await opens();
+    await press(); await answered(); await wait(40_000);
+    expect(tries()).toBe(6); expect(going.closed).toBe(false);
+    await fails(); expect(tries()).toBe(6); // (that press is over too: this failure waits like any other)
+  });
+  it('⭐one press is one try, also when the window came back in between and that stream fails again and again', async () => {
+    await longOutage(); await press();
+    const answered = session(); await refused();
+    await press(); await wait(4_000); await comeBack('focus');
+    expect(tries()).toBe(6);
+    await fails(); expect(tries()).toBe(7); // the press
+    await fails(); await answered(); await wait(23_000); expect(tries()).toBe(7);
   });
   it('⭐a try asked for that fails too does not shorten the waits: the next one is again at least 24 s away', async () => {
     await longOutage();

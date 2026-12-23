@@ -162,6 +162,9 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
 
     const connect = () => {
       if (closed) return;
+      // story #5215 — whoever connects (the wait's end · the page or the window back · a person) ends the wait: a timer left behind would end this stream later and open another.
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
       esRef.current?.close();
 
       const url = new URL('/api/event-stream', window.location.origin);
@@ -204,13 +207,11 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
         const scheduleRetry = () => {
           // story #4797(codex) — 이 effect가 이미 정리됐으면(memberId가 비거나 바뀜) 재시도를 걸지 않는다: 세션 확認(`isSessionAlive`)은 비동기라 cleanup 뒤에 끝날 수 있고,
           // retryTimerRef는 effect 실행들이 같이 쓰므로 낡은 타이머가 새 스트림의 재시도(`if (retryTimerRef.current) return`)를 막아 SSE가 끊긴 채 남는다.
-          if (closed || retryTimerRef.current) return;
+          // story #5215 — 세션을 확認하는 사이에 새 스트림이 섰으면(창 복귀 등) 타이머를 걸지 않는다: 그 스트림이 끊기면 제 onerror가 건다.
+          if (closed || retryTimerRef.current || esRef.current) return;
           const delay = backoff.onError();
-          retryTimerRef.current = setTimeout(() => {
-            retryTimerRef.current = null;
-            connect();
-          }, delay);
-          if (askedNow) connectNowRef.current();
+          if (askedNow) { askedNow = false; connect(); return; } // (one press, one try)
+          retryTimerRef.current = setTimeout(connect, delay);
         };
         if (wasFatal) {
           // 세션이 죽었으면 재시도하지 않는다(fetchWithAuth가 SessionExpiredDialog를 이미 띄웠다).
@@ -222,13 +223,9 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
       };
     };
 
-    connectNowRef.current = () => {
-      if (esRef.current) return; // open, or a try is under way
-      if (askingSession) { askedNow = true; return; }
-      if (!retryTimerRef.current) return;
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-      connect();
+    connectNowRef.current = () => { // (no wait and no question = open, or a try is under way: nothing to do)
+      if (askingSession) askedNow = true;
+      else if (retryTimerRef.current) connect();
     };
 
     connect();
