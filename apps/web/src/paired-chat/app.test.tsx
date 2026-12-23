@@ -298,18 +298,48 @@ describe('[SID:5228] the cards of a story and of a document', () => {
     expect(text()).toContain('보통 글'); // the room around them is still drawn
   });
 
-  it('⭐a pairing of the WHOLE organization (no project) asks for no document body either, and the pane does not say «another project»', async () => {
+  it('⭐a pairing of the WHOLE organization (no project) asks the server for the body of a document of any project: the one it may read opens, the one the server answers «no document» to ends at that card', async () => {
     answerCards();
+    meAnswers = [() => json({ data: { ...ME, project_id: null, project_name: null } }), () => json({ data: { ...ME, project_id: null, project_name: null } })];
+    extra['/api/docs'] = (url) => (url.includes('project_id=ffffffff-ffff-4fff-8fff-ffffffffffff')
+      ? json({ error: { code: 'NOT_FOUND' } }, 404)
+      : json({ data: { id: DOC, title: '계획 문서', slug: 'slug-1', content: '문서 본문 한 줄', project_id: ME.project_id } }));
+    extraLines = [agentLine(11, '문서 카드', { card: { kind: 'doc', ref: DOC } }), agentLine(12, '먼 문서', { card: { kind: 'doc', ref: DOC_FAR } })];
+    await open(`/chats/${ROOM}`);
+    const [near, far] = [...document.querySelectorAll('[data-testid="chat-card-doc"]')] as HTMLElement[];
+    await act(async () => { (near!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(text()).toContain('문서 본문 한 줄');
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=slug-1`)).toBe(true);
+    await act(async () => { (far!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.some((a) => a.url.startsWith('/api/docs?project_id=ffffffff-ffff-4fff-8fff-ffffffffffff'))).toBe(true);
+    expect(document.querySelector('[data-testid="on-main-computer-doc"]')).toBeNull(); // the page did not decide it was «elsewhere»: the server answered, and the room around still works
+    expect(text()).toContain('보통 글');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a pairing of the WHOLE organization never sends a project id the gateway would refuse (not a canonical lower-case id): no body request, the pane says it is on the main computer', async () => {
+    answerCards();
+    extra['/api/docs/preview'] = () => json(docPreview(DOC, 'NOT-A-CANONICAL-ID', '계획 문서'));
     meAnswers = [() => json({ data: { ...ME, project_id: null, project_name: null } })];
     extraLines = [agentLine(11, '문서 카드', { card: { kind: 'doc', ref: DOC } })];
     await open(`/chats/${ROOM}`);
     await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
     await settle();
     expect(asked.filter((a) => a.url.startsWith('/api/docs?'))).toEqual([]);
-    const line = document.querySelector('[data-testid="on-main-computer-doc"]')?.textContent ?? '';
-    expect(line).toContain('본체 컴퓨터');
-    expect(line).not.toContain('다른 프로젝트');
+    expect(document.querySelector('[data-testid="on-main-computer-doc"]')?.textContent).toContain('본체 컴퓨터');
     expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a pairing bound to ONE project never asks for a document of another project (the gateway would refuse it and hold the screen for 5 s)', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '먼 문서', { card: { kind: 'doc', ref: DOC_FAR } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.filter((a) => a.url.startsWith('/api/docs?'))).toEqual([]);
+    expect(document.querySelector('[data-testid="on-main-computer-doc"]')).not.toBeNull();
   });
 
   it('⭐a REFUSED card of a story or a document keeps the line: its words would ask for the team members, rows the table does not carry', async () => {
