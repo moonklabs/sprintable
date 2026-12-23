@@ -42,7 +42,7 @@ import { useEntityPicker } from '@/hooks/use-entity-picker';
 import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-show-as-card';
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
-import { sayElsewhere, useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { insidePhoneApp, sayElsewhere, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { bodyWithPicturesFits, PICTURES_PER_MESSAGE, pictureTrouble, type PictureTrouble } from '@/lib/paired-composer';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
@@ -253,7 +253,7 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // ended within 150 ms of a blur left it running after the file, where `window` was already gone (CI «window is not defined»)
   const blurCloseTimer = useRef<number | null>(null);
   useEffect(() => () => { if (blurCloseTimer.current !== null) window.clearTimeout(blurCloseTimer.current); }, []);
-  const [isTouchDevice] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  const [isTouchDevice] = useState(() => insidePhoneApp() || (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)); // (story 5227: a phone's web view may name a finer pointer first — the phone app is a touch screen whatever it says)
   // story #2032 AC2/AC3: 대화별 초안 복원 — 마운트 시 1회, 리마운트당 재평가.
   // story 4906 — AFTER the mount, not in the useState initializer: the server draws the box without a draft (there is no localStorage there), and a first client render that reads the
   // draft differs from that HTML — React does not patch an attribute that differs, so on a reload the box showed the draft while [보내기] stayed `disabled` (measured on dev: React's prop

@@ -86,6 +86,14 @@ describe('ChatInput — 진입 시 자동 포커스(story #2032 AC1)', () => {
     });
     expect(document.activeElement).not.toBe(textarea());
   });
+
+  it('⭐inside the phone app the box waits for a tap, whatever pointer its web view names (story 5227)', async () => {
+    vi.stubGlobal('PairedRoad', {}); // (the port the app puts on its page · the pointer is «fine» here)
+    await act(async () => {
+      root.render(withIntl(<ChatInput threadId="c1" onSend={vi.fn()} />));
+    });
+    expect(document.activeElement).not.toBe(textarea()); // reverted → focused → RED
+  });
 });
 
 describe('ChatInput — 대화별 임시저장(story #2032 AC2/AC3/AC6)', () => {
