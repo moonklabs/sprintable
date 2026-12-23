@@ -393,7 +393,9 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
     assert by[("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")]["allowed"] == ["value"]
     # no write row carries more than the design's upload cap
     # (a message is the one that is longer: four data frames of the relay instead of one — story 5215; the server's own limit of a message is 128 KiB)
-    assert {k: v for k, v in ((f'{r["method"]} {r["path"]}', r["body_cap_bytes"]) for r in c["allow"] if r["kind"] == "write") if v != 16358} == {"POST /api/conversations/{conversation_id}/messages": 4 * 16358}
+    # (story 5228 AC7: the two doc writes carry the same four records — 11.5% of the organization's documents are over one record, 1.1% over four, measured 12-23; the editor refuses the rest before it sends)
+    assert {k: v for k, v in ((f'{r["method"]} {r["path"]}', r["body_cap_bytes"]) for r in c["allow"] if r["kind"] == "write") if v != 16358} == {
+        "POST /api/conversations/{conversation_id}/messages": 4 * 16358, "POST /api/docs": 4 * 16358, "PATCH /api/docs/{id}": 4 * 16358}
     from app.models.conversation import MESSAGE_CONTENT_MAX_BYTES
     assert 4 * 16358 < MESSAGE_CONTENT_MAX_BYTES
 
@@ -475,6 +477,8 @@ ACTIVE_ROWS = {
     ("GET", "/api/me"),
     # story 5228: which projects are the person's (a whole-organization binding needs one to open the docs of a project), from the server tests of 5228
     ("GET", "/api/projects"),
+    # story 5228 (AC7): the two doc writes the documents screen's editor sends — create · edit (its idempotency and scope cells filled from the server tests of 5216 C2 and 5228); the doc comment write stays off
+    ("POST", "/api/docs"), ("PATCH", "/api/docs/{id}"),
 }
 # story 5215: the one row whose bound key may be absent, and only for a binding of the whole organization (which has no project to name)
 OMITTABLE_WHOLE_ORG = {("GET", "/api/conversations"): ["project_id"]}
