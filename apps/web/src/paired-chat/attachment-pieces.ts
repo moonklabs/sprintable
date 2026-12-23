@@ -73,7 +73,8 @@ export async function receiveFile(o: { fetchIt: Fetch; conversationId: string; m
     if (first === null || signal?.aborted) return await stop('failed');
     const done = await saver.finish(id);
     if (done.ok && signal?.aborted) return await stop('failed'); // (the person left while the app was finishing: what it holds is dropped, not left behind)
-    return done.ok ? { ok: true, id, name: first.name, contentType: first.contentType, size: first.size, openable: done.openable } : { ok: false, why: done.why };
+    if (!done.ok) return done.why === 'bad_sum' ? { ok: false, why: 'bad_sum' } : await stop('failed'); // (`bad_sum`: the app has already deleted it; any other failed finish: the app is told to drop what it may still hold)
+    return { ok: true, id, name: first.name, contentType: first.contentType, size: first.size, openable: done.openable };
   } catch {
     return await stop('failed');
   }

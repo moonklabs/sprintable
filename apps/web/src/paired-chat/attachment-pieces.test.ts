@@ -132,11 +132,27 @@ describe('receiveFile (story 5232 C)', () => {
     }
   });
 
+  it('a finish that fails (not bad_sum) tells the app to drop what it may still hold, once; bad_sum does not (the app has deleted it)', async () => {
+    const m = mainComputer(fileOf(100)); const a = saver({ ok: false, why: 'failed' });
+    expect(await run(m, a.s)).toEqual({ ok: false, why: 'failed' });
+    expect(a.log.filter((l) => l === 'abort')).toHaveLength(1);
+    const b = saver({ ok: false, why: 'bad_sum' });
+    expect(await run(mainComputer(fileOf(100)), b.s)).toEqual({ ok: false, why: 'bad_sum' });
+    expect(b.log).not.toContain('abort');
+  });
+
+  it('a file of exactly the cap is received, piece after piece', async () => {
+    const m = mainComputer(new Uint8Array(FILE_MAX_BYTES)); const { s, log } = saver();
+    expect((await run(m, s)).ok).toBe(true);
+    expect(log.filter((l) => l.startsWith('piece'))).toHaveLength(Math.ceil(FILE_MAX_BYTES / PIECE_BYTES));
+  }, 60_000);
+
   it('a person who leaves while the app finishes: what the app holds is dropped, not left behind', async () => {
     const ctl = new AbortController(); const m = mainComputer(fileOf(100)); const { s, log } = saver();
     (s.finish as ReturnType<typeof vi.fn>).mockImplementation(async () => { ctl.abort(); return { ok: true, openable: true }; });
     expect(await run(m, s, ctl.signal)).toEqual({ ok: false, why: 'failed' });
     expect(log.at(-1)).toBe('abort');
+    expect(log.filter((l) => l === 'abort')).toHaveLength(1);
   });
 
   it('a person who leaves after the last piece, before finish, never reaches finish', async () => {

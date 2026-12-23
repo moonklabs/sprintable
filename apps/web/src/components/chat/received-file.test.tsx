@@ -63,6 +63,25 @@ describe('ReceivedFile (story 5232 C)', () => {
     expect(s.begin).toHaveBeenCalledTimes(1);
   });
 
+  it('a pending «열기» pressed twice reaches the app once; an app that throws does not leave the row stuck', async () => {
+    fetchWithAuth.mockImplementation(async () => answer(0, 1500));
+    const s = saver(); await show(s);
+    await press(/^받기/);
+    let release: (v: boolean) => void = () => undefined;
+    s.open.mockImplementationOnce(() => new Promise<boolean>((r) => { release = r; }));
+    const b = button(/^열기/)!;
+    await act(async () => { b.click(); b.click(); });
+    expect(s.open).toHaveBeenCalledTimes(1);
+    await act(async () => { release(true); await new Promise((r) => setTimeout(r, 0)); });
+    s.open.mockImplementationOnce(() => { throw new Error('native refused'); });       // (a throw at the call itself, not a rejected promise)
+    await press(/^열기/);
+    expect(alert()).toBe(koMessages.chats.chatFileNotOpened);
+    s.reveal.mockImplementationOnce(() => { throw new Error('native refused'); });
+    await press(/^폴더에서 보기/);
+    await press(/^폴더에서 보기/);
+    expect(s.reveal).toHaveBeenCalledTimes(2);                                         // (still pressable)
+  });
+
   it('a file the app does not call openable offers «폴더에서 보기» only', async () => {
     fetchWithAuth.mockImplementation(async () => answer(0, 1500));
     await show(saver({ ok: true, openable: false }));
