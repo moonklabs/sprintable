@@ -9,6 +9,7 @@ import ChatsPage from '@/app/(authenticated)/chats/page';
 import ConversationPage from '@/app/(authenticated)/chats/[conversation_id]/page';
 import { DashboardCtx } from '@/app/dashboard/dashboard-shell';
 import { ErrorState } from '@/components/ds/error-state';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ds/tabs';
 import { BottomDock } from '@/components/nav/bottom-dock';
 import { TopBar } from '@/components/nav/top-bar';
 import { TopBarProvider } from '@/components/nav/top-bar-context';
@@ -19,6 +20,8 @@ import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
 import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
 import { fetchMe } from '@/lib/me-client';
+import { PairedDocs } from './docs-screen';
+import { linkClaimed } from './link-claims';
 import { isChatPath } from './shims/navigation';
 
 /** who the paired person is — the main computer's `GET /api/me` for a paired session (`project_id` null = paired with the whole organization) */
@@ -44,6 +47,7 @@ function ElsewhereToast() {
       if (u.origin !== window.location.origin || isChatPath(u.pathname)) return;
       e.preventDefault();
       e.stopPropagation();
+      if (linkClaimed(u)) return; // (a screen that opens this address itself: the documents screen, for a link to a document)
       sayElsewhere('screen');
     };
     document.addEventListener('click', onClick, true);
@@ -53,7 +57,9 @@ function ElsewhereToast() {
 }
 
 export function Screens({ me }: { me: PairedMe }) {
+  const t = useTranslations('chats');
   const pathname = usePathname();
+  const [screen, setScreen] = useState<'chats' | 'docs'>('chats'); // story 5228: the documents are a second screen of this window (read only), not an address
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const room = /^\/chats\/[^/]+/.test(pathname);
   return (
@@ -69,10 +75,22 @@ export function Screens({ me }: { me: PairedMe }) {
           <TopBarProvider pathname={pathname}>
             {/* the list has its own heading: on a phone the bar above it would be an empty strip */}
             <SidebarProvider className="dashboard-shell-root h-svh" style={FRAME} open={false} data-topbar-hidden-phone={room ? undefined : ''}>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <div className={room ? 'contents' : 'hidden lg:contents'}><TopBar /></div>
-                <ChatsLayout>{room ? <ConversationPage /> : <ChatsPage />}</ChatsLayout>
-              </div>
+              <Tabs value={screen} onValueChange={(v) => setScreen(v === 'docs' ? 'docs' : 'chats')} className="min-w-0 flex-1">
+                {/* inside a room on a phone the room has the whole screen; the way to the documents is the list */}
+                <div className={room && screen === 'chats' ? 'hidden lg:block' : undefined}>
+                  <TabsList aria-label={t('chatOnlyTabsLabel')}>
+                    <TabsTrigger value="chats">{t('chatOnlyTabChats')}</TabsTrigger>
+                    <TabsTrigger value="docs">{t('chatOnlyTabDocs')}</TabsTrigger>
+                  </TabsList>
+                </div>
+                <TabsContent value="chats" keepMounted className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <div className={room ? 'contents' : 'hidden lg:contents'}><TopBar /></div>
+                  <ChatsLayout>{room ? <ConversationPage /> : <ChatsPage />}</ChatsLayout>
+                </TabsContent>
+                <TabsContent value="docs" className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <PairedDocs projectId={me.project_id} projectName={me.project_name} />
+                </TabsContent>
+              </Tabs>
               <BottomDock />
             </SidebarProvider>
           </TopBarProvider>
