@@ -711,7 +711,24 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     await press('paired-doc-edit-latest');
     expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
     expect((document.querySelector('[data-testid="paired-doc-edit-mine-text"]') as HTMLTextAreaElement).value).toContain('내가 쓴 글');
+    // (while that box is up, the state line must not say «saved»: the person's own words are NOT saved)
+    expect(docField('paired-doc-edit-status').textContent).toBe('내 글은 아직 저장 안 됐어요');
+    expect(text()).toContain('최신본을 불러오기 전에 쓴 글');
   }, 10_000);
+
+  it('⭐the box of «what I wrote before loading the latest» belongs to that one editor: leaving the document and opening it again shows no old box', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '앞 장면의 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    await press('paired-doc-edit-latest');
+    expect(document.querySelector('[data-testid="paired-doc-edit-mine"]')).not.toBeNull();
+    await act(async () => { tabChats().click(); }); await settle();
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(document.querySelector('[data-testid="paired-doc-edit-mine"]')).toBeNull();
+  }, 15_000);
 
   it('⭐the person may not edit this document (403): the text stays where it is, no further save is tried on its own, and leaving and coming back gives the text back', async () => {
     answerEdit({ patch: () => json({ error: { code: 'forbidden' } }, 403) });
@@ -763,7 +780,8 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     await openEditor();
     await writeInto(docField('paired-doc-edit-content'), 'a'.repeat(20_000));
     await press('paired-doc-edit-back');
-    expect(text()).toContain('본체 컴퓨터 앱을 업데이트하면 긴 문서도 고칠 수 있어요');
+    expect(document.querySelector('[data-testid="paired-doc-edit-banner"]')?.textContent).toMatch(/^저장하지 못했어요 — 본체 컴퓨터 앱을 업데이트하면 긴 문서도 고칠 수 있어요/);
+    expect(docField('paired-doc-edit-retry').textContent).toBe('본체 업데이트 뒤 다시 저장');
     expect(docField('paired-doc-edit-content').value.length).toBe(20_000);
   });
 

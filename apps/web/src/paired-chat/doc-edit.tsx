@@ -199,19 +199,19 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
   }
 
   const note: Record<Status, string | null> = {
-    saved: t('chatOnlyDocEditSaved'), unsaved: t('chatOnlyDocEditUnsaved'), saving: t('chatOnlyDocEditSaving'), conflict: null, forbidden: null, gone: null,
+    saved: mine ? t('chatOnlyDocEditMineUnsaved') : t('chatOnlyDocEditSaved'), unsaved: t('chatOnlyDocEditUnsaved'), saving: t('chatOnlyDocEditSaving'), conflict: null, forbidden: null, gone: null,
     toolong: null, oldmain: null, shrink: null, later: null, titleempty: null,
   };
   const banner: Partial<Record<Status, { tone: 'failed' | 'note'; text: string }>> = {
     conflict: { tone: 'failed', text: t('chatOnlyDocEditConflict') }, forbidden: { tone: 'failed', text: t('chatOnlyDocEditForbidden') }, gone: { tone: 'failed', text: t('chatOnlyDocEditGone') },
-    toolong: { tone: 'note', text: t('chatOnlyDocEditTooLong') }, oldmain: { tone: 'note', text: t('chatOnlyDocEditOldMain') }, shrink: { tone: 'note', text: t('chatOnlyDocEditShrink') },
+    toolong: { tone: 'note', text: t('chatOnlyDocEditTooLong') }, oldmain: { tone: 'failed', text: t('chatOnlyDocEditOldMain') }, shrink: { tone: 'note', text: t('chatOnlyDocEditShrink') },
     later: { tone: 'failed', text: t('chatOnlyDocEditLater') }, titleempty: { tone: 'note', text: t('chatOnlyDocEditTitleEmpty') },
   };
   const shown = banner[status];
   const action = status === 'conflict'
     ? <Button type="button" variant="secondary" onClick={() => { void loadLatest(); }} data-testid="paired-doc-edit-latest">{t('chatOnlyDocEditLoadLatest')}</Button>
     : status === 'later' || status === 'oldmain'
-      ? <Button type="button" variant="secondary" onClick={() => { void save(); }} data-testid="paired-doc-edit-retry">{t('chatOnlyDocEditRetry')}</Button>
+      ? <Button type="button" variant="secondary" onClick={() => { void save(); }} data-testid="paired-doc-edit-retry">{status === 'oldmain' ? t('chatOnlyDocEditOldMainRetry') : t('chatOnlyDocEditRetry')}</Button>
       : undefined;
 
   return (
