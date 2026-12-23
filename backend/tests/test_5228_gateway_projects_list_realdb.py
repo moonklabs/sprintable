@@ -96,7 +96,7 @@ async def test_04_another_organization_is_never_listed_and_never_asked_for():
         assert (r.status_code, _word(r)) == (403, "scope_forbidden"), (r.status_code, r.text[:300])
         ok = await _call(w, sc["tok"], "GET", "/api/v2/projects", headers={"X-Org-Id": str(sc["org"])})
         assert ok.status_code == 200 and str(sc["s"]) not in ok.text, ok.text[:300]
-        # a project header that is not the bound one is refused too (a whole-organization binding names none)
+        # a project header is refused or ignored (a whole-organization binding takes it as no more than a name): R, the project the person has no grant on, never comes out either way
         ph = await _call(w, sc["tok"], "GET", "/api/v2/projects", headers={"X-Project-Id": str(sc["r"])})
         assert ph.status_code in (200, 403) and (ph.status_code == 403 or str(sc["r"]) not in ph.text), ph.text[:300]
     finally:
