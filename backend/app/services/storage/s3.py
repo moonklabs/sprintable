@@ -47,6 +47,23 @@ class S3StorageProvider(StorageProvider):
 
         return await asyncio.to_thread(_blocking)
 
+    async def download_range(self, container: str, object_path: str, start: int, length: int) -> bytes:
+        if start < 0 or length < 0:
+            raise ValueError("range must not be negative")
+        if length == 0:
+            return b""
+
+        def _blocking() -> bytes:
+            try:
+                obj = _client().get_object(Bucket=container, Key=object_path, Range=f"bytes={start}-{start + length - 1}")
+            except Exception as exc:  # a start past the end is answered InvalidRange (416): «nothing there»
+                if getattr(exc, "response", {}).get("Error", {}).get("Code") == "InvalidRange":
+                    return b""
+                raise
+            return obj["Body"].read()
+
+        return await asyncio.to_thread(_blocking)
+
     async def signed_read_url(
         self, container: str, object_path: str, *, ttl: timedelta
     ) -> str | None:

@@ -9,7 +9,7 @@ import { Check, Copy, MessageSquare, MessageSquareReply, MoreHorizontal } from '
 import { Card } from '@/components/ds/card';
 import { Chip } from '@/components/ds/chip';
 import { Icon } from '@/components/ds/icon';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ConfirmDialog } from '@/components/ds/dialog';
 import { ViewerDate } from '@/components/viewer-time-zone';
 import { VIEWER_TIME_OPTIONS } from '@/lib/viewer-time-zone';
@@ -21,7 +21,7 @@ import { copyTextSafely } from '@/lib/clipboard';
 import { selectionCopyHtml, selectionCopyText } from './selection-copy-text';
 import { EmbedCard, EntityChip, getEntityHref } from '@/components/chat/embed-card';
 import { parseEntityRef } from '@/components/chat/entity-ref';
-import { resolveEmbedDecision } from '@/components/chat/embed-renderer';
+import { isGhostReference, resolveEmbedDecision } from '@/components/chat/embed-renderer';
 import type { EntityStatusFetchState } from '@/components/chat/entity-status-labels';
 import { AssetEmbedCard } from '@/components/chat/asset-embed-card';
 import { getFileIcon } from '@/lib/file-icon';
@@ -70,6 +70,7 @@ import { chatOnlyCardReadable, useChatOnlyScreen } from '@/lib/chat-only-screen'
 import { InsideLink, PictureAsLink } from './picture-as-link';
 import { pictureAddress } from '@/lib/picture-address';
 import { OnMainComputerLine } from './on-main-computer-line';
+import { ReceivedFile } from './received-file';
 import { LAYER } from '@/components/ds/layers';
 import { isSystemPublisher } from '@/lib/runtime-capabilities';
 
@@ -336,6 +337,11 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       const link = soleLinkChild(node);
       const href = link?.properties?.href;
       const ref = typeof href === 'string' ? parseEntityRef(href) : null;
+      // story 5228 (the receiving side of «sharing a document»): a paragraph that is ONE reference of a story or a document is the card here too — the card of the kind the screen can read (the same card a message card makes; the reads are rows the table carries), whoever wrote the message (the web · an agent · another device). A reference the server did not keep (a ghost) and every other kind stay the name.
+      if (ref && chatOnly) {
+        const asCard = { kind: ref.entityType.toLowerCase(), ref: ref.entityId };
+        if (chatOnlyCardIsReadable(asCard) && !isGhostReference(references, ref.entityType, ref.entityId)) return <ChatCard card={asCard} />;
+      }
       const decision = ref && !chatOnly ? resolveEmbedDecision(ref.entityType, ref.entityId, references, { allowCard: true }) : null; // (story 5215: a card reads the thing; there the link below says its name)
       if (ref && decision?.kind === 'card') {
         // story #2905(S2c②) — gate 단건 sole-link 참조 = §3 Block Kit 리치 블록. approval-
@@ -542,6 +548,7 @@ export function ChatBubble(given: ChatBubbleProps) {
   hitlAnswer = null, onRespondHitl, eventDefinitionsByKey, onOpenReadingPanel, onFillComposer, gateByKey,
   } = chatOnly ? { ...given, onDelete: undefined, onBlockUser: undefined, citeAction: undefined, onOpenReadingPanel: undefined, onFillComposer: undefined } : given;
   const t = useTranslations('chats');
+  const locale = useLocale();
   const tc = useTranslations('common');
   const isAgent = message.sender_type === 'agent';
   // story #2319 — tombstone. content는 서버가 이미 ""로 스크럽했다(오발송 대응 목적).
@@ -1125,7 +1132,7 @@ export function ChatBubble(given: ChatBubbleProps) {
                 const href = att.url;
                 if (!href) return null;
                 const label = att.name ?? att.filename ?? t('attachmentFileAlt');
-                if (chatOnly && !att.content_type?.startsWith('image/')) return <OnMainComputerLine key={href} what="file" words={label} />;
+                if (chatOnly && !att.content_type?.startsWith('image/')) return <ReceivedFile key={href} conversationId={attachmentConversationId} messageId={message.id} index={i} name={label} size={att.size} locale={locale} />; // (story 5232 C: a line «on the main computer» where the app cannot save a file)
                 if (imageIndex !== undefined && att.content_type?.startsWith('video/')) {
                   // story #5002 — 영상: 칸을 누르면 사진처럼 크게 보기(라이트박스)가 열리고 재생은 거기서.
                   return (

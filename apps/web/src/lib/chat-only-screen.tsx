@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext } from 'react';
+import type { Saver } from '@/paired-chat/attachment-pieces-contract';
 
 /**
  * story 5215 — the chat pages drawn on a SECOND computer (or a phone) of the same person, with no web server behind them: the page's requests go through the main computer's gateway, which carries only
@@ -57,6 +58,17 @@ const ChatOnlyDocOpenContext = createContext<DocOpener | null>(null);
 export const ChatOnlyDocOpenProvider = ChatOnlyDocOpenContext.Provider;
 export function useChatOnlyDocOpen(): DocOpener | null {
   return useContext(ChatOnlyDocOpenContext);
+}
+
+/** story 5232 C — the app's saver of received files (null: this screen's app cannot save one — the file keeps its line «on the main computer») */
+const FileSaverContext = createContext<Saver | null>(null);
+
+export function FileSaverProvider({ saver, children }: { saver: Saver | null; children: React.ReactNode }) {
+  return <FileSaverContext.Provider value={saver}>{children}</FileSaverContext.Provider>;
+}
+
+export function useFileSaver(): Saver | null {
+  return useContext(FileSaverContext);
 }
 
 /** is this the chat-only screen of a second computer? */
