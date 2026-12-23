@@ -5,7 +5,6 @@ import path from 'node:path';
 import { defaultConfig } from 'next/dist/server/config-shared';
 import { ImageOptimizerCache } from 'next/dist/server/image-optimizer';
 import FileSystemCache from 'next/dist/server/lib/incremental-cache/file-system-cache';
-import { CachedRouteKind } from 'next/dist/server/response-cache/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 async function loadConfig(env: Record<string, string | undefined>) {
@@ -49,7 +48,7 @@ describe('what Next writes beside the build while the server runs', () => {
       await pictures.get('a-picture');
       const disk = { existsSync: nodeFs.existsSync, readFile: nodeFs.promises.readFile, readFileSync: nodeFs.readFileSync, writeFile: (f: string, d: string) => nodeFs.promises.writeFile(f, d), mkdir: (d: string) => nodeFs.promises.mkdir(d, { recursive: true }), stat: nodeFs.promises.stat };
       const data = new FileSystemCache({ fs: disk, flushToDisk: experimental.isrFlushToDisk, serverDistDir: path.join(distDir, 'server'), revalidatedTags: [] } as unknown as ConstructorParameters<typeof FileSystemCache>[0]);
-      await data.set('a-page', { kind: CachedRouteKind.FETCH, data: { headers: {}, body: 'e30=', url: 'http://127.0.0.1/doc' }, revalidate: 300 } as unknown as Parameters<FileSystemCache['set']>[1], { fetchCache: true, tags: [] } as unknown as Parameters<FileSystemCache['set']>[2]);
+      await data.set('a-page', { kind: 'FETCH', data: { headers: {}, body: 'e30=', url: 'http://127.0.0.1/doc' }, revalidate: 300 } as unknown as Parameters<FileSystemCache['set']>[1], { fetchCache: true, tags: [] } as unknown as Parameters<FileSystemCache['set']>[2]);
       return (readdirSync(distDir, { recursive: true }) as string[]).sort();
     } finally { rmSync(distDir, { recursive: true, force: true }); }
   }

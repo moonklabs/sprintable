@@ -45,6 +45,6 @@ describe('the proxy matcher leaves out exactly the local-storage prefix (story 5
 
   it('the embedded build keeps its own body limit; nothing here widens it for the other builds (story 5172 · AC4)', () => {
     const src = readFileSync(resolve(__dirname, '..', 'next.config.ts'), 'utf8');
-    expect(src).toContain("...(EMBEDDED_BUILD ? { experimental: { proxyClientMaxBodySize: '100mb' } } : {}),");
+    expect(src).toContain("...(EMBEDDED_BUILD ? { experimental: { proxyClientMaxBodySize: '100mb', isrFlushToDisk: false } } : {}),");
   });
 });
