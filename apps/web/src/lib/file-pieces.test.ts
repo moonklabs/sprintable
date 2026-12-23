@@ -75,19 +75,19 @@ describe('a file in pieces', () => {
     expect(m.got).toHaveLength(4);
   });
 
-  it('⭐a main computer that still has the old app: a small file goes as it always did; a bigger one is refused at its first piece and told apart from a failure, asked once', async () => {
-    // (the old app, as its code reads: a piece is taken only with exactly the five keys and a whole of at most 750 KB; anything else is refused, without a word)
-    const old = (p: Piece) => (p.bytes > OLD_MAIN_FILE_MAX_BYTES ? new Response('', { status: 403 }) : null);
+  it('⭐a main computer that still has the old app: a small file goes as it always did; a bigger one is told apart from a failure (this computer\'s app says 501 main_too_old), asked once', async () => {
+    // (the old main refuses a piece it does not know — a whole over 750 KB — and this computer\'s own app tells the page so: gateway link `answer(501, {error:{code:"main_too_old"}})`)
+    const tooOld = () => say(501, { error: { code: 'main_too_old' } });
+    const old = (p: Piece) => (p.bytes > OLD_MAIN_FILE_MAX_BYTES ? tooOld() : null);
     const small = main(old);
     expect(await send(file(OLD_MAIN_FILE_MAX_BYTES), small)).toEqual(STORED);
     const big = main(old);
     expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), big))).toBe('old_main');
     expect(big.got).toHaveLength(1);
-    for (const status of [400, 404, 405, 413]) expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), main(() => say(status, {})))), String(status)).toBe('old_main');
-    // …but a busy or broken road is not «old»: it is a failure, and a small file's refusal is not «old» either
-    for (const status of [429, 500, 502, 503]) expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), main(() => say(status, {})))), String(status)).toBe('failed');
-    expect(await kind(send(file(PIECE_BYTES * 2), main(() => say(403, {}))))).toBe('failed');
-    // …nor a refusal of a LATER piece
+    // a main older still (no pieces at all) says the same for a small file: that one is only «update the main computer»
+    expect(await kind(send(file(PIECE_BYTES * 2), main(() => tooOld())))).toBe('main_too_old');
+    // …and nothing else is taken for «old»: a refusal by any other word, a busy or broken road, a refusal of a later piece
+    for (const status of [400, 403, 404, 413, 429, 500, 502, 503]) expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), main(() => say(status, {})))), String(status)).toBe(status === 413 ? 'too_large' : 'failed');
     expect(await kind(send(file(OLD_MAIN_FILE_MAX_BYTES + 1), main((p) => (p.n === 1 ? say(403, {}) : null))))).toBe('failed');
   });
 

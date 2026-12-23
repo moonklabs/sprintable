@@ -18,7 +18,7 @@ export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_
 /**
  * What a main computer that still has the story 5215 app takes: pictures of at most 750 KB, by exactly the five query keys below (a piece it does not understand is refused without a word). The query is NOT widened for files
  * (the name and the kind of a file go with the message, not with its pieces), so an app of the old kind and one of the new kind are asked the same way; only the size differs. A file over this size that the old app refuses is told apart from
- * a failure (`old_main`) so the page can send a smaller copy of a picture, or say the app wants an update.
+ * a failure (`old_main`: this computer's app says 501 `main_too_old` for it) so the page can send a smaller copy of a picture, or say the app wants an update.
  */
 export const OLD_MAIN_FILE_MAX_BYTES = 750 * 1024;
 /** the waits when «later» names no time · how long one piece may go without an answer that counts before the file is given up (the count of a minute is waited out) */
@@ -120,9 +120,8 @@ export async function sendFile(conversationId: string, file: File, options: File
         continue;
       }
       if ((res.status === 409 && code === 'piece_mismatch') || (res.status === 422 && code === 'sum_mismatch')) return null;
-      if (res.status === 501 && code === 'main_too_old') throw new FileSendError('main_too_old');
-      // (the first piece of a file the old app cannot take is REFUSED, without a word: not a failure of the road — told apart so the page can go the old way)
-      if (n === 0 && bytes.length > OLD_MAIN_FILE_MAX_BYTES && res.status >= 400 && res.status < 500 && res.status !== 429 && !(res.status === 409 || res.status === 422)) throw new FileSendError('old_main');
+      // (a main computer's app that refuses a piece is told to the page by this computer's own app as 501 `main_too_old` — a file over what the story 5215 app takes is told apart so the page can try a smaller picture)
+      if (res.status === 501 && code === 'main_too_old') throw new FileSendError(bytes.length > OLD_MAIN_FILE_MAX_BYTES ? 'old_main' : 'main_too_old');
       if (res.status === 413) throw new FileSendError('too_large');
       throw new FileSendError('failed');
     }
