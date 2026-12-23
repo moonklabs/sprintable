@@ -653,7 +653,7 @@ const answerEdit = (o: { format?: string; patch?: (body: Record<string, unknown>
     return list(url, init);
   };
   extra[`/api/docs/${DOC}`] = (_url, init) => { const answer = o.patch ? o.patch(JSON.parse(String(init!.body)), patchesSent().length) : json({ id: DOC, updated_at: NEXT_AT }); const hold = held.patch; held.patch = null; const body = JSON.parse(String(init!.body)) as { title?: string; content?: string };
-    const settled = (a: Response) => { if (a.ok) { at = NEXT_AT; if (body.title !== undefined) stored.title = body.title; if (body.content !== undefined) stored.content = body.content; } return a; }; return hold ? hold.then(() => settled(answer)) : settled(answer); };
+    const settled = (a: Response) => { if (a.ok) { at = NEXT_AT; if (body.title !== undefined) stored.title = body.title; if (body.content !== undefined) stored.content = body.content; } return a; }; const done = settled(answer); /* (the server takes the write when it ARRIVES; only the answer is held) */ return hold ? hold.then(() => done) : done; };
 };
 const openEditor = async () => {
   await open('/chats'); await pressDocs();
@@ -810,8 +810,8 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     expect((document.querySelector('[data-testid="paired-doc-edit-mine-text"]') as HTMLTextAreaElement).value).toContain('읽는 동안 쓴 글');
   }, 12_000);
 
-  it('⭐an editor that was LEFT: its late save answer neither deletes the draft a newer editor of the same document keeps, nor starts a new autosave', async () => {
-    answerEdit();
+  it('⭐an editor that was LEFT: its late save answer neither deletes nor rewrites the draft a newer editor of the same document keeps', async () => {
+    answerEdit({ patch: (_b, n) => (n === 2 ? json({ error: { code: 'x' } }, 500) : json({ id: DOC, updated_at: NEXT_AT })) }); // (the newer editor's own save is refused: its draft must stay)
     const gate = later(); held.patch = gate.p;
     await openEditor();
     await writeInto(docField('paired-doc-edit-content'), 'A');
@@ -857,6 +857,38 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     await press('paired-doc-edit-back');
     expect(patchesSent().map((w) => JSON.parse(w.body!).expected_updated_at)).toEqual([BASE_AT, NEXT_AT]);
   });
+
+  it('⭐leaving while a save is in flight: more typed meanwhile is given back with the base the save made (no false conflict), and a text reverted meanwhile is not lost', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    const gate = later(); held.patch = gate.p;
+    await until(() => patchesSent().length === 1);
+    await writeInto(docField('paired-doc-edit-content'), 'AB');
+    await act(async () => { tabChats().click(); }); await settle();
+    gate.go(); await settle(); // (the save of A lands: the server holds A at the new base)
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('AB');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().map((w) => JSON.parse(w.body!).expected_updated_at)).toEqual([BASE_AT, NEXT_AT]); // (from the base A made — no conflict with the person's own save)
+  }, 15_000);
+
+  it('⭐leaving while a save is in flight, after typing back the ORIGINAL text: the save lands, and the original text is still what comes back (not the server\'s A)', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    const gate = later(); held.patch = gate.p;
+    await until(() => patchesSent().length === 1);
+    await writeInto(docField('paired-doc-edit-content'), '문서 본문 한 줄');
+    await act(async () => { tabChats().click(); }); await settle();
+    gate.go(); await settle();
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
+  }, 15_000);
 
   it('⭐the answer of a «최신본 불러오기» that comes after the editor was left does not delete the draft a newer editor keeps', async () => {
     answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });

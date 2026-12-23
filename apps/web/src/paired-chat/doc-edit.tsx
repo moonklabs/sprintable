@@ -34,7 +34,7 @@ interface Loaded { id: string; slug: string; projectId: string; title: string; c
 type Phase = { k: 'loading' } | { k: 'failed' } | { k: 'format' } | { k: 'ready' };
 
 /** the text of a document that was not saved when its editor was left: kept in this window only, given back when the same document is edited again */
-const drafts = new Map<string, { title: string; content: string; base: string }>();
+const drafts = new Map<string, { title: string; content: string; base: string; owner: object }>();
 /** (for the tests: every test starts with no draft of an earlier one) */
 export const forgetDrafts = (): void => { drafts.clear(); };
 
@@ -71,9 +71,17 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
   const alive = useRef(true);
   const say = useCallback((s: Status) => { statusRef.current = s; if (alive.current) setStatus(s); }, []);
   const dirty = () => titleRef.current !== savedRef.current.title || contentRef.current !== savedRef.current.content;
-  const writeDraft = () => { const d = docRefd.current; if (!d) return; if (dirty()) drafts.set(d.id, { title: titleRef.current, content: contentRef.current, base: baseRef.current }); else drafts.delete(d.id); };
-  // (an editor that was LEFT writes its draft once, as it goes; whatever its late answers say afterwards, they never touch the drafts — a newer editor of this document may keep its own)
-  const keepDraft = () => { if (alive.current) writeDraft(); };
+  const owner = useRef<object>({});
+  const putDraft = () => { const d = docRefd.current; if (d) drafts.set(d.id, { title: titleRef.current, content: contentRef.current, base: baseRef.current, owner: owner.current }); };
+  /** as the editor is left: what is not saved is kept — and so is the text of a save that is still in flight (it may land, and then the draft only says what to do from there) */
+  const writeDraft = () => { const d = docRefd.current; if (!d) return; if (dirty() || flight.current) putDraft(); else drafts.delete(d.id); };
+  /** while the editor is here: the draft follows the text. After it was LEFT: a late answer of its own save may only follow ITS OWN entry (the new base, or «saved after all»); a newer editor's draft of the same document is never touched */
+  const keepDraft = () => {
+    const d = docRefd.current; if (!d) return;
+    if (alive.current) { writeDraft(); return; }
+    if (drafts.get(d.id)?.owner !== owner.current) return;
+    if (dirty()) putDraft(); else drafts.delete(d.id);
+  };
 
   const open = useCallback(async () => {
     setPhase({ k: 'loading' });
