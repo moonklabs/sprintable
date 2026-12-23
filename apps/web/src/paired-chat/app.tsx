@@ -17,7 +17,7 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { ToastProvider, useToast } from '@/components/ui/toast';
 import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
-import { ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
+import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
 import { fetchMe } from '@/lib/me-client';
 import { isChatPath } from './shims/navigation';
 
@@ -97,7 +97,7 @@ function Opened({ onMe }: { onMe: (me: PairedMe) => void }) {
     } catch { setRead({ state: 'failed' }); }
   }, [onMe]);
   useEffect(() => { void ask(); }, [ask]);
-  if (read.state === 'ready') return <Screens me={read.me} />;
+  if (read.state === 'ready') return <ChatOnlyProjectProvider projectId={read.me.project_id}><Screens me={read.me} /></ChatOnlyProjectProvider>;
   if (read.state === 'loading') return null;
   return (
     <div className="flex h-svh items-center justify-center p-4">

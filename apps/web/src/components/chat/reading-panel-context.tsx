@@ -32,6 +32,14 @@ export function useReadingPanel(): ReadingPanelContextValue | null {
 }
 
 /**
+ * story 5228 — the panel for THE CARDS of a story and a document, which the chat-only screen draws (lib/chat-only-screen.tsx `chatOnlyCardReadable`): they open beside the room there too, through rows the gateway carries.
+ * Every other consumer (a chip · an approval · a kanban · a refused card · what a message points under itself) keeps `useReadingPanel`, which is still «none» on that screen.
+ */
+export function useReadingPanelForCard(): ReadingPanelContextValue | null {
+  return useContext(ReadingPanelContext);
+}
+
+/**
  * story 5065 — what is opened from INSIDE one chat message knows which message it was (a chip in the words · a card · a server card all open through this context): the entity target it hands on carries `fromMessageId`, so the room can write
  * the way back to that very line. Outside a chat tree (no provider above) it changes nothing.
  */
