@@ -21,7 +21,7 @@ import { copyTextSafely } from '@/lib/clipboard';
 import { selectionCopyHtml, selectionCopyText } from './selection-copy-text';
 import { EmbedCard, EntityChip, getEntityHref } from '@/components/chat/embed-card';
 import { parseEntityRef } from '@/components/chat/entity-ref';
-import { resolveEmbedDecision } from '@/components/chat/embed-renderer';
+import { isGhostReference, resolveEmbedDecision } from '@/components/chat/embed-renderer';
 import type { EntityStatusFetchState } from '@/components/chat/entity-status-labels';
 import { AssetEmbedCard } from '@/components/chat/asset-embed-card';
 import { getFileIcon } from '@/lib/file-icon';
@@ -337,6 +337,11 @@ export function ChatMarkdown({ content: rawContent, isMine, references, entitySt
       const link = soleLinkChild(node);
       const href = link?.properties?.href;
       const ref = typeof href === 'string' ? parseEntityRef(href) : null;
+      // story 5228 (the receiving side of «sharing a document»): a paragraph that is ONE reference of a story or a document is the card here too — the card of the kind the screen can read (the same card a message card makes; the reads are rows the table carries), whoever wrote the message (the web · an agent · another device). A reference the server did not keep (a ghost) and every other kind stay the name.
+      if (ref && chatOnly) {
+        const asCard = { kind: ref.entityType.toLowerCase(), ref: ref.entityId };
+        if (chatOnlyCardIsReadable(asCard) && !isGhostReference(references, ref.entityType, ref.entityId)) return <ChatCard card={asCard} />;
+      }
       const decision = ref && !chatOnly ? resolveEmbedDecision(ref.entityType, ref.entityId, references, { allowCard: true }) : null; // (story 5215: a card reads the thing; there the link below says its name)
       if (ref && decision?.kind === 'card') {
         // story #2905(S2c②) — gate 단건 sole-link 참조 = §3 Block Kit 리치 블록. approval-
