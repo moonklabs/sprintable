@@ -351,6 +351,23 @@ describe('[SID:5228] the cards of a story and of a document', () => {
     expect(notCarried()).toEqual([]);
   });
 
+  it('⭐the pane of a document and of a story draws no «전체 보기» (its screen is on the main computer: pressing it could only answer «open it there»); the pane itself still opens with its body', async () => {
+    const viewAll = () => [...document.querySelectorAll('a')].filter((a) => /전체 보기/.test(a.textContent ?? ''));
+    answerCards();
+    extra[`/api/stories/${STORY}`] = () => json({ data: { id: STORY, title: '걷기 스토리 카드', status: 'in-progress', project_id: ME.project_id, description: '스토리 본문 한 줄' } });
+    extraLines = [agentLine(11, '문서 카드', { card: { kind: 'doc', ref: DOC } }), agentLine(12, '스토리 카드', { card: { kind: 'story', ref: STORY } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(text()).toContain('문서 본문 한 줄');
+    expect(viewAll()).toEqual([]);
+    await act(async () => { (cardOf('story')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(text()).toContain('스토리 본문 한 줄');
+    expect(viewAll()).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
   it('⭐a chip of an epic inside the pane of a story opens nothing (its pane would ask a route the table refuses), while a chip of a story still opens', async () => {
     answerCards();
     extra[`/api/stories/${STORY}`] = () => json({ data: { id: STORY, title: '걷기 스토리 카드', status: 'in-progress', project_id: ME.project_id, description: `[에픽 이름](entity:epic:${EPIC}) 와 [다른 스토리](entity:story:${STORY_FAR})` } });
