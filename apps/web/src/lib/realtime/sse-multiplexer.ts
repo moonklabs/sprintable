@@ -158,6 +158,7 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
     // (실패 카운트·healthy-cycle 판정 오염 방지) 이 자리에서만 별도로 신호한다.
     let pendingForcedReconnect = false;
     let askingSession = false;
+    let questions = 0; // (only the newest question's answer counts: an older «still there» must not connect while a newer one is asked)
     let askedNow = false; // (story #5215: pressed while the session was being asked about)
 
     const connect = () => {
@@ -216,7 +217,14 @@ export function useSseMultiplexer(memberId: string | undefined): SseMultiplexerH
         if (wasFatal) {
           // 세션이 죽었으면 재시도하지 않는다(fetchWithAuth가 SessionExpiredDialog를 이미 띄웠다).
           askingSession = true;
-          void isSessionAlive().then((alive) => { askingSession = false; if (alive) scheduleRetry(); askedNow = false; });
+          questions += 1;
+          const question = questions;
+          void isSessionAlive().then((alive) => {
+            if (question !== questions) return;
+            askingSession = false;
+            if (alive) scheduleRetry();
+            askedNow = false;
+          });
           return;
         }
         scheduleRetry();

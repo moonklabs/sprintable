@@ -166,6 +166,23 @@ describe('«새로고침» on the strip also connects again at once (story #5215
     const again = session(); await refused(); await again();
     expect(tries()).toBe(6); await wait(23_000); expect(tries()).toBe(6);
   });
+  it('⭐two questions at once: the older «still there» connects nothing, and when the newer one says «gone» there is no try at all', async () => {
+    await longOutage(); await press();
+    const older = session(); await refused();
+    await wait(4_000); await comeBack('focus'); expect(tries()).toBe(6);
+    const newer = session(false); await refused(); await press();
+    await older(); expect(tries()).toBe(6);
+    signalSessionExpired(); await newer(); await wait(40_000);
+    expect(tries()).toBe(6);
+  });
+  it('⭐two questions at once, both «still there»: the press is one try, made at the newer answer', async () => {
+    await longOutage(); await press();
+    const older = session(); await refused();
+    await wait(4_000); await comeBack('focus');
+    const newer = session(); await refused(); await press();
+    await older(); expect(tries()).toBe(6);
+    await newer(); expect(tries()).toBe(7);
+  });
   it('the session is gone: no try, however often it is pressed', async () => {
     await longOutage(); await press();
     const answered = session(false); await refused(); await press();
