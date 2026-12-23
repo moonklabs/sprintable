@@ -17,6 +17,7 @@ vi.mock('next/image', () => import('./shims/image'));
 import { ToastProvider } from '@/components/ui/toast';
 import { PairedChatApp, Screens, type PairedMe } from './app';
 import { carriedFetch } from './carried-fetch';
+import { CHAT_ONLY_CARD_KINDS } from '@/lib/chat-only-screen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,13 +51,15 @@ let asked: { method: string; url: string }[];
 let roomType: 'group' | 'dm';
 let unauthorized: Set<string>; // the paths that answer 401, once each
 let meAnswers: (() => Response)[];
+let extra: Record<string, (url: string) => Response>; // (story 5228) answers a test adds, by path
+let extraLines: object[]; // (story 5228) lines a test adds to the room
 let container: HTMLDivElement;
 let root: Root;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor(url: string) { asked.push({ method: 'GET', url: url.replace(/^https?:\/\/[^/]+/, '') }); } addEventListener() {} removeEventListener() {} close() {} }
 
 beforeEach(() => {
-  asked = []; meAnswers = []; roomType = 'group'; unauthorized = new Set();
+  asked = []; meAnswers = []; roomType = 'group'; unauthorized = new Set(); extra = {}; extraLines = [];
   vi.stubGlobal('EventSource', Stream);
   const kept = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, clear: () => { kept.clear(); } });
@@ -72,9 +75,10 @@ beforeEach(() => {
     if (p === '/api/me') return meAnswers.shift()?.() ?? json({ data: ME });
     if (p === '/api/conversations') return json({ data: [{ ...room, type: roomType }], meta: { total: 1 } });
     if (p === `/api/conversations/${ROOM}`) return json({ ...room, type: roomType }); // (one room comes bare, a list in `data` — as the server answers)
-    if (p === `/api/conversations/${ROOM}/messages`) return json({ data: LINES, meta: { has_more: false } });
+    if (p === `/api/conversations/${ROOM}/messages`) return json({ data: [...LINES, ...extraLines], meta: { has_more: false } });
     if (p === `/api/conversations/${ROOM}/working`) return json({ data: [] });
     if (p === `/api/conversations/${ROOM}/read`) return json({ data: {} });
+    if (extra[p]) return extra[p]!(url);
     return json({ error: { code: 'refused' } }, 502);
   }));
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -217,5 +221,128 @@ describe('the first read', () => {
     await settle();
     expect(asked.length).toBeGreaterThan(before);
     expect(text()).toContain(p.endsWith('/messages') ? '보통 글' : '걷기 방');
+  });
+});
+
+// story 5228 (AC 5) — the cards of a story and of a document are drawn and opened on this screen, through rows the table carries; the other kinds keep the line; a refusal ends at its card
+const DOC = '99999999-9999-4999-8999-999999999991';
+const DOC_FAR = '99999999-9999-4999-8999-999999999992';
+const STORY = '99999999-9999-4999-8999-999999999993';
+const STORY_FAR = '99999999-9999-4999-8999-999999999994';
+const EPIC = '99999999-9999-4999-8999-999999999995';
+const agentLine = (n: number, content: string, more: object = {}) => line(n, content, { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' }, ...more });
+const docPreview = (id: string, projectId: string, title: string) => ({ data: { id, title, slug: `slug-${id.slice(-1)}`, projectId, orgSlug: 'org', projectSlug: 'proj' } });
+const answerCards = () => {
+  extra['/api/docs/preview'] = (url) => (url.includes(DOC_FAR) ? json(docPreview(DOC_FAR, 'ffffffff-ffff-4fff-8fff-ffffffffffff', '먼 프로젝트 문서')) : json(docPreview(DOC, ME.project_id!, '계획 문서')));
+  extra[`/api/stories/${STORY}`] = () => json({ data: { id: STORY, title: '걷기 스토리 카드', status: 'in-progress', project_id: ME.project_id } });
+  extra[`/api/stories/${STORY_FAR}`] = () => json({ data: null, error: { code: 'FORBIDDEN', message: 'no' }, meta: null }, 403);
+  extra['/api/docs'] = () => json({ data: { id: DOC, title: '계획 문서', slug: 'slug-1', content: '문서 본문 한 줄', project_id: ME.project_id } });
+};
+const cardOf = (kind: string) => document.querySelector(`[data-testid="chat-card-${kind}"]`);
+
+describe('[SID:5228] the cards of a story and of a document', () => {
+  it('⭐a card message of a document and of a story is drawn from rows the table carries (no «on the main computer» line for them); an epic card keeps the line', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '문서 카드', { card: { kind: 'doc', ref: DOC } }), agentLine(12, '스토리 카드', { card: { kind: 'story', ref: STORY } }), agentLine(13, '에픽 카드', { card: { kind: 'epic', ref: EPIC } })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')?.textContent).toContain('계획 문서');
+    expect(cardOf('story')?.textContent).toContain('걷기 스토리 카드');
+    expect(document.querySelectorAll('[data-testid="on-main-computer-card"]')).toHaveLength(1); // the epic's only
+    expect(asked.some((a) => a.url === `/api/docs/preview?q=${DOC}`)).toBe(true);
+    expect(asked.some((a) => a.url === `/api/stories/${STORY}`)).toBe(true);
+    expect(asked.filter((a) => a.url.includes(EPIC))).toEqual([]); // nothing asked for the epic
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a document in the blocks of a message is drawn the same way', async () => {
+    answerCards();
+    extraLines = [agentLine(14, '보고', { blocks: [{ type: 'header', text: '보고서' }, { type: 'ref', kind: 'doc', ref: DOC }, { type: 'ref', kind: 'epic', ref: EPIC }] })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')?.textContent).toContain('계획 문서');
+    expect(document.querySelectorAll('[data-testid="on-main-computer-card"]')).toHaveLength(1);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐pressing the card of a document of the paired project opens it: its preview line, then its body by project and slug — both rows of the table', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '문서 카드', { card: { kind: 'doc', ref: DOC } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=slug-1`)).toBe(true);
+    expect(text()).toContain('문서 본문 한 줄');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a document of ANOTHER project is never asked for (the gateway would refuse it and hold the whole screen for 5 s): the pane says it is on the main computer', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '먼 문서', { card: { kind: 'doc', ref: DOC_FAR } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.filter((a) => a.url.startsWith('/api/docs?'))).toEqual([]);
+    expect(document.querySelector('[data-testid="on-main-computer-doc"]')?.textContent).toContain('본체 컴퓨터');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a refusal ends at its own card: the story the main computer refuses says so on that card only, the next card is drawn and the room still works', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '먼 스토리', { card: { kind: 'story', ref: STORY_FAR } }), agentLine(12, '스토리 카드', { card: { kind: 'story', ref: STORY } })];
+    await open(`/chats/${ROOM}`);
+    const cards = [...document.querySelectorAll('[data-testid="chat-card-story"]')];
+    expect(cards).toHaveLength(2);
+    const faces = cards.map((c) => c.textContent ?? '');
+    expect(faces.filter((t) => t.includes('걷기 스토리 카드'))).toHaveLength(1); // the card the server answered is drawn
+    expect(faces.filter((t) => t.includes('찾을 수 없어요'))).toHaveLength(1); // the refused one says «not found» on ITS card (a thing not there and a thing not yours look the same)
+    expect(document.querySelectorAll('[data-testid="chat-card-story"][data-card-state="hidden"]')).toHaveLength(1);
+    expect(text()).toContain('보통 글'); // the room around them is still drawn
+  });
+
+  it('⭐a pairing of the WHOLE organization (no project) asks for no document body either, and the pane does not say «another project»', async () => {
+    answerCards();
+    meAnswers = [() => json({ data: { ...ME, project_id: null, project_name: null } })];
+    extraLines = [agentLine(11, '문서 카드', { card: { kind: 'doc', ref: DOC } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.filter((a) => a.url.startsWith('/api/docs?'))).toEqual([]);
+    const line = document.querySelector('[data-testid="on-main-computer-doc"]')?.textContent ?? '';
+    expect(line).toContain('본체 컴퓨터');
+    expect(line).not.toContain('다른 프로젝트');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a REFUSED card of a story or a document keeps the line: its words would ask for the team members, rows the table does not carry', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '막힌 카드', { card: { kind: 'story', ref: STORY, refused_for: AGENT } }), agentLine(12, '막힌 문서', { card: { kind: 'doc', ref: DOC, refused_for: AGENT } })];
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelectorAll('[data-testid="on-main-computer-card"]')).toHaveLength(2);
+    expect(asked.filter((a) => a.url.includes('team-members') || a.url.includes(STORY) || a.url.includes(DOC))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a chip of an epic inside the pane of a story opens nothing (its pane would ask a route the table refuses), while a chip of a story still opens', async () => {
+    answerCards();
+    extra[`/api/stories/${STORY}`] = () => json({ data: { id: STORY, title: '걷기 스토리 카드', status: 'in-progress', project_id: ME.project_id, description: `[에픽 이름](entity:epic:${EPIC}) 와 [다른 스토리](entity:story:${STORY_FAR})` } });
+    extraLines = [agentLine(11, '스토리 카드', { card: { kind: 'story', ref: STORY } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('story')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    const chip = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('에픽 이름')) as HTMLButtonElement | undefined;
+    expect(chip, 'the chip is drawn as a name').toBeTruthy();
+    expect(chip!.disabled).toBe(true);
+    await act(async () => { chip!.click(); });
+    await settle();
+    expect(asked.filter((a) => a.url.includes(EPIC))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a kind is readable here only with its rows: the readable kinds\' reads ARE rows of the table; the unreadable kinds\' reads are NOT (a row that lands makes this fail, so the kind gets added on purpose)', () => {
+    const read: Record<string, string> = {
+      story: '/api/stories/x', doc: '/api/docs/preview?q=x',
+      epic: '/api/goals/x', task: '/api/tasks/x', sprint: '/api/sprints/x', artifact: '/api/visual-artifacts/preview?id=x', hypothesis: '/api/hypotheses/x', evidence: '/api/evidence/x',
+    };
+    for (const kind of CHAT_ONLY_CARD_KINDS) expect(carried('GET', read[kind]!), kind).toBe(true);
+    for (const kind of Object.keys(read).filter((k) => !(CHAT_ONLY_CARD_KINDS as readonly string[]).includes(k))) expect(carried('GET', read[kind]!), kind).toBe(false);
   });
 });

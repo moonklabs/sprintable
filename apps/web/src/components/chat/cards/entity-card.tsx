@@ -6,7 +6,7 @@ import { Chip } from '@/components/ds/chip';
 import { EntityGlyph, resolveEntityIcon } from '@/components/chat/entity-registry';
 import { getEntityHref } from '@/components/chat/embed-card';
 import { translateEntityStatus } from '@/components/chat/entity-status-labels';
-import { useReadingPanel } from '@/components/chat/reading-panel-context';
+import { useReadingPanelForCard } from '@/components/chat/reading-panel-context';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { CardFrame } from './card-frame';
 import type { EntityCardKind } from './card-kinds';
@@ -18,7 +18,7 @@ import { useCardSummary } from './use-card-summary';
  */
 export function EntityCard({ kind, refId }: { kind: EntityCardKind; refId: string }) {
   const flatHref = useFlatHref();
-  const panel = useReadingPanel();
+  const panel = useReadingPanelForCard(); // (story 5228: on the chat-only screen only a story's and a document's card get here — the others are the «main computer» line)
   const { summary, retry } = useCardSummary(kind, refId);
   if (summary.state !== 'ready') return <CardFrame state={summary.state} onRetry={retry} data-testid={`chat-card-${kind}`} />;
 
