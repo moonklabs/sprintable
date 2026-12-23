@@ -130,6 +130,36 @@ describe('every request of these screens is a row of the table', () => {
   });
 });
 
+describe('a file is received through the app that saves it (story 5232 C)', () => {
+  const MSG9 = '66666666-6666-4666-8666-666666666669';
+  afterEach(() => { delete (window as unknown as Record<string, unknown>).__sprintableFiles; });
+
+  it('where the app has a saver the file has «받기»; its request is a row of the table, the bytes reach the saver, and the line «on the main computer» is gone for that file', async () => {
+    const got: string[] = [];
+    (window as unknown as Record<string, unknown>).__sprintableFiles = {
+      begin: async (_id: string, f: { name: string; size: number; of: number }) => { got.push(`begin ${f.name} ${f.size} ${f.of}`); },
+      piece: async (_id: string, n: number, bytes: Uint8Array) => { got.push(`piece ${n} ${new TextDecoder().decode(bytes)}`); },
+      finish: async () => ({ ok: true, openable: true }), abort: async () => undefined, open: async () => true, reveal: async () => undefined,
+    };
+    extra[`/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content`] = () => json({ kind: 'piece', name: '메모.txt', content_type: 'text/plain', size: 1, reason: null, n: 0, of: 1, sum: 'c'.repeat(64), data_base64: btoa('x') });
+    await open(`/chats/${ROOM}`);
+    const receive = [...document.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('받기 ·'));
+    expect(receive.map((b) => b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['받기 · 메모.txt', '받기 · 영상.mp4', '받기 · 계획서.pdf']));
+    await act(async () => { receive.find((b) => b.getAttribute('aria-label') === '받기 · 메모.txt')!.click(); });
+    await settle();
+    expect(got).toEqual(['begin 메모.txt 1 1', 'piece 0 x']);
+    expect(asked.filter((a) => a.url.includes('?piece='))).toEqual([{ method: 'GET', url: `/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content?piece=0` }]);
+    expect(notCarried()).toEqual([]);                                  // (`piece` is a key of that row of the table)
+    expect(document.querySelector('[aria-label="열기 · 메모.txt"]')).not.toBeNull();
+  });
+
+  it('control: an app with no saver keeps the line for every file, as before', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelectorAll('[data-testid="on-main-computer-file"]')).toHaveLength(3);
+    expect([...document.querySelectorAll('button')].some((b) => (b.getAttribute('aria-label') ?? '').startsWith('받기'))).toBe(false);
+  });
+});
+
 describe('nothing on the screen leads nowhere', () => {
   it('a file says where it can be seen, by its name; a reference keeps its name and is no link', async () => {
     await open(`/chats/${ROOM}`);
