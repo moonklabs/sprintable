@@ -25,6 +25,11 @@ describe('sendPairedFile', () => {
     expect(out.mock.calls[0]!.slice(0, 2)).toEqual(['c1', file]); expect(shrink).not.toHaveBeenCalled();
   });
 
+  it('⭐a name that would be cut through an emoji loses the whole letter, in the message as well', async () => {
+    vi.spyOn(pieces, 'sendFile').mockResolvedValue(stored); const { signal } = new AbortController();
+    const got = await sendPairedFile('c1', new File(['x'], `${'x'.repeat(254)}😀tail`), { signal, onProgress: () => {} });
+    expect(got.name).toBe('x'.repeat(254));
+  });
   it('⭐a name or a kind that is too long is cut to what the preflight counted, so the message that follows the upload still fits', async () => {
     vi.spyOn(pieces, 'sendFile').mockResolvedValue(stored); const { signal } = new AbortController();
     const got = await sendPairedFile('c1', new File(['x'], 'n'.repeat(5000), { type: `${'a'.repeat(200)}/${'b'.repeat(200)}` }), { signal, onProgress: () => {} });

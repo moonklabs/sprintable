@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MESSAGE_BODY_CAP } from './paired-composer';
-import { FILE_MAX_BYTES, FileSendError, OLD_MAIN_FILE_MAX_BYTES, PIECE_BYTES, sendFile, STUCK_MS } from './file-pieces';
+import { cutName, FILE_MAX_BYTES, FileSendError, OLD_MAIN_FILE_MAX_BYTES, PIECE_BYTES, sendFile, STUCK_MS, UPLOADING_MAX_MS } from './file-pieces';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 8)) & 255);
 const file = (n: number) => new File([bytes(n)], 'a.jpg', { type: 'image/jpeg' });
@@ -66,12 +66,21 @@ describe('a file in pieces', () => {
     expect(none.got).toEqual([]);
   });
 
+  it('⭐a name is cut to 255 units without a lone half of a pair left over (the query and the message must both carry well-formed text)', () => {
+    const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    for (const name of ['😀'.repeat(255), `${'x'.repeat(254)}😀`, `${'x'.repeat(253)}😀😀`, `${'x'.repeat(255)}😀`, '가'.repeat(300)]) {
+      const cut = cutName(name); expect([cut.length <= 255, LONE.test(cut), name.startsWith(cut)]).toEqual([true, false, true]);
+    }
+    expect([cutName('x'.repeat(255)).length, cutName('😀'.repeat(127)).length, cutName(`${'x'.repeat(254)}😀`).length, cutName('abc', 2)]).toEqual([255, 254, 254, 'ab']);
+  });
   it('⭐every piece carries the five keys and the person\'s file name (cut at 255, nothing else); the old way carries the five keys only', async () => {
     const m = main();
     await send(new File([bytes(PIECE_BYTES + 1)], '화면 녹화 2026.mov', { type: 'video/quicktime' }), m);
     expect(m.got.map((p) => [p.keys, p.name])).toEqual([[['upload', 'n', 'of', 'bytes', 'sum', 'name'], '화면 녹화 2026.mov'], [['upload', 'n', 'of', 'bytes', 'sum', 'name'], '화면 녹화 2026.mov']]);
     const long = main(); await send(new File([bytes(3)], 'x'.repeat(300)), long);
     expect(long.got[0]!.name).toBe('x'.repeat(255));
+    const emoji = main(); await send(new File([bytes(3)], `${'x'.repeat(254)}😀tail`), emoji);
+    expect(emoji.got[0]!.name, 'a letter made of two units is dropped whole, never cut through').toBe('x'.repeat(254));
     const none = main(); await send(new File([bytes(3)], ''), none);
     expect(none.got[0]!.name).toBe('file');
     const plain = main(); await sendFile('c1', new File([bytes(3)], 'a.pdf'), { signal: new AbortController().signal, fetch: plain.fetch, plain: true });
@@ -142,6 +151,21 @@ describe('a file in pieces', () => {
     await begun(m);
     await vi.advanceTimersByTimeAsync(STUCK_MS + 10_000);
     expect(await p).toBe('failed');
+  });
+
+  it('⭐the main computer is still handing the whole file to its web («later» + uploading): that is progress, the same last piece is asked again and the file is not given up after STUCK_MS — but not for ever', async () => {
+    const LATER = () => say(503, { error: { code: 'later', retry_after_ms: 2000, uploading: true } });
+    let left = 0; const m = main((p) => (p.n === p.of - 1 && left-- > 0 ? LATER() : null));
+    left = Math.ceil((STUCK_MS * 2.5) / 2000); // (two and a half times the time a silent piece may take)
+    const p = send(file(PIECE_BYTES * 2), m); await begun(m);
+    await vi.advanceTimersByTimeAsync(STUCK_MS * 2.5 + 5000);
+    expect(await p).toEqual(STORED);
+    const last = m.got.filter((x) => x.n === x.of - 1); expect(last.length).toBe(Math.ceil((STUCK_MS * 2.5) / 2000) + 1);
+    expect(new Set(last.map((x) => x.upload)).size, 'the same file, asked again').toBe(1);
+    // a main computer that says it for ever ends after UPLOADING_MAX_MS (plus the one silent stretch)
+    const never = main((x) => (x.n === x.of - 1 ? LATER() : null)); const q = kind(send(file(PIECE_BYTES * 2), never)); await begun(never);
+    await vi.advanceTimersByTimeAsync(UPLOADING_MAX_MS + STUCK_MS + 10_000);
+    expect(await q).toBe('failed');
   });
 
   it.each([

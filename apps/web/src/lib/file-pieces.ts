@@ -23,9 +23,17 @@ export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_
 export const OLD_MAIN_FILE_MAX_BYTES = 750 * 1024;
 /** a name is cut at the server's own name length (backend/app/services/paired_file.py shown_name) */
 export const NAME_MAX_CHARS = 255;
+/** a name cut to at most `max` UTF-16 units (what the main computer and the server count), never through a pair that makes one letter (an emoji): a cut that would split it drops the whole letter */
+export function cutName(name: string, max: number = NAME_MAX_CHARS): string {
+  if (name.length <= max) return name;
+  const last = name.charCodeAt(max - 1);
+  return name.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
 /** the waits when «later» names no time · how long one piece may go without an answer that counts before the file is given up (the count of a minute is waited out) */
 const WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 export const STUCK_MS = 90_000;
+/** the main computer answers the last piece «later» + `uploading` while it is still handing the whole file to its web (a file of 100 MB takes minutes): that is progress, and it does not run out STUCK_MS — but only for this long, so a computer that says it for ever still ends */
+export const UPLOADING_MAX_MS = 6 * 60_000;
 
 export class FileSendError extends Error {
   constructor(readonly kind: 'too_large' | 'main_too_old' | 'old_main' | 'empty' | 'day_limit' | 'failed') {
@@ -46,7 +54,7 @@ export interface FileSendOptions {
   plain?: boolean;
 }
 
-interface Answer { data?: { next?: unknown }; url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: { code?: unknown; next?: unknown; retry_after_ms?: unknown; retry_after_seconds?: unknown } }
+interface Answer { data?: { next?: unknown }; url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: { code?: unknown; next?: unknown; retry_after_ms?: unknown; retry_after_seconds?: unknown; uploading?: unknown } }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -72,11 +80,11 @@ export async function sendFile(conversationId: string, file: File, options: File
   /** the whole file under one number; null = the main computer threw away what it had gathered */
   const once = async (): Promise<StoredFile | null> => {
     const upload = crypto.randomUUID();
-    let n = 0; let laters = 0; let since = Date.now();
+    let n = 0; let laters = 0; let since = Date.now(); let uploadingSince: number | null = null;
     onProgress?.(0);
     for (;;) {
       if (Date.now() - since > STUCK_MS) throw new FileSendError('failed');
-      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, ...(options.plain ? {} : { name: (file.name || 'file').slice(0, NAME_MAX_CHARS) }) });
+      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, ...(options.plain ? {} : { name: cutName(file.name || 'file') }) });
       // (a piece nobody ever answers ends too: what is left of STUCK_MS is its time)
       const cut = new AbortController();
       const onAbort = () => cut.abort(signal.reason);
@@ -105,6 +113,8 @@ export async function sendFile(conversationId: string, file: File, options: File
       }
       if (res.status === 503 && code === 'later') {
         const named = said?.error?.retry_after_ms;
+        // the whole file is on its way to the web: that is the main computer working, not a piece nobody answers (but only up to UPLOADING_MAX_MS from the first such answer)
+        if (said?.error?.uploading === true) { uploadingSince ??= Date.now(); if (Date.now() - uploadingSince <= UPLOADING_MAX_MS) since = Date.now(); }
         await wait(typeof named === 'number' && named >= 0 ? Math.min(named, 60_000) : WAITS_MS[Math.min(laters, WAITS_MS.length - 1)]!, signal);
         laters += 1;
         continue;
