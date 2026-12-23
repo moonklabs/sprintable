@@ -9,6 +9,7 @@ pinned by test_5216_gateway_doc_writes_realdb.py. This file adds the three thing
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime
 
@@ -127,5 +128,23 @@ async def test_05_a_whole_organization_binding_edits_where_the_person_may_and_a_
         assert no.status_code in (403, 404), (no.status_code, no.text[:200])
         after = await _row(w, s["dr"])
         assert (after.title, after.content, after.updated_at) == (before.title, before.content, before.updated_at)
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_06_two_edits_sent_at_the_same_moment_from_the_same_base_exactly_one_is_kept():
+    s = await _docs_scene(); w = s["w"]
+    try:
+        base = await _updated_at(w, s, s["dp"])
+        a, b = await asyncio.gather(
+            _call(w, s["tok"], "PATCH", f"/api/v2/docs/{s['dp']}", json={"content": "writer A", "expected_updated_at": base}),
+            _call(w, s["tok"], "PATCH", f"/api/v2/docs/{s['dp']}", json={"content": "writer B", "expected_updated_at": base}))
+        assert sorted((a.status_code, b.status_code)) == [200, 409], (a.status_code, a.text[:200], b.status_code, b.text[:200])
+        winner, loser = (a, b) if a.status_code == 200 else (b, a)
+        said = _conflict_of(loser)
+        assert said["code"] == "DOC_CONFLICT"
+        row = await _row(w, s["dp"])
+        assert row.content in ("writer A", "writer B")                                # the winner's text, whole — never a mix, never the loser's
+        assert _instant(said["current_updated_at"]) == row.updated_at == _instant(winner.json()["updated_at"])
     finally:
         await _close(s["engine"], w)
