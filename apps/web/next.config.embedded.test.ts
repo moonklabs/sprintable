@@ -1,6 +1,10 @@
 // story 4824 (security lens AC8 · AC9) — the build the desktop app carries is configured by ONE build-time switch, SPRINTABLE_EMBEDDED_BUILD=1; the hosted builds never set it
-import { readFileSync } from 'node:fs';
+import nodeFs, { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { defaultConfig } from 'next/dist/server/config-shared';
+import { ImageOptimizerCache } from 'next/dist/server/image-optimizer';
+import FileSystemCache from 'next/dist/server/lib/incremental-cache/file-system-cache';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 async function loadConfig(env: Record<string, string | undefined>) {
@@ -30,6 +34,33 @@ describe('next.config — the desktop app\'s build', () => {
       const cfg = await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: v });
       expect(((await cfg.rewrites!()) as unknown[]).length, v).toBe(1);
     }
+  });
+});
+
+// story 5215 — the app compares its server folder with what it installed at every start; one folder more and it refuses its own server. Next's own caches do the writing here, told what the config tells them.
+describe('what Next writes beside the build while the server runs', () => {
+  async function writtenBy(env: Record<string, string>) {
+    const cfg = await loadConfig(env);
+    const experimental = { ...defaultConfig.experimental, ...cfg.experimental };
+    const distDir = mkdtempSync(path.join(tmpdir(), 'next-dist-'));
+    try {
+      const pictures = new ImageOptimizerCache({ distDir, nextConfig: { ...defaultConfig, experimental } } as unknown as ConstructorParameters<typeof ImageOptimizerCache>[0]);
+      await pictures.get('a-picture');
+      const disk = { existsSync: nodeFs.existsSync, readFile: nodeFs.promises.readFile, readFileSync: nodeFs.readFileSync, writeFile: (f: string, d: string) => nodeFs.promises.writeFile(f, d), mkdir: (d: string) => nodeFs.promises.mkdir(d, { recursive: true }), stat: nodeFs.promises.stat };
+      const data = new FileSystemCache({ fs: disk, flushToDisk: experimental.isrFlushToDisk, serverDistDir: path.join(distDir, 'server'), revalidatedTags: [] } as unknown as ConstructorParameters<typeof FileSystemCache>[0]);
+      await data.set('a-page', { kind: 'FETCH', data: { headers: {}, body: 'e30=', url: 'http://127.0.0.1/doc' }, revalidate: 300 } as unknown as Parameters<FileSystemCache['set']>[1], { fetchCache: true, tags: [] } as unknown as Parameters<FileSystemCache['set']>[2]);
+      return (readdirSync(distDir, { recursive: true }) as string[]).sort();
+    } finally { rmSync(distDir, { recursive: true, force: true }); }
+  }
+
+  it('the desktop app\'s build: nothing, neither for a picture nor for fetched data', async () => {
+    expect(await writtenBy({ SPRINTABLE_EMBEDDED_BUILD: '1' })).toEqual([]);
+  });
+
+  it('a hosted build keeps both disk caches, as it always did', async () => {
+    const files = await writtenBy({ SPRINTABLE_EMBEDDED_BUILD: '' });
+    expect(files).toContain(path.join('cache', 'images'));
+    expect(files).toContain(path.join('cache', 'fetch-cache', 'a-page'));
   });
 });
 

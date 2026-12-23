@@ -21,8 +21,8 @@ describe('next.config — NEXT_BUILD_CPUS', () => {
   it('a positive whole number becomes `experimental.cpus` — and beside the embedded build\'s own setting, not instead of it', async () => {
     expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '', NEXT_BUILD_CPUS: '3' })).experimental).toEqual({ cpus: 3 });
     expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '', NEXT_BUILD_CPUS: '1' })).experimental).toEqual({ cpus: 1 });
-    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '2' })).experimental).toEqual({ proxyClientMaxBodySize: '100mb', cpus: 2 });
-    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '' })).experimental).toEqual({ proxyClientMaxBodySize: '100mb' });
+    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '2' })).experimental).toEqual({ proxyClientMaxBodySize: '100mb', isrFlushToDisk: false, cpus: 2 });
+    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '' })).experimental).toEqual({ proxyClientMaxBodySize: '100mb', isrFlushToDisk: false });
   });
 
   it('anything else fails the build — it is never quietly ignored (0, a negative, a fraction, a letter, a sign, a leading zero, a space, a huge number)', async () => {

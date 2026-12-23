@@ -8,6 +8,7 @@ import { useTranslations } from 'next-intl';
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 
 import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { canOptimizePicture } from '@/lib/optimizable-picture';
 import { fetchWithAuth } from '@/lib/db/client';
 import { Button } from '@/components/ui/button';
 import { MessageContextMenu } from './message-context-menu';
@@ -332,6 +333,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
                     alt={current.alt}
                     fill
                     sizes="100vw"
+                    unoptimized={!canOptimizePicture(signedUrl)}
                     className="object-contain"
                     priority
                   />

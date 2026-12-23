@@ -1189,3 +1189,69 @@ async def test_the_short_wait_of_the_last_check_does_not_stay_on_for_the_rest_of
                 rep = await asyncio.wait_for(import_bundle(target, r), timeout=60)
             await task
         assert rep.tables["session_records"].inserted == 1
+
+
+async def test_the_last_check_knows_how_many_rows_were_put_in_also_right_after_a_dry_run(tmp_path, monkeypatch):
+    """story 5154 — a dry run puts every row in and rolls it back; the server's autovacuum may then write «0 rows» down for those tables, and the last check of the real import chose a
+    road for an empty table (148 s instead of 5 s on a real organization). Held by the row count the planner has when the check starts, never by a clock."""
+    from sqlalchemy import text
+
+    from app.services.org_transfer import importer as importer_mod
+    from app.services.org_transfer.bundle import BundleReader
+
+    async def planner_rows(conn) -> dict[str, float]:
+        return {n: float(r) for n, r in (await conn.execute(text("SELECT relname, reltuples FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r'"))).all()}
+
+    _, bundle = await _export_seeded(tmp_path, label="stats")
+    seen: list[dict[str, float]] = []
+    real = importer_mod.refs_into_other_organizations
+
+    async def looked(conn, *a, **k):
+        seen.append(await planner_rows(conn))
+        return await real(conn, *a, **k)
+
+    monkeypatch.setattr(importer_mod, "refs_into_other_organizations", looked)
+    async with _empty_server() as target:
+        with BundleReader(bundle) as r:
+            await importer_mod.import_bundle(target, r, dry_run=True)
+        # what autovacuum does a moment later, done here so that the test does not wait for it
+        async with target.connect() as c:
+            auto = await c.execution_options(isolation_level="AUTOCOMMIT")
+            await auto.execute(text("VACUUM conversations, conversation_messages"))
+            before = await planner_rows(auto)
+        assert (before["conversations"], before["conversation_messages"]) == (0, 0), "the state the slow check was measured in"
+
+        with BundleReader(bundle) as r:
+            rep = await importer_mod.import_bundle(target, r)
+    assert len(seen) == 2  # the dry run's check and the real one's
+    put_in = {t: x.inserted for t, x in rep.tables.items() if x.inserted}
+    assert put_in["conversation_messages"] > 0
+    assert {t: seen[1][t] for t in put_in} == put_in, "the planner knows the rows of every table this import wrote to"
+    assert seen[0]["conversation_messages"] == put_in["conversation_messages"], "and so does the dry run"
+
+
+async def test_maintenance_that_holds_a_table_makes_the_import_stop_with_a_refusal_not_hang(tmp_path, monkeypatch):
+    """story 5154 — the ANALYZE before the last check needs a lock that a VACUUM or an index being built concurrently holds: it waits `LOCK_TIMEOUT`, then the import is refused in
+    words and nothing is in. The wait does not stay on for the rest of the import."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.services.org_transfer import importer as importer_mod
+    from app.services.org_transfer.bundle import BundleReader
+
+    _, bundle = await _export_seeded(tmp_path, label="held")
+    async with _empty_server() as target:
+        async with target.connect() as holder:
+            trans = await holder.begin()
+            await holder.execute(text("LOCK TABLE conversation_messages IN SHARE UPDATE EXCLUSIVE MODE"))
+            with monkeypatch.context() as m:
+                m.setattr(importer_mod, "LOCK_TIMEOUT", "300ms")
+                with BundleReader(bundle) as r, pytest.raises(importer_mod.ImportRefused, match="held by maintenance"):
+                    await asyncio.wait_for(importer_mod.import_bundle(target, r), timeout=60)
+            await trans.rollback()
+        assert await _count(target, "organizations") == 0
+        async with target.connect() as c:
+            was = (await c.execute(text("SHOW lock_timeout"))).scalar_one()
+            await importer_mod.refresh_statistics(c, ["conversations"])
+            assert (await c.execute(text("SHOW lock_timeout"))).scalar_one() == was
