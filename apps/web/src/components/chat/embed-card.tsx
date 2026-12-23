@@ -18,7 +18,7 @@ import { ArtifactThumbnail } from '@/components/canvas/artifact-thumbnail';
 import { sanitizeDocHtml } from '@/components/docs/doc-content-renderer';
 import { DOC_TABLE_RULES, DocTable, wrapTablesInScrollShell } from '@/components/docs/doc-table';
 import { fetchWithAuth } from '@/lib/db/client';
-import { chatOnlyCardReadable, docReadableHere, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen'; // story 5228
+import { chatOnlyCardReadable, docReadableHere, useChatOnlyDocOpen, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen'; // story 5228
 import { fetchGateById } from '@/lib/fetch-gate';
 import { gateStatusLabel } from '@/lib/gate-status-label';
 import { gateTypeLabel } from '@/lib/gate-type-label';
@@ -451,6 +451,7 @@ export function EntityPreviewModal({
   onClose,
   embedded = false,
   bare = false,
+  closeOnWideOnly = false,
 }: {
   entityType: string;
   entityId: string;
@@ -465,6 +466,8 @@ export function EntityPreviewModal({
   embedded?: boolean;
   /** story 5042 (C9) — the desktop app's work panel draws the reading view alone: no close button (the panel has nothing to close) and no «전체 보기» link (a link out of the panel's one page has nowhere to go there). Only with `embedded`. */
   bare?: boolean;
+  /** story 5228 — on a phone the screen that holds this pane has its own way back, so the ✕ would be a second button for the same thing */
+  closeOnWideOnly?: boolean;
 }) {
   const flatHref = useFlatHref(); // story #4231 3차 — flat 목적지는 현재 프로젝트(`?p=`)를 싣는다
   // story #2302 — hypothesis·evidence는 fetch 자체를 안 한다(항상 고정 ③, ENTITY_API에 항목
@@ -717,7 +720,7 @@ export function EntityPreviewModal({
         <button
           type="button"
           onClick={onClose}
-          className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+          className={`mt-0.5 shrink-0 text-muted-foreground hover:text-foreground${closeOnWideOnly ? ' max-lg:hidden' : ''}`}
           aria-label={tc('close')}
         >
           <X className="size-ds-icon-sm" />
@@ -746,7 +749,7 @@ export function EntityPreviewModal({
       ) : elsewhere ? (
         <p data-testid="on-main-computer-doc" className="py-4 text-xs text-ds-ink-2">{t('chatOnlyDocElsewhere')}</p>
       ) : notFound ? (
-        <p className="py-4 text-xs text-muted-foreground">{t('entityNotFound')}</p>
+        <p className="py-4 text-xs text-muted-foreground">{chatOnlyScreen && entityType === 'doc' ? t('chatOnlyDocNotFound') : t('entityNotFound')}</p>
       ) : richContent !== null ? (
         richContent
       ) : gateSummary !== null ? (
@@ -1079,6 +1082,7 @@ export function EntityChip({
   const readingPanel = useReadingPanel();
   // story 5228 — on the chat-only screen a chip of a kind the gateway has no rows for (an epic · a task · …), also one inside a story's or a document's pane, opens nothing: its pane would ask routes the table refuses
   const chatOnlyNotReadable = useChatOnlyScreen() && !chatOnlyCardReadable(entityType);
+  const docOpenHere = useChatOnlyDocOpen(); // story 5228: inside the documents screen a document chip opens in that screen's own pane
   const colorClass = ghost ? GRAY_STATE_COLOR : (ENTITY_COLORS[entityType] ?? GRAY_STATE_COLOR);
 
   // story #2669(B2) — doc이 chat-view.tsx 배치조회로 draft라고 확認되면, 상신 가능(project
@@ -1212,6 +1216,7 @@ export function EntityChip({
       disabled: chatOnlyNotReadable,
       onClick: () => {
         if (chatOnlyNotReadable) return;
+        if (docOpenHere && entityType === 'doc' && entityId) { docOpenHere(entityId, label); return; }
         if (readingPanel) {
           readingPanel.open({ kind: 'entity', entityType, entityId, title: label, status: null, href });
           return;

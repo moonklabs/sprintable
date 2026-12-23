@@ -1,10 +1,13 @@
 """story 5215 — the pictures of a SECOND COMPUTER (a gateway session): the one place that says what may be stored, where it is stored, and how a picture is made small enough to be read there.
 
-A second computer reaches this server only through the main computer's app, one small request at a time. It may send a picture and see the pictures of its rooms; every other file stays on the main computer.
+A second computer reaches this server only through the main computer's app, one small request at a time.
+
+story 5232: SENDING and ATTACHING below are SUPERSEDED — a second computer now sends any file by the main computer's rule (`services/paired_file.py`, no picture is drawn again), and `gateway_scope.files_in_room` judges the
+message. What is still used from here is SEEING (`for_view`). `redraw` / `is_paired_path` / `new_object_path` stay only for the pictures of the 5215 time (their messages are in rooms) and for their tests.
 
   · SENDING — `redraw`: the bytes are opened and DRAWN AGAIN before anything is stored. What cannot be opened as a JPEG, PNG or WebP is not stored; what is stored is a new JPEG that carries nothing of the old file but its
     pixels (no place, no camera, no comment, no second file behind the picture). It is stored under the room's own prefix with a mark of its own (`paired/<uuid>.jpg`), which only this server writes.
-  · ATTACHING — `is_paired_path`: a gateway session's message may carry such a path of the SAME room and nothing else (`gateway_scope.pictures_in_room`).
+  · ATTACHING — `is_paired_path`: a gateway session's message may carry such a path of the SAME room and nothing else (`gateway_scope.files_in_room` judges it by `paired_file` now).
   · SEEING — `for_view`: the picture a second computer reads is smaller than what an agent reads: it goes through the same narrow connection as the words, inside one JSON answer (base64), and the words
     behind it wait for it.
 """
