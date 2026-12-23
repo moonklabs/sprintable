@@ -11,6 +11,8 @@ const FILE_WORDS = 'x'.repeat(700);
 const ENVELOPE = 'x'.repeat(240);
 /** a name is shown at most this long (the server cuts it so — backend/app/services/paired_file.py shown_name) */
 const NAME_SHOWN_CHARS = 255;
+/** a kind is the shape of a media type (at most 253 characters), else the file goes as a generic one — what the server keeps (backend/app/services/paired_file.py shown_type) */
+const MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$/;
 
 /** would the message, with what its files add, still go in one request? Asked BEFORE a file is sent. */
 export function bodyWithFilesFit(content: string, mentionedIds: string[], names: string[]): boolean {
@@ -26,7 +28,7 @@ export function fileTrouble(e: unknown): FileTrouble {
 }
 
 /** what the message says of a file: the person's own name and the kind their device gave it (the server makes both safe when it writes the message); the main computer's app does not know either */
-const asTheyNamedIt = (stored: StoredFile, file: File): StoredFile => ({ ...stored, name: file.name || stored.name, content_type: file.type || 'application/octet-stream' });
+const asTheyNamedIt = (stored: StoredFile, file: File): StoredFile => ({ ...stored, name: (file.name || stored.name).slice(0, NAME_SHOWN_CHARS), content_type: MEDIA_TYPE.test(file.type) ? file.type : 'application/octet-stream' });
 
 /**
  * one file, as it is, sent in pieces. Not made smaller. A main computer whose app still knows only the pictures of story 5215 (at most 750 KB) refuses a bigger file at its first piece: a picture is then
@@ -42,6 +44,7 @@ export async function sendPairedFile(conversationId: string, file: File, options
     if (!(e instanceof FileSendError) || e.kind !== 'old_main') throw e;
     if (!file.type.startsWith('image/')) throw new FileSendError('main_too_old');
   }
+  signal.throwIfAborted(); // (taken away between the first try and here: the listener below would never hear it)
   // (taken away while it is being made small: the box is free at once, whatever the browser is still doing with it)
   let onAbort = () => {};
   const taken = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener('abort', onAbort, { once: true }); });
