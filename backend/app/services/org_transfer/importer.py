@@ -182,6 +182,25 @@ def _canonical_id(value: Any) -> str:
     return str(uuid.UUID(value))
 
 
+async def refresh_statistics(conn: AsyncConnection, tables: list[str]) -> None:
+    """Tell the planner how many rows this import has just put into `tables`, inside the import's own transaction. The last check reads them right after the inserts, when nothing else has:
+    after a dry run (every row put in, then rolled back) the server's autovacuum may write «0 rows» down for them, and the check then walks a table of 164,259 messages instead of looking up
+    5,000 ids (measured on a real organization: 148 s, with this 5 s + 3 s for the ANALYZE). Only the tables this import wrote to: the other tables of the server are not ours to read.
+    A database role that may not analyze a table gets a warning from PostgreSQL, not an error: the check is then as slow as it was, its answer the same."""
+    if not tables:
+        return
+    quote = conn.dialect.identifier_preparer.quote
+    previous = (await conn.execute(text("SHOW lock_timeout"))).scalar_one()
+    await conn.execute(text("SELECT set_config('lock_timeout', :t, true)"), {"t": LOCK_TIMEOUT})
+    try:
+        await conn.execute(text(f"ANALYZE {', '.join(quote(t) for t in tables)}"))  # noqa: S608 — table names of the models, quoted
+    except DBAPIError as exc:
+        if _sqlstate(exc) in _LOCK_REFUSED:
+            raise ImportRefused("a table of the import is held by maintenance on this server", [f"no lock within {LOCK_TIMEOUT} (or a deadlock) — nothing was written; try again"]) from exc
+        raise
+    await conn.execute(text("SELECT set_config('lock_timeout', :t, true)"), {"t": previous})
+
+
 async def refs_into_other_organizations(conn: AsyncConnection, reader: BundleReader, enforced: EnforcedKeys | None = None) -> list[str]:
     """A column the exporter lets name a row that is NOT there (`absent_ok`: a computer setup, a connection, a deleted story a log names, the story a published post came from) is taken
     without a word when the id names nothing on THIS server. When it names a row of ANOTHER organization here, it is refused — a bundle is a file, nothing says the exporter that wrote it
@@ -494,6 +513,7 @@ async def import_bundle(
             # the links that circle back are put in place only now, when every table they can point into is in
             for table, later in deferred_work:
                 await _apply_deferred(conn, table, later)
+            await refresh_statistics(conn, [t for t, rep in report.tables.items() if rep.inserted])
             other = await refs_into_other_organizations(conn, reader, enforced)
             if other:
                 raise ImportRefused("rows of the bundle name rows of another organization on this server", other)
