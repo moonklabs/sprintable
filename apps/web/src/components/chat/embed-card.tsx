@@ -18,6 +18,7 @@ import { ArtifactThumbnail } from '@/components/canvas/artifact-thumbnail';
 import { sanitizeDocHtml } from '@/components/docs/doc-content-renderer';
 import { DOC_TABLE_RULES, DocTable, wrapTablesInScrollShell } from '@/components/docs/doc-table';
 import { fetchWithAuth } from '@/lib/db/client';
+import { docReadableHere, useChatOnlyProject } from '@/lib/chat-only-screen'; // story 5228
 import { fetchGateById } from '@/lib/fetch-gate';
 import { gateStatusLabel } from '@/lib/gate-status-label';
 import { gateTypeLabel } from '@/lib/gate-type-label';
@@ -492,6 +493,9 @@ export function EntityPreviewModal({
   // ㉠ "대상이 없습니다" 판정 — fetch를 **시도했는데** 실패한 경우만 켠다(fetch를 아예 안 하는
   // hypothesis·evidence는 "존재하는지 모른다"이지 "없다"가 아니다 — 다른 결론을 함부로 안 낸다).
   const [notFound, setNotFound] = useState(false);
+  // story 5228: a document of another project than the one this second computer / phone is paired with is not asked for (the gateway would refuse its body — and one refusal holds the whole screen for 5 s): the pane says it is on the main computer
+  const pairedProject = useChatOnlyProject();
+  const [elsewhere, setElsewhere] = useState(false);
   // #2168 PR-①: docPreview 가 이 doc이 실제로 속한 project(project_id)+경로 세그먼트
   // (org_slug/project_slug)를 함께 내려준다 — "현재 프로젝트"(useDashboardContext)를 더는
   // 추측에 쓰지 않는다. 크로스프로젝트 임베드(다른 project 문서가 채팅에 임베드된 경우)는
@@ -529,6 +533,7 @@ export function EntityPreviewModal({
               projectSlug: previewJson.data?.projectSlug ?? null,
             });
           }
+          if (pairedProject !== undefined && !docReadableHere(docProjectId, pairedProject)) { if (!cancelled) setElsewhere(true); return; } // (story 5228: the `finally` below ends the spinner)
           const docRes = await fetchWithAuth(`/api/docs?project_id=${docProjectId}&slug=${encodeURIComponent(slug)}`);
           if (!docRes.ok) throw new Error();
           const docJson = (await docRes.json()) as { data?: Record<string, unknown> };
@@ -736,6 +741,8 @@ export function EntityPreviewModal({
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
           {tc('loading')}
         </div>
+      ) : elsewhere ? (
+        <p data-testid="on-main-computer-doc" className="py-4 text-xs text-ds-ink-2">{t('chatOnlyDocElsewhere')}</p>
       ) : notFound ? (
         <p className="py-4 text-xs text-muted-foreground">{t('entityNotFound')}</p>
       ) : richContent !== null ? (

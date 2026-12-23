@@ -60,7 +60,7 @@ import { toEmbedCardOpenPanel } from './embed-card-open-panel-adapter';
 import { ReportMessageSummary } from './report-message-summary';
 import { ServerCommandResultCard } from './server-command-result-card';
 import { useFlatHref } from '@/hooks/use-flat-href';
-import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { chatOnlyCardReadable, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { InsideLink, PictureAsLink } from './picture-as-link';
 import { pictureAddress } from '@/lib/picture-address';
 import { OnMainComputerLine } from './on-main-computer-line';
@@ -932,7 +932,7 @@ export function ChatBubble(given: ChatBubbleProps) {
                 {t('blockedSenderMessageReveal')}
               </button>
             </div>
-          ) : chatOnly && (approvalTarget || chatCard) ? (
+          ) : chatOnly && (approvalTarget || (chatCard && !chatOnlyCardReadable(parseCardRef(chatCard)?.kind ?? ''))) ? (
             <OnMainComputerLine what="card" words={message.content} />
           ) : approvalTarget ? (
             <ApprovalRequestCard

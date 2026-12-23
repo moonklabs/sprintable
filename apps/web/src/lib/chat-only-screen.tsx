@@ -13,6 +13,35 @@ export function ChatOnlyScreenProvider({ children }: { children: React.ReactNode
   return <ChatOnlyScreenContext.Provider value={true}>{children}</ChatOnlyScreenContext.Provider>;
 }
 
+/**
+ * story 5228 (AC 5) — the cards of a message that this screen CAN draw and open: a story's and a document's. Each is read through rows the gateway carries (contracts/wp-gateway-allow-v1.json): the card's own line
+ * `GET /api/stories/{id}` · `GET /api/docs/preview?q=`, and the reading pane's `GET /api/docs?project_id=&slug=` (only for the bound project — see `docReadableHere`). Any other kind (epic · task · sprint · artifact ·
+ * hypothesis · evidence · kanban · …) has no row, so it keeps the one quiet «on the main computer» line. A kind is added here only together with its rows (test/paired-chat: every listed kind's reads are carried).
+ */
+export const CHAT_ONLY_CARD_KINDS = ['story', 'doc'] as const;
+export function chatOnlyCardReadable(kind: string): boolean {
+  return (CHAT_ONLY_CARD_KINDS as readonly string[]).includes(kind);
+}
+
+/** the project this second computer / phone is paired with (`null` = the whole organization); `undefined` = not a chat-only screen (the web app never provides it) */
+const ChatOnlyProjectContext = createContext<string | null | undefined>(undefined);
+
+export function ChatOnlyProjectProvider({ projectId, children }: { projectId: string | null; children: React.ReactNode }) {
+  return <ChatOnlyProjectContext.Provider value={projectId}>{children}</ChatOnlyProjectContext.Provider>;
+}
+
+export function useChatOnlyProject(): string | null | undefined {
+  return useContext(ChatOnlyProjectContext);
+}
+
+/**
+ * may a document be read here? The gateway carries the document body only for the project the pairing is bound to (`GET /api/docs` needs `project_id` equal to it) and answers any other 403 — and one refusal
+ * holds every request of the screen for 5 seconds. So a document of another project (or any document when the pairing has no project) is never asked for: the reading pane says «on the main computer» instead.
+ */
+export function docReadableHere(docProjectId: string, pairedProjectId: string | null | undefined): boolean {
+  return typeof pairedProjectId === 'string' && pairedProjectId === docProjectId;
+}
+
 /** is this the chat-only screen of a second computer? */
 export function useChatOnlyScreen(): boolean {
   return useContext(ChatOnlyScreenContext);

@@ -6258,6 +6258,7 @@
     "selectConversationPrompt": "대화를 선택하면 여기에 표시돼요",
     "chatOnlyNoRooms": "아직 대화가 없어요. 새 대화는 본체 컴퓨터에서 시작할 수 있어요.",
     "chatOnlyCardElsewhere": "이 카드는 본체 컴퓨터에서 볼 수 있어요.",
+    "chatOnlyDocElsewhere": "다른 프로젝트의 문서라 이 화면에서는 열 수 없어요. 본체 컴퓨터에서 볼 수 있어요.",
     "chatOnlyFileElsewhere": "첨부는 본체 컴퓨터에서 볼 수 있어요.",
     "chatOnlyAttachPicture": "사진 첨부",
     "chatOnlyPicturesNote": "사진은 줄여서 보내요. 다른 파일은 본체 컴퓨터에서 보낼 수 있어요.",
