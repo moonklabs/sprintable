@@ -298,6 +298,31 @@ describe('[SID:5228] the cards of a story and of a document', () => {
     expect(text()).toContain('보통 글'); // the room around them is still drawn
   });
 
+  it('⭐a REFUSED card of a story or a document keeps the line: its words would ask for the team members, rows the table does not carry', async () => {
+    answerCards();
+    extraLines = [agentLine(11, '막힌 카드', { card: { kind: 'story', ref: STORY, refused_for: AGENT } }), agentLine(12, '막힌 문서', { card: { kind: 'doc', ref: DOC, refused_for: AGENT } })];
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelectorAll('[data-testid="on-main-computer-card"]')).toHaveLength(2);
+    expect(asked.filter((a) => a.url.includes('team-members') || a.url.includes(STORY) || a.url.includes(DOC))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a chip of an epic inside the pane of a story opens nothing (its pane would ask a route the table refuses), while a chip of a story still opens', async () => {
+    answerCards();
+    extra[`/api/stories/${STORY}`] = () => json({ data: { id: STORY, title: '걷기 스토리 카드', status: 'in-progress', project_id: ME.project_id, description: `[에픽 이름](entity:epic:${EPIC}) 와 [다른 스토리](entity:story:${STORY_FAR})` } });
+    extraLines = [agentLine(11, '스토리 카드', { card: { kind: 'story', ref: STORY } })];
+    await open(`/chats/${ROOM}`);
+    await act(async () => { (cardOf('story')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    const chip = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('에픽 이름')) as HTMLButtonElement | undefined;
+    expect(chip, 'the chip is drawn as a name').toBeTruthy();
+    expect(chip!.disabled).toBe(true);
+    await act(async () => { chip!.click(); });
+    await settle();
+    expect(asked.filter((a) => a.url.includes(EPIC))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
   it('⭐a kind is readable here only with its rows: the readable kinds\' reads ARE rows of the table; the unreadable kinds\' reads are NOT (a row that lands makes this fail, so the kind gets added on purpose)', () => {
     const read: Record<string, string> = {
       story: '/api/stories/x', doc: '/api/docs/preview?q=x',

@@ -18,7 +18,7 @@ import { ArtifactThumbnail } from '@/components/canvas/artifact-thumbnail';
 import { sanitizeDocHtml } from '@/components/docs/doc-content-renderer';
 import { DOC_TABLE_RULES, DocTable, wrapTablesInScrollShell } from '@/components/docs/doc-table';
 import { fetchWithAuth } from '@/lib/db/client';
-import { docReadableHere, useChatOnlyProject } from '@/lib/chat-only-screen'; // story 5228
+import { chatOnlyCardReadable, docReadableHere, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen'; // story 5228
 import { fetchGateById } from '@/lib/fetch-gate';
 import { gateStatusLabel } from '@/lib/gate-status-label';
 import { gateTypeLabel } from '@/lib/gate-type-label';
@@ -1075,6 +1075,8 @@ export function EntityChip({
   // story #461e9a54(P0) — 채팅 트리(ReadingPanelProvider 하위)에서는 패널로, 밖(doc-content-
   // renderer.tsx·story-detail-panel.tsx 등)에서는 null이라 기존 Dialog 모달로 폴백(회귀 0).
   const readingPanel = useReadingPanel();
+  // story 5228 — on the chat-only screen a chip of a kind the gateway has no rows for (an epic · a task · …), also one inside a story's or a document's pane, opens nothing: its pane would ask routes the table refuses
+  const chatOnlyNotReadable = useChatOnlyScreen() && !chatOnlyCardReadable(entityType);
   const colorClass = ghost ? GRAY_STATE_COLOR : (ENTITY_COLORS[entityType] ?? GRAY_STATE_COLOR);
 
   // story #2669(B2) — doc이 chat-view.tsx 배치조회로 draft라고 확認되면, 상신 가능(project
@@ -1205,7 +1207,9 @@ export function EntityChip({
     ) : null;
     const triggerButtonProps = {
       type: 'button' as const,
+      disabled: chatOnlyNotReadable,
       onClick: () => {
+        if (chatOnlyNotReadable) return;
         if (readingPanel) {
           readingPanel.open({ kind: 'entity', entityType, entityId, title: label, status: null, href });
           return;
