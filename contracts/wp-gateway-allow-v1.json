@@ -897,7 +897,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "`client_nonce` is required of a gateway session; the same nonce with the same content answers the same message again (200, nothing new made), the same nonce with other content is 409. Tested: test_5216_gateway_conversation_lines_realdb.py test_04.",
-      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. The body: `work_item` must name a story or a doc of the bound project; the `entity:` tokens and GitHub PR addresses in `content` may lead only to stories / docs of the bound project (else no reference is written); `content` is never a server command (`/done` `/priority` `/assign` — refused); `repo#N` / `owner/repo#N` shorthands are not promoted to references; `mentioned_ids` may name only people already in the room (a mention would seat them); `thread_id` must be a live message of this room; `audience` / `message_kind` / `expects_response` (a declared answerer) are refused; the reply root is locked until the send ends; `attachments` (story 5215) are at most four pictures this server drew and stored for a second computer in THIS room (`paired/<uuid>.jpg` under the room's own prefix), no other file, address or room, and their kind, size and name are written by the server; `client_nonce` is required (422 `client_nonce_required`). Every refusal is 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_04 · test_08 · test_09 · test_10 · test_11 · test_12. The pictures: Tested: test_5215_paired_pictures_realdb.py test_01 · test_04. `delivery_mode` is stored as the delivery hint of the message only (an agent host's way of taking it) and is unrelated to scope.",
+      "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); an `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. The body: `work_item` must name a story or a doc of the bound project; the `entity:` tokens and GitHub PR addresses in `content` may lead only to stories / docs of the bound project (else no reference is written); `content` is never a server command (`/done` `/priority` `/assign` — refused); `repo#N` / `owner/repo#N` shorthands are not promoted to references; `mentioned_ids` may name only people already in the room (a mention would seat them); `thread_id` must be a live message of this room; `audience` / `message_kind` / `expects_response` (a declared answerer) are refused; the reply root is locked until the send ends; `attachments` (story 5232; 5215 before it) are at most ten files (the main computer's own number) that this server stored for a second computer in THIS room (`<room folder><uuid>-<name>` under the room's own prefix, any kind, as they came), no other file, address or room, and their size is written by the server and their name and kind are made safe; `client_nonce` is required (422 `client_nonce_required`). Every refusal is 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_04 · test_08 · test_09 · test_10 · test_11 · test_12. The files: Tested: test_5232_paired_files_realdb.py test_01 · test_06. `delivery_mode` is stored as the delivery hint of the message only (an agent host's way of taking it) and is unrelated to scope.",
       "blank_cells": [],
       "active": true
     },
@@ -1320,7 +1320,8 @@
         "n",
         "of",
         "bytes",
-        "sum"
+        "sum",
+        "name"
       ],
       "query_bound": [],
       "query_rejected": {},
@@ -1337,10 +1338,10 @@
       "hands_on_to": {
         "method": "POST",
         "path": "/api/conversations/{conversation_id}/attachments",
-        "file_cap_bytes": 768000
+        "file_cap_bytes": 104857600
       },
       "idempotency": "the app: a piece it already has, the same byte for byte, is answered again and counted once; the last piece asked again waits for, or repeats, the one upload that was made.",
-      "resource_scope_check": "The pieces are kept for one pairing key and one room and never leave the app; the ONE upload made of them goes to the web port with this binding's own token, and the server judges the room as it does for a message (`services/gateway_scope.room_in_scope`), opens the picture and draws it again. Tested: test_5215_paired_pictures_realdb.py test_01 · test_02 · test_03.",
+      "resource_scope_check": "The pieces are kept for one pairing key and one room and never leave the app; the ONE upload made of them goes to the web port with this binding's own token, and the server judges the room as it does for a message (`services/gateway_scope.room_in_scope`) and stores the bytes as they came, under the room's own folder, with the person's name (story 5232: the rule of the main computer — any kind, up to 100 MB, nothing drawn again; the query keeps its five keys and takes the person's file name as a sixth, optional one — the stored name, and so what the main computer's browser makes of the file when it opens it, is the one the person chose; an app of the story 5215 kind refuses a piece that names the file, and this computer's app then asks the old way. The kind of a file goes with the message). Tested: test_5232_paired_files_realdb.py test_01 · test_02 · test_03 · test_05.",
       "blank_cells": [],
       "active": true
     }

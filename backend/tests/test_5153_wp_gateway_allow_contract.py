@@ -405,13 +405,13 @@ def test_the_one_row_the_app_answers_itself_is_no_route_of_the_web_and_names_the
     assert not {p for _m, p in _inventory()} & {r["path"]}, "the web port must not have the route: it would be asked for in a browser too"
     assert r["path"] not in {x["path"] for x in c["allow"] + c["excluded_routes"]}
     assert (r["active"], r["blank_cells"], r["kind"], r["content_kind"], r["body"], r["body_cap_bytes"]) == (True, [], "write", "application/octet-stream", None, 4 * 16358)
-    assert r["query"] == ["upload", "n", "of", "bytes", "sum"] and r["query_bound"] == [] and r["query_rejected"] == {}
+    assert r["query"] == ["upload", "n", "of", "bytes", "sum", "name"] and r["query_bound"] == [] and r["query_rejected"] == {}
     assert all(isinstance(r[k], str) and len(r[k]) >= 20 for k in ("idempotency", "resource_scope_check"))
     onto = r["hands_on_to"]
     # the upload itself is never a row: a second computer cannot ask for it, only the app makes it
     assert (onto["method"], onto["path"]) in {(x["method"], x["path"]) for x in c["excluded_routes"]} and match_row(c, onto["method"], "/api/conversations/c1/attachments") is None
-    from app.services.paired_picture import PICTURE_MAX_BYTES
-    assert onto["file_cap_bytes"] == PICTURE_MAX_BYTES
+    from app.services.paired_file import FILE_MAX_BYTES
+    assert onto["file_cap_bytes"] == FILE_MAX_BYTES == 100 * 1024 * 1024      # story 5232: the main computer's own size, not the 750 KB of the pictures
     assert match_row(c, "POST", "/api/conversations/c1/picture-pieces") is None, "a reader that knows only `allow` refuses it"
     assert any(n.startswith("APP ROWS") for n in c["normative"])
 

@@ -18,8 +18,8 @@ come from the session, a header or a query value can only AGREE with them.
   · `mentions_in_room`   — `mentioned_ids` of a gateway session's message are people / agents ALREADY in the room (a mention would seat an organization member of another project into this room).
   · `thread_in_room`     — a reply's `thread_id` is a live message of THIS room (a deleted root still carries the metadata that triggers deliveries).
   · `refuse_activation_fields` — `audience` · `message_kind` · `expects_response` (a declared answerer may be an agent of another project) are refused.
-  · `pictures_in_room`   — (story 5215) a gateway session's message carries at most four pictures, each one a picture THIS server drew again and stored for THIS room (`paired_picture`): any other file, address or room is
-                           refused. What the message says of a picture (its kind, its size) is the server's word, not the caller's.
+  · `files_in_room`      — (story 5232; 5215 as `pictures_in_room`) a gateway session's message carries only files THIS server stored in THIS room's own folder (`paired_file`): any other file, address or
+                           room is refused. What the message says of a file's size is the server's word (what is stored), not the caller's.
   · `require_client_nonce` — a gateway session's message carries a `client_nonce` (a retry through a second computer must not make a second message).
   · `install_commit_guard` — (S5) every COMMIT of a gateway session's write asks the line again, in the same transaction: the same current-row reads as at the start, the binding's row locked `FOR SHARE`,
                            and a line that is no longer the one the write began with (ended · lost the project · a LOWER role) is rolled back (`gateway_session.recheck(at_commit=True)`).
@@ -322,27 +322,27 @@ async def doc_content_in_scope(db, auth, org_id: uuid.UUID, content: str | None)
         raise _forbid()
 
 
-async def pictures_in_room(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID, attachments) -> None:
-    """story 5215: the attachments of a gateway session's message — pictures that came in through the upload of the same room and are still in the storage, at most `PICTURES_PER_MESSAGE`. Judged by the path the server itself
-    made; the kind, the size and the ending of the name are then written from what is stored, whatever the body said."""
+async def files_in_room(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID, attachments) -> None:
+    """story 5232 (was `pictures_in_room`, 5215): the attachments of a gateway session's message — files that are in THIS room's own folder and really in the storage (how many is the message's own limit, the main computer's ten).
+    Judged by the path (the shape the upload makes); the size is written from what is stored, the name and the kind from what the message says, made safe — whatever else the body said."""
     if gateway_of(auth) is None or not attachments:
         return
-    from app.services import paired_picture
+    from app.services import paired_file
     from app.services.asset_registry import DEFAULT_CONTAINER
     from app.services.conversation_auth import conversation_project
     from app.services.storage import get_storage_provider
 
-    if len(attachments) > paired_picture.PICTURES_PER_MESSAGE or len({a.url for a in attachments}) != len(attachments):
+    if len({a.url for a in attachments}) != len(attachments):   # (the count — ten — is the message's own limit, `_limit_attachments`, the main computer's)
         raise _forbid()
     _exists, project_id = await conversation_project(db, conversation_id, org_id)
-    if not all(paired_picture.is_paired_path(a.url, org_id, project_id, conversation_id) for a in attachments):
+    if not all(paired_file.is_room_file_path(a.url, org_id, project_id, conversation_id) for a in attachments):
         raise _forbid()
     storage = get_storage_provider()
     for a in attachments:
         size = await storage.head_object(DEFAULT_CONTAINER, a.url)
-        if not size:
+        if not size or size > paired_file.FILE_MAX_BYTES:
             raise _forbid()
-        a.size, a.content_type, a.name, a.asset_id = size, paired_picture.PICTURE_CONTENT_TYPE, paired_picture.shown_name(a.name), None
+        a.size, a.content_type, a.name, a.asset_id = size, paired_file.shown_type(a.content_type), paired_file.shown_name(a.name), None
 
 
 async def mentions_in_room(db, auth, conversation_id: uuid.UUID, org_id: uuid.UUID, mentioned_ids) -> None:
