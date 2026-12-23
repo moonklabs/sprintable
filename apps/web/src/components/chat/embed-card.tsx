@@ -496,6 +496,8 @@ export function EntityPreviewModal({
   // story 5228: a document of another project than the one this second computer / phone is paired with is not asked for (the gateway would refuse its body — and one refusal holds the whole screen for 5 s): the pane says it is on the main computer
   const pairedProject = useChatOnlyProject();
   const [elsewhere, setElsewhere] = useState(false);
+  // story 5228: the footer's «전체 보기» goes to a full screen of the main computer — this screen has none, so it only ever answers «open it on the main computer»: it is not drawn here (the missing-target line stays)
+  const chatOnlyScreen = useChatOnlyScreen();
   // #2168 PR-①: docPreview 가 이 doc이 실제로 속한 project(project_id)+경로 세그먼트
   // (org_slug/project_slug)를 함께 내려준다 — "현재 프로젝트"(useDashboardContext)를 더는
   // 추측에 쓰지 않는다. 크로스프로젝트 임베드(다른 project 문서가 채팅에 임베드된 경우)는
@@ -757,7 +759,7 @@ export function EntityPreviewModal({
 
   // Footer — story #2302 AC4: ㉠/㉡-b는 회색·기본커서로 "죽는 건 링크뿐"(카드 전체 안 죽음).
   // 색은 회색 하나(노랑 금지 — 위 GRAY_STATE_COLOR 주석 참고), 구별은 문구로.
-  const footer = !loading && !bare && (
+  const footer = !loading && !bare && !(chatOnlyScreen && !notFound) && (
     <div className="flex-shrink-0 border-t border-border px-4 py-3 sm:px-6">
       {notFound ? (
         <span className="flex cursor-default items-center gap-1.5 text-sm text-muted-foreground">{t('entityTargetMissing')}</span>
