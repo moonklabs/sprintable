@@ -18,7 +18,7 @@ import { ToastProvider } from '@/components/ui/toast';
 import { PairedChatApp, Screens, type PairedMe } from './app';
 import { carriedFetch } from './carried-fetch';
 import { CHAT_ONLY_CARD_KINDS } from '@/lib/chat-only-screen';
-import { AUTOSAVE_MS } from './doc-edit';
+import { AUTOSAVE_MS, forgetDrafts } from './doc-edit';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,7 +52,7 @@ let asked: { method: string; url: string }[];
 let roomType: 'group' | 'dm';
 let unauthorized: Set<string>; // the paths that answer 401, once each
 let meAnswers: (() => Response)[];
-let extra: Record<string, (url: string, init?: RequestInit) => Response>;
+let extra: Record<string, (url: string, init?: RequestInit) => Response | Promise<Response>>;
 let sent: { method: string; url: string; body: string | null }[]; // (story 5228 AC7) what was WRITTEN: method · address · body // (story 5228) answers a test adds, by path
 let extraLines: object[]; // (story 5228) lines a test adds to the room
 let container: HTMLDivElement;
@@ -61,6 +61,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor(url: string) { asked.push({ method: 'GET', url: url.replace(/^https?:\/\/[^/]+/, '') }); } addEventListener() {} removeEventListener() {} close() {} }
 
 beforeEach(() => {
+  forgetDrafts(); held = { latest: null, patch: null };
   asked = []; sent = []; meAnswers = []; roomType = 'group'; unauthorized = new Set(); extra = {}; extraLines = [];
   vi.stubGlobal('EventSource', Stream);
   const kept = new Map<string, string>();
@@ -634,19 +635,25 @@ const patchesSent = () => sent.filter((w) => w.method === 'PATCH');
 const until = async (cond: () => boolean, ms = 8000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); expect(cond()).toBe(true); };
 const quiet = async () => { await act(async () => { await new Promise((r) => setTimeout(r, AUTOSAVE_MS + 800)); }); await settle(); }; // (nothing is expected to happen: wait past the autosave timer with room to spare)
 /** the documents: the list, the preview, the document (with its format and `updated_at`), and what a write is answered with */
+/** a read or a write held until a test lets it go (the answer comes only then) */
+let held: { latest: Promise<void> | null; patch: Promise<void> | null } = { latest: null, patch: null };
+const later = () => { let go!: () => void; const p = new Promise<void>((r) => { go = r; }); return { p, go }; };
 const answerEdit = (o: { format?: string; patch?: (body: Record<string, unknown>, n: number) => Response; post?: (body: Record<string, unknown>) => Response } = {}) => {
   answerDocs();
   let at = BASE_AT; // (what the server holds: it moves when a save is taken)
+  const stored = { title: '계획 문서', content: '문서 본문 한 줄' }; // … and so does the text
   const preview = extra['/api/docs/preview']!;
   extra['/api/docs/preview'] = (url, init) => (url.includes(NEW_DOC) ? json(docPreview(NEW_DOC, ME.project_id!, '새로 만든 문서')) : preview(url, init));
   const list = extra['/api/docs']!;
   extra['/api/docs'] = (url, init) => {
     if ((init?.method ?? 'GET').toUpperCase() === 'POST') return o.post ? o.post(JSON.parse(String(init!.body))) : json({ data: { id: NEW_DOC, title: '새로 만든 문서', slug: 'untitled-1' } }, 201);
     const q = new URL(url, 'http://x').searchParams;
-    if (q.get('slug')) return json({ data: { id: q.get('slug') === 'slug-5' ? NEW_DOC : DOC, title: q.get('slug') === 'slug-5' ? '새로 만든 문서' : '계획 문서', slug: q.get('slug'), content: q.get('slug') === 'slug-5' ? '' : '문서 본문 한 줄', content_format: o.format ?? 'markdown', updated_at: at, project_id: q.get('project_id') } });
+    if (q.get('slug')) { const hold = held.latest; held.latest = null; if (hold) return hold.then(() => json({ data: { id: DOC, title: stored.title, slug: q.get('slug'), content: stored.content, content_format: 'markdown', updated_at: at, project_id: q.get('project_id') } })); }
+    if (q.get('slug')) return json({ data: { id: q.get('slug') === 'slug-5' ? NEW_DOC : DOC, title: q.get('slug') === 'slug-5' ? '새로 만든 문서' : stored.title, slug: q.get('slug'), content: q.get('slug') === 'slug-5' ? '' : stored.content, content_format: o.format ?? 'markdown', updated_at: at, project_id: q.get('project_id') } });
     return list(url, init);
   };
-  extra[`/api/docs/${DOC}`] = (_url, init) => { const answer = o.patch ? o.patch(JSON.parse(String(init!.body)), patchesSent().length) : json({ id: DOC, updated_at: NEXT_AT }); if (answer.ok) at = NEXT_AT; return answer; };
+  extra[`/api/docs/${DOC}`] = (_url, init) => { const answer = o.patch ? o.patch(JSON.parse(String(init!.body)), patchesSent().length) : json({ id: DOC, updated_at: NEXT_AT }); const hold = held.patch; held.patch = null; const body = JSON.parse(String(init!.body)) as { title?: string; content?: string };
+    const settled = (a: Response) => { if (a.ok) { at = NEXT_AT; if (body.title !== undefined) stored.title = body.title; if (body.content !== undefined) stored.content = body.content; } return a; }; return hold ? hold.then(() => settled(answer)) : settled(answer); };
 };
 const openEditor = async () => {
   await open('/chats'); await pressDocs();
@@ -790,6 +797,86 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     expect(docField('paired-doc-edit-title').value).toBe('새로 만든 문서');
     expect(notCarried()).toEqual([]);
   });
+
+  it('⭐«최신본 불러오기»: what is typed WHILE the latest is being read goes into the kept text (nothing typed can vanish)', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '먼저 쓴 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    const gate = later(); held.latest = gate.p;
+    await act(async () => { docField('paired-doc-edit-latest').click(); });
+    await writeInto(docField('paired-doc-edit-content'), '먼저 쓴 글 + 읽는 동안 쓴 글');
+    gate.go(); await settle();
+    expect((document.querySelector('[data-testid="paired-doc-edit-mine-text"]') as HTMLTextAreaElement).value).toContain('읽는 동안 쓴 글');
+  }, 12_000);
+
+  it('⭐an editor that was LEFT: its late save answer neither deletes the draft a newer editor of the same document keeps, nor starts a new autosave', async () => {
+    answerEdit();
+    const gate = later(); held.patch = gate.p;
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    await act(async () => { tabChats().click(); }); await settle(); // (left: the one try is sent and held)
+    expect(patchesSent().length).toBe(1);
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('A'); // (the draft of the editor that was left)
+    await writeInto(docField('paired-doc-edit-content'), 'B');
+    await act(async () => { tabChats().click(); }); await settle(); // (the newer editor is left too: its draft is B)
+    gate.go(); await settle(); // (the old editor's save is answered now)
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('B');
+  }, 12_000);
+
+  it('⭐a save answered AFTER the editor was left starts no autosave of its own, though more was typed while it was in flight', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    const gate = later(); held.patch = gate.p;
+    await until(() => patchesSent().length === 1); // (the autosave is sent and held)
+    await writeInto(docField('paired-doc-edit-content'), 'AB');
+    await act(async () => { tabChats().click(); }); await settle();
+    gate.go(); await quiet();
+    expect(patchesSent().length).toBe(1);
+  }, 12_000);
+
+  it('⭐what was typed on the way out and DID get saved is not given back as a draft (and the next save goes from the new base, not from the draft\'s old one)', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    await act(async () => { tabChats().click(); }); await settle(); // (left: the one try is made and the server takes it)
+    expect(patchesSent().length).toBe(1);
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('A');
+    expect(text()).not.toContain('저장하지 못한 글을 되살렸어요');
+    await writeInto(docField('paired-doc-edit-content'), 'AB');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().map((w) => JSON.parse(w.body!).expected_updated_at)).toEqual([BASE_AT, NEXT_AT]);
+  });
+
+  it('⭐the answer of a «최신본 불러오기» that comes after the editor was left does not delete the draft a newer editor keeps', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'X');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    const gate = later(); held.latest = gate.p;
+    await act(async () => { docField('paired-doc-edit-latest').click(); });
+    await act(async () => { tabChats().click(); }); await settle(); // (left while the latest is still being read)
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    await writeInto(docField('paired-doc-edit-content'), 'Y');
+    await act(async () => { tabChats().click(); }); await settle(); // (the newer editor is left: its draft is Y)
+    gate.go(); await settle();
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('Y');
+  }, 15_000);
 
   it('⭐a title too long for one request (counted as JSON) is not sent: one line, the form stays', async () => {
     answerEdit();

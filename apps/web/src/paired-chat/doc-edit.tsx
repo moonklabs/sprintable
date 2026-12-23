@@ -35,6 +35,8 @@ type Phase = { k: 'loading' } | { k: 'failed' } | { k: 'format' } | { k: 'ready'
 
 /** the text of a document that was not saved when its editor was left: kept in this window only, given back when the same document is edited again */
 const drafts = new Map<string, { title: string; content: string; base: string }>();
+/** (for the tests: every test starts with no draft of an earlier one) */
+export const forgetDrafts = (): void => { drafts.clear(); };
 
 async function readDoc(ref: string, bound: string | null): Promise<Loaded | 'format'> {
   const pre = await fetchWithAuth(`/api/docs/preview?q=${encodeURIComponent(ref)}`);
@@ -69,7 +71,9 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
   const alive = useRef(true);
   const say = useCallback((s: Status) => { statusRef.current = s; if (alive.current) setStatus(s); }, []);
   const dirty = () => titleRef.current !== savedRef.current.title || contentRef.current !== savedRef.current.content;
-  const keepDraft = () => { const d = docRefd.current; if (!d) return; if (dirty()) drafts.set(d.id, { title: titleRef.current, content: contentRef.current, base: baseRef.current }); else if (alive.current) drafts.delete(d.id); }; // (an editor that was left only ever ADDS: its late answer must not take away what a newer editor of this document keeps)
+  const writeDraft = () => { const d = docRefd.current; if (!d) return; if (dirty()) drafts.set(d.id, { title: titleRef.current, content: contentRef.current, base: baseRef.current }); else drafts.delete(d.id); };
+  // (an editor that was LEFT writes its draft once, as it goes; whatever its late answers say afterwards, they never touch the drafts — a newer editor of this document may keep its own)
+  const keepDraft = () => { if (alive.current) writeDraft(); };
 
   const open = useCallback(async () => {
     setPhase({ k: 'loading' });
@@ -140,7 +144,7 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
   useEffect(() => () => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     if (docRefd.current && dirty() && !HARD.has(statusRef.current) && !flight.current) void saveRef.current();
-    keepDraft();
+    writeDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -157,7 +161,7 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
   const loadLatest = async () => {
     try {
       const got = await readDoc(docRef, boundProjectId);
-      if (got === 'format') return;
+      if (got === 'format' || !alive.current) return;
       setMine({ title: titleRef.current, content: contentRef.current }); // (read NOW, after the answer came: whatever was typed while the latest was being read is in it)
       savedRef.current = { title: got.title, content: got.content }; baseRef.current = got.updatedAt;
       titleRef.current = got.title; contentRef.current = got.content;
