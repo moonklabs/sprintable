@@ -393,3 +393,104 @@ describe('[SID:5228] the cards of a story and of a document', () => {
     for (const kind of Object.keys(read).filter((k) => !(CHAT_ONLY_CARD_KINDS as readonly string[]).includes(k))) expect(carried('GET', read[kind]!), kind).toBe(false);
   });
 });
+
+// story 5228 (AC2 · AC6) — the documents of this window, read only: a second screen next to the chats
+const P2 = '33333333-3333-4333-8333-333333333334';
+const DOC2 = '99999999-9999-4999-8999-999999999996';
+const docRow = (id: string, title: string) => ({ id, title, slug: `slug-${id.slice(-1)}`, parent_id: null, is_folder: false, updated_at: '2026-12-22T00:00:00Z' });
+const tabDocs = () => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent === '문서') as HTMLElement;
+const tabChats = () => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent === '대화') as HTMLElement;
+const pressDocs = async () => { await act(async () => { tabDocs().click(); }); await settle(); };
+const docRows = () => [...document.querySelectorAll('[data-testid="paired-docs-row"]')] as HTMLButtonElement[];
+const answerDocs = () => {
+  extra['/api/docs'] = (url) => {
+    const q = new URL(url, 'http://x').searchParams;
+    if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: 'slug-1', content: '문서 본문 한 줄', project_id: q.get('project_id') } });
+    const all = q.get('project_id') === P2 ? [docRow(DOC2, '둘째 프로젝트 문서')] : [docRow(DOC, '계획 문서'), { ...docRow(AGENT, '폴더'), is_folder: true }];
+    const found = q.get('q') ? all.filter((d) => d.title.includes(q.get('q')!)) : all;
+    return json({ data: found, meta: { hasMore: false, nextCursor: null } });
+  };
+  extra['/api/docs/preview'] = (url) => json(docPreview(url.includes(DOC2) ? DOC2 : DOC, url.includes(DOC2) ? P2 : ME.project_id!, url.includes(DOC2) ? '둘째 프로젝트 문서' : '계획 문서'));
+};
+
+describe('[SID:5228] the documents screen (read only)', () => {
+  it('⭐the chats are the first screen and ask nothing of the documents until «문서» is pressed; then a project-bound window lists ITS project only (no project list asked), folders left out', async () => {
+    answerDocs();
+    await open('/chats');
+    expect(asked.filter((a) => a.url.startsWith('/api/docs') || a.url.startsWith('/api/projects'))).toEqual([]);
+    await pressDocs();
+    expect(asked.filter((a) => a.url.startsWith('/api/docs')).map((a) => a.url)).toEqual([`/api/docs?project_id=${ME.project_id}&limit=30`]);
+    expect(asked.filter((a) => a.url.startsWith('/api/projects'))).toEqual([]);
+    expect(docRows().map((r) => r.textContent)).toEqual(['계획 문서']);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐pressing a document reads it through the preview and the document of ITS project; nothing is written and there is no «전체 보기»', async () => {
+    answerDocs();
+    await open('/chats');
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs/preview?q=${DOC}`)).toBe(true);
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=slug-1`)).toBe(true);
+    expect(text()).toContain('문서 본문 한 줄');
+    expect([...document.querySelectorAll('a')].filter((a) => /전체 보기/.test(a.textContent ?? ''))).toEqual([]);
+    expect(asked.filter((a) => a.method !== 'GET' && !a.url.includes('/read'))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a search asks the same list with `q`; no match says so', async () => {
+    answerDocs();
+    await open('/chats');
+    await pressDocs();
+    const input = document.querySelector('[data-testid="paired-docs-search"]') as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => { set.call(input, '없는말'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { (document.querySelector('form[role="search"]') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&limit=30&q=${encodeURIComponent('없는말')}`)).toBe(true);
+    expect(document.querySelector('[data-testid="paired-docs-empty"]')?.textContent).toContain('찾는 문서가 없어요');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a whole-organization window asks the person\'s own projects (the one row of the list), lists the first, and a chosen project is the one asked', async () => {
+    answerDocs();
+    extra['/api/projects'] = () => json({ data: [{ id: ME.project_id, name: '첫 프로젝트', slug: 'a' }, { id: P2, name: '둘째 프로젝트', slug: 'b' }], meta: null });
+    meAnswers.push(() => json({ data: { ...ME, project_id: null, project_name: null } }));
+    await open('/chats');
+    await pressDocs();
+    expect(asked.filter((a) => a.url.startsWith('/api/projects')).map((a) => a.url)).toEqual(['/api/projects']);
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&limit=30`)).toBe(true);
+    const pick = document.querySelector('[data-testid="paired-docs-project"]') as HTMLSelectElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+    await act(async () => { set.call(pick, P2); pick.dispatchEvent(new Event('change', { bubbles: true })); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${P2}&limit=30`)).toBe(true);
+    expect(docRows().map((r) => r.textContent)).toEqual(['둘째 프로젝트 문서']);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a refused project list says so in one line and offers to ask again (an older main-computer app); no document is asked without a project', async () => {
+    answerDocs();
+    extra['/api/projects'] = () => json({ error: { code: 'refused' } }, 403);
+    meAnswers.push(() => json({ data: { ...ME, project_id: null, project_name: null } }));
+    await open('/chats');
+    await pressDocs();
+    expect(document.querySelector('[data-testid="paired-docs-projects-failed"]')?.textContent).toContain('프로젝트 목록을 불러오지 못했어요');
+    expect(asked.filter((a) => a.url.startsWith('/api/docs'))).toEqual([]);
+  });
+
+  it('the tabs are the only way between the two screens and the chat screen stays mounted (its room is not asked again)', async () => {
+    answerDocs();
+    await open(`/chats/${ROOM}`);
+    const before = asked.filter((a) => a.url === `/api/conversations/${ROOM}/messages`).length;
+    const lineNode = [...document.querySelectorAll('p, span, div')].find((e) => e.children.length === 0 && e.textContent === '보통 글')!;
+    expect(lineNode, 'the line is drawn').toBeTruthy();
+    await pressDocs();
+    expect(lineNode.isConnected, 'still in the page while the documents are shown').toBe(true);
+    await act(async () => { tabChats().click(); });
+    await settle();
+    expect(asked.filter((a) => a.url === `/api/conversations/${ROOM}/messages`).length).toBe(before);
+    expect(lineNode.isConnected && text().includes('보통 글'), 'the very same line, not a new drawing').toBe(true);
+  });
+});
