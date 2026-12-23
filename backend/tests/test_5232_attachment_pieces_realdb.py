@@ -134,5 +134,8 @@ async def test_05_a_file_over_the_cap_is_not_read_and_a_store_that_disagrees_wit
 
         monkeypatch.setattr(LocalStorageProvider, "head_object", longer)
         assert (await _call(w, s["tok"], "GET", _path(s, s["r1"], mid, piece=0))).status_code == 502
+        # …and the same in a later piece, where no sum is made: the length of the piece itself is what is checked
+        two = await _with_file(s, s["r1"], "two.bin", "application/octet-stream", os.urandom(PIECE + 100), _files)
+        assert (await _call(w, s["tok"], "GET", _path(s, s["r1"], two, piece=1))).status_code == 502
     finally:
         await _close(s["engine"], w)
