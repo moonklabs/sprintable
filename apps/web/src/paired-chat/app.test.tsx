@@ -49,6 +49,8 @@ const LINES = [
 ];
 
 let asked: { method: string; url: string }[];
+/** story 5232 C: what the page said to the app's own door (`/__sprintable-files/`, answered by the app, never carried) and how the door answers (403 = a window without a saver) */
+let door: string[]; let doorAnswer: (route: string) => Response;
 let roomType: 'group' | 'dm';
 let unauthorized: Set<string>; // the paths that answer 401, once each
 let meAnswers: (() => Response)[];
@@ -62,6 +64,7 @@ class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; 
 
 beforeEach(() => {
   forgetDrafts(); held = { latest: null, patch: null };
+  door = []; doorAnswer = () => new Response(null, { status: 403 });
   asked = []; sent = []; meAnswers = []; roomType = 'group'; unauthorized = new Set(); extra = {}; extraLines = [];
   vi.stubGlobal('EventSource', Stream);
   const kept = new Map<string, string>();
@@ -72,6 +75,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = (() => {}) as never;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input); const method = (init?.method ?? 'GET').toUpperCase();
+    if (url.startsWith('/__sprintable-files/')) { door.push(`${method} ${url}`); return doorAnswer(url.split('?')[0]!.slice('/__sprintable-files/'.length)); }
     asked.push({ method, url });
     if (method !== 'GET') sent.push({ method, url, body: typeof init?.body === 'string' ? init.body : null });
     const p = url.split('?')[0]!;
@@ -154,6 +158,18 @@ describe('a file is received through the app that saves it (story 5232 C)', () =
     expect(got).toEqual(['begin 메모.txt 1 1', 'piece 0 x']);
     expect(asked.filter((a) => a.url.includes('?piece='))).toEqual([{ method: 'GET', url: `/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content?piece=0` }]);
     expect(notCarried()).toEqual([]);                                  // (`piece` is a key of that row of the table)
+    expect(document.querySelector('[aria-label="열기 · 메모.txt"]')).not.toBeNull();
+  });
+
+  it('⭐ a desktop window with no preload: the page asks the app\'s own door; a 204 to `ping` gives it the saver, pieces and sum go to the door, and nothing of the door is carried to the other computer', async () => {
+    doorAnswer = (route) => (route === 'ping' || route === 'begin' || route === 'piece' ? new Response(null, { status: 204 }) : route === 'finish' ? Response.json({ ok: true, openable: true }) : new Response(null, { status: 204 }));
+    extra[`/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content`] = () => json({ kind: 'piece', name: '메모.txt', content_type: 'text/plain', size: 1, reason: null, n: 0, of: 1, sum: 'c'.repeat(64), data_base64: btoa('x') });
+    await open(`/chats/${ROOM}`);
+    expect(door[0]).toBe('GET /__sprintable-files/ping');
+    await act(async () => { [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '받기 · 메모.txt')!.click(); });
+    await settle();
+    expect(door.slice(1).map((d) => d.replace(/id=[0-9a-f-]{36}/, 'id=ID'))).toEqual(['POST /__sprintable-files/begin?id=ID', 'POST /__sprintable-files/piece?id=ID&n=0', 'POST /__sprintable-files/finish?id=ID']);
+    expect(notCarried()).toEqual([]); expect(asked.some((a) => a.url.includes('__sprintable-files'))).toBe(false);
     expect(document.querySelector('[aria-label="열기 · 메모.txt"]')).not.toBeNull();
   });
 
