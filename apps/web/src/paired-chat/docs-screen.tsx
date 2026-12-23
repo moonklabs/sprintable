@@ -2,9 +2,11 @@
 
 // story 5228 (AC2 · AC6) — the documents of a second computer / a phone, READ ONLY. One screen: a project to choose (the bound one, or — for a pairing of the whole organization — the person's own projects from
 // `GET /api/projects`), a search, the list (`GET /api/docs?project_id=…`) and the reading view the chat already uses for a document (`EntityPreviewModal`, which asks the preview and the document of that project).
-// Nothing here writes: no new, no edit, no reorder, no share. Every request is a row of the allow table (contracts/wp-gateway-allow-v1.json); a refusal says so in one line and offers to ask again.
+// What it writes (story 5228 AC7): a document's title and Markdown text (`doc-edit.tsx` → `PATCH /api/docs/{id}`) and a new document (`POST /api/docs`: a title in the project shown). No reorder, no share, no delete,
+// no comment. Every request is a row of the allow table (contracts/wp-gateway-allow-v1.json); a refusal says so in one line and offers to ask again.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
+import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { EmptyState } from '@/components/ds/empty-state';
 import { ErrorState } from '@/components/ds/error-state';
@@ -15,6 +17,7 @@ import { fetchWithAuth } from '@/lib/db/client';
 import { parseCursorMeta } from '@/lib/pagination';
 import { ChatOnlyDocOpenProvider } from '@/lib/chat-only-screen';
 import { claimLinks } from './link-claims';
+import { DocEdit, DOC_BODY_MAX, bodyBytes } from './doc-edit';
 
 interface ProjectEntry { id: string; name: string }
 interface DocEntry { id: string; title: string; slug: string; is_folder?: boolean; updated_at?: string }
@@ -37,6 +40,11 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<Shown | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [readKey, setReadKey] = useState(0); // (a new key makes the reading pane ask again: what was just saved is what it shows)
+  const [making, setMaking] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newSaid, setNewSaid] = useState<string | null>(null);
   const seq = useRef(0);
 
   // a pairing of the whole organization has no project: the person's own are asked for (one read, no query)
@@ -73,10 +81,10 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       setNext(page.nextCursor);
     } catch { if (mine === seq.current) setDocs({ state: 'failed' }); }
   }, []);
-  useEffect(() => { if (chosen) { setOpen(null); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
+  useEffect(() => { if (chosen) { setOpen(null); setEditing(false); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
 
   // a link to a document in a body, and a chip of a document in a body, open in this pane
-  const openDoc = useCallback((idOrSlug: string, title: string | null) => setOpen({ id: idOrSlug, title }), []);
+  const openDoc = useCallback((idOrSlug: string, title: string | null) => { setEditing(false); setOpen({ id: idOrSlug, title }); }, []);
   useEffect(() => claimLinks((u) => {
     const slug = DOC_LINK.exec(u.pathname)?.[1];
     if (!slug) return false;
@@ -87,6 +95,27 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   }), [openDoc]);
 
   const onSearch = (e: FormEvent) => { e.preventDefault(); setAsked(typed.trim()); };
+
+  // a new document: a title in the project shown (the main computer fills in the rest; the server judges who may create where)
+  const makeDoc = async (e: FormEvent) => {
+    e.preventDefault();
+    const name = newTitle.trim();
+    if (!name || !chosen) return;
+    setNewSaid(null);
+    const body = { project_id: chosen, title: name, content: '' };
+    if (bodyBytes(body) > DOC_BODY_MAX) { setNewSaid(t('chatOnlyDocNewTooLong')); return; } // (the row's cap, counted on the JSON that would be sent)
+    try {
+      const res = await fetchWithAuth('/api/docs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 403) { setNewSaid(t('chatOnlyDocNewForbidden')); return; }
+      if (res.status === 409) { setNewSaid(t('chatOnlyDocNewTaken')); return; }
+      if (!res.ok) { setNewSaid(t('chatOnlyDocNewFailed')); return; }
+      const made = ((await res.json()) as { data?: { id?: unknown } }).data;
+      if (!made || typeof made.id !== 'string') { setNewSaid(t('chatOnlyDocNewFailed')); return; }
+      setMaking(false); setNewTitle('');
+      void ask(chosen, asked, null);
+      setOpen({ id: made.id, title: name }); setEditing(true);
+    } catch { setNewSaid(t('chatOnlyDocNewFailed')); }
+  };
 
   if (projects.state === 'failed') {
     return <div className="flex min-h-0 flex-1 items-center justify-center p-4"><ErrorState title={t('chatOnlyDocsProjectsFailed')} onRetry={() => { void askProjects(); }} data-testid="paired-docs-projects-failed" /></div>;
@@ -105,6 +134,16 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
             {projects.value.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </NativeSelect>
         ) : <p className="m-0 truncate text-ds-small text-ds-ink-2" data-testid="paired-docs-project-name">{projects.value[0]!.name}</p>}
+        {making ? (
+          <form onSubmit={(e) => { void makeDoc(e); }} className="flex flex-col gap-2" data-testid="paired-docs-new-form">
+            <Input aria-label={t('chatOnlyDocNewTitle')} placeholder={t('chatOnlyDocNewTitle')} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} autoFocus data-testid="paired-docs-new-title" />
+            {newSaid ? <div data-testid="paired-docs-new-said"><Banner tone="failed">{newSaid}</Banner></div> : null}
+            <div className="flex gap-2">
+              <Button type="submit" variant="primary" disabled={newTitle.trim() === ''} data-testid="paired-docs-new-make">{t('chatOnlyDocNewMake')}</Button>
+              <Button type="button" variant="quiet" onClick={() => { setMaking(false); setNewTitle(''); setNewSaid(null); }}>{t('chatOnlyDocNewCancel')}</Button>
+            </div>
+          </form>
+        ) : <div><Button type="button" variant="secondary" onClick={() => setMaking(true)} data-testid="paired-docs-new">{t('chatOnlyDocNew')}</Button></div>}
         <form role="search" onSubmit={onSearch} className="flex gap-2">
           <Input type="search" aria-label={t('chatOnlyDocsSearch')} placeholder={t('chatOnlyDocsSearch')} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="paired-docs-search" />
           <Button type="submit" variant="secondary">{t('chatOnlyDocsSearchGo')}</Button>
@@ -132,10 +171,20 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       </section>
       <section aria-label={t('chatOnlyDocsReading')} className={`${open ? 'flex' : 'hidden lg:flex'} min-h-0 min-w-0 flex-1 flex-col`} data-testid="paired-docs-reading">
         {open ? (
-          <ChatOnlyDocOpenProvider value={openDoc}>
-            <div className="p-2 lg:hidden"><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-docs-back">{t('chatOnlyDocsBack')}</Button></div>
-            <EntityPreviewModal key={open.id} entityType="doc" entityId={open.id} title={open.title} status={null} href={null} onClose={() => setOpen(null)} embedded closeOnWideOnly />
-          </ChatOnlyDocOpenProvider>
+          editing ? (
+            <>
+              <div className="p-2 lg:hidden"><Button type="button" variant="secondary" onClick={() => { setEditing(false); setOpen(null); }} data-testid="paired-docs-back">{t('chatOnlyDocsBack')}</Button></div>
+              <DocEdit key={open.id} docRef={open.id} boundProjectId={projectId} onDone={() => { setEditing(false); setReadKey((k) => k + 1); }} />
+            </>
+          ) : (
+            <ChatOnlyDocOpenProvider value={openDoc}>
+              <div className="flex gap-2 p-2">
+                <span className="lg:hidden"><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-docs-back">{t('chatOnlyDocsBack')}</Button></span>
+                <Button type="button" variant="secondary" onClick={() => setEditing(true)} data-testid="paired-docs-edit">{t('chatOnlyDocEdit')}</Button>
+              </div>
+              <EntityPreviewModal key={`${open.id}:${readKey}`} entityType="doc" entityId={open.id} title={open.title} status={null} href={null} onClose={() => setOpen(null)} embedded closeOnWideOnly />
+            </ChatOnlyDocOpenProvider>
+          )
         ) : <EmptyState title={t('chatOnlyDocsPick')} className="hidden lg:flex" />}
       </section>
     </div>

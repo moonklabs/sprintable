@@ -39,6 +39,7 @@ const VIA: Record<string, { source: string; why: string }> = {
 /** 초안 대상이 아닌 여러 줄 칸 파일 → 사유. */
 const EXEMPT: Record<string, string> = {
   'components/organization/leaf-editor.tsx': '제어형 부품(story 5074 K4b — value/onChange를 부모가 줌): 카드 템플릿 만들기 페이지(story 5064 K4 W2 · 닫히는 창 밖의 한 장 · «저장»으로 서버에 올림)와 이벤트 정의 창(고급 탭 · 그 창의 폼 전체가 useJsonFieldDraft 초안)이 값을 소유해 판단한다',
+  'paired-chat/doc-edit.tsx': '연결된 창(둘째 컴퓨터 · 폰)의 문서 탭 한 면 — 닫히는 창 밖 · 안 저장된 글은 이 파일의 자체 초안(drafts · 이 창이 사는 동안 메모리에만, 문서 본문을 기기 저장소에 남기지 않음)이 되살림 — story 5228 AC7',
   'components/ds/showcase/showcase-parts-a.tsx': '견본 화면(`/design-system`) — 값을 저장하는 폼이 아니라 부품 상태를 보여 주는 견본 · 창 밖',
   'app/(authenticated)/[ws]/[proj]/docs/[slug]/page.tsx': '페이지 본문 — 닫히는 창 · 패널 밖',
   'app/(authenticated)/[ws]/[proj]/goals/[id]/page.tsx': '목표 상세 페이지 편집 폼 — 창 밖(파일의 창은 지우기 확인뿐)',
