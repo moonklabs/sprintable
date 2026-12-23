@@ -23,6 +23,8 @@ export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_
 export const OLD_MAIN_FILE_MAX_BYTES = 750 * 1024;
 /** a name is cut at the server's own name length (backend/app/services/paired_file.py shown_name) */
 export const NAME_MAX_CHARS = 255;
+/** what a file with no name is called: in the query, in the preflight of the message and in the message — one word in all three */
+export const NO_NAME = 'file';
 /** a name cut to at most `max` UTF-16 units (what the main computer and the server count), never through a pair that makes one letter (an emoji): a cut that would split it drops the whole letter */
 export function cutName(name: string, max: number = NAME_MAX_CHARS): string {
   if (name.length <= max) return name;
@@ -84,7 +86,7 @@ export async function sendFile(conversationId: string, file: File, options: File
     onProgress?.(0);
     for (;;) {
       if (Date.now() - since > STUCK_MS) throw new FileSendError('failed');
-      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, ...(options.plain ? {} : { name: cutName(file.name || 'file') }) });
+      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, ...(options.plain ? {} : { name: cutName(file.name || NO_NAME) }) });
       // (a piece nobody ever answers ends too: what is left of STUCK_MS is its time)
       const cut = new AbortController();
       const onAbort = () => cut.abort(signal.reason);

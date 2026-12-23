@@ -1,4 +1,4 @@
-import { cutName, FileSendError, OLD_MAIN_FILE_MAX_BYTES, sendFile, type StoredFile } from './file-pieces';
+import { cutName, FileSendError, NO_NAME, OLD_MAIN_FILE_MAX_BYTES, sendFile, type StoredFile } from './file-pieces';
 import { ShrinkError, shrinkPicture } from './shrink-picture';
 
 /** story 5232 (5215 for pictures) — what the message box of a second computer's page needs for files (contract §4 · §6 · §7) */
@@ -16,7 +16,7 @@ const MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0
 
 /** would the message, with what its files add, still go in one request? Asked BEFORE a file is sent. */
 export function bodyWithFilesFit(content: string, mentionedIds: string[], names: string[]): boolean {
-  const body = JSON.stringify({ content, mentioned_ids: mentionedIds, attachments: names.map((name) => ({ name: cutName(name, NAME_SHOWN_CHARS), w: FILE_WORDS })), e: ENVELOPE });
+  const body = JSON.stringify({ content, mentioned_ids: mentionedIds, attachments: names.map((name) => ({ name: cutName(name || NO_NAME, NAME_SHOWN_CHARS), w: FILE_WORDS })), e: ENVELOPE });
   return new TextEncoder().encode(body).length <= MESSAGE_BODY_CAP;
 }
 
@@ -28,7 +28,7 @@ export function fileTrouble(e: unknown): FileTrouble {
 }
 
 /** what the message says of a file: the person's own name and the kind their device gave it (the server makes both safe when it writes the message); the main computer's app does not know either */
-const asTheyNamedIt = (stored: StoredFile, file: File): StoredFile => ({ ...stored, name: cutName(file.name || stored.name, NAME_SHOWN_CHARS), content_type: MEDIA_TYPE.test(file.type) ? file.type : 'application/octet-stream' });
+const asTheyNamedIt = (stored: StoredFile, file: File): StoredFile => ({ ...stored, name: cutName(file.name || NO_NAME, NAME_SHOWN_CHARS), content_type: MEDIA_TYPE.test(file.type) ? file.type : 'application/octet-stream' });
 
 /**
  * one file, as it is, sent in pieces. Not made smaller. A main computer whose app still knows only the pictures of story 5215 (the five keys, at most 750 KB) refuses a piece that names the file or is bigger: a picture is then

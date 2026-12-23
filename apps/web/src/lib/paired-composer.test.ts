@@ -25,6 +25,13 @@ describe('sendPairedFile', () => {
     expect(out.mock.calls[0]!.slice(0, 2)).toEqual(['c1', file]); expect(shrink).not.toHaveBeenCalled();
   });
 
+  it('⭐a file with no name is «file» in the preflight, in the query and in the message — the preflight is never short of what the message then holds', async () => {
+    const fits = (n: number, names: string[]) => bodyWithFilesFit('a'.repeat(n), [], names);
+    let lo = 0, hi = MESSAGE_BODY_CAP; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(mid, ['file'])) lo = mid; else hi = mid - 1; }
+    expect([fits(lo, ['']), fits(lo + 1, ['']), fits(lo + 1, ['file'])]).toEqual([true, false, false]);
+    vi.spyOn(pieces, 'sendFile').mockResolvedValue(stored); const { signal } = new AbortController();
+    expect((await sendPairedFile('c1', new File(['x'], ''), { signal, onProgress: () => {} })).name).toBe('file');
+  });
   it('⭐a name that would be cut through an emoji loses the whole letter, in the message as well', async () => {
     vi.spyOn(pieces, 'sendFile').mockResolvedValue(stored); const { signal } = new AbortController();
     const got = await sendPairedFile('c1', new File(['x'], `${'x'.repeat(254)}😀tail`), { signal, onProgress: () => {} });
