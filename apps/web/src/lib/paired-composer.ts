@@ -1,4 +1,5 @@
-import { FileSendError, sendFile, type StoredFile } from './file-pieces';
+import { FileSendError, OLD_MAIN_FILE_MAX_BYTES, sendFile, type StoredFile } from './file-pieces';
+import { ShrinkError, shrinkPicture } from './shrink-picture';
 
 /** story 5232 (5215 for pictures) — what the message box of a second computer's page needs for files (contract §4 · §6 · §7) */
 export const FILES_PER_MESSAGE = 10; // the main computer's own: backend/app/routers/conversations.py `_MAX_ATTACHMENTS` (and services/paired_file.py FILES_PER_MESSAGE)
@@ -20,12 +21,36 @@ export function bodyWithFilesFit(content: string, mentionedIds: string[], names:
 export type FileTrouble = 'main_too_old' | 'empty' | 'too_large' | 'day_limit' | 'failed';
 
 export function fileTrouble(e: unknown): FileTrouble {
-  return e instanceof FileSendError ? e.kind : 'failed';
+  if (e instanceof FileSendError) return e.kind === 'old_main' ? 'main_too_old' : e.kind;
+  return 'failed';
 }
 
-/** one file, as it is, sent in pieces. It keeps the person's name and kind for it. */
+/** what the message says of a file: the person's own name and the kind their device gave it (the server makes both safe when it writes the message); the main computer's app does not know either */
+const asTheyNamedIt = (stored: StoredFile, file: File): StoredFile => ({ ...stored, name: file.name || stored.name, content_type: file.type || 'application/octet-stream' });
+
+/**
+ * one file, as it is, sent in pieces. Not made smaller. A main computer whose app still knows only the pictures of story 5215 (at most 750 KB) refuses a bigger file at its first piece: a picture is then
+ * made small the way it was (one try), anything else is told to wait for the app's update — the old way stays open while the devices are updated one after the other.
+ */
 export async function sendPairedFile(conversationId: string, file: File, options: { signal: AbortSignal; onProgress: (part: number) => void }): Promise<StoredFile> {
   options.onProgress(0);
-  options.signal.throwIfAborted();
-  return sendFile(conversationId, file, options);
+  const { signal } = options;
+  signal.throwIfAborted();
+  try {
+    return asTheyNamedIt(await sendFile(conversationId, file, options), file);
+  } catch (e) {
+    if (!(e instanceof FileSendError) || e.kind !== 'old_main') throw e;
+    if (!file.type.startsWith('image/')) throw new FileSendError('main_too_old');
+  }
+  // (taken away while it is being made small: the box is free at once, whatever the browser is still doing with it)
+  let onAbort = () => {};
+  const taken = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener('abort', onAbort, { once: true }); });
+  let small: File;
+  try {
+    small = await Promise.race([shrinkPicture(file, OLD_MAIN_FILE_MAX_BYTES), taken]).finally(() => signal.removeEventListener('abort', onAbort));
+  } catch (e) {
+    if (e instanceof ShrinkError) throw new FileSendError('main_too_old'); // (a picture this window cannot make small, a HEIC in Chrome: it waits for the app's update)
+    throw e;
+  }
+  return asTheyNamedIt(await sendFile(conversationId, small, options), small);
 }

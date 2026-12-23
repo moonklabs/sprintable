@@ -405,7 +405,7 @@ def test_the_one_row_the_app_answers_itself_is_no_route_of_the_web_and_names_the
     assert not {p for _m, p in _inventory()} & {r["path"]}, "the web port must not have the route: it would be asked for in a browser too"
     assert r["path"] not in {x["path"] for x in c["allow"] + c["excluded_routes"]}
     assert (r["active"], r["blank_cells"], r["kind"], r["content_kind"], r["body"], r["body_cap_bytes"]) == (True, [], "write", "application/octet-stream", None, 4 * 16358)
-    assert r["query"] == ["upload", "n", "of", "bytes", "sum", "name", "type"] and r["query_bound"] == [] and r["query_rejected"] == {}
+    assert r["query"] == ["upload", "n", "of", "bytes", "sum"] and r["query_bound"] == [] and r["query_rejected"] == {}
     assert all(isinstance(r[k], str) and len(r[k]) >= 20 for k in ("idempotency", "resource_scope_check"))
     onto = r["hands_on_to"]
     # the upload itself is never a row: a second computer cannot ask for it, only the app makes it

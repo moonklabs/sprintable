@@ -172,3 +172,25 @@ async def test_06_a_message_carries_only_files_stored_for_the_same_room_and_at_m
         assert [x["url"] for x in r.json()["data"]["attachments"]] == [m["url"] for m in mine[:10]]
     finally:
         await _close(s["engine"], w)
+
+
+async def test_07_a_second_computer_with_the_old_app_still_sends_a_small_picture_as_it_did(_files):
+    """the main computer is updated first, the other devices later: the story 5215 app uploads a picture by the body it always built (name `picture.jpg`, kind `image/jpeg`, at most 750 KB, the picture's own bytes) and the page names it in the message"""
+    s = await _scene(); w = s["w"]
+    try:
+        edge = _picture()
+        raw = edge + b"\x00" * (750 * 1024 - len(edge))
+        r = await _upload(s, s["r1"], raw, name="picture.jpg", content_type="image/jpeg")
+        assert r.status_code == 201, r.text[:300]
+        up = r.json()
+        assert (up["name"], up["content_type"], up["size"], up["width"], up["height"]) == ("picture.jpg", "image/jpeg", len(raw), 60, 40)
+        # (the page's message: the person's own name and kind, as the page writes them since 5232)
+        r = await _send(s, s["r1"], [{**up, "name": "IMG_1.HEIC", "content_type": "image/heic"}])
+        assert r.status_code == 201, r.text[:300]
+        a = r.json()["data"]["attachments"][0]
+        assert (a["name"], a["content_type"], a["size"]) == ("IMG_1.HEIC", "image/heic", len(raw))
+        # …and a message written the old way (the upload's own answer, unchanged) goes as well
+        up2 = (await _upload(s, s["r1"], edge, name="picture.jpg", content_type="image/jpeg")).json()
+        assert (await _send(s, s["r1"], [up2])).status_code == 201
+    finally:
+        await _close(s["engine"], w)

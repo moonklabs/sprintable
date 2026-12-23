@@ -6263,7 +6263,7 @@
     "chatOnlyAttachFile": "파일 첨부",
     "chatOnlyFilesGoing": "파일을 보내는 중이에요",
     "chatOnlyFilePart": "보내는 중 {percent}%",
-    "chatOnlyFileMainOld": "본체 컴퓨터의 Sprintable을 업데이트하면 파일을 보낼 수 있어요.",
+    "chatOnlyFileMainOld": "이 파일은 본체 컴퓨터 앱을 업데이트한 뒤에 보낼 수 있어요.",
     "chatOnlyFileEmpty": "비어 있는 파일이라 보내지 못했어요.",
     "chatOnlyFileTooLarge": "100MB보다 큰 파일이라 보내지 못했어요.",
     "chatOnlyFileFailed": "파일을 보내지 못했어요. 다시 시도해 주세요.",

@@ -15,15 +15,18 @@
  */
 export const PIECE_BYTES = 65_432;
 export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_file.py FILE_MAX_BYTES = the main computer's own (HUMAN_ATTACHMENT_MAX_BYTES)
-/** what the app takes of a name and a kind in the piece's query: a name is cut at the server's own name length, a kind is the shape of a media type (else it goes as a generic one) */
-export const NAME_MAX_CHARS = 255;
-const MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$/;
+/**
+ * What a main computer that still has the story 5215 app takes: pictures of at most 750 KB, by exactly the five query keys below (a piece it does not understand is refused without a word). The query is NOT widened for files
+ * (the name and the kind of a file go with the message, not with its pieces), so an app of the old kind and one of the new kind are asked the same way; only the size differs. A file over this size that the old app refuses is told apart from
+ * a failure (`old_main`) so the page can send a smaller copy of a picture, or say the app wants an update.
+ */
+export const OLD_MAIN_FILE_MAX_BYTES = 750 * 1024;
 /** the waits when «later» names no time · how long one piece may go without an answer that counts before the file is given up (the count of a minute is waited out) */
 const WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 export const STUCK_MS = 90_000;
 
 export class FileSendError extends Error {
-  constructor(readonly kind: 'too_large' | 'main_too_old' | 'empty' | 'day_limit' | 'failed') {
+  constructor(readonly kind: 'too_large' | 'main_too_old' | 'old_main' | 'empty' | 'day_limit' | 'failed') {
     super(kind);
     this.name = 'FileSendError';
   }
@@ -61,8 +64,6 @@ export async function sendFile(conversationId: string, file: File, options: File
   const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const of = Math.ceil(bytes.length / PIECE_BYTES);
   signal.throwIfAborted();
-  const name = (file.name || 'file').slice(0, NAME_MAX_CHARS);
-  const type = MEDIA_TYPE.test(file.type) ? file.type : null;
 
   /** the whole file under one number; null = the main computer threw away what it had gathered */
   const once = async (): Promise<StoredFile | null> => {
@@ -71,7 +72,7 @@ export async function sendFile(conversationId: string, file: File, options: File
     onProgress?.(0);
     for (;;) {
       if (Date.now() - since > STUCK_MS) throw new FileSendError('failed');
-      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, name, ...(type ? { type } : {}) });
+      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum });
       // (a piece nobody ever answers ends too: what is left of STUCK_MS is its time)
       const cut = new AbortController();
       const onAbort = () => cut.abort(signal.reason);
@@ -120,6 +121,8 @@ export async function sendFile(conversationId: string, file: File, options: File
       }
       if ((res.status === 409 && code === 'piece_mismatch') || (res.status === 422 && code === 'sum_mismatch')) return null;
       if (res.status === 501 && code === 'main_too_old') throw new FileSendError('main_too_old');
+      // (the first piece of a file the old app cannot take is REFUSED, without a word: not a failure of the road — told apart so the page can go the old way)
+      if (n === 0 && bytes.length > OLD_MAIN_FILE_MAX_BYTES && res.status >= 400 && res.status < 500 && res.status !== 429 && !(res.status === 409 || res.status === 422)) throw new FileSendError('old_main');
       if (res.status === 413) throw new FileSendError('too_large');
       throw new FileSendError('failed');
     }

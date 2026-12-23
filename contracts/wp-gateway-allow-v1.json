@@ -1320,9 +1320,7 @@
         "n",
         "of",
         "bytes",
-        "sum",
-        "name",
-        "type"
+        "sum"
       ],
       "query_bound": [],
       "query_rejected": {},
@@ -1342,7 +1340,7 @@
         "file_cap_bytes": 104857600
       },
       "idempotency": "the app: a piece it already has, the same byte for byte, is answered again and counted once; the last piece asked again waits for, or repeats, the one upload that was made.",
-      "resource_scope_check": "The pieces are kept for one pairing key and one room and never leave the app; the ONE upload made of them goes to the web port with this binding's own token, and the server judges the room as it does for a message (`services/gateway_scope.room_in_scope`) and stores the bytes as they came, under the room's own folder, with the person's name (story 5232: the rule of the main computer — any kind, up to 100 MB, nothing drawn again; `name` is at most 255 characters and `type` the shape of a media type, else the app uploads it as application/octet-stream). Tested: test_5232_paired_files_realdb.py test_01 · test_02 · test_03 · test_05.",
+      "resource_scope_check": "The pieces are kept for one pairing key and one room and never leave the app; the ONE upload made of them goes to the web port with this binding's own token, and the server judges the room as it does for a message (`services/gateway_scope.room_in_scope`) and stores the bytes as they came, under the room's own folder, with the person's name (story 5232: the rule of the main computer — any kind, up to 100 MB, nothing drawn again; the query keeps its five keys, so an app of the story 5215 kind and a newer one are asked the same way, and the name and the kind of a file go with the message, not with its pieces). Tested: test_5232_paired_files_realdb.py test_01 · test_02 · test_03 · test_05.",
       "blank_cells": [],
       "active": true
     }

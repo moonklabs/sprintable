@@ -1,11 +1,15 @@
 // story 5232 — one file sent as it is: what the person's X does at once, the numbers of the message box, and what a trouble is called.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as pieces from './file-pieces';
+import * as shrinkMod from './shrink-picture';
 import { bodyWithFilesFit, FILES_PER_MESSAGE, fileTrouble, MESSAGE_BODY_CAP, sendPairedFile } from './paired-composer';
 
 const file = new File(['x'], 'cat.heic');
 const send = (signal: AbortSignal) => sendPairedFile('c1', file, { signal, onProgress: () => {} });
 afterEach(() => { vi.restoreAllMocks(); });
+
+const stored = { url: 'u', name: 'picture.jpg', content_type: 'image/jpeg', size: 1 }; // (what the story 5215 app answers for any file: its own name and kind)
+const refused = () => new pieces.FileSendError('old_main');
 
 describe('sendPairedFile', () => {
   it('⭐taken away before it begins: over at once and nothing is sent', async () => {
@@ -13,10 +17,38 @@ describe('sendPairedFile', () => {
     const person = new AbortController(); person.abort();
     expect(await send(person.signal).catch((e: Error) => e.name)).toBe('AbortError'); expect(out).not.toHaveBeenCalled();
   });
-  it('sends the file itself (not a smaller copy) and keeps what the main computer stored for it', async () => {
-    const out = vi.spyOn(pieces, 'sendFile').mockResolvedValue({ url: 'u', name: 'cat.heic', content_type: 'image/heic', size: 1 }); const { signal } = new AbortController();
-    expect(await send(signal)).toEqual({ url: 'u', name: 'cat.heic', content_type: 'image/heic', size: 1 });
-    expect(out.mock.calls[0]!.slice(0, 2)).toEqual(['c1', file]);
+  it('⭐sends the file itself (not a smaller copy), and the message says the person\'s own name and kind — not the ones the app answered', async () => {
+    const out = vi.spyOn(pieces, 'sendFile').mockResolvedValue(stored); const { signal } = new AbortController();
+    const shrink = vi.spyOn(shrinkMod, 'shrinkPicture');
+    expect(await send(signal)).toEqual({ url: 'u', name: 'cat.heic', content_type: 'application/octet-stream', size: 1 });
+    expect(await sendPairedFile('c1', new File(['x'], 'plan.pdf', { type: 'application/pdf' }), { signal, onProgress: () => {} })).toEqual({ url: 'u', name: 'plan.pdf', content_type: 'application/pdf', size: 1 });
+    expect(out.mock.calls[0]!.slice(0, 2)).toEqual(['c1', file]); expect(shrink).not.toHaveBeenCalled();
+  });
+
+  describe('a main computer whose app is the old one (the pictures of story 5215 only) — the devices are updated one after the other, so this stays open', () => {
+    it('⭐a picture it refuses is made small as before and goes in that one try, under the person\'s own name', async () => {
+      const photo = new File([new Uint8Array(2000)], 'IMG_9.heic', { type: 'image/heic' }); const small = new File(['s'], 'IMG_9.jpg', { type: 'image/jpeg' });
+      const out = vi.spyOn(pieces, 'sendFile').mockRejectedValueOnce(refused()).mockResolvedValueOnce(stored);
+      const shrink = vi.spyOn(shrinkMod, 'shrinkPicture').mockResolvedValue(small);
+      expect(await sendPairedFile('c1', photo, { signal: new AbortController().signal, onProgress: () => {} })).toEqual({ url: 'u', name: 'IMG_9.jpg', content_type: 'image/jpeg', size: 1 });
+      expect([out.mock.calls.map((c) => c[1]), shrink.mock.calls[0]![1]]).toEqual([[photo, small], pieces.OLD_MAIN_FILE_MAX_BYTES]);
+    });
+    it('⭐anything that is not a picture waits for the app\'s update, in those words, and is not made small', async () => {
+      const out = vi.spyOn(pieces, 'sendFile').mockRejectedValue(refused()); const shrink = vi.spyOn(shrinkMod, 'shrinkPicture');
+      const got = await sendPairedFile('c1', new File(['x'], 'plan.pdf', { type: 'application/pdf' }), { signal: new AbortController().signal, onProgress: () => {} }).catch((e: unknown) => e);
+      expect(fileTrouble(got)).toBe('main_too_old'); expect(out).toHaveBeenCalledTimes(1); expect(shrink).not.toHaveBeenCalled();
+    });
+    it('a picture this window cannot make small (a HEIC in a browser that cannot read it) waits for the update too', async () => {
+      vi.spyOn(pieces, 'sendFile').mockRejectedValue(refused()); vi.spyOn(shrinkMod, 'shrinkPicture').mockRejectedValue(new shrinkMod.ShrinkError('decode'));
+      const got = await sendPairedFile('c1', new File(['x'], 'a.heic', { type: 'image/heic' }), { signal: new AbortController().signal, onProgress: () => {} }).catch((e: unknown) => e);
+      expect(fileTrouble(got)).toBe('main_too_old');
+    });
+    it('⭐taken away while the browser is still making it small, even one that never ends: over at once, and nothing more is sent', async () => {
+      const out = vi.spyOn(pieces, 'sendFile').mockRejectedValue(refused()); vi.spyOn(shrinkMod, 'shrinkPicture').mockReturnValue(new Promise(() => {}));
+      const person = new AbortController(); const going = sendPairedFile('c1', new File(['x'], 'a.png', { type: 'image/png' }), { signal: person.signal, onProgress: () => {} }).then(() => 'sent', (e: Error) => e.name);
+      await new Promise((r) => { setTimeout(r, 0); }); person.abort();
+      expect(await going).toBe('AbortError'); expect(out).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
@@ -37,8 +69,9 @@ describe('the message box of a second computer', () => {
     expect(new TextEncoder().encode(real).length).toBeLessThanOrEqual(MESSAGE_BODY_CAP);
     expect(n).toBeGreaterThan(40_000);
   });
-  it('a trouble is the kind of the failure; anything else is «failed»', () => {
+  it('a trouble is the kind of the failure («old_main» that got out is the update words); anything else is «failed»', () => {
     for (const kind of ['too_large', 'main_too_old', 'empty', 'day_limit', 'failed'] as const) expect(fileTrouble(new pieces.FileSendError(kind))).toBe(kind);
+    expect(fileTrouble(new pieces.FileSendError('old_main'))).toBe('main_too_old');
     expect(fileTrouble(new Error('x'))).toBe('failed');
   });
 });

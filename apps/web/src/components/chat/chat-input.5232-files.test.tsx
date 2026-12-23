@@ -110,7 +110,7 @@ describe('files of a second computer', () => {
   });
 
   it.each([
-    [new FileSendError('main_too_old'), '본체 컴퓨터의 Sprintable을 업데이트하면 파일을 보낼 수 있어요.'], [new FileSendError('empty'), '비어 있는 파일이라 보내지 못했어요.'],
+    [new FileSendError('main_too_old'), '이 파일은 본체 컴퓨터 앱을 업데이트한 뒤에 보낼 수 있어요.'], [new FileSendError('empty'), '비어 있는 파일이라 보내지 못했어요.'],
     [new FileSendError('too_large'), '100MB보다 큰 파일이라 보내지 못했어요.'], [new FileSendError('day_limit'), '오늘 보낼 수 있는 파일을 모두 보냈어요. 내일 다시 보낼 수 있어요.'],
     [new TypeError('fetch failed'), '파일을 보내지 못했어요. 다시 시도해 주세요.'],
   ])('%s is said in its own words, and nothing is lost', async (e, words) => {

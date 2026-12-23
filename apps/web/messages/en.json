@@ -6263,7 +6263,7 @@
     "chatOnlyAttachFile": "Attach a file",
     "chatOnlyFilesGoing": "Sending your file",
     "chatOnlyFilePart": "Sending {percent}%",
-    "chatOnlyFileMainOld": "Update Sprintable on your main computer to send files.",
+    "chatOnlyFileMainOld": "This file can be sent after you update the app on your main computer.",
     "chatOnlyFileEmpty": "This file is empty, so it was not sent.",
     "chatOnlyFileTooLarge": "This file is larger than 100MB, so it was not sent.",
     "chatOnlyFileFailed": "The file was not sent. Try again.",
