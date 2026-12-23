@@ -44,7 +44,7 @@ const LINES = [
   // (a link that is all of its paragraph: the web draws a card there, which reads the thing)
   line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
   line(6, '두 문단\n\n[링크뿐인 산출물](entity:artifact:88888888-8888-4888-8888-888888888882)'),
-  line(7, '[링크뿐인 스토리](entity:story:88888888-8888-4888-8888-888888888883)'),
+  line(7, '[링크뿐인 에픽](entity:epic:88888888-8888-4888-8888-888888888883)'),
   line(8, '그림 ![바깥 그림](https://example.com/p.png) 그리고 [![링크 속 그림](https://example.com/q.png)](https://example.com/page) 또 ![여기 그림](/local.png) 또 [![메일 속 그림](https://example.com/m.png)](mailto:a@example.com) 또 [![스토리 속 그림](https://example.com/s.png)](entity:story:88888888-8888-4888-8888-888888888884)'),
 ];
 
@@ -105,7 +105,7 @@ describe('every request of these screens is a row of the table', () => {
   it('a room with a reference, a link, a file and an agent in it', async () => {
     await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
-    for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 스토리']) expect(text()).toContain(name); // its name, and no card
+    for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 에픽']) expect(text()).toContain(name); // its name, and no card
     expect(asked.filter((a) => a.url.includes('88888888'))).toEqual([]);
     expect(notCarried()).toEqual([]);
   });
@@ -448,6 +448,57 @@ const answerDocs = (content = '문서 본문 한 줄') => {
     : url.includes('other-slug') ? json({ data: { id: DOC2, title: '다른 문서', slug: 'other-slug', projectId: ME.project_id, orgSlug: 'org', projectSlug: 'proj' } })
     : json(docPreview(url.includes(DOC2) ? DOC2 : DOC, url.includes(DOC2) ? P2 : ME.project_id!, url.includes(DOC2) ? '둘째 프로젝트 문서' : '계획 문서')));
 };
+
+describe('[SID:5228] sharing a document — the receiving side (a reference in a chat)', () => {
+  const SHARED = `[계획 문서](entity:doc:${DOC})`;
+  const refOf = (id: string, type: string) => [{ id: `rf-${id.slice(-1)}`, target_type: type, target_id: id, form: 'link' }];
+  it('⭐a message of ONE reference to a document (a person\'s own words, not a server card) is drawn as the document\'s card from the rows the table carries; pressing it opens the document', async () => {
+    answerCards();
+    extraLines = [line(11, SHARED, { references: refOf(DOC, 'doc') })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')?.textContent).toContain('계획 문서');
+    expect(asked.some((a) => a.url === `/api/docs/preview?q=${DOC}`)).toBe(true);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=slug-1`)).toBe(true);
+    expect(text()).toContain('문서 본문 한 줄');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐the same for a story; an epic · a gate · an artifact stay their name (no card, nothing asked); a reference among other words stays its name too', async () => {
+    answerCards();
+    extraLines = [
+      line(11, `[걷기 스토리 카드](entity:story:${STORY})`, { references: refOf(STORY, 'story') }),
+      line(12, `[에픽 이름](entity:epic:${EPIC})`, { references: refOf(EPIC, 'epic') }),
+      line(13, `말과 함께 ${SHARED} 끝`, { references: refOf(DOC, 'doc') }),
+    ];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('story')?.textContent).toContain('걷기 스토리 카드');
+    expect(text()).toContain('에픽 이름');
+    expect(document.querySelectorAll('[data-testid="chat-card-epic"]')).toHaveLength(0);
+    expect(asked.filter((a) => a.url.includes(EPIC))).toEqual([]);
+    expect(cardOf('doc'), 'a reference among other words is not a card').toBeNull();
+    expect(text()).toContain('말과 함께 계획 문서 끝');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a reference the server did not keep (a ghost: the message has references, this one is not among them) stays its name — nothing is asked for it', async () => {
+    answerCards();
+    extraLines = [line(11, SHARED, { references: refOf(DOC_FAR, 'doc') })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')).toBeNull();
+    expect(text()).toContain('계획 문서');
+    expect(asked.filter((a) => a.url.includes(DOC))).toEqual([]);
+  });
+
+  it('⭐a story the main computer refuses ends at its own card (the next card is drawn, the room works)', async () => {
+    answerCards();
+    extraLines = [line(11, `[먼 스토리](entity:story:${STORY_FAR})`, { references: refOf(STORY_FAR, 'story') }), line(12, SHARED, { references: refOf(DOC, 'doc') })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')?.textContent).toContain('계획 문서');
+    expect(notCarried()).toEqual([]);
+  });
+});
 
 describe('[SID:5228] the documents screen (read only)', () => {
   it('⭐the chats are the first screen and ask nothing of the documents until «문서» is pressed; then a project-bound window lists ITS project only (no project list asked), folders left out', async () => {
