@@ -1,10 +1,12 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id
+from app.dependencies.auth import AuthContext, get_current_user, get_current_user_or_gateway, get_verified_org_id, get_verified_org_id_or_gateway
+from app.services.gateway_scope import bound_project_of, gateway_of
 from app.dependencies.database import get_db, get_read_db
 from app.models.project import Project
 from app.repositories.project import ProjectRepository
@@ -25,14 +27,30 @@ router = APIRouter(prefix="/api/v2/projects", tags=["projects", "Organization"])
 
 @router.get("", response_model=list[ProjectResponse])
 async def list_projects(
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
     # story #2451(§6 Phase3 A1): org roster·create→self-read 흐름 없음 → read replica.
     session: AsyncSession = Depends(get_read_db),
 ) -> list[ProjectResponse]:
     """정책B: 접근 가능한 프로젝트만 반환 — team_member ∪ project_access(granted) ∪ owner/admin org-wide.
-    접근권 없는 멤버는 빈 목록(이전엔 org 전체 노출). owner/admin은 org 전체."""
+    접근권 없는 멤버는 빈 목록(이전엔 org 전체 노출). owner/admin은 org 전체.
+
+    story 5228 (AC2 · AC6): a GATEWAY session (a second computer) is the one person's own list, narrowed to its binding — a project binding lists that ONE project (only while the person
+    still has access to it), a whole-organization binding lists what the person may see in the bound organization — and each is only `{id, name, slug}` (no folder hint, no description, no dates:
+    a second computer has no use for them). A person's own session and a key take the unchanged branch below."""
     ids = await accessible_project_ids_in_org(session, uuid.UUID(auth.user_id), org_id)
+    if gateway_of(auth) is not None:
+        bound = bound_project_of(auth)
+        if bound is not None:
+            ids = [i for i in ids if i == bound]
+        if not ids:
+            return JSONResponse([])
+        shown = await session.execute(
+            select(Project.id, Project.name, Project.slug)
+            .where(Project.id.in_(ids), Project.org_id == org_id, Project.deleted_at.is_(None))
+            .order_by(Project.created_at.asc(), Project.id)
+        )
+        return JSONResponse([{"id": str(r.id), "name": r.name, "slug": r.slug} for r in shown.all()])
     if not ids:
         return []
     rows = await session.execute(
