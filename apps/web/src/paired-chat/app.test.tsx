@@ -210,9 +210,10 @@ describe('nothing on the screen leads nowhere', () => {
     expect(items).not.toContain('삭제');
   });
 
-  it('the message box names only what works here: «@» and (a one-project window) «#» for documents, not «/»; a whole-organization window names «@» alone', async () => {
+  it('the message box names only what works here: «@» and «#» for documents, not «/»', async () => {
     await open(`/chats/${ROOM}`);
-    expect(document.querySelector('textarea')!.placeholder).toBe(ko.chats.chatOnlyInputPlaceholderDocs);
+    expect(document.querySelector('textarea')!.placeholder).toBe(ko.chats.chatOnlyInputPlaceholder);
+    expect(ko.chats.chatOnlyInputPlaceholder).toContain('#');
   });
 
   it('«@» offers the people of the room without asking anybody; «/» offers nothing; what is sent carries its nonce', async () => {
@@ -1100,22 +1101,61 @@ describe('[SID:5228] sharing a document — the sending side (# finds a document
     expect(notCarried()).toEqual([]);
   }, 12_000);
 
-  it('⭐a whole-organization window keeps the rule: «#» offers nothing and asks nothing (no project to ask in)', async () => {
+  const wholeOrg = () => { meAnswers.push(() => json({ data: { ...ME, project_id: null, project_name: null } })); };
+  const noticeOf = () => document.querySelector('[data-testid="entity-picker-notice"]')?.textContent ?? '';
+
+  it('⭐a whole-organization window looks in the project OF THE ROOM (the same list row; the id in its spelling) and sends the card the same way', async () => {
     answerDocs();
-    meAnswers.push(() => json({ data: { ...ME, project_id: null, project_name: null } }));
+    wholeOrg();
     await open(`/chats/${ROOM}`);
     expect(document.querySelector('textarea')!.placeholder).toBe(ko.chats.chatOnlyInputPlaceholder);
     await typeIn('#계');
-    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    await until(() => offeredDocs().length > 0);
+    expect(offeredDocs().join('|')).toContain('계획 문서');
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&limit=10&q=${encodeURIComponent('계')}`)).toBe(true);
+    expect(asked.filter((a) => a.url.includes('/api/entities/search'))).toEqual([]);
+    expect(noticeOf()).toBe('');
+    const before = posts().length;
+    await act(async () => { (document.querySelector('[data-testid="entity-show-as-card"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(JSON.parse(String(posts()[before]![1]!.body))).toMatchObject({ content: `[계획 문서](entity:doc:${DOC})` });
+    expect(notCarried()).toEqual([]);
+  }, 12_000);
+
+  it('⭐a whole-organization window in a room with NO project says so (a line, not a blank) and asks nothing', async () => {
+    answerDocs();
+    wholeOrg();
+    const r = room as { project_id: string | null };
+    const kept = r.project_id; r.project_id = null;
+    try {
+      await open(`/chats/${ROOM}`);
+      await typeIn('#계');
+      await until(() => noticeOf() !== '');
+      expect(noticeOf()).toBe(ko.chats.entityDocsNoProject);
+      expect(offeredDocs()).toEqual([]);
+      await act(async () => { await new Promise((r2) => setTimeout(r2, 500)); });
+      expect(asked.filter((a) => a.url.startsWith('/api/docs') || a.url.includes('/api/entities/search'))).toEqual([]);
+    } finally { r.project_id = kept; }
+  }, 12_000);
+
+  it('⭐a project whose list cannot be read (a refusal, either window) says so — and the line goes when the box closes', async () => {
+    wholeOrg();
+    extra['/api/docs'] = () => json({ error: { code: 'NOT_FOUND' } }, 404);
+    await open(`/chats/${ROOM}`);
+    await typeIn('#계');
+    await until(() => noticeOf() !== '');
+    expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
     expect(offeredDocs()).toEqual([]);
-    expect(asked.filter((a) => a.url.startsWith('/api/docs') || a.url.includes('/api/entities/search'))).toEqual([]);
+    await typeIn('');
+    expect(noticeOf()).toBe('');
   }, 12_000);
 
   it('a document list that answers a refusal or a strange body offers nothing (no card of a thing that is not there)', async () => {
     extra['/api/docs'] = () => json({ error: { code: 'x' } }, 500);
     await open(`/chats/${ROOM}`);
     await typeIn('#계');
-    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    await until(() => noticeOf() !== '');
+    expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
     expect(offeredDocs()).toEqual([]);
     extra['/api/docs'] = () => json({ data: [{ id: 7, title: '숫자 아이디' }, { title: '아이디 없음' }] });
     await typeIn('#다');

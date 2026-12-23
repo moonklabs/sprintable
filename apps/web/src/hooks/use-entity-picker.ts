@@ -53,6 +53,7 @@ export function useEntityPicker(projectId: string | undefined, opts?: { docsOnly
   // hasNavigated가 true일 때만(moveUp/moveDown을 최소 1회 거친 뒤에만) Enter/Tab이 수락한다 —
   // 새 후보 집합이 도착할 때마다(entityIndex가 0으로 리셋되는 바로 그 지점) 같이 리셋한다.
   const [hasNavigated, setHasNavigated] = useState(false);
+  const [unreadable, setUnreadable] = useState(false); // (story 5228, documents only: the list could not be read — a person is told, not left with a blank)
 
   useEffect(() => {
     let cancelled = false;
@@ -66,14 +67,22 @@ export function useEntityPicker(projectId: string | undefined, opts?: { docsOnly
       if (docsOnly) params.set('limit', String(DOC_PICKER_LIMIT));
       if (entityQuery) params.set('q', entityQuery);
       fetchWithAuth(docsOnly ? `/api/docs?${params}` : `/api/entities/search?${params}`)
-        .then((r) => r.json())
+        .then((r) => {
+          if (docsOnly && !r.ok) throw new Error('unreadable');
+          return r.json();
+        })
         .then((json: unknown) => {
           if (cancelled) return;
+          setUnreadable(false);
           setEntityResults(groupEntitiesByType(docsOnly ? parseDocListAsEntities(json) : parseEntitySearchResults(json)));
           setEntityIndex(0);
           setHasNavigated(false);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled || !docsOnly) return;
+          setUnreadable(true);
+          setEntityResults([]);
+        });
     }, 200);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [entityQuery, projectId, docsOnly]);
@@ -83,9 +92,13 @@ export function useEntityPicker(projectId: string | undefined, opts?: { docsOnly
     entityResults,
     entityIndex,
     hasNavigated,
+    /** story 5228 (documents only): why the box offers nothing — the room has no project to look in, or its documents could not be read. null = nothing to say (a list, or an honest «no match»). */
+    entityNotice: (docsOnly && entityQuery !== null && entityResults.length === 0
+      ? (!projectId ? 'no-project' : unreadable ? 'unreadable' : null)
+      : null) as 'no-project' | 'unreadable' | null,
     /** 입력 텍스트가 `#쿼리`로 바뀔 때마다 호출 — null이면 피커를 닫는다. */
     setEntityQuery,
-    close: () => { setEntityQuery(null); setEntityResults([]); setHasNavigated(false); },
+    close: () => { setEntityQuery(null); setEntityResults([]); setHasNavigated(false); setUnreadable(false); },
     moveDown: () => { setHasNavigated(true); setEntityIndex((i) => (entityResults.length ? (i + 1) % entityResults.length : 0)); },
     moveUp: () => { setHasNavigated(true); setEntityIndex((i) => (entityResults.length ? (i - 1 + entityResults.length) % entityResults.length : 0)); },
     /** 선택 결과 텍스트/caret을 돌려주고 피커를 닫는다 — text state 반영·refocus는 호출부 책임

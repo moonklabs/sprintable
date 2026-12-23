@@ -58,7 +58,7 @@ import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
-import { insidePhoneApp, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { insidePhoneApp, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { onChatMessageUpdated, withMessageRefreshed } from '@/lib/chat-message-updated';
 import { actorRowLabels } from '@/lib/member-display';
 import { useChatRail } from '@/app/(authenticated)/chats/chat-rail-context';
@@ -225,7 +225,6 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
   // agent-management-tab.tsx의 동일 CTA와 문구 일치).
   const ta = useTranslations('agents');
   const isMobile = useIsMobile();
-  const pairedProject = useChatOnlyProject(); // story 5228: a window paired with one project also finds its documents by `#`
   const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen — no definitions · status · gate reads (none is a row of its table)
   const { addToast } = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -1686,7 +1685,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               onUploadFile={chatOnly && insidePhoneApp() ? undefined : handleUploadFile}
               projectId={projectId}
               commandTargets={commandTargets}
-              placeholder={chatOnly ? t(typeof pairedProject === 'string' ? 'chatOnlyInputPlaceholderDocs' : 'chatOnlyInputPlaceholder') : isMobile ? t('inputPlaceholderMobile') : t('inputPlaceholderFull')}
+              placeholder={chatOnly ? t('chatOnlyInputPlaceholder') : isMobile ? t('inputPlaceholderMobile') : t('inputPlaceholderFull')}
               onEscape={() => router.replace(backHref)}
               currentTeamMemberId={currentTeamMemberId}
               participants={participants}
