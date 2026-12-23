@@ -26,7 +26,7 @@ vi.mock('./chat-input', () => ({ ChatInput: (p: { onSend: (c: string) => Promise
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const line = (id: string, by: string, at: string) => ({ id, content: id, created_at: at, created_by: by, conversation_id: 'thread-1' });
-const FIRST = '2026-12-23T01:00:00Z'; const SENT = '2026-12-23T01:05:00Z'; const THEIRS = '2026-12-23T01:06:00Z';
+const LONG_AGO = '2026-01-05T01:00:00Z'; const FIRST = '2026-12-23T01:00:00Z'; const SENT = '2026-12-23T01:05:00Z'; const THEIRS = '2026-12-23T01:06:00Z';
 let container: HTMLDivElement; let root: Root; let marks: string[]; let scrolls: Array<ScrollBehavior | undefined>; let resized: Array<() => void>;
 
 beforeEach(() => {
@@ -35,10 +35,12 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn((o?: boolean | ScrollIntoViewOptions) => { scrolls.push(typeof o === 'object' ? o.behavior : undefined); });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
   vi.stubGlobal('ResizeObserver', class { private readonly f: () => void; constructor(f: () => void) { this.f = f; } observe(el: Element) { if (el === scroller()) resized.push(this.f); } unobserve() {} disconnect() { resized = resized.filter((x) => x !== this.f); } });
+  vi.stubGlobal('CSS', { escape: (x: string) => x });
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === 'POST' && /\/messages$/.test(url)) return { ok: true, json: async () => ({ data: line('mine', 'me-1', SENT) }) };
     if (init?.method === 'POST') { if (/\/read$/.test(url)) marks.push((JSON.parse(init.body ?? '{}') as { up_to: string }).up_to); return { ok: true, json: async () => ({}) }; }
+    if (url.includes('around=')) return { ok: true, json: async () => ({ data: [line('long-ago', 'you-1', LONG_AGO)], meta: { next_cursor: null, has_more: false, newer_cursor: 'n1', has_newer: true, anchor_id: 'long-ago' } }) };
     if (url.includes('/messages?')) return { ok: true, json: async () => ({ data: [line('first', 'you-1', FIRST)], meta: { next_cursor: null, has_more: false } }) };
     return { ok: true, json: async () => ({ data: [] }) };
   }));
@@ -51,10 +53,10 @@ const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Pro
 function lay(height: number, top: number, whole = 2000) {
   for (const [k, v] of Object.entries({ clientHeight: height, scrollTop: top, scrollHeight: whole })) Object.defineProperty(scroller()!, k, { configurable: true, writable: true, value: v });
 }
-async function mount(chatOnly = true) {
-  const room = <ChatRailProvider><ChatView threadId="thread-1" currentTeamMemberId="me-1" /></ChatRailProvider>;
+async function mount(chatOnly = true, target?: string) {
+  const room = <ChatRailProvider><ChatView threadId="thread-1" currentTeamMemberId="me-1" scrollToMessageId={target} /></ChatRailProvider>;
   await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">{chatOnly ? <ChatOnlyScreenProvider>{room}</ChatOnlyScreenProvider> : room}</NextIntlClientProvider>); });
-  await settle(); expect(container.textContent).toContain('first');
+  await settle(); expect(container.textContent).toContain(target ?? 'first');
 }
 /** the box is `height` tall from now on */
 async function becomes(height: number) { Object.defineProperty(scroller()!, 'clientHeight', { configurable: true, writable: true, value: height }); scrolls = []; await act(async () => { for (const f of resized) f(); }); }
@@ -67,6 +69,10 @@ describe('the end of a room stays in view (5227)', () => {
   it('⭐someone reading further up is not moved, and a box that gets taller moves nobody', async () => {
     await mount(); lay(700, 300); await becomes(700); await becomes(400); expect(scrolls).toEqual([]);
     lay(400, 1600); await becomes(700); expect(scrolls).toEqual([]);
+  });
+  it('⭐after a jump to an old line nobody is moved: the end of that window is not the end of the room', async () => {
+    await mount(true, 'long-ago'); expect(container.textContent).not.toContain('first');
+    lay(700, 1300); await becomes(700); await becomes(400); expect(scrolls).toEqual([]); // the guard on `awayRef` taken back → ['instant'] → RED
   });
   it('⭐the person\'s own line is followed and marks the room read, although the end was out of view', async () => {
     await mount(); lay(400, 1000); marks = []; scrolls = [];
