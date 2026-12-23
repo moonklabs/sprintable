@@ -3759,7 +3759,7 @@ async def send_message(
     await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)
     _gateway_scope.require_client_nonce(auth, body.client_nonce)
     _gateway_scope.refuse_server_command(auth, body.content)
-    await _gateway_scope.pictures_in_room(db, auth, conversation_id, org_id, body.attachments)
+    await _gateway_scope.files_in_room(db, auth, conversation_id, org_id, body.attachments)
     await _gateway_scope.links_in_scope(db, auth, org_id, body.content)
     await _gateway_scope.mentions_in_room(db, auth, conversation_id, org_id, body.mentioned_ids)
     _gateway_scope.refuse_activation_fields(auth, audience=body.audience, message_kind=body.message_kind, expects_response=body.expects_response)
@@ -5294,31 +5294,31 @@ async def send_message_core(
     return response
 
 
-async def _store_paired_picture(auth: AuthContext, conv: Conversation, body: UploadConversationAttachmentRequest) -> MessageAttachment:
-    """story 5215: a second computer's picture — drawn again, then stored under the room's `paired/` mark. What cannot be opened is a 422 and nothing is stored. The declared type is not looked at."""
+async def _store_paired_file(auth: AuthContext, conv: Conversation, body: UploadConversationAttachmentRequest) -> MessageAttachment:
+    """story 5232: a second computer's file, by the main computer's rule (`services/paired_file.py`): any kind, up to the main computer's size, stored as it came under the room's own folder, with the person's name kept.
+    The count of uploads per person stays (a person cannot fill the storage)."""
     from app.core.rate_limit import hit_person_limits_strict
-    from app.services import paired_picture
-    from app.services.chat_attachment_read import draw
+    from app.services import paired_file
+    from app.services.image_dimensions import measure_image_dimensions_from_bytes
 
     # one count for all the servers (Redis where there is one); when it cannot be counted nothing is stored: 503
-    wait_s = hit_person_limits_strict("paired_picture", str(auth.user_id), *paired_picture.UPLOADS_PER_PERSON)
+    wait_s = hit_person_limits_strict("paired_file", str(auth.user_id), *paired_file.UPLOADS_PER_PERSON)
     if wait_s is not None:
         # the seconds are in the BODY: a second computer is handed the body only, and they are all that tells the minute's count (waited out) from the day's (said at once)
         raise HTTPException(
-            status_code=429, detail={"code": "too_many_pictures", "message": "too many pictures", "retry_after_seconds": wait_s}, headers={"Retry-After": str(wait_s)},
+            status_code=429, detail={"code": "too_many_pictures", "message": "too many files", "retry_after_seconds": wait_s}, headers={"Retry-After": str(wait_s)},
         )
-    if len(body.content_base64) > (paired_picture.PICTURE_MAX_BYTES + 2) // 3 * 4:  # (told from the letters, before they are turned into bytes)
-        raise HTTPException(status_code=413, detail=f"attachment too large (max {paired_picture.PICTURE_MAX_BYTES} bytes)")
-    raw = mcp_attachment_upload.decode_json_attachment(body.content_base64, max_size=paired_picture.PICTURE_MAX_BYTES)
-    drawn = await draw(paired_picture.redraw, raw)
-    if drawn is None:
-        raise HTTPException(status_code=422, detail="not_a_picture")
-    path = paired_picture.new_object_path(conv.org_id, conv.project_id, conv.id)
-    if not await get_storage_provider().put_object(DEFAULT_CONTAINER, path, drawn.data, content_type=paired_picture.PICTURE_CONTENT_TYPE):
+    if paired_file.decoded_size(body.content_base64) > paired_file.FILE_MAX_BYTES:  # (told from the letters, before they are turned into bytes — to the byte)
+        raise HTTPException(status_code=413, detail=f"attachment too large (max {paired_file.FILE_MAX_BYTES} bytes)")
+    raw = mcp_attachment_upload.decode_json_attachment(body.content_base64, max_size=paired_file.FILE_MAX_BYTES)
+    # the kind is the one the person's own device said (as the main computer's browser route keeps `file.type`): nothing is judged by what the bytes look like
+    content_type = paired_file.shown_type(body.content_type)
+    path = paired_file.new_object_path(conv.org_id, conv.project_id, conv.id, body.name)
+    if not await get_storage_provider().put_object(DEFAULT_CONTAINER, path, raw, content_type=content_type):
         raise HTTPException(status_code=502, detail="upload failed")
-    return MessageAttachment(
-        url=path, name=paired_picture.shown_name(body.name), content_type=paired_picture.PICTURE_CONTENT_TYPE, size=len(drawn.data), width=drawn.width, height=drawn.height,
-    )
+    dims = measure_image_dimensions_from_bytes(content_type, raw)
+    width, height = dims if dims is not None else (None, None)
+    return MessageAttachment(url=path, name=paired_file.shown_name(body.name), content_type=content_type, size=len(raw), width=width, height=height)
 
 
 @router.post(
@@ -5344,7 +5344,7 @@ async def upload_conversation_attachment(
     한다 — 그렇지 않으면 비참가자 admin 에이전트가 업로드는 성공하고 뒤이은 send_chat_message 는
     403 나는 모순이 생긴다.
 
-    story 5215: a gateway session (a second computer) may upload a PICTURE for a room of its binding — opened and drawn again before it is stored (`services/paired_picture.py`); nothing else of theirs is stored.
+    story 5232: a gateway session (a second computer) may upload a FILE for a room of its binding — by the main computer's rule (`services/paired_file.py`): any kind, up to 100 MB, stored as it came.
     """
     await _gateway_scope.room_in_scope(db, auth, conversation_id, org_id)
     conv = (await db.execute(
@@ -5365,7 +5365,7 @@ async def upload_conversation_attachment(
     await _refuse_stale_channel_seat(db, conv, sender.id)
 
     if _gateway_scope.gateway_of(auth) is not None:
-        return await _store_paired_picture(auth, conv, body)
+        return await _store_paired_file(auth, conv, body)
 
     data = mcp_attachment_upload.decode_json_attachment(body.content_base64)
 

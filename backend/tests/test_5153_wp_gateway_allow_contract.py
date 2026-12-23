@@ -27,7 +27,7 @@ CELLS_READ = ("query", "response_kind")
 CELLS_WRITE = ("response_kind", "idempotency")
 
 # the approved shape of the table: changing the allowed groups or the set of rows is a reviewed change to THIS file as well as to the JSON
-APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me']
+APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me', 'projects']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
     ('GET', '/api/conversations/{conversation_id}'),
@@ -46,6 +46,7 @@ APPROVED_ROWS = {
     ('GET', '/api/docs/{id}/updated-at'),
     ('GET', '/api/event-stream'),
     ('GET', '/api/me'),
+    ('GET', '/api/projects'),
     ('GET', '/api/stories'),
     ('GET', '/api/stories/backlog'),
     ('GET', '/api/stories/{id}'),
@@ -404,13 +405,13 @@ def test_the_one_row_the_app_answers_itself_is_no_route_of_the_web_and_names_the
     assert not {p for _m, p in _inventory()} & {r["path"]}, "the web port must not have the route: it would be asked for in a browser too"
     assert r["path"] not in {x["path"] for x in c["allow"] + c["excluded_routes"]}
     assert (r["active"], r["blank_cells"], r["kind"], r["content_kind"], r["body"], r["body_cap_bytes"]) == (True, [], "write", "application/octet-stream", None, 4 * 16358)
-    assert r["query"] == ["upload", "n", "of", "bytes", "sum"] and r["query_bound"] == [] and r["query_rejected"] == {}
+    assert r["query"] == ["upload", "n", "of", "bytes", "sum", "name"] and r["query_bound"] == [] and r["query_rejected"] == {}
     assert all(isinstance(r[k], str) and len(r[k]) >= 20 for k in ("idempotency", "resource_scope_check"))
     onto = r["hands_on_to"]
     # the upload itself is never a row: a second computer cannot ask for it, only the app makes it
     assert (onto["method"], onto["path"]) in {(x["method"], x["path"]) for x in c["excluded_routes"]} and match_row(c, onto["method"], "/api/conversations/c1/attachments") is None
-    from app.services.paired_picture import PICTURE_MAX_BYTES
-    assert onto["file_cap_bytes"] == PICTURE_MAX_BYTES
+    from app.services.paired_file import FILE_MAX_BYTES
+    assert onto["file_cap_bytes"] == FILE_MAX_BYTES == 100 * 1024 * 1024      # story 5232: the main computer's own size, not the 750 KB of the pictures
     assert match_row(c, "POST", "/api/conversations/c1/picture-pieces") is None, "a reader that knows only `allow` refuses it"
     assert any(n.startswith("APP ROWS") for n in c["normative"])
 
@@ -472,6 +473,8 @@ ACTIVE_ROWS = {
     ("GET", "/api/event-stream"),
     # story 5215: who the paired person is (the chat screens of a second computer ask it first), from the server tests of 5216 A
     ("GET", "/api/me"),
+    # story 5228: which projects are the person's (a whole-organization binding needs one to open the docs of a project), from the server tests of 5228
+    ("GET", "/api/projects"),
 }
 # story 5215: the one row whose bound key may be absent, and only for a binding of the whole organization (which has no project to name)
 OMITTABLE_WHOLE_ORG = {("GET", "/api/conversations"): ["project_id"]}
@@ -685,7 +688,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 7 + 10 + 7 + 6 + 1 + 1, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream and `me` have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me` and the project list have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
@@ -869,4 +872,4 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
         else:
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
-    assert seen == {"envelope": 22, "proxy_json": 11, "event_stream": 1}, seen  # 11 = seven conversation reads + three conversation writes + the doc PATCH
+    assert seen == {"envelope": 23, "proxy_json": 11, "event_stream": 1}, seen  # 11 = seven conversation reads + three conversation writes + the doc PATCH
