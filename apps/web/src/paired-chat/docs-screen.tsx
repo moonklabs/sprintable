@@ -9,10 +9,10 @@ import { Button } from '@/components/ds/button';
 import { EmptyState } from '@/components/ds/empty-state';
 import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
-import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
 import { fetchWithAuth } from '@/lib/db/client';
+import { parseCursorMeta } from '@/lib/pagination';
 import { ChatOnlyDocOpenProvider } from '@/lib/chat-only-screen';
 import { claimLinks } from './link-claims';
 
@@ -68,8 +68,9 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       if (mine !== seq.current) return; // a later question has taken its place
       const rows = body.data.filter((d) => !d.is_folder);
       setDocs((was) => ({ state: 'ready', value: cursor && was.state === 'ready' ? [...was.value, ...rows] : rows }));
-      setMore(Boolean(body.meta?.hasMore && body.meta.nextCursor));
-      setNext(body.meta?.nextCursor ?? null);
+      const page = parseCursorMeta(body.meta, 'paired-docs');
+      setMore(page.hasMore && page.nextCursor !== null);
+      setNext(page.nextCursor);
     } catch { if (mine === seq.current) setDocs({ state: 'failed' }); }
   }, []);
   useEffect(() => { if (chosen) { setOpen(null); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
@@ -108,7 +109,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
           <Input type="search" aria-label={t('chatOnlyDocsSearch')} placeholder={t('chatOnlyDocsSearch')} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="paired-docs-search" />
           <Button type="submit" variant="secondary">{t('chatOnlyDocsSearchGo')}</Button>
         </form>
-        <div className="min-h-0 flex-1 overflow-y-auto" data-testid="paired-docs-list">
+        <div className="focus-inset min-h-0 flex-1 overflow-y-auto" data-testid="paired-docs-list">
           {docs.state === 'loading' ? null : docs.state === 'failed' ? (
             <ErrorState title={t('chatOnlyDocsFailed')} onRetry={() => { void ask(chosen, asked, null); }} data-testid="paired-docs-failed" />
           ) : docs.value.length === 0 ? (
@@ -118,11 +119,9 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
               <ul className="m-0 list-none p-0">
                 {docs.value.map((d) => (
                   <li key={d.id}>
-                    <ListRow asChild selected={open?.id === d.id}>
-                      <button type="button" onClick={() => openDoc(d.id, d.title)} data-testid="paired-docs-row" className="w-full">
-                        <span title={d.title} className="min-w-0 flex-1 truncate text-ds-body font-semibold text-ds-ink">{d.title || t('chatOnlyDocsUntitled')}</span>
-                      </button>
-                    </ListRow>
+                    <Button type="button" variant={open?.id === d.id ? 'secondary' : 'quiet'} aria-current={open?.id === d.id ? 'true' : undefined} onClick={() => openDoc(d.id, d.title)} data-testid="paired-docs-row" className="w-full justify-start">
+                      <span title={d.title} className="min-w-0 truncate">{d.title || t('chatOnlyDocsUntitled')}</span>
+                    </Button>
                   </li>
                 ))}
               </ul>
