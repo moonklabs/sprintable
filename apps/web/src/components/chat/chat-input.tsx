@@ -42,7 +42,7 @@ import { useEntityPicker } from '@/hooks/use-entity-picker';
 import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-show-as-card';
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
-import { insidePhoneApp, sayElsewhere, useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { insidePhoneApp, sayElsewhere, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { bodyWithFilesFit, FILES_PER_MESSAGE, fileTrouble, type FileTrouble } from '@/lib/paired-composer';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
@@ -313,7 +313,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // story #2264(C-6): 채팅 전용이던 entityQuery/entityResults/entityIndex + 검색 effect가
   // 참조 코어 hook으로 옮겨갔다 — 이 컴포넌트는 소비자일 뿐이다.
   // story 5215: on the second computer's screen the box writes words and names the people of the room — no file · picker · instruction · command, and `#` finds nothing there
-  const entityPicker = useEntityPicker(chatOnly ? undefined : projectId);
+  // story 5228: a window paired with ONE project finds that project's documents by `#` (the card of one is sent by «카드로 보이기»); a whole-organization window still finds nothing
+  const pairedProject = useChatOnlyProject();
+  const entityPicker = useEntityPicker(chatOnly ? (typeof pairedProject === 'string' ? pairedProject : undefined) : projectId, { docsOnly: chatOnly });
 
   const [commandQuery, setCommandQuery] = useState<string | null>(null);
   const [commandIndex, setCommandIndex] = useState(0);

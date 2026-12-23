@@ -21,6 +21,19 @@ export function parseEntitySearchResults(json: unknown): EntityResult[] {
   return Array.isArray(arr) ? arr : [];
 }
 
+/** story 5228 — the documents the connected window can find: the document list's rows (the one search road its table carries), folders left out, as the picker's rows. Any other shape is no row. */
+export function parseDocListAsEntities(json: unknown): EntityResult[] {
+  const rows = (json as { data?: unknown } | null)?.data;
+  if (!Array.isArray(rows)) return [];
+  const out: EntityResult[] = [];
+  for (const r of rows as Array<{ id?: unknown; title?: unknown; is_folder?: unknown }>) {
+    if (typeof r?.id !== 'string' || typeof r.title !== 'string' || r.is_folder === true) continue;
+    out.push({ entity_type: 'doc', entity_id: r.id, title: r.title, status: null });
+  }
+  return out;
+}
+const DOC_PICKER_LIMIT = 10;
+
 /**
  * story #2264(C-6) — `#` 엔티티 피커의 상태·검색·토큰조립을 채팅(chat-input.tsx)에서 뽑아낸
  * 재사용 hook. AC3(새 자리 비용 = 설정 한 줄) 판정의 핵심: 이 파일이 «참조 코어»고, 새 자리를
@@ -29,7 +42,8 @@ export function parseEntitySearchResults(json: unknown): EntityResult[] {
  * 스코프: `#` 트리거·후보 검색·토큰조립(applyEntity)·키보드nav만 담당한다. `@`멘션·`/`커맨드는
  * 채팅 전용 개념이라 이 hook 밖(ChatInput이 계속 소유)이다 — story 본문/AC엔 그 둘이 없다.
  */
-export function useEntityPicker(projectId: string | undefined) {
+export function useEntityPicker(projectId: string | undefined, opts?: { docsOnly?: boolean }) {
+  const docsOnly = opts?.docsOnly === true; // (story 5228: the connected window finds DOCUMENTS only — through the document list, the one search its table carries; `/api/entities/search` is not a row of it)
   const [entityQuery, setEntityQuery] = useState<string | null>(null);
   const [entityResults, setEntityResults] = useState<EntityResult[]>([]);
   const [entityIndex, setEntityIndex] = useState(0);
@@ -49,19 +63,20 @@ export function useEntityPicker(projectId: string | undefined) {
     if (entityQuery === null || !projectId) return;
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ project_id: projectId });
+      if (docsOnly) params.set('limit', String(DOC_PICKER_LIMIT));
       if (entityQuery) params.set('q', entityQuery);
-      fetchWithAuth(`/api/entities/search?${params}`)
+      fetchWithAuth(docsOnly ? `/api/docs?${params}` : `/api/entities/search?${params}`)
         .then((r) => r.json())
         .then((json: unknown) => {
           if (cancelled) return;
-          setEntityResults(groupEntitiesByType(parseEntitySearchResults(json)));
+          setEntityResults(groupEntitiesByType(docsOnly ? parseDocListAsEntities(json) : parseEntitySearchResults(json)));
           setEntityIndex(0);
           setHasNavigated(false);
         })
         .catch(() => {});
     }, 200);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [entityQuery, projectId]);
+  }, [entityQuery, projectId, docsOnly]);
 
   return {
     entityQuery,

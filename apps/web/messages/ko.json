@@ -6332,6 +6332,7 @@
     "chatOnlyScreenElsewhere": "이 화면은 본체 컴퓨터에서 열어 주세요.",
     "chatOnlySendFileElsewhere": "파일은 본체 컴퓨터에서 보낼 수 있어요.",
     "chatOnlyInputPlaceholder": "메시지 쓰기 — @ 로 멘션",
+    "chatOnlyInputPlaceholderDocs": "메시지 쓰기 — @ 로 멘션 · # 로 문서",
     "chatOnlyOpenFailed": "대화를 불러오지 못했어요.",
     "messagesEmptyTitle": "아직 메시지가 없어요",
     "selectMembers": "대화 상대 선택",

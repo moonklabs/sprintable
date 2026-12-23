@@ -6332,6 +6332,7 @@
     "chatOnlyScreenElsewhere": "Open this screen on your main computer.",
     "chatOnlySendFileElsewhere": "Files can be sent from your main computer.",
     "chatOnlyInputPlaceholder": "Write a message — @ to mention",
+    "chatOnlyInputPlaceholderDocs": "Write a message — @ to mention · # for a document",
     "chatOnlyOpenFailed": "Couldn't load your conversations.",
     "messagesEmptyTitle": "No messages yet",
     "selectMembers": "Select members",
