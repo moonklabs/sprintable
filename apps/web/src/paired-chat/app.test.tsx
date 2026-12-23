@@ -520,6 +520,16 @@ describe('[SID:5228] links and chips inside a document body (the documents scree
     expect(notCarried()).toEqual([]);
   });
 
+  it('a link whose slug is a broken escape opens nothing and still gets the one «open it on the main computer» line (it must not be swallowed)', async () => {
+    await readFirst('본문 [깨진](/org/proj/docs/%E0%A4%A/view) 끝');
+    const broken = [...document.querySelectorAll('[data-testid="paired-docs-reading"] a')].find((x) => x.textContent === '깨진') as HTMLAnchorElement | undefined;
+    expect(broken, 'the link is drawn: ' + document.querySelector('[data-testid="paired-docs-reading"]')?.innerHTML.slice(0, 400)).toBeTruthy();
+    await act(async () => { broken!.click(); });
+    await settle();
+    expect(text()).toContain('이 화면은 본체 컴퓨터에서 열어 주세요');
+    expect(asked.filter((a) => a.url.startsWith('/api/docs/preview') && a.url.includes('%E0'))).toEqual([]);
+  });
+
   it('a flat `/docs/{slug}` link opens the same way', async () => {
     await readFirst('본문 [다른 문서](/docs/other-slug) 끝');
     await act(async () => { linkIn('/docs/other-slug')!.click(); });

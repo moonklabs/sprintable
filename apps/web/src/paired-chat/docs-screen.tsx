@@ -79,7 +79,9 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   useEffect(() => claimLinks((u) => {
     const slug = DOC_LINK.exec(u.pathname)?.[1];
     if (!slug) return false;
-    openDoc(decodeURIComponent(slug), null);
+    let name: string;
+    try { name = decodeURIComponent(slug); } catch { return false; } // (a malformed escape is no document: the link gets the one «open it on the main computer» line)
+    openDoc(name, null);
     return true;
   }), [openDoc]);
 
