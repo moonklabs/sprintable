@@ -1,36 +1,40 @@
 /**
- * story 5215 — one picture sent from a second computer: in pieces of 65,432 bytes, one after the other (contract «5215 둘째 맥 사진 보내기 계약» §1 · §3). The main computer's app puts them together, checks the sum and
- * uploads the picture once; the answer of the LAST piece is that upload's answer. A piece is never sent before the one in front of it was answered, so a message written meanwhile goes out between two of them.
+ * story 5232 (5215 for pictures) — one FILE sent from a second computer: in pieces of 65,432 bytes, one after the other (contract «5215 둘째 맥 사진 보내기 계약» §1 · §3, widened to any file by story 5232). The main computer's app
+ * puts them together, checks the sum and uploads the file once; the answer of the LAST piece is that upload's answer. A piece is never sent before the one in front of it was answered, so a message written meanwhile goes out between two of them.
+ * The file goes AS IT IS (nothing is drawn again or made smaller), with its own name and kind: the rule of the main computer — any kind, up to 100MB.
  *
  * What a piece is answered:
  *   200 `{"data":{"next":n}}`                       the next one (also when this one came twice)
- *   200 `{"url","name","content_type","size"}`     the whole picture is stored
+ *   200 `{"url","name","content_type","size"}`     the whole file is stored
  *   409 `piece_expected` + `next`                   go on from that number
- *   409 `piece_mismatch` · 422 `sum_mismatch`       what was gathered is thrown away: the whole picture once more, under a new number, ONE time
+ *   409 `piece_mismatch` · 422 `sum_mismatch`       what was gathered is thrown away: the whole file once more, under a new number, ONE time
  *   503 `later` (+ `retry_after_ms`)                not a failure: the same piece again after that time
- *   429 + `retry_after_seconds`                     the server's count of pictures (30 a minute · 500 a day): up to a minute is waited out like «later»; longer = the day's count, said at once
- *   501 `main_too_old`                              the main computer's app does not know pictures yet
- *   anything else                                   the picture was not taken
+ *   429 + `retry_after_seconds`                     the server's count of uploads (30 a minute · 500 a day): up to a minute is waited out like «later»; longer = the day's count, said at once
+ *   501 `main_too_old`                              the main computer's app does not know files yet
+ *   anything else                                   the file was not taken
  */
 export const PIECE_BYTES = 65_432;
-export const PICTURE_MAX_BYTES = 750 * 1024; // backend/app/services/paired_picture.py PICTURE_MAX_BYTES
-/** the waits when «later» names no time · how long one piece may go without an answer that counts before the picture is given up (the count of a minute is waited out) */
+export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_file.py FILE_MAX_BYTES = the main computer's own (HUMAN_ATTACHMENT_MAX_BYTES)
+/** what the app takes of a name and a kind in the piece's query: a name is cut at the server's own name length, a kind is the shape of a media type (else it goes as a generic one) */
+export const NAME_MAX_CHARS = 255;
+const MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$/;
+/** the waits when «later» names no time · how long one piece may go without an answer that counts before the file is given up (the count of a minute is waited out) */
 const WAITS_MS: readonly number[] = [1000, 2000, 3000, 5000];
 export const STUCK_MS = 90_000;
 
-export class PictureSendError extends Error {
-  constructor(readonly kind: 'too_large' | 'main_too_old' | 'not_a_picture' | 'day_limit' | 'failed') {
+export class FileSendError extends Error {
+  constructor(readonly kind: 'too_large' | 'main_too_old' | 'empty' | 'day_limit' | 'failed') {
     super(kind);
-    this.name = 'PictureSendError';
+    this.name = 'FileSendError';
   }
 }
 
-export interface StoredPicture { url: string; name: string; content_type: string; size: number }
+export interface StoredFile { url: string; name: string; content_type: string; size: number }
 
-export interface PictureSendOptions {
-  /** the person took the picture away: the piece on its way is cut, nothing more goes out */
+export interface FileSendOptions {
+  /** the person took the file away: the piece on its way is cut, nothing more goes out */
   signal: AbortSignal;
-  /** the part of the picture the main computer said it has, 0…1 */
+  /** the part of the file the main computer said it has, 0…1 */
   onProgress?: (part: number) => void;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
@@ -48,31 +52,34 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 
 const count = (v: unknown, below: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < below ? v : null);
 
-export async function sendPicture(conversationId: string, file: File, options: PictureSendOptions): Promise<StoredPicture> {
+export async function sendFile(conversationId: string, file: File, options: FileSendOptions): Promise<StoredFile> {
   const { signal, onProgress } = options;
   const ask = options.fetch ?? ((url: string, init: RequestInit) => window.fetch(url, init));
-  if (file.size === 0) throw new PictureSendError('not_a_picture');
-  if (file.size > PICTURE_MAX_BYTES) throw new PictureSendError('too_large');
+  if (file.size === 0) throw new FileSendError('empty');
+  if (file.size > FILE_MAX_BYTES) throw new FileSendError('too_large');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const of = Math.ceil(bytes.length / PIECE_BYTES);
   signal.throwIfAborted();
+  const name = (file.name || 'file').slice(0, NAME_MAX_CHARS);
+  const type = MEDIA_TYPE.test(file.type) ? file.type : null;
 
-  /** the whole picture under one number; null = the main computer threw away what it had gathered */
-  const once = async (): Promise<StoredPicture | null> => {
+  /** the whole file under one number; null = the main computer threw away what it had gathered */
+  const once = async (): Promise<StoredFile | null> => {
     const upload = crypto.randomUUID();
     let n = 0; let laters = 0; let since = Date.now();
     onProgress?.(0);
     for (;;) {
-      if (Date.now() - since > STUCK_MS) throw new PictureSendError('failed');
-      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum });
+      if (Date.now() - since > STUCK_MS) throw new FileSendError('failed');
+      const where = new URLSearchParams({ upload, n: String(n), of: String(of), bytes: String(bytes.length), sum, name, ...(type ? { type } : {}) });
       // (a piece nobody ever answers ends too: what is left of STUCK_MS is its time)
       const cut = new AbortController();
       const onAbort = () => cut.abort(signal.reason);
       signal.addEventListener('abort', onAbort, { once: true });
-      const late = setTimeout(() => cut.abort(new PictureSendError('failed')), Math.max(0, STUCK_MS - (Date.now() - since)));
+      const late = setTimeout(() => cut.abort(new FileSendError('failed')), Math.max(0, STUCK_MS - (Date.now() - since)));
       let res: Response; let said: Answer | null;
       try {
+        // (the road keeps the name it had in story 5215 — `picture-pieces`: renaming it would cut every main computer that already knows it, for a word)
         res = await ask(`/api/conversations/${encodeURIComponent(conversationId)}/picture-pieces?${where.toString()}`, {
           method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes.slice(n * PIECE_BYTES, (n + 1) * PIECE_BYTES), signal: cut.signal,
         });
@@ -86,7 +93,7 @@ export async function sendPicture(conversationId: string, file: File, options: P
           return { url: said.url, name: said.name, content_type: said.content_type, size: said.size };
         }
         const next = count(said?.data?.next, of);
-        if (next === null || next <= n) throw new PictureSendError('failed'); // (an answer that leads nowhere would be asked for ever)
+        if (next === null || next <= n) throw new FileSendError('failed'); // (an answer that leads nowhere would be asked for ever)
         n = next; laters = 0; since = Date.now();
         onProgress?.(n / of);
         continue;
@@ -99,27 +106,26 @@ export async function sendPicture(conversationId: string, file: File, options: P
       }
       if (res.status === 429) {
         const seconds = said?.error?.retry_after_seconds;
-        if (typeof seconds !== 'number' || !(seconds >= 0)) throw new PictureSendError('failed');
-        if (seconds > 61) throw new PictureSendError('day_limit');
+        if (typeof seconds !== 'number' || !(seconds >= 0)) throw new FileSendError('failed');
+        if (seconds > 61) throw new FileSendError('day_limit');
         await wait(seconds * 1000, signal);
         continue;
       }
       if (res.status === 409 && code === 'piece_expected') {
         const next = count(said?.error?.next, of);
-        if (next === null || next === n) throw new PictureSendError('failed');
+        if (next === null || next === n) throw new FileSendError('failed');
         n = next; // (`since` stays: two sides that never agree end after STUCK_MS)
         onProgress?.(n / of);
         continue;
       }
       if ((res.status === 409 && code === 'piece_mismatch') || (res.status === 422 && code === 'sum_mismatch')) return null;
-      if (res.status === 501 && code === 'main_too_old') throw new PictureSendError('main_too_old');
-      if (res.status === 422) throw new PictureSendError('not_a_picture');
-      if (res.status === 413) throw new PictureSendError('too_large');
-      throw new PictureSendError('failed');
+      if (res.status === 501 && code === 'main_too_old') throw new FileSendError('main_too_old');
+      if (res.status === 413) throw new FileSendError('too_large');
+      throw new FileSendError('failed');
     }
   };
 
   const stored = (await once()) ?? (await once());
-  if (stored === null) throw new PictureSendError('failed');
+  if (stored === null) throw new FileSendError('failed');
   return stored;
 }

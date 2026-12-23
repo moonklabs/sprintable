@@ -1,39 +1,40 @@
-// story 5215 — one picture in pieces: the nine answers of the contract (§3), the order, and what the person taking it away does.
+// story 5232 (5215) — one file in pieces: the nine answers of the contract (§3), the order, and what the person taking it away does.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MESSAGE_BODY_CAP } from './paired-composer';
-import { PICTURE_MAX_BYTES, PIECE_BYTES, PictureSendError, sendPicture, STUCK_MS } from './picture-pieces';
+import { FILE_MAX_BYTES, FileSendError, PIECE_BYTES, sendFile, STUCK_MS } from './file-pieces';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 8)) & 255);
 const file = (n: number) => new File([bytes(n)], 'a.jpg', { type: 'image/jpeg' });
 const STORED = { url: 'org/o/chat/c/paired/x.jpg', name: 'a.jpg', content_type: 'image/jpeg', size: 9 };
 const say = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-interface Piece { upload: string; n: number; of: number; bytes: number; sum: string; body: Uint8Array; url: string }
+interface Piece { upload: string; n: number; of: number; bytes: number; sum: string; body: Uint8Array; url: string; name: string; type: string | null }
 
 /** the main computer's app as the contract has it; `answer` may speak first */
 function main(answer: (p: Piece, turn: number) => Response | Promise<Response> | null = () => null) {
   const got: Piece[] = []; let live = 0; let most = 0;
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url, 'http://x'); const q = u.searchParams;
-    expect([...q.keys()]).toEqual(['upload', 'n', 'of', 'bytes', 'sum']);
+    expect([...q.keys()].slice(0, 5)).toEqual(['upload', 'n', 'of', 'bytes', 'sum']);
+    expect([...q.keys()].slice(5)).toEqual(['name', ...(q.has('type') ? ['type'] : [])]);
     expect([init.method, new Headers(init.headers).get('content-type')]).toEqual(['POST', 'application/octet-stream']);
-    const p: Piece = { upload: q.get('upload')!, n: Number(q.get('n')), of: Number(q.get('of')), bytes: Number(q.get('bytes')), sum: q.get('sum')!, body: init.body as Uint8Array, url: u.pathname };
+    const p: Piece = { upload: q.get('upload')!, n: Number(q.get('n')), of: Number(q.get('of')), bytes: Number(q.get('bytes')), sum: q.get('sum')!, body: init.body as Uint8Array, url: u.pathname, name: q.get('name')!, type: q.get('type') };
     got.push(p); live += 1; most = Math.max(most, live);
     try { await Promise.resolve(); return (await answer(p, got.length)) ?? (p.n === p.of - 1 ? say(200, STORED) : say(200, { data: { next: p.n + 1 } })); } finally { live -= 1; }
   });
   return { got, fetch, most: () => most };
 }
-const send = (f: File, m: { fetch: (url: string, init: RequestInit) => Promise<Response> }, more: { signal?: AbortSignal; onProgress?: (n: number) => void } = {}) => sendPicture('c1', f, { signal: new AbortController().signal, ...more, fetch: m.fetch });
-const kind = async (p: Promise<unknown>) => p.then(() => 'sent', (e: unknown) => (e instanceof PictureSendError ? e.kind : (e as Error).name));
+const send = (f: File, m: { fetch: (url: string, init: RequestInit) => Promise<Response> }, more: { signal?: AbortSignal; onProgress?: (n: number) => void } = {}) => sendFile('c1', f, { signal: new AbortController().signal, ...more, fetch: m.fetch });
+const kind = async (p: Promise<unknown>) => p.then(() => 'sent', (e: unknown) => (e instanceof FileSendError ? e.kind : (e as Error).name));
 /** the sum is worked out off the test's clock: the clock is moved only once the first piece is out */
 const begun = async (m: { got: Piece[] }) => { while (m.got.length === 0) await new Promise((r) => { setImmediate(r); }); };
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe('a picture in pieces', () => {
+describe('a file in pieces', () => {
   it('⭐a piece nobody answers is cut and the picture is given up — also after pieces that were answered; the person taking it away meanwhile is still that', async () => {
     const never = (init: RequestInit) => new Promise<Response>((_, no) => { init.signal!.addEventListener('abort', () => no(init.signal!.reason)); });
     const silent = (from: number) => { const m = main(); return { got: m.got, fetch: (url: string, init: RequestInit) => (m.got.length >= from ? (m.got.push({ n: -1 } as Piece), never(init)) : m.fetch(url, init)) }; };
@@ -55,14 +56,28 @@ describe('a picture in pieces', () => {
     expect(seen).toEqual([0, 1 / 3, 2 / 3, 1]);
   });
 
-  it('750 KB is twelve pieces; one byte more, or none, is not begun', async () => {
+  it('⭐the main computer\'s size: the limit is 100MB (not the 750 KB of the pictures), one byte more or none is not begun, a few MB is begun', async () => {
+    expect(FILE_MAX_BYTES).toBe(100 * 1024 * 1024);
     const m = main();
-    await send(file(PICTURE_MAX_BYTES), m);
-    expect(m.got).toHaveLength(12);
+    await send(file(5 * 1024 * 1024), m);
+    expect(m.got).toHaveLength(Math.ceil(5 * 1024 * 1024 / PIECE_BYTES));
     const none = main();
-    expect(await kind(send(file(PICTURE_MAX_BYTES + 1), none))).toBe('too_large');
-    expect(await kind(send(file(0), none))).toBe('not_a_picture');
+    expect(await kind(send(new File([new Blob([], {})], 'big.mov'), none))).toBe('empty');
+    const big = new File([new Uint8Array(1)], 'big.mov'); Object.defineProperty(big, 'size', { value: FILE_MAX_BYTES + 1 });
+    expect(await kind(send(big, none))).toBe('too_large');
     expect(none.got).toEqual([]);
+  });
+
+  it('⭐the name and the kind go with every piece: the file\'s own, the name cut at 255, a kind that is no media type left out', async () => {
+    const m = main();
+    await send(new File([bytes(PIECE_BYTES + 1)], '화면 녹화 2026.mov', { type: 'video/quicktime' }), m);
+    expect(m.got.map((p) => [p.name, p.type])).toEqual([['화면 녹화 2026.mov', 'video/quicktime'], ['화면 녹화 2026.mov', 'video/quicktime']]);
+    const odd = main();
+    await send(new File([bytes(3)], 'x'.repeat(300), { type: 'not a type' }), odd);
+    expect([odd.got[0]!.name.length, odd.got[0]!.type]).toEqual([255, null]);
+    const none = main();
+    await send(new File([bytes(3)], 'run.sh'), none);
+    expect([none.got[0]!.name, none.got[0]!.type]).toEqual(['run.sh', null]);
   });
 
   it('⭐a piece that was skipped is sent, from the number the main computer names', async () => {
@@ -115,7 +130,7 @@ describe('a picture in pieces', () => {
   });
 
   it.each([
-    [501, { error: { code: 'main_too_old' } }, 'main_too_old'], [422, { error: { code: 'X', message: 'not_a_picture' } }, 'not_a_picture'], [413, {}, 'too_large'], [403, {}, 'failed'], [429, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
+    [501, { error: { code: 'main_too_old' } }, 'main_too_old'], [422, { error: { code: 'X', message: 'invalid' } }, 'failed'], [413, {}, 'too_large'], [403, {}, 'failed'], [429, {}, 'failed'], [502, {}, 'failed'], [503, {}, 'failed'],
     [200, {}, 'failed'], [200, { data: { next: 0 } }, 'failed'], [200, { data: { next: 99 } }, 'failed'], [409, { error: { code: 'piece_expected', next: 0 } }, 'failed'], [409, { error: { code: 'piece_expected' } }, 'failed'],
   ])('%i %j ends as «%s», asked once', async (status, body, want) => {
     const m = main(() => say(status, body));
@@ -145,6 +160,6 @@ it('⭐the numbers of the screen are the numbers of the allow table', () => {
   const table = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[]; app_rows: Row[] };
   const pieces = table.app_rows.find((r) => r.path === '/api/conversations/{conversation_id}/picture-pieces')!;
   expect([pieces.method, pieces.content_kind, pieces.query, pieces.body_cap_bytes, pieces.hands_on_to!.file_cap_bytes])
-    .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum'], PIECE_BYTES, PICTURE_MAX_BYTES]);
+    .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum', 'name', 'type'], PIECE_BYTES, FILE_MAX_BYTES]);
   expect(table.allow.find((r) => r.method === 'POST' && r.path === '/api/conversations/{conversation_id}/messages')!.body_cap_bytes).toBe(MESSAGE_BODY_CAP);
 });

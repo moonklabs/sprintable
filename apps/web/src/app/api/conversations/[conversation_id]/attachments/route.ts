@@ -30,35 +30,33 @@ function isThisRoomsPrefix(prefix: string, orgId: string, conversationId: string
   return false;
 }
 
-// story 5215 — what one picture of a second computer may weigh (`PICTURE_MAX_BYTES`, backend/app/services/paired_picture.py: the backend is the judge, this only spares it a body it would refuse)
-const PAIRED_PICTURE_MAX_BYTES = 750 * 1024;
-
 /**
- * story 5215 — a file that came from a SECOND COMPUTER is not put into storage from here: the bytes go to the backend, which opens the picture, draws it again and stores what it drew (what cannot be opened is stored nowhere).
- * This route only carries them, with the second computer's own token, and hands the backend's answer back: 422 = not a picture, 413 = too large, 403 / 404 = not a room of theirs.
+ * story 5232 — a file that came from a SECOND COMPUTER is not put into storage from here: the bytes go to the backend with the second computer's own token (it checks the person, the room and the count of uploads, and stores
+ * the bytes as they came — `services/paired_file.py`), and the backend's answer is handed back: 413 = too large, 429 = too many, 403 / 404 = not a room of theirs.
+ * The rule is the main computer's (the lines below this function): up to 100MB, any kind, nothing drawn again — story 5215's «a picture of 750KB, drawn again» is gone.
  */
-async function storePairedPicture(request: NextRequest, token: string, conversationId: string, file: File): Promise<Response> {
-  if (file.size > PAIRED_PICTURE_MAX_BYTES) {
-    return NextResponse.json({ error: { message: 'attachment too large' } }, { status: 413 });
+async function storePairedFile(request: NextRequest, token: string, conversationId: string, file: File): Promise<Response> {
+  if (file.size > MAX_ATTACHMENT_SIZE) {
+    return NextResponse.json({ error: { message: 'attachment too large (max 100MB)' } }, { status: 413 });
   }
   const res = await backendFetch(new URL(`/api/v2/conversations/${encodeURIComponent(conversationId)}/attachments`, FASTAPI_URL()).toString(), {
     request,
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...gatewayUpstreamHeaders(request.headers) },
-    body: JSON.stringify({ content_base64: Buffer.from(await file.arrayBuffer()).toString('base64'), name: file.name || 'picture', content_type: file.type || 'application/octet-stream' }),
+    body: JSON.stringify({ content_base64: Buffer.from(await file.arrayBuffer()).toString('base64'), name: file.name || 'file', content_type: file.type || 'application/octet-stream' }),
     cache: 'no-store',
   });
-  const answer = (await res.json().catch(() => null)) as { url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; error?: unknown } | null;
+  const answer = (await res.json().catch(() => null)) as { url?: unknown; name?: unknown; content_type?: unknown; size?: unknown; width?: unknown; height?: unknown; error?: unknown } | null;
   if (!res.ok) return NextResponse.json({ error: answer?.error ?? { message: 'upload failed' } }, { status: res.status });
   if (typeof answer?.url !== 'string') return NextResponse.json({ error: { message: 'upload failed' } }, { status: 502 });
-  return NextResponse.json({ url: answer.url, name: answer.name, content_type: answer.content_type, size: answer.size });
+  return NextResponse.json({ url: answer.url, name: answer.name, content_type: answer.content_type, size: answer.size, ...(typeof answer.width === 'number' && typeof answer.height === 'number' ? { width: answer.width, height: answer.height } : {}) });
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ conversation_id: string }> },
 ): Promise<Response> {
-  // story 5215 — a second computer carries a gateway session token as `Authorization: Bearer` and no cookie (the same order as api/event-stream): it is handed to the backend as it is; the backend verifies it.
+  // story 5215 / 5232 — a second computer carries a gateway session token as `Authorization: Bearer` and no cookie (the same order as api/event-stream): it is handed to the backend as it is; the backend verifies it.
   const gatewayToken = gatewayBearer(request.headers.get('authorization'));
   const session = gatewayToken ? { access_token: gatewayToken } : await getServerSession();
   if (!session?.access_token) return ApiErrors.unauthorized();
@@ -69,7 +67,7 @@ export async function POST(
   if (!(file instanceof File)) {
     return NextResponse.json({ error: { message: 'file is required' } }, { status: 400 });
   }
-  if (gatewayToken) return storePairedPicture(request, gatewayToken, conversation_id, file);
+  if (gatewayToken) return storePairedFile(request, gatewayToken, conversation_id, file);
   if (file.size > MAX_ATTACHMENT_SIZE) {
     return NextResponse.json({ error: { message: 'attachment too large (max 100MB)' } }, { status: 413 });
   }
