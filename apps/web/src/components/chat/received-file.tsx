@@ -1,0 +1,78 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { Icon } from '@/components/ds/icon';
+import { fetchWithAuth } from '@/lib/db/client';
+import { useFileSaver } from '@/lib/chat-only-screen';
+import { receiveFile } from '@/paired-chat/attachment-pieces';
+import { OnMainComputerLine } from './on-main-computer-line';
+
+/**
+ * story 5232 C — a file of a message on a second computer or a phone. Where the app can save one (`useFileSaver()` is not null) the person gets «받기»; the page then asks the main computer for the file in pieces
+ * (paired-chat/attachment-pieces.ts) and the app writes it, checks it and opens it ONLY when the person presses «열기» (and only a kind the app judges safe — otherwise «폴더에서 보기» alone).
+ * Where the app cannot (no saver) or the main computer is an older one (no `piece` in its answer) the file keeps the quiet line «on the main computer» (OnMainComputerLine) — nothing here is a dead button.
+ */
+type State =
+  | { at: 'idle' }
+  | { at: 'receiving'; done: number; of: number }
+  | { at: 'ready'; id: string; openable: boolean; opened: boolean | null }
+  | { at: 'failed'; why: 'failed' | 'bad_sum' | 'too_large' }
+  | { at: 'elsewhere' };
+
+function sizeText(bytes: number | undefined, locale: string): string | null {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let n = bytes; let u = 0;
+  while (n >= 1024 && u < units.length - 1) { n /= 1024; u++; }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: u === 0 ? 0 : 1 }).format(n)} ${units[u]}`;
+}
+
+const BTN = 'inline-flex items-center rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground hover:bg-ds-surface-soft disabled:opacity-60 touch:min-h-ds-touch touch:min-w-ds-touch';
+
+export function ReceivedFile({ conversationId, messageId, index, name, size, locale }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string }) {
+  const t = useTranslations('chats');
+  const saver = useFileSaver();
+  const [state, setState] = useState<State>({ at: 'idle' });
+  const run = useRef<AbortController | null>(null);
+  useEffect(() => () => run.current?.abort(), []);
+
+  if (saver === null || state.at === 'elsewhere') return <OnMainComputerLine what="file" words={name} />;
+
+  const receive = async () => {
+    const ctl = new AbortController();
+    run.current = ctl;
+    setState({ at: 'receiving', done: 0, of: 1 });
+    const r = await receiveFile({
+      fetchIt: (url, init) => fetchWithAuth(url, init), conversationId, messageId, index, saver, id: crypto.randomUUID(), signal: ctl.signal,
+      onProgress: (done, of) => { if (!ctl.signal.aborted) setState({ at: 'receiving', done, of }); },
+    });
+    if (ctl.signal.aborted) return;
+    if (r.ok) setState({ at: 'ready', id: r.id, openable: r.openable, opened: null });
+    else setState(r.why === 'not_available' ? { at: 'elsewhere' } : { at: 'failed', why: r.why });
+  };
+
+  const meta = sizeText(size, locale);
+  return (
+    <div data-testid="received-file" className="min-w-0 max-w-full rounded-ds-bubble border border-ds-line px-3.5 py-2.5 text-sm text-ds-ink-2 [overflow-wrap:anywhere]">
+      <p className="m-0 flex items-center gap-1.5 text-foreground">
+        <Icon name="attach_file" size="sm" className="shrink-0" />
+        <span className="min-w-0">{name}{meta ? <span className="ml-1.5 text-ds-small text-ds-ink-2">{meta}</span> : null}</span>
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {(state.at === 'idle' || state.at === 'failed') && (
+          <button type="button" className={BTN} aria-label={`${t('chatFileReceive')} · ${name}`} onClick={() => void receive()}>{t('chatFileReceive')}</button>
+        )}
+        {state.at === 'receiving' && <span role="status" className="text-ds-small">{t('chatFileReceiving', { percent: Math.min(100, Math.floor((state.done / Math.max(1, state.of)) * 100)) })}</span>}
+        {state.at === 'ready' && state.openable && (
+          <button type="button" className={BTN} aria-label={`${t('chatFileOpen')} · ${name}`} onClick={() => { void saver.open(state.id).then((ok) => setState({ ...state, opened: ok }), () => setState({ ...state, opened: false })); }}>{t('chatFileOpen')}</button>
+        )}
+        {state.at === 'ready' && (
+          <button type="button" className={BTN} aria-label={`${t('chatFileReveal')} · ${name}`} onClick={() => { void saver.reveal(state.id).catch(() => undefined); }}>{t('chatFileReveal')}</button>
+        )}
+      </div>
+      {state.at === 'failed' && <p role="alert" className="m-0 mt-2 text-ds-small">{state.why === 'bad_sum' ? t('chatFileBadSum') : state.why === 'too_large' ? t('chatFileTooLarge') : t('chatFileFailed')}</p>}
+      {state.at === 'ready' && state.opened === false && <p role="alert" className="m-0 mt-2 text-ds-small">{t('chatFileNotOpened')}</p>}
+    </div>
+  );
+}

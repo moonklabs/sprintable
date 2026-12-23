@@ -22,6 +22,13 @@ class StorageProvider(abc.ABC):
     async def download_object(self, container: str, object_path: str) -> bytes:
         """객체 bytes 다운로드. blocking client 는 호출부가 thread 격리하거나 구현이 격리한다."""
 
+    async def download_range(self, container: str, object_path: str, start: int, length: int) -> bytes:
+        """story 5232 C — a part of the object: `length` bytes from `start` (fewer at the end of the object, empty past it).
+        The default reads the whole object and cuts (correct for every provider and test double, never fast): a provider that can ask the store for a range overrides it."""
+        if start < 0 or length < 0:
+            raise ValueError("range must not be negative")
+        return (await self.download_object(container, object_path))[start:start + length]
+
     @abc.abstractmethod
     async def signed_read_url(
         self, container: str, object_path: str, *, ttl: timedelta

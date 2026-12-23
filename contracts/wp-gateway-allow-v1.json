@@ -286,7 +286,9 @@
       "path": "/api/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content",
       "backend_path": "/api/v2/conversations/{conversation_id}/messages/{message_id}/attachments/{index}/content",
       "kind": "read",
-      "query": [],
+      "query": [
+        "piece"
+      ],
       "query_bound": [],
       "query_rejected": {},
       "body": null,
@@ -300,7 +302,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": "server (story 5215): the room named by the path must be a room of the binding's organization AND of the bound project (`services/gateway_scope.room_in_scope`), else the 404 of no room; then the room's own rule as for any person (a participant), the message must be a live one of this room and the file one of this room's. A picture is answered made small (longest edge 2,048 px, 300 KB: about 400 KB of JSON); of any other file only its name, kind and size are answered. Tested: test_5215_paired_pictures_realdb.py test_06.",
+      "resource_scope_check": "server (story 5215): the room named by the path must be a room of the binding's organization AND of the bound project (`services/gateway_scope.room_in_scope`), else the 404 of no room; then the room's own rule as for any person (a participant), the message must be a live one of this room and the file one of this room's. A picture is answered made small (longest edge 2,048 px, 300 KB: about 400 KB of JSON); of any other file only its name, kind and size are answered. Tested: test_5215_paired_pictures_realdb.py test_06. story 5232 C: with the optional key `piece` (0, 1, 2 …) the answer is that piece of the ORIGINAL bytes of the file (700 KiB each, base64 in the JSON, under the 1 MiB of an answer) with the count of pieces; piece 0 also tells the sha256 of the whole file; a file over 100 MB is answered by name and size only. `piece` is a place inside the one file the same checks let this reader see: no piece number reaches another room, message or item. Tested (piece): test_5232_attachment_pieces_realdb.py test_01 · test_04.",
       "blank_cells": [],
       "active": true
     },
