@@ -58,7 +58,7 @@ import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
-import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { insidePhoneApp, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { onChatMessageUpdated, withMessageRefreshed } from '@/lib/chat-message-updated';
 import { actorRowLabels } from '@/lib/member-display';
 import { useChatRail } from '@/app/(authenticated)/chats/chat-rail-context';
@@ -756,7 +756,8 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     setWorkingRows((prev) => (prev.thread === threadId && prev.rows.some((a) => a.member_id === agentId) ? { thread: prev.thread, rows: prev.rows.filter((a) => a.member_id !== agentId) } : prev));
   }, [threadId]);
 
-  const addMessage = useCallback((msg: ChatMessage) => {
+  // `own` (story 5227): the person just sent it from this box — the room follows it to its end wherever the view stood (with a phone's keyboard up the end is out of view, and their own line stayed below it and counted as unread)
+  const addMessage = useCallback((msg: ChatMessage, own = false) => {
     clearTyping(msg.created_by); // 답장 도착 → 해당 에이전트 typing 즉시 해제(AC1)
     // story 5060: away from the room's end the new line is counted («새 글 N · 최신으로»), not put after a window of the past
     if (awayRef.current) {
@@ -766,7 +767,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       }
       return;
     }
-    const nearBottom = isNearBottom();
+    const nearBottom = own || isNearBottom();
     if (!messagesRef.current.some((m) => m.id === msg.id)) liveOnlyIdsRef.current.add(msg.id);
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
@@ -1157,7 +1158,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
       return;
     }
     const sent = sentMessageFromAnswer(raw); // story #4430 — the send answer's `delivery` on the sender's own line
-    addMessage(sent);
+    addMessage(sent, true);
     // S5: 미지원 런타임 차단 hint를 트리거 메시지에 keyed로 적재(차단 발생 시에만 키 존재).
     const gate = raw.command_gate as { blocked?: BlockedHint[] } | undefined;
     const blocked = gate?.blocked;
@@ -1285,6 +1286,20 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
   }, [isNearBottom, messages, markRead, loadNewer]);
+
+  // story 5227 — the room's box gets lower (a phone's keyboard comes up · the message box grows): a browser keeps `scrollTop`, so the last lines go out of view under the edge. Whoever was at the end stays at the end.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let height = el.clientHeight;
+    const seen = new ResizeObserver(() => {
+      const before = height;
+      height = el.clientHeight;
+      if (height < before && !awayRef.current && el.scrollHeight - el.scrollTop - before <= 50) scrollToBottom();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [scrollToBottom]);
 
   // story 5060 — «find in this room»: ⌘F / Ctrl+F while the room is open (the desktop app has no page-find of its own to lose; in a plain browser the room's find takes the key while the room is open) and the header's button (`searchSignal`).
   const openSearch = useCallback(() => { setSearchOpen(true); setSearchFocusSeq((n) => n + 1); }, []);
@@ -1667,7 +1682,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
             <ChatInput
               threadId={threadId}
               onSend={handleSend}
-              onUploadFile={handleUploadFile}
+              onUploadFile={chatOnly && insidePhoneApp() ? undefined : handleUploadFile}
               projectId={projectId}
               commandTargets={commandTargets}
               placeholder={chatOnly ? t('chatOnlyInputPlaceholder') : isMobile ? t('inputPlaceholderMobile') : t('inputPlaceholderFull')}

@@ -18,6 +18,14 @@ export function useChatOnlyScreen(): boolean {
   return useContext(ChatOnlyScreenContext);
 }
 
+/**
+ * story 5227 — is this page inside the phone app? Its web view puts one port on the page before any script runs (`PairedRoad`, moonklabs/sprintable-mobile › modules/paired-chat-view). There the message box waits for a tap
+ * before the keyboard comes up, and no picture is sent (the phone's screen does not carry one yet). No browser and no Mac has the port.
+ */
+export function insidePhoneApp(): boolean {
+  return typeof window !== 'undefined' && 'PairedRoad' in window;
+}
+
 /** what the person asked for that this screen does not have: another screen of the app · sending a file */
 export type ElsewhereAsk = 'screen' | 'file';
 const ELSEWHERE_EVENT = 'chat-only:elsewhere';
