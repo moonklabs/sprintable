@@ -68,6 +68,17 @@ class LocalStorageProvider(StorageProvider):
 
         return await asyncio.to_thread(_blocking)
 
+    async def download_range(self, container: str, object_path: str, start: int, length: int) -> bytes:
+        if start < 0 or length < 0:
+            raise ValueError("range must not be negative")
+
+        def _blocking() -> bytes:
+            with _resolve_safe(container, object_path).open("rb") as f:
+                f.seek(start)
+                return f.read(length)
+
+        return await asyncio.to_thread(_blocking)
+
     async def signed_read_url(
         self, container: str, object_path: str, *, ttl: timedelta
     ) -> str | None:

@@ -18,7 +18,9 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { ToastProvider, useToast } from '@/components/ui/toast';
 import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
-import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
+import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, FileSaverProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
+import { SAVER_MARK, type Saver } from './attachment-pieces-contract';
+import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
 import { PairedDocs } from './docs-screen';
 import { linkClaimed } from './link-claims';
@@ -124,17 +126,33 @@ function Opened({ onMe }: { onMe: (me: PairedMe) => void }) {
   );
 }
 
+/** story 5232 C — the saver the app's preload put on the page (none on an app that cannot save a file: the page keeps its line «on the main computer») */
+function appSaver(): Saver | null {
+  const s = typeof window === 'undefined' ? undefined : (window as unknown as Record<string, unknown>)[SAVER_MARK];
+  return s !== null && typeof s === 'object' && ['begin', 'piece', 'finish', 'abort', 'open', 'reveal'].every((k) => typeof (s as Record<string, unknown>)[k] === 'function') ? (s as Saver) : null;
+}
+
 export function PairedChatApp({ messages, locale, onMe }: { messages: Record<string, unknown>; locale: string; onMe: (me: PairedMe) => void }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // the saver is the app's own (`window.__sprintableFiles`) when it gave one, else the one the window's own scheme answers (a desktop second computer: paired-chat/fetch-saver.ts); none = the line «on the main computer»
+  const [saver, setSaver] = useState<Saver | null>(appSaver);
+  useEffect(() => {
+    if (saver !== null) return;
+    let alive = true;
+    void probeFileSaver().then((s) => { if (alive && s !== null) setSaver(s); });
+    return () => { alive = false; };
+  }, [saver]);
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <NextIntlClientProvider locale={locale} messages={messages as never} timeZone={tz}>
         <ViewerTimeZoneProvider serverTimeZone={tz}>
           <ChatOnlyScreenProvider>
-            <ToastProvider>
-              <ElsewhereToast />
-              <Opened onMe={onMe} />
-            </ToastProvider>
+            <FileSaverProvider saver={saver}>
+              <ToastProvider>
+                <ElsewhereToast />
+                <Opened onMe={onMe} />
+              </ToastProvider>
+            </FileSaverProvider>
           </ChatOnlyScreenProvider>
         </ViewerTimeZoneProvider>
       </NextIntlClientProvider>

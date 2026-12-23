@@ -18,6 +18,7 @@ import { ToastProvider } from '@/components/ui/toast';
 import { PairedChatApp, Screens, type PairedMe } from './app';
 import { carriedFetch } from './carried-fetch';
 import { CHAT_ONLY_CARD_KINDS } from '@/lib/chat-only-screen';
+import { AUTOSAVE_MS, forgetDrafts } from './doc-edit';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,15 +44,18 @@ const LINES = [
   // (a link that is all of its paragraph: the web draws a card there, which reads the thing)
   line(5, '[링크뿐인 결재](entity:gate:88888888-8888-4888-8888-888888888881)', { created_by: AGENT, sender: { id: AGENT, name: '도우미', type: 'agent' } }),
   line(6, '두 문단\n\n[링크뿐인 산출물](entity:artifact:88888888-8888-4888-8888-888888888882)'),
-  line(7, '[링크뿐인 스토리](entity:story:88888888-8888-4888-8888-888888888883)'),
+  line(7, '[링크뿐인 에픽](entity:epic:88888888-8888-4888-8888-888888888883)'),
   line(8, '그림 ![바깥 그림](https://example.com/p.png) 그리고 [![링크 속 그림](https://example.com/q.png)](https://example.com/page) 또 ![여기 그림](/local.png) 또 [![메일 속 그림](https://example.com/m.png)](mailto:a@example.com) 또 [![스토리 속 그림](https://example.com/s.png)](entity:story:88888888-8888-4888-8888-888888888884)'),
 ];
 
 let asked: { method: string; url: string }[];
+/** story 5232 C: what the page said to the app's own door (`/__sprintable-files/`, answered by the app, never carried) and how the door answers (403 = a window without a saver) */
+let door: string[]; let doorAnswer: (route: string) => Response;
 let roomType: 'group' | 'dm';
 let unauthorized: Set<string>; // the paths that answer 401, once each
 let meAnswers: (() => Response)[];
-let extra: Record<string, (url: string) => Response>; // (story 5228) answers a test adds, by path
+let extra: Record<string, (url: string, init?: RequestInit) => Response | Promise<Response>>;
+let sent: { method: string; url: string; body: string | null }[]; // (story 5228 AC7) what was WRITTEN: method · address · body // (story 5228) answers a test adds, by path
 let extraLines: object[]; // (story 5228) lines a test adds to the room
 let container: HTMLDivElement;
 let root: Root;
@@ -59,7 +63,9 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor(url: string) { asked.push({ method: 'GET', url: url.replace(/^https?:\/\/[^/]+/, '') }); } addEventListener() {} removeEventListener() {} close() {} }
 
 beforeEach(() => {
-  asked = []; meAnswers = []; roomType = 'group'; unauthorized = new Set(); extra = {}; extraLines = [];
+  forgetDrafts(); held = { latest: null, patch: null };
+  door = []; doorAnswer = () => new Response(null, { status: 403 });
+  asked = []; sent = []; meAnswers = []; roomType = 'group'; unauthorized = new Set(); extra = {}; extraLines = [];
   vi.stubGlobal('EventSource', Stream);
   const kept = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, clear: () => { kept.clear(); } });
@@ -69,7 +75,9 @@ beforeEach(() => {
   Element.prototype.scrollTo = (() => {}) as never;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input); const method = (init?.method ?? 'GET').toUpperCase();
+    if (url.startsWith('/__sprintable-files/')) { door.push(`${method} ${url}`); return doorAnswer(url.split('?')[0]!.slice('/__sprintable-files/'.length)); }
     asked.push({ method, url });
+    if (method !== 'GET') sent.push({ method, url, body: typeof init?.body === 'string' ? init.body : null });
     const p = url.split('?')[0]!;
     if (unauthorized.delete(p)) return json({ data: null, error: { code: 'UNAUTHORIZED', message: 'no' }, meta: null }, 401);
     if (p === '/api/me') return meAnswers.shift()?.() ?? json({ data: ME });
@@ -78,7 +86,7 @@ beforeEach(() => {
     if (p === `/api/conversations/${ROOM}/messages`) return json({ data: [...LINES, ...extraLines], meta: { has_more: false } });
     if (p === `/api/conversations/${ROOM}/working`) return json({ data: [] });
     if (p === `/api/conversations/${ROOM}/read`) return json({ data: {} });
-    if (extra[p]) return extra[p]!(url);
+    if (extra[p]) return extra[p]!(url, init);
     return json({ error: { code: 'refused' } }, 502);
   }));
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -101,7 +109,7 @@ describe('every request of these screens is a row of the table', () => {
   it('a room with a reference, a link, a file and an agent in it', async () => {
     await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
-    for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 스토리']) expect(text()).toContain(name); // its name, and no card
+    for (const name of ['링크뿐인 결재', '링크뿐인 산출물', '링크뿐인 에픽']) expect(text()).toContain(name); // its name, and no card
     expect(asked.filter((a) => a.url.includes('88888888'))).toEqual([]);
     expect(notCarried()).toEqual([]);
   });
@@ -127,6 +135,48 @@ describe('every request of these screens is a row of the table', () => {
     await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ToastProvider><Screens me={ME} /></ToastProvider></NextIntlClientProvider>); });
     await settle();
     expect(notCarried().length).toBeGreaterThan(0);
+  });
+});
+
+describe('a file is received through the app that saves it (story 5232 C)', () => {
+  const MSG9 = '66666666-6666-4666-8666-666666666669';
+  afterEach(() => { delete (window as unknown as Record<string, unknown>).__sprintableFiles; });
+
+  it('where the app has a saver the file has «받기»; its request is a row of the table, the bytes reach the saver, and the line «on the main computer» is gone for that file', async () => {
+    const got: string[] = [];
+    (window as unknown as Record<string, unknown>).__sprintableFiles = {
+      begin: async (_id: string, f: { name: string; size: number; of: number }) => { got.push(`begin ${f.name} ${f.size} ${f.of}`); },
+      piece: async (_id: string, n: number, bytes: Uint8Array) => { got.push(`piece ${n} ${new TextDecoder().decode(bytes)}`); },
+      finish: async () => ({ ok: true, openable: true }), abort: async () => undefined, open: async () => true, reveal: async () => undefined,
+    };
+    extra[`/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content`] = () => json({ kind: 'piece', name: '메모.txt', content_type: 'text/plain', size: 1, reason: null, n: 0, of: 1, sum: 'c'.repeat(64), data_base64: btoa('x') });
+    await open(`/chats/${ROOM}`);
+    const receive = [...document.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('받기 ·'));
+    expect(receive.map((b) => b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['받기 · 메모.txt', '받기 · 영상.mp4', '받기 · 계획서.pdf']));
+    await act(async () => { receive.find((b) => b.getAttribute('aria-label') === '받기 · 메모.txt')!.click(); });
+    await settle();
+    expect(got).toEqual(['begin 메모.txt 1 1', 'piece 0 x']);
+    expect(asked.filter((a) => a.url.includes('?piece='))).toEqual([{ method: 'GET', url: `/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content?piece=0` }]);
+    expect(notCarried()).toEqual([]);                                  // (`piece` is a key of that row of the table)
+    expect(document.querySelector('[aria-label="열기 · 메모.txt"]')).not.toBeNull();
+  });
+
+  it('⭐ a desktop window with no preload: the page asks the app\'s own door; a 204 to `ping` gives it the saver, pieces and sum go to the door, and nothing of the door is carried to the other computer', async () => {
+    doorAnswer = (route) => (route === 'ping' || route === 'begin' || route === 'piece' ? new Response(null, { status: 204 }) : route === 'finish' ? Response.json({ ok: true, openable: true }) : new Response(null, { status: 204 }));
+    extra[`/api/conversations/${ROOM}/messages/${MSG9}/attachments/0/content`] = () => json({ kind: 'piece', name: '메모.txt', content_type: 'text/plain', size: 1, reason: null, n: 0, of: 1, sum: 'c'.repeat(64), data_base64: btoa('x') });
+    await open(`/chats/${ROOM}`);
+    expect(door[0]).toBe('GET /__sprintable-files/ping');
+    await act(async () => { [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '받기 · 메모.txt')!.click(); });
+    await settle();
+    expect(door.slice(1).map((d) => d.replace(/id=[0-9a-f-]{36}/, 'id=ID'))).toEqual(['POST /__sprintable-files/begin?id=ID', 'POST /__sprintable-files/piece?id=ID&n=0', 'POST /__sprintable-files/finish?id=ID']);
+    expect(notCarried()).toEqual([]); expect(asked.some((a) => a.url.includes('__sprintable-files'))).toBe(false);
+    expect(document.querySelector('[aria-label="열기 · 메모.txt"]')).not.toBeNull();
+  });
+
+  it('control: an app with no saver keeps the line for every file, as before', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelectorAll('[data-testid="on-main-computer-file"]')).toHaveLength(3);
+    expect([...document.querySelectorAll('button')].some((b) => (b.getAttribute('aria-label') ?? '').startsWith('받기'))).toBe(false);
   });
 });
 
@@ -415,6 +465,57 @@ const answerDocs = (content = '문서 본문 한 줄') => {
     : json(docPreview(url.includes(DOC2) ? DOC2 : DOC, url.includes(DOC2) ? P2 : ME.project_id!, url.includes(DOC2) ? '둘째 프로젝트 문서' : '계획 문서')));
 };
 
+describe('[SID:5228] sharing a document — the receiving side (a reference in a chat)', () => {
+  const SHARED = `[계획 문서](entity:doc:${DOC})`;
+  const refOf = (id: string, type: string) => [{ id: `rf-${id.slice(-1)}`, target_type: type, target_id: id, form: 'link' }];
+  it('⭐a message of ONE reference to a document (a person\'s own words, not a server card) is drawn as the document\'s card from the rows the table carries; pressing it opens the document', async () => {
+    answerCards();
+    extraLines = [line(11, SHARED, { references: refOf(DOC, 'doc') })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')?.textContent).toContain('계획 문서');
+    expect(asked.some((a) => a.url === `/api/docs/preview?q=${DOC}`)).toBe(true);
+    await act(async () => { (cardOf('doc')!.querySelector('button') as HTMLButtonElement).click(); });
+    await settle();
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=slug-1`)).toBe(true);
+    expect(text()).toContain('문서 본문 한 줄');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐the same for a story; an epic · a gate · an artifact stay their name (no card, nothing asked); a reference among other words stays its name too', async () => {
+    answerCards();
+    extraLines = [
+      line(11, `[걷기 스토리 카드](entity:story:${STORY})`, { references: refOf(STORY, 'story') }),
+      line(12, `[에픽 이름](entity:epic:${EPIC})`, { references: refOf(EPIC, 'epic') }),
+      line(13, `말과 함께 ${SHARED} 끝`, { references: refOf(DOC, 'doc') }),
+    ];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('story')?.textContent).toContain('걷기 스토리 카드');
+    expect(text()).toContain('에픽 이름');
+    expect(document.querySelectorAll('[data-testid="chat-card-epic"]')).toHaveLength(0);
+    expect(asked.filter((a) => a.url.includes(EPIC))).toEqual([]);
+    expect(cardOf('doc'), 'a reference among other words is not a card').toBeNull();
+    expect(text()).toContain('말과 함께 계획 문서 끝');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a reference the server did not keep (a ghost: the message has references, this one is not among them) stays its name — nothing is asked for it', async () => {
+    answerCards();
+    extraLines = [line(11, SHARED, { references: refOf(DOC_FAR, 'doc') })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')).toBeNull();
+    expect(text()).toContain('계획 문서');
+    expect(asked.filter((a) => a.url.includes(DOC))).toEqual([]);
+  });
+
+  it('⭐a story the main computer refuses ends at its own card (the next card is drawn, the room works)', async () => {
+    answerCards();
+    extraLines = [line(11, `[먼 스토리](entity:story:${STORY_FAR})`, { references: refOf(STORY_FAR, 'story') }), line(12, SHARED, { references: refOf(DOC, 'doc') })];
+    await open(`/chats/${ROOM}`);
+    expect(cardOf('doc')?.textContent).toContain('계획 문서');
+    expect(notCarried()).toEqual([]);
+  });
+});
+
 describe('[SID:5228] the documents screen (read only)', () => {
   it('⭐the chats are the first screen and ask nothing of the documents until «문서» is pressed; then a project-bound window lists ITS project only (no project list asked), folders left out', async () => {
     answerDocs();
@@ -582,5 +683,369 @@ describe('[SID:5228] links and chips inside a document body (the documents scree
     expect(document.querySelector('[data-testid="chat-list-head"]')?.className).toContain('sr-only');
     await pressDocs();
     expect(docRows()[0]!.querySelector('span')?.getAttribute('title')).toBe('계획 문서');
+  });
+});
+
+
+// story 5228 (AC7 · PR 2) — the documents screen WRITES: a document's title and Markdown text, and a new document
+const BASE_AT = '2026-12-22T00:00:00.000000Z';
+const NEXT_AT = '2026-12-22T00:00:05.000000Z';
+const NEW_DOC = '99999999-9999-4999-8999-999999999995';
+const docField = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLInputElement & HTMLTextAreaElement;
+const writeInto = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  const set = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')!.set!;
+  await act(async () => { set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
+};
+const press = async (id: string) => { await act(async () => { docField(id).click(); }); await settle(); };
+const patchesSent = () => sent.filter((w) => w.method === 'PATCH');
+/** wait for something to be true (polled; a generous bound, not a delay): the autosave fires when its timer does */
+const until = async (cond: () => boolean, ms = 8000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); expect(cond()).toBe(true); };
+const quiet = async () => { await act(async () => { await new Promise((r) => setTimeout(r, AUTOSAVE_MS + 800)); }); await settle(); }; // (nothing is expected to happen: wait past the autosave timer with room to spare)
+/** the documents: the list, the preview, the document (with its format and `updated_at`), and what a write is answered with */
+/** a read or a write held until a test lets it go (the answer comes only then) */
+let held: { latest: Promise<void> | null; patch: Promise<void> | null } = { latest: null, patch: null };
+const later = () => { let go!: () => void; const p = new Promise<void>((r) => { go = r; }); return { p, go }; };
+const answerEdit = (o: { format?: string; patch?: (body: Record<string, unknown>, n: number) => Response; post?: (body: Record<string, unknown>) => Response } = {}) => {
+  answerDocs();
+  let at = BASE_AT; // (what the server holds: it moves when a save is taken)
+  const stored = { title: '계획 문서', content: '문서 본문 한 줄' }; // … and so does the text
+  const preview = extra['/api/docs/preview']!;
+  extra['/api/docs/preview'] = (url, init) => (url.includes(NEW_DOC) ? json(docPreview(NEW_DOC, ME.project_id!, '새로 만든 문서')) : preview(url, init));
+  const list = extra['/api/docs']!;
+  extra['/api/docs'] = (url, init) => {
+    if ((init?.method ?? 'GET').toUpperCase() === 'POST') return o.post ? o.post(JSON.parse(String(init!.body))) : json({ data: { id: NEW_DOC, title: '새로 만든 문서', slug: 'untitled-1' } }, 201);
+    const q = new URL(url, 'http://x').searchParams;
+    if (q.get('slug')) { const hold = held.latest; held.latest = null; if (hold) return hold.then(() => json({ data: { id: DOC, title: stored.title, slug: q.get('slug'), content: stored.content, content_format: 'markdown', updated_at: at, project_id: q.get('project_id') } })); }
+    if (q.get('slug')) return json({ data: { id: q.get('slug') === 'slug-5' ? NEW_DOC : DOC, title: q.get('slug') === 'slug-5' ? '새로 만든 문서' : stored.title, slug: q.get('slug'), content: q.get('slug') === 'slug-5' ? '' : stored.content, content_format: o.format ?? 'markdown', updated_at: at, project_id: q.get('project_id') } });
+    return list(url, init);
+  };
+  extra[`/api/docs/${DOC}`] = (_url, init) => { const answer = o.patch ? o.patch(JSON.parse(String(init!.body)), patchesSent().length) : json({ id: DOC, updated_at: NEXT_AT }); const hold = held.patch; held.patch = null; const body = JSON.parse(String(init!.body)) as { title?: string; content?: string };
+    const settled = (a: Response) => { if (a.ok) { at = NEXT_AT; if (body.title !== undefined) stored.title = body.title; if (body.content !== undefined) stored.content = body.content; } return a; }; const done = settled(answer); /* (the server takes the write when it ARRIVES; only the answer is held) */ return hold ? hold.then(() => done) : done; };
+};
+const openEditor = async () => {
+  await open('/chats'); await pressDocs();
+  await act(async () => { docRows()[0]!.click(); }); await settle();
+  await press('paired-docs-edit');
+};
+
+describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', () => {
+  it('⭐«고치기» opens the title and the text of the document as fields (read the way the reading pane reads it); nothing is written until something is typed', async () => {
+    answerEdit();
+    await openEditor();
+    expect(docField('paired-doc-edit-title').value).toBe('계획 문서');
+    expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
+    expect(asked.some((a) => a.url === `/api/docs/preview?q=${DOC}`)).toBe(true);
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&slug=slug-1`)).toBe(true);
+    expect(sent).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐going back saves what was typed with the base it was read at (`expected_updated_at`), title and text only; the next save goes from the base the server answered', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '고친 본문');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().map((w) => [w.url, JSON.parse(w.body!)])).toEqual([[`/api/docs/${DOC}`, { content: '고친 본문', expected_updated_at: BASE_AT }]]);
+    // the pane reads again after the save (a new reading of the document is asked), and a second round goes from the NEW base
+    await press('paired-docs-edit');
+    await writeInto(docField('paired-doc-edit-title'), '새 제목');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().map((w) => JSON.parse(w.body!))[1]).toEqual({ title: '새 제목', expected_updated_at: NEXT_AT });
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐a typed text is saved by itself after a pause (autosave), once; the state line says so', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '쓰는 중');
+    expect(docField('paired-doc-edit-status').textContent).toBe('저장하지 않았어요');
+    expect(patchesSent()).toEqual([]);
+    await until(() => patchesSent().length === 1);
+    await settle();
+    expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
+  }, 10_000);
+
+  it('⭐another editor got there first (409): what was typed STAYS in the field, no overwrite is offered; «최신본 불러오기» puts the latest in and keeps what was typed below, copyable', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '내가 쓴 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    await settle();
+    expect(document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status')).toBe('conflict');
+    expect(docField('paired-doc-edit-content').value).toBe('내가 쓴 글');
+    expect(text()).not.toMatch(/덮어/);
+    expect(patchesSent().every((w) => !('force_overwrite' in JSON.parse(w.body!)))).toBe(true);
+    await press('paired-doc-edit-latest');
+    expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
+    expect((document.querySelector('[data-testid="paired-doc-edit-mine-text"]') as HTMLTextAreaElement).value).toContain('내가 쓴 글');
+    // (while that box is up, the state line must not say «saved»: the person's own words are NOT saved)
+    expect(docField('paired-doc-edit-status').textContent).toBe('내 글은 아직 저장 안 됐어요');
+    expect(text()).toContain('최신본을 불러오기 전에 쓴 글');
+  }, 10_000);
+
+  it('⭐the box of «what I wrote before loading the latest» belongs to that one editor: leaving the document and opening it again shows no old box', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '앞 장면의 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    await press('paired-doc-edit-latest');
+    expect(document.querySelector('[data-testid="paired-doc-edit-mine"]')).not.toBeNull();
+    await act(async () => { tabChats().click(); }); await settle();
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(document.querySelector('[data-testid="paired-doc-edit-mine"]')).toBeNull();
+  }, 15_000);
+
+  it('⭐the person may not edit this document (403): the text stays where it is, no further save is tried on its own, and leaving and coming back gives the text back', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'forbidden' } }, 403) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '쓰다 만 글');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().length).toBe(1);
+    expect(document.querySelector('[data-testid="paired-doc-edit"]')).not.toBeNull(); // (a save that is refused keeps the person here: the line says why)
+    expect(document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status')).toBe('forbidden');
+    await press('paired-doc-edit-back'); // (pressed again it leaves; the text is kept as a draft)
+    expect(document.querySelector('[data-testid="paired-doc-edit"]')).toBeNull();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('쓰다 만 글');
+    expect(text()).toContain('저장하지 못한 글을 되살렸어요');
+  });
+
+  it('⭐a 403 on a save leaves the field as typed and says it in one line; typing more makes NO new request on its own', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'forbidden' } }, 403) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '첫 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'forbidden');
+    await settle();
+    expect(document.querySelector('[data-testid="paired-doc-edit-banner"]')?.textContent).toContain('이 문서는 고칠 수 없어요');
+    expect(docField('paired-doc-edit-content').value).toBe('첫 글');
+    await writeInto(docField('paired-doc-edit-content'), '첫 글 그리고 둘째');
+    await quiet();
+    await settle();
+    expect(patchesSent().length).toBe(1);
+    expect(docField('paired-doc-edit-content').value).toBe('첫 글 그리고 둘째');
+  }, 12_000);
+
+  it('⭐the size guard counts the JSON the request really is: a text whose letters are under the cap but whose quotes and line breaks are not is NOT sent', async () => {
+    answerEdit();
+    await openEditor();
+    // 40,000 quotes = 40,000 letters (under 65,432) but 80,000 bytes once written as JSON (each is `\"`)
+    await writeInto(docField('paired-doc-edit-content'), '"'.repeat(40_000));
+    await press('paired-doc-edit-back');
+    expect(patchesSent()).toEqual([]);
+    expect(text()).toContain('이 화면에서 저장하기에 너무 길어요');
+    expect(docField('paired-doc-edit-content').value.length).toBe(40_000);
+    // …and what fits is sent: 30,000 quotes are 60,000 bytes plus the small rest
+    await writeInto(docField('paired-doc-edit-content'), '"'.repeat(30_000));
+    await press('paired-doc-edit-back');
+    expect(patchesSent().length).toBe(1);
+  });
+
+  it('⭐an older main computer refuses a body over one record with «message_too_long» (422): the one line says to update it, the text stays; the same 422 on a small body is just «not saved now»', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'message_too_long' } }, 422) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'a'.repeat(20_000));
+    await press('paired-doc-edit-back');
+    expect(document.querySelector('[data-testid="paired-doc-edit-banner"]')?.textContent).toMatch(/^저장하지 못했어요 — 본체 컴퓨터 앱을 업데이트하면 긴 문서도 고칠 수 있어요/);
+    expect(docField('paired-doc-edit-retry').textContent).toBe('본체 업데이트 뒤 다시 저장');
+    expect(docField('paired-doc-edit-content').value.length).toBe(20_000);
+  });
+
+  it('a save the server refuses as a big cut (400) says so and keeps the text; a document in another format is not opened for editing', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'bad' } }, 400) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '');
+    await press('paired-doc-edit-back');
+    expect(text()).toContain('크게 줄어드는 저장은 이 화면에서 할 수 없어요');
+    expect(docField('paired-doc-edit-content').value).toBe('');
+    sent.length = 0;
+  });
+
+  it('a document that is not Markdown is not opened for editing: «본체에서 고쳐 주세요» and no field', async () => {
+    answerEdit({ format: 'html' });
+    await openEditor();
+    expect(document.querySelector('[data-testid="paired-doc-edit-format"]')?.textContent).toContain('본체에서 고쳐 주세요');
+    expect(document.querySelector('[data-testid="paired-doc-edit-content"]')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('⭐a new document: a title in the project shown makes `POST /api/docs` with that project and the title (no slug · no org · no folder flag), then opens it for editing', async () => {
+    answerEdit();
+    await open('/chats'); await pressDocs();
+    await press('paired-docs-new');
+    await writeInto(docField('paired-docs-new-title'), '새로 만든 문서');
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-new-form"]') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(sent.map((w) => [w.method, w.url, JSON.parse(w.body!)])).toEqual([['POST', '/api/docs', { project_id: ME.project_id, title: '새로 만든 문서', content: '' }]]);
+    expect(document.querySelector('[data-testid="paired-doc-edit"]')).not.toBeNull();
+    expect(docField('paired-doc-edit-title').value).toBe('새로 만든 문서');
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐«최신본 불러오기»: what is typed WHILE the latest is being read goes into the kept text (nothing typed can vanish)', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '먼저 쓴 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    const gate = later(); held.latest = gate.p;
+    await act(async () => { docField('paired-doc-edit-latest').click(); });
+    await writeInto(docField('paired-doc-edit-content'), '먼저 쓴 글 + 읽는 동안 쓴 글');
+    gate.go(); await settle();
+    expect((document.querySelector('[data-testid="paired-doc-edit-mine-text"]') as HTMLTextAreaElement).value).toContain('읽는 동안 쓴 글');
+  }, 12_000);
+
+  it('⭐an editor that was LEFT: its late save answer neither deletes nor rewrites the draft a newer editor of the same document keeps', async () => {
+    answerEdit({ patch: (_b, n) => (n === 2 ? json({ error: { code: 'x' } }, 500) : json({ id: DOC, updated_at: NEXT_AT })) }); // (the newer editor's own save is refused: its draft must stay)
+    const gate = later(); held.patch = gate.p;
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    await act(async () => { tabChats().click(); }); await settle(); // (left: the one try is sent and held)
+    expect(patchesSent().length).toBe(1);
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('A'); // (the draft of the editor that was left)
+    await writeInto(docField('paired-doc-edit-content'), 'B');
+    await act(async () => { tabChats().click(); }); await settle(); // (the newer editor is left too: its draft is B)
+    gate.go(); await settle(); // (the old editor's save is answered now)
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('B');
+  }, 12_000);
+
+  it('⭐a save answered AFTER the editor was left starts no autosave of its own, though more was typed while it was in flight', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    const gate = later(); held.patch = gate.p;
+    await until(() => patchesSent().length === 1); // (the autosave is sent and held)
+    await writeInto(docField('paired-doc-edit-content'), 'AB');
+    await act(async () => { tabChats().click(); }); await settle();
+    gate.go(); await quiet();
+    expect(patchesSent().length).toBe(1);
+  }, 12_000);
+
+  it('⭐what was typed on the way out and DID get saved is not given back as a draft (and the next save goes from the new base, not from the draft\'s old one)', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    await act(async () => { tabChats().click(); }); await settle(); // (left: the one try is made and the server takes it)
+    expect(patchesSent().length).toBe(1);
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('A');
+    expect(text()).not.toContain('저장하지 못한 글을 되살렸어요');
+    await writeInto(docField('paired-doc-edit-content'), 'AB');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().map((w) => JSON.parse(w.body!).expected_updated_at)).toEqual([BASE_AT, NEXT_AT]);
+  });
+
+  it('⭐leaving while a save is in flight: more typed meanwhile is given back with the base the save made (no false conflict), and a text reverted meanwhile is not lost', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    const gate = later(); held.patch = gate.p;
+    await until(() => patchesSent().length === 1);
+    await writeInto(docField('paired-doc-edit-content'), 'AB');
+    await act(async () => { tabChats().click(); }); await settle();
+    gate.go(); await settle(); // (the save of A lands: the server holds A at the new base)
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('AB');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().map((w) => JSON.parse(w.body!).expected_updated_at)).toEqual([BASE_AT, NEXT_AT]); // (from the base A made — no conflict with the person's own save)
+  }, 15_000);
+
+  it('⭐leaving while a save is in flight, after typing back the ORIGINAL text: the save lands, and the original text is still what comes back (not the server\'s A)', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'A');
+    const gate = later(); held.patch = gate.p;
+    await until(() => patchesSent().length === 1);
+    await writeInto(docField('paired-doc-edit-content'), '문서 본문 한 줄');
+    await act(async () => { tabChats().click(); }); await settle();
+    gate.go(); await settle();
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
+  }, 15_000);
+
+  it('⭐the answer of a «최신본 불러오기» that comes after the editor was left does not delete the draft a newer editor keeps', async () => {
+    answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), 'X');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    const gate = later(); held.latest = gate.p;
+    await act(async () => { docField('paired-doc-edit-latest').click(); });
+    await act(async () => { tabChats().click(); }); await settle(); // (left while the latest is still being read)
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    await writeInto(docField('paired-doc-edit-content'), 'Y');
+    await act(async () => { tabChats().click(); }); await settle(); // (the newer editor is left: its draft is Y)
+    gate.go(); await settle();
+    await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    await press('paired-docs-edit');
+    expect(docField('paired-doc-edit-content').value).toBe('Y');
+  }, 15_000);
+
+  it('⭐a title too long for one request (counted as JSON) is not sent: one line, the form stays', async () => {
+    answerEdit();
+    await open('/chats'); await pressDocs();
+    await press('paired-docs-new');
+    await writeInto(docField('paired-docs-new-title'), 't'.repeat(66_000));
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-new-form"]') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(sent).toEqual([]);
+    expect(document.querySelector('[data-testid="paired-docs-new-said"]')?.textContent).toContain('제목이 너무 길어요');
+  });
+
+  it('a new document the server refuses says why in one line and keeps the form (403 · 409 · other)', async () => {
+    for (const [status, said] of [[403, '여기서는 문서를 만들 수 없어요'], [409, '같은 이름의 문서가 이미 있어요'], [500, '문서를 만들지 못했어요']] as const) {
+      sent.length = 0;
+      answerEdit({ post: () => json({ error: { code: 'x' } }, status) });
+      await open('/chats'); await pressDocs();
+      await press('paired-docs-new');
+      await writeInto(docField('paired-docs-new-title'), '이름');
+      await act(async () => { (document.querySelector('[data-testid="paired-docs-new-form"]') as HTMLFormElement).requestSubmit(); });
+      await settle();
+      expect(document.querySelector('[data-testid="paired-docs-new-said"]')?.textContent, String(status)).toContain(said);
+      expect(docField('paired-docs-new-title').value).toBe('이름');
+      await act(async () => { root.unmount(); }); root = createRoot(container);
+    }
+  });
+
+  it('the «미리 보기» draws the text the way the reading pane does, and going back to «쓰기» keeps the text', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '# 큰 제목\n\n**굵게**');
+    await press('paired-doc-edit-preview');
+    expect(document.querySelector('[data-testid="paired-doc-edit-rendered"] strong')?.textContent).toBe('굵게');
+    await press('paired-doc-edit-preview');
+    expect(docField('paired-doc-edit-content').value).toBe('# 큰 제목\n\n**굵게**');
+  });
+
+  it('⭐leaving the documents for the chats saves what was typed (the editor is left: one try, and the text is kept as a draft either way)', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '쓰다가 대화로');
+    await act(async () => { tabChats().click(); });
+    await settle();
+    expect(patchesSent().map((w) => JSON.parse(w.body!))).toEqual([{ content: '쓰다가 대화로', expected_updated_at: BASE_AT }]);
+  });
+
+  it('⭐a whole editing session asks only rows of the table: preview · document · PATCH · POST, and nothing else is written', async () => {
+    answerEdit();
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-title'), '다른 제목');
+    await press('paired-doc-edit-back');
+    expect(notCarried()).toEqual([]);
+    expect([...new Set(sent.map((w) => `${w.method} ${w.url.replace(DOC, '{id}')}`))]).toEqual(['PATCH /api/docs/{id}']);
   });
 });

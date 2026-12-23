@@ -23,6 +23,25 @@ class GcsStorageProvider(StorageProvider):
 
         return await asyncio.to_thread(_blocking)
 
+    async def download_range(self, container: str, object_path: str, start: int, length: int) -> bytes:
+        if start < 0 or length < 0:
+            raise ValueError("range must not be negative")
+        if length == 0:
+            return b""
+
+        def _blocking() -> bytes:
+            from google.cloud import storage
+
+            client = storage.Client()
+            return client.bucket(container).blob(object_path).download_as_bytes(start=start, end=start + length - 1)  # (`end` is the last byte, inclusive)
+
+        try:
+            return await asyncio.to_thread(_blocking)
+        except Exception as exc:  # a start past the end of the object is answered 416 by the store: that is «nothing there», not a failure
+            if getattr(exc, "code", None) == 416:
+                return b""
+            raise
+
     async def signed_read_url(
         self, container: str, object_path: str, *, ttl: timedelta
     ) -> str | None:
