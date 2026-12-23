@@ -43,7 +43,7 @@ describe('receiveFile (story 5232 C)', () => {
     const r = await run(m, s);
     expect(r).toEqual({ ok: true, id: 'r1', name: '회의록 12월.pdf', contentType: 'application/pdf', size: bytes.length, openable: true });
     expect(log).toEqual([`begin r1 회의록 12월.pdf ${bytes.length} 3 ${SUM}`, 'piece 0', 'piece 1', 'piece 2', 'finish']);
-    expect(Uint8Array.from(got.flatMap((u) => [...u]))).toEqual(bytes);
+    expect(Buffer.concat(got).equals(Buffer.from(bytes))).toBe(true); // (not `toEqual` on 1.4 million numbers: that alone took 1.2 s here and over 5 s on the CI runner)
     expect(m.asked).toEqual([0, 1, 2].map((n) => `/api/conversations/c%2F1/messages/m1/attachments/2/content?piece=${n}`));
     expect(m.most()).toBe(1);                                                    // (never two at once)
   });
