@@ -1177,7 +1177,7 @@
           "is_folder": "v1 creates pages only"
         }
       },
-      "body_cap_bytes": 16358,
+      "body_cap_bytes": 65432,
       "content_kind": "application/json",
       "response_kind": {
         "kind": "envelope",
@@ -1186,13 +1186,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "none: the server holds no key for a create, so the same request sent twice makes two docs — except that a second request naming the SAME `slug` as a live doc of the project is the server's own 409 `SLUG_TAKEN` and makes nothing (story 4910; the screen says «that name is taken»). Not guarded otherwise; the slug answer is not tested on this line.",
+      "resource_scope_check": "server (story 5216 C2, the create handler of `routers/docs.py` + `services/gateway_scope`): `project_id` and `org_id` are REQUIRED in the body (the server never fills in the bound or a default project) and a session bound to a project creates in that project only — another project or organization, or an `X-Org-Id` other than the binding's, is refused 403 `scope_forbidden`; a whole-organization binding creates only where the person's own project access runs (a project without a grant: refused, nothing made); only the allow table's fields are taken (any other key — `is_folder` included — is refused 403, never dropped; a key sent twice is refused); a `parent_id` of another project is refused; a link in `content` may lead only to things of the binding; after the line ends nothing is written. Tested: test_5216_gateway_doc_writes_realdb.py test_01 · test_02 · test_03 · test_04 · test_05 · test_06 · test_12 · test_15 · test_16. Tested: test_5228_gateway_doc_write_rows_realdb.py test_03.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "PATCH",
@@ -1229,7 +1226,7 @@
           "allow_shrink": "switches a server safety off"
         }
       },
-      "body_cap_bytes": 16358,
+      "body_cap_bytes": 65432,
       "content_kind": "application/json",
       "response_kind": {
         "kind": "proxy_json",
@@ -1238,13 +1235,10 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": null,
-      "resource_scope_check": null,
-      "blank_cells": [
-        "idempotency",
-        "resource_scope_check"
-      ],
-      "active": false
+      "idempotency": "an edit sets the named fields to the given values, so the same values sent again end in the same fields; every successful edit moves the doc's `updated_at`, so the same request sent again WITH `expected_updated_at` is refused 409 `DOC_CONFLICT` and changes nothing (the screen sends the new `updated_at` with its next edit). Tested: test_5228_gateway_doc_write_rows_realdb.py test_01 · test_02.",
+      "resource_scope_check": "server (story 5216 C2): the doc named by the path must be a live doc of the bound project, else the 404 of no doc (another project's, another organization's, a deleted and a missing one are not told apart); a `project_id` in the query and an `X-Org-Id` other than the binding's are refused 403 `scope_forbidden`; only the allow table's fields are taken (`slug` · `slug_locked` · `doc_type` · `assignee_id` · `force_overwrite` · `allow_shrink` and any unknown key are refused 403, never dropped; a key sent twice is refused) — so a stale `expected_updated_at` is always the server's 409 (no force) and a save that cuts the text by more than half is the server's 400 (no allow_shrink); a link in `content` may lead only to things of the binding; a whole-organization binding passes the project comparison for any doc of its organization and the route's own project-access rule for the person then runs (a project without a grant: refused, nothing written); after the line ends nothing is written. Tested: test_5216_gateway_doc_writes_realdb.py test_08 · test_09 · test_10 · test_12 · test_15 · test_16. Tested: test_5228_gateway_doc_write_rows_realdb.py test_01 · test_02 · test_03 · test_04 · test_05.",
+      "blank_cells": [],
+      "active": true
     },
     {
       "method": "POST",
@@ -1579,5 +1573,5 @@
       "reason": "a repeat schedule runs work for the project; not started, paused or resumed from a second computer"
     }
   ],
-  "active_rows": 30
+  "active_rows": 32
 }
