@@ -44,8 +44,8 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); vi.unstubAllGlobals(); window.sessionStorage.removeItem(CHAT_PROJECT_FILTER_KEY); });
 
 const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
-const open = async () => {
-  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><ChatListView projectId="p1" currentTeamMemberId="me-1" /></NextIntlClientProvider>); });
+const open = async (projectId = 'p1') => {
+  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul"><ChatListView projectId={projectId} currentTeamMemberId="me-1" /></NextIntlClientProvider>); });
   await settle();
 };
 const button = (words: string) => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(words));
@@ -62,7 +62,15 @@ const openAgents = async () => {
   return () => container.querySelectorAll('[data-row-key*="agents-"]').length;
 };
 /** the same after more than 10 s (sooner, the list waits: list-refresh-gate.ts), and it did ask */
-const reconnectLater = async () => { const now = Date.now(); const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 11_000); asked = []; await reconnect(); clock.mockRestore(); expect(asked.length).toBeGreaterThan(0); };
+const reconnectLater = async (ms = 11_000) => { const now = Date.now(); const clock = vi.spyOn(Date, 'now').mockReturnValue(now + ms); asked = []; await reconnect(); clock.mockRestore(); expect(asked.length).toBeGreaterThan(0); };
+/** «프로젝트로 걸러 보기» of the options → this project */
+const pickProject = async (id: string) => {
+  await act(async () => { (at('chat-list-options') as HTMLElement).click(); });
+  await settle();
+  const select = document.querySelector('[data-testid="project-filter"]') as HTMLSelectElement;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, id); select.dispatchEvent(new Event('change', { bubbles: true })); });
+  await settle();
+};
 const shown = () => container.querySelectorAll('[data-row-key]').length;
 const at = (id: string) => container.querySelector(`[data-testid="${id}"]`);
 
@@ -225,12 +233,83 @@ describe('the room list keeps its depth when it is read again (story #5215)', ()
     await open();
     await more();
     asked = [];
-    await act(async () => { (at('chat-list-options') as HTMLElement).click(); });
-    await settle();
-    const select = document.querySelector('[data-testid="project-filter"]') as HTMLSelectElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'p2'); select.dispatchEvent(new Event('change', { bubbles: true })); });
-    await settle();
+    await pickProject('p2');
     expect(asked.map((a) => [a.project, a.limit, a.offset])).toEqual([['p2', 30, 0]]);
+  });
+});
+
+describe('a list that was read stays when a later reading fails (story #5215)', () => {
+  /** what was asked since `asked` was emptied: [project, the agents' list or the person's own] */
+  const questions = () => asked.map((a) => [a.project, a.agents ? 'agents' : 'own']);
+  const rows = () => [...container.querySelectorAll('[data-row-key]')].map((row) => row.textContent ?? '').join('\n');
+
+  it.each([['refused', () => 503], ['not answered at all', () => Promise.reject(new Error('no network'))]])('a reading that is %s leaves the rooms there, again and again; the next one that is answered brings the new list', async (_how, fails) => {
+    serve(12);
+    await open();
+    answer = fails;
+    asked = [];
+    await reconnect();
+    expect(questions()).toEqual([[null, 'own']]);
+    expect(shown()).toBe(12);
+    await reconnectLater();
+    expect(shown()).toBe(12);
+    expect(at('chat-list-load-error')).toBeNull();
+    serve(5);
+    rooms[0]!.title = '다시 이어진 뒤의 방';
+    answer = OK;
+    await reconnectLater(22_000);
+    expect(shown()).toBe(5);
+    expect(rows()).toContain('다시 이어진 뒤의 방');
+  });
+
+  it('the agents\' list stays too', async () => {
+    serve(12);
+    const agents = await openAgents();
+    answer = () => 503;
+    asked = [];
+    await reconnect();
+    expect(questions()).toContainEqual(['p1', 'agents']);
+    expect(agents()).toBe(12);
+    expect(at('chat-list-load-error')).toBeNull();
+  });
+
+  it('another project in the filter whose rooms cannot be read: the failure is said, and none of the rooms before stands there', async () => {
+    serve(12);
+    window.sessionStorage.setItem(CHAT_PROJECT_FILTER_KEY, 'p1');
+    await open();
+    expect(shown()).toBe(12);
+    answer = () => 503;
+    asked = [];
+    await pickProject('p2');
+    expect(questions()).toEqual([['p2', 'own']]);
+    expect(shown()).toBe(0);
+    expect(at('chat-list-load-error')).not.toBeNull();
+  });
+
+  it('another organization whose rooms cannot be read: the same', async () => {
+    serve(12);
+    given.context = { ...given.context, orgId: 'org-a' };
+    await open();
+    expect(shown()).toBe(12);
+    answer = () => 503;
+    given.context = { ...given.context, orgId: 'org-b' };
+    asked = [];
+    await open();
+    expect(questions()).toEqual([[null, 'own']]); // (the organization is not in the question: the page's fetch adds it as a header)
+    expect(shown()).toBe(0);
+    expect(at('chat-list-load-error')).not.toBeNull();
+  });
+
+  it('the agents\' list of another project that cannot be read: the same', async () => {
+    serve(12);
+    const agents = await openAgents();
+    expect(agents()).toBe(12);
+    answer = ({ agents: theirs }) => (theirs ? 503 : 200);
+    asked = [];
+    await open('p2');
+    expect(questions()).toEqual([['p2', 'agents']]);
+    expect(agents()).toBe(0);
+    expect(at('chat-list-load-error')).not.toBeNull();
   });
 });
 

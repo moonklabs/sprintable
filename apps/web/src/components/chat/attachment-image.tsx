@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 
 import { fetchWithAuth } from '@/lib/db/client';
 import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { canOptimizePicture } from '@/lib/optimizable-picture';
 import { OnMainComputerLine } from './on-main-computer-line';
 
 /**
@@ -20,6 +21,7 @@ import { OnMainComputerLine } from './on-main-computer-line';
  * story #2050: 채팅 진입 시 스크롤이 튀는 근본원인 2가지를 고친다.
  * 1) AC1 — 목록에는 축소본만: next/image가 `sizes`에 맞춰 서버에서 리사이즈해 내려준다(원본
  *    전체 바이트를 매번 받지 않는다). 클릭(`<a href={signedUrl}>`)은 여전히 원본을 연다.
+ *    (story 5215: 축소본을 만들 수 없는 주소 — 자기 서버 · S3 — 는 서명 주소 그대로 그린다: lib/optimizable-picture.ts)
  * 2) AC2 — 모든 상태(idle/fetching/ok/denied/expired)가 동일한 고정 프레임(h-32 w-60)을 쓴다.
  *    기존 버그: skeleton은 h-32였는데 로딩된 이미지는 max-h-40(가변, object-contain)이라 로딩
  *    완료 순간 박스 높이가 바뀌면서 아래 내용이 밀렸다 — 썸네일로 바꿔도 이 불일치 자체는
@@ -148,13 +150,13 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
   if (onOpen) {
     return (
       <button type="button" onClick={onOpen} className={`${FRAME_CLASS} cursor-zoom-in`} aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
-        <Image src={signedUrl} alt={alt} fill sizes="240px" onError={handleImgError} className="object-contain" />
+        <Image src={signedUrl} alt={alt} fill sizes="240px" unoptimized={!canOptimizePicture(signedUrl)} onError={handleImgError} className="object-contain" />
       </button>
     );
   }
   return (
     <a href={signedUrl} target="_blank" rel="noopener noreferrer" className={FRAME_CLASS} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
-      <Image src={signedUrl} alt={alt} fill sizes="240px" onError={handleImgError} className="object-contain" />
+      <Image src={signedUrl} alt={alt} fill sizes="240px" unoptimized={!canOptimizePicture(signedUrl)} onError={handleImgError} className="object-contain" />
     </a>
   );
 }
