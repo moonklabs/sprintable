@@ -20,6 +20,7 @@ import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
 import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, FileSaverProvider, onElsewhere, sayElsewhere } from '@/lib/chat-only-screen';
 import { SAVER_MARK, type Saver } from './attachment-pieces-contract';
+import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
 import { PairedDocs } from './docs-screen';
 import { linkClaimed } from './link-claims';
@@ -133,12 +134,20 @@ function appSaver(): Saver | null {
 
 export function PairedChatApp({ messages, locale, onMe }: { messages: Record<string, unknown>; locale: string; onMe: (me: PairedMe) => void }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // the saver is the app's own (`window.__sprintableFiles`) when it gave one, else the one the window's own scheme answers (a desktop second computer: paired-chat/fetch-saver.ts); none = the line «on the main computer»
+  const [saver, setSaver] = useState<Saver | null>(appSaver);
+  useEffect(() => {
+    if (saver !== null) return;
+    let alive = true;
+    void probeFileSaver().then((s) => { if (alive && s !== null) setSaver(s); });
+    return () => { alive = false; };
+  }, [saver]);
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <NextIntlClientProvider locale={locale} messages={messages as never} timeZone={tz}>
         <ViewerTimeZoneProvider serverTimeZone={tz}>
           <ChatOnlyScreenProvider>
-            <FileSaverProvider saver={appSaver()}>
+            <FileSaverProvider saver={saver}>
               <ToastProvider>
                 <ElsewhereToast />
                 <Opened onMe={onMe} />
