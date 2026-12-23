@@ -13,6 +13,41 @@ export function ChatOnlyScreenProvider({ children }: { children: React.ReactNode
   return <ChatOnlyScreenContext.Provider value={true}>{children}</ChatOnlyScreenContext.Provider>;
 }
 
+/**
+ * story 5228 (AC 5) — the cards of a message that this screen CAN draw and open: a story's and a document's. Each is read through rows the gateway carries (contracts/wp-gateway-allow-v1.json): the card's own line
+ * `GET /api/stories/{id}` · `GET /api/docs/preview?q=`, and the reading pane's `GET /api/docs?project_id=&slug=` (for the bound project, or any project a whole-organization pairing's person may read — see `docReadableHere`). Any other kind (epic · task · sprint · artifact ·
+ * hypothesis · evidence · kanban · …) has no row, so it keeps the one quiet «on the main computer» line. A kind is added here only together with its rows (test/paired-chat: every listed kind's reads are carried).
+ */
+export const CHAT_ONLY_CARD_KINDS = ['story', 'doc'] as const;
+export function chatOnlyCardReadable(kind: string): boolean {
+  return (CHAT_ONLY_CARD_KINDS as readonly string[]).includes(kind);
+}
+
+/** the project this second computer / phone is paired with (`null` = the whole organization); `undefined` = not a chat-only screen (the web app never provides it) */
+const ChatOnlyProjectContext = createContext<string | null | undefined>(undefined);
+
+export function ChatOnlyProjectProvider({ projectId, children }: { projectId: string | null; children: React.ReactNode }) {
+  return <ChatOnlyProjectContext.Provider value={projectId}>{children}</ChatOnlyProjectContext.Provider>;
+}
+
+export function useChatOnlyProject(): string | null | undefined {
+  return useContext(ChatOnlyProjectContext);
+}
+
+/** the spelling the gateway's judge takes for a project id it did not bind (lower-case canonical UUID — anything else is refused, and a refusal holds every request of the screen for 5 seconds) */
+const CANONICAL_PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * may the body of a document be asked for here? The pairing is bound either to ONE project (the owner chose it: `GET /api/docs` carries only that very `project_id`, any other is refused by the gateway and
+ * one refusal holds every request of the screen for 5 seconds — so another project's document is never asked for) or to the WHOLE organization (`null`: the gateway carries any canonical project id, and the SERVER
+ * judges the person's own access to it — a project they cannot read answers 404 «no document», which ends at that card and holds nothing). The id is checked for its spelling first so that the one thing the
+ * gateway would refuse is never sent.
+ */
+export function docReadableHere(docProjectId: string, pairedProjectId: string | null | undefined): boolean {
+  if (pairedProjectId === null) return CANONICAL_PROJECT_ID.test(docProjectId);
+  return typeof pairedProjectId === 'string' && pairedProjectId === docProjectId;
+}
+
 /** is this the chat-only screen of a second computer? */
 export function useChatOnlyScreen(): boolean {
   return useContext(ChatOnlyScreenContext);

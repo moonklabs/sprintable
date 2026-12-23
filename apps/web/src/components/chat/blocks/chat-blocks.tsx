@@ -4,10 +4,10 @@ import { useTranslations } from 'next-intl';
 import { ChatCard } from '@/components/chat/cards/card-catalog';
 import { isEntityCardKind } from '@/components/chat/cards/card-kinds';
 import { getEntityHref } from '@/components/chat/embed-card';
-import { useReadingPanel } from '@/components/chat/reading-panel-context';
+import { useReadingPanelForCard } from '@/components/chat/reading-panel-context';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { OnMainComputerLine } from '@/components/chat/on-main-computer-line';
-import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { chatOnlyCardReadable, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import type { BlockAnswers } from '@/lib/chat-block-answers';
 import { ActionsAnswerBlock, ChoicesAnswerBlock } from './answer-blocks';
 import { BlockCard } from './block-card';
@@ -28,7 +28,7 @@ export function ChatBlocks({ blocks, preset, conversationId, messageId, answers 
   const chatOnly = useChatOnlyScreen(); // story 5215: the second computer's screen reads no object for a card
   const flatHref = useFlatHref();
   const updatedTime = useViewerClockText(updated?.at ?? 0, VIEWER_TIME_OPTIONS); // (hooks first — the line below is drawn only when the card was updated)
-  const panel = useReadingPanel();
+  const panel = useReadingPanelForCard(); // (story 5228: with `chatOnly` a progress item opens only for a story / a document — see onOpenItem)
   const t = useTranslations('chats');
   const canAnswer = Boolean(conversationId && messageId);
   // what is drawn: with no address to answer to a pressable block is dropped BEFORE the card is built (a card of nothing but it would be an empty frame, and a trailing `context` would stop being the foot); the first `header` —
@@ -47,10 +47,11 @@ export function ChatBlocks({ blocks, preset, conversationId, messageId, answers 
       answerSlot={canAnswer ? (b) => (b.type === 'choices'
         ? <ChoicesAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />
         : <ActionsAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />) : undefined}
-      renderRef={(kind, ref) => (chatOnly ? <OnMainComputerLine what="card" /> : <ChatCard card={{ kind, ref }} />)}
-      onOpenItem={panel && !chatOnly ? (item) => {
+      renderRef={(kind, ref) => (chatOnly && !chatOnlyCardReadable(kind) ? <OnMainComputerLine what="card" /> : <ChatCard card={{ kind, ref }} />)} // (story 5228: a story's and a document's card are read here through rows the gateway carries; the other kinds keep the line)
+      onOpenItem={panel ? (item) => {
         const r = item.ref;
         if (!r || !isEntityCardKind(r.kind as never)) return;
+        if (chatOnly && !chatOnlyCardReadable(r.kind)) return;
         // 대상-프로젝트: 블록 항목에는 «종류 + 참조» 둘뿐이라 대상의 프로젝트를 모른다 — 이 주소는 옆 패널 아래쪽 «전체 보기» 폴백이고, 열린 미리보기가 응답의 자기 프로젝트로 다시 싣는다(EntityCard · embed-card와 같은 이유)
         const href = getEntityHref(r.kind as never, r.ref, flatHref);
         panel.open({ kind: 'entity', entityType: r.kind as never, entityId: r.ref, title: item.label, status: null, href });

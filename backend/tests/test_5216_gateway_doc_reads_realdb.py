@@ -194,3 +194,23 @@ async def test_10_the_neighbours_of_these_lines_still_refuse_a_gateway_session()
             assert r.status_code == 403 and _word(r) == "gateway_route_not_allowed", (method, path, r.status_code, r.text[:160])
     finally:
         await _close(s["engine"], w)
+
+
+# ── story 5228 (AC 5): the preview a CARD asks for, under a whole-organization binding ────────────────────────────────────────────────────────────
+
+async def test_11_preview_of_a_whole_organization_binding_is_what_the_person_may_read_in_that_organization():
+    """the paired chat screen's document card asks `/docs/preview?q=<id>`: a whole-organization pairing may read a doc of a project the person is in (P · Q: 200, by id and by slug) and gets the 404 of «no doc»
+    for a project the person has no grant in (R) · a deleted doc · a doc of another organization — the SERVER judges, so the screen may ask without knowing the person's projects."""
+    s = await _docs_scene(bound_project=False); w = s["w"]
+    try:
+        for doc in (s["dp"], s["dq"]):
+            for q in (str(doc), await _slug(w, doc)):
+                r = await _call(w, s["tok"], "GET", f"/api/v2/docs/preview?q={q}")
+                assert r.status_code == 200 and r.json()["id"] == str(doc), (doc, q, r.status_code, r.text[:200])
+        for doc in (s["dr"], s["dforeign"], s["ddel"]):
+            for q in (str(doc), await _slug(w, doc)):
+                r = await _call(w, s["tok"], "GET", f"/api/v2/docs/preview?q={q}")
+                assert r.status_code == 404, (doc, q, r.status_code, r.text[:160])
+    finally:
+        await _close(s["engine"], w)
+

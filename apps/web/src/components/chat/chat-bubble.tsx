@@ -50,6 +50,12 @@ import { parseBlocks } from './blocks/parse-blocks';
 import { parseUnderRefs, UnderRefsCard } from './blocks/under-refs-card';
 import { parseBlockAnswers } from '@/lib/chat-block-answers';
 import { parseCardRef } from './cards/card-kinds';
+
+// story 5228 — on the chat-only screen a message card is drawn only when it is a story's or a document's AND not a refused one (a `refused_for` card asks for the team members' names — rows the table does not carry)
+const chatOnlyCardIsReadable = (card: unknown): boolean => {
+  const ref = parseCardRef(card);
+  return ref !== null && !ref.refusedFor && chatOnlyCardReadable(ref.kind);
+};
 import { EventBlockCard, isMachineEventContent } from './event-block-card';
 import { EventTextFallback } from './event-text-fallback';
 import { parseBlockTemplate, type EventDefinitionSummary } from '@/lib/block-template';
@@ -60,7 +66,7 @@ import { toEmbedCardOpenPanel } from './embed-card-open-panel-adapter';
 import { ReportMessageSummary } from './report-message-summary';
 import { ServerCommandResultCard } from './server-command-result-card';
 import { useFlatHref } from '@/hooks/use-flat-href';
-import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { chatOnlyCardReadable, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { InsideLink, PictureAsLink } from './picture-as-link';
 import { pictureAddress } from '@/lib/picture-address';
 import { OnMainComputerLine } from './on-main-computer-line';
@@ -932,7 +938,7 @@ export function ChatBubble(given: ChatBubbleProps) {
                 {t('blockedSenderMessageReveal')}
               </button>
             </div>
-          ) : chatOnly && (approvalTarget || chatCard) ? (
+          ) : chatOnly && (approvalTarget || (chatCard && !chatOnlyCardIsReadable(chatCard))) ? (
             <OnMainComputerLine what="card" words={message.content} />
           ) : approvalTarget ? (
             <ApprovalRequestCard
