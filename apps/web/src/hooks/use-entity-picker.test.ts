@@ -50,8 +50,7 @@ describe('useEntityPicker — a failing search (story 5228)', () => {
     await until(() => latest.entityResults.length === 1);
     expect(latest.entityResults.length).toBe(1);
     await act(async () => { latest.setEntityQuery('ab'); });
-    await until(() => n >= 2);
-    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    await until(() => latest.entityResults.length === 0); // (a bounded poll on the state itself, not a fixed wait)
     expect(n).toBe(2);
     expect(latest.entityResults.length).toBe(0);
     expect(latest.entityNotice).toBeNull(); // (the entities' picker has no notice line — only the documents' one)
