@@ -8,7 +8,6 @@
   "keys": [
     "app/(authenticated)/organization/channels/page.tsx::const res = await fetchWithAuth(`/api/organizations/${orgId}/channel-connections/${conn.id}/test`, { method: 'POST' });",
     "components/chat/new-conversation-modal.tsx::fetchWithAuth('/api/team-members?type=agent')",
-    "ee/components/billing/billing-tab.tsx::fetchWithAuth('/api/billing/status', { credentials: 'include' })",
-    "hooks/use-entity-picker.ts::fetchWithAuth(`/api/entities/search?${params}`)"
+    "ee/components/billing/billing-tab.tsx::fetchWithAuth('/api/billing/status', { credentials: 'include' })"
   ]
 }

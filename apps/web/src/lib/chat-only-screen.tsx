@@ -44,6 +44,10 @@ const CANONICAL_PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
  * judges the person's own access to it — a project they cannot read answers 404 «no document», which ends at that card and holds nothing). The id is checked for its spelling first so that the one thing the
  * gateway would refuse is never sent.
  */
+export function isCanonicalProjectId(id: string): boolean {
+  return CANONICAL_PROJECT_ID.test(id);
+}
+
 export function docReadableHere(docProjectId: string, pairedProjectId: string | null | undefined): boolean {
   if (pairedProjectId === null) return CANONICAL_PROJECT_ID.test(docProjectId);
   return typeof pairedProjectId === 'string' && pairedProjectId === docProjectId;

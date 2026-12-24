@@ -42,7 +42,7 @@ import { useEntityPicker } from '@/hooks/use-entity-picker';
 import { canShowAsCard, cardMessageText, dropEntityTrigger } from './chat-input-show-as-card';
 import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
-import { insidePhoneApp, sayElsewhere, useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { insidePhoneApp, isCanonicalProjectId, sayElsewhere, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { bodyWithFilesFit, FILES_PER_MESSAGE, fileTrouble, type FileTrouble } from '@/lib/paired-composer';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
@@ -313,7 +313,10 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
   // story #2264(C-6): 채팅 전용이던 entityQuery/entityResults/entityIndex + 검색 effect가
   // 참조 코어 hook으로 옮겨갔다 — 이 컴포넌트는 소비자일 뿐이다.
   // story 5215: on the second computer's screen the box writes words and names the people of the room — no file · picker · instruction · command, and `#` finds nothing there
-  const entityPicker = useEntityPicker(chatOnly ? undefined : projectId);
+  // story 5228: the connected window finds documents by `#` (the card of one is sent by «카드로 보이기») — in the project it is paired with; a whole-organization window looks in the project OF THE ROOM (the gateway carries any canonical project id and the server judges the person's own access). No project of the room → the box says so.
+  const pairedProject = useChatOnlyProject();
+  const docsProject = typeof pairedProject === 'string' ? pairedProject : (projectId && isCanonicalProjectId(projectId) ? projectId : undefined);
+  const entityPicker = useEntityPicker(chatOnly ? docsProject : projectId, { docsOnly: chatOnly });
 
   const [commandQuery, setCommandQuery] = useState<string | null>(null);
   const [commandIndex, setCommandIndex] = useState(0);
@@ -1120,6 +1123,11 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
 
         {/* Entity dropdown — story #2263(C-5) ㉡: 종류별 구역(머리글)으로 묶되 열은 안 나눈다
             (entityResults가 이미 groupEntitiesByType로 그룹 순서라 렌더 순서=entityIndex 순서). */}
+        {entityPicker.entityNotice && (
+          <div className="absolute bottom-full left-8 z-50 mb-1 w-72 max-w-[calc(100%-2.5rem)]">
+            <Banner tone="note"><span data-testid="entity-picker-notice">{entityPicker.entityNotice === 'no-project' ? t('entityDocsNoProject') : t('entityDocsUnreadable')}</span></Banner>
+          </div>
+        )}
         {entityPicker.entityResults.length > 0 && (
           <ul role="listbox" aria-label={t('entityCandidatesLabel')} className="focus-inset absolute bottom-full left-8 z-50 mb-1 max-h-48 w-72 max-w-[calc(100%-2.5rem)] overflow-y-auto rounded-md border border-border bg-popover shadow-[var(--elev-overlay)]">
             {entityPicker.entityResults.map((entity, idx) => {
