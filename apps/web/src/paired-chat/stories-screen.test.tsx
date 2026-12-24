@@ -204,6 +204,7 @@ describe('reading a story and changing its status — the one write', () => {
     answers['PATCH /api/stories/' + S1 + '/status'] = () => new Promise<Response>(() => {});
     await read(); await move('done');
     expect((q('paired-stories-move') as HTMLSelectElement).disabled).toBe(true);
+    await move('in-review'); // (even a change event that reaches the disabled select is not written)
     expect(patches()).toHaveLength(1);
   });
 
