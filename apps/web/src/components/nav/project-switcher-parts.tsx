@@ -42,7 +42,7 @@ export function SwitcherTriggerFace({ orgName, projectName }: { orgName?: string
               {projectName}
             </span>
           ) : (
-            <span className="truncate text-ds-body font-semibold text-foreground leading-tight">
+            <span className="truncate text-ds-body font-semibold text-ds-ink leading-tight">
               {projectName}
             </span>
           )
