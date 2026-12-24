@@ -32,7 +32,7 @@ describe('5158 body-role text is the body size (14), not 12/13', () => {
   });
 
   it('bottom tab labels · chat «더 보기» · editor toolbar buttons · gate detail actions', () => {
-    expect(lineWith(read('components/nav/mobile-tab-bar.tsx'), "'relative flex min-h-12 flex-1 flex-col")).toMatch(/text-ds-body/);
+    expect(lineWith(read('components/nav/phone-bar.tsx'), "'relative flex min-h-12 flex-1 flex-col")).toMatch(/text-ds-body/);
     const chat = read('components/chat/chat-list-view.tsx');
     const more = chat.split('\n').filter((l) => l.includes('h-auto w-full rounded-lg py-2'));
     expect(more.length).toBe(2);
