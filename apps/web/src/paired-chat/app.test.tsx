@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ko from '../../messages/ko.json';
+import { GAP_MS } from './shown-again';
 
 vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
@@ -737,6 +738,7 @@ const answerEdit = (o: { format?: string; patch?: (body: Record<string, unknown>
   };
   extra[`/api/docs/${DOC}`] = (_url, init) => { const answer = o.patch ? o.patch(JSON.parse(String(init!.body)), patchesSent().length) : json({ id: DOC, updated_at: NEXT_AT }); const hold = held.patch; held.patch = null; const body = JSON.parse(String(init!.body)) as { title?: string; content?: string };
     const settled = (a: Response) => { if (a.ok) { at = NEXT_AT; if (body.title !== undefined) stored.title = body.title; if (body.content !== undefined) stored.content = body.content; } return a; }; const done = settled(answer); /* (the server takes the write when it ARRIVES; only the answer is held) */ return hold ? hold.then(() => done) : done; };
+  return { another: (title: string, content: string, when: string) => { stored.title = title; stored.content = content; at = when; } }; // (what another device saved)
 };
 const openEditor = async () => {
   await open('/chats'); await pressDocs();
@@ -1482,3 +1484,127 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     expect(src).not.toMatch(/<nav\b|<a\b|<button\b|\bbg-|\btext-(?:ds|primary|muted)|\bborder-/);
   });
 });
+
+// story 5228 (AC7 «다른 기기에 바로 보인다»): the documents screen reads again when the window is shown again (visibility · focus) — never over words that are not saved, never a write, never a push
+describe('[SID:5228] AC7 shown again → read again', () => {
+  const listReads = () => asked.filter((a) => /^\/api\/docs\?project_id=[^&]+&limit=30/.test(a.url)).length;
+  const docReads = () => asked.filter((a) => a.url.includes('&slug=')).length;
+  const makeVisible = () => Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  const shownAgain = async (how: 'visibility' | 'focus' = 'visibility') => {
+    makeVisible();
+    await act(async () => { if (how === 'visibility') document.dispatchEvent(new Event('visibilitychange')); else window.dispatchEvent(new Event('focus')); });
+    await settle();
+  };
+  const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, GAP_MS + 150)); }); };
+  /** the list and the document as one moving thing: `state.at` is what another device's save moved */
+  const answerMoving = () => {
+    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z' };
+    answerDocs();
+    const base = extra['/api/docs']!;
+    extra['/api/docs'] = (url, init) => {
+      const q = new URL(url, 'http://x').searchParams;
+      if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
+      if (state.at === 'down') return json({ error: { code: 'refused' } }, 502);
+      return state.at === '2026-12-22T00:00:00Z' ? base(url, init) : json({ data: [{ ...docRow(DOC, '계획 문서'), updated_at: state.at }], meta: { hasMore: false, nextCursor: null } });
+    };
+    return state;
+  };
+  afterEach(() => { Reflect.deleteProperty(document, 'visibilityState'); });
+
+  it('⭐a list shown again is read again without a «loading» (a new document of another device appears), and the document in the reading pane is read again ONLY when the list says it changed', async () => {
+    const state = answerMoving();
+    await open('/chats'); await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    expect(text()).toContain('문서 본문 한 줄');
+    const lists = listReads(); const docs = docReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists + 1);
+    expect(docReads()).toBe(docs); // (the list says: unchanged → the pane is not disturbed)
+    await pause();
+    state.content = '다른 기기가 고친 본문'; state.at = '2026-12-22T00:10:00Z';
+    await shownAgain('focus');
+    expect(listReads()).toBe(lists + 2);
+    expect(docReads()).toBe(docs + 1);
+    expect(text()).toContain('다른 기기가 고친 본문');
+    expect(sent).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  }, 15_000);
+
+  it('a read again that fails leaves the list as it was (no failure screen over a list that is there), and a window that is not visible reads nothing', async () => {
+    const state = answerMoving();
+    await open('/chats'); await pressDocs();
+    expect(docRows().map((r) => r.textContent)).toEqual(['계획 문서']);
+    const lists = listReads();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }); await settle();
+    expect(listReads()).toBe(lists);
+    state.at = 'down';
+    await shownAgain();
+    expect(listReads()).toBe(lists + 1);
+    expect(docRows().map((r) => r.textContent)).toEqual(['계획 문서']);
+    expect(document.querySelector('[data-testid="paired-docs-failed"]')).toBeNull();
+  }, 15_000);
+
+  it('visibility and focus that come together are one read (the burst counts once)', async () => {
+    answerMoving();
+    await open('/chats'); await pressDocs();
+    const lists = listReads();
+    makeVisible();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }); await settle();
+    expect(listReads()).toBe(lists + 1);
+  });
+
+  it('⭐a CLEAN editor reads the document again and shows what another device saved; the next save goes from that new base', async () => {
+    const server = answerEdit();
+    await openEditor();
+    expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    const reads = docReads();
+    await shownAgain();
+    expect(docReads()).toBe(reads + 1);
+    expect(docField('paired-doc-edit-content').value).toBe('다른 기기가 쓴 본문');
+    expect(docField('paired-doc-edit-title').value).toBe('다른 기기의 제목');
+    expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
+    await writeInto(docField('paired-doc-edit-content'), '그 위에 이어 쓴 글');
+    await until(() => patchesSent().length === 1);
+    expect((JSON.parse(patchesSent()[0]!.body ?? '{}') as { expected_updated_at?: string }).expected_updated_at).toBe(NEXT_AT);
+  }, 15_000);
+
+  it('⭐an editor with words that are not saved reads NOTHING when the window is shown again: the words stay (and the conflict, if any, comes the way it always did)', async () => {
+    const server = answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '쓰는 중인 글');
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    const reads = docReads(); const lists = listReads();
+    await shownAgain();
+    expect(docReads()).toBe(reads);
+    expect(listReads()).toBe(lists); // (the list behind an open editor is not read either: the editor is what is shown)
+    expect(docField('paired-doc-edit-content').value).toBe('쓰는 중인 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    await pause();
+    await shownAgain('focus'); // (a conflict line is not «saved»: the person's own «load the latest» answers it — nothing is read over their words)
+    expect(docReads()).toBe(reads);
+    expect(docField('paired-doc-edit-content').value).toBe('쓰는 중인 글');
+  }, 20_000);
+
+  it('typing that starts while the read of «shown again» is on its way wins over what was read', async () => {
+    const server = answerEdit();
+    await openEditor();
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    const gate = later(); held.latest = gate.p;
+    await shownAgain();
+    await writeInto(docField('paired-doc-edit-content'), '그 사이에 친 글');
+    await act(async () => { gate.go(); }); await settle();
+    expect(docField('paired-doc-edit-content').value).toBe('그 사이에 친 글');
+  }, 15_000);
+
+  it('nothing is written or pushed by a read again: no write, no stream of its own', async () => {
+    const server = answerEdit();
+    await openEditor();
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    await shownAgain();
+    expect(sent).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  }, 15_000);
+});
+
