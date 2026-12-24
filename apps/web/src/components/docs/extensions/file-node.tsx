@@ -5,6 +5,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import { DownloadIcon, Loader2, AlertTriangle, File as FileGlyph } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { formatFileSize } from '../lib/format-file-size';
 import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { getFileIcon } from '@/lib/file-icon';
 import { FILE_TINT_CLASS, fileExtLabel, fileTypeTint } from '@/lib/storage/format';
@@ -15,11 +16,7 @@ import { cn } from '@/lib/utils';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+export { formatFileSize };
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
