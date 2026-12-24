@@ -28,6 +28,8 @@ import { PairedChatApp, Screens, type PairedMe } from './app';
 import { carriedFetch } from './carried-fetch';
 import { CHAT_ONLY_CARD_KINDS } from '@/lib/chat-only-screen';
 import { AUTOSAVE_MS, forgetDrafts } from './doc-edit';
+import { PAIRED_SCREENS, type PairedScreen } from './screens';
+import { MessageSquare } from 'lucide-react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1212,4 +1214,66 @@ describe('[SID:5228] sharing a document — the sending side (# finds a document
     await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
     expect(offeredDocs()).toEqual([]);
   }, 12_000);
+});
+
+describe('[SID:5229] the menu of a paired window stays under the page, in a room too', () => {
+  const bar = () => document.querySelector('[data-testid="paired-screen-bar"]') as HTMLElement | null;
+  const cells = () => [...(bar()?.querySelectorAll('[role="tab"]') ?? [])] as HTMLElement[];
+  const shell = () => document.querySelector('.dashboard-shell-root') as HTMLElement;
+  const mountScreens = async (screens: readonly PairedScreen[]) => {
+    window.history.replaceState(null, '', '/chats');
+    await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ToastProvider><Screens me={ME} screens={screens} /></ToastProvider></NextIntlClientProvider>); });
+    await settle();
+  };
+
+  it('⭐ the list: one cell for each screen of the registry, the chats lit (colour + weight), the bar the LAST thing of its column (under the page)', async () => {
+    await open('/chats');
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서']);
+    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+    for (const c of cells()) { expect(c.className).toContain('data-active:font-semibold'); expect(c.className).toContain('data-active:text-ds-action-text'); } // (colour + weight, as the primitive lights the one cell: `data-active`)
+    expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false]);
+    expect(bar()!.parentElement!.lastElementChild).toBe(bar());
+    expect(bar()!.getAttribute('aria-label')).toBe('화면 고르기');
+  });
+
+  it('⭐ INSIDE a room the bar is there and is not folded away (before: the tab row was `hidden` inside a room on a phone — the person saw no menu)', async () => {
+    await open(`/chats/${ROOM}`);
+    expect(text()).toContain('보통 글');
+    expect(bar()).not.toBeNull(); expect(cells()).toHaveLength(2);
+    expect(bar()!.className.split(/\s+/)).not.toContain('hidden');
+    for (let e: HTMLElement | null = bar(); e && e !== document.body; e = e.parentElement) expect(e.className.split(/\s+/), e.className).not.toContain('hidden');
+  });
+
+  it('⭐ one press from inside a room reaches the other screen, and the way back finds the room as it was', async () => {
+    await open(`/chats/${ROOM}`);
+    await act(async () => { cells()[1].click(); }); await settle();
+    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true']);
+    expect(document.querySelector('[data-testid="paired-docs"]')).not.toBeNull();
+    await act(async () => { cells()[0].click(); }); await settle();
+    expect(text()).toContain('보통 글');
+  });
+
+  it('⭐ the keyboard folds the bar (`kbd`), the keyboard watcher is mounted, and the bar is for a phone: a wide window has the same cells in a row above the page', async () => {
+    await open('/chats');
+    expect(bar()!.className).toContain('max-lg:kbd:hidden'); expect(bar()!.className).toContain('lg:order-first');
+    expect(fs.readFileSync(path.resolve(import.meta.dirname, 'app.tsx'), 'utf8')).toContain('<KeyboardOpenWatcher />');
+  });
+
+  it('⭐ the page counts the web\'s own bar token, and the dock\'s lines stand above the message box AND the bar', async () => {
+    await open('/chats');
+    expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe(''); // (the global 4rem — 0 while the keyboard is up — is the one in use)
+    expect(shell().className).toContain('max-lg:[--bottom-dock-inset:calc(7rem+var(--mobile-tab-bar-h))]');
+  });
+
+  it('⭐ ONE screen has no bar (nothing to choose) and keeps the old frame; the registry is the only list: a third row is a third cell and its panel', async () => {
+    await mountScreens([PAIRED_SCREENS[0]]);
+    expect(bar()).toBeNull(); expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
+    expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe('env(safe-area-inset-bottom, 0px)');
+    expect(shell().className).not.toContain('--bottom-dock-inset');
+    const third: PairedScreen = { id: 'third', labelKey: 'chatOnlyTabsLabel', Icon: MessageSquare, render: () => <p data-testid="third-screen">셋째 화면</p> };
+    await mountScreens([...PAIRED_SCREENS, third]);
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '화면 고르기']);
+    await act(async () => { cells()[2].click(); }); await settle();
+    expect(document.querySelector('[data-testid="third-screen"]')).not.toBeNull();
+  });
 });
