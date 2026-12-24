@@ -14,6 +14,8 @@ import { Input } from '@/components/ds/input';
 import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
+import { DropdownMenu } from '@/components/ui/dropdown-menu';
+import { SwitcherMenuFrame, SwitcherProjectGroup, SwitcherTrigger } from '@/components/nav/project-switcher-parts';
 import { STORY_STATUS_STYLE } from '@/components/work-list/story-status-style';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/lib/db/client';
@@ -33,6 +35,8 @@ const KNOWN = new Set<string>(STORY_STATUS_ORDER);
 
 export function PairedStories({ projectId, projectName }: { projectId: string | null; projectName: string | null }) {
   const t = useTranslations('chats');
+  const tNav = useTranslations('nav');
+  const tCommon = useTranslations('common');
   const [projects, setProjects] = useState<Load<ProjectEntry[]>>(projectId ? { state: 'ready', value: [{ id: projectId, name: projectName ?? '' }] } : { state: 'loading' });
   const [chosen, setChosen] = useState<string | null>(projectId);
   const [asked, setAsked] = useState('');
@@ -130,11 +134,19 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
     <div className="flex min-h-0 min-w-0 flex-1" data-testid="paired-stories">
       {/* on a phone the reading view takes the screen and «목록으로» is the way back; from lg up the list stays beside it */}
       <section aria-label={t('chatOnlyStoriesList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
-        {projects.value.length > 1 ? (
-          <NativeSelect aria-label={t('chatOnlyDocsProject')} value={chosen} onChange={(e) => { setChosen(e.target.value); setAsked(''); setTyped(''); setStatus(''); }} data-testid="paired-stories-project">
-            {projects.value.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </NativeSelect>
-        ) : <p className="m-0 truncate text-ds-small text-ds-ink-2" data-testid="paired-stories-project-name">{projects.value[0]!.name}</p>}
+        {/* the project: the web's project switcher, its seen parts (components/nav/project-switcher-parts.tsx — the list column's switcher draws the same ones); the lines are the person's own (GET /api/projects), a press chooses
+            the project WHOSE stories this cell shows (the project the window is connected to does not change). No organization name, settings gear, «새 프로젝트», other organization or «새 조직» is given, so none is drawn. */}
+        <DropdownMenu>
+          <SwitcherTrigger projectName={projects.value.find((p) => p.id === chosen)?.name ?? ''} aria-label={t('chatOnlyDocsProject')} data-testid="paired-stories-project" />
+          <SwitcherMenuFrame>
+            <SwitcherProjectGroup
+              projects={projects.value.map((p) => ({ projectId: p.id, projectName: p.name }))}
+              currentProjectId={chosen}
+              labels={{ loading: tCommon('loading'), orgSettings: tNav('switcherOrgSettingsAria'), newProject: tNav('switcherNewProject') }}
+              onPick={(id) => { setChosen(id); setAsked(''); setTyped(''); setStatus(''); }}
+            />
+          </SwitcherMenuFrame>
+        </DropdownMenu>
         <NativeSelect aria-label={t('chatOnlyStoriesStatusFilter')} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="paired-stories-filter">
           <option value="">{t('chatOnlyStoriesStatusAll')}</option>
           {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}

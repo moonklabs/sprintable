@@ -16,6 +16,7 @@ vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
 
 import { ToastProvider } from '@/components/ui/toast';
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { PairedProjects } from './projects-screen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,7 +56,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const show = async (projectId: string | null, lang: 'ko' | 'en' = 'ko') => {
-  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><PairedProjects projectId={projectId} projectName={null} /></ToastProvider></NextIntlClientProvider>); });
+  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><SidebarProvider open={false}><PairedProjects projectId={projectId} projectName={null} /></SidebarProvider></ToastProvider></NextIntlClientProvider>); });
   await settle();
 };
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;

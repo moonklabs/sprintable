@@ -25,7 +25,8 @@ describe('5158 body-role text is the body size (14), not 12/13', () => {
   });
 
   it('sidebar organization name is body 14 and the project line is small 13 (a secondary line, never under 13)', () => {
-    const src = read('components/nav/unified-switcher.tsx');
+    // (story 5233: the trigger's two lines are drawn by the part the switcher shares with the paired window — both files are read)
+    const src = `${read('components/nav/unified-switcher.tsx')}\n${read('components/nav/project-switcher-parts.tsx')}`;
     expect(lineWith(src, 'truncate text-ds-body font-semibold text-foreground leading-tight')).toBeTruthy();
     expect(src).not.toMatch(/truncate text-xs font-semibold text-foreground leading-tight/);
     expect(src).not.toMatch(/truncate text-micro font-medium text-muted-foreground leading-tight/);
@@ -45,7 +46,9 @@ describe('5158 body-role text is the body size (14), not 12/13', () => {
   });
 
   it('the sidebar switcher trigger is tall enough for its 14 + 13 two-line stack (min 48, grows with content) and a toolbar button never wraps its label', () => {
-    expect(lineWith(read('components/nav/unified-switcher.tsx'), '<SidebarMenuButton size="lg"')).toMatch(/h-auto min-h-ds-control-xl/);
+    // story 5233: the trigger's frame moved into the switcher's parts (the list column's switcher and the stories cell press the same one) — the height rule is read where it now lives, and the body still uses that frame
+    expect(lineWith(read('components/nav/project-switcher-parts.tsx'), '<SidebarMenuButton size="lg"')).toMatch(/h-auto min-h-ds-control-xl/);
+    expect(lineWith(read('components/nav/unified-switcher.tsx'), '<SwitcherTrigger ')).toMatch(/className=\{className\}/);
     const btn = lineWith(read('components/docs/doc-editor.tsx'), 'rounded-lg border px-2.5 py-1');
     expect(btn).toMatch(/shrink-0 whitespace-nowrap/);
   });

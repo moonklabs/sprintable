@@ -17,12 +17,12 @@ const SITES = [
   'app/(authenticated)/organization/trust/page.tsx',
   'components/nav/profile-menu.tsx',
   'components/nav/context-switcher-chip.tsx',
-  'components/nav/unified-switcher.tsx',
+  'components/nav/project-switcher-parts.tsx', // story 5233: the initial square moved here from unified-switcher.tsx (which still draws it, through this part)
   'app/(authenticated)/organization/workforce/recruiter/recruiter-client.tsx',
   'lib/storage/format.ts',
 ];
 // story 4887 (UI-4 P2-b) — the room row no longer draws initials itself (the ds Avatar does, through `initials()` of lib/storage/format.ts — a site above): it must still never cut a name by hand
-const NO_INITIALS_OF_ITS_OWN = ['components/chat/chat-list-view.tsx'];
+const NO_INITIALS_OF_ITS_OWN = ['components/chat/chat-list-view.tsx', 'components/nav/unified-switcher.tsx'];
 const PLAIN_CUT = /(?:name|label|Name|first|parts\[\d\]\s*\?\?\s*''|\bw|\bs)\s*(?:\.trim\(\))?\s*(?:\.charAt\(0\)|\.slice\(0, ?[12]\)|\[0\]!?)/;
 
 describe('[SID:4794] avatar first letters are whole letters', () => {
