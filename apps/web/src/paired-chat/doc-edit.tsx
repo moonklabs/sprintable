@@ -9,15 +9,18 @@
 //  · what was typed is never thrown away by a refusal: a 403 / 404 / 409 / 400 / 422 / 5xx only says so (the text stays in the field, copyable), and a text that is not saved is kept as a DRAFT while this window lives
 //    (leaving to the list, to the chat or to another document, and coming back, gives it back);
 //  · a body that would not fit one request (the allow row's `body_cap_bytes`, counted on the JSON the request really is — quotes · line breaks cost two bytes each) is not sent at all.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { ErrorState } from '@/components/ds/error-state';
 import { Input, Textarea } from '@/components/ds/input';
-import { MdBody } from '@/components/chat/embed-card';
 import { fetchWithAuth } from '@/lib/db/client';
 import { docReadableHere } from '@/lib/chat-only-screen';
+
+/** story 5228 (PR 3): the main computer's own editor, read when a document is opened for editing (a separate chunk: the chat's first screen does not load it) */
+const DocEditor = lazy(() => import('@/components/docs/doc-editor').then((m) => ({ default: m.DocEditor })));
+type Format = 'markdown' | 'html';
 
 /** the most one request body may weigh: the allow table's `body_cap_bytes` of the two document write rows (four full records, like a message) */
 export const DOC_BODY_MAX = 4 * 16358;
@@ -30,7 +33,7 @@ type Status = 'saved' | 'unsaved' | 'saving' | 'conflict' | 'forbidden' | 'gone'
 /** after these only the person's own next step goes on: no automatic save is made (another try would only be refused again) */
 const HARD: ReadonlySet<Status> = new Set<Status>(['conflict', 'forbidden', 'gone']);
 
-interface Loaded { id: string; slug: string; projectId: string; title: string; content: string; updatedAt: string }
+interface Loaded { id: string; slug: string; projectId: string; title: string; content: string; updatedAt: string; format: Format }
 type Phase = { k: 'loading' } | { k: 'failed' } | { k: 'format' } | { k: 'ready' };
 
 /** the text of a document that was not saved when its editor was left: kept in this window only, given back when the same document is edited again */
@@ -47,17 +50,18 @@ async function readDoc(ref: string, bound: string | null): Promise<Loaded | 'for
   if (!res.ok) throw new Error('doc');
   const d = ((await res.json()) as { data?: Record<string, unknown> }).data;
   if (!d || typeof d.id !== 'string' || typeof d.title !== 'string' || typeof d.content !== 'string' || typeof d.updated_at !== 'string') throw new Error('shape');
-  if (d.content_format !== 'markdown') return 'format';
-  return { id: d.id, slug: p.slug, projectId: p.projectId, title: d.title, content: d.content, updatedAt: d.updated_at };
+  if (d.content_format !== 'markdown' && d.content_format !== 'html') return 'format';
+  return { id: d.id, slug: p.slug, projectId: p.projectId, title: d.title, content: d.content, updatedAt: d.updated_at, format: d.content_format };
 }
 
 export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; boundProjectId: string | null; onDone: () => void }) {
   const t = useTranslations('chats');
+  const tDocs = useTranslations('docs');
+  const [format, setFormat] = useState<Format>('markdown');
   const [phase, setPhase] = useState<Phase>({ k: 'loading' });
   const [title, setTitleState] = useState('');
   const [content, setContentState] = useState('');
   const [status, setStatus] = useState<Status>('saved');
-  const [preview, setPreview] = useState(false);
   const [mine, setMine] = useState<{ title: string; content: string } | null>(null);
   const [restored, setRestored] = useState(false);
   const docRefd = useRef<Loaded | null>(null);
@@ -96,7 +100,7 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
       if (draft && draft.title === got.title && draft.content === got.content) { drafts.delete(got.id); draft = undefined; } // (it was saved after all: nothing to give back, and its old base is no base)
       titleRef.current = draft?.title ?? got.title; contentRef.current = draft?.content ?? got.content;
       if (draft) baseRef.current = draft.base;
-      setTitleState(titleRef.current); setContentState(contentRef.current); setRestored(draft !== undefined && dirty());
+      setFormat(got.format); setTitleState(titleRef.current); setContentState(contentRef.current); setRestored(draft !== undefined && dirty());
       say(dirty() ? 'unsaved' : 'saved');
       setPhase({ k: 'ready' });
     } catch { if (alive.current) setPhase({ k: 'failed' }); }
@@ -166,6 +170,14 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
     if (dirty()) schedule();
   };
 
+  /** the editor tidies what it was given when it opens (an empty last paragraph, the spelling of a tag…): that is no edit of the person's — when nothing was changed yet it becomes the clean base (nothing is written), as on the main computer */
+  const normalize = (next: string) => {
+    if (contentRef.current !== savedRef.current.content) return;
+    savedRef.current = { ...savedRef.current, content: next };
+    contentRef.current = next;
+    setContentState(next);
+  };
+
   const loadLatest = async () => {
     try {
       const got = await readDoc(docRef, boundProjectId);
@@ -173,7 +185,7 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
       setMine({ title: titleRef.current, content: contentRef.current }); // (read NOW, after the answer came: whatever was typed while the latest was being read is in it)
       savedRef.current = { title: got.title, content: got.content }; baseRef.current = got.updatedAt;
       titleRef.current = got.title; contentRef.current = got.content;
-      setTitleState(got.title); setContentState(got.content);
+      setFormat(got.format); setTitleState(got.title); setContentState(got.content);
       drafts.delete(got.id);
       say('saved');
     } catch { say('later'); }
@@ -218,17 +230,28 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="paired-doc-edit">
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="secondary" onClick={() => { void back(); }} data-testid="paired-doc-edit-back">{t('chatOnlyDocEditBack')}</Button>
-        <Button type="button" variant="quiet" aria-pressed={preview} onClick={() => setPreview((p) => !p)} data-testid="paired-doc-edit-preview">{preview ? t('chatOnlyDocEditWrite') : t('chatOnlyDocEditPreview')}</Button>
         <span role="status" aria-live="polite" className="ml-auto text-ds-small text-ds-ink-2" data-testid="paired-doc-edit-status">{note[status] ?? ''}</span>
       </div>
       {restored ? <Banner tone="info" onDismiss={() => setRestored(false)}>{t('chatOnlyDocEditRestored')}</Banner> : null}
       {shown ? <div data-testid="paired-doc-edit-banner" data-status={status}><Banner tone={shown.tone} action={action}>{shown.text}</Banner></div> : null}
       <Input aria-label={t('chatOnlyDocEditTitle')} value={title} onChange={(e) => { setTitleState(e.target.value); edited(e.target.value, contentRef.current); }} data-testid="paired-doc-edit-title" />
-      {preview ? (
-        <div className="focus-inset min-h-0 flex-1 overflow-y-auto" data-testid="paired-doc-edit-rendered"><MdBody content={content} /></div>
-      ) : (
-        <Textarea aria-label={t('chatOnlyDocEditBody')} value={content} onChange={(e) => { setContentState(e.target.value); edited(titleRef.current, e.target.value); }} className="min-h-0 flex-1 font-mono text-base lg:text-sm" data-testid="paired-doc-edit-content" />
-      )}
+      <div className="min-h-0 flex-1 overflow-hidden" data-testid="paired-doc-edit-body">
+        <Suspense fallback={null}>
+          <DocEditor
+            value={content}
+            contentFormat={format}
+            projectId={docRefd.current?.projectId}
+            currentDocId={docRefd.current?.id}
+            onChange={(v) => { setContentState(v); edited(titleRef.current, v); }}
+            onNormalize={normalize}
+            labels={{
+              contentFormat: tDocs('contentFormat'), markdown: tDocs('formatMarkdown'), preview: tDocs('formatPreview'), save: tDocs('save'), toolbar: tDocs('toolbar'), placeholder: tDocs('editorPlaceholder'),
+              h1: tDocs('toolbarH1'), h2: tDocs('toolbarH2'), bold: tDocs('toolbarBold'), italic: tDocs('toolbarItalic'), bullet: tDocs('toolbarBullet'), quote: tDocs('toolbarQuote'), code: tDocs('toolbarCode'),
+              link: tDocs('toolbarLink'), autosave: tDocs('autosave'), undo: tDocs('toolbarUndo'), redo: tDocs('toolbarRedo'),
+            }}
+          />
+        </Suspense>
+      </div>
       {mine ? (
         <section className="flex flex-col gap-1" aria-label={t('chatOnlyDocEditMine')} data-testid="paired-doc-edit-mine">
           <p className="m-0 text-ds-small text-ds-ink-2">{t('chatOnlyDocEditMine')}</p>

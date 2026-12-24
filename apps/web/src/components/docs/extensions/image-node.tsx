@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { formatFileSize } from './file-node';
 
 import { fetchWithAuth } from '@/lib/db/client';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 
 // 첨부 src 분류 — regression 0 의 핵심.
 // legacy(data:/http(s)/blob) → 직접 렌더(현 비주얼) · ref(assetId attr) → signed fetch.
@@ -16,7 +17,7 @@ function isLegacySrc(src: unknown): src is string {
   return typeof src === 'string' && src.length > 0;
 }
 
-type SignState = 'fetching' | 'ok' | 'error' | 'public';
+type SignState = 'fetching' | 'ok' | 'error' | 'public' | 'elsewhere';
 
 // ─── Resize handles (legacy·ref-loaded 공용·width PRESERVE) ─────────────────────
 function useResize(updateAttributes: (a: Record<string, unknown>) => void) {
@@ -104,7 +105,8 @@ function ImageView({ node, updateAttributes, selected }: ReactNodeViewProps) {
   const isRef = !!assetId && !isLegacy;
 
   // ── signed URL fetch (ref 전용·chat AttachmentImage 미러) ──
-  const [signState, setSignState] = useState<SignState>('fetching');
+  const connected = useChatOnlyScreen(); // story 5228: a stored picture's address is not a row of the second computer's table — never asked there (a refusal would hold the whole screen); the block stays in the document as it is
+  const [signState, setSignState] = useState<SignState>(connected ? 'elsewhere' : 'fetching');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const retriedRef = useRef(false);
 
@@ -134,12 +136,12 @@ function ImageView({ node, updateAttributes, selected }: ReactNodeViewProps) {
   }, [assetId]);
 
   useEffect(() => {
-    if (!isRef) return;
+    if (!isRef || connected) return;
     retriedRef.current = false;
     // 외부 시스템(서명 라우트) 비동기 fetch — setState 는 모두 await 이후라 동기 cascade 아님.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchSigned();
-  }, [isRef, fetchSigned]);
+  }, [isRef, connected, fetchSigned]);
 
   const handleImgError = useCallback(() => {
     if (!retriedRef.current) {
@@ -178,6 +180,19 @@ function ImageView({ node, updateAttributes, selected }: ReactNodeViewProps) {
               {filename}
               {size ? ` · ${formatFileSize(size)}` : ''}
             </span>
+          </div>
+        </StateBox>
+      </NodeViewWrapper>
+    );
+  }
+
+  if (isRef && !uploading && signState === 'elsewhere') {
+    return (
+      <NodeViewWrapper as="div" className="relative my-4 inline-block max-w-full not-prose">
+        <StateBox tone="muted">
+          <div className="flex flex-col items-center gap-2 text-xs text-muted-foreground" data-testid="doc-image-on-main-computer">
+            <ImageOff className="size-ds-icon-lg" aria-hidden />
+            <span>{t('attachOnMainComputer')}</span>
           </div>
         </StateBox>
       </NodeViewWrapper>

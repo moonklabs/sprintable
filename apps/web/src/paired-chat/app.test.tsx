@@ -13,6 +13,12 @@ import ko from '../../messages/ko.json';
 vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
+// story 5228 (PR 3): the main computer's rich editor (tiptap / ProseMirror) cannot mount in jsdom — here it is a plain field that takes the SAME props and answers with the same calls, so that every rule of the editor SCREEN (autosave · drafts · conflict · size · refusals) is still driven through it. The real editor — typing, the blocks it keeps, and the requests it makes — is shown in a real browser (e2e/paired-doc-editor.5228.layout.spec.ts).
+vi.mock('@/components/docs/doc-editor', () => ({
+  DocEditor: ({ value, contentFormat, onChange }: { value: string; contentFormat: string; onChange: (v: string) => void }) => (
+    <textarea aria-label="body" data-testid="paired-doc-edit-content" data-format={contentFormat} value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
+}));
 
 import { ToastProvider } from '@/components/ui/toast';
 import { PairedChatApp, Screens, type PairedMe } from './app';
@@ -861,8 +867,19 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     sent.length = 0;
   });
 
-  it('a document that is not Markdown is not opened for editing: «본체에서 고쳐 주세요» and no field', async () => {
+  it('⭐an HTML document is opened in the editor in its own format (it used to be «본체에서 고쳐 주세요»); only a format that is neither Markdown nor HTML is not', async () => {
     answerEdit({ format: 'html' });
+    await openEditor();
+    expect(docField('paired-doc-edit-content').dataset['format']).toBe('html');
+    expect(document.querySelector('[data-testid="paired-doc-edit-format"]')).toBeNull();
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    answerEdit({ format: 'markdown' });
+    await openEditor();
+    expect(docField('paired-doc-edit-content').dataset['format']).toBe('markdown');
+  });
+
+  it('a document that is not Markdown nor HTML is not opened for editing: «본체에서 고쳐 주세요» and no field', async () => {
+    answerEdit({ format: 'pdf' });
     await openEditor();
     expect(document.querySelector('[data-testid="paired-doc-edit-format"]')?.textContent).toContain('본체에서 고쳐 주세요');
     expect(document.querySelector('[data-testid="paired-doc-edit-content"]')).toBeNull();
@@ -1018,16 +1035,6 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
       expect(docField('paired-docs-new-title').value).toBe('이름');
       await act(async () => { root.unmount(); }); root = createRoot(container);
     }
-  });
-
-  it('the «미리 보기» draws the text the way the reading pane does, and going back to «쓰기» keeps the text', async () => {
-    answerEdit();
-    await openEditor();
-    await writeInto(docField('paired-doc-edit-content'), '# 큰 제목\n\n**굵게**');
-    await press('paired-doc-edit-preview');
-    expect(document.querySelector('[data-testid="paired-doc-edit-rendered"] strong')?.textContent).toBe('굵게');
-    await press('paired-doc-edit-preview');
-    expect(docField('paired-doc-edit-content').value).toBe('# 큰 제목\n\n**굵게**');
   });
 
   it('⭐leaving the documents for the chats saves what was typed (the editor is left: one try, and the text is kept as a draft either way)', async () => {

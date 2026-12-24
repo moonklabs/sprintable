@@ -37,6 +37,8 @@ export interface DocEditorExtensionOptions {
   wikiLinkNotFoundLabel: string;
   storyPickerEmptyLabel: string;
   slashMenuStrings: SlashMenuStrings;
+  /** story 5228 — the second computer's window: no upload (image · file) and no `#` story search (their routes are not rows of its table); what a document already holds is drawn and kept as it is */
+  connected?: boolean;
 }
 
 export function createDocEditorExtensions(opts: DocEditorExtensionOptions): AnyExtension[] {
@@ -47,7 +49,7 @@ export function createDocEditorExtensions(opts: DocEditorExtensionOptions): AnyE
     // Link 확장(상세는 story-mention.tsx 주석). 재구현 0 — 그 파일 하나에 설정을 모은다.
     EntityLinkExtension,
     CustomImageNode,
-    ImageUploadExtension,
+    ...(opts.connected ? [] : [ImageUploadExtension]),
     Highlight,
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -77,11 +79,11 @@ export function createDocEditorExtensions(opts: DocEditorExtensionOptions): AnyE
     }),
     // story #3866 — 문서에 스토리를 "붙이는" `#` 트리거(wikiLink의 `[[`와 동형 패턴).
     // 새 Node가 아니라 위 Link mark로 진짜 앵커를 삽입(3858 파서 요구 형식).
-    StoryMentionExtension.configure({
+    ...(opts.connected ? [] : [StoryMentionExtension.configure({
       projectId: opts.projectId,
       emptyLabel: opts.storyPickerEmptyLabel,
-    }),
-    createSlashCommandExtension(opts.slashMenuStrings),
+    })]),
+    createSlashCommandExtension(opts.slashMenuStrings, { connected: opts.connected }),
     PageEmbedExtension.configure({ currentDocId: opts.currentDocId, onNavigate: opts.onNavigate }),
     // story #4339 — 제목 앵커 id(목차 이동)는 decoration으로 — 편집기 DOM을 직접 고치면 ProseMirror가 사용자 편집으로 다시 읽는다.
     HeadingIds,

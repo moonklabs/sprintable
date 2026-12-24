@@ -5,6 +5,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import { DownloadIcon, Loader2, AlertTriangle, File as FileGlyph } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { getFileIcon } from '@/lib/file-icon';
 import { FILE_TINT_CLASS, fileExtLabel, fileTypeTint } from '@/lib/storage/format';
 import { useToast } from '@/components/ui/toast';
@@ -33,6 +34,7 @@ export function FileAttachmentView({ node }: ReactNodeViewProps) {
   const t = useTranslations('docs');
   const { addToast } = useToast();
   const [downloading, setDownloading] = useState(false);
+  const connected = useChatOnlyScreen();
 
   const filename = (node.attrs['filename'] as string) ?? '';
   const size = (node.attrs['size'] as number) ?? 0;
@@ -62,6 +64,8 @@ export function FileAttachmentView({ node }: ReactNodeViewProps) {
       document.body.removeChild(a);
       return;
     }
+    // story 5228: the second computer's window cannot ask for a stored file's address (not a row of its table) — the person is told, nothing is asked
+    if (connected) { addToast({ type: 'info', title: t('attachOnMainComputer') }); return; }
     // ref(assetId) — 서명 라우트 경유 새 탭(chat AttachmentFile 미러).
     if (!assetId || downloading) return;
     setDownloading(true);
@@ -83,7 +87,7 @@ export function FileAttachmentView({ node }: ReactNodeViewProps) {
     } finally {
       setDownloading(false);
     }
-  }, [isLegacy, data, filename, assetId, downloading, addToast, t]);
+  }, [isLegacy, data, filename, assetId, downloading, addToast, t, connected]);
 
   const retry = useCallback(() => {
     if (!uploadId) return;
