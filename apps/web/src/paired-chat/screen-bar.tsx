@@ -23,7 +23,8 @@ export function PairedScreenBar({ screens, active, label, labelOf }: { screens: 
       className={cn(PHONE_BAR_FRAME, 'h-[calc(var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))] pb-[env(safe-area-inset-bottom,0px)] kbd:hidden')}
     >
       {screens.map((screen) => {
-        const Icon = navItemOf(screen)!.icon;
+        const Icon = navItemOf(screen)?.icon;
+        if (!Icon) return null; // (a screen that names no item of the catalog has no cell)
         return (
           <TabsPrimitive.Tab key={screen.id} value={screen.id} className={cn(PHONE_BAR_CELL, phoneBarCellTone(screen.id === active))}>
             <Icon className={PHONE_BAR_ICON} />

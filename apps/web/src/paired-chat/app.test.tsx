@@ -1326,6 +1326,35 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     expect(src).toMatch(/useIsBelowLg\(\)/); expect(src).not.toMatch(/innerWidth|usePhoneWidth|MOBILE_BREAKPOINT/);
   });
 
+  it('⭐ crossing the 1024 line keeps the panels MOUNTED (the same elements) AND the draft in an open room: a resize (a phone turned, a laptop window dragged) does not lose the typed words', async () => {
+    await open(`/chats/${ROOM}`);
+    const panels = () => [...document.querySelector('main[data-slot="sidebar-inset"]')!.children];
+    const before = panels(); expect(before.length).toBeGreaterThan(0);
+    const box = document.querySelector('textarea')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, '쓰다 만 글'); box.setSelectionRange(5, 5); box.dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle(); expect(document.querySelector('textarea')!.value).toBe('쓰다 만 글');
+    await act(async () => { setMediaWidth(390); }); await settle();
+    expect(panels()).toEqual(before); for (let n = 0; n < before.length; n++) expect(panels()[n]).toBe(before[n]);
+    expect(document.querySelector('textarea')).toBe(box); expect(document.querySelector('textarea')!.value).toBe('쓰다 만 글');
+    await act(async () => { setMediaWidth(1280); }); await settle();
+    expect(document.querySelector('textarea')).toBe(box); expect(document.querySelector('textarea')!.value).toBe('쓰다 만 글');
+    expect(panels()[0]).toBe(before[0]);
+  });
+
+  it('⭐ a phone\'s panels are tab panels of its tabs; a wide window has no tabs, so its panels claim no tabpanel role (and are not tab stops)', async () => {
+    phoneWidth(); await open('/chats');
+    expect(document.querySelectorAll('[role="tabpanel"]').length).toBeGreaterThan(0);
+    await act(async () => { setMediaWidth(1280); }); await settle();
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(0);
+    for (const p of document.querySelectorAll('[data-slot="tabs-content"]')) { expect(p.getAttribute('role')).toBe('presentation'); expect(p.getAttribute('tabindex')).toBe('-1'); expect(p.hasAttribute('aria-labelledby')).toBe(false); }
+  });
+
+  it('⭐ a screen that names no item of the catalog has no cell on a phone either (and does not crash)', async () => {
+    const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p /> };
+    phoneWidth(); await mountScreens([orphan, ...PAIRED_SCREENS]);
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서']);
+  });
+
   it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a third row is a third cell and its panel', async () => {
     phoneWidth(); await mountScreens([PAIRED_SCREENS[0]]);
     expect(bar()).toBeNull(); expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
@@ -1395,6 +1424,28 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     for (const s of PAIRED_SCREENS) expect(placeOf(s), s.id).toBe('chat');
     expect(placesOf(PAIRED_SCREENS)).toEqual(['chat']);
     expect(placeOf({ nav: 'no-such-item' })).toBeUndefined();
+  });
+
+  it('⭐ a screen that names NO item of the catalog (or has no row in a list) draws no row and no cell, does not light a place and does not crash — even when it is the first, chosen screen', async () => {
+    const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p data-testid="orphan-screen">x</p> };
+    await mountScreens([orphan, ...PAIRED_SCREENS]);
+    expect(railItems()).toEqual(['depth1-chat']);
+    expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서']);
+    expect(rows().some((r) => r.getAttribute('data-nav-id') === 'orphan')).toBe(false);
+  });
+
+  it('⭐ the window\'s own menu is answered by the window: a link of the icon bar or of the list column is not «an address outside the chat pages» (the toast guard lets it through), a plain anchor is still stopped', async () => {
+    await open('/chats');
+    const { PAIRED_MENU_LINK } = await import('./wide-menu');
+    const realRail = document.querySelector('[data-rail-item="depth1-chat"]')!; const realRow = document.querySelector('[data-testid="paired-list-column"] [data-nav-id]')!;
+    expect(realRail.matches(PAIRED_MENU_LINK)).toBe(true); expect(realRow.matches(PAIRED_MENU_LINK)).toBe(true);
+    const menuLink = document.createElement('a'); menuLink.href = '/organization/workforce'; menuLink.setAttribute('data-rail-item', 'depth1-agents'); document.body.appendChild(menuLink);
+    const ev1 = new MouseEvent('click', { bubbles: true, cancelable: true }); menuLink.dispatchEvent(ev1);
+    expect(ev1.defaultPrevented).toBe(false);
+    const plain = document.createElement('a'); plain.href = '/settings'; document.body.appendChild(plain);
+    const ev2 = new MouseEvent('click', { bubbles: true, cancelable: true }); plain.dispatchEvent(ev2);
+    expect(ev2.defaultPrevented).toBe(true);
+    menuLink.remove(); plain.remove();
   });
 
   it('⭐ name · icon · place are the web sidebar\'s own: each screen of the list is an item of the catalog and its row says what that item says (change the catalog row → this window follows)', async () => {

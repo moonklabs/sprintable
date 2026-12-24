@@ -20,6 +20,9 @@ export function placeOf(screen: Pick<PairedScreen, 'nav'>): Depth1Id | undefined
   return row && row.slot !== 'outside' && row.doors.includes('depth1') ? row.slot : undefined;
 }
 
+/** the links of this menu (the icon bar's and the list column's): the window answers their press itself — they are not «addresses outside the chat pages» (app.tsx ElsewhereToast) */
+export const PAIRED_MENU_LINK = 'a[data-rail-item], [data-testid="paired-list-column"] a';
+
 /** the places that have at least one row here, in the shell's order */
 export function placesOf(screens: readonly Pick<PairedScreen, 'nav'>[]): Depth1Id[] {
   return DEPTH1_IDS.filter((id) => screens.some((s) => placeOf(s) === id));
@@ -27,9 +30,10 @@ export function placesOf(screens: readonly Pick<PairedScreen, 'nav'>[]): Depth1I
 
 export function PairedWideMenu({ screens, active, onPick, labelOf }: { screens: readonly PairedScreen[]; /** the chosen screen's id */ active: string; onPick: (id: string) => void; labelOf: (screen: PairedScreen) => string }) {
   const current = screens.find((s) => s.id === active);
-  const place = current ? placeOf(current) : undefined;
   const places = placesOf(screens);
-  const rows = screens.filter((s) => placeOf(s) === place);
+  // (a screen that has no row in a list — or names no item of the catalog — is never drawn as a row, and does not light a place: the window then lights the first place it has)
+  const place = (current ? placeOf(current) : undefined) ?? places[0];
+  const rows = place ? screens.filter((s) => placeOf(s) === place) : []; // (a place is only given to a screen whose catalog item exists: the icon below is there)
   const href = DEPTH1_ITEMS.find((d) => d.id === place)?.path ?? '';
   return (
     <>

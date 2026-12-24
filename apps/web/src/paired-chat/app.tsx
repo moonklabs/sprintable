@@ -22,7 +22,7 @@ import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
 import { useIsBelowLg } from '@/hooks/use-mobile';
 import { PairedScreenBar } from './screen-bar';
-import { PairedWideMenu } from './wide-menu';
+import { PairedWideMenu, PAIRED_MENU_LINK } from './wide-menu';
 import { useScreenLabel } from './screen-meta';
 import { PAIRED_SCREENS, type PairedScreen } from './screens';
 import { linkClaimed } from './link-claims';
@@ -49,7 +49,7 @@ function ElsewhereToast() {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.('a[href]');
-      if (!a || e.defaultPrevented) return;
+      if (!a || e.defaultPrevented || a.matches(PAIRED_MENU_LINK)) return; // (the window's own menu answers its press itself: wide-menu.tsx)
       const u = new URL((a as HTMLAnchorElement).href, window.location.href);
       if (u.origin !== window.location.origin || isChatPath(u.pathname)) return;
       e.preventDefault();
@@ -73,7 +73,8 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const room = /^\/chats\/[^/]+/.test(pathname);
   const panels = screens.map((s) => (
-    <TabsContent key={s.id} value={s.id} keepMounted={s.keepMounted} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    // (a wide window has no tab for a panel — its menu is links: the panel is then no «tabpanel» of nothing)
+    <TabsContent key={s.id} value={s.id} keepMounted={s.keepMounted} className="flex min-h-0 min-w-0 flex-1 flex-col" {...(phone ? {} : { role: 'presentation', tabIndex: -1 })}>
       {s.render({ me, room })}
     </TabsContent>
   ));
@@ -93,7 +94,8 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
               <Tabs value={screen} onValueChange={(v) => { if (screens.some((s) => s.id === v)) setScreen(v); }} className={phone ? 'min-w-0 flex-1' : 'contents'}>
                 {/* story 5228: a wide window has the web shell's own icon bar and list column (the screens it can open, by the place the shell's table gives them) */}
                 {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} /> : null}
-                {!phone ? <SidebarInset className="relative flex min-w-0 flex-col overflow-hidden">{panels}</SidebarInset> : panels}
+                {/* the SAME element in both widths: a window that crosses the 1024 line keeps its panels mounted (an open room, its scroll, its draft) */}
+                <SidebarInset className={phone ? 'min-h-0 min-w-0' : 'relative min-w-0 overflow-hidden'}>{panels}</SidebarInset>
                 {/* story 5229: the menu stays under an open room too (before, the tab row went away inside a room on a phone, and the person had no way to the other screens) */}
                 {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={labelOf} /> : null}
               </Tabs>
