@@ -15,8 +15,11 @@ vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
 // story 5228 (PR 3): the main computer's rich editor (tiptap / ProseMirror) cannot mount in jsdom — here it is a plain field that takes the SAME props and answers with the same calls, so that every rule of the editor SCREEN (autosave · drafts · conflict · size · refusals) is still driven through it. The real editor — typing, the blocks it keeps, and the requests it makes — is shown in a real browser (e2e/paired-doc-editor.5228.layout.spec.ts).
 vi.mock('@/components/docs/doc-editor', () => ({
-  DocEditor: ({ value, contentFormat, onChange }: { value: string; contentFormat: string; onChange: (v: string) => void }) => (
-    <textarea aria-label="body" data-testid="paired-doc-edit-content" data-format={contentFormat} value={value} onChange={(e) => onChange(e.target.value)} />
+  DocEditor: ({ value, contentFormat, onChange, onNormalize }: { value: string; contentFormat: string; onChange: (v: string) => void; onNormalize?: (v: string) => void }) => (
+    <>
+      <textarea aria-label="body" data-testid="paired-doc-edit-content" data-format={contentFormat} value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="button" data-testid="stub-editor-tidies" onClick={() => onNormalize?.(`${value}\n`)}>tidy</button>
+    </>
   ),
 }));
 
@@ -769,6 +772,18 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     await settle();
     expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
   }, 10_000);
+
+  it('⭐the editor tidying what it opened (an empty last paragraph…) is no edit: nothing is saved, the line stays «저장했어요»; the NEXT typed text is still saved (with the tidied text as its base)', async () => {
+    answerEdit();
+    await openEditor();
+    await act(async () => { (document.querySelector('[data-testid="stub-editor-tidies"]') as HTMLButtonElement).click(); });
+    await quiet();
+    expect(patchesSent()).toEqual([]);
+    expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
+    await writeInto(docField('paired-doc-edit-content'), '고친 글');
+    await until(() => patchesSent().length === 1);
+    expect((JSON.parse(patchesSent()[0]!.body ?? '{}') as { content?: string }).content).toBe('고친 글');
+  }, 12_000);
 
   it('⭐another editor got there first (409): what was typed STAYS in the field, no overwrite is offered; «최신본 불러오기» puts the latest in and keeps what was typed below, copyable', async () => {
     answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
