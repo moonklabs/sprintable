@@ -68,7 +68,7 @@ const show = async (projectId: string | null, projectName: string | null, lang: 
 };
 const text = () => document.body.textContent ?? '';
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
-const rows = () => [...document.querySelectorAll('[data-testid="paired-stories-row"]')] as HTMLButtonElement[];
+const rows = () => [...document.querySelectorAll('[data-testid="paired-stories-row"]')] as HTMLElement[];
 const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.url)).map((a) => `${a.method} ${a.url}`))];
 const pick = async (el: HTMLSelectElement, value: string) => {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(el, value); el.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -79,7 +79,7 @@ const listAsks = () => asked.filter((a) => a.method === 'GET' && a.url.startsWit
 describe('the stories screen of a bound project', () => {
   it('⭐ lists the stories of the project (number · title · status in words), and every request is a row of the table', async () => {
     await show(P1, '첫 프로젝트');
-    expect(rows().map((r) => r.textContent)).toEqual(['11 · 첫 스토리대기', '12 · 둘째 스토리진행 중']);
+    expect(rows().map((r) => r.textContent)).toEqual(['첫 스토리11대기', '둘째 스토리12진행 중']);
     expect(q('paired-stories-project-name')?.textContent).toBe('첫 프로젝트');
     expect(listAsks()[0]!.get('project_id')).toBe(P1); expect(listAsks()[0]!.get('limit')).toBe('30');
     expect(notCarried()).toEqual([]);
@@ -132,9 +132,29 @@ describe('the stories screen of a bound project', () => {
     await act(async () => { (q('paired-stories-failed')!.querySelector('button') as HTMLButtonElement).click(); }); await settle();
     expect(rows()).toHaveLength(1);
     await act(async () => { q('paired-stories-more')!.click(); }); await settle();
-    expect(rows().map((r) => r.textContent)).toEqual(['11 · 첫 스토리대기', '12 · 둘째 스토리완료']);
+    expect(rows().map((r) => r.textContent)).toEqual(['첫 스토리11대기', '둘째 스토리12완료']);
     expect(listAsks().at(-1)!.get('cursor')).toBe('c2');
     expect(notCarried()).toEqual([]);
+  });
+});
+
+describe('the rows are the web\'s own parts (ds ListRow · the work list\'s status style), not a hand-drawn line', () => {
+  it('⭐ a row is a ds ListRow with the title, the number under it and the status word at its end; done and in-review are set apart as in the work list, the rest neutral', async () => {
+    answers['GET /api/stories'] = () => json({ data: [{ ...STORIES[0]!, status: 'done' }, { ...STORIES[1]!, status: 'in-review' }, { id: '77777777-7777-4777-8777-777777777773', title: '셋째', status: 'backlog', story_number: 13 }], meta: { hasMore: false, nextCursor: null } });
+    await show(P1, '첫 프로젝트');
+    expect(rows().every((r) => r.getAttribute('data-slot') === 'ds-list-row' && r.getAttribute('role') === 'button')).toBe(true);
+    expect(rows()[0]!.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent).toBe('11');
+    const cls = (i: number) => rows()[i]!.querySelector('[data-testid="paired-stories-row-status"]')!.className;
+    expect(cls(0)).toContain('text-ds-done'); expect(cls(0)).toContain('font-semibold');
+    expect(cls(1)).toContain('text-ds-ink-2'); expect(cls(1)).toContain('font-semibold');
+    expect(cls(2)).toContain('text-ds-ink-3'); expect(cls(2)).not.toContain('font-semibold');
+  });
+
+  it('a row opens by the keyboard too (Enter · space), as the work list\'s story rows do', async () => {
+    await show(P1, '첫 프로젝트');
+    await act(async () => { rows()[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }); await settle();
+    expect(asked.some((a) => a.method === 'GET' && a.url.startsWith(`/api/stories/${S2}`))).toBe(true);
+    expect(rows()[1]!.getAttribute('aria-pressed')).toBe('true');
   });
 });
 
@@ -198,6 +218,13 @@ describe('reading a story and changing its status — the one write', () => {
     await act(async () => { release(json({ data: { status: 'done' } })); }); await settle();
     expect(listAsks().at(-1)!.get('status')).toBe('in-progress');
     expect(listAsks().at(-1)!.get('project_id')).toBe(P1);
+  });
+
+  it('the reading pane stays open after a change (only another project · filter · search closes it)', async () => {
+    await read(); await move('done');
+    expect(q('paired-stories-move')).not.toBeNull();
+    await pick(q('paired-stories-filter') as HTMLSelectElement, 'in-progress');
+    expect(q('paired-stories-move')).toBeNull();
   });
 
   it('a change is not started while another one is on its way', async () => {

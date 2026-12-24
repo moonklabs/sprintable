@@ -11,8 +11,11 @@ import { Button } from '@/components/ds/button';
 import { EmptyState } from '@/components/ds/empty-state';
 import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
+import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
+import { STORY_STATUS_STYLE } from '@/components/work-list/story-status-style';
+import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/lib/db/client';
 import { parseCursorMeta } from '@/lib/pagination';
 
@@ -43,8 +46,8 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const [moving, setMoving] = useState(false);
   const [said, setSaid] = useState<{ tone: 'failed' | 'note' | 'info'; text: string } | null>(null);
   const seq = useRef(0);
-  const current = useRef({ chosen: projectId, asked: '', status: '' }); // (what the list is asked for NOW: an answer that comes late asks again for this, not for what was shown when the write began)
-  useEffect(() => { current.current = { chosen, asked, status }; });
+  const [refresh, setRefresh] = useState(0); // (a change that was written makes the list ask again — through the effect below, which always reads what is chosen NOW, never what was shown when the write began)
+  const shown = useRef('');
   const statusWord = (v: string | undefined): string | null => {
     switch (v) {
       case 'backlog': return t('chatOnlyStoryStatusBacklog');
@@ -91,7 +94,12 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
       setNext(page.nextCursor);
     } catch { if (mine === seq.current) setStories({ state: 'failed' }); }
   }, []);
-  useEffect(() => { if (chosen) { setOpen(null); setSaid(null); void ask(chosen, asked, status, null); } }, [chosen, asked, status, ask]);
+  useEffect(() => {
+    if (!chosen) return;
+    const key = `${chosen}\u0000${asked}\u0000${status}`;
+    if (key !== shown.current) { shown.current = key; setOpen(null); setSaid(null); } // (another project · filter · search closes the reading pane; a refresh after a change does not)
+    void ask(chosen, asked, status, null);
+  }, [chosen, asked, status, refresh, ask]);
 
   const onSearch = (e: FormEvent) => { e.preventDefault(); setAsked(typed.trim()); };
 
@@ -106,7 +114,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
       const json = (await res.json().catch(() => null)) as { data?: { violation?: unknown } } | null;
       setSaid(json?.data?.violation ? { tone: 'note', text: t('chatOnlyStoryStatusJump') } : { tone: 'info', text: t('chatOnlyStoryStatusSaved') });
       setReadKey((k) => k + 1);
-      const now = current.current; if (now.chosen) void ask(now.chosen, now.asked, now.status, null);
+      setRefresh((n) => n + 1);
     } catch { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusFailed') }); } finally { setMoving(false); }
   };
 
@@ -147,10 +155,18 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
                   const label = statusWord(s.status);
                   return (
                     <li key={s.id}>
-                      <Button type="button" variant={open?.id === s.id ? 'secondary' : 'quiet'} aria-current={open?.id === s.id ? 'true' : undefined} onClick={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }} data-testid="paired-stories-row" className="w-full justify-between gap-2">
-                        <span title={s.title} className="min-w-0 truncate">{s.story_number != null ? `${s.story_number} · ` : ''}{s.title || t('chatOnlyDocsUntitled')}</span>
-                        {label ? <span className="shrink-0 text-ds-small text-ds-ink-2" data-testid="paired-stories-row-status">{label}</span> : null}
-                      </Button>
+                      <ListRow
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={open?.id === s.id}
+                        selected={open?.id === s.id}
+                        onClick={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSaid(null); setOpen({ id: s.id, title: s.title }); } }}
+                        title={s.title || t('chatOnlyDocsUntitled')}
+                        subtitle={s.story_number != null ? String(s.story_number) : undefined}
+                        trailing={label ? <span className={cn('text-ds-small', STORY_STATUS_STYLE[s.status ?? ''] ?? 'text-ds-ink-3')} data-testid="paired-stories-row-status">{label}</span> : null}
+                        data-testid="paired-stories-row"
+                      />
                     </li>
                   );
                 })}
