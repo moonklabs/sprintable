@@ -122,10 +122,10 @@ describe('design-system.css — 밀도 · 그림자 · 움직임 이름 토큰',
     }).toEqual({ 'ds-control-sm': 40, 'ds-compact': 40, 'ds-control': 40, 'ds-touch': 44, 'ds-control-xl': 48, 'ds-control-xs': 24, 'ds-row': 56, 'ds-tag': 28, 'ds-tag-sm': 20, 'ds-bar': 64, 'ds-head': 80, 'ds-chat-row': 60, 'ds-nav-item': 240 });
   });
 
-  it('⭐그림자 없음(키트 규칙): popup · overlay 이름은 남고 값은 none — 칸은 1px 선과 면 색 차이로만 가른다', () => {
+  it('⭐그림자 없음(키트 규칙): popup · overlay 이름은 남고 값은 «안 보이는 그림자»(0 0 #0000) — 칸은 1px 선과 면 색 차이로만 가른다 · `none`이면 ring과 한 box-shadow 목록이 무효가 된다(story 5235)', () => {
     const dsVal = (n: string) => css.match(new RegExp(`--shadow-ds-${n}:\\s*([^;]+);`))![1]!.trim();
-    expect(dsVal('popup')).toBe('none');
-    expect(dsVal('overlay')).toBe('none');
+    expect(dsVal('popup')).toBe('0 0 #0000');
+    expect(dsVal('overlay')).toBe('0 0 #0000');
   });
 
   it('⭐움직임: 빠름 100ms · 움직임 줄이기 0 · 숨쉬기 2초 · 숨쉬기 모양은 Tailwind pulse와 같다(50%에서 투명도 0.5)', () => {
