@@ -133,3 +133,24 @@ describe('sidebar-nav-parts (4885) — 길잡이 줄·묶음 머리는 한 자�
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('NavRow — a window that answers the press itself (story 5228)', () => {
+  it('⭐ `onPress` gets the click (the window chooses the screen); without it the link is untouched', () => {
+    const got: string[] = [];
+    act(() => {
+      root.render(
+        <Frame>
+          <NavRow href="/x" label="문서" Icon={Home} isActive={false} navId="a" onPress={(e) => { e.preventDefault(); got.push('a'); }} />
+          <NavRow href="/y" label="대화" Icon={Home} isActive={false} navId="b" />
+        </Frame>,
+      );
+    });
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    act(() => { host.querySelector('[data-nav-id="a"]')!.dispatchEvent(ev); });
+    expect(got).toEqual(['a']); expect(ev.defaultPrevented).toBe(true);
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    act(() => { host.querySelector('[data-nav-id="b"]')!.dispatchEvent(plain); });
+    expect(got).toEqual(['a']); expect(plain.defaultPrevented).toBe(false);
+  });
+});
+

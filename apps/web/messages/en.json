@@ -6261,8 +6261,6 @@
     "chatOnlyCardElsewhere": "You can see this card on your main computer.",
     "chatOnlyDocElsewhere": "This document cannot be opened on this screen. You can see it on your main computer.",
     "chatOnlyTabsLabel": "Choose a screen",
-    "chatOnlyTabChats": "Chats",
-    "chatOnlyTabDocs": "Docs",
     "chatOnlyDocsList": "Documents",
     "chatOnlyDocsReading": "Reading a document",
     "chatOnlyDocsProject": "Project",
