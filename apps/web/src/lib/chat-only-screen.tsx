@@ -82,10 +82,20 @@ export function useChatOnlyScreen(): boolean {
 
 /**
  * story 5227 — is this page inside the phone app? Its web view puts one port on the page before any script runs (`PairedRoad`, moonklabs/sprintable-mobile › modules/paired-chat-view). There the message box waits for a tap
- * before the keyboard comes up, and no picture is sent (the phone's screen does not carry one yet). No browser and no Mac has the port.
+ * before the keyboard comes up, and no file is sent unless the app also carries bytes (`phoneCarriesBytes`, story 5233). No browser and no Mac has the port.
  */
 export function insidePhoneApp(): boolean {
   return typeof window !== 'undefined' && 'PairedRoad' in window;
+}
+
+/**
+ * story 5233 — can the phone app carry the bytes of a file over its port? The app (not the page) puts `PairedRoadCarries = { bytes: true }` on the page, frozen, the same way as `PairedRoad`: a phone app that does not know files has no such mark,
+ * and its page keeps no send button. Only this exact mark counts — an object that merely exists, or a truthy word, is not it.
+ */
+export function phoneCarriesBytes(): boolean {
+  if (typeof window === 'undefined') return false;
+  const mark = (window as { PairedRoadCarries?: { bytes?: unknown } }).PairedRoadCarries;
+  return typeof mark === 'object' && mark !== null && mark.bytes === true;
 }
 
 /** what the person asked for that this screen does not have: another screen of the app · sending a file */
