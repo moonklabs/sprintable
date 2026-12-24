@@ -64,6 +64,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   useEffect(() => { if (projectId === null) void askProjects(); }, [projectId, askProjects]);
 
   const seen = useRef<Map<string, string>>(new Map()); // the `updated_at` of each row of the first page, as the list last said it
+  const paging = useRef(0); // «more» questions that are on their way (a quiet read does not start over them: both share `seq`)
   const deep = useRef(false); // more than the first page of the list is loaded (counted on the pages, not on the rows: folders are left out of the rows)
   /**
    * `quiet` = a read again of a screen that is already shown: no «loading», and a failed read leaves the list as it was. `'peek'` = the person has loaded more pages than the first: the first page is read only to see which documents changed —
@@ -71,6 +72,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
    */
   const ask = useCallback(async (project: string, q: string, cursor: string | null, quiet: false | 'show' | 'peek' = false): Promise<Map<string, string> | null> => {
     const mine = ++seq.current;
+    if (cursor) paging.current += 1;
     if (!cursor && !quiet) { deep.current = false; setDocs({ state: 'loading' }); } // (a first page asked for on its own: nothing deeper is loaded any more)
     try {
       const params = new URLSearchParams({ project_id: project, limit: String(PAGE) });
@@ -93,6 +95,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       setNext(page.nextCursor);
       return was;
     } catch { if (mine === seq.current && !quiet) setDocs({ state: 'failed' }); return null; }
+    finally { if (cursor) paging.current -= 1; }
   }, []);
   useEffect(() => { if (chosen) { setOpen(null); setEditing(false); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
 
@@ -113,7 +116,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   useLayoutEffect(() => { now.current = { chosen, asked, open, editing, ready: docs.state === 'ready' }; }); // (layout: before any answer that arrives after this render can look at it)
   useWhenShownAgain(() => {
     const at = now.current;
-    if (!at.chosen || at.editing || !at.ready || projects.state !== 'ready') return; // (a list that is still loading or failed is the person's own «again» to press, not a quiet read's)
+    if (!at.chosen || at.editing || !at.ready || paging.current > 0 || projects.state !== 'ready') return; // (a list that is still loading or failed is the person's own «again» to press, not a quiet read's)
     const shown = at.open;
     void ask(at.chosen, at.asked, null, deep.current ? 'peek' : 'show').then((was) => {
       const cur = now.current;

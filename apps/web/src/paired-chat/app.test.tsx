@@ -1499,7 +1499,7 @@ describe('[SID:5228] AC7 shown again → read again', () => {
   const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, GAP_MS + 150)); }); };
   /** the list and the document as one moving thing: `state.at` is what another device's save moved */
   const answerMoving = () => {
-    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, folders: 0, dropFirst: false, hold: null as Promise<void> | null };
+    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, folders: 0, dropFirst: false, holdMore: null as Promise<void> | null, hold: null as Promise<void> | null };
     answerDocs();
     const base = extra['/api/docs']!;
     extra['/api/docs'] = (url, init) => {
@@ -1510,7 +1510,11 @@ describe('[SID:5228] AC7 shown again → read again', () => {
       if (state.paged) {
         const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...docRow(`PAGED-${from + i}`, `쪽 문서 ${from + i}`), slug: `paged-${from + i}`, updated_at: '2026-12-22T00:00:00Z' }));
         const folders = Array.from({ length: state.folders }, (_, i) => ({ ...docRow(`FOLDER-${i}`, `폴더 ${i}`), is_folder: true }));
-        if (q.get('cursor')) return json({ data: rows(30, 2), meta: { hasMore: false, nextCursor: null } });
+        if (q.get('cursor')) {
+          const more = () => json({ data: rows(30, 2), meta: { hasMore: false, nextCursor: null } });
+          const heldMore = state.holdMore; if (heldMore) { state.holdMore = null; return heldMore.then(more); }
+          return more();
+        }
         const first = [...folders, ...rows(0, 30 - state.folders)].filter((r) => !(state.dropFirst && r.id === 'PAGED-0'));
         return json({ data: first, meta: { hasMore: true, nextCursor: 'c1' } });
       }
@@ -1579,6 +1583,18 @@ describe('[SID:5228] AC7 shown again → read again', () => {
     await act(async () => { gate.go(); }); await settle();
     expect(document.querySelector('[data-testid="paired-docs-loading"]')).toBeNull();
     expect(docRows().length).toBeGreaterThan(0);
+  }, 15_000);
+
+  it('⭐a «more» question that is on its way is not cancelled by a read when the window is shown again', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    const gate = later(); state.holdMore = gate.p;
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    const lists = listReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists);
+    await act(async () => { gate.go(); }); await settle();
+    expect(docRows().length).toBe(32);
   }, 15_000);
 
   it('⭐an open document that is no longer on the first page of a paged list is read again (it is not «known» any more)', async () => {
