@@ -41,6 +41,7 @@ export function ListRow({ leading, leadingClassName, title, subtitle, trailing, 
   });
   // Fragment는 props를 받지 못해 모양 · 의미가 새므로 거부한다(타입도 요소만 받는다).
   if (asChild && (!isValidElement(children) || children.type === Fragment)) return null;
+  // ds 프리미티브 자신의 누르는 줄 = 진짜 단추 요소(raw-button 가드는 이 «문자열로 고른 요소»를 못 본다 — 그래서 여기에 적어 둔다).
   const Comp: ElementType = asChild ? Slot : press ? 'button' : 'div';
   const pressProps = press ? { type: 'button' as const, onClick: (e: MouseEvent<HTMLElement>) => { props.onClick?.(e); press(); } } : null;
   const needsHandCue = needsHand && needsHandLabel ? <span className="sr-only">{needsHandLabel}</span> : null;
