@@ -86,7 +86,7 @@ function StateBox({ tone, children }: { tone: 'muted' | 'error'; children: React
   );
 }
 
-function ImageView({ node, updateAttributes, selected }: ReactNodeViewProps) {
+export function ImageView({ node, updateAttributes, selected }: ReactNodeViewProps) {
   const t = useTranslations('docs');
   const { isResizing, imgRef, handleResizeStart } = useResize(updateAttributes);
 

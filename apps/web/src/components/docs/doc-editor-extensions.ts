@@ -49,7 +49,7 @@ export function createDocEditorExtensions(opts: DocEditorExtensionOptions): AnyE
     // Link 확장(상세는 story-mention.tsx 주석). 재구현 0 — 그 파일 하나에 설정을 모은다.
     EntityLinkExtension,
     CustomImageNode,
-    ...(opts.connected ? [] : [ImageUploadExtension]),
+    ImageUploadExtension.configure({ connected: !!opts.connected }),
     Highlight,
     TaskList,
     TaskItem.configure({ nested: true }),
