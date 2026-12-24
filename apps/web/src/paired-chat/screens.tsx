@@ -6,6 +6,7 @@ import ChatsPage from '@/app/(authenticated)/chats/page';
 import ConversationPage from '@/app/(authenticated)/chats/[conversation_id]/page';
 import { TopBar } from '@/components/nav/top-bar';
 import { PairedDocs } from './docs-screen';
+import { PairedStories } from './stories-screen';
 import type { PairedMe } from './app';
 
 // [SID:5229] The screens of a paired window — ONE list. The bottom bar (screen-bar.tsx) and the panels (app.tsx) both read it, so a screen is added in ONE place: one row here (+ its label in
@@ -35,4 +36,5 @@ export const PAIRED_SCREENS: readonly PairedScreen[] = [
     ),
   },
   { id: 'docs', nav: 'docs', render: ({ me }) => <PairedDocs projectId={me.project_id} projectName={me.project_name} /> },
+  { id: 'stories', nav: 'board', render: ({ me }) => <PairedStories projectId={me.project_id} projectName={me.project_name} /> },
 ];
