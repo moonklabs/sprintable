@@ -9,7 +9,7 @@
  * prints one JSON line            { web_commit, entry, files, file, bytes, sha256 }  ← the archive's own name · size · sha256: the values the app's pin takes
  *
  * manifest.json = { web_commit, entry, files: [{ path, content_type, bytes, sha256 }] } — every file but the manifest itself, sorted by path.
- * The out folder must not exist (or be empty), and the working tree must be clean: `web_commit` names what is inside. `--allow-dirty` is for tests; the commit then ends in `-dirty`.
+ * The out folder must not exist (or be empty) — if it holds anything the script stops with exit code 2 and one line naming the folder (it never writes into an old folder) — and the working tree must be clean: `web_commit` names what is inside. `--allow-dirty` is for tests; the commit then ends in `-dirty`.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,7 +25,11 @@ const allowDirty = args.includes('--allow-dirty');
 const target = args.find((a) => !a.startsWith('--'));
 if (!target) { console.error('usage: node scripts/build-paired-chat.mjs <out folder> [--allow-dirty]'); process.exit(2); }
 const out = path.resolve(target);
-if (fs.existsSync(out) && fs.readdirSync(out).length > 0) { console.error('the out folder is not empty'); process.exit(2); }
+// An old folder must never be mistaken for the new build (its files would carry an old build under the new commit's name): stop, name the folder, say what to do.
+if (fs.existsSync(out) && (!fs.statSync(out).isDirectory() || fs.readdirSync(out).length > 0)) {
+  console.error(`stop: ${out} already exists and holds files — delete it (and ${out}.tgz) and run again`);
+  process.exit(2);
+}
 const git = (...a) => execFileSync('git', ['-C', web, ...a], { encoding: 'utf8' }).trim();
 const dirty = git('status', '--porcelain') !== '';
 if (dirty && !allowDirty) { console.error('the working tree has changes: commit them first (web_commit must name what is inside)'); process.exit(2); }
