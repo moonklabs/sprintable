@@ -68,7 +68,7 @@ export function useEntityPicker(projectId: string | undefined, opts?: { docsOnly
       if (entityQuery) params.set('q', entityQuery);
       fetchWithAuth(docsOnly ? `/api/docs?${params}` : `/api/entities/search?${params}`)
         .then((r) => {
-          if (docsOnly && !r.ok) throw new Error('unreadable');
+          if (!r.ok) throw new Error('not ok'); // (a refusal is no list: the documents' picker says so below; the entities' picker keeps what it showed, as a failed read always did)
           return r.json();
         })
         .then((json: unknown) => {
