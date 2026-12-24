@@ -58,7 +58,7 @@ import { applyKnownBlockAnswers, onChatBlockAnswered, withBlockAnswer } from '@/
 import { announceChatMessageDeleted, knownDeletedAt, onChatMessageDeleted, tombstoneKnownDeleted, withMessageTombstoned } from '@/lib/chat-message-deleted';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { fetchWithAuth } from '@/lib/db/client';
-import { insidePhoneApp, useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { insidePhoneApp, phoneCarriesBytes, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { onChatMessageUpdated, withMessageRefreshed } from '@/lib/chat-message-updated';
 import { actorRowLabels } from '@/lib/member-display';
 import { useChatRail } from '@/app/(authenticated)/chats/chat-rail-context';
@@ -1682,7 +1682,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
             <ChatInput
               threadId={threadId}
               onSend={handleSend}
-              onUploadFile={chatOnly && insidePhoneApp() ? undefined : handleUploadFile}
+              onUploadFile={chatOnly && insidePhoneApp() && !phoneCarriesBytes() ? undefined : handleUploadFile}
               projectId={projectId}
               commandTargets={commandTargets}
               placeholder={chatOnly ? t('chatOnlyInputPlaceholder') : isMobile ? t('inputPlaceholderMobile') : t('inputPlaceholderFull')}
