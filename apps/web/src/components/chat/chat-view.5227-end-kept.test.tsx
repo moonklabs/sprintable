@@ -88,6 +88,21 @@ describe('the end of a room stays in view (5227)', () => {
   });
 });
 
+describe('files inside the phone app (5233 W1)', () => {
+  const carries = (v: unknown) => { Object.defineProperty(window, 'PairedRoadCarries', { value: v, configurable: true, writable: true }); };
+  afterEach(() => { delete (window as { PairedRoadCarries?: unknown }).PairedRoadCarries; });
+  it('⭐the send button is there only when the app says it carries bytes: no mark, an empty mark, a word that is truthy, a false — none', async () => {
+    for (const mark of [undefined, {}, { bytes: 'true' }, { bytes: 1 }, { bytes: false }, null]) {
+      (window as { PairedRoad?: unknown }).PairedRoad = {}; if (mark !== undefined) carries(mark); await mount(); expect(box.upload).toBeUndefined();
+      await act(async () => { root.unmount(); }); root = createRoot(container); delete (window as { PairedRoadCarries?: unknown }).PairedRoadCarries;
+    }
+    (window as { PairedRoad?: unknown }).PairedRoad = {}; carries({ bytes: true }); await mount(); expect(typeof box.upload).toBe('function');
+  });
+  it('the mark without the phone port gives nothing new (a browser · the second Mac keep what they had)', async () => {
+    carries({ bytes: true }); await mount(false); expect(typeof box.upload).toBe('function');
+  });
+});
+
 describe('pictures inside the phone app (5227)', () => {
   it('⭐the phone app\'s page offers none; the second Mac\'s does, and a browser with a port of that name but the whole app too', async () => {
     (window as { PairedRoad?: unknown }).PairedRoad = {}; await mount(); expect(box.upload).toBeUndefined();
