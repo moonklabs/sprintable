@@ -30,6 +30,7 @@ describe('SwitcherTriggerFace', () => {
     expect(container.textContent).toBe('뭉Sprintable'.replace('뭉', '뭉뭉클랩'));
     await act(async () => { root.render(<div data-testid="b"><SwitcherTriggerFace projectName="Sprintable" /></div>); });
     expect(container.textContent).toBe('Sprintable');
+    expect(container.querySelector('.bg-brand')).toBeNull(); // no initial square at all
     await act(async () => { root.render(<div><SwitcherTriggerFace orgName="뭉클랩" projectName={null} /></div>); }); // (while a switch is pending the project name is not given)
     expect(container.textContent).toBe('뭉뭉클랩');
   });
@@ -61,6 +62,21 @@ describe('SwitcherProjectGroup', () => {
     const newLine = [...menu.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent?.trim() === nav.switcherNewProject) as HTMLElement;
     await act(async () => { newLine.click(); });
     expect(onNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('⭐ an organization header with no settings handler draws no gear (a gear that does nothing is not drawn)', async () => {
+    const menu = await openGroup(<SwitcherProjectGroup orgName="뭉클랩" projects={LINES} onPick={() => {}} />);
+    expect(menu.textContent).toContain('뭉클랩');
+    expect(menu.querySelector('button')).toBeNull();
+  });
+
+  it('⭐ a disabled group presses nothing (the lines are marked disabled and onPick is not called)', async () => {
+    const onPick = vi.fn();
+    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} disabled onPick={onPick} />);
+    const first = menu.querySelectorAll('[role="menuitem"]')[0] as HTMLElement;
+    expect(first.hasAttribute('data-disabled') || first.getAttribute('aria-disabled') === 'true').toBe(true);
+    await act(async () => { first.click(); });
+    expect(onPick).not.toHaveBeenCalled();
   });
 
   it('a gear handler with no organization name draws no gear (the gear lives in the header)', async () => {
