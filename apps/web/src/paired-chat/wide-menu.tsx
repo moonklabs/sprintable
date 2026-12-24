@@ -2,6 +2,8 @@
 
 import { NavRail } from '@/components/nav/nav-rail';
 import { NavRow } from '@/components/nav/sidebar-nav-parts';
+import { LIST_COLUMN_CONTENT, LIST_COLUMN_FRAME, LIST_COLUMN_GROUP, LIST_COLUMN_MENU } from '@/components/nav/list-column';
+import { cn } from '@/lib/utils';
 import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarMenu } from '@/components/ui/sidebar';
 import { DEPTH1_ITEMS, DEPTH1_IDS, type Depth1Id } from '@/lib/nav-depth1';
 import { ROUTE_PLACEMENT } from '@/lib/nav-placement';
@@ -44,11 +46,11 @@ export function PairedWideMenu({ screens, active, onPick, labelOf }: { screens: 
         onPlace={(id) => { const first = screens.find((s) => placeOf(s) === id); if (first) onPick(first.id); }}
       />
       {/* the list column: same frame as the shell's (app-sidebar.tsx) — the icon bar holds the left edge, the column stands to the right of it */}
-      <Sidebar variant="inset" collapsible="offcanvas" className="data-[side=left]:left-14 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(3.5rem-var(--sidebar-width))]">
-        <SidebarContent className="scrollbar-visible pt-3">
-          <SidebarGroup className="p-0">
+      <Sidebar variant="inset" collapsible="offcanvas" className={LIST_COLUMN_FRAME}>
+        <SidebarContent className={cn(LIST_COLUMN_CONTENT, 'pt-3')}>
+          <SidebarGroup className={LIST_COLUMN_GROUP}>
             <SidebarGroupContent>
-              <SidebarMenu className="gap-1" data-testid="paired-list-column" data-depth1-slot={place}>
+              <SidebarMenu className={LIST_COLUMN_MENU} data-testid="paired-list-column" data-depth1-slot={place}>
                 {rows.map((s) => (
                   <NavRow
                     key={s.id}
