@@ -64,9 +64,9 @@ describe('v3 3화면 — 최상위 div가 v3-shell-root 클래스를 부착한�
 describe('mobile-tab-bar.tsx — nav 높이가 --mobile-tab-bar-h 토큰을 참조한다', () => {
   it('h-16 같은 하드코딩이 아니라 h-[var(--mobile-tab-bar-h)]를 쓴다', () => {
     // story 5229: the bar's frame is drawn once (phone-bar.tsx) and MobileTabBar takes it from there
-    expect(read('src/components/nav/phone-bar.tsx')).toContain('h-[var(--mobile-tab-bar-h)]');
+    expect(read('src/components/nav/phone-bar.tsx')).toMatch(/PHONE_BAR_FRAME = '[^']*\bh-\[var\(--mobile-tab-bar-h\)\]/);
     const content = read('src/components/nav/mobile-tab-bar.tsx');
-    expect(content).toContain('PHONE_BAR_FRAME');
+    expect(content).toMatch(/<nav[^>]*\n?[^>]*className=\{cn\(PHONE_BAR_FRAME,/);
     expect(content).not.toMatch(/<nav[^>]*className=["'`][^"'`]*\bh-16\b/);
   });
 });
