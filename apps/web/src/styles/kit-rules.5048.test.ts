@@ -102,9 +102,9 @@ describe('키트 규칙 ① 크기 · 여백 — 간격 단계 · 조작 높이 
     expect(radius('circle')).toBeGreaterThanOrEqual(999);
   });
 
-  it('⭐그림자 없음: popup · overlay 모두 none', () => {
-    expect(themeStatic).toMatch(/--shadow-ds-popup:\s*none;/);
-    expect(themeStatic).toMatch(/--shadow-ds-overlay:\s*none;/);
+  it('⭐그림자 없음: popup · overlay 모두 «안 보이는 그림자»(0 0 #0000) — `none`이 아니다(story 5235)', () => {
+    expect(themeStatic).toMatch(/--shadow-ds-popup:\s*0 0 #0000;/);
+    expect(themeStatic).toMatch(/--shadow-ds-overlay:\s*0 0 #0000;/);
   });
 });
 
@@ -160,14 +160,22 @@ describe('키트 규칙 — 글자 내림: 가장 작은 글자 12 · 폰 입력
 
 describe('키트 규칙 ③a — 그림자 0 · 정의 한 곳', () => {
   const globalsCss = readFileSync(join(__dirname, '..', 'app', 'globals.css'), 'utf8');
-  it('⭐Tailwind 그림자 단 xs · sm · md · lg · xl · 2xl은 none — 호출부 `shadow-*`가 그대로 «없음»을 읽는다', () => {
-    for (const n of ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl']) expect(new RegExp(`--shadow-${n}:\\s*none;`).test(themeStatic), n).toBe(true);
+  it('⭐Tailwind 그림자 단 xs · sm · md · lg · xl · 2xl은 «안 보이는 그림자»(0 0 #0000) — 호출부 `shadow-*`가 «없음»을 읽되 ring과 한 목록을 무효로 만들지 않는다(story 5235)', () => {
+    for (const n of ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl']) expect(new RegExp(`--shadow-${n}:\\s*0 0 #0000;`).test(themeStatic), n).toBe(true);
   });
-  it('⭐옛 elevation 변수 셋(--elev-overlay · card · inset)은 라이트 · 다크 모두 none', () => {
+  it('⭐옛 elevation 변수 셋(--elev-overlay · card · inset)은 라이트 · 다크 모두 «안 보이는 그림자»(0 0 #0000) — `none`이면 ring-1과 한 box-shadow 목록이 무효가 돼 머리선이 사라진다(story 5235)', () => {
     for (const n of ['overlay', 'card', 'inset']) {
-      const all = [...globalsCss.matchAll(new RegExp(`--elev-${n}:\\s*([^;]*);`, 'g'))].map((m) => m[1]!.trim().split(' ')[0]);
+      const all = [...globalsCss.matchAll(new RegExp(`--elev-${n}:\\s*([^;]*);`, 'g'))].map((m) => m[1]!.trim());
       expect(all.length, n).toBeGreaterThanOrEqual(2);
-      expect(all.every((v) => v === 'none'), `${n}: ${all.join(' | ')}`).toBe(true);
+      expect(all.every((v) => v === '0 0 #0000'), `${n}: ${all.join(' | ')}`).toBe(true);
     }
+  });
+  it('⭐그림자 «없음»을 `none`으로 쓰는 토큰이 없다 — 어느 --shadow-* · --elev-*도 `none`이면 그 클래스에 ring이 붙는 순간 머리선이 사라진다(story 5235)', () => {
+    // an explicit list of the tokens that end up in a box-shadow list (not a pattern: `--shadow-color` and the like are not shadow lists)
+    const names = ['--elev-overlay', '--elev-card', '--elev-inset', '--shadow-ds-popup', '--shadow-ds-overlay', ...['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl'].map((n) => `--shadow-${n}`)];
+    const none = (src: string) => names.filter((n) => new RegExp(`${n.replace(/[-]/g, '\\-')}:\\s*none(?![\\w-])`).test(src));
+    expect(none(css)).toEqual([]);
+    expect(none(globalsCss)).toEqual([]);
+    for (const n of names) expect(css.includes(`${n}:`) || globalsCss.includes(`${n}:`), `${n} is defined`).toBe(true);
   });
 });
