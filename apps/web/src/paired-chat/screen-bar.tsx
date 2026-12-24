@@ -15,8 +15,8 @@ export function PairedScreenBar({ screens, label, labelOf }: { screens: readonly
     <TabsPrimitive.List
       aria-label={label}
       data-testid="paired-screen-bar"
-      // the height is the web's one token (globals.css `.dashboard-shell-root`: 4rem; 0 while the keyboard is up) — the bottom edge of a phone is kept clear inside the bar, not added to it
-      className="flex h-[var(--mobile-tab-bar-h)] shrink-0 border-t border-ds-line bg-ds-surface pb-[env(safe-area-inset-bottom)] max-lg:kbd:hidden lg:order-first lg:h-ds-control lg:justify-start lg:gap-ds-4 lg:border-b lg:border-t-0 lg:px-ds-4 lg:pb-0"
+      // the cells keep the web's one height token (globals.css `.dashboard-shell-root`: 4rem — 4rem = 64 px, over the 44 touch floor) and the bottom edge of a phone (the gesture bar) is ADDED under them, so the cells are never squeezed by it
+      className="flex h-[calc(var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))] shrink-0 border-t border-ds-line bg-ds-surface pb-[env(safe-area-inset-bottom,0px)] max-lg:kbd:hidden lg:order-first lg:h-ds-control lg:touch:h-ds-touch lg:justify-start lg:gap-ds-4 lg:border-b lg:border-t-0 lg:px-ds-4 lg:pb-0"
     >
       {screens.map(({ id, labelKey, Icon }) => (
         <TabsPrimitive.Tab

@@ -1233,6 +1233,8 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     for (const c of cells()) { expect(c.className).toContain('data-active:font-semibold'); expect(c.className).toContain('data-active:text-ds-action-text'); } // (colour + weight, as the primitive lights the one cell: `data-active`)
     expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false]);
     expect(bar()!.parentElement!.lastElementChild).toBe(bar());
+    for (const panel of document.querySelectorAll('[role="tabpanel"]')) expect(panel.contains(bar()), 'the bar is not inside a screen: it is under all of them').toBe(false);
+    expect(shell().contains(bar()) && bar()!.parentElement!.parentElement === shell()).toBe(true); // (a direct child of the page frame's column: under the page, not nested in it)
     expect(bar()!.getAttribute('aria-label')).toBe('화면 고르기');
   });
 
@@ -1256,13 +1258,23 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
   it('⭐ the keyboard folds the bar (`kbd`), the keyboard watcher is mounted, and the bar is for a phone: a wide window has the same cells in a row above the page', async () => {
     await open('/chats');
     expect(bar()!.className).toContain('max-lg:kbd:hidden'); expect(bar()!.className).toContain('lg:order-first');
-    expect(fs.readFileSync(path.resolve(import.meta.dirname, 'app.tsx'), 'utf8')).toContain('<KeyboardOpenWatcher />');
+    // the watcher is really mounted in this window: a text field has the focus and the visible height drops under 80% → `<html data-keyboard-open>` (what `kbd:` reads)
+    const field = document.createElement('textarea'); document.body.appendChild(field); field.focus();
+    const rest = window.innerHeight; Object.defineProperty(window, 'innerHeight', { configurable: true, value: Math.floor(rest * 0.5) });
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(document.documentElement.hasAttribute('data-keyboard-open')).toBe(true);
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: rest });
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(document.documentElement.hasAttribute('data-keyboard-open')).toBe(false);
+    field.remove();
   });
 
   it('⭐ the page counts the web\'s own bar token, and the dock\'s lines stand above the message box AND the bar', async () => {
     await open('/chats');
     expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe(''); // (the global 4rem — 0 while the keyboard is up — is the one in use)
-    expect(shell().className).toContain('max-lg:[--bottom-dock-inset:calc(7rem+var(--mobile-tab-bar-h))]');
+    expect(shell().className).toContain('max-lg:[--bottom-dock-inset:calc(7rem+var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))]');
+    expect(bar()!.className).toContain('h-[calc(var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))]'); // (the gesture bar is added UNDER the 64 px cells, not taken out of them)
+    expect(bar()!.className).toContain('lg:touch:h-ds-touch'); // (a wide window with a finger keeps the 44 floor)
   });
 
   it('⭐ ONE screen has no bar (nothing to choose) and keeps the old frame; the registry is the only list: a third row is a third cell and its panel', async () => {

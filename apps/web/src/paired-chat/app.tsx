@@ -33,7 +33,7 @@ export interface PairedMe { id: string; org_id: string; project_id: string | nul
 const FRAME = { '--mobile-tab-bar-h': 'env(safe-area-inset-bottom, 0px)', '--shell-inset': '0px', '--bottom-dock-inset': '7rem' } as CSSProperties;
 // [SID:5229] With the screen bar under the page (two or more screens) the page's height counts the web's own bar token (4rem, 0 while the keyboard is up: globals.css), and the dock's lines stand above the message box AND the bar
 const FRAME_BAR = { '--shell-inset': '0px' } as CSSProperties;
-const BAR_DOCK = 'max-lg:[--bottom-dock-inset:calc(7rem+var(--mobile-tab-bar-h))] lg:[--bottom-dock-inset:7rem]';
+const BAR_DOCK = 'max-lg:[--bottom-dock-inset:calc(7rem+var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))] lg:[--bottom-dock-inset:7rem]';
 
 /** a press that leads out of the chat pages is always answered */
 function ElsewhereToast() {
