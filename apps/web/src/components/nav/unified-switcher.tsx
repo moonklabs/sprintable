@@ -6,21 +6,18 @@ import { Loader2, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { SidebarMenuButton } from '@/components/ui/sidebar';
 import { CreateOrganizationDialog } from '@/components/nav/create-organization-dialog';
 import { CreateProjectDialog } from '@/components/nav/create-project-dialog';
 import { useUnifiedSwitcher, withSwitchedSlugs, type OrgSwitcherItem, type ProjectSwitcherItem } from '@/hooks/use-unified-switcher';
 import { orgRoleLabel } from '@/lib/org-member-role';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { registerNewProjectOwner } from '@/components/nav/new-project-owner';
-import { OrgInitial, SwitcherProjectGroup, SwitcherTriggerFace } from '@/components/nav/project-switcher-parts';
+import { OrgInitial, SwitcherMenuFrame, SwitcherProjectGroup, SwitcherTrigger } from '@/components/nav/project-switcher-parts';
 
 // story #2076: 로직(withSwitchedSlugs 포함)이 hooks/use-unified-switcher.ts로 이동했다 —
 // 사이드바(UnifiedSwitcher, ≥1024)와 신규 ContextSwitcherChip(top-bar 칩+바텀시트, <1024)이
@@ -57,7 +54,7 @@ export function SwitcherMenuContent({ s, align = 'start', className }: { s: Retu
   const tCommon = useTranslations('common');
   const tSettings = useTranslations('settings');
   return (
-    <DropdownMenuContent className={cn('w-auto min-w-64 [-webkit-app-region:no-drag]', className)} align={align} side="bottom" sideOffset={4}>
+    <SwitcherMenuFrame align={align} className={cn('[-webkit-app-region:no-drag]', className)}>
       {/* 현재 조직 — the seen part is project-switcher-parts.tsx (story 5233); s.currentOrgProjects = the canon read just now with X-Org-Id (story #2093), not the raw projects prop */}
       <SwitcherProjectGroup
         orgName={s.displayOrg}
@@ -125,7 +122,7 @@ export function SwitcherMenuContent({ s, align = 'start', className }: { s: Retu
         <Plus className="size-ds-icon-sm" />
         <span className="text-sm">{t('switcherNewOrganization')}</span>
       </DropdownMenuItem>
-    </DropdownMenuContent>
+    </SwitcherMenuFrame>
   );
 }
 
@@ -146,14 +143,7 @@ export function UnifiedSwitcher({
   return (
     <>
       <DropdownMenu open={s.open} onOpenChange={s.setOpen}>
-        <DropdownMenuTrigger
-          disabled={s.pending}
-          render={
-            <SidebarMenuButton size="lg" className={cn('h-auto min-h-ds-control-xl w-full', className)}>
-              <SwitcherTriggerFace orgName={s.displayOrg} projectName={s.pending ? null : s.displayProject} />
-            </SidebarMenuButton>
-          }
-        />
+        <SwitcherTrigger disabled={s.pending} className={className} orgName={s.displayOrg} projectName={s.pending ? null : s.displayProject} />
         <SwitcherMenuContent s={s} />
       </DropdownMenu>
 

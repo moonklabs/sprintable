@@ -46,7 +46,9 @@ describe('5158 body-role text is the body size (14), not 12/13', () => {
   });
 
   it('the sidebar switcher trigger is tall enough for its 14 + 13 two-line stack (min 48, grows with content) and a toolbar button never wraps its label', () => {
-    expect(lineWith(read('components/nav/unified-switcher.tsx'), '<SidebarMenuButton size="lg"')).toMatch(/h-auto min-h-ds-control-xl/);
+    // story 5233: the trigger's frame moved into the switcher's parts (the list column's switcher and the stories cell press the same one) — the height rule is read where it now lives, and the body still uses that frame
+    expect(lineWith(read('components/nav/project-switcher-parts.tsx'), '<SidebarMenuButton size="lg"')).toMatch(/h-auto min-h-ds-control-xl/);
+    expect(lineWith(read('components/nav/unified-switcher.tsx'), '<SwitcherTrigger ')).toMatch(/className=\{className\}/);
     const btn = lineWith(read('components/docs/doc-editor.tsx'), 'rounded-lg border px-2.5 py-1');
     expect(btn).toMatch(/shrink-0 whitespace-nowrap/);
   });

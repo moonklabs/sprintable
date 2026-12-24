@@ -14,9 +14,8 @@ import { Input } from '@/components/ds/input';
 import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { SidebarMenuButton } from '@/components/ui/sidebar';
-import { SwitcherProjectGroup, SwitcherTriggerFace } from '@/components/nav/project-switcher-parts';
+import { DropdownMenu } from '@/components/ui/dropdown-menu';
+import { SwitcherMenuFrame, SwitcherProjectGroup, SwitcherTrigger } from '@/components/nav/project-switcher-parts';
 import { STORY_STATUS_STYLE } from '@/components/work-list/story-status-style';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/lib/db/client';
@@ -138,21 +137,15 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
         {/* the project: the web's project switcher, its seen parts (components/nav/project-switcher-parts.tsx — the list column's switcher draws the same ones); the lines are the person's own (GET /api/projects), a press chooses
             the project WHOSE stories this cell shows (the project the window is connected to does not change). No organization name, settings gear, «새 프로젝트», other organization or «새 조직» is given, so none is drawn. */}
         <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuButton size="lg" className="h-auto min-h-ds-control-xl w-full" aria-label={t('chatOnlyDocsProject')} data-testid="paired-stories-project">
-                <SwitcherTriggerFace projectName={projects.value.find((p) => p.id === chosen)?.name ?? ''} />
-              </SidebarMenuButton>
-            }
-          />
-          <DropdownMenuContent className="w-auto min-w-64" align="start" side="bottom" sideOffset={4}>
+          <SwitcherTrigger projectName={projects.value.find((p) => p.id === chosen)?.name ?? ''} aria-label={t('chatOnlyDocsProject')} data-testid="paired-stories-project" />
+          <SwitcherMenuFrame>
             <SwitcherProjectGroup
               projects={projects.value.map((p) => ({ projectId: p.id, projectName: p.name }))}
               currentProjectId={chosen}
               labels={{ loading: tCommon('loading'), orgSettings: tNav('switcherOrgSettingsAria'), newProject: tNav('switcherNewProject') }}
               onPick={(id) => { setChosen(id); setAsked(''); setTyped(''); setStatus(''); }}
             />
-          </DropdownMenuContent>
+          </SwitcherMenuFrame>
         </DropdownMenu>
         <NativeSelect aria-label={t('chatOnlyStoriesStatusFilter')} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="paired-stories-filter">
           <option value="">{t('chatOnlyStoriesStatusAll')}</option>

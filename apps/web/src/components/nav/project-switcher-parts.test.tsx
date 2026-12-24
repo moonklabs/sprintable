@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import koMessages from '../../../messages/ko.json';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { SwitcherProjectGroup, SwitcherTriggerFace } from './project-switcher-parts';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import { SwitcherMenuFrame, SwitcherProjectGroup, SwitcherTrigger, SwitcherTriggerFace } from './project-switcher-parts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const nav = koMessages.nav as Record<string, string>;
@@ -98,3 +99,47 @@ describe('SwitcherProjectGroup', () => {
     expect(menu.querySelector('button')).toBeNull();
   });
 });
+
+describe('the two frames (trigger · menu) — one frame for the list column and the stories cell', () => {
+  async function openFramed(trigger: React.ReactNode, frame: (children: React.ReactNode) => React.ReactNode) {
+    await act(async () => {
+      root.render(withIntl(<SidebarProvider open={false}><DropdownMenu>{trigger}{frame(<SwitcherProjectGroup labels={LABELS} projects={LINES} onPick={() => {}} />)}</DropdownMenu></SidebarProvider>));
+    });
+    await act(async () => { (container.querySelector('[data-sidebar="menu-button"]') as HTMLElement).click(); });
+    await settle();
+  }
+
+  it('⭐ the trigger is the sidebar\'s large menu button (full width, at least the control height) around the face, and the extra props land on that button', async () => {
+    await openFramed(<SwitcherTrigger projectName="Sprintable" aria-label="프로젝트" data-testid="trig" />, (c) => <SwitcherMenuFrame>{c}</SwitcherMenuFrame>);
+    const button = container.querySelector('[data-testid="trig"]') as HTMLElement;
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('data-sidebar')).toBe('menu-button');
+    expect(button.getAttribute('data-size')).toBe('lg');
+    expect(button.getAttribute('aria-label')).toBe('프로젝트');
+    expect(button.className).toContain('h-auto');
+    expect(button.className).toContain('min-h-ds-control-xl');
+    expect(button.className).toContain('w-full');
+    expect(button.textContent).toBe('Sprintable');
+  });
+
+  it('the trigger\'s own className is added to the frame\'s, and disabled shuts the press', async () => {
+    await act(async () => { root.render(withIntl(<SidebarProvider open={false}><DropdownMenu><SwitcherTrigger projectName="P" className="extra-x" disabled /></DropdownMenu></SidebarProvider>)); });
+    const button = container.querySelector('[data-sidebar="menu-button"]') as HTMLButtonElement;
+    expect(button.className).toContain('extra-x');
+    expect(button.className).toContain('min-h-ds-control-xl');
+    expect(button.disabled).toBe(true);
+  });
+
+  it('⭐ the menu frame is at least 16rem wide (w-auto · min-w-64), opens under the trigger, and takes only what the caller adds as className', async () => {
+    await openFramed(<SwitcherTrigger projectName="P" />, (c) => <SwitcherMenuFrame className="only-for-the-body">{c}</SwitcherMenuFrame>);
+    const menu = document.body.querySelector('[data-slot="dropdown-menu-content"]') as HTMLElement;
+    expect(menu.className).toContain('w-auto');
+    expect(menu.className).toContain('min-w-64');
+    expect(menu.className).toContain('only-for-the-body');
+    const positioner = menu.parentElement as HTMLElement;
+    expect(positioner.getAttribute('data-side')).toBe('bottom');
+    expect(positioner.getAttribute('data-align')).toBe('start');
+    expect(menu.textContent).toContain('첫 프로젝트');
+  });
+});
+

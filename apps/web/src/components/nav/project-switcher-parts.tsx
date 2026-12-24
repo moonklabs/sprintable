@@ -1,8 +1,11 @@
 'use client';
 
 import { firstGraphemes } from '@/lib/first-graphemes';
+import type { ComponentProps } from 'react';
 import { Check, ChevronDown, Loader2, Plus, Settings } from 'lucide-react';
-import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { SidebarMenuButton } from '@/components/ui/sidebar';
 
 /**
  * story 5233 (the project switcher taken apart): the SEEN parts of the project switcher, written once, with no hook and no request — they draw only the values they are given.
@@ -50,6 +53,35 @@ export function SwitcherTriggerFace({ orgName, projectName }: { orgName?: string
       </span>
       <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
     </>
+  );
+}
+
+/**
+ * The trigger's frame: the sidebar's large menu button around the face — the list column's switcher and the stories cell press the same one. What only one of them needs (a name for the
+ * press, a test id, the list column's own `className`) comes in as extra props / `className`; `disabled` shuts the press (the list column while an organization switches).
+ */
+export function SwitcherTrigger({ orgName, projectName, disabled, className, ...rest }: { orgName?: string | null; projectName?: string | null; disabled?: boolean } & Omit<ComponentProps<typeof SidebarMenuButton>, 'size' | 'children' | 'disabled'>) {
+  return (
+    <DropdownMenuTrigger
+      disabled={disabled}
+      render={
+        <SidebarMenuButton size="lg" className={cn('h-auto min-h-ds-control-xl w-full', className)} {...rest}>
+          <SwitcherTriggerFace orgName={orgName} projectName={projectName} />
+        </SidebarMenuButton>
+      }
+    />
+  );
+}
+
+/**
+ * The menu's frame: the width (at least 16rem, as wide as its lines) and the place (under the trigger, 4px off) — one frame for the list column's menu, the top bar's crumbs and the stories cell.
+ * What only the desktop app's top bar needs (not being a window-drag area) comes in as `className`.
+ */
+export function SwitcherMenuFrame({ align = 'start', className, children }: { align?: 'start' | 'center' | 'end'; className?: string; children: React.ReactNode }) {
+  return (
+    <DropdownMenuContent className={cn('w-auto min-w-64', className)} align={align} side="bottom" sideOffset={4}>
+      {children}
+    </DropdownMenuContent>
   );
 }
 
