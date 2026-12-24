@@ -1,9 +1,8 @@
 'use client';
 
-import { firstGraphemes } from '@/lib/first-graphemes';
 import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
-import { Check, ChevronDown, Loader2, Plus, Settings } from 'lucide-react';
+import { Loader2, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -21,6 +20,7 @@ import { useUnifiedSwitcher, withSwitchedSlugs, type OrgSwitcherItem, type Proje
 import { orgRoleLabel } from '@/lib/org-member-role';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { registerNewProjectOwner } from '@/components/nav/new-project-owner';
+import { OrgInitial, SwitcherProjectGroup, SwitcherTriggerFace } from '@/components/nav/project-switcher-parts';
 
 // story #2076: 로직(withSwitchedSlugs 포함)이 hooks/use-unified-switcher.ts로 이동했다 —
 // 사이드바(UnifiedSwitcher, ≥1024)와 신규 ContextSwitcherChip(top-bar 칩+바텀시트, <1024)이
@@ -34,14 +34,6 @@ interface UnifiedSwitcherProps {
   projects: ProjectSwitcherItem[];
   currentProjectId?: string;
   className?: string;
-}
-
-function OrgInitial({ name }: { name: string }) {
-  return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-brand text-micro font-semibold text-brand-foreground">
-      {firstGraphemes(name, 1).toUpperCase()}
-    </span>
-  );
 }
 
 /**
@@ -66,52 +58,17 @@ export function SwitcherMenuContent({ s, align = 'start', className }: { s: Retu
   const tSettings = useTranslations('settings');
   return (
     <DropdownMenuContent className={cn('w-auto min-w-64 [-webkit-app-region:no-drag]', className)} align={align} side="bottom" sideOffset={4}>
-      {/* 현재 조직 */}
-      <DropdownMenuGroup>
-        <div className="flex items-center justify-between px-2 py-1.5">
-          <DropdownMenuLabel className="p-0 text-editorial-meta font-semibold text-muted-foreground uppercase tracking-wide">
-            <span className="flex items-center gap-1.5">
-              <OrgInitial name={s.displayOrg} />
-              {s.displayOrg}
-            </span>
-          </DropdownMenuLabel>
-          <button
-            type="button"
-            onClick={() => { window.location.href = flatHref('/settings?tab=organization'); }}
-            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={t('switcherOrgSettingsAria')}
-          >
-            <Settings className="h-3 w-3" />
-          </button>
-        </div>
-        {/* story #2093 후속 — s.currentOrgProjects(X-Org-Id로 방금 조회한 정본)를 쓴다.
-            raw projects prop은 서버 /me/memberships가 JWT "현재 org" 클레임 스코프라
-            URL org와 계정 상태 org가 갈리면(cross-org 진입) 다른 org의 프로젝트를
-            이 org 소속인 것처럼 보여줄 수 있다. */}
-        {s.currentOrgLoading && (
-          <div className="flex items-center gap-2 px-5 py-1.5 text-sm text-muted-foreground">
-            <Loader2 className="size-ds-icon-sm animate-spin" />
-            <span>{tCommon('loading')}</span>
-          </div>
-        )}
-        {s.currentOrgProjects.map((project) => (
-          <DropdownMenuItem
-            key={project.projectId}
-            disabled={s.pending}
-            className="pl-5"
-            onClick={() => void s.switchProject(project.projectId)}
-          >
-            <span className="flex-1 truncate text-sm">{project.projectName}</span>
-            {project.projectId === s.currentProjectId && (
-              <Check className="size-ds-icon-sm shrink-0 text-primary" />
-            )}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuItem className="pl-5 text-muted-foreground" onClick={() => s.setCreateProjectOpen(true)}>
-          <Plus className="size-ds-icon-sm" />
-          <span className="text-sm">{t('switcherNewProject')}</span>
-        </DropdownMenuItem>
-      </DropdownMenuGroup>
+      {/* 현재 조직 — the seen part is project-switcher-parts.tsx (story 5233); s.currentOrgProjects = the canon read just now with X-Org-Id (story #2093), not the raw projects prop */}
+      <SwitcherProjectGroup
+        orgName={s.displayOrg}
+        projects={s.currentOrgProjects}
+        currentProjectId={s.currentProjectId}
+        loading={s.currentOrgLoading}
+        disabled={s.pending}
+        onPick={(projectId) => void s.switchProject(projectId)}
+        onOrgSettings={() => { window.location.href = flatHref('/settings?tab=organization'); }}
+        onNewProject={() => s.setCreateProjectOpen(true)}
+      />
 
       {/* 다른 조직들 — 각 조직 아래에 프로젝트 표시 */}
       {s.otherOrgs.map((org) => {
@@ -192,21 +149,7 @@ export function UnifiedSwitcher({
           disabled={s.pending}
           render={
             <SidebarMenuButton size="lg" className={cn('h-auto min-h-ds-control-xl w-full', className)}>
-              <OrgInitial name={s.displayOrg} />
-              {/* story c4980e70(조직 헤더 1급화): 조직명=primary(굵게)·프로젝트명=secondary로 emphasis 전도 —
-                  기존엔 조직명이 10px 보조 라벨이라 "조직명 부재"처럼 읽혔다(doc §1 ①). */}
-              <span className="flex min-w-0 flex-1 flex-col truncate text-left">
-                <span className="truncate text-ds-body font-semibold text-foreground leading-tight">
-                  {s.displayOrg}
-                </span>
-                {/* 0746: 전환 중에는 옛 org의 프로젝트명을 숨겨 "새 org + 옛 프로젝트" 깜빡임(leak처럼 보임)을 차단 */}
-                {!s.pending && s.displayProject && (
-                  <span className="truncate text-ds-small font-medium text-muted-foreground leading-tight">
-                    {s.displayProject}
-                  </span>
-                )}
-              </span>
-              <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+              <SwitcherTriggerFace orgName={s.displayOrg} projectName={s.pending ? null : s.displayProject} />
             </SidebarMenuButton>
           }
         />

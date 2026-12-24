@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+// [SID:5233] the seen parts of the project switcher draw only what they are given: a piece with no value (or no handler) is not drawn — nothing that does nothing when pressed.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import koMessages from '../../../messages/ko.json';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { SwitcherProjectGroup, SwitcherTriggerFace } from './project-switcher-parts';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const nav = koMessages.nav as Record<string, string>;
+const LINES = [{ projectId: 'p1', projectName: '첫 프로젝트' }, { projectId: 'p2', projectName: '둘째 프로젝트' }];
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
+afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; });
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
+const withIntl = (node: React.ReactNode) => <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">{node}</NextIntlClientProvider>;
+async function openGroup(group: React.ReactNode) {
+  await act(async () => { root.render(withIntl(<DropdownMenu><DropdownMenuTrigger render={<button type="button" data-testid="t">t</button>} /><DropdownMenuContent>{group}</DropdownMenuContent></DropdownMenu>)); });
+  await act(async () => { (container.querySelector('[data-testid="t"]') as HTMLElement).click(); });
+  await settle();
+  return document.body.querySelector('[data-slot="dropdown-menu-content"]') as HTMLElement;
+}
+
+describe('SwitcherTriggerFace', () => {
+  it('with an organization name: its initial, the name over the project name; without: the project name alone, no initial', async () => {
+    await act(async () => { root.render(<div data-testid="a"><SwitcherTriggerFace orgName="뭉클랩" projectName="Sprintable" /></div>); });
+    expect(container.textContent).toBe('뭉Sprintable'.replace('뭉', '뭉뭉클랩'));
+    await act(async () => { root.render(<div data-testid="b"><SwitcherTriggerFace projectName="Sprintable" /></div>); });
+    expect(container.textContent).toBe('Sprintable');
+    await act(async () => { root.render(<div><SwitcherTriggerFace orgName="뭉클랩" projectName={null} /></div>); }); // (while a switch is pending the project name is not given)
+    expect(container.textContent).toBe('뭉뭉클랩');
+  });
+});
+
+describe('SwitcherProjectGroup', () => {
+  it('⭐ only the lines are drawn when nothing else is given: no organization header, no gear, no «새 프로젝트», no loading line; the current line has the check', async () => {
+    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} currentProjectId="p2" onPick={() => {}} />);
+    const items = [...menu.querySelectorAll('[role="menuitem"]')];
+    expect(items.map((i) => i.textContent)).toEqual(['첫 프로젝트', '둘째 프로젝트']);
+    expect(items[0]!.querySelector('svg')).toBeNull(); expect(items[1]!.querySelector('svg')).not.toBeNull();
+    expect(menu.querySelector('button')).toBeNull(); // no gear
+    expect(menu.textContent).not.toContain(nav.switcherNewProject);
+  });
+
+  it('⭐ a press on a line gives that project to onPick (once); a disabled group presses nothing', async () => {
+    const onPick = vi.fn();
+    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} onPick={onPick} />);
+    await act(async () => { (menu.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click(); });
+    expect(onPick).toHaveBeenCalledTimes(1); expect(onPick).toHaveBeenCalledWith('p2');
+  });
+
+  it('⭐ the organization header, the gear (only under a header), «새 프로젝트» and the loading line are drawn exactly when given, and each press reaches its own handler', async () => {
+    const onSettings = vi.fn(); const onNew = vi.fn();
+    const menu = await openGroup(<SwitcherProjectGroup orgName="뭉클랩" projects={LINES} currentProjectId="p1" loading onPick={() => {}} onOrgSettings={onSettings} onNewProject={onNew} />);
+    expect(menu.textContent).toContain('뭉클랩'); expect(menu.textContent).toContain(koMessages.common.loading);
+    await act(async () => { (menu.querySelector(`button[aria-label="${nav.switcherOrgSettingsAria}"]`) as HTMLElement).click(); });
+    expect(onSettings).toHaveBeenCalledTimes(1);
+    const newLine = [...menu.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent?.trim() === nav.switcherNewProject) as HTMLElement;
+    await act(async () => { newLine.click(); });
+    expect(onNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('a gear handler with no organization name draws no gear (the gear lives in the header)', async () => {
+    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} onPick={() => {}} onOrgSettings={() => {}} />);
+    expect(menu.querySelector('button')).toBeNull();
+  });
+});

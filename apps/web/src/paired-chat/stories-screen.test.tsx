@@ -16,6 +16,7 @@ vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
 
 import { ToastProvider } from '@/components/ui/toast';
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { PairedStories, STORY_STATUS_ORDER } from './stories-screen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,7 +64,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const show = async (projectId: string | null, projectName: string | null, lang: 'ko' | 'en' = 'ko') => {
-  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><PairedStories projectId={projectId} projectName={projectName} /></ToastProvider></NextIntlClientProvider>); });
+  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><SidebarProvider open={false}><PairedStories projectId={projectId} projectName={projectName} /></SidebarProvider></ToastProvider></NextIntlClientProvider>); });
   await settle();
 };
 const text = () => document.body.textContent ?? '';
@@ -80,7 +81,7 @@ describe('the stories screen of a bound project', () => {
   it('⭐ lists the stories of the project (number · title · status in words), and every request is a row of the table', async () => {
     await show(P1, '첫 프로젝트');
     expect(rows().map((r) => r.textContent)).toEqual(['첫 스토리11대기', '둘째 스토리12진행 중']);
-    expect(q('paired-stories-project-name')?.textContent).toBe('첫 프로젝트');
+    expect(q('paired-stories-project')?.textContent).toBe('첫 프로젝트');
     expect(listAsks()[0]!.get('project_id')).toBe(P1); expect(listAsks()[0]!.get('limit')).toBe('30');
     expect(notCarried()).toEqual([]);
   });
@@ -249,9 +250,15 @@ describe('a pairing of the whole organization (no project bound)', () => {
     await show(null, null);
     expect(asked.some((a) => a.method === 'GET' && a.url === '/api/projects')).toBe(true);
     expect(listAsks()[0]!.get('project_id')).toBe(P1);
-    const sel = q('paired-stories-project') as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['첫 프로젝트', '둘째 프로젝트']);
-    await pick(sel, P2);
+    expect(q('paired-stories-project')?.textContent).toBe('첫 프로젝트');
+    await act(async () => { q('paired-stories-project')!.click(); }); await settle();
+    const lines = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+    expect(lines.map((l) => l.textContent)).toEqual(['첫 프로젝트', '둘째 프로젝트']); // (the web switcher's lines — and nothing else: no organization header, gear, «새 프로젝트», other organization, «새 조직»)
+    const menuText = document.body.querySelector('[data-slot="dropdown-menu-content"]')!.textContent ?? '';
+    for (const w of [ko.nav.switcherNewProject, ko.nav.switcherNewOrganization]) expect(menuText).not.toContain(w);
+    expect(document.body.querySelector(`[aria-label="${ko.nav.switcherOrgSettingsAria}"]`)).toBeNull(); // nothing that does nothing when pressed is left on the screen
+    await act(async () => { lines[1]!.click(); }); await settle();
+    expect(q('paired-stories-project')?.textContent).toBe('둘째 프로젝트');
     expect(listAsks().at(-1)!.get('project_id')).toBe(P2);
     expect(notCarried()).toEqual([]);
   });

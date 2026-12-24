@@ -14,6 +14,9 @@ import { Input } from '@/components/ds/input';
 import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { SidebarMenuButton } from '@/components/ui/sidebar';
+import { SwitcherProjectGroup, SwitcherTriggerFace } from '@/components/nav/project-switcher-parts';
 import { STORY_STATUS_STYLE } from '@/components/work-list/story-status-style';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/lib/db/client';
@@ -130,11 +133,24 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
     <div className="flex min-h-0 min-w-0 flex-1" data-testid="paired-stories">
       {/* on a phone the reading view takes the screen and «목록으로» is the way back; from lg up the list stays beside it */}
       <section aria-label={t('chatOnlyStoriesList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
-        {projects.value.length > 1 ? (
-          <NativeSelect aria-label={t('chatOnlyDocsProject')} value={chosen} onChange={(e) => { setChosen(e.target.value); setAsked(''); setTyped(''); setStatus(''); }} data-testid="paired-stories-project">
-            {projects.value.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </NativeSelect>
-        ) : <p className="m-0 truncate text-ds-small text-ds-ink-2" data-testid="paired-stories-project-name">{projects.value[0]!.name}</p>}
+        {/* the project: the web's project switcher, its seen parts (components/nav/project-switcher-parts.tsx — the list column's switcher draws the same ones); the lines are the person's own (GET /api/projects), a press chooses
+            the project WHOSE stories this cell shows (the project the window is connected to does not change). No organization name, settings gear, «새 프로젝트», other organization or «새 조직» is given, so none is drawn. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton size="lg" className="h-auto min-h-ds-control-xl w-full" aria-label={t('chatOnlyDocsProject')} data-testid="paired-stories-project">
+                <SwitcherTriggerFace projectName={projects.value.find((p) => p.id === chosen)?.name ?? ''} />
+              </SidebarMenuButton>
+            }
+          />
+          <DropdownMenuContent className="w-auto min-w-64" align="start" side="bottom" sideOffset={4}>
+            <SwitcherProjectGroup
+              projects={projects.value.map((p) => ({ projectId: p.id, projectName: p.name }))}
+              currentProjectId={chosen}
+              onPick={(id) => { setChosen(id); setAsked(''); setTyped(''); setStatus(''); }}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
         <NativeSelect aria-label={t('chatOnlyStoriesStatusFilter')} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="paired-stories-filter">
           <option value="">{t('chatOnlyStoriesStatusAll')}</option>
           {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}
