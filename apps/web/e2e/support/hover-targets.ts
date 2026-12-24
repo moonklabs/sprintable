@@ -35,7 +35,7 @@ export const SHELL_HOVER_TARGETS: readonly HoverTargetDef[] = [
     id: 'rail-link',
     label: 'rail link «Agents» (icon only — never the active one on a guarded page)',
     face: 'hover:bg-ds-surface-soft',
-    source: 'apps/web/src/components/nav/nav-rail.tsx:41',
+    source: 'apps/web/src/components/nav/nav-rail.tsx:49',
     locate: (p) => p.locator('[data-rail-item="depth1-agents"]'),
   },
   {

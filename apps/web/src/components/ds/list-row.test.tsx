@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ListRow } from './list-row';
@@ -145,5 +145,49 @@ describe('ds ListRow', () => {
     expect(trailing.className).toContain('justify-end');
     expect(trailing.className).toContain('max-w-full');
     expect((row().querySelector('.truncate') as HTMLElement).parentElement!.className).toContain('basis-24');
+  });
+
+  describe('onPress — the row pressed as a whole (5233)', () => {
+    it('⭐ without onPress the row is the same as before: a div, no type, no button, no w-full (the DOM does not change)', async () => {
+      await act(async () => { root.render(<ListRow title="제목" subtitle="둘째 줄" trailing={<span>끝</span>} />); });
+      expect(row().tagName).toBe('DIV');
+      expect(row().hasAttribute('type')).toBe(false);
+      expect(row().className).not.toContain('w-full');
+      expect(row().className).not.toContain('cursor-pointer');
+    });
+
+    it('⭐ with onPress the outer element is a real <button type="button"> (left aligned · full width) that draws the same title · subtitle · leading · trailing', async () => {
+      let pressed = 0;
+      await act(async () => { root.render(<ListRow onPress={() => { pressed++; }} leading={<i data-testid="lead" />} title="제목" subtitle="둘째 줄" trailing={<span data-testid="end">끝</span>} />); });
+      expect(row().tagName).toBe('BUTTON');
+      expect(row().getAttribute('type')).toBe('button');
+      expect(row().className).toContain('w-full'); expect(row().className).toContain('text-left');
+      expect(row().hasAttribute('role')).toBe(false); expect(row().hasAttribute('tabindex')).toBe(false);
+      expect(row().querySelector('[data-testid="lead"]')).not.toBeNull();
+      expect(row().textContent).toContain('제목');
+      expect(row().querySelector('[data-slot="ds-list-row-subtitle"]')!.textContent).toBe('둘째 줄');
+      expect(row().querySelector('[data-testid="end"]')).not.toBeNull();
+      await act(async () => { row().click(); });
+      expect(pressed).toBe(1);
+    });
+
+    it('a caller\'s own onClick still runs, once, before onPress; Enter and space press the button the way a browser does', async () => {
+      const order: string[] = [];
+      await act(async () => { root.render(<ListRow onPress={() => order.push('press')} onClick={() => order.push('click')} title="제목" />); });
+      await act(async () => { row().click(); });
+      expect(order).toEqual(['click', 'press']);
+      expect((row() as HTMLButtonElement).disabled).toBe(false); // (a focusable, enabled button: Enter / space reach it as a click)
+      row().focus(); expect(document.activeElement).toBe(row());
+    });
+
+    it('⭐ a button (or a link, a field) in `trailing` of a pressed row is refused out loud (a button inside a button is not HTML); a chip or text is fine', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const mine = () => err.mock.calls.filter((c) => String(c[0]).includes('[ListRow]')).length;
+      await act(async () => { root.render(<ListRow onPress={() => {}} title="제목" trailing={<span>글만</span>} />); });
+      expect(mine()).toBe(0);
+      await act(async () => { root.render(<ListRow onPress={() => {}} title="제목" trailing={<button type="button">허용</button>} />); });
+      expect(mine()).toBeGreaterThan(0);
+      err.mockRestore();
+    });
   });
 });
