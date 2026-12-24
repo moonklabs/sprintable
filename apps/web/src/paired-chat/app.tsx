@@ -20,7 +20,7 @@ import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, FileSaverProvider, onE
 import { SAVER_MARK, type Saver } from './attachment-pieces-contract';
 import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
-import { PairedScreenBar } from './screen-bar';
+import { PairedScreenBar, usePhoneWidth } from './screen-bar';
 import { PAIRED_SCREENS, type PairedScreen } from './screens';
 import { linkClaimed } from './link-claims';
 import { isChatPath } from './shims/navigation';
@@ -64,7 +64,8 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
   const t = useTranslations('chats');
   const pathname = usePathname();
   const [screen, setScreen] = useState<string>(screens[0]?.id ?? ''); // story 5228: the documents are a second screen of this window (read only), not an address
-  const bar = screens.length >= 2;
+  const phone = usePhoneWidth();
+  const bar = screens.length >= 2 && phone; // the bottom bar (the wide window keeps its row above the page and the old frame)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const room = /^\/chats\/[^/]+/.test(pathname);
   return (
@@ -81,13 +82,14 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
             {/* the list has its own heading: on a phone the bar above it would be an empty strip */}
             <SidebarProvider className={cn('dashboard-shell-root h-svh', bar && BAR_DOCK)} style={bar ? FRAME_BAR : FRAME} open={false} data-topbar-hidden-phone={room ? undefined : ''}>
               <Tabs value={screen} onValueChange={(v) => { if (screens.some((s) => s.id === v)) setScreen(v); }} className="min-w-0 flex-1">
+                {!phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={(k) => t(k as never)} phone={false} /> : null}
                 {screens.map((s) => (
                   <TabsContent key={s.id} value={s.id} keepMounted={s.keepMounted} className="flex min-h-0 min-w-0 flex-1 flex-col">
                     {s.render({ me, room })}
                   </TabsContent>
                 ))}
                 {/* story 5229: the menu stays under an open room too (before, the tab row went away inside a room on a phone, and the person had no way to the other screens) */}
-                <PairedScreenBar screens={screens} label={t('chatOnlyTabsLabel')} labelOf={(k) => t(k as never)} />
+                {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={(k) => t(k as never)} phone /> : null}
               </Tabs>
               <KeyboardOpenWatcher />
               <BottomDock />

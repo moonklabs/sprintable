@@ -30,6 +30,7 @@ import { CHAT_ONLY_CARD_KINDS } from '@/lib/chat-only-screen';
 import { AUTOSAVE_MS, forgetDrafts } from './doc-edit';
 import { PAIRED_SCREENS, type PairedScreen } from './screens';
 import { MessageSquare } from 'lucide-react';
+import { PHONE_BAR_CELL, PHONE_BAR_FRAME, PHONE_BAR_ICON, phoneBarCellTone } from '@/components/nav/phone-bar';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1225,29 +1226,40 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ToastProvider><Screens me={ME} screens={screens} /></ToastProvider></NextIntlClientProvider>); });
     await settle();
   };
+  // (a phone is a window under the web's 1024 line — the first render already knows it)
+  const widthBefore = window.innerWidth;
+  const phoneWidth = () => Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  afterEach(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: widthBefore }); });
 
-  it('⭐ the list: one cell for each screen of the registry, the chats lit (colour + weight), the bar the LAST thing of its column (under the page)', async () => {
-    await open('/chats');
+  it('⭐ phone, the list: one cell per screen of the registry, the chats lit, the bar the LAST thing of the page frame\'s column and in no screen', async () => {
+    phoneWidth(); await open('/chats');
     expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서']);
     expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false']);
-    for (const c of cells()) { expect(c.className).toContain('data-active:font-semibold'); expect(c.className).toContain('data-active:text-ds-action-text'); } // (colour + weight, as the primitive lights the one cell: `data-active`)
     expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false]);
     expect(bar()!.parentElement!.lastElementChild).toBe(bar());
     for (const panel of document.querySelectorAll('[role="tabpanel"]')) expect(panel.contains(bar()), 'the bar is not inside a screen: it is under all of them').toBe(false);
-    expect(shell().contains(bar()) && bar()!.parentElement!.parentElement === shell()).toBe(true); // (a direct child of the page frame's column: under the page, not nested in it)
+    expect(bar()!.parentElement!.parentElement).toBe(shell()); // (a direct child of the page frame's column: under the page, not nested in it)
     expect(bar()!.getAttribute('aria-label')).toBe('화면 고르기');
   });
 
-  it('⭐ INSIDE a room the bar is there and is not folded away (before: the tab row was `hidden` inside a room on a phone — the person saw no menu)', async () => {
-    await open(`/chats/${ROOM}`);
+  it('⭐ phone: the bar is drawn from the web\'s OWN phone-bar parts (frame · cell · icon · lit tone) — what MobileTabBar draws from', async () => {
+    phoneWidth(); await open('/chats');
+    for (const c of PHONE_BAR_FRAME.split(' ').filter((w) => !w.startsWith('h-['))) expect(bar()!.className.split(/\s+/), `frame: ${c}`).toContain(c); // (the height class is this window's own: the web's 4rem + the gesture bar)
+    for (const cell of cells()) { for (const c of PHONE_BAR_CELL.split(' ')) expect(cell.className.split(/\s+/), `cell: ${c}`).toContain(c); }
+    // the lit tone is the same function the web's bar uses (one word list): the chosen cell has the lit words, the other the muted ones
+    cells().forEach((cell, i) => { for (const c of phoneBarCellTone(i === 0).split(' ')) expect(cell.className.split(/\s+/), `tone ${i}: ${c}`).toContain(c); for (const c of phoneBarCellTone(i !== 0).split(' ')) expect(cell.className.split(/\s+/), `not tone ${i}: ${c}`).not.toContain(c); });
+    for (const svg of bar()!.querySelectorAll('svg')) expect(svg.getAttribute('class')).toContain(PHONE_BAR_ICON);
+  });
+
+  it('⭐ phone, INSIDE a room: the bar is there and no ancestor of it is `hidden` (before: the tab row was `hidden` inside a room on a phone — the person saw no menu)', async () => {
+    phoneWidth(); await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
     expect(bar()).not.toBeNull(); expect(cells()).toHaveLength(2);
-    expect(bar()!.className.split(/\s+/)).not.toContain('hidden');
     for (let e: HTMLElement | null = bar(); e && e !== document.body; e = e.parentElement) expect(e.className.split(/\s+/), e.className).not.toContain('hidden');
   });
 
-  it('⭐ one press from inside a room reaches the other screen, and the way back finds the room as it was', async () => {
-    await open(`/chats/${ROOM}`);
+  it('⭐ phone: one press from inside a room reaches the other screen, and the way back finds the room as it was', async () => {
+    phoneWidth(); await open(`/chats/${ROOM}`);
     await act(async () => { cells()[1].click(); }); await settle();
     expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true']);
     expect(document.querySelector('[data-testid="paired-docs"]')).not.toBeNull();
@@ -1255,10 +1267,9 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     expect(text()).toContain('보통 글');
   });
 
-  it('⭐ the keyboard folds the bar (`kbd`), the keyboard watcher is mounted, and the bar is for a phone: a wide window has the same cells in a row above the page', async () => {
-    await open('/chats');
-    expect(bar()!.className).toContain('max-lg:kbd:hidden'); expect(bar()!.className).toContain('lg:order-first');
-    // the watcher is really mounted in this window: a text field has the focus and the visible height drops under 80% → `<html data-keyboard-open>` (what `kbd:` reads)
+  it('⭐ phone: the keyboard folds the bar (`kbd:hidden`) and the real watcher sets `<html data-keyboard-open>` when a field has the focus and the height drops', async () => {
+    phoneWidth(); await open('/chats');
+    expect(bar()!.className.split(/\s+/)).toContain('kbd:hidden');
     const field = document.createElement('textarea'); document.body.appendChild(field); field.focus();
     const rest = window.innerHeight; Object.defineProperty(window, 'innerHeight', { configurable: true, value: Math.floor(rest * 0.5) });
     await act(async () => { window.dispatchEvent(new Event('resize')); });
@@ -1269,16 +1280,25 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     field.remove();
   });
 
-  it('⭐ the page counts the web\'s own bar token, and the dock\'s lines stand above the message box AND the bar', async () => {
-    await open('/chats');
+  it('⭐ phone: the cells keep the web\'s 4rem and the gesture bar is added UNDER them; the dock stands above the message box AND the bar', async () => {
+    phoneWidth(); await open('/chats');
     expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe(''); // (the global 4rem — 0 while the keyboard is up — is the one in use)
     expect(shell().className).toContain('max-lg:[--bottom-dock-inset:calc(7rem+var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))]');
-    expect(bar()!.className).toContain('h-[calc(var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))]'); // (the gesture bar is added UNDER the 64 px cells, not taken out of them)
-    expect(bar()!.className).toContain('lg:touch:h-ds-touch'); // (a wide window with a finger keeps the 44 floor)
+    expect(bar()!.className).toContain('h-[calc(var(--mobile-tab-bar-h)+env(safe-area-inset-bottom,0px))]');
   });
 
-  it('⭐ ONE screen has no bar (nothing to choose) and keeps the old frame; the registry is the only list: a third row is a third cell and its panel', async () => {
-    await mountScreens([PAIRED_SCREENS[0]]);
+  it('⭐ a wide window: the same cells as the ds tab row ABOVE the page (TabsList · TabsTrigger), the old frame, no bottom bar', async () => {
+    await open('/chats');
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서']);
+    expect(bar()!.closest('[data-slot="ds-tabs-list"], [data-slot="ds-tab-nav"]') ?? bar()!.querySelector('[data-slot="ds-tabs-trigger"]')).not.toBeNull();
+    expect(bar()!.parentElement!.firstElementChild === bar() || bar()!.parentElement!.parentElement!.firstElementChild === bar()!.parentElement).toBe(true);
+    expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe('env(safe-area-inset-bottom, 0px)');
+    expect(shell().className).not.toContain('--bottom-dock-inset');
+    for (const c of PHONE_BAR_FRAME.split(' ')) if (c.startsWith('border-t')) expect(bar()!.className.split(/\s+/)).not.toContain(c);
+  });
+
+  it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a third row is a third cell and its panel', async () => {
+    phoneWidth(); await mountScreens([PAIRED_SCREENS[0]]);
     expect(bar()).toBeNull(); expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe('env(safe-area-inset-bottom, 0px)');
     expect(shell().className).not.toContain('--bottom-dock-inset');
