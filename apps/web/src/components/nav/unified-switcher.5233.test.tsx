@@ -68,4 +68,18 @@ describe('UnifiedSwitcher — the same markup as before the parts were taken out
     expect(menu).not.toBeNull();
     pinned('unified-switcher.5233.menu.html', plain(menu.outerHTML));
   });
+
+  it('the className the caller gives the switcher lands on the trigger button (next to the frame\'s own classes)', async () => {
+    await act(async () => {
+      root.render(
+        <NextIntlClientProvider locale="ko" messages={koMessages} timeZone="Asia/Seoul">
+          <SidebarProvider><UnifiedSwitcher orgs={ORGS} currentOrgId="org-1" projects={PROJECTS} currentProjectId="proj-1" className="from-the-caller" /></SidebarProvider>
+        </NextIntlClientProvider>,
+      );
+    });
+    await settle();
+    const trigger = container.querySelector('[data-slot="dropdown-menu-trigger"]') as HTMLElement;
+    expect(trigger.className).toContain('from-the-caller');
+    expect(trigger.className).toContain('min-h-ds-control-xl');
+  });
 });
