@@ -139,12 +139,12 @@ describe('the stories screen of a bound project', () => {
 });
 
 describe('the rows are the web\'s own parts (ds ListRow · the work list\'s status style), not a hand-drawn line', () => {
-  it('⭐ a row is a ds ListRow drawn round a real button (title, the number under it, the status word at its end); done and in-review are set apart as in the work list, the rest neutral', async () => {
+  it('⭐ a row is a ds ListRow pressed as a whole (a real button; title, the number under it, the status word at its end); done and in-review are set apart as in the work list, the rest neutral', async () => {
     answers['GET /api/stories'] = () => json({ data: [{ ...STORIES[0]!, status: 'done' }, { ...STORIES[1]!, status: 'in-review' }, { id: '77777777-7777-4777-8777-777777777773', title: '셋째', status: 'backlog', story_number: 13 }], meta: { hasMore: false, nextCursor: null } });
     await show(P1, '첫 프로젝트');
     expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('type') === 'button' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
     expect(rows().every((r) => !r.hasAttribute('role') && !r.hasAttribute('tabindex'))).toBe(true); // (the button is what takes the keyboard: no hand-made role · tab stop · key handler)
-    expect(rows()[0]!.querySelector('[data-testid="paired-stories-row-number"]')?.textContent).toBe('11');
+    expect(rows()[0]!.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent).toBe('11');
     const cls = (i: number) => rows()[i]!.querySelector('[data-testid="paired-stories-row-status"]')!.className;
     expect(cls(0)).toContain('text-ds-done'); expect(cls(0)).toContain('font-semibold');
     expect(cls(1)).toContain('text-ds-ink-2'); expect(cls(1)).toContain('font-semibold');

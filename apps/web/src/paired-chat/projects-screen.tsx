@@ -55,12 +55,12 @@ export function PairedProjects({ projectId }: { projectId: string | null; projec
       <ul className="m-0 list-none p-0">
         {projects.value.map((p) => (
           <li key={p.id}>
-            <ListRow asChild>
-              <button type="button" onClick={() => setOpen(p)} data-testid="paired-projects-row" className="w-full touch:min-h-ds-touch">
-                <span className="min-w-0 flex-1 basis-24 truncate text-ds-body font-semibold text-ds-ink">{p.name || t('chatOnlyDocsUntitled')}</span>
-                {p.id === projectId ? <Chip tone="action" dot className="ml-auto" data-testid="paired-projects-current">{t('chatOnlyProjectsCurrent')}</Chip> : null}
-              </button>
-            </ListRow>
+            <ListRow
+              onPress={() => setOpen(p)}
+              title={p.name || t('chatOnlyDocsUntitled')}
+              trailing={p.id === projectId ? <Chip tone="action" dot data-testid="paired-projects-current">{t('chatOnlyProjectsCurrent')}</Chip> : null}
+              data-testid="paired-projects-row"
+            />
           </li>
         ))}
       </ul>
