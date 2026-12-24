@@ -12,6 +12,11 @@ export function navItemOf(screen: Pick<PairedScreen, 'nav'>): NavItemConfig | un
   return allNavItems().find((item) => item.id === screen.nav);
 }
 
+/** the screens that have a place in a menu: the ones that name an item of the catalog (a menu of one cell is no menu, so the bar counts THESE) */
+export function menuScreens<T extends Pick<PairedScreen, 'nav'>>(screens: readonly T[]): T[] {
+  return screens.filter((s) => navItemOf(s) !== undefined);
+}
+
 /** the row of the placement table (`/chats`, `/[ws]/[proj]/docs`, …) of a screen's item */
 export function routeOf(screen: Pick<PairedScreen, 'nav'>): string | undefined {
   const item = navItemOf(screen);

@@ -1355,6 +1355,12 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서']);
   });
 
+  it('⭐ a screen with no catalog item does not make a menu of ONE cell: [orphan, chats] has no bar and not the bar\'s frame', async () => {
+    const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p /> };
+    phoneWidth(); await mountScreens([orphan, PAIRED_SCREENS[0]]);
+    expect(bar()).toBeNull(); expect(shell().className).not.toContain('--bottom-dock-inset');
+  });
+
   it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a third row is a third cell and its panel', async () => {
     phoneWidth(); await mountScreens([PAIRED_SCREENS[0]]);
     expect(bar()).toBeNull(); expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
