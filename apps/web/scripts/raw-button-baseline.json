@@ -162,7 +162,6 @@
     "components/nav/app-sidebar.tsx": 2,
     "components/nav/business-info-disclosure.tsx": 1,
     "components/nav/notification-bell.tsx": 7,
-    "components/nav/project-switcher-parts.tsx": 1,
     "components/nav/theme-toggle.tsx": 1,
     "components/org-briefing/attention-cluster-board.tsx": 2,
     "components/org-briefing/now-face.tsx": 1,

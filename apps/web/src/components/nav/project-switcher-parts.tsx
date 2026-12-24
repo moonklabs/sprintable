@@ -4,6 +4,7 @@ import { firstGraphemes } from '@/lib/first-graphemes';
 import type { ComponentProps } from 'react';
 import { Check, ChevronDown, Loader2, Plus, Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SidebarMenuButton } from '@/components/ui/sidebar';
 
@@ -106,7 +107,7 @@ export function SwitcherProjectGroup({ orgName, projects, currentProjectId, load
   return (
     <DropdownMenuGroup>
       {orgName ? (
-        <div className="flex items-center justify-between px-2 py-1.5">
+        <div className="flex items-center justify-between px-2 py-0.5">
           <DropdownMenuLabel className="p-0 text-editorial-meta font-semibold text-muted-foreground uppercase tracking-wide">
             <span className="flex items-center gap-1.5">
               <OrgInitial name={orgName} />
@@ -114,14 +115,9 @@ export function SwitcherProjectGroup({ orgName, projects, currentProjectId, load
             </span>
           </DropdownMenuLabel>
           {onOrgSettings ? (
-            <button
-              type="button"
-              onClick={onOrgSettings}
-              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label={labels.orgSettings}
-            >
-              <Settings className="h-3 w-3" />
-            </button>
+            <Button type="button" variant="ghost" size="icon-xs" onClick={onOrgSettings} aria-label={labels.orgSettings}>
+              <Settings />
+            </Button>
           ) : null}
         </div>
       ) : null}

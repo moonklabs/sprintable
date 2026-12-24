@@ -673,10 +673,6 @@
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"
     },
-    "src/components/nav/project-switcher-parts.tsx": {
-      "count": 1,
-      "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것 (5233: 전환기 톱니 단추가 unified-switcher.tsx에서 이 파일로 옮겨 옴 — 순 증가 0)"
-    },
     "src/components/nav/sidebar-nav-parts.tsx": {
       "count": 1,
       "why": "5109 센서스 시점 동결 — 영역별 고침 때 개수를 줄일 것"

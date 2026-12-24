@@ -141,5 +141,18 @@ describe('the two frames (trigger · menu) — one frame for the list column and
     expect(positioner.getAttribute('data-align')).toBe('start');
     expect(menu.textContent).toContain('첫 프로젝트');
   });
+
+  it('⭐ the gear is the ds button (ghost · small icon size: 24 on a mouse, a 44 press on a finger) — no raw button element and no hand-written class or colour in the file', async () => {
+    const menu = await openGroup(<SwitcherProjectGroup orgName="O" projects={LINES} labels={LABELS} onPick={() => {}} onOrgSettings={() => {}} />);
+    const gear = menu.querySelector('button') as HTMLElement;
+    expect(gear.getAttribute('data-slot')).toBe('button');
+    expect(gear.getAttribute('aria-label')).toBe(LABELS.orgSettings);
+    expect(gear.className).toContain('size-6');
+    expect(gear.className).toContain('touch:size-ds-touch');
+    expect(gear.className).toContain('hover:bg-muted');
+    const src = readFileSync(join(__dirname, 'project-switcher-parts.tsx'), 'utf8');
+    expect(src).not.toMatch(/<button[\s>]/);
+    expect(src).not.toContain('p-0.5 text-muted-foreground');
+  });
 });
 
