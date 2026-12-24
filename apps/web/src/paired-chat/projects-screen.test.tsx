@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // story 5228 (③) — the PROJECTS screen of a second computer / a phone (`PairedProjects`): the list the main computer already gives (`{id, name, slug}` and nothing else), one press opens that project's stories inside the cell.
-// Every request must be a row of the allow table (contracts/wp-gateway-allow-v1.json, read here as the judge); nothing is written.
+// Every request must be a row of the allow table (contracts/wp-gateway-allow-v1.json, read here as the judge); the list reads only.
 import fs from 'node:fs';
 import path from 'node:path';
 import { act } from 'react';
@@ -99,10 +99,11 @@ describe('the projects screen', () => {
     expect(q('paired-projects-empty')).not.toBeNull();
   });
 
-  it('nothing is written (every request is a read)', async () => {
+  it('the list and the opening of a project only read (the one write — a story\'s status — is the stories screen\'s own, asked for by a person in it)', async () => {
     await show(P1);
     await act(async () => { rows()[0]!.click(); }); await settle();
     expect(asked.every((a) => a.method === 'GET')).toBe(true);
+    expect(notCarried()).toEqual([]);
   });
 
   it('the words follow the language of the window', async () => {

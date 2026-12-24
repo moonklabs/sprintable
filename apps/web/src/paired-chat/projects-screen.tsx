@@ -2,7 +2,7 @@
 
 // story 5228 (③ · the screens of the main computer on a phone) — the PROJECTS of the person, in one screen that fits a cell of the phone's bottom menu: the list the main computer already gives
 // (`GET /api/projects` — the person's own projects of that organization, narrowed to the pairing's binding by the server), each with its name; one press opens the STORIES of that
-// project inside the same cell (`PairedStories`, with «목록으로» back to this list). It writes nothing and asks for nothing else: no new row of the allow table.
+// project inside the same cell (`PairedStories`, with «목록으로» back to this list). The list itself only reads; the stories screen it opens keeps its own one write (the status of a story, as in the stories cell). No new row of the allow table.
 // The cell draws only inside itself: no tab bar, no address, no heading of its own; the rows are the web's ds `ListRow`, the empty / failed states the ds ones.
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
