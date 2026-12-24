@@ -210,19 +210,18 @@ describe('nothing on the screen leads nowhere', () => {
     expect(items).not.toContain('삭제');
   });
 
-  it('the message box names only what works here: «@», not «/» or «#»', async () => {
+  it('the message box names only what works here: «@» and «#» for documents, not «/»', async () => {
     await open(`/chats/${ROOM}`);
     expect(document.querySelector('textarea')!.placeholder).toBe(ko.chats.chatOnlyInputPlaceholder);
+    expect(ko.chats.chatOnlyInputPlaceholder).toContain('#');
   });
 
-  it('«@» offers the people of the room without asking anybody; «/» and «#» offer nothing; what is sent carries its nonce', async () => {
+  it('«@» offers the people of the room without asking anybody; «/» offers nothing; what is sent carries its nonce', async () => {
     await open(`/chats/${ROOM}`);
     const box = document.querySelector('textarea')!;
     const type = async (v: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, v); box.setSelectionRange(v.length, v.length); box.dispatchEvent(new Event('input', { bubbles: true })); }); await settle(); };
     const offered = () => [...document.querySelectorAll('[role="listbox"]')].map((l) => l.textContent).join('|');
     await type('/');
-    expect(offered()).toBe('');
-    await type('#걷');
     expect(offered()).toBe('');
     await type('@');
     expect(offered()).toContain('도우미');
@@ -1048,4 +1047,140 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     expect(notCarried()).toEqual([]);
     expect([...new Set(sent.map((w) => `${w.method} ${w.url.replace(DOC, '{id}')}`))]).toEqual(['PATCH /api/docs/{id}']);
   });
+});
+
+describe('[SID:5228] sharing a document — the sending side (# finds a document, «카드로 보이기» sends its card)', () => {
+  const typeIn = async (v: string) => {
+    const box = document.querySelector('textarea')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, v); box.setSelectionRange(v.length, v.length); box.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  const offeredDocs = () => [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent ?? '');
+  const posts = () => vi.mocked(fetch).mock.calls.filter(([u, i]) => String(u).endsWith('/messages') && i?.method === 'POST');
+
+  it('⭐«#» asks the document LIST of the paired project (the one search its table carries — limit 10, with the letters) and offers its documents, folders left out; `/api/entities/search` is never asked', async () => {
+    answerDocs();
+    await open(`/chats/${ROOM}`);
+    await typeIn('#계');
+    await until(() => offeredDocs().length > 0);
+    expect(offeredDocs().join('|')).toContain('계획 문서');
+    await typeIn('#'); // (no letters: the whole list comes, the folder among it — the picker leaves it out)
+    await until(() => offeredDocs().join('|').includes('계획 문서') && asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&limit=10`));
+    expect(offeredDocs().join('|')).not.toContain('폴더');
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&limit=10&q=${encodeURIComponent('계')}`)).toBe(true);
+    expect(asked.filter((a) => a.url.includes('/api/entities/search'))).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  }, 12_000);
+
+  it('⭐«카드로 보이기» sends ONE message that is the reference token alone, by the one road every message takes (content + nonce, nothing else); the draft stays', async () => {
+    answerDocs();
+    await open(`/chats/${ROOM}`);
+    await typeIn('먼저 쓴 말 #계');
+    await until(() => offeredDocs().length > 0);
+    const before = posts().length;
+    await act(async () => { (document.querySelector('[data-testid="entity-show-as-card"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(posts().length).toBe(before + 1);
+    const body = JSON.parse(String(posts()[before]![1]!.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ content: `[계획 문서](entity:doc:${DOC})`, client_nonce: expect.any(String) });
+    expect(Object.keys(body).sort()).toEqual(['client_nonce', 'content']);
+    expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toBe('먼저 쓴 말 ');
+    expect(notCarried()).toEqual([]);
+  }, 12_000);
+
+  it('⭐picking the row itself writes the token into the draft; the message that goes out carries the words and the token (a plain send)', async () => {
+    answerDocs();
+    await open(`/chats/${ROOM}`);
+    await typeIn('이 문서 #계');
+    await until(() => offeredDocs().length > 0);
+    await act(async () => { document.querySelector('[role="listbox"] [role="option"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); });
+    expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain(`[계획 문서](entity:doc:${DOC})`);
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="chat-send"]')!.click(); });
+    await settle();
+    const last = posts().at(-1)!;
+    expect(JSON.parse(String(last[1]!.body)).content).toContain(`(entity:doc:${DOC})`);
+    expect(notCarried()).toEqual([]);
+  }, 12_000);
+
+  const wholeOrg = () => { meAnswers.push(() => json({ data: { ...ME, project_id: null, project_name: null } })); };
+  const noticeOf = () => document.querySelector('[data-testid="entity-picker-notice"]')?.textContent ?? '';
+
+  it('⭐a whole-organization window looks in the project OF THE ROOM (the same list row; the id in its spelling) and sends the card the same way', async () => {
+    answerDocs();
+    wholeOrg();
+    await open(`/chats/${ROOM}`);
+    expect(document.querySelector('textarea')!.placeholder).toBe(ko.chats.chatOnlyInputPlaceholder);
+    await typeIn('#계');
+    await until(() => offeredDocs().length > 0);
+    expect(offeredDocs().join('|')).toContain('계획 문서');
+    expect(asked.some((a) => a.url === `/api/docs?project_id=${ME.project_id}&limit=10&q=${encodeURIComponent('계')}`)).toBe(true);
+    expect(asked.filter((a) => a.url.includes('/api/entities/search'))).toEqual([]);
+    expect(noticeOf()).toBe('');
+    const before = posts().length;
+    await act(async () => { (document.querySelector('[data-testid="entity-show-as-card"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(JSON.parse(String(posts()[before]![1]!.body))).toMatchObject({ content: `[계획 문서](entity:doc:${DOC})` });
+    expect(notCarried()).toEqual([]);
+  }, 12_000);
+
+  it('⭐a whole-organization window in a room with NO project says so (a line, not a blank) and asks nothing', async () => {
+    answerDocs();
+    wholeOrg();
+    const r = room as { project_id: string | null };
+    const kept = r.project_id; r.project_id = null;
+    try {
+      await open(`/chats/${ROOM}`);
+      await typeIn('#계');
+      await until(() => noticeOf() !== '');
+      expect(noticeOf()).toBe(ko.chats.entityDocsNoProject);
+      expect(offeredDocs()).toEqual([]);
+      await act(async () => { await new Promise((r2) => setTimeout(r2, 500)); });
+      expect(asked.filter((a) => a.url.startsWith('/api/docs') || a.url.includes('/api/entities/search'))).toEqual([]);
+    } finally { r.project_id = kept; }
+  }, 12_000);
+
+  it('a whole-organization window never sends a room project id the gateway would refuse (not a canonical id → the same line, no request)', async () => {
+    answerDocs();
+    wholeOrg();
+    const r = room as { project_id: string | null };
+    const kept = r.project_id; r.project_id = 'Not-A-Canonical-ID';
+    try {
+      await open(`/chats/${ROOM}`);
+      await typeIn('#계');
+      await until(() => noticeOf() !== '');
+      expect(asked.filter((a2) => a2.url.startsWith('/api/docs') || a2.url.includes('/api/entities/search'))).toEqual([]);
+    } finally { r.project_id = kept; }
+  }, 12_000);
+
+  it('⭐a project whose list cannot be read (a refusal, either window) says so — and the line goes when the box closes', async () => {
+    wholeOrg();
+    extra['/api/docs'] = () => json({ error: { code: 'NOT_FOUND' } }, 404);
+    await open(`/chats/${ROOM}`);
+    await typeIn('#계');
+    await until(() => noticeOf() !== '');
+    expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
+    expect(offeredDocs()).toEqual([]);
+    await typeIn('#계획'); // (a new query does not inherit the old one's failure: the line is gone at once, before its own answer)
+    expect(noticeOf()).toBe('');
+    await until(() => noticeOf() !== '');
+    expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
+    await typeIn('');
+    expect(noticeOf()).toBe('');
+  }, 12_000);
+
+  it('a document list that answers a refusal or a strange body offers nothing (no card of a thing that is not there)', async () => {
+    extra['/api/docs'] = () => json({ error: { code: 'x' } }, 500);
+    await open(`/chats/${ROOM}`);
+    await typeIn('#계');
+    await until(() => noticeOf() !== '');
+    expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
+    expect(offeredDocs()).toEqual([]);
+    extra['/api/docs'] = () => json({ data: [{ id: 7, title: '숫자 아이디' }, { title: '아이디 없음' }] });
+    await typeIn('#다');
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(offeredDocs()).toEqual([]);
+    extra['/api/docs'] = () => json({ data: [null, 'x', 3] });
+    await typeIn('#라');
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(offeredDocs()).toEqual([]);
+  }, 12_000);
 });
