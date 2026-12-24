@@ -64,8 +64,11 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   useEffect(() => { if (projectId === null) void askProjects(); }, [projectId, askProjects]);
 
   const seen = useRef<Map<string, string>>(new Map()); // the `updated_at` of each row of the first page, as the list last said it
-  /** `quiet` = a read again of a screen that is already shown: no «loading», and a failed read leaves the list as it was */
-  const ask = useCallback(async (project: string, q: string, cursor: string | null, quiet = false): Promise<Map<string, string> | null> => {
+  /**
+   * `quiet` = a read again of a screen that is already shown: no «loading», and a failed read leaves the list as it was. `'peek'` = the person has loaded more pages than the first: the first page is read only to see which documents changed —
+   * the list (its rows · its «more» · its place) is not touched.
+   */
+  const ask = useCallback(async (project: string, q: string, cursor: string | null, quiet: false | 'show' | 'peek' = false): Promise<Map<string, string> | null> => {
     const mine = ++seq.current;
     if (!cursor && !quiet) setDocs({ state: 'loading' });
     try {
@@ -79,8 +82,10 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       if (mine !== seq.current) return null; // a later question has taken its place
       const rows = body.data.filter((d) => !d.is_folder);
       const was = new Map(seen.current);
-      if (!cursor) seen.current = new Map(rows.flatMap((d) => (typeof d.updated_at === 'string' ? [[d.id, d.updated_at] as [string, string]] : [])));
-      setDocs((was) => ({ state: 'ready', value: cursor && was.state === 'ready' ? [...was.value, ...rows] : rows }));
+      const fresh = rows.flatMap((d) => (typeof d.updated_at === 'string' ? [[d.id, d.updated_at] as [string, string]] : []));
+      if (!cursor) seen.current = quiet === 'peek' ? new Map([...seen.current, ...fresh]) : new Map(fresh);
+      if (quiet === 'peek') return was;
+      setDocs((had) => ({ state: 'ready', value: cursor && had.state === 'ready' ? [...had.value, ...rows] : rows }));
       const page = parseCursorMeta(body.meta, 'paired-docs');
       setMore(page.hasMore && page.nextCursor !== null);
       setNext(page.nextCursor);
@@ -102,13 +107,18 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
 
   // story 5228 (AC7 «다른 기기에 바로 보인다»): shown again → the list is read again (quietly), and so is the document that is open in the reading pane when the list says it changed (or does not know it). While the editor is open it
   // reads for itself (and never over unsaved words); nothing here pushes: another device's save is seen at the next time this window is looked at.
+  const now = useRef({ chosen, asked, open, editing });
+  useEffect(() => { now.current = { chosen, asked, open, editing }; });
   useWhenShownAgain(() => {
-    if (!chosen || editing || projects.state !== 'ready') return;
-    const shown = open;
-    void ask(chosen, asked, null, true).then((was) => {
-      if (!shown || !was) return;
-      const before = was.get(shown.id); const now = seen.current.get(shown.id);
-      if (before === undefined || now === undefined || before !== now) setReadKey((k) => k + 1);
+    const at = now.current;
+    if (!at.chosen || at.editing || projects.state !== 'ready') return;
+    const shown = at.open;
+    void ask(at.chosen, at.asked, null, docs.state === 'ready' && docs.value.length > PAGE ? 'peek' : 'show').then((was) => {
+      const cur = now.current;
+      // (what is shown NOW decides: choosing another project or search closes the document, opening another replaces it — then this answer is no business of the pane)
+      if (!shown || !was || cur.open?.id !== shown.id) return;
+      const before = was.get(shown.id); const after = seen.current.get(shown.id);
+      if (before === undefined || after === undefined || before !== after) setReadKey((k) => k + 1);
     });
   });
 

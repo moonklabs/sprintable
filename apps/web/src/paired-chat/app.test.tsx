@@ -1489,6 +1489,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
 describe('[SID:5228] AC7 shown again → read again', () => {
   const listReads = () => asked.filter((a) => /^\/api\/docs\?project_id=[^&]+&limit=30/.test(a.url)).length;
   const docReads = () => asked.filter((a) => a.url.includes('&slug=')).length;
+  const previewReads = () => asked.filter((a) => a.url.startsWith('/api/docs/preview')).length;
   const makeVisible = () => Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   const shownAgain = async (how: 'visibility' | 'focus' = 'visibility') => {
     makeVisible();
@@ -1498,14 +1499,20 @@ describe('[SID:5228] AC7 shown again → read again', () => {
   const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, GAP_MS + 150)); }); };
   /** the list and the document as one moving thing: `state.at` is what another device's save moved */
   const answerMoving = () => {
-    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z' };
+    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, hold: null as Promise<void> | null };
     answerDocs();
     const base = extra['/api/docs']!;
     extra['/api/docs'] = (url, init) => {
       const q = new URL(url, 'http://x').searchParams;
       if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
       if (state.at === 'down') return json({ error: { code: 'refused' } }, 502);
-      return state.at === '2026-12-22T00:00:00Z' ? base(url, init) : json({ data: [{ ...docRow(DOC, '계획 문서'), updated_at: state.at }], meta: { hasMore: false, nextCursor: null } });
+      if (state.paged) {
+        const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...docRow(`PAGED-${from + i}`, `쪽 문서 ${from + i}`), slug: `paged-${from + i}`, updated_at: state.at }));
+        return q.get('cursor') ? json({ data: rows(30, 5), meta: { hasMore: false, nextCursor: null } }) : json({ data: rows(0, 30), meta: { hasMore: true, nextCursor: 'c1' } });
+      }
+      const answer = () => (state.at === '2026-12-22T00:00:00Z' && !state.two ? base(url, init) : json({ data: [{ ...docRow(DOC, '계획 문서'), updated_at: state.at }, docRow(DOC2, '둘째 문서')], meta: { hasMore: false, nextCursor: null } }));
+      const hold = state.hold; if (hold) { state.hold = null; return hold.then(answer); }
+      return answer();
     };
     return state;
   };
@@ -1528,6 +1535,31 @@ describe('[SID:5228] AC7 shown again → read again', () => {
     expect(text()).toContain('다른 기기가 고친 본문');
     expect(sent).toEqual([]);
     expect(notCarried()).toEqual([]);
+  }, 15_000);
+
+  it('⭐a list the person paged through (more pages loaded) keeps every page when shown again — the first page is only looked at to see what changed', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    expect(docRows().length).toBe(30);
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    expect(docRows().length).toBe(35);
+    const lists = listReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists + 1);
+    expect(docRows().length).toBe(35);
+    expect(document.querySelector('[data-testid="paired-docs-more"]')).toBeNull();
+  }, 15_000);
+
+  it('⭐an answer of a list read that was started for document A does not remount document B, opened while it was on its way', async () => {
+    const state = answerMoving(); state.two = true;
+    await open('/chats'); await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    const gate = later(); state.hold = gate.p; state.at = '2026-12-22T00:10:00Z'; // (the list will say: A changed)
+    await shownAgain();
+    await act(async () => { docRows()[1]!.click(); }); await settle(); // (B is opened while the list read is on its way)
+    const reads = previewReads();
+    await act(async () => { gate.go(); }); await settle();
+    expect(previewReads()).toBe(reads); // (a remount of B's pane would ask its preview again)
   }, 15_000);
 
   it('a read again that fails leaves the list as it was (no failure screen over a list that is there), and a window that is not visible reads nothing', async () => {
