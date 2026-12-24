@@ -1,10 +1,13 @@
+// @vitest-environment jsdom
 /**
  * story #2263 BE 계약②(PR#2615) — `/api/v2/entities/search`가 flat list에서 `{data, types}`로
  * 바뀐 뒤, Next.js route(apiSuccess)의 이중 wrap을 뚫고 실제 배열을 뽑아내는지 고정한다.
  * ⛔이 테스트가 없던 채로 PR#2615가 merge됐으면 검색 결과가 조용히 0건이 되는 회귀가 났다.
  */
-import { describe, expect, it } from 'vitest';
-import { parseEntitySearchResults } from './use-entity-picker';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { parseEntitySearchResults, useEntityPicker } from './use-entity-picker';
 
 const item = { entity_type: 'story', entity_id: 's1', title: 'S1', status: null };
 
@@ -28,4 +31,30 @@ describe('parseEntitySearchResults', () => {
     expect(parseEntitySearchResults({})).toEqual([]);
     expect(parseEntitySearchResults({ data: { types: {} } })).toEqual([]);
   });
+});
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('useEntityPicker — a failing search (story 5228)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('⭐a search that answers a refusal clears the rows of the earlier query (no stale row stays selectable) — even when the body of the refusal looks like a list', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => (n++ === 0 ? new Response(JSON.stringify({ data: [item] })) : new Response(JSON.stringify({ data: [item] }), { status: 500 }))));
+    let latest!: ReturnType<typeof useEntityPicker>;
+    const Probe = () => { latest = useEntityPicker('p1'); return null; };
+    const root = createRoot(document.createElement('div'));
+    const until = async (cond: () => boolean) => { const end = Date.now() + 5000; while (!cond() && Date.now() < end) await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); };
+    await act(async () => { root.render(createElement(Probe)); });
+    await act(async () => { latest.setEntityQuery('a'); });
+    await until(() => latest.entityResults.length === 1);
+    expect(latest.entityResults.length).toBe(1);
+    await act(async () => { latest.setEntityQuery('ab'); });
+    await until(() => n >= 2);
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    expect(n).toBe(2);
+    expect(latest.entityResults.length).toBe(0);
+    expect(latest.entityNotice).toBeNull(); // (the entities' picker has no notice line — only the documents' one)
+    await act(async () => { root.unmount(); });
+  }, 12_000);
 });

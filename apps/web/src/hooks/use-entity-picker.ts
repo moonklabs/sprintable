@@ -79,9 +79,9 @@ export function useEntityPicker(projectId: string | undefined, opts?: { docsOnly
           setHasNavigated(false);
         })
         .catch(() => {
-          if (cancelled || !docsOnly) return;
-          setUnreadableFor(entityQuery);
-          setEntityResults([]);
+          if (cancelled) return;
+          if (docsOnly) setUnreadableFor(entityQuery);
+          setEntityResults([]); // (a failed search leaves no row of an OLDER query selectable)
         });
     }, 200);
     return () => { cancelled = true; window.clearTimeout(timer); };
