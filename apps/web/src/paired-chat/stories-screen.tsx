@@ -36,6 +36,8 @@ const KNOWN = new Set<string>(STORY_STATUS_ORDER);
 
 export function PairedStories({ projectId, projectName }: { projectId: string | null; projectName: string | null }) {
   const t = useTranslations('chats');
+  const tNav = useTranslations('nav');
+  const tCommon = useTranslations('common');
   const [projects, setProjects] = useState<Load<ProjectEntry[]>>(projectId ? { state: 'ready', value: [{ id: projectId, name: projectName ?? '' }] } : { state: 'loading' });
   const [chosen, setChosen] = useState<string | null>(projectId);
   const [asked, setAsked] = useState('');
@@ -147,6 +149,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
             <SwitcherProjectGroup
               projects={projects.value.map((p) => ({ projectId: p.id, projectName: p.name }))}
               currentProjectId={chosen}
+              labels={{ loading: tCommon('loading'), orgSettings: tNav('switcherOrgSettingsAria'), newProject: tNav('switcherNewProject') }}
               onPick={(id) => { setChosen(id); setAsked(''); setTyped(''); setStatus(''); }}
             />
           </DropdownMenuContent>

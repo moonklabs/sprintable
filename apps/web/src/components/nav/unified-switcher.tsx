@@ -65,6 +65,7 @@ export function SwitcherMenuContent({ s, align = 'start', className }: { s: Retu
         currentProjectId={s.currentProjectId}
         loading={s.currentOrgLoading}
         disabled={s.pending}
+        labels={{ loading: tCommon('loading'), orgSettings: t('switcherOrgSettingsAria'), newProject: t('switcherNewProject') }}
         onPick={(projectId) => void s.switchProject(projectId)}
         onOrgSettings={() => { window.location.href = flatHref('/settings?tab=organization'); }}
         onNewProject={() => s.setCreateProjectOpen(true)}

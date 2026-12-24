@@ -1,7 +1,6 @@
 'use client';
 
 import { firstGraphemes } from '@/lib/first-graphemes';
-import { useTranslations } from 'next-intl';
 import { Check, ChevronDown, Loader2, Plus, Settings } from 'lucide-react';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 
@@ -9,6 +8,7 @@ import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from '@/compon
  * story 5233 (the project switcher taken apart): the SEEN parts of the project switcher, written once, with no hook and no request — they draw only the values they are given.
  * The list column's `UnifiedSwitcher` and the top bar's `SwitcherMenuContent` give them the hook's state; the window of a second computer and the phone's web give them the
  * person's own projects (`GET /api/projects`). A piece whose value (or whose handler) is not given is not drawn — a line that does nothing when pressed never exists.
+ * The words come in as `labels` (the part reads no context of its own).
  */
 
 export function OrgInitial({ name }: { name: string }) {
@@ -59,18 +59,18 @@ export interface SwitcherProjectLine { projectId: string; projectName: string }
  * The menu's first group — the organization's project lines (a check on the current one). Optional pieces: the organization's name header (`orgName`) with its settings gear
  * (`onOrgSettings`, drawn only under a header), the loading line (`loading`), and the «새 프로젝트» line (`onNewProject`).
  */
-export function SwitcherProjectGroup({ orgName, projects, currentProjectId, loading = false, disabled = false, onPick, onOrgSettings, onNewProject }: {
+export function SwitcherProjectGroup({ orgName, projects, currentProjectId, loading = false, disabled = false, labels, onPick, onOrgSettings, onNewProject }: {
   orgName?: string | null;
   projects: readonly SwitcherProjectLine[];
   currentProjectId?: string | null;
   loading?: boolean;
   disabled?: boolean;
+  /** the words of the three pieces that have words: the loading line, the gear's name, the «새 프로젝트» line (given by the caller, who owns the language) */
+  labels: { loading: string; orgSettings: string; newProject: string };
   onPick: (projectId: string) => void;
   onOrgSettings?: () => void;
   onNewProject?: () => void;
 }) {
-  const t = useTranslations('nav');
-  const tCommon = useTranslations('common');
   return (
     <DropdownMenuGroup>
       {orgName ? (
@@ -86,7 +86,7 @@ export function SwitcherProjectGroup({ orgName, projects, currentProjectId, load
               type="button"
               onClick={onOrgSettings}
               className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label={t('switcherOrgSettingsAria')}
+              aria-label={labels.orgSettings}
             >
               <Settings className="h-3 w-3" />
             </button>
@@ -97,7 +97,7 @@ export function SwitcherProjectGroup({ orgName, projects, currentProjectId, load
       {loading && (
         <div className="flex items-center gap-2 px-5 py-1.5 text-sm text-muted-foreground">
           <Loader2 className="size-ds-icon-sm animate-spin" />
-          <span>{tCommon('loading')}</span>
+          <span>{labels.loading}</span>
         </div>
       )}
       {projects.map((project) => (
@@ -116,7 +116,7 @@ export function SwitcherProjectGroup({ orgName, projects, currentProjectId, load
       {onNewProject ? (
         <DropdownMenuItem className="pl-5 text-muted-foreground" onClick={onNewProject}>
           <Plus className="size-ds-icon-sm" />
-          <span className="text-sm">{t('switcherNewProject')}</span>
+          <span className="text-sm">{labels.newProject}</span>
         </DropdownMenuItem>
       ) : null}
     </DropdownMenuGroup>

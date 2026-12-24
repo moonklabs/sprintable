@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import koMessages from '../../../messages/ko.json';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SwitcherProjectGroup, SwitcherTriggerFace } from './project-switcher-parts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const nav = koMessages.nav as Record<string, string>;
+const LABELS = { loading: koMessages.common.loading, orgSettings: nav.switcherOrgSettingsAria!, newProject: nav.switcherNewProject! };
 const LINES = [{ projectId: 'p1', projectName: '첫 프로젝트' }, { projectId: 'p2', projectName: '둘째 프로젝트' }];
 let container: HTMLDivElement;
 let root: Root;
@@ -38,7 +41,7 @@ describe('SwitcherTriggerFace', () => {
 
 describe('SwitcherProjectGroup', () => {
   it('⭐ only the lines are drawn when nothing else is given: no organization header, no gear, no «새 프로젝트», no loading line; the current line has the check', async () => {
-    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} currentProjectId="p2" onPick={() => {}} />);
+    const menu = await openGroup(<SwitcherProjectGroup labels={LABELS} projects={LINES} currentProjectId="p2" onPick={() => {}} />);
     const items = [...menu.querySelectorAll('[role="menuitem"]')];
     expect(items.map((i) => i.textContent)).toEqual(['첫 프로젝트', '둘째 프로젝트']);
     expect(items[0]!.querySelector('svg')).toBeNull(); expect(items[1]!.querySelector('svg')).not.toBeNull();
@@ -48,14 +51,14 @@ describe('SwitcherProjectGroup', () => {
 
   it('⭐ a press on a line gives that project to onPick (once); a disabled group presses nothing', async () => {
     const onPick = vi.fn();
-    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} onPick={onPick} />);
+    const menu = await openGroup(<SwitcherProjectGroup labels={LABELS} projects={LINES} onPick={onPick} />);
     await act(async () => { (menu.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click(); });
     expect(onPick).toHaveBeenCalledTimes(1); expect(onPick).toHaveBeenCalledWith('p2');
   });
 
   it('⭐ the organization header, the gear (only under a header), «새 프로젝트» and the loading line are drawn exactly when given, and each press reaches its own handler', async () => {
     const onSettings = vi.fn(); const onNew = vi.fn();
-    const menu = await openGroup(<SwitcherProjectGroup orgName="뭉클랩" projects={LINES} currentProjectId="p1" loading onPick={() => {}} onOrgSettings={onSettings} onNewProject={onNew} />);
+    const menu = await openGroup(<SwitcherProjectGroup labels={LABELS} orgName="뭉클랩" projects={LINES} currentProjectId="p1" loading onPick={() => {}} onOrgSettings={onSettings} onNewProject={onNew} />);
     expect(menu.textContent).toContain('뭉클랩'); expect(menu.textContent).toContain(koMessages.common.loading);
     await act(async () => { (menu.querySelector(`button[aria-label="${nav.switcherOrgSettingsAria}"]`) as HTMLElement).click(); });
     expect(onSettings).toHaveBeenCalledTimes(1);
@@ -65,22 +68,33 @@ describe('SwitcherProjectGroup', () => {
   });
 
   it('⭐ an organization header with no settings handler draws no gear (a gear that does nothing is not drawn)', async () => {
-    const menu = await openGroup(<SwitcherProjectGroup orgName="뭉클랩" projects={LINES} onPick={() => {}} />);
+    const menu = await openGroup(<SwitcherProjectGroup labels={LABELS} orgName="뭉클랩" projects={LINES} onPick={() => {}} />);
     expect(menu.textContent).toContain('뭉클랩');
     expect(menu.querySelector('button')).toBeNull();
   });
 
   it('⭐ a disabled group presses nothing (the lines are marked disabled and onPick is not called)', async () => {
     const onPick = vi.fn();
-    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} disabled onPick={onPick} />);
+    const menu = await openGroup(<SwitcherProjectGroup labels={LABELS} projects={LINES} disabled onPick={onPick} />);
     const first = menu.querySelectorAll('[role="menuitem"]')[0] as HTMLElement;
     expect(first.hasAttribute('data-disabled') || first.getAttribute('aria-disabled') === 'true').toBe(true);
     await act(async () => { first.click(); });
     expect(onPick).not.toHaveBeenCalled();
   });
 
+  it('⭐ the words are the caller\'s: the loading line, the gear\'s name and the «새 프로젝트» line show exactly the labels given (the part reads no language of its own)', async () => {
+    const menu = await openGroup(<SwitcherProjectGroup orgName="O" projects={LINES} loading labels={{ loading: 'L-1', orgSettings: 'G-2', newProject: 'N-3' }} onPick={() => {}} onOrgSettings={() => {}} onNewProject={() => {}} />);
+    expect(menu.textContent).toContain('L-1'); expect(menu.textContent).toContain('N-3');
+    expect(menu.querySelector('button')!.getAttribute('aria-label')).toBe('G-2');
+  });
+
+  it('the file draws from what it is given: it imports no translation hook, request, router or switcher state', () => {
+    const src = readFileSync(join(__dirname, 'project-switcher-parts.tsx'), 'utf8');
+    for (const w of ['next-intl', 'next/navigation', 'fetchWithAuth', 'use-unified-switcher', 'useTranslations']) expect(src).not.toContain(w);
+  });
+
   it('a gear handler with no organization name draws no gear (the gear lives in the header)', async () => {
-    const menu = await openGroup(<SwitcherProjectGroup projects={LINES} onPick={() => {}} onOrgSettings={() => {}} />);
+    const menu = await openGroup(<SwitcherProjectGroup labels={LABELS} projects={LINES} onPick={() => {}} onOrgSettings={() => {}} />);
     expect(menu.querySelector('button')).toBeNull();
   });
 });

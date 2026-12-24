@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import koMessages from '../../../messages/ko.json';
 import { SidebarProvider } from '@/components/ui/sidebar';
@@ -41,16 +41,14 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); }, removeItem: (k: string) => { mem.delete(k); }, clear: () => mem.clear(), key: () => null, length: 0 });
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
-// the fixtures are read from the tree; to make them again from the code (the one that is trusted), run with SWITCHER_FIXTURE_OUT=<a folder under the system temp folder> and copy the files over
+// the fixtures were written from the code BEFORE the move (the file's own html with only the generated ids blanked) — this test only reads and compares them
 const FIXTURES = join(__dirname, '__fixtures__');
 function pinned(name: string, html: string) {
-  const out = process.env.SWITCHER_FIXTURE_OUT;
-  if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, name), html); return; }
   expect(html).toBe(readFileSync(join(FIXTURES, name), 'utf8'));
 }
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); };
 // (ids the menu library makes are different on every run — only they are blanked)
-const plain = (html: string) => html.replace(/(id|aria-controls|aria-labelledby|aria-owns|for)="[^"]*"/g, '$1="_"').replace(/data-base-ui-[a-z-]+="[^"]*"/g, '').replace(/></g, '>\n<');
+const plain = (html: string) => html.replace(/(id|aria-controls|aria-labelledby|aria-owns|for)="[^"]*"/g, '$1="_"').replace(/></g, '>\n<');
 
 describe('UnifiedSwitcher — the same markup as before the parts were taken out (story 5233)', () => {
   it('⭐ the closed trigger line and the opened menu are written exactly as before', async () => {
