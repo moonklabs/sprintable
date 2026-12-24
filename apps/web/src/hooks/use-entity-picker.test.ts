@@ -5,7 +5,7 @@
  * ⛔이 테스트가 없던 채로 PR#2615가 merge됐으면 검색 결과가 조용히 0건이 되는 회귀가 났다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { parseEntitySearchResults, useEntityPicker } from './use-entity-picker';
 
@@ -42,7 +42,7 @@ describe('useEntityPicker — a failing search (story 5228)', () => {
     let n = 0;
     vi.stubGlobal('fetch', vi.fn(async () => (n++ === 0 ? new Response(JSON.stringify({ data: [item] })) : new Response(JSON.stringify({ data: [item] }), { status: 500 }))));
     let latest!: ReturnType<typeof useEntityPicker>;
-    const Probe = () => { latest = useEntityPicker('p1'); return null; };
+    const Probe = () => { const picker = useEntityPicker('p1'); useEffect(() => { latest = picker; }); return null; }; // (kept after the commit, not written during the render)
     const root = createRoot(document.createElement('div'));
     const until = async (cond: () => boolean) => { const end = Date.now() + 5000; while (!cond() && Date.now() < end) await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); };
     await act(async () => { root.render(createElement(Probe)); });
