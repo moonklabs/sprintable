@@ -52,6 +52,22 @@ describe('ReceivedFile (story 5232 C)', () => {
     expect([s.open.mock.calls.length, s.reveal.mock.calls.length]).toEqual([1, 1]);
   });
 
+  it('inside the phone app the buttons use the phone\'s words: «다른 앱으로 열기» and «저장» (never «열기» / «폴더에서 보기»), and each still reaches the saver', async () => {
+    (window as unknown as { PairedRoad?: unknown }).PairedRoad = {};
+    try {
+      fetchWithAuth.mockImplementation(async () => answer(0, 1500));
+      const s = saver(); await show(s);
+      await press('받기 · 회의록 12월.pdf');
+      expect(button('열기 · 회의록 12월.pdf')).toBeNull();
+      expect(button('폴더에서 보기 · 회의록 12월.pdf')).toBeNull();
+      await press('다른 앱으로 열기 · 회의록 12월.pdf');
+      await press('저장 · 회의록 12월.pdf');
+      expect([s.open.mock.calls.length, s.reveal.mock.calls.length]).toEqual([1, 1]);
+      expect(container.textContent).toContain('다른 앱으로 열기'); expect(container.textContent).toContain('저장');
+      s.open.mockResolvedValueOnce(false); await press('다른 앱으로 열기 · 회의록 12월.pdf');
+      expect(alert()).toContain('저장한 뒤'); expect(alert()).not.toContain('폴더');
+    } finally { delete (window as unknown as { PairedRoad?: unknown }).PairedRoad; }
+  });
   it('a second press while the first is answered does nothing (one receive · one open at a time)', async () => {
     let release: (r: Response) => void = () => undefined;
     fetchWithAuth.mockImplementation(() => new Promise<Response>((r) => { release = r; }));
