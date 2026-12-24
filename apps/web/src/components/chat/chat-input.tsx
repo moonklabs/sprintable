@@ -1124,9 +1124,9 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
         {/* Entity dropdown — story #2263(C-5) ㉡: 종류별 구역(머리글)으로 묶되 열은 안 나눈다
             (entityResults가 이미 groupEntitiesByType로 그룹 순서라 렌더 순서=entityIndex 순서). */}
         {entityPicker.entityNotice && (
-          <p role="status" data-testid="entity-picker-notice" className="absolute bottom-full left-8 z-50 mb-1 w-72 max-w-[calc(100%-2.5rem)] rounded-md border border-border bg-popover px-3 py-2 text-ds-small text-muted-foreground shadow-[var(--elev-overlay)]">
-            {entityPicker.entityNotice === 'no-project' ? t('entityDocsNoProject') : t('entityDocsUnreadable')}
-          </p>
+          <div className="absolute bottom-full left-8 z-50 mb-1 w-72 max-w-[calc(100%-2.5rem)]">
+            <Banner tone="note"><span data-testid="entity-picker-notice">{entityPicker.entityNotice === 'no-project' ? t('entityDocsNoProject') : t('entityDocsUnreadable')}</span></Banner>
+          </div>
         )}
         {entityPicker.entityResults.length > 0 && (
           <ul role="listbox" aria-label={t('entityCandidatesLabel')} className="focus-inset absolute bottom-full left-8 z-50 mb-1 max-h-48 w-72 max-w-[calc(100%-2.5rem)] overflow-y-auto rounded-md border border-border bg-popover shadow-[var(--elev-overlay)]">
