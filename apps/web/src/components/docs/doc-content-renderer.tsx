@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, MouseEvent as ReactMouseEvent, MutableRefObject, ReactNode, RefObject } from 'react';
 import { getShikiHighlighter, resolveLanguage } from './lib/shiki-highlighter';
-import { detectEmbedService } from './extensions/embed-node';
-import { renderKatex } from './extensions/math-node';
+import { detectEmbedService } from './lib/embed-service';
+import { renderKatex } from './lib/render-katex';
 import { renderMermaid } from './lib/mermaid-renderer';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import type { Components } from 'react-markdown';
@@ -28,7 +28,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { docUrl } from './lib/doc-project-url';
 import { remarkWikiLinks } from './lib/remark-wiki-links';
 import { safeAttachmentDataUrl, safeHttpUrl } from './lib/safe-content-url';
-import { formatFileSize } from './extensions/file-node';
+import { formatFileSize } from './lib/format-file-size';
 import { DOC_TABLE_RULES, DocTable, wrapTablesInScrollShell } from './doc-table';
 
 interface DocContentRendererProps {

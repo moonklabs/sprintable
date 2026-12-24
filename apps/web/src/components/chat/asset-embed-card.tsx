@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ExternalLink } from 'lucide-react';
 import { getFileIcon } from '@/lib/file-icon';
-import { formatFileSize } from '@/components/docs/extensions/file-node';
+import { formatFileSize } from '@/components/docs/lib/format-file-size';
 import { FILE_TINT_CLASS, fileExtLabel, fileTypeTint } from '@/lib/storage/format';
 import type { Asset } from '@/lib/storage/types';
 import { Skeleton } from '@/components/ds/skeleton';

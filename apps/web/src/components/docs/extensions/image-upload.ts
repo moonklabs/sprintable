@@ -258,8 +258,13 @@ function dispatchUploadError(message: string): void {
   window.dispatchEvent(new CustomEvent('docs:file-size-error', { detail: { message } }));
 }
 
-export const ImageUploadExtension = Extension.create({
+export const ImageUploadExtension = Extension.create<{ connected: boolean }>({
   name: 'imageUpload',
+
+  // story 5228: in the second computer's window nothing is uploaded (the routes are not rows of its table) — a dropped or pasted file is still taken, so that the window does not navigate to it, and is simply not sent anywhere
+  addOptions() {
+    return { connected: false };
+  },
 
   onCreate() {
     // error 카드의 "다시 시도"(노드 컴포넌트 → window 이벤트)를 이 에디터 컨텍스트로 라우팅(import 사이클 회피).
@@ -279,6 +284,7 @@ export const ImageUploadExtension = Extension.create({
 
   addProseMirrorPlugins() {
     const editor = this.editor;
+    const connected = this.options.connected;
     return [
       new Plugin({
         key: new PluginKey('imageUpload'),
@@ -290,6 +296,7 @@ export const ImageUploadExtension = Extension.create({
             const allFiles = Array.from(files);
             if (allFiles.length === 0) return false;
             dragEvent.preventDefault();
+            if (connected) return true;
 
             const coords = view.posAtCoords({ left: dragEvent.clientX, top: dragEvent.clientY });
             const basePos = coords?.pos ?? view.state.selection.anchor;
@@ -306,6 +313,7 @@ export const ImageUploadExtension = Extension.create({
             const imageItems = Array.from(items).filter((item) => item.type.startsWith('image/'));
             if (imageItems.length === 0) return false;
             clipboardEvent.preventDefault();
+            if (connected) return true;
             const files = imageItems
               .map((item) => item.getAsFile())
               .filter((f): f is File => f !== null);

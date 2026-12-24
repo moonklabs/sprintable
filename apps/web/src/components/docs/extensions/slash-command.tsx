@@ -704,8 +704,11 @@ function createSuggestionRenderer(categories: SlashMenuCategory[], listLabel: st
 
 // story ab2fd813(#2028) — 로케일 문자열을 주입받는 팩토리. doc-editor.tsx가
 // useTranslations('docs.slashMenu')로 빌드한 SlashMenuStrings를 여기 넘긴다.
-export function createSlashCommandExtension(strings: SlashMenuStrings) {
-  const categories = buildSlashMenuCategories(strings);
+export function createSlashCommandExtension(strings: SlashMenuStrings, opts?: { connected?: boolean }) {
+  // story 5228: the second computer's window has no upload — its slash menu does not offer one (the other media item, the embed, stays)
+  const categories = buildSlashMenuCategories(strings)
+    .map((c) => (opts?.connected ? { ...c, items: c.items.filter((i) => i.id !== 'image' && i.id !== 'file') } : c))
+    .filter((c) => c.items.length > 0);
   const items = categories.flatMap((c) => c.items);
 
   return Extension.create({
