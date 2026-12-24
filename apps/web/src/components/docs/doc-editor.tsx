@@ -18,6 +18,7 @@ import { computeHeadingAnchors } from './extensions/heading-ids';
 import { MobileSelectionMenu } from './mobile-selection-menu';
 import { shouldShowDesktopBubbleMenu } from './bubble-menu-visibility';
 import { useTranslations } from 'next-intl';
+import { useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { Button as DsButton } from '@/components/ds/button';
 import { IconButton } from '@/components/ds/icon-button';
 
@@ -197,6 +198,7 @@ export function DocEditor({
 
   // story 4892 (UI-9 §5 #3) — a failed attach is shown (an error toast unless the page passes its own handler); it used to vanish when no handler was passed.
   useFileErrorNotice(onFileError);
+  const connected = useChatOnlyScreen(); // story 5228: the second computer's window — no upload, no `#` story search, no address of a stored file (not rows of its table)
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -209,6 +211,7 @@ export function DocEditor({
       wikiLinkNotFoundLabel: tEditor('notFound'),
       storyPickerEmptyLabel: tCanvas('storyPickerEmpty'),
       slashMenuStrings,
+      connected,
     }),
     editable,
     content: contentFormat === 'markdown' ? markdownToHtml(value) : value,
@@ -600,7 +603,7 @@ export function DocEditor({
 
             {/* gutter "+" — 현재 줄 좌측 거터·항상 표시·클릭 시 이미지/파일 삽입 메뉴. 캐럿
                 위치를 따라가는 것이 맞다 — 안쪽 relative 기준 그대로 둔다. */}
-            {editable && gutterTop !== null ? (
+            {editable && !connected && gutterTop !== null ? (
               <div
                 contentEditable={false}
                 className="absolute left-1.5 touch:left-0 z-20"
@@ -655,7 +658,7 @@ export function DocEditor({
           {/* DnD active-zone 오버레이 — 파일 드래그 중(목업 .dnd.active). pointer-events-none
               으로 실 drop 통과. story #2372 후속 — 바깥(스크롤 안 하는) relative 기준으로
               옮겨 세로 스크롤 위치와 무관하게 «보이는 창»을 덮는다. */}
-          {editable && isDragging ? (
+          {editable && !connected && isDragging ? (
             <div
               data-testid="doc-editor-drop-overlay"
               className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-dashed border-info bg-info/10 text-center"

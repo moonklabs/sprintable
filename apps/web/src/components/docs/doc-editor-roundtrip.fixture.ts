@@ -7,7 +7,7 @@ import { createDocEditorExtensions } from './doc-editor-extensions';
 
 const SLASH_STRINGS = new Proxy({}, { get: () => 'x' }) as never;
 
-export function makeDocEditor(content: string): Editor {
+export function makeDocEditor(content: string, opts: { connected?: boolean } = {}): Editor {
   return new Editor({
     extensions: createDocEditorExtensions({
       placeholder: '',
@@ -17,6 +17,7 @@ export function makeDocEditor(content: string): Editor {
       wikiLinkNotFoundLabel: 'not found',
       storyPickerEmptyLabel: 'empty',
       slashMenuStrings: SLASH_STRINGS,
+      connected: opts.connected,
     }),
     content,
   });
