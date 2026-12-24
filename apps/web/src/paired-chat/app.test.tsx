@@ -1138,6 +1138,19 @@ describe('[SID:5228] sharing a document — the sending side (# finds a document
     } finally { r.project_id = kept; }
   }, 12_000);
 
+  it('a whole-organization window never sends a room project id the gateway would refuse (not a canonical id → the same line, no request)', async () => {
+    answerDocs();
+    wholeOrg();
+    const r = room as { project_id: string | null };
+    const kept = r.project_id; r.project_id = 'Not-A-Canonical-ID';
+    try {
+      await open(`/chats/${ROOM}`);
+      await typeIn('#계');
+      await until(() => noticeOf() !== '');
+      expect(asked.filter((a2) => a2.url.startsWith('/api/docs') || a2.url.includes('/api/entities/search'))).toEqual([]);
+    } finally { r.project_id = kept; }
+  }, 12_000);
+
   it('⭐a project whose list cannot be read (a refusal, either window) says so — and the line goes when the box closes', async () => {
     wholeOrg();
     extra['/api/docs'] = () => json({ error: { code: 'NOT_FOUND' } }, 404);
@@ -1146,6 +1159,10 @@ describe('[SID:5228] sharing a document — the sending side (# finds a document
     await until(() => noticeOf() !== '');
     expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
     expect(offeredDocs()).toEqual([]);
+    await typeIn('#계획'); // (a new query does not inherit the old one's failure: the line is gone at once, before its own answer)
+    expect(noticeOf()).toBe('');
+    await until(() => noticeOf() !== '');
+    expect(noticeOf()).toBe(ko.chats.entityDocsUnreadable);
     await typeIn('');
     expect(noticeOf()).toBe('');
   }, 12_000);
