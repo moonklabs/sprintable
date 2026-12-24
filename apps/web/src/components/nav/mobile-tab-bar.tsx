@@ -10,6 +10,7 @@ import { Bot, MessageSquare, Newspaper, Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CountBadge } from '@/components/ds/count-badge';
 import { useHomeModel } from '@/components/home/home-model-provider';
+import { PHONE_BAR_CELL, PHONE_BAR_FRAME, PHONE_BAR_ICON, phoneBarCellTone } from './phone-bar';
 import { useDashboardContext } from '@/app/dashboard/dashboard-shell';
 import { DEPTH1_ITEMS, depth1ForPath, type Depth1Id } from '@/lib/nav-depth1';
 import {
@@ -221,7 +222,7 @@ export function MobileTabBar({
       // story #3756 — 탭 바 높이는 이제 globals.css `.dashboard-shell-root`가 소유한
       // `--mobile-tab-bar-h`(4rem, 기존 h-16과 동일값) 토큰을 참조한다(두 벌 상수 금지 —
       // 이 값을 바꾸려면 globals.css 그 한 줄만 고치면 우하단 fixed 요소들의 인셋도 함께 맞다).
-      className="flex h-[var(--mobile-tab-bar-h)] shrink-0 border-t border-border bg-card lg:hidden kbd:hidden" // story 5148: not while the soft keyboard is up
+      className={cn(PHONE_BAR_FRAME, 'lg:hidden kbd:hidden')} // story 5148: not while the soft keyboard is up · story 5229: the frame, cell and icon looks are phone-bar.tsx's (the paired window's bar uses the same)
     >
       {tabs.map((tab) => {
         const { key, icon: Icon, labelKey, namespace } = tab;
@@ -251,19 +252,17 @@ export function MobileTabBar({
             ? (badge > 99 ? t('chatUnreadSrCapped') : t('chatUnreadSr', { count: badge }))
             : (badge > 99 || homePartial ? t('homeNeedsHandSrAtLeast', { count: Math.min(badge, 99) }) : t('homeNeedsHandSr', { count: badge }));
         return (
+          // native-press-allow: the cell's 48 px floor comes from PHONE_BAR_CELL (phone-bar.tsx) — the same cell the bar always had
           <Link
             key={key}
             href={href}
             prefetch={isCurrentPage ? false : undefined}
             aria-current={active ? 'page' : undefined}
-            className={cn(
-              'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-ds-body',
-              active ? 'font-semibold text-primary' : 'text-muted-foreground',
-            )}
+            className={cn(PHONE_BAR_CELL, phoneBarCellTone(active))}
           >
             <span className="relative">
               {/* story 5048 ④-③ (PO 11-27) — 아래 탭 막대 아이콘 = 단계 lg(24) · 선 굵기는 집안 기본(2). 폰 아래 탭은 플랫폼 관례가 24 안팎이라 데스크톱 막대(md)와 달리 lg — PO 11-27. 전에는 22px · 선 1.8. */}
-              <Icon className="size-ds-icon-lg" />
+              <Icon className={PHONE_BAR_ICON} />
               {badge !== null ? (
                 // story #3431 — 공용 배지로 통합(bell·presence와 동일 정의, 4890부터 ds CountBadge,
                 // 색/크기 무변경). 위치만 이 소비처 고유(아이콘 오른쪽 옆, 코너 아님).

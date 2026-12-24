@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const src = readFileSync(join(__dirname, 'mobile-tab-bar.tsx'), 'utf8');
-const tags = [...src.matchAll(/<Icon\b[^>]*>/g)].map((m) => m[0]);
+// story 5229: the icon size is the bar's shared part (phone-bar.tsx `PHONE_BAR_ICON`) — the tags are read with that name replaced by its value
+const ICON = /PHONE_BAR_ICON = '([^']+)'/.exec(readFileSync(join(__dirname, 'phone-bar.tsx'), 'utf8'))?.[1] ?? '';
+const tags = [...src.matchAll(/<Icon\b[^>]*>/g)].map((m) => m[0].replace('{PHONE_BAR_ICON}', `"${ICON}"`));
 
 describe('아래 탭 막대 아이콘 — 5048 ④-③', () => {
   it('⭐아이콘 태그가 있고 전부 단계 토큰 크기를 쓴다', () => {
