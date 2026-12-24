@@ -6,7 +6,7 @@ import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { Icon } from '@/components/ds/icon';
 import { fetchWithAuth } from '@/lib/db/client';
-import { useFileSaver } from '@/lib/chat-only-screen';
+import { insidePhoneApp, useFileSaver } from '@/lib/chat-only-screen';
 import { receiveFile } from '@/paired-chat/attachment-pieces';
 import { OnMainComputerLine } from './on-main-computer-line';
 
@@ -33,6 +33,10 @@ function sizeText(bytes: number | undefined, locale: string): string | null {
 export function ReceivedFile({ conversationId, messageId, index, name, size, locale }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string }) {
   const t = useTranslations('chats');
   const saver = useFileSaver();
+  // the words of the phone differ on purpose (contract «the words of the buttons»): its «open» hands the file to the system's list of apps, and its second button opens the system's «where to save» window — not a folder
+  const phone = insidePhoneApp();
+  const openWord = phone ? t('chatFileOpenPhone') : t('chatFileOpen');
+  const revealWord = phone ? t('chatFileSavePhone') : t('chatFileReveal');
   const [state, setState] = useState<State>({ at: 'idle' });
   const run = useRef<AbortController | null>(null);
   const pressed = useRef(false); // (one press at a time: a second press while the first is answered does nothing — and it is let go again whatever the app does, even a throw)
@@ -71,14 +75,14 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
         )}
         {state.at === 'receiving' && <span role="status" className="text-ds-small">{t('chatFileReceiving', { percent: Math.min(100, Math.floor((state.done / Math.max(1, state.of)) * 100)) })}</span>}
         {state.at === 'ready' && state.openable && (
-          <Button type="button" size="md" aria-label={`${t('chatFileOpen')} · ${name}`} onClick={() => void once(async () => { let ok = false; try { ok = await saver.open(state.id); } catch { ok = false; } setState({ ...state, opened: ok }); })}>{t('chatFileOpen')}</Button>
+          <Button type="button" size="md" aria-label={`${openWord} · ${name}`} onClick={() => void once(async () => { let ok = false; try { ok = await saver.open(state.id); } catch { ok = false; } setState({ ...state, opened: ok }); })}>{openWord}</Button>
         )}
         {state.at === 'ready' && (
-          <Button type="button" size="md" aria-label={`${t('chatFileReveal')} · ${name}`} onClick={() => void once(async () => { try { await saver.reveal(state.id); } catch { /* the app says nothing more: the person may press again */ } })}>{t('chatFileReveal')}</Button>
+          <Button type="button" size="md" aria-label={`${revealWord} · ${name}`} onClick={() => void once(async () => { try { await saver.reveal(state.id); } catch { /* the app says nothing more: the person may press again */ } })}>{revealWord}</Button>
         )}
       </div>
       {state.at === 'failed' && <div className="mt-2"><Banner tone="failed">{state.why === 'bad_sum' ? t('chatFileBadSum') : state.why === 'too_large' ? t('chatFileTooLarge') : t('chatFileFailed')}</Banner></div>}
-      {state.at === 'ready' && state.opened === false && <div className="mt-2"><Banner tone="failed">{t('chatFileNotOpened')}</Banner></div>}
+      {state.at === 'ready' && state.opened === false && <div className="mt-2"><Banner tone="failed">{phone ? t('chatFileNotOpenedPhone') : t('chatFileNotOpened')}</Banner></div>}
     </div>
   );
 }
