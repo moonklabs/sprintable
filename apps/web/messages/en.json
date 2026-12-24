@@ -6296,6 +6296,8 @@
     "chatOnlyStoryStatusInProgress": "In progress",
     "chatOnlyStoryStatusInReview": "In review",
     "chatOnlyStoryStatusDone": "Done",
+    "chatOnlyProjectsList": "Projects",
+    "chatOnlyProjectsCurrent": "Connected",
     "chatOnlyDocNotFound": "This document could not be found.",
     "chatOnlyDocEdit": "Edit",
     "chatOnlyDocEditBack": "Back to reading",
