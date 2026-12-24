@@ -156,17 +156,13 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
                   return (
                     <li key={s.id}>
                       <ListRow
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={open?.id === s.id}
+                        onPress={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }}
                         selected={open?.id === s.id}
-                        onClick={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSaid(null); setOpen({ id: s.id, title: s.title }); } }}
+                        aria-pressed={open?.id === s.id}
                         title={s.title || t('chatOnlyDocsUntitled')}
                         subtitle={s.story_number != null ? String(s.story_number) : undefined}
                         trailing={label ? <span className={cn('text-ds-small', STORY_STATUS_STYLE[s.status ?? ''] ?? 'text-ds-ink-3')} data-testid="paired-stories-row-status">{label}</span> : null}
                         data-testid="paired-stories-row"
-                        className="touch:min-h-ds-touch"
                       />
                     </li>
                   );

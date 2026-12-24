@@ -6296,6 +6296,8 @@
     "chatOnlyStoryStatusInProgress": "진행 중",
     "chatOnlyStoryStatusInReview": "검토 중",
     "chatOnlyStoryStatusDone": "완료",
+    "chatOnlyProjectsList": "프로젝트 목록",
+    "chatOnlyProjectsCurrent": "지금 연결된",
     "chatOnlyDocNotFound": "이 문서를 찾지 못했어요.",
     "chatOnlyDocEdit": "고치기",
     "chatOnlyDocEditBack": "읽기로",

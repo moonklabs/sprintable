@@ -139,10 +139,11 @@ describe('the stories screen of a bound project', () => {
 });
 
 describe('the rows are the web\'s own parts (ds ListRow · the work list\'s status style), not a hand-drawn line', () => {
-  it('⭐ a row is a ds ListRow with the title, the number under it and the status word at its end; done and in-review are set apart as in the work list, the rest neutral', async () => {
+  it('⭐ a row is a ds ListRow pressed as a whole (a real button; title, the number under it, the status word at its end); done and in-review are set apart as in the work list, the rest neutral', async () => {
     answers['GET /api/stories'] = () => json({ data: [{ ...STORIES[0]!, status: 'done' }, { ...STORIES[1]!, status: 'in-review' }, { id: '77777777-7777-4777-8777-777777777773', title: '셋째', status: 'backlog', story_number: 13 }], meta: { hasMore: false, nextCursor: null } });
     await show(P1, '첫 프로젝트');
-    expect(rows().every((r) => r.getAttribute('data-slot') === 'ds-list-row' && r.getAttribute('role') === 'button')).toBe(true);
+    expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('type') === 'button' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
+    expect(rows().every((r) => !r.hasAttribute('role') && !r.hasAttribute('tabindex'))).toBe(true); // (the button is what takes the keyboard: no hand-made role · tab stop · key handler)
     expect(rows()[0]!.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent).toBe('11');
     const cls = (i: number) => rows()[i]!.querySelector('[data-testid="paired-stories-row-status"]')!.className;
     expect(cls(0)).toContain('text-ds-done'); expect(cls(0)).toContain('font-semibold');
@@ -150,11 +151,12 @@ describe('the rows are the web\'s own parts (ds ListRow · the work list\'s stat
     expect(cls(2)).toContain('text-ds-ink-3'); expect(cls(2)).not.toContain('font-semibold');
   });
 
-  it('a row opens by the keyboard too (Enter · space), as the work list\'s story rows do', async () => {
+  it('a press on a row opens it and marks it pressed (a real button: Enter and space press it in the browser)', async () => {
     await show(P1, '첫 프로젝트');
-    await act(async () => { rows()[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }); await settle();
+    await act(async () => { rows()[1]!.click(); }); await settle();
     expect(asked.some((a) => a.method === 'GET' && a.url.startsWith(`/api/stories/${S2}`))).toBe(true);
     expect(rows()[1]!.getAttribute('aria-pressed')).toBe('true');
+    expect(rows()[0]!.getAttribute('aria-pressed')).toBe('false');
   });
 });
 
