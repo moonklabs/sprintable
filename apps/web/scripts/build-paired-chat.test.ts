@@ -68,29 +68,42 @@ describe('the chat bundle', () => {
     expect(sha(fs.readFileSync(path.join(tmp, 'two.tgz')))).toBe(said.sha256);
   });
 
-  it('stops on a folder that already holds something: exit 2, one line that names the folder and says delete and run again, nothing written, nothing printed on stdout', () => {
-    const before = { manifest: read('manifest.json'), archive: fs.readFileSync(`${out}.tgz`), names: fs.readdirSync(out, { recursive: true }).map(String).sort() };
-    const r = spawnSync(process.execPath, [script, out, '--allow-dirty'], { encoding: 'utf8' });
+  /** every file under a folder, with its bytes and its modification time (so a rewrite with the same bytes is seen too) */
+  const snapshot = (dir: string) => fs.readdirSync(dir, { recursive: true }).map(String).sort().map((n) => {
+    const full = path.join(dir, n); const st = fs.statSync(full, { bigint: true });
+    return { n, dir: st.isDirectory(), mtime: st.mtimeNs, bytes: st.isDirectory() ? '' : sha(fs.readFileSync(full)) };
+  });
+  /** the whole contract of the stop: exit 2 · nothing on stdout · stderr is exactly one line (one newline, no blank lines) that names the path, says delete it and its .tgz, and run again */
+  const expectStop = (r: { status: number | null; stdout: string; stderr: string }, target: string) => {
     expect(r.status).toBe(2);
     expect(r.stdout).toBe('');
-    const lines = r.stderr.trim().split('\n');
+    expect(r.stderr.endsWith('\n')).toBe(true);
+    const lines = r.stderr.slice(0, -1).split('\n');
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(out);
+    expect(lines[0]).toContain(target);
     expect(lines[0]).toMatch(/delete it/);
-    expect(lines[0]).toContain(`${out}.tgz`);
+    expect(lines[0]).toContain(`${target}.tgz`);
     expect(lines[0]).toMatch(/run again/);
-    // (nothing of the old build was touched and nothing new was written into it)
-    expect(read('manifest.json').equals(before.manifest)).toBe(true);
+  };
+
+  it('stops on a folder that already holds something: exit 2, one line that names the folder and says delete and run again, nothing written, nothing printed on stdout', () => {
+    const before = { files: snapshot(out), archive: fs.readFileSync(`${out}.tgz`), archiveMtime: fs.statSync(`${out}.tgz`, { bigint: true }).mtimeNs };
+    const r = spawnSync(process.execPath, [script, out, '--allow-dirty'], { encoding: 'utf8' });
+    expectStop(r, out);
+    // (nothing of the old build was touched — bytes AND modification times — and nothing new was written into it)
+    expect(snapshot(out)).toEqual(before.files);
     expect(fs.readFileSync(`${out}.tgz`).equals(before.archive)).toBe(true);
-    expect(fs.readdirSync(out, { recursive: true }).map(String).sort()).toEqual(before.names);
+    expect(fs.statSync(`${out}.tgz`, { bigint: true }).mtimeNs).toBe(before.archiveMtime);
   });
 
   it('stops the same way when the out path is a file, not a folder', () => {
     const file = path.join(tmp, 'a-file');
     fs.writeFileSync(file, 'x');
+    const before = fs.statSync(file, { bigint: true }).mtimeNs;
     const r = spawnSync(process.execPath, [script, file, '--allow-dirty'], { encoding: 'utf8' });
-    expect(r.status).toBe(2);
-    expect(r.stderr).toContain(file);
+    expectStop(r, file);
     expect(fs.readFileSync(file, 'utf8')).toBe('x');
+    expect(fs.statSync(file, { bigint: true }).mtimeNs).toBe(before);
+    expect(fs.existsSync(`${file}.tgz`)).toBe(false);
   });
 });
