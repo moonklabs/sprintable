@@ -1,5 +1,5 @@
 // story 5215 — the bundle is really built here: what the app's window needs of it (it answers `nosniff` and `default-src 'self'`) is read from the files themselves.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,7 +68,29 @@ describe('the chat bundle', () => {
     expect(sha(fs.readFileSync(path.join(tmp, 'two.tgz')))).toBe(said.sha256);
   });
 
-  it('refuses a folder that already holds something', () => {
-    expect(() => execFileSync(process.execPath, [script, out, '--allow-dirty'], { stdio: 'pipe' })).toThrow();
+  it('stops on a folder that already holds something: exit 2, one line that names the folder and says delete and run again, nothing written, nothing printed on stdout', () => {
+    const before = { manifest: read('manifest.json'), archive: fs.readFileSync(`${out}.tgz`), names: fs.readdirSync(out, { recursive: true }).map(String).sort() };
+    const r = spawnSync(process.execPath, [script, out, '--allow-dirty'], { encoding: 'utf8' });
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    const lines = r.stderr.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(out);
+    expect(lines[0]).toMatch(/delete it/);
+    expect(lines[0]).toContain(`${out}.tgz`);
+    expect(lines[0]).toMatch(/run again/);
+    // (nothing of the old build was touched and nothing new was written into it)
+    expect(read('manifest.json').equals(before.manifest)).toBe(true);
+    expect(fs.readFileSync(`${out}.tgz`).equals(before.archive)).toBe(true);
+    expect(fs.readdirSync(out, { recursive: true }).map(String).sort()).toEqual(before.names);
+  });
+
+  it('stops the same way when the out path is a file, not a folder', () => {
+    const file = path.join(tmp, 'a-file');
+    fs.writeFileSync(file, 'x');
+    const r = spawnSync(process.execPath, [script, file, '--allow-dirty'], { encoding: 'utf8' });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain(file);
+    expect(fs.readFileSync(file, 'utf8')).toBe('x');
   });
 });
