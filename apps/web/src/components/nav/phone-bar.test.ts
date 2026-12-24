@@ -27,7 +27,7 @@ describe('phone-bar.tsx — the bottom bar is drawn once', () => {
     expect(MOBILE_TAB_BAR).toMatch(/className=\{cn\(PHONE_BAR_CELL, phoneBarCellTone\(active\)\)\}/);
     expect(MOBILE_TAB_BAR).toMatch(/<Icon className=\{PHONE_BAR_ICON\} \/>/);
     expect(SCREEN_BAR).toMatch(/className=\{cn\(PHONE_BAR_FRAME,/);
-    expect(SCREEN_BAR).toMatch(/className=\{cn\(PHONE_BAR_CELL, phoneBarCellTone\(id === active\)\)\}/);
+    expect(SCREEN_BAR).toMatch(/className=\{cn\(PHONE_BAR_CELL, phoneBarCellTone\(screen\.id === active\)\)\}/);
     expect(SCREEN_BAR).toMatch(/<Icon className=\{PHONE_BAR_ICON\} \/>/);
     expect(PHONE_BAR_FRAME).toContain('h-[var(--mobile-tab-bar-h)]');
   });

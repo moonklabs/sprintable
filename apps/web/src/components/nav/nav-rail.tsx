@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { DEPTH1_ITEMS, depth1ForPath } from '@/lib/nav-depth1';
+import { DEPTH1_ITEMS, depth1ForPath, type Depth1Id } from '@/lib/nav-depth1';
 import { isRealShortcut } from '@/lib/keyboard-shortcuts';
 import type { NavV3Flags } from '@/lib/nav-v3-destinations';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -35,6 +35,14 @@ export interface NavRailProps {
   onOpenPalette?: () => void;
   /** 목록 칸(왼쪽 길잡이) 접기·펴기 — 막대가 자기 단추를 갖는다(목록 칸 가장자리 손잡이는 막대 뒤에 가려진다). 안 넘기면 단추 없음. */
   listColumn?: { open: boolean; onToggle: () => void };
+  /** story 5228 — a window that opens only some of the four places (the second computer's window) draws only those icons; absent = all four, as the shell always did */
+  places?: readonly Depth1Id[];
+  /** the lit place when the window knows it itself (not from the address); absent = read from the path, as the shell does */
+  active?: Depth1Id;
+  /** a press on a place is answered by the window itself (no page change); absent = the link goes to the place's first screen, as the shell does */
+  onPlace?: (id: Depth1Id) => void;
+  /** the window has a search (⌘K) to open; `false` = no search icon (the second computer's window has none: its requests are not carried). Absent = drawn. */
+  withSearch?: boolean;
 }
 
 // 막대 단추 공통 모양(모서리 control · 호버 surface-high · 초점 링 action). 링크는 RAIL_LINK, 눌러서 여는 단추는 디자인 Button 위에 RAIL_BUTTON.
@@ -43,11 +51,11 @@ const RAIL_BUTTON = 'relative block h-auto min-h-0 min-w-0 rounded-ds-control p-
 // 건수 배지 자리: 오른쪽 위에 얹되 아이콘 상자를 가리지 않게(배지 아래 끝 = 아이콘 위 끝). 낮은 창(아이콘 칸 32px)에선 더 위로.
 const BADGE_PLACE = 'absolute -right-0.5 -top-1.5 [@media(max-height:520px)]:-top-2.5';
 
-export function NavRail({ account, listColumn, todayCount = 0, todayCountAtLeast = false, chatUnreadTotal = 0, onOpenPalette }: NavRailProps) {
+export function NavRail({ account, listColumn, todayCount = 0, todayCountAtLeast = false, chatUnreadTotal = 0, onOpenPalette, places, active: activeAsked, onPlace, withSearch = true }: NavRailProps) {
   const t = useTranslations('nav');
   const pathname = usePathname();
   const flatHref = useFlatHref();
-  const active = depth1ForPath(pathname);
+  const active = activeAsked ?? depth1ForPath(pathname);
 
   // 아이콘 한 칸(40px · 낮은 창 높이 520px 이하에선 32px). 켜짐 = action-soft 바탕 + action-text 글, 꺼짐 = ink-3.
   const railIcon = (iconKey: string, lit: boolean) => (
@@ -65,7 +73,7 @@ export function NavRail({ account, listColumn, todayCount = 0, todayCountAtLeast
 
   return (
     <nav aria-label={t('workspace')} data-testid="nav-rail" className="sticky top-0 z-20 hidden h-svh w-14 shrink-0 flex-col items-center gap-2 border-r border-ds-line bg-ds-surface py-2 [@media(max-height:520px)]:gap-0.5 [@media(max-height:520px)]:pt-3 lg:flex">
-      {DEPTH1_ITEMS.map((item) => {
+      {DEPTH1_ITEMS.filter((item) => !places || places.includes(item.id)).map((item) => {
         const lit = active === item.id;
         const count = item.badge === 'needs-hand' ? todayCount : item.badge === 'unread' ? chatUnreadTotal : 0;
         const tone = item.badge === 'needs-hand' ? 'needs-hand' : 'unread';
@@ -78,6 +86,7 @@ export function NavRail({ account, listColumn, todayCount = 0, todayCountAtLeast
             title={isRealShortcut(['⌘', item.shortcut]) ? `${name} ⌘${item.shortcut}` : name}
             aria-current={lit ? 'page' : undefined}
             className={RAIL_LINK}
+            onClick={onPlace ? (e) => { e.preventDefault(); onPlace(item.id); } : undefined}
             data-rail-item={`depth1-${item.id}`}
           >
             {railIcon(`depth1-${item.id}`, lit)}
@@ -93,9 +102,11 @@ export function NavRail({ account, listColumn, todayCount = 0, todayCountAtLeast
           </Button>
         ) : null}
         {account ? <RailAccount {...account} /> : null}
-        <Button type="button" variant="ghost" aria-label={t('search')} title={`${t('search')} ⌘K`} onClick={onOpenPalette} className={RAIL_BUTTON} data-rail-item="search">
-          {railIcon('search', false)}
-        </Button>
+        {withSearch ? (
+          <Button type="button" variant="ghost" aria-label={t('search')} title={`${t('search')} ⌘K`} onClick={onOpenPalette} className={RAIL_BUTTON} data-rail-item="search">
+            {railIcon('search', false)}
+          </Button>
+        ) : null}
       </div>
     </nav>
   );

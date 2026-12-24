@@ -33,6 +33,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { useFlatHref } from '@/hooks/use-flat-href';
+import { LIST_COLUMN_CONTENT, LIST_COLUMN_FRAME, LIST_COLUMN_GROUP, LIST_COLUMN_MENU } from './list-column';
 
 interface AppSidebarProps {
   orgId?: string;
@@ -206,7 +207,7 @@ export function AppSidebar({
     <Sidebar
       variant="inset"
       collapsible="offcanvas"
-      className="data-[side=left]:left-14 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(3.5rem-var(--sidebar-width))]"
+      className={LIST_COLUMN_FRAME}
     >
       <SidebarHeader className="py-3">
         <UnifiedSwitcher
@@ -222,12 +223,12 @@ export function AppSidebar({
         <MoveAgentsEntry className="h-8 min-h-0 w-full justify-start gap-2 px-2.5 text-sm text-muted-foreground" />
       </SidebarHeader>
 
-      <SidebarContent className="scrollbar-visible">
+      <SidebarContent className={LIST_COLUMN_CONTENT}>
         {/* story 5031 (C1 step 2a) — one group: the rows of the place you are in (nav-depth1 · listItemsForSlot). A row is the same NavRow as before (ds ListRow); the chat place also lists its chat row (CHAT_CENTER_ITEM) first. */}
         {/* the kit's list column: 256 wide, rows 240 (8 each side → the group takes no padding of its own) with 4 between rows (gap-1) */}
-        <SidebarGroup className="p-0">
+        <SidebarGroup className={LIST_COLUMN_GROUP}>
           <SidebarGroupContent>
-            <SidebarMenu className="gap-1" data-testid="depth1-list" data-depth1-slot={activeSlot}>
+            <SidebarMenu className={LIST_COLUMN_MENU} data-testid="depth1-list" data-depth1-slot={activeSlot}>
               {slotItems.map((item) => {
                 // «일감»(id 'board')의 1차 진입점은 resolveNavGroups가 정한 경로 그대로 resourceLink에 넘긴다 — 활성 판정만 WORKSPACE_FRAME_TAB_PATHS 전체(탭 어디서든 켜짐 · story #3844).
                 const link = item.kind === 'static'
