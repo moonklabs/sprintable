@@ -10,17 +10,14 @@ import { translateEntityStatus } from '@/components/chat/entity-status-labels';
 import { cn } from '@/lib/utils';
 import { UNASSIGNED_GOAL_ID, UNLISTED_GOAL_ID, type WorkListGoalGroup, type WorkListRowState, type WorkListStoryGroup } from './derive-work-list';
 import { WorkListRowView } from './work-list-row';
+import { STORY_STATUS_STYLE } from './story-status-style';
 
 /**
  * story #4888 (UI-5, 일감 목록) — the list is built on the STORY: a goal is a section (new `SectionHeader`), a story is a row (new `ListRow`) whether or not it has been split into work, and the
  * work under it (tasks · agent runs, the rows this screen always had) stands indented below. Selecting a story opens the same detail panel the work rows open (on the story).
  */
 
-// the story's own status word: done = done colour · in review = stronger than the rest (it was the one status the old list set apart — the UI-3 rule for «other attention» is ink, not a warning colour) · the rest neutral
-const STORY_STATUS_STYLE: Record<string, string> = {
-  done: 'font-semibold text-ds-done',
-  'in-review': 'font-semibold text-ds-ink-2',
-};
+// the story's own status word style: see ./story-status-style (shared with the second computer's stories screen)
 
 const AWAITING_HAND: ReadonlySet<NonNullable<WorkListRowState>> = new Set(['awaiting_approval', 'awaiting_signature', 'awaiting_answer']);
 
