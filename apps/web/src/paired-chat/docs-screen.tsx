@@ -64,6 +64,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   useEffect(() => { if (projectId === null) void askProjects(); }, [projectId, askProjects]);
 
   const seen = useRef<Map<string, string>>(new Map()); // the `updated_at` of each row of the first page, as the list last said it
+  const names = useRef<Map<string, string>>(new Map()); // the title of each row of the first page, as the list last said it (the reading pane's heading is the list's word, not its own)
   const paging = useRef(0); // «more» questions that are on their way (a quiet read does not start over them: both share `seq`)
   const deep = useRef(false); // more than the first page of the list is loaded (counted on the pages, not on the rows: folders are left out of the rows)
   /**
@@ -86,7 +87,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       const rows = body.data.filter((d) => !d.is_folder);
       const was = new Map(seen.current);
       const fresh = rows.flatMap((d) => (typeof d.updated_at === 'string' ? [[d.id, d.updated_at] as [string, string]] : []));
-      if (!cursor) seen.current = new Map(fresh); // (the first page's membership is replaced: a document that is no longer on it is no longer «known»)
+      if (!cursor) { seen.current = new Map(fresh); names.current = new Map(rows.flatMap((d) => (typeof d.title === 'string' ? [[d.id, d.title] as [string, string]] : []))); } // (the first page's membership is replaced: a document that is no longer on it is no longer «known»)
       if (quiet === 'peek') return was;
       deep.current = cursor !== null;
       setDocs((had) => ({ state: 'ready', value: cursor && had.state === 'ready' ? [...had.value, ...rows] : rows }));
@@ -123,7 +124,11 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       // (what is shown NOW decides: choosing another project or search closes the document, opening another replaces it — then this answer is no business of the pane)
       if (!shown || !was || cur.open?.id !== shown.id) return;
       const before = was.get(shown.id); const after = seen.current.get(shown.id);
-      if (before === undefined || after === undefined || before !== after) setReadKey((k) => k + 1);
+      if (before === undefined || after === undefined || before !== after) {
+        const name = names.current.get(shown.id); // (renamed elsewhere: the heading follows)
+        if (name !== undefined) setOpen((o) => (o && o.id === shown.id && o.title !== name ? { ...o, title: name } : o));
+        setReadKey((k) => k + 1);
+      }
     });
   });
 

@@ -1499,12 +1499,12 @@ describe('[SID:5228] AC7 shown again → read again', () => {
   const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, GAP_MS + 150)); }); };
   /** the list and the document as one moving thing: `state.at` is what another device's save moved */
   const answerMoving = () => {
-    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, folders: 0, dropFirst: false, holdMore: null as Promise<void> | null, hold: null as Promise<void> | null };
+    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, title: '계획 문서', folders: 0, dropFirst: false, holdMore: null as Promise<void> | null, hold: null as Promise<void> | null };
     answerDocs();
     const base = extra['/api/docs']!;
     extra['/api/docs'] = (url, init) => {
       const q = new URL(url, 'http://x').searchParams;
-      if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
+      if (q.get('slug')) return json({ data: { id: DOC, title: state.title, slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
       if (state.at === 'down') return json({ error: { code: 'refused' } }, 502);
       if (state.paged && state.hold && !q.get('cursor')) { const hold = state.hold; state.hold = null; state.paged = true; return hold.then(() => json({ data: [docRow('PAGED-S', '검색된 문서')], meta: { hasMore: false, nextCursor: null } })); }
       if (state.paged) {
@@ -1518,7 +1518,7 @@ describe('[SID:5228] AC7 shown again → read again', () => {
         const first = [...folders, ...rows(0, 30 - state.folders)].filter((r) => !(state.dropFirst && r.id === 'PAGED-0'));
         return json({ data: first, meta: { hasMore: true, nextCursor: 'c1' } });
       }
-      const answer = () => (state.at === '2026-12-22T00:00:00Z' && !state.two ? base(url, init) : json({ data: [{ ...docRow(DOC, '계획 문서'), updated_at: state.at }, docRow(DOC2, '둘째 문서')], meta: { hasMore: false, nextCursor: null } }));
+      const answer = () => (state.at === '2026-12-22T00:00:00Z' && !state.two ? base(url, init) : json({ data: [{ ...docRow(DOC, state.title), updated_at: state.at }, docRow(DOC2, '둘째 문서')], meta: { hasMore: false, nextCursor: null } }));
       const hold = state.hold; if (hold) { state.hold = null; return hold.then(answer); }
       return answer();
     };
@@ -1536,11 +1536,12 @@ describe('[SID:5228] AC7 shown again → read again', () => {
     expect(listReads()).toBe(lists + 1);
     expect(docReads()).toBe(docs); // (the list says: unchanged → the pane is not disturbed)
     await pause();
-    state.content = '다른 기기가 고친 본문'; state.at = '2026-12-22T00:10:00Z';
+    state.content = '다른 기기가 고친 본문'; state.at = '2026-12-22T00:10:00Z'; state.title = '다른 기기가 바꾼 제목';
     await shownAgain('focus');
     expect(listReads()).toBe(lists + 2);
     expect(docReads()).toBe(docs + 1);
     expect(text()).toContain('다른 기기가 고친 본문');
+    expect(document.querySelector('[data-testid="paired-docs-reading"]')!.textContent).toContain('다른 기기가 바꾼 제목'); // (the heading of the pane follows the rename)
     expect(sent).toEqual([]);
     expect(notCarried()).toEqual([]);
   }, 15_000);
