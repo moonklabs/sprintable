@@ -166,6 +166,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
                         subtitle={s.story_number != null ? String(s.story_number) : undefined}
                         trailing={label ? <span className={cn('text-ds-small', STORY_STATUS_STYLE[s.status ?? ''] ?? 'text-ds-ink-3')} data-testid="paired-stories-row-status">{label}</span> : null}
                         data-testid="paired-stories-row"
+                        className="touch:min-h-ds-touch"
                       />
                     </li>
                   );
