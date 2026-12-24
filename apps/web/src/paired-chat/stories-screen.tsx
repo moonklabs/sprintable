@@ -13,7 +13,6 @@ import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
-import { translateEntityStatus } from '@/components/chat/entity-status-labels';
 import { fetchWithAuth } from '@/lib/db/client';
 import { parseCursorMeta } from '@/lib/pagination';
 
@@ -44,6 +43,18 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const [moving, setMoving] = useState(false);
   const [said, setSaid] = useState<{ tone: 'failed' | 'note' | 'info'; text: string } | null>(null);
   const seq = useRef(0);
+  const current = useRef({ chosen: projectId, asked: '', status: '' }); // (what the list is asked for NOW: an answer that comes late asks again for this, not for what was shown when the write began)
+  useEffect(() => { current.current = { chosen, asked, status }; });
+  const statusWord = (v: string | undefined): string | null => {
+    switch (v) {
+      case 'backlog': return t('chatOnlyStoryStatusBacklog');
+      case 'ready-for-dev': return t('chatOnlyStoryStatusReady');
+      case 'in-progress': return t('chatOnlyStoryStatusInProgress');
+      case 'in-review': return t('chatOnlyStoryStatusInReview');
+      case 'done': return t('chatOnlyStoryStatusDone');
+      default: return null; // (a value this screen does not know is not shown as it came)
+    }
+  };
 
   // a pairing of the whole organization has no project: the person's own are asked for (one read, no query)
   const askProjects = useCallback(async () => {
@@ -95,7 +106,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
       const json = (await res.json().catch(() => null)) as { data?: { violation?: unknown } } | null;
       setSaid(json?.data?.violation ? { tone: 'note', text: t('chatOnlyStoryStatusJump') } : { tone: 'info', text: t('chatOnlyStoryStatusSaved') });
       setReadKey((k) => k + 1);
-      if (chosen) void ask(chosen, asked, status, null);
+      const now = current.current; if (now.chosen) void ask(now.chosen, now.asked, now.status, null);
     } catch { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusFailed') }); } finally { setMoving(false); }
   };
 
@@ -118,7 +129,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
         ) : <p className="m-0 truncate text-ds-small text-ds-ink-2" data-testid="paired-stories-project-name">{projects.value[0]!.name}</p>}
         <NativeSelect aria-label={t('chatOnlyStoriesStatusFilter')} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="paired-stories-filter">
           <option value="">{t('chatOnlyStoriesStatusAll')}</option>
-          {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{translateEntityStatus('story', s) ?? s}</option>)}
+          {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}
         </NativeSelect>
         <form role="search" onSubmit={onSearch} className="flex gap-2">
           <Input type="search" aria-label={t('chatOnlyStoriesSearch')} placeholder={t('chatOnlyStoriesSearch')} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="paired-stories-search" />
@@ -133,7 +144,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
             <>
               <ul className="m-0 list-none p-0">
                 {stories.value.map((s) => {
-                  const label = s.status ? translateEntityStatus('story', s.status) : null;
+                  const label = statusWord(s.status);
                   return (
                     <li key={s.id}>
                       <Button type="button" variant={open?.id === s.id ? 'secondary' : 'quiet'} aria-current={open?.id === s.id ? 'true' : undefined} onClick={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }} data-testid="paired-stories-row" className="w-full justify-between gap-2">
@@ -156,7 +167,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
               <span className="lg:hidden"><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-stories-back">{t('chatOnlyDocsBack')}</Button></span>
               <NativeSelect aria-label={t('chatOnlyStoryStatusChange')} value="" disabled={moving} onChange={(e) => { void move(open, e.target.value); }} data-testid="paired-stories-move">
                 <option value="">{t('chatOnlyStoryStatusChange')}</option>
-                {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{translateEntityStatus('story', s) ?? s}</option>)}
+                {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}
               </NativeSelect>
             </div>
             {said ? <div className="px-2" data-testid="paired-stories-said"><Banner tone={said.tone}>{said.text}</Banner></div> : null}

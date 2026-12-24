@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ko from '../../messages/ko.json';
+import en from '../../messages/en.json';
 
 vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
@@ -61,8 +62,8 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
-const show = async (projectId: string | null, projectName: string | null) => {
-  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={ko}><ToastProvider><PairedStories projectId={projectId} projectName={projectName} /></ToastProvider></NextIntlClientProvider>); });
+const show = async (projectId: string | null, projectName: string | null, lang: 'ko' | 'en' = 'ko') => {
+  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><PairedStories projectId={projectId} projectName={projectName} /></ToastProvider></NextIntlClientProvider>); });
   await settle();
 };
 const text = () => document.body.textContent ?? '';
@@ -105,9 +106,21 @@ describe('the stories screen of a bound project', () => {
     await settle();
     expect(listAsks().at(-1)!.get('q')).toBe('없는');
     expect(q('paired-stories-empty')?.textContent).toContain('찾는 스토리가 없어요');
-    answers['GET /api/stories'] = () => json({ data: [], meta: { hasMore: false, nextCursor: null } });
-    await show(P1, '첫 프로젝트'); // (a new render with no filter: the plain empty line)
     expect(notCarried()).toEqual([]);
+  });
+
+  it('a project with no story at all says there are none (not «nothing matches»)', async () => {
+    answers['GET /api/stories'] = () => json({ data: [], meta: { hasMore: false, nextCursor: null } });
+    await show(P1, '첫 프로젝트');
+    expect(q('paired-stories-empty')?.textContent).toContain('아직 스토리가 없어요');
+    expect(q('paired-stories-empty')?.textContent).not.toContain('찾는 스토리가 없어요');
+  });
+
+  it('⭐ the status words follow the language of the window (English words in an English window, never the board\'s Korean ones)', async () => {
+    await show(P1, 'First project', 'en');
+    const filter = q('paired-stories-filter') as HTMLSelectElement;
+    expect([...filter.options].map((o) => o.textContent)).toEqual(['All statuses', 'Backlog', 'Ready for dev', 'In progress', 'In review', 'Done']);
+    expect(rows().map((r) => r.querySelector('[data-testid="paired-stories-row-status"]')?.textContent)).toEqual(['Backlog', 'In progress']);
   });
 
   it('a failed list says so and asks again on the button; a list with a next page shows «더 보기» and asks with the cursor', async () => {
@@ -159,6 +172,39 @@ describe('reading a story and changing its status — the one write', () => {
     expect(patches()).toHaveLength(before);
     expect(asked.filter((a) => a.method !== 'GET').every((a) => a.method === 'PATCH' && /\/status$/.test(a.url))).toBe(true);
     expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐ after a change the reading pane and the list ask again (the new status is what they show)', async () => {
+    let now = 'backlog';
+    answers['GET /api/stories'] = () => json({ data: [{ ...STORIES[0]!, status: now }, STORIES[1]], meta: { hasMore: false, nextCursor: null } });
+    answers['PATCH /api/stories/' + S1 + '/status'] = () => { now = 'done'; return json({ data: { status: 'done' } }); };
+    await read();
+    const reads = () => asked.filter((a) => a.method === 'GET' && a.url.startsWith(`/api/stories/${S1}`)).length;
+    const lists = () => listAsks().length;
+    const [r0, l0] = [reads(), lists()];
+    await move('done');
+    expect(reads()).toBe(r0 + 1);
+    expect(lists()).toBe(l0 + 1);
+    expect(rows()[0]!.querySelector('[data-testid="paired-stories-row-status"]')?.textContent).toBe('완료');
+  });
+
+  it('⭐ a change that ends AFTER the person chose another filter does not bring the old filter back (the list is asked for what is chosen NOW)', async () => {
+    let release: (r: Response) => void = () => {};
+    answers['PATCH /api/stories/' + S1 + '/status'] = () => new Promise<Response>((resolve) => { release = resolve; });
+    await read();
+    await move('done'); // (the write is pending)
+    await pick(q('paired-stories-filter') as HTMLSelectElement, 'in-progress');
+    expect(listAsks().at(-1)!.get('status')).toBe('in-progress');
+    await act(async () => { release(json({ data: { status: 'done' } })); }); await settle();
+    expect(listAsks().at(-1)!.get('status')).toBe('in-progress');
+    expect(listAsks().at(-1)!.get('project_id')).toBe(P1);
+  });
+
+  it('a change is not started while another one is on its way', async () => {
+    answers['PATCH /api/stories/' + S1 + '/status'] = () => new Promise<Response>(() => {});
+    await read(); await move('done');
+    expect((q('paired-stories-move') as HTMLSelectElement).disabled).toBe(true);
+    expect(patches()).toHaveLength(1);
   });
 
   it('«목록으로» goes back to the list; the reading pane then asks for nothing more', async () => {
