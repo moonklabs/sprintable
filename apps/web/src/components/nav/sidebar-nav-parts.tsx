@@ -3,7 +3,7 @@
 // story #4885 (UI-2 AC4) — 길잡이(목록 칸)의 «줄»과 «묶음 머리»를 만드는 자리는 여기 하나다.
 // app-sidebar.tsx는 순회만 하고 줄 모양은 모른다. 줄은 유나 UI-3 ListRow(density="compact" · 폰 44),
 // 묶음 머리는 SectionHeader(줄 전체가 접기 단추)로 짓는다 — 길잡이 전용 줄 구현을 따로 두지 않는다.
-import type { ComponentType, ReactNode, Ref } from 'react';
+import type { ComponentType, MouseEvent, ReactNode, Ref } from 'react';
 import Link from 'next/link';
 import { SidebarMenuItem } from '@/components/ui/sidebar';
 import { CountBadge } from '@/components/ds/count-badge';
@@ -43,6 +43,8 @@ export interface NavRowProps {
   badgeLabel?: string;
   /** 줄 링크에 더 붙일 data 속성(예: data-nav-id). */
   navId?: string;
+  /** story 5228 — a window that answers the press itself (the second computer's window: a row is a screen of the window, not an address). Absent = the link goes to `href`, as always. */
+  onPress?: (e: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 /** 길잡이 한 줄. 줄 모양은 ds ListRow(compact)가 안다. */
@@ -58,6 +60,7 @@ export function NavRow({
   badgeCap = 99,
   badgeLabel,
   navId,
+  onPress,
 }: NavRowProps) {
   return (
     <SidebarMenuItem>
@@ -67,6 +70,7 @@ export function NavRow({
           href={href}
           ref={activeRef}
           aria-current={isActive ? 'page' : undefined}
+          onClick={onPress}
           {...(navId ? { 'data-nav-id': navId } : {})}
         >
           <Icon className="size-ds-icon-lg shrink-0 text-ds-ink-3" />

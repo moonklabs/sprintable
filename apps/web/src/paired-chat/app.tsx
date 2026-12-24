@@ -12,7 +12,7 @@ import { BottomDock } from '@/components/nav/bottom-dock';
 import { KeyboardOpenWatcher } from '@/components/nav/keyboard-open-watcher';
 import { TopBarProvider } from '@/components/nav/top-bar-context';
 import { RealtimeProvider } from '@/components/realtime-provider';
-import { SidebarProvider } from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { ToastProvider, useToast } from '@/components/ui/toast';
 import { ViewerTimeZoneProvider } from '@/components/viewer-time-zone';
 import { RefreshProvider } from '@/contexts/refresh-context';
@@ -22,6 +22,8 @@ import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
 import { useIsBelowLg } from '@/hooks/use-mobile';
 import { PairedScreenBar } from './screen-bar';
+import { PairedWideMenu } from './wide-menu';
+import { useScreenLabel } from './screen-meta';
 import { PAIRED_SCREENS, type PairedScreen } from './screens';
 import { linkClaimed } from './link-claims';
 import { isChatPath } from './shims/navigation';
@@ -65,10 +67,16 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
   const t = useTranslations('chats');
   const pathname = usePathname();
   const [screen, setScreen] = useState<string>(screens[0]?.id ?? ''); // story 5228: the documents are a second screen of this window (read only), not an address
+  const labelOf = useScreenLabel();
   const phone = useIsBelowLg(); // (the web shell's own ruler: under the 1024 line, known at the first render)
   const bar = screens.length >= 2 && phone; // the bottom bar (the wide window keeps its row above the page and the old frame)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const room = /^\/chats\/[^/]+/.test(pathname);
+  const panels = screens.map((s) => (
+    <TabsContent key={s.id} value={s.id} keepMounted={s.keepMounted} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {s.render({ me, room })}
+    </TabsContent>
+  ));
   return (
     <DashboardCtx.Provider
       value={{
@@ -81,16 +89,13 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
         <RealtimeProvider currentTeamMemberId={me.id}>
           <TopBarProvider pathname={pathname}>
             {/* the list has its own heading: on a phone the bar above it would be an empty strip */}
-            <SidebarProvider className={cn('dashboard-shell-root h-svh', bar && BAR_DOCK)} style={bar ? FRAME_BAR : FRAME} open={false} data-topbar-hidden-phone={room ? undefined : ''}>
-              <Tabs value={screen} onValueChange={(v) => { if (screens.some((s) => s.id === v)) setScreen(v); }} className="min-w-0 flex-1">
-                {!phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={(k) => t(k as never)} phone={false} /> : null}
-                {screens.map((s) => (
-                  <TabsContent key={s.id} value={s.id} keepMounted={s.keepMounted} className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    {s.render({ me, room })}
-                  </TabsContent>
-                ))}
+            <SidebarProvider className={cn('dashboard-shell-root h-svh', bar && BAR_DOCK)} style={bar ? FRAME_BAR : FRAME} open={!phone} data-topbar-hidden-phone={room ? undefined : ''} data-topbar-hidden={room ? undefined : ''}>
+              <Tabs value={screen} onValueChange={(v) => { if (screens.some((s) => s.id === v)) setScreen(v); }} className={phone ? 'min-w-0 flex-1' : 'contents'}>
+                {/* story 5228: a wide window has the web shell's own icon bar and list column (the screens it can open, by the place the shell's table gives them) */}
+                {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} /> : null}
+                {!phone ? <SidebarInset className="relative flex min-w-0 flex-col overflow-hidden">{panels}</SidebarInset> : panels}
                 {/* story 5229: the menu stays under an open room too (before, the tab row went away inside a room on a phone, and the person had no way to the other screens) */}
-                {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={(k) => t(k as never)} phone /> : null}
+                {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={labelOf} /> : null}
               </Tabs>
               <KeyboardOpenWatcher />
               <BottomDock />

@@ -130,3 +130,29 @@ describe('NavRail — 1뎁스 넷(story 5031)', () => {
     expect(src).not.toMatch(/\bshadow-/);
   });
 });
+
+describe('NavRail — a window that opens only some places (story 5228)', () => {
+  it('⭐ no `places` = the four, the search and the path-read lit place, exactly as before; with `places` only those icons, in the shell\'s order', async () => {
+    await mount();
+    expect(four()).toHaveLength(4); expect(rail().querySelector('[data-rail-item="search"]')).not.toBeNull();
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    await mount({ places: ['settings', 'chat'] });
+    expect(four().map((el) => el.getAttribute('data-rail-item'))).toEqual(['depth1-chat', 'depth1-settings']);
+  });
+
+  it('⭐ `active` lights the place the window says (not the one the path says); `onPlace` answers the press in the window with no navigation', async () => {
+    const picked: string[] = [];
+    await mount({ active: 'agents', onPlace: (id) => { picked.push(id); } });
+    expect(rail().querySelector('[data-rail-item="depth1-agents"]')!.getAttribute('aria-current')).toBe('page');
+    expect(rail().querySelector('[data-rail-item="depth1-home"]')!.getAttribute('aria-current')).toBeNull(); // (the path is the home's)
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => { rail().querySelector('[data-rail-item="depth1-settings"]')!.dispatchEvent(ev); });
+    expect(picked).toEqual(['settings']); expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it('⭐ `withSearch={false}` draws no search icon (a window whose requests are not carried has none)', async () => {
+    await mount({ withSearch: false });
+    expect(rail().querySelector('[data-rail-item="search"]')).toBeNull();
+  });
+});
+
