@@ -3,7 +3,7 @@
  * story 5228 (PR 3) — the picture / file blocks of a document drawn in the second computer's window: the address of a stored picture / file is NOT asked there
  * (`/api/attachments/sign` is no row of its table — a refusal would hold the whole screen), the block says «본체에서 보세요» and stays in the document; on the main computer the same block still asks.
  */
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ let container: HTMLDivElement;
 let root: Root;
 let asked: string[];
 const said: string[] = [];
-function ToastLog() { const { toasts } = useToast(); said.length = 0; for (const t of toasts) said.push(String(t.title)); return null; }
+function ToastLog() { const { toasts } = useToast(); useEffect(() => { said.length = 0; for (const t of toasts) said.push(String(t.title)); }); return null; }
 beforeEach(() => {
   asked = [];
   vi.spyOn(window, 'open').mockReturnValue(null);

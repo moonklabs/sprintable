@@ -13,7 +13,7 @@ import ko from '../../messages/ko.json';
 vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
-// story 5228 (PR 3): the main computer's rich editor (tiptap / ProseMirror) cannot mount in jsdom — here it is a plain field that takes the SAME props and answers with the same calls, so that every rule of the editor SCREEN (autosave · drafts · conflict · size · refusals) is still driven through it. The real editor — typing, the blocks it keeps, and the requests it makes — is shown in a real browser (e2e/paired-doc-editor.5228.layout.spec.ts).
+// story 5228 (PR 3): the main computer's rich editor (tiptap / ProseMirror) cannot mount in jsdom — here it is a plain field that takes the SAME props and answers with the same calls, so that every rule of the editor SCREEN (autosave · drafts · conflict · size · refusals) is still driven through it. The real editor — what it keeps when typed in, what it offers, what it requests — is closed by `components/docs/doc-editor*.5228.test.*` (a real tiptap editor in jsdom) and was driven in a real Electron window.
 vi.mock('@/components/docs/doc-editor', () => ({
   DocEditor: ({ value, contentFormat, onChange, onNormalize }: { value: string; contentFormat: string; onChange: (v: string) => void; onNormalize?: (v: string) => void }) => (
     <>
@@ -780,6 +780,13 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     await quiet();
     expect(patchesSent()).toEqual([]);
     expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
+    const tidied = docField('paired-doc-edit-content').value;
+    expect(tidied.endsWith('\n')).toBe(true); // (the tidied text is what the editor now shows)
+    await writeInto(docField('paired-doc-edit-content'), `${tidied}x`);
+    await writeInto(docField('paired-doc-edit-content'), tidied); // typed and taken back: the text equals the TIDIED base again — no edit left
+    expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
+    await quiet();
+    expect(patchesSent()).toEqual([]);
     await writeInto(docField('paired-doc-edit-content'), '고친 글');
     await until(() => patchesSent().length === 1);
     expect((JSON.parse(patchesSent()[0]!.body ?? '{}') as { content?: string }).content).toBe('고친 글');

@@ -190,7 +190,7 @@ export function ImageView({ node, updateAttributes, selected }: ReactNodeViewPro
     return (
       <NodeViewWrapper as="div" className="relative my-4 inline-block max-w-full not-prose">
         <StateBox tone="muted">
-          <div className="flex flex-col items-center gap-2 text-xs text-muted-foreground" data-testid="doc-image-on-main-computer">
+          <div className="flex flex-col items-center gap-2 text-xs text-ds-ink-3" data-testid="doc-image-on-main-computer">
             <ImageOff className="size-ds-icon-lg" aria-hidden />
             <span>{t('attachOnMainComputer')}</span>
           </div>

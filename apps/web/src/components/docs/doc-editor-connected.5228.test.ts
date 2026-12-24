@@ -119,7 +119,7 @@ describe('② what the window cannot ask is not offered', () => {
     };
     const run = (e: Editor, ev: Event, prop: 'handleDrop' | 'handlePaste') => {
       let taken = false;
-      e.view.someProp(prop, (f: (v: unknown, ev: Event) => boolean) => { if (f(e.view, ev)) taken = true; return undefined; });
+      e.view.someProp(prop, ((f: (v: unknown, ev: Event) => boolean) => { if (f(e.view, ev)) taken = true; return undefined; }) as never);
       return { taken, prevented: ev.defaultPrevented };
     };
     editor = makeDocEditor('<p>x</p>', { connected: true });
