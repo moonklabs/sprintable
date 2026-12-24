@@ -318,7 +318,7 @@ async def test_17_two_windows_with_the_same_base_one_is_saved_and_the_other_gets
         assert second.status_code == 409, second.text[:300]
         assert (await _row(w, s["dp"])).content == "window one"
         stored = (await w.sql("SELECT updated_at FROM docs WHERE id = :i", i=s["dp"])).scalar_one()
-        err = second.json()["error"]["message"] if isinstance(second.json().get("error", {}).get("message"), dict) else second.json()["error"]
+        err = second.json()["error"]
         assert (err.get("code"), err.get("current_updated_at")) == ("DOC_CONFLICT", stored.isoformat()), second.text[:300]
 
         # both at the SAME moment from a fresh base. A barrier right before the atomic write holds each request until BOTH have passed the quick pre-check (so neither could have been
@@ -343,7 +343,7 @@ async def test_17_two_windows_with_the_same_base_one_is_saved_and_the_other_gets
         assert sorted((a.status_code, b.status_code)) == [200, 409], (a.status_code, a.text[:200], b.status_code, b.text[:200])
         winner, loser = (("together one", b) if a.status_code == 200 else ("together two", a))
         assert (await _row(w, s["dp"])).content == winner
-        assert "DOC_CONFLICT" in loser.text
+        assert loser.json()["error"]["code"] == "DOC_CONFLICT"
     finally:
         await _close(s["engine"], w)
 
