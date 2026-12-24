@@ -1,10 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs';
 import { TabsList, TabsTrigger } from '@/components/ds/tabs';
 import { PHONE_BAR_CELL, PHONE_BAR_FRAME, PHONE_BAR_ICON, phoneBarCellTone } from '@/components/nav/phone-bar';
-import { MOBILE_BREAKPOINT } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { PairedScreen } from './screens';
 
@@ -14,20 +12,6 @@ import type { PairedScreen } from './screens';
 //    What is this window's own: the cell is a Tabs primitive's `Tab` (a screen of this window, not a link to a place), and the gesture bar of the phone is ADDED under the cells (a prop of the frame, not taken out of them).
 //  · On a wide window: the ds tab row above the page, as before (TabsList · TabsTrigger).
 // Two or more screens: with one there is nothing to choose, and a menu of one cell would only be furniture. The cells are the Tabs primitive's own: roving focus, arrow keys, aria-selected and the tab ↔ panel link are its.
-
-/** under the web's desktop line = the phone's layout (the same 1024 as `useIsMobile` / the `lg:` variant); the first render already knows the width, so a phone never draws the wide row for a frame */
-export function usePhoneWidth(): boolean {
-  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT);
-  useEffect(() => {
-    const read = () => setPhone(window.innerWidth < MOBILE_BREAKPOINT);
-    const mql = typeof window.matchMedia === 'function' ? window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`) : null;
-    mql?.addEventListener('change', read);
-    window.addEventListener('resize', read);
-    read();
-    return () => { mql?.removeEventListener('change', read); window.removeEventListener('resize', read); };
-  }, []);
-  return phone;
-}
 
 export function PairedScreenBar({ screens, active, label, labelOf, phone }: { screens: readonly PairedScreen[]; /** the chosen screen */ active: string; label: string; labelOf: (key: string) => string; phone: boolean }) {
   if (screens.length < 2) return null;

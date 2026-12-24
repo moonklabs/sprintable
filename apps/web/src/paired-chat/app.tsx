@@ -20,7 +20,8 @@ import { ChatOnlyProjectProvider, ChatOnlyScreenProvider, FileSaverProvider, onE
 import { SAVER_MARK, type Saver } from './attachment-pieces-contract';
 import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
-import { PairedScreenBar, usePhoneWidth } from './screen-bar';
+import { useIsBelowLg } from '@/hooks/use-mobile';
+import { PairedScreenBar } from './screen-bar';
 import { PAIRED_SCREENS, type PairedScreen } from './screens';
 import { linkClaimed } from './link-claims';
 import { isChatPath } from './shims/navigation';
@@ -64,7 +65,7 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
   const t = useTranslations('chats');
   const pathname = usePathname();
   const [screen, setScreen] = useState<string>(screens[0]?.id ?? ''); // story 5228: the documents are a second screen of this window (read only), not an address
-  const phone = usePhoneWidth();
+  const phone = useIsBelowLg(); // (the web shell's own ruler: under the 1024 line, known at the first render)
   const bar = screens.length >= 2 && phone; // the bottom bar (the wide window keeps its row above the page and the old frame)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const room = /^\/chats\/[^/]+/.test(pathname);

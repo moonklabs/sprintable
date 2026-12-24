@@ -1227,9 +1227,23 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     await settle();
   };
   // (a phone is a window under the web's 1024 line — the first render already knows it)
-  const widthBefore = window.innerWidth;
-  const phoneWidth = () => Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
-  afterEach(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: widthBefore }); });
+  // (the same ruler the web shell uses — `useIsBelowLg`, a media query — is what the test sets: a window of this width answers `(max-width: 1023px)` yes)
+  const mediaBefore = window.matchMedia;
+  let mediaWidth = 1280; const mediaListeners = new Set<() => void>();
+  const setMediaWidth = (w: number) => { mediaWidth = w; mediaListeners.forEach((l) => l()); };
+  const phoneWidth = () => { mediaWidth = 390; };
+  beforeEach(() => {
+    mediaWidth = 1280; mediaListeners.clear();
+    window.matchMedia = ((q: string) => {
+      const max = /max-width:\s*(\d+)px/.exec(q); const min = /min-width:\s*(\d+)px/.exec(q);
+      return {
+        get matches() { return (max ? mediaWidth <= Number(max[1]) : true) && (min ? mediaWidth >= Number(min[1]) : true); },
+        media: q, addEventListener: (_: string, l: () => void) => { mediaListeners.add(l); }, removeEventListener: (_: string, l: () => void) => { mediaListeners.delete(l); },
+        addListener: (l: () => void) => { mediaListeners.add(l); }, removeListener: (l: () => void) => { mediaListeners.delete(l); },
+      } as unknown as MediaQueryList;
+    }) as typeof window.matchMedia;
+  });
+  afterEach(() => { window.matchMedia = mediaBefore; });
 
   it('⭐ phone, the list: one cell per screen of the registry, the chats lit, the bar the LAST thing of the page frame\'s column and in no screen', async () => {
     phoneWidth(); await open('/chats');
@@ -1295,6 +1309,19 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe('env(safe-area-inset-bottom, 0px)');
     expect(shell().className).not.toContain('--bottom-dock-inset');
     for (const c of PHONE_BAR_FRAME.split(' ')) if (c.startsWith('border-t')) expect(bar()!.className.split(/\s+/)).not.toContain(c);
+  });
+
+  it('⭐ the window follows the web shell\'s own ruler live: narrowed under the 1024 line the row above becomes the bar, widened it goes back; the window has no ruler of its own', async () => {
+    await open('/chats');
+    expect(bar()!.getAttribute('data-testid')).toBe('paired-screen-bar'); expect(bar()!.className).not.toContain('border-t');
+    await act(async () => { setMediaWidth(390); }); await settle();
+    expect(cells()).toHaveLength(2); expect(bar()!.className).toContain('border-t');
+    await act(async () => { setMediaWidth(1023); }); await settle();
+    expect(bar()!.className).toContain('border-t');
+    await act(async () => { setMediaWidth(1024); }); await settle();
+    expect(bar()!.className).not.toContain('border-t');
+    const src = fs.readFileSync(path.resolve(import.meta.dirname, 'app.tsx'), 'utf8') + fs.readFileSync(path.resolve(import.meta.dirname, 'screen-bar.tsx'), 'utf8');
+    expect(src).toMatch(/useIsBelowLg\(\)/); expect(src).not.toMatch(/innerWidth|usePhoneWidth|MOBILE_BREAKPOINT/);
   });
 
   it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a third row is a third cell and its panel', async () => {
