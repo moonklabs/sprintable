@@ -155,19 +155,21 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
                   const label = statusWord(s.status);
                   return (
                     <li key={s.id}>
-                      <ListRow
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={open?.id === s.id}
-                        selected={open?.id === s.id}
-                        onClick={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSaid(null); setOpen({ id: s.id, title: s.title }); } }}
-                        title={s.title || t('chatOnlyDocsUntitled')}
-                        subtitle={s.story_number != null ? String(s.story_number) : undefined}
-                        trailing={label ? <span className={cn('text-ds-small', STORY_STATUS_STYLE[s.status ?? ''] ?? 'text-ds-ink-3')} data-testid="paired-stories-row-status">{label}</span> : null}
-                        data-testid="paired-stories-row"
-                        className="touch:min-h-ds-touch"
-                      />
+                      <ListRow asChild selected={open?.id === s.id}>
+                        <button
+                          type="button"
+                          aria-pressed={open?.id === s.id}
+                          onClick={() => { setSaid(null); setOpen({ id: s.id, title: s.title }); }}
+                          data-testid="paired-stories-row"
+                          className="w-full touch:min-h-ds-touch"
+                        >
+                          <span className="min-w-0 flex-1 basis-24">
+                            <span className="block truncate text-ds-body font-semibold text-ds-ink">{s.title || t('chatOnlyDocsUntitled')}</span>
+                            {s.story_number != null ? <span className="block truncate font-sans text-ds-mono-md tabular-nums text-ds-ink-3" data-testid="paired-stories-row-number">{s.story_number}</span> : null}
+                          </span>
+                          {label ? <span className={cn('ml-auto shrink-0 text-ds-small', STORY_STATUS_STYLE[s.status ?? ''] ?? 'text-ds-ink-3')} data-testid="paired-stories-row-status">{label}</span> : null}
+                        </button>
+                      </ListRow>
                     </li>
                   );
                 })}

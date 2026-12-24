@@ -67,7 +67,8 @@ describe('the projects screen', () => {
     await show(P1);
     expect(rows().map((r) => r.textContent)).toEqual(['첫 프로젝트지금 연결된', '둘째 프로젝트']);
     expect(document.querySelectorAll('[data-testid="paired-projects-current"]')).toHaveLength(1);
-    expect(rows().every((r) => r.getAttribute('data-slot') === 'ds-list-row' && r.getAttribute('role') === 'button')).toBe(true);
+    expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('type') === 'button' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
+    expect(rows().every((r) => !r.hasAttribute('role') && !r.hasAttribute('tabindex'))).toBe(true); // (the button takes the keyboard itself: no hand-made role · tab stop · key handler)
     expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/projects']);
     expect(notCarried()).toEqual([]);
   });
@@ -82,12 +83,6 @@ describe('the projects screen', () => {
     await act(async () => { q('paired-projects-back')!.click(); }); await settle();
     expect(q('paired-projects')).not.toBeNull();
     expect(notCarried()).toEqual([]);
-  });
-
-  it('a row opens by the keyboard too', async () => {
-    await show(null);
-    await act(async () => { rows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }); await settle();
-    expect(q('paired-projects-open')).not.toBeNull();
   });
 
   it('a failed list says so and asks again on the button; no project at all says so', async () => {
