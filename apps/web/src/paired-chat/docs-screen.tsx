@@ -71,7 +71,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
    */
   const ask = useCallback(async (project: string, q: string, cursor: string | null, quiet: false | 'show' | 'peek' = false): Promise<Map<string, string> | null> => {
     const mine = ++seq.current;
-    if (!cursor && !quiet) setDocs({ state: 'loading' });
+    if (!cursor && !quiet) { deep.current = false; setDocs({ state: 'loading' }); } // (a first page asked for on its own: nothing deeper is loaded any more)
     try {
       const params = new URLSearchParams({ project_id: project, limit: String(PAGE) });
       if (q) params.set('q', q);
@@ -109,11 +109,11 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
 
   // story 5228 (AC7 «다른 기기에 바로 보인다»): shown again → the list is read again (quietly), and so is the document that is open in the reading pane when the list says it changed (or does not know it). While the editor is open it
   // reads for itself (and never over unsaved words); nothing here pushes: another device's save is seen at the next time this window is looked at.
-  const now = useRef({ chosen, asked, open, editing, deep: false });
-  useLayoutEffect(() => { now.current = { chosen, asked, open, editing, deep: deep.current }; }); // (layout: before any answer that arrives after this render can look at it)
+  const now = useRef({ chosen, asked, open, editing, ready: false });
+  useLayoutEffect(() => { now.current = { chosen, asked, open, editing, ready: docs.state === 'ready' }; }); // (layout: before any answer that arrives after this render can look at it)
   useWhenShownAgain(() => {
     const at = now.current;
-    if (!at.chosen || at.editing || projects.state !== 'ready') return;
+    if (!at.chosen || at.editing || !at.ready || projects.state !== 'ready') return; // (a list that is still loading or failed is the person's own «again» to press, not a quiet read's)
     const shown = at.open;
     void ask(at.chosen, at.asked, null, deep.current ? 'peek' : 'show').then((was) => {
       const cur = now.current;

@@ -1506,6 +1506,7 @@ describe('[SID:5228] AC7 shown again → read again', () => {
       const q = new URL(url, 'http://x').searchParams;
       if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
       if (state.at === 'down') return json({ error: { code: 'refused' } }, 502);
+      if (state.paged && state.hold && !q.get('cursor')) { const hold = state.hold; state.hold = null; state.paged = true; return hold.then(() => json({ data: [docRow('PAGED-S', '검색된 문서')], meta: { hasMore: false, nextCursor: null } })); }
       if (state.paged) {
         const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...docRow(`PAGED-${from + i}`, `쪽 문서 ${from + i}`), slug: `paged-${from + i}`, updated_at: '2026-12-22T00:00:00Z' }));
         const folders = Array.from({ length: state.folders }, (_, i) => ({ ...docRow(`FOLDER-${i}`, `폴더 ${i}`), is_folder: true }));
@@ -1561,6 +1562,23 @@ describe('[SID:5228] AC7 shown again → read again', () => {
     expect(docRows().length).toBe(27);
     await shownAgain();
     expect(docRows().length).toBe(27);
+  }, 15_000);
+
+  it('⭐a list whose first page is still on its way (a search was just made) is not taken over by a quiet read when the window is shown again', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    const gate = later(); state.hold = gate.p; // (the search's first page is held)
+    const box = document.querySelector('[data-testid="paired-docs-search"]') as HTMLInputElement | null;
+    expect(box).not.toBeNull();
+    await writeInto(box!, '검색어');
+    await act(async () => { box!.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await settle();
+    const lists = listReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists); // (nothing is asked over the search that is on its way)
+    await act(async () => { gate.go(); }); await settle();
+    expect(document.querySelector('[data-testid="paired-docs-loading"]')).toBeNull();
+    expect(docRows().length).toBeGreaterThan(0);
   }, 15_000);
 
   it('⭐an open document that is no longer on the first page of a paged list is read again (it is not «known» any more)', async () => {
