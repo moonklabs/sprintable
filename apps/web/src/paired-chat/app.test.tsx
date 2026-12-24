@@ -1499,7 +1499,7 @@ describe('[SID:5228] AC7 shown again → read again', () => {
   const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, GAP_MS + 150)); }); };
   /** the list and the document as one moving thing: `state.at` is what another device's save moved */
   const answerMoving = () => {
-    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, hold: null as Promise<void> | null };
+    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, folders: 0, dropFirst: false, hold: null as Promise<void> | null };
     answerDocs();
     const base = extra['/api/docs']!;
     extra['/api/docs'] = (url, init) => {
@@ -1507,8 +1507,11 @@ describe('[SID:5228] AC7 shown again → read again', () => {
       if (q.get('slug')) return json({ data: { id: DOC, title: '계획 문서', slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
       if (state.at === 'down') return json({ error: { code: 'refused' } }, 502);
       if (state.paged) {
-        const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...docRow(`PAGED-${from + i}`, `쪽 문서 ${from + i}`), slug: `paged-${from + i}`, updated_at: state.at }));
-        return q.get('cursor') ? json({ data: rows(30, 5), meta: { hasMore: false, nextCursor: null } }) : json({ data: rows(0, 30), meta: { hasMore: true, nextCursor: 'c1' } });
+        const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...docRow(`PAGED-${from + i}`, `쪽 문서 ${from + i}`), slug: `paged-${from + i}`, updated_at: '2026-12-22T00:00:00Z' }));
+        const folders = Array.from({ length: state.folders }, (_, i) => ({ ...docRow(`FOLDER-${i}`, `폴더 ${i}`), is_folder: true }));
+        if (q.get('cursor')) return json({ data: rows(30, 2), meta: { hasMore: false, nextCursor: null } });
+        const first = [...folders, ...rows(0, 30 - state.folders)].filter((r) => !(state.dropFirst && r.id === 'PAGED-0'));
+        return json({ data: first, meta: { hasMore: true, nextCursor: 'c1' } });
       }
       const answer = () => (state.at === '2026-12-22T00:00:00Z' && !state.two ? base(url, init) : json({ data: [{ ...docRow(DOC, '계획 문서'), updated_at: state.at }, docRow(DOC2, '둘째 문서')], meta: { hasMore: false, nextCursor: null } }));
       const hold = state.hold; if (hold) { state.hold = null; return hold.then(answer); }
@@ -1542,12 +1545,34 @@ describe('[SID:5228] AC7 shown again → read again', () => {
     await open('/chats'); await pressDocs();
     expect(docRows().length).toBe(30);
     await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
-    expect(docRows().length).toBe(35);
+    expect(docRows().length).toBe(32);
     const lists = listReads();
     await shownAgain();
     expect(listReads()).toBe(lists + 1);
-    expect(docRows().length).toBe(35);
+    expect(docRows().length).toBe(32);
     expect(document.querySelector('[data-testid="paired-docs-more"]')).toBeNull();
+  }, 15_000);
+
+  it('⭐a list with folders in it (folders are left out of the rows) is still known to be paged: two pages with fewer than a page of rows keep both when shown again', async () => {
+    const state = answerMoving(); state.paged = true; state.folders = 5;
+    await open('/chats'); await pressDocs();
+    expect(docRows().length).toBe(25);
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    expect(docRows().length).toBe(27);
+    await shownAgain();
+    expect(docRows().length).toBe(27);
+  }, 15_000);
+
+  it('⭐an open document that is no longer on the first page of a paged list is read again (it is not «known» any more)', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    const reads = previewReads();
+    state.dropFirst = true;
+    await shownAgain();
+    expect(previewReads()).toBe(reads + 1);
+    expect(docRows().length).toBe(32);
   }, 15_000);
 
   it('⭐an answer of a list read that was started for document A does not remount document B, opened while it was on its way', async () => {

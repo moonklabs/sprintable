@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * story 5228 (AC7 «다른 기기에 바로 보인다»): the documents of a second computer / a phone are read again when the window is SHOWN AGAIN — the tab comes forward (`visibilitychange`) or the window gets the focus back.
@@ -11,7 +11,7 @@ export const GAP_MS = 1000;
 
 export function useWhenShownAgain(onShown: () => void): void {
   const latest = useRef(onShown);
-  useEffect(() => { latest.current = onShown; });
+  useLayoutEffect(() => { latest.current = onShown; }); // (layout: the callback an event reaches is the one of the LAST render)
   useEffect(() => {
     let last = -Infinity;
     const fire = () => {

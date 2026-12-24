@@ -4,7 +4,7 @@
 // `GET /api/projects`), a search, the list (`GET /api/docs?project_id=…`) and the reading view the chat already uses for a document (`EntityPreviewModal`, which asks the preview and the document of that project).
 // What it writes (story 5228 AC7): a document's title and Markdown text (`doc-edit.tsx` → `PATCH /api/docs/{id}`) and a new document (`POST /api/docs`: a title in the project shown). No reorder, no share, no delete,
 // no comment. Every request is a row of the allow table (contracts/wp-gateway-allow-v1.json); a refusal says so in one line and offers to ask again.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
@@ -64,6 +64,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   useEffect(() => { if (projectId === null) void askProjects(); }, [projectId, askProjects]);
 
   const seen = useRef<Map<string, string>>(new Map()); // the `updated_at` of each row of the first page, as the list last said it
+  const deep = useRef(false); // more than the first page of the list is loaded (counted on the pages, not on the rows: folders are left out of the rows)
   /**
    * `quiet` = a read again of a screen that is already shown: no «loading», and a failed read leaves the list as it was. `'peek'` = the person has loaded more pages than the first: the first page is read only to see which documents changed —
    * the list (its rows · its «more» · its place) is not touched.
@@ -83,8 +84,9 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       const rows = body.data.filter((d) => !d.is_folder);
       const was = new Map(seen.current);
       const fresh = rows.flatMap((d) => (typeof d.updated_at === 'string' ? [[d.id, d.updated_at] as [string, string]] : []));
-      if (!cursor) seen.current = quiet === 'peek' ? new Map([...seen.current, ...fresh]) : new Map(fresh);
+      if (!cursor) seen.current = new Map(fresh); // (the first page's membership is replaced: a document that is no longer on it is no longer «known»)
       if (quiet === 'peek') return was;
+      deep.current = cursor !== null;
       setDocs((had) => ({ state: 'ready', value: cursor && had.state === 'ready' ? [...had.value, ...rows] : rows }));
       const page = parseCursorMeta(body.meta, 'paired-docs');
       setMore(page.hasMore && page.nextCursor !== null);
@@ -107,13 +109,13 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
 
   // story 5228 (AC7 «다른 기기에 바로 보인다»): shown again → the list is read again (quietly), and so is the document that is open in the reading pane when the list says it changed (or does not know it). While the editor is open it
   // reads for itself (and never over unsaved words); nothing here pushes: another device's save is seen at the next time this window is looked at.
-  const now = useRef({ chosen, asked, open, editing });
-  useEffect(() => { now.current = { chosen, asked, open, editing }; });
+  const now = useRef({ chosen, asked, open, editing, deep: false });
+  useLayoutEffect(() => { now.current = { chosen, asked, open, editing, deep: deep.current }; }); // (layout: before any answer that arrives after this render can look at it)
   useWhenShownAgain(() => {
     const at = now.current;
     if (!at.chosen || at.editing || projects.state !== 'ready') return;
     const shown = at.open;
-    void ask(at.chosen, at.asked, null, docs.state === 'ready' && docs.value.length > PAGE ? 'peek' : 'show').then((was) => {
+    void ask(at.chosen, at.asked, null, deep.current ? 'peek' : 'show').then((was) => {
       const cur = now.current;
       // (what is shown NOW decides: choosing another project or search closes the document, opening another replaces it — then this answer is no business of the pane)
       if (!shown || !was || cur.open?.id !== shown.id) return;
