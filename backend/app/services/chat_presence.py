@@ -140,7 +140,8 @@ async def clear_working(conversation_id: str, member_id: str) -> None:
 
 
 async def working_rooms_of(member_id: str) -> list[str]:
-    """story 5245: the rooms in which this member has a live «working» line right now (read only; the same store `clear_member` empties). A failed read answers none."""
+    """story 5245: the rooms in which this member has a live «working» line right now (read only; the same store `clear_member` empties). Redis: the member's room set is only an index — a room counts when
+    the member's expiry score in that room's set is still ahead (the set outlives the line by `_KEY_TTL_SEC`). Redis unreachable → the module's one fallback, the in-memory store (as every read here)."""
 
     def _mem() -> list[str]:
         _now = time.time()
@@ -150,7 +151,15 @@ async def working_rooms_of(member_id: str) -> list[str]:
         return _mem()
 
     async def _op(client) -> list[str]:
-        return sorted(str(c) for c in await client.smembers(_member_convs_key(member_id)))
+        convs = sorted(str(c) for c in await client.smembers(_member_convs_key(member_id)))
+        if not convs:
+            return []
+        pipe = client.pipeline()
+        for conv in convs:
+            pipe.zscore(_conv_key(conv), member_id)
+        scores = await pipe.execute()
+        _now = time.time()
+        return [c for c, sc in zip(convs, scores) if sc is not None and float(sc) > _now]
 
     try:
         return await redis_shared.with_fallback(_op, _mem)

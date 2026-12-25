@@ -597,7 +597,7 @@ async def _rooms_the_agent_is_in(db: AsyncSession, setup: DesktopSetup, agent_id
     return [str(r) for r in wanted if str(r) in ok]
 
 
-async def _set_doing(db: AsyncSession, setup: DesktopSetup, row: DesktopSession, doing: SessionDoing | None, state: str, *, was_turn: bool = False) -> set[str]:
+async def _set_doing(db: AsyncSession, setup: DesktopSetup, row: DesktopSession, doing: SessionDoing | None, state: str) -> set[str]:
     """story 5245: the row's doing word and its rooms are the report's — overwritten, never kept as a history; a report without it (or a state that carries none) clears both. Returns the rooms whose
     «who is working, and at what» line may have changed (the old rooms and the new) — the caller tells them after the commit. A turn that ended (a state outside TURN_ACTIVE_STATES) also touches the old rooms:
     the lines of a computer's agent follow its session (`session_doing.follow_session`)."""
@@ -606,8 +606,8 @@ async def _set_doing(db: AsyncSession, setup: DesktopSetup, row: DesktopSession,
     row.doing_word, row.doing_rooms = (doing.word, rooms) if rooms else (None, None)  # (doing is not None whenever rooms is not empty)
     changed = (row.doing_word, row.doing_rooms or []) != (old_word, old_rooms)
     told = set(old_rooms) | set(rooms) if changed or state not in TURN_ACTIVE_STATES else set()
-    if was_turn and state not in TURN_ACTIVE_STATES:
-        told |= await _rooms_with_a_line(row.agent_member_id)  # the turn ended: lines that showed (a delivery's, with no word) are gone from the next read — the rooms hear it too
+    if state not in TURN_ACTIVE_STATES and state != "stopped":
+        told |= await _rooms_with_a_line(row.agent_member_id)  # a state that says no turn is going (a turn that ended · a first report of idle): a line set before it is gone from the next read — the rooms hear it too (stopped: the reader ignores a stopped session, the line stays, nothing to tell)
     return told
 
 
@@ -791,7 +791,6 @@ async def record_session_state(db: AsyncSession, setup: DesktopSetup, session_ke
         row = DesktopSession(id=uuid.uuid4(), setup_id=setup.id, session_key=session_key)
         db.add(row)
     was_stopped = row.state == "stopped"  # captured before the row takes the new word (the new session under the same key)
-    was_turn = row.state in TURN_ACTIVE_STATES  # story 5245: the turn that is going when this report comes
     row.agent_member_id, row.runtime, row.state = report.agent_member_id, report.runtime, report.state
     row.last_report_seq, row.state_at = report.report_seq, at
     row.ended_at = at if report.state == "stopped" else None
@@ -803,7 +802,7 @@ async def record_session_state(db: AsyncSession, setup: DesktopSetup, session_ke
     _set_first_screen(row, report.first_screen, report.state)  # story #4763
     _set_work_hold(row, report.work_hold, report.state)  # story #4779
     row.state_received_at = now  # story 5245: the server's own clock at this state
-    rooms_to_tell = await _set_doing(db, setup, row, report.doing, report.state, was_turn=was_turn)  # story 5245
+    rooms_to_tell = await _set_doing(db, setup, row, report.doing, report.state)  # story 5245
     _set_widened(row, report, _now(), was_stopped=was_stopped)  # story #4641
     row.instruct_now = report.instruct_now  # story #4534: each report sets it — a report without it clears it (Kadir 06:31Z (c))
     await touch_device(db, setup.id)
@@ -871,7 +870,6 @@ async def replace_sessions(db: AsyncSession, setup: DesktopSetup, snapshot: Sess
             db.add(row)
         limit_moves.append((row, bool(row.limited)))
         was_stopped = row.state == "stopped"  # captured before the row takes the new word (a new session under the same key)
-        was_turn = row.state in TURN_ACTIVE_STATES  # story 5245
         at = _reported_at(s.at, now)  # story #4554 2선 · 4709
         row.agent_member_id, row.runtime, row.state, row.state_at = s.agent_member_id, s.runtime, s.state, at
         row.last_report_seq = snapshot.report_seq
@@ -883,7 +881,7 @@ async def replace_sessions(db: AsyncSession, setup: DesktopSetup, snapshot: Sess
         _set_first_screen(row, s.first_screen, s.state)  # story #4763
         _set_work_hold(row, s.work_hold, s.state)  # story #4779
         row.state_received_at = now  # story 5245
-        rooms_to_tell |= await _set_doing(db, setup, row, s.doing, s.state, was_turn=was_turn)  # story 5245
+        rooms_to_tell |= await _set_doing(db, setup, row, s.doing, s.state)  # story 5245
         _set_widened(row, s, now, was_stopped=was_stopped)  # story #4641
         row.instruct_now = s.instruct_now
     for row in existing.values():

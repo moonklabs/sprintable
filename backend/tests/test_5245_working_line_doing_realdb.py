@@ -383,17 +383,49 @@ async def test_15_a_snapshot_that_says_idle_tells_the_room_and_one_that_drops_th
         assert [l["member_id"] for l in await _working(c, r1)] == [agent]
 
 
-async def test_16_an_idle_report_after_an_idle_report_tells_nobody(world, monkeypatch):
+async def test_16_a_first_report_of_idle_tells_the_room_whose_line_it_hides_and_one_with_no_line_tells_nobody(world, monkeypatch):
     told = await _told(monkeypatch)
     async with _client() as c:
-        device, agent, _p, r1, _r2, _r3 = await _scene(c, "d5245 p")
-        await _report(c, device, agent, "idle", 1)
-        await _set_working(r1, agent)  # a NEW delivery's line, no turn of the computer's own going
+        device, agent, _p, r1, r2, _r3 = await _scene(c, "d5245 p")
+        await _set_working(r1, agent)  # a delivery's line, the session never reported before (codex 01a2ad2d)
         await asyncio.sleep(0.3)
+        told.clear()
+        await _report(c, device, agent, "idle", 1)
+        await _until(lambda: any(e["conversation_id"] == r1 and e["working"] == [] for e in told), f"the room was not told: {told}")
+        assert await _working(c, r1) == []
+        # the hidden line is still in the presence store until a reply or its time limit — a report that follows may tell its room again (idempotent: the list it carries is the same). With no line in the store at all, nobody is told:
+        from app.services import chat_presence
+
+        await chat_presence.clear_working(r1, agent)
         told.clear()
         await _report(c, device, agent, "idle", 2)
         await asyncio.sleep(0.6)
-        assert [e for e in told if e["conversation_id"] == r1] == [], "a report that ends no turn made the room read again"
+        assert told == [], told
+
+
+async def test_18_a_stopped_report_tells_nobody_the_line_stays_as_the_delivery_made_it(world, monkeypatch):
+    told = await _told(monkeypatch)
+    async with _client() as c:
+        device, agent, _p, r1, _r2, _r3 = await _scene(c, "d5245 r")
+        await _set_working(r1, agent)
+        await _report(c, device, agent, "working", 1)
+        await asyncio.sleep(0.3)
+        told.clear()
+        await _report(c, device, agent, "stopped", 2)
+        await asyncio.sleep(0.6)
+        assert [e for e in told if e["conversation_id"] == r1] == [], "a stopped session changes no line, the room was told"
+        assert [l["member_id"] for l in await _working(c, r1)] == [agent]
+
+
+async def test_19_the_rooms_an_agent_has_a_line_in_are_the_live_ones_only(world):
+    from app.services import chat_presence
+
+    a, r_live, r_old = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    await chat_presence.set_working(r_live, a)
+    await chat_presence.set_working(r_old, a)
+    chat_presence._working_store[r_old][a].updated_at -= chat_presence._TTL_SEC + 5
+    assert await chat_presence.working_rooms_of(a) == [r_live]
+    assert await chat_presence.working_rooms_of(str(uuid.uuid4())) == []
 
 
 @pytest.mark.parametrize("word, rooms", [("'read'", "'null'::jsonb"), ("'read'", "'[]'::jsonb"), ("'read'", "'{}'::jsonb"), ("NULL", "'null'::jsonb"), ("'read'", "'[1,2,3,4,5,6,7,8,9]'::jsonb")])
