@@ -89,6 +89,11 @@ class WatchCreate(BaseModel):
     condition: Literal["github.pr_merged", "github.pr_checks_completed", "deploy.serving"]
     target: dict
     expires_in_hours: int | None = Field(default=None, ge=1, le=MAX_TTL_HOURS)
+    # story 5241 — the MCP client puts its own key's context on EVERY POST body (api_client: project_id · org_id · created_by), so `sprintable_watch` answered 422 «Extra inputs are not permitted» on EVERY call (found
+    # live 12-25 while fixing `update_chat_message`, the same hole as story 5034's `ShowCardRequest`). Accepted only so that call is not a 422 — never read, never stored: who the agent is comes from its key. Any OTHER extra word is still refused.
+    project_id: str | None = Field(default=None, exclude=True)
+    org_id: str | None = Field(default=None, exclude=True)
+    created_by: str | None = Field(default=None, exclude=True)
 
 
 def _parse_target(condition: str, target: dict) -> PrTarget | ServingTarget:

@@ -4,7 +4,7 @@ A second computer or a phone that is paired to a WHOLE ORGANIZATION has no proje
 is `GET /api/v2/projects`. This file judges the one gateway branch that route now has:
   whole organization — what the person may see in the bound organization (their seats and grants; an owner / admin sees all of the organization); never another organization's, never a deleted one
   one project       — that ONE project, and only while the person still has access to it
-  each entry        — `{id, name, slug}` and nothing else (no folder hint, no description, no dates)
+  each entry        — `{id, name, slug, description}` and nothing else (no folder hint, no dates; story 5237 added the description — the words of THAT project only, never another one's)
   the rest          — the other routes of the group (create · one project · access · gate-config …) still refuse a gateway session (S4a default); a person's own session sees the list as before (control)."""
 from __future__ import annotations
 
@@ -20,7 +20,11 @@ from tests.test_5216_gateway_me_story_realdb import _call, _join
 pytestmark = pytestmark
 
 SECRET_FOLDER = "/Users/someone/private-folder"
-SECRET_WORDS = "a description a second computer has no use for"
+
+
+def _words(slug: str) -> str:
+    """the description each project of the scene carries — a different one each, so an entry that carries another project's words is caught"""
+    return f"the words of {slug}"
 
 
 async def _scene(*, bound_project=False, role="member"):
@@ -32,8 +36,8 @@ async def _scene(*, bound_project=False, role="member"):
     other_owner, _other_email, other_org = await w.person(org=True)
     await _join(w, other_org, me)
     s = await _project(w, other_org, member_user=me)
-    for pid, slug in ((p, "slug-p"), (q, "slug-q"), (r, "slug-r"), (s, "slug-s")):
-        await w.sql("UPDATE projects SET slug = :s, workdir_hint = :h, description = :d WHERE id = :i", s=slug, h=SECRET_FOLDER, d=SECRET_WORDS, i=pid)
+    for pid, slug in ((p, "slug-p"), (q, "slug-q"), (r, "slug-r"), (s, "slug-s"), (d, "slug-d")):
+        await w.sql("UPDATE projects SET slug = :s, workdir_hint = :h, description = :d WHERE id = :i", s=slug, h=SECRET_FOLDER, d=_words(slug), i=pid)
     await w.sql("UPDATE projects SET deleted_at = now() WHERE id = :i", i=d)
     b = await _binding(w, org_id=org_id, user_id=me, project_id=(p if bound_project else None))
     return dict(engine=engine, w=w, org=org_id, other_org=other_org, me=me, p=p, q=q, r=r, s=s, d=d, b=b, tok=_token(me, b))
@@ -51,8 +55,12 @@ async def test_01_a_whole_organization_binding_lists_what_the_person_may_see_in_
         # P and Q (granted) — not R (no grant), not S (another organization), not D (deleted)
         assert sorted(_ids(r)) == sorted([str(sc["p"]), str(sc["q"])]), r.text[:400]
         assert {x["id"]: x["slug"] for x in r.json()} == {str(sc["p"]): "slug-p", str(sc["q"]): "slug-q"}
+        # (story 5237) each entry carries ITS OWN project's description; the words of R (no grant) · S (another organization) · D (deleted) are nowhere in the answer
+        assert {x["id"]: x["description"] for x in r.json()} == {str(sc["p"]): _words("slug-p"), str(sc["q"]): _words("slug-q")}, r.text[:400]
         for hidden in (sc["r"], sc["s"], sc["d"], sc["other_org"]):
             assert str(hidden) not in r.text, hidden
+        for hidden_words in (_words("slug-r"), _words("slug-s"), _words("slug-d")):
+            assert hidden_words not in r.text, hidden_words
         # control: the person's OWN session lists the same two, as before, with the whole of each project
         email = (await w.sql("SELECT email FROM users WHERE id = :u", u=sc["me"])).scalar_one()
         human = (await w.tokens(email))["access_token"]
@@ -70,20 +78,21 @@ async def test_02_a_project_binding_lists_that_one_project_and_no_other_the_pers
         assert r.status_code == 200, r.text[:300]
         assert _ids(r) == [str(sc["p"])], r.text[:400]          # Q is the person's too, and is not listed: the binding is P
         assert str(sc["q"]) not in r.text
+        assert [x["description"] for x in r.json()] == [_words("slug-p")] and _words("slug-q") not in r.text, r.text[:400]   # (story 5237) P's words only
     finally:
         await _close(sc["engine"], w)
 
 
-async def test_03_each_entry_is_id_name_and_slug_and_nothing_else_no_folder_hint_no_description_no_dates():
+async def test_03_each_entry_is_id_name_slug_and_description_and_nothing_else_no_folder_hint_no_dates():
     for bound in (False, True):
         sc = await _scene(bound_project=bound); w = sc["w"]
         try:
             r = await _call(w, sc["tok"], "GET", "/api/v2/projects")
             assert r.status_code == 200 and r.json(), r.text[:300]
             for x in r.json():
-                assert set(x) == {"id", "name", "slug"}, x
-                assert x["name"] and x["slug"], x
-            assert SECRET_FOLDER not in r.text and SECRET_WORDS not in r.text and "workdir_hint" not in r.text and "created_at" not in r.text
+                assert set(x) == {"id", "name", "slug", "description"}, x
+                assert x["name"] and x["slug"] and x["description"] == _words(x["slug"]), x
+            assert SECRET_FOLDER not in r.text and "workdir_hint" not in r.text and "created_at" not in r.text and "updated_at" not in r.text
         finally:
             await _close(sc["engine"], w)
 
@@ -124,7 +133,7 @@ async def test_06_an_organization_admin_sees_the_whole_organization_the_persons_
         whole = sorted(str(x) for (x,) in (await w.sql("SELECT id FROM projects WHERE org_id = :o AND deleted_at IS NULL", o=sc["org"])).all())
         assert sorted(_ids(r)) == whole and str(sc["r"]) in whole, r.text[:400]   # every live project of the organization, R too (an admin reads every project) — never S (another organization) or D (deleted)
         assert str(sc["s"]) not in r.text and str(sc["d"]) not in r.text
-        assert all(set(x) == {"id", "name", "slug"} for x in r.json())
+        assert all(set(x) == {"id", "name", "slug", "description"} for x in r.json())
     finally:
         await _close(sc["engine"], w)
 

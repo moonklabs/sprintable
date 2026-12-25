@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 //
 // story #3962(E-UX-OVERHAUL·「오늘」 구현 3/N) — 페드루 PO 조건 1(2026-09-16 15:36Z):
 // `/today`가 (authenticated) 레이아웃 밖이라도 그 레이아웃이 맡던 세션 가드는

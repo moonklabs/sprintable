@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 //
 // story #4012(critical·prod 승격 준비) AC3 — `/desktop` 서버 컴포넌트 게이트 배선.
 // 판정 자체(값이 정확히 "true"일 때만 켜짐)는 desktop-download-gate.test.ts가 pin —

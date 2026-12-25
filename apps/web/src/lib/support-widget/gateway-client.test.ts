@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 //
 // story #3260 2차(카디르 QA 축① 지적, 2026-08-31) — use-support-widget-session.test.tsx는
 // gateway-client 모듈 전체를 vi.mock으로 통째로 갈아치워서, 이 파일 안의 실 !res.ok→throw

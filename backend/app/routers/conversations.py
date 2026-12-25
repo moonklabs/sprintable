@@ -3219,6 +3219,12 @@ class UpdateMessageRequest(BaseModel):
     blocks: list[dict] | None = None
     preset: str | None = None
     values: dict | None = None
+    # story 5241 — the MCP client puts its own key's context on EVERY PATCH body (api_client: project_id · org_id · created_by), so `sprintable_update_chat_message` answered 422 «Extra inputs are not permitted» on EVERY call
+    # (the same hole story 5034 closed on `ShowCardRequest`). Accepted here only so that call is not a 422 — never read, never stored: who the agent is and which org / room it works in come from its key and the route,
+    # not from the body. Any OTHER extra word is still refused.
+    project_id: str | None = Field(default=None, exclude=True)
+    org_id: str | None = Field(default=None, exclude=True)
+    created_by: str | None = Field(default=None, exclude=True)
 
     @field_validator("blocks", mode="before")
     @classmethod

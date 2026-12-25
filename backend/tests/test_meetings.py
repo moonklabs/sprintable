@@ -92,7 +92,13 @@ async def test_create_meeting_201():
         session.flush = AsyncMock()
         session.refresh = AsyncMock()
 
-        with patch("app.repositories.meeting.MeetingRepository.create", new_callable=AsyncMock) as mock_create:
+        caller_id = uuid.uuid4()
+        resolved = MagicMock()
+        resolved.id = caller_id  # story 5244 — the author is the authenticated caller (resolved by the server), never the body's word
+
+        with patch("app.repositories.meeting.MeetingRepository.create", new_callable=AsyncMock) as mock_create, \
+                patch("app.services.member_resolver.resolve_member", new_callable=AsyncMock, return_value=resolved), \
+                patch("app.services.member_resolver.canonicalize_member_id", new_callable=AsyncMock, side_effect=lambda mid, _s: mid):
             mock_create.return_value = meeting
 
             async with client as c:
@@ -100,10 +106,12 @@ async def test_create_meeting_201():
                     "project_id": str(PROJECT_ID),
                     "title": "Sprint Review",
                     "meeting_type": "review",
+                    "created_by": str(uuid.uuid4()),  # another member's name on the body: not kept
                 })
 
         assert resp.status_code == 201
         assert resp.json()["title"] == "Sprint Review"
+        assert mock_create.call_args.kwargs["created_by"] == caller_id
     finally:
         app.dependency_overrides.clear()
 

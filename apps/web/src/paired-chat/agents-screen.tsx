@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/ds/empty-state';
 import { ErrorState } from '@/components/ds/error-state';
 import { ListRow } from '@/components/ds/list-row';
 import { fetchWithAuth } from '@/lib/db/client';
-import { runtimeLabel } from '@/lib/runtime-capabilities';
+import { isSystemPublisher, runtimeLabel } from '@/lib/runtime-capabilities';
 
 /** the ten cells the server tells a second computer about an agent (`GATEWAY_AGENT_FIELDS`), read here as far as the screen draws them */
 export interface AgentRow {
@@ -54,13 +54,25 @@ function Face({ agent, size, decorative }: { agent: AgentRow; size?: number; /**
   return <Avatar name={agent.name} actorType="agent" avatarUrl={agent.avatar_url} runtimeType={agent.runtime_type} presenceStatus={agent.presence_status} size={size} decorative={decorative} />;
 }
 
-/** «connected» · «not connected yet» · «switched off» — one chip, the first that holds (a switched-off agent is not asked about its connection) */
+/** the connection mark, by the rule of the main computer's rows (story 5237 — `connect-rules-v3-agents.tsx` for the same list of agents · `agent-management-tab.tsx` for the switched-off chip): a switched-off agent is a chip of the main computer's word («비활성» — beside «연결 안 됨» when that holds too); the SYSTEM sender
+ * is never told «not connected» (it is not something to connect — the main computer says so in a sentence, drawn in the one agent's screen); an agent that is not connected is the needs-hand chip with the main computer's word; the rest read «연결됨» as plain words —
+ * NO green dot of its own, so the avatar's presence dot is the only dot of the row (a green «연결됨» chip beside a hollow «offline» dot read as two answers to one question) */
 function StateChip({ agent }: { agent: AgentRow }) {
-  const t = useTranslations('chats');
-  if (!agent.is_active) return <Chip data-testid="paired-agents-off">{t('chatOnlyAgentsOff')}</Chip>;
-  if (agent.verified === true) return <Chip tone="done" dot data-testid="paired-agents-connected">{t('chatOnlyAgentsConnected')}</Chip>;
-  if (agent.verified === false) return <Chip data-testid="paired-agents-not-connected">{t('chatOnlyAgentsNotConnected')}</Chip>;
-  return null;
+  const ts = useTranslations('settings');
+  const ta = useTranslations('agents');
+  const tr = useTranslations('connectRulesV3');
+  // (the list of a second computer holds the ACTIVE agents only — the server filters — so the switched-off chip is a defence for a one-agent read that comes after an agent was switched off; it sits BESIDE «연결 안 됨», as the main computer's row draws both)
+  const off = agent.is_active ? null : <Chip data-testid="paired-agents-off">{ts('agentInactiveBadge')}</Chip>;
+  if (isSystemPublisher(agent.runtime_type)) return off;
+  if (agent.verified === false) return <>{off}<Chip tone="needs-hand" data-testid="paired-agents-not-connected">{ta('agentNotConnected')}</Chip></>;
+  if (off) return off;
+  return <span className="shrink-0 text-ds-small text-ds-ink-3" data-testid="paired-agents-connected">{tr('agentConnected')}</span>;
+}
+
+/** «online» · «idle» · «offline» in words (the main computer's rows say it in words; the dot of the face is the same fact, drawn) — an agent whose presence is not told reads «offline» there too */
+function usePresenceWord(): (agent: AgentRow) => string {
+  const tr = useTranslations('connectRulesV3');
+  return (agent) => (agent.presence_status === 'online' ? tr('presenceOnline') : agent.presence_status === 'idle' ? tr('presenceIdle') : tr('presenceOffline'));
 }
 
 function kindOf(agent: AgentRow): string | undefined {
@@ -84,6 +96,8 @@ function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
     return () => { live = false; };
   }, [row.id]);
   const agent = now.state === 'ready' ? now.value : null;
+  const presenceWord = usePresenceWord();
+  const ta = useTranslations('agents');
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="paired-agents-open">
       <div className="p-2"><Button type="button" variant="secondary" onClick={onBack} data-testid="paired-agents-back">{t('chatOnlyDocsBack')}</Button></div>
@@ -96,9 +110,11 @@ function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
             <div className="min-w-0">
               <h2 className="m-0 truncate text-ds-title text-ds-ink" data-testid="paired-agents-name">{agent.name ?? t('chatOnlyAgentsUnnamed')}</h2>
               <p className="m-0 truncate text-ds-body text-ds-ink-2" data-testid="paired-agents-kind">{kindOf(agent)}</p>
+              <p className="m-0 truncate text-ds-small text-ds-ink-3" data-testid="paired-agents-presence">{presenceWord(agent)}</p>
             </div>
           </div>
           <div><StateChip agent={agent} /></div>
+          {isSystemPublisher(agent.runtime_type) ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agents-system">{ta('systemPublisherNeutralDescription')}</p> : null}
           <div data-testid="paired-agents-note"><Banner tone="info">{t('chatOnlyAgentsMainComputer')}</Banner></div>
         </section>
       )}
@@ -108,6 +124,7 @@ function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
 
 export function PairedAgents() {
   const t = useTranslations('chats');
+  const presenceWord = usePresenceWord();
   const [agents, setAgents] = useState<Load<AgentRow[]>>({ state: 'loading' });
   const [open, setOpen] = useState<AgentRow | null>(null);
 
@@ -141,7 +158,7 @@ export function PairedAgents() {
                 onPress={() => setOpen(a)}
                 leading={<Face agent={a} decorative />}
                 title={a.name ?? t('chatOnlyAgentsUnnamed')}
-                subtitle={kindOf(a)}
+                subtitle={[kindOf(a), presenceWord(a)].filter(Boolean).join(' · ')}
                 trailing={<StateChip agent={a} />}
                 data-testid="paired-agents-row"
               />
