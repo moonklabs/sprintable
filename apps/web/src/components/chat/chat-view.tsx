@@ -123,16 +123,37 @@ interface MessageGroup {
 
 // story 5060 — the deep link used to climb older pages one by one (10 × 50 = the latest ~500 lines only). It now reads the window AROUND the line in one call (`?around=`), however old the line is.
 /** one row of the room's working list as the server tells it — by GET /working and by the SSE `conversation.working` event alike; `host_run` (a desktop host runs this agent) rides on the row itself */
-type WorkingRow = { member_id: string; host_run?: boolean };
+type WorkingRow = { member_id: string; host_run?: boolean; /** story 5245: what the agent does now — ONE word of the closed list the server keeps (`DOING_WORDS`), only on the line of a room whose message started the turn; anything else is not drawn */ doing?: string };
 const NO_WORKING_ROWS: WorkingRow[] = [];
 const NO_MESSAGES: ChatMessage[] = []; // (one array: an effect that lists it does not run again)
-const NO_TYPING_AGENTS: { id: string; name: string; hostRun: boolean }[] = []; // (one array for «none», so a room with no list does not make a new one every render)
+/** story 5245: the closed list of «what it does now» (the server's `SESSION_DOING_WORDS`) — a word outside it draws nothing; a test holds this list to the server's */
+export const DOING_WORDS = ['read', 'edit', 'run', 'search', 'web', 'think', 'write', 'ask', 'tool'] as const;
+export type DoingWord = (typeof DOING_WORDS)[number];
+const asDoingWord = (v: unknown): DoingWord | null => (typeof v === 'string' && (DOING_WORDS as readonly string[]).includes(v) ? (v as DoingWord) : null);
+type TypingAgent = { id: string; name: string; hostRun: boolean; doing: DoingWord | null };
+const NO_TYPING_AGENTS: TypingAgent[] = []; // (one array for «none», so a room with no list does not make a new one every render)
 /** the working list as the screen needs it: names from the CURRENT target list (put on when drawn — the parent rebuilds that list on every render, so nothing may be read or remembered by it), `hostRun` true ONLY for a row that says so */
-function namedWorkingAgents(rows: readonly WorkingRow[], targets: ReadonlyArray<{ agentId: string; agentName?: string }> | undefined): { id: string; name: string; hostRun: boolean }[] {
+function namedWorkingAgents(rows: readonly WorkingRow[], targets: ReadonlyArray<{ agentId: string; agentName?: string }> | undefined): TypingAgent[] {
   if (rows.length === 0) return NO_TYPING_AGENTS;
   return rows
-    .map((w) => ({ id: w.member_id, name: (targets ?? []).find((tg) => tg.agentId === w.member_id)?.agentName, hostRun: w.host_run === true }))
-    .filter((a): a is { id: string; name: string; hostRun: boolean } => !!a.name);
+    .map((w) => ({ id: w.member_id, name: (targets ?? []).find((tg) => tg.agentId === w.member_id)?.agentName, hostRun: w.host_run === true, doing: asDoingWord(w.doing) }))
+    .filter((a): a is TypingAgent => !!a.name);
+}
+
+/** story 5245: the one line of «what it does now» — every key written out (no key is built from the word), so a key nobody reads is found by the guard. No word → the line as it always was. */
+function doingLine(t: (key: string, values?: Record<string, string | number>) => string, doing: DoingWord | null, name: string): string {
+  switch (doing) {
+    case 'read': return t('doingRead', { name });
+    case 'edit': return t('doingEdit', { name });
+    case 'run': return t('doingRun', { name });
+    case 'search': return t('doingSearch', { name });
+    case 'web': return t('doingWeb', { name });
+    case 'think': return t('doingThink', { name });
+    case 'write': return t('doingWrite', { name });
+    case 'ask': return t('doingAsk', { name });
+    case 'tool': return t('doingTool', { name });
+    default: return t('isTyping', { name });
+  }
 }
 
 // story #3493 — 날짜 구분선(day divider)은 "기록"도 "약속"도 아니다(개별 시각이 decay하는
@@ -1654,7 +1675,7 @@ export function ChatView({ threadId, currentTeamMemberId, projectId, apiPrefix =
               </span>
               <span>
                 {typingAgents.length === 1
-                  ? t('isTyping', { name: typingAgents[0]?.name ?? '' })
+                  ? doingLine(t, typingAgents[0]?.doing ?? null, typingAgents[0]?.name ?? '')
                   : t('othersTyping', { name: typingAgents[0]?.name ?? '', count: typingAgents.length - 1 })}
               </span>
             </div>

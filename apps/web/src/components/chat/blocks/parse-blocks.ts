@@ -1,4 +1,4 @@
-import { BLOCK_TYPES, CHART_KINDS, CHECK_STATES, DELTA_DIRS, PROGRESS_STATUSES, STATE_WORDS, STEP_STATES, type ActionItem, type CheckState, type ChoiceOption, type ChatBlock, type Delta, type ProgressItem, type StateWord, type StepState } from './block-types';
+import { BLOCK_TYPES, CHART_KINDS, CHECK_STATES, DELTA_DIRS, PROGRESS_STATUSES, STATE_WORDS, STEP_STATES, type ActionItem, type CheckState, type FormField, type ChoiceOption, type ChatBlock, type Delta, type ProgressItem, type StateWord, type StepState } from './block-types';
 
 /**
  * story 5061 (K1) — a message's `blocks` (whatever the server sent) → the blocks THIS build can draw, or null (the message then shows its own words).
@@ -19,6 +19,29 @@ function parseItem(raw: unknown): ProgressItem | null {
   if (typeof raw.percent === 'number' && Number.isFinite(raw.percent)) item.percent = Math.min(100, Math.max(0, raw.percent));
   if (isRef(raw.ref)) item.ref = { kind: raw.ref.kind, ref: raw.ref.ref };
   return item;
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function parseFormField(raw: unknown): FormField | null {
+  if (!isObj(raw) || !isStr(raw.id) || !isStr(raw.label)) return null;
+  const base = { id: raw.id, label: raw.label, ...(isStr(raw.hint) ? { hint: raw.hint } : {}), ...(raw.required === true ? { required: true } : {}) };
+  switch (raw.kind) {
+    case 'text': return { ...base, kind: 'text', maxLength: isNum(raw.max_length) && raw.max_length >= 1 ? Math.min(2000, Math.floor(raw.max_length)) : 500, ...(raw.multiline === true ? { multiline: true } : {}) };
+    case 'date': return { ...base, kind: 'date', mode: raw.mode === 'datetime' ? 'datetime' : 'date', ...(isStr(raw.min) ? { min: raw.min } : {}), ...(isStr(raw.max) ? { max: raw.max } : {}) };
+    case 'check': return { ...base, kind: 'check' };
+    case 'multi': {
+      const options = Array.isArray(raw.options) ? raw.options.filter(isObj).filter((o) => isStr(o.value) && isStr(o.label)).map((o) => ({ value: o.value as string, label: o.label as string })) : [];
+      if (options.length < 2) return null;
+      return { ...base, kind: 'multi', options, ...(isNum(raw.min) ? { min: raw.min } : {}), ...(isNum(raw.max) ? { max: raw.max } : {}) };
+    }
+    case 'slider': {
+      if (!isNum(raw.min) || !isNum(raw.max) || raw.max <= raw.min) return null;
+      const step = isNum(raw.step) && raw.step > 0 ? raw.step : 1;
+      return { ...base, kind: 'slider', min: raw.min, max: raw.max, step, ...(isNum(raw.default) ? { default: raw.default } : {}) };
+    }
+    default: return null;
+  }
 }
 
 function parseBlock(raw: unknown, index: number): ChatBlock | null {
@@ -114,7 +137,19 @@ function parseBlock(raw: unknown, index: number): ChatBlock | null {
           ...(a.style === 'primary' || a.style === 'danger' ? { style: a.style } : {}), ...(isStr(a.confirm) ? { confirm: a.confirm } : {}),
         }))
         : [];
-      return actions.length > 0 ? { type: 'actions', index, actions } : null;    }
+      return actions.length > 0 ? { type: 'actions', index, actions } : null;
+    }
+    case 'form': {
+      // (story 5242: a form with a field this build cannot read is NOT drawn at all — a form missing a required field could never be sent)
+      if (!Array.isArray(raw.fields) || raw.fields.length === 0) return null;
+      const fields: FormField[] = [];
+      for (const f of raw.fields.slice(0, 10)) {
+        const one = parseFormField(f);
+        if (!one) return null;
+        fields.push(one);
+      }
+      return { type: 'form', index, ...(isStr(raw.title) ? { title: raw.title } : {}), ...(isStr(raw.submit_label) ? { submitLabel: raw.submit_label } : {}), fields };
+    }
     default: return null;
   }
 }

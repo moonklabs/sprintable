@@ -9,6 +9,7 @@ import { Plus } from 'lucide-react';
 import { DesktopDownloadCard } from '@/components/desktop/desktop-download-card';
 import { PhoneAppCard } from '@/components/desktop/phone-app-card';
 import { ThisPhoneCard } from '@/components/settings/this-phone-card';
+import { ChatAddCard } from '@/components/settings/chat-add-card';
 import { usePhoneBridge } from '@/components/providers/phone-bridge-context';
 import { UsageDashboard } from '@/components/settings/usage-dashboard';
 import { OrgMembersSection } from '@/components/settings/org-members-section';
@@ -921,6 +922,7 @@ export default function SettingsPage() {
               <TabsContent value="this-phone">
                 <div className="space-y-6" data-testid="settings-this-phone-tab">
                   <ThisPhoneCard />
+                  <ChatAddCard />
                 </div>
               </TabsContent>
             )}

@@ -8,7 +8,7 @@ import { IMPORT_RE, SRC, componentFile, namedComponents, pageImportSource, tabBl
 /** tab value → { the components its block names in page.tsx → its file under components/ (without .tsx) } */
 const TABS: Record<string, Record<string, string>> = {
   appearance: { ThemeSettings: 'settings/theme-settings', LanguageSettings: 'settings/language-settings' },
-  'this-phone': { ThisPhoneCard: 'settings/this-phone-card' },
+  'this-phone': { ThisPhoneCard: 'settings/this-phone-card', ChatAddCard: 'settings/chat-add-card' },
   desktop: { DesktopDownloadCard: 'desktop/desktop-download-card', PhoneAppCard: 'desktop/phone-app-card' },
   members: { ProjectAccessSection: 'settings/project-access-section', MemberWebhooksSection: 'settings/member-webhooks-section' },
   'org-members': { OrgMembersSection: 'settings/org-members-section' }, // the remove dialog is reached through its imports

@@ -44,7 +44,7 @@
   "response_notes": {
     "errors": "Error bodies are not one shape: the web envelope `{data:null, error:{code, message, details?}, meta:null}` (apiError · handleApiError · the server's global handler) · the rate-limit answer `ApiErrors.tooManyRequests` = `{\"error\":\"Rate limit exceeded\"}` with status 429 and `X-RateLimit-*` · `Retry-After` headers (NOT the envelope; only the rows whose handler calls it can answer it) · FastAPI's own 422 `{\"detail\":[…]}` · the stream's `{error:{code,message}}` with no data or meta · a proxy-built envelope for an unreachable or slow server (503 · 499 · 502). What the gateway does with an error body is decided on the daemon side, not here.",
     "GET /api/docs": "THREE answers in one row: `ids` batch (an array in `data`) · `slug` (ONE doc object in `data` — this is how a document is read by its slug) · list / search (an array in `data` with `meta{hasMore,nextCursor}`; `tree=true` adds `totalCount`). The cell does not say which; the query cell (a later piece) decides which branches the gateway admits.",
-    "GET /api/docs/{id}": "the handler is a timestamp check for polling, NOT the document: `data` is `{updated_at}` only. The document itself is not served by this row (see `GET /api/docs` with `slug`).",
+    "GET /api/conversations/{conversation_id}/working": "`data` is the room's working lines, each `{member_id, state, updated_at, host_run}` and — story 5245 — `doing` when the agent's own computer says what it does now: ONE word of the closed list (read · edit · run · search · web · think · write · ask · tool), only on the line of a room whose message started the agent's turn (the server keeps rooms the agent takes part in and says it per room — never a tool name, an argument or a text). No `doing` key = nothing said. The row, its query and its status are unchanged; a screen that does not know the word draws the line as before.", "GET /api/docs/{id}": "the handler is a timestamp check for polling, NOT the document: `data` is `{updated_at}` only. The document itself is not served by this row (see `GET /api/docs` with `slug`).",
     "GET /api/docs/{id}/comments": "`data` is whatever the server sent, wrapped again (`apiSuccess(await _r.json())`, no unwrap): a server `{data, meta}` would sit inside `data`. The server handler was not read for this note.",
     "GET /api/docs/{id}/revisions": "same wrapping as `GET /api/docs/{id}/comments`: `apiSuccess(await _r.json())`; the server handler was not read for this note.",
     "GET /api/stories": "THREE bodies: the `unattached` / `no_sprint` branch is the envelope assembled from the server's JSON text (`apiSuccessRawJson`, `meta{totalCount}`, a hand-set `content-type`); the `ids` batch is `apiSuccess(stories)` — an array in `data` and `meta:null`; every other branch is `apiSuccess(page, meta)`. A non-success server answer is returned untouched.",
@@ -976,7 +976,8 @@
       "body": {
         "model": "app.routers.conversations:BlockAnswerBody",
         "allowed": [
-          "value"
+          "value",
+          "values"
         ],
         "scope_bound": [],
         "rejected": {}
@@ -990,7 +991,7 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": "a button is taken once: a repeat answers 409 `BLOCK_ALREADY_ANSWERED` with the answer that stands, nothing new made. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "idempotency": "a button (`value`) or a sent form (`values` — story 5242, exactly one of the two per block kind) is taken once: a repeat answers 409 `BLOCK_ALREADY_ANSWERED` with the answer that stands, nothing new made. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
       "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. The message is looked for inside that room only. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
       "blank_cells": [],
       "active": true
