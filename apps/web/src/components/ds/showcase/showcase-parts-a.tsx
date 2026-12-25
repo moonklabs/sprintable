@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Avatar } from '../avatar';
 import { Banner } from '../banner';
 import { Button, buttonVariants } from '../button';
@@ -28,12 +29,18 @@ import { StatusLabel } from '../status-label';
 import { TabNav, TabNavLink } from '../tab-nav';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../tabs';
 import { BigTabsList, BigTabsTrigger } from '../big-tabs';
+import { Slider } from '../slider';
 import { Toggle } from '../toggle';
 import { ToastCard } from '../toast-card';
 import { ToastContainer } from '../toast';
 import { Block, Row } from './showcase-layout';
 
 const noop = () => {};
+/** story 5242 — 손잡이를 끌거나 방향키로 움직이는 견본 한 줄(값은 이 견본만 가진다) */
+function SliderDemo() {
+  const [v, setV] = useState(4);
+  return <Slider value={v} min={0} max={10} step={2} aria-label="정도" onChange={setV} />;
+}
 
 const BUTTON_VARIANTS = ['primary', 'secondary', 'quiet', 'danger'] as const;
 
@@ -184,6 +191,12 @@ export function ShowcasePartsA() {
             <Radio value="project" label="프로젝트" />
             <Radio value="off" label="끔" disabled />
           </RadioGroup>
+        </Row>
+        <Row label="슬라이더">
+          <div className="flex w-64 min-w-0 flex-col gap-2">
+            <SliderDemo />
+            <Slider value={6} min={0} max={10} step={2} aria-label="정도(끔)" disabled onChange={noop} />
+          </div>
         </Row>
         <Row label="Toggle">
           <Toggle label="원격 제어" onText="켬" offText="끔" />

@@ -976,7 +976,8 @@
       "body": {
         "model": "app.routers.conversations:BlockAnswerBody",
         "allowed": [
-          "value"
+          "value",
+          "values"
         ],
         "scope_bound": [],
         "rejected": {}
@@ -990,7 +991,7 @@
         ],
         "extra_top_level_keys": []
       },
-      "idempotency": "a button is taken once: a repeat answers 409 `BLOCK_ALREADY_ANSWERED` with the answer that stands, nothing new made. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
+      "idempotency": "a button (`value`) or a sent form (`values` — story 5242, exactly one of the two per block kind) is taken once: a repeat answers 409 `BLOCK_ALREADY_ANSWERED` with the answer that stands, nothing new made. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
       "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03. The message is looked for inside that room only. Tested: test_5216_gateway_conversation_lines_realdb.py test_05.",
       "blank_cells": [],
       "active": true

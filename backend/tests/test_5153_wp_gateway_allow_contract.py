@@ -471,8 +471,8 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
     assert "status" in by[("PATCH", "/api/stories/{id}")]["rejected"], "a status change goes only through the status row"
     assert "assignee_id" in by[("POST", "/api/stories")]["rejected"] and "assignee_id" in by[("PATCH", "/api/stories/{id}")]["rejected"]
     assert "is_folder" in by[("POST", "/api/docs")]["rejected"]
-    # a card answer carries the press value and nothing else (the server model forbids extras too)
-    assert by[("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")]["allowed"] == ["value"]
+    # a card answer carries the press `value` (a button block) or the sent `values` (a form block, story 5242) and nothing else (the server model forbids extras too)
+    assert by[("POST", "/api/conversations/{conversation_id}/messages/{message_id}/blocks/{block_index}/answer")]["allowed"] == ["value", "values"]
     # no write row carries more than the design's upload cap
     # (a message is the one that is longer: four data frames of the relay instead of one — story 5215; the server's own limit of a message is 128 KiB)
     # (story 5228 AC7: the two doc writes carry the same four records — 11.5% of the organization's documents are over one record, 1.1% over four, measured 12-23; the editor refuses the rest before it sends)

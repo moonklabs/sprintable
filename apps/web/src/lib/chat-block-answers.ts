@@ -8,6 +8,8 @@ export interface BlockAnswer {
   label: string;
   by: { id: string; name: string | null };
   at: string;
+  /** story 5242 — a sent `form` block: what was sent ({field id: value}); the `value` is then «submitted» and the `label` the words of it */
+  values?: Record<string, unknown>;
 }
 /** `{ "<block index in the STORED list>": answer }` */
 export type BlockAnswers = Record<string, BlockAnswer>;
@@ -27,7 +29,7 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 export function parseAnswer(v: unknown): BlockAnswer | null {
   if (!isObj(v) || typeof v.value !== 'string' || typeof v.label !== 'string' || typeof v.at !== 'string' || !isObj(v.by) || typeof v.by.id !== 'string') return null;
-  return { value: v.value, label: v.label, by: { id: v.by.id, name: typeof v.by.name === 'string' ? v.by.name : null }, at: v.at };
+  return { value: v.value, label: v.label, by: { id: v.by.id, name: typeof v.by.name === 'string' ? v.by.name : null }, at: v.at, ...(isObj(v.values) ? { values: v.values } : {}) };
 }
 
 /** a message's `block_answers` (whatever the server sent) → the answers that are well-formed, or null */
